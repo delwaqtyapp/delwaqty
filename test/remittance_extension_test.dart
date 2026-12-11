@@ -133,10 +133,7 @@ void main() {
     expect(calls, contains('merchant_grant_remittance_extension'));
     expect(find.textContaining('اتمددت المهلة ساعة'), findsOneWidget);
     // Reloaded from the server: no pending request, 155 minutes left.
-    expect(
-      find.text('الكابتن ما طلبش تمديد على الالتزام ده.'),
-      findsOneWidget,
-    );
+    expect(find.text('الكابتن ما طلبش تمديد على الالتزام ده.'), findsOneWidget);
     expect(find.textContaining('باقى 155 دقيقة'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -159,10 +156,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('الموافقة على تمديد ساعة'), findsNothing);
-    expect(
-      find.text('الكابتن ما طلبش تمديد على الالتزام ده.'),
-      findsOneWidget,
-    );
+    expect(find.text('الكابتن ما طلبش تمديد على الالتزام ده.'), findsOneWidget);
   });
 
   testWidgets('captain asks; a refusal is a sentence, never success', (
@@ -178,10 +172,7 @@ void main() {
         if (name == 'driver_request_remittance_extension') {
           expect(params, {'p_obligation_id': 'ob-1'});
           asked = true;
-          return {
-            'ok': false,
-            'code': 'EXTENSION_ALREADY_REQUESTED_TODAY',
-          };
+          return {'ok': false, 'code': 'EXTENSION_ALREADY_REQUESTED_TODAY'};
         }
         return {'ok': true};
       },
@@ -274,10 +265,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(
-      find.text('معرفناش نحمّل التزامات تسليم الكاش.'),
-      findsOneWidget,
-    );
+    expect(find.text('معرفناش نحمّل التزامات تسليم الكاش.'), findsOneWidget);
     fail = false;
     await tester.tap(find.text('إعادة المحاولة'));
     await tester.pumpAndSettle();

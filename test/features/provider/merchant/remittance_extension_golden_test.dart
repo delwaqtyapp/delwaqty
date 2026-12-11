@@ -75,15 +75,12 @@ Widget _app(DirectPaymentsApi api, Widget child) => ProviderScope(
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('extension section, shop wallet, merchant actor', (
-    tester,
-  ) async {
+  testWidgets('extension section, shop wallet, merchant actor', (tester) async {
     await loadGoldenFonts(cairoWeights: const [400, 700]);
     setGoldenViewport(tester, size: const Size(390, 844));
     final api = DirectPaymentsApi(
       userId: () => 'u1',
-      call: (n, p) async =>
-          _rows('captain_name', '2026-12-11T19:30:00+02:00'),
+      call: (n, p) async => _rows('captain_name', '2026-12-11T19:30:00+02:00'),
     );
     await tester.pumpWidget(
       _app(

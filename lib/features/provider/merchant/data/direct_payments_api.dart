@@ -528,8 +528,7 @@ class OpenObligation {
 
   /// The server's word on whether the window has closed. The extension
   /// RPCs refuse an overdue obligation, so the buttons key on this too.
-  bool get overdue =>
-      state.startsWith('overdue') || (minutesUntilDue ?? 0) < 0;
+  bool get overdue => state.startsWith('overdue') || (minutesUntilDue ?? 0) < 0;
 }
 
 typedef DirectRpc = Future<Object?> Function(
@@ -798,9 +797,7 @@ class DirectPaymentsApi {
   /// captain. A list RPC, so it bypasses [_rpc]'s ok-map shape; anything
   /// that is not a list is a broken response, never an empty list - an
   /// empty list would tell the shop no captain owes it cash.
-  Future<List<OpenObligation>> merchantObligations({
-    String? merchantId,
-  }) async {
+  Future<List<OpenObligation>> merchantObligations({String? merchantId}) async {
     final raw = await _call('merchant_list_open_obligations', {
       'p_merchant_id': merchantId,
     });
@@ -847,9 +844,8 @@ class DirectPaymentsApi {
   /// Only the shop owner can grant, only against a pending request, and
   /// only before the current deadline passes; every other answer is a
   /// refusal code, thrown, never a silent success.
-  Future<Map<String, dynamic>> grantRemittanceExtension(
-    String obligationId,
-  ) => _rpc('merchant_grant_remittance_extension', {
-    'p_obligation_id': obligationId,
-  });
+  Future<Map<String, dynamic>> grantRemittanceExtension(String obligationId) =>
+      _rpc('merchant_grant_remittance_extension', {
+        'p_obligation_id': obligationId,
+      });
 }

@@ -12,64 +12,28 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 /// hour, or the captain who may ask for it.
 enum RemittanceActor { merchant, driver }
 
-// The copy lives here, in both locales, until it can move into the ARB
-// files: app_ar.arb/app_en.arb and the generated localizations are each
-// larger than the GitHub API helper's argument limit, so this lane cannot
-// upload them whole. The strings are final copy, not placeholders; moving
-// them into l10n is a rename, not a rewrite.
-String _t(BuildContext context, String ar, String en) =>
-    Localizations.localeOf(context).languageCode == 'ar' ? ar : en;
-
 /// Every refusal code 749's two extension RPCs can return, as a sentence.
 /// An unknown code gets the generic line - never a success message.
-String remittanceExtensionErrorText(BuildContext context, Object? error) =>
-    switch (error) {
-      DirectPaymentException(code: 'NO_PENDING_REQUEST') => _t(
-        context,
-        'مفيش طلب تمديد مستنى على الالتزام ده. بنعرض آخر حالة.',
-        'There is no pending extension request on this obligation. Showing the latest state.',
-      ),
-      DirectPaymentException(code: 'OBLIGATION_OVERDUE') => _t(
-        context,
-        'الميعاد عدى خلاص، فالتمديد ما ينفعش. سلّم الكاش للمحل فى أسرع وقت.',
-        'The deadline has already passed, so an extension is no longer possible. Hand the cash to the shop as soon as possible.',
-      ),
-      DirectPaymentException(code: 'EXTENSION_ALREADY_REQUESTED_TODAY') => _t(
-        context,
-        'طلبت تمديد النهاردة خلاص. الطلب مرة واحدة فى اليوم.',
-        'You already requested an extension today. One request per day.',
-      ),
-      DirectPaymentException(code: 'NOT_FOUND') => _t(
-        context,
-        'الالتزام ده مش موجود أو مش بتاعك. بنعرض آخر حالة.',
-        'This obligation was not found or is not yours. Showing the latest state.',
-      ),
-      DirectPaymentException(code: 'INVALID_STATE') => _t(
-        context,
-        'الالتزام ده اتقفل أو اتغيّر. بنعرض آخر حالة.',
-        'This obligation is closed or already changed. Showing the latest state.',
-      ),
-      DirectPaymentException(code: 'NOT_A_MERCHANT') => _t(
-        context,
-        'الموافقة على التمديد من حساب صاحب المحل بس.',
-        'Only the shop owner account can grant the extension.',
-      ),
-      DirectPaymentException(code: 'NOT_A_DRIVER') => _t(
-        context,
-        'طلب التمديد من حساب الكابتن بس.',
-        'Only the captain account can request the extension.',
-      ),
-      DirectPaymentException(code: 'UNAUTHENTICATED') => _t(
-        context,
-        'سجّل دخولك تانى وحاول مرة أخرى.',
-        'Sign in again and retry.',
-      ),
-      _ => _t(
-        context,
-        'حصلت مشكلة وما اتنفذش الطلب. حاول مرة أخرى.',
-        'Something went wrong and the request was not carried out. Retry.',
-      ),
-    };
+String remittanceExtensionErrorText(BuildContext context, Object? error) {
+  final l = AppLocalizations.of(context);
+  return switch (error) {
+    DirectPaymentException(code: 'NO_PENDING_REQUEST') =>
+      l.remittanceExtNoPendingRequest,
+    DirectPaymentException(code: 'OBLIGATION_OVERDUE') =>
+      l.remittanceExtOverdueRefusal,
+    DirectPaymentException(code: 'EXTENSION_ALREADY_REQUESTED_TODAY') =>
+      l.remittanceExtAlreadyRequestedToday,
+    DirectPaymentException(code: 'NOT_FOUND') => l.remittanceExtNotFound,
+    DirectPaymentException(code: 'INVALID_STATE') =>
+      l.remittanceExtInvalidState,
+    DirectPaymentException(code: 'NOT_A_MERCHANT') =>
+      l.remittanceExtNotMerchant,
+    DirectPaymentException(code: 'NOT_A_DRIVER') => l.remittanceExtNotDriver,
+    DirectPaymentException(code: 'UNAUTHENTICATED') =>
+      l.remittanceExtUnauthenticated,
+    _ => l.remittanceExtFailed,
+  };
+}
 
 /// Open cash obligations and the owner's one-hour extension: the captain
 /// hands the shop's cash over within two hours, and may ask for one more
@@ -148,23 +112,12 @@ class RemittanceObligationsSectionState
   }
 
   String _dueText(BuildContext context, OpenObligation o) {
+    final l = AppLocalizations.of(context);
     final due = DateFormat('dd/MM HH:mm').format(o.dueAt.toLocal());
     final minutes = o.minutesUntilDue;
-    if (o.overdue) {
-      return _t(
-        context,
-        'الميعاد كان $due وعدى',
-        'Was due $due and is overdue',
-      );
-    }
-    if (minutes == null) {
-      return _t(context, 'التسليم قبل $due', 'Hand over by $due');
-    }
-    return _t(
-      context,
-      'التسليم قبل $due · باقى $minutes دقيقة',
-      'Hand over by $due · $minutes minutes left',
-    );
+    if (o.overdue) return l.remittanceDueOverdue(due);
+    if (minutes == null) return l.remittanceDueBy(due);
+    return l.remittanceDueByMinutes(due, minutes);
   }
 
   Future<void> _act(OpenObligation o) async {
@@ -175,23 +128,11 @@ class RemittanceObligationsSectionState
     final confirmed = await directConfirm(
       context,
       merchant
-          ? _t(context, 'الموافقة على تمديد ساعة؟', 'Grant one more hour?')
-          : _t(
-              context,
-              'طلب تمديد ساعة من المحل؟',
-              'Ask the shop for one more hour?',
-            ),
+          ? l.remittanceExtGrantConfirmTitle
+          : l.remittanceExtRequestConfirmTitle,
       merchant
-          ? _t(
-              context,
-              'الكابتن هياخد ساعة زيادة على ميعاد تسليم الكاش. الميعاد الجديد هيظهر هنا بعد الموافقة.',
-              'The captain gets one extra hour on the cash handover deadline. The new deadline will show here after you grant it.',
-            )
-          : _t(
-              context,
-              'المحل هو اللى يوافق أو لا، والميعاد ما بيتحركش غير بموافقته. الطلب مرة واحدة فى اليوم ولازم قبل ما الميعاد يعدى.',
-              'The shop decides, and the deadline does not move without its approval. One request per day, and only before the deadline passes.',
-            ),
+          ? l.remittanceExtGrantConfirmBody
+          : l.remittanceExtRequestConfirmBody,
       detail: detail,
     );
     if (!confirmed || !mounted || _busy) return;
@@ -205,17 +146,7 @@ class RemittanceObligationsSectionState
       }
       if (mounted) {
         context.showAppSnackBar(
-          merchant
-              ? _t(
-                  context,
-                  'اتمددت المهلة ساعة. الميعاد الجديد تحت.',
-                  'Extended by one hour. The new deadline is below.',
-                )
-              : _t(
-                  context,
-                  'اتبعت الطلب للمحل. الميعاد زى ما هو لحد ما يوافق.',
-                  'Request sent to the shop. The deadline stays as it is until it approves.',
-                ),
+          merchant ? l.remittanceExtGranted : l.remittanceExtRequestSent,
         );
       }
       await _load();
@@ -248,13 +179,7 @@ class RemittanceObligationsSectionState
       return Card(
         margin: const EdgeInsetsDirectional.only(bottom: AppSpacing.md),
         child: ListTile(
-          title: Text(
-            _t(
-              context,
-              'معرفناش نحمّل التزامات تسليم الكاش.',
-              'Could not load the cash handover obligations.',
-            ),
-          ),
+          title: Text(l.remittanceObligationsLoadFailed),
           trailing: TextButton(onPressed: _load, child: Text(l.retry)),
         ),
       );
@@ -266,13 +191,7 @@ class RemittanceObligationsSectionState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          merchant
-              ? _t(
-                  context,
-                  'كاش لسه مع الكابتن',
-                  'Cash still with the captain',
-                )
-              : _t(context, 'كاش لازم تسلّمه للمحل', 'Cash to hand to the shop'),
+          merchant ? l.remittanceCashWithCaptain : l.remittanceCashToHandShop,
           textAlign: TextAlign.start,
           style: theme.textTheme.titleSmall?.copyWith(
             fontFamily: theme.textTheme.bodyMedium?.fontFamily,
@@ -281,17 +200,7 @@ class RemittanceObligationsSectionState
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          merchant
-              ? _t(
-                  context,
-                  'الكابتن يسلّم الكاش فى ساعتين. لو طلب ساعة زيادة، الموافقة منك هنا قبل ما الميعاد يعدى.',
-                  'The captain hands the cash over within two hours. If he asks for one more hour, you grant it here before the deadline passes.',
-                )
-              : _t(
-                  context,
-                  'سلّم كاش المحل فى ساعتين. لو محتاج ساعة زيادة، اطلبها من المحل قبل ما الميعاد يعدى.',
-                  'Hand the shop cash over within two hours. If you need one more hour, ask the shop before the deadline passes.',
-                ),
+          merchant ? l.remittanceCashMerchantHint : l.remittanceCashDriverHint,
           textAlign: TextAlign.start,
           style: theme.textTheme.bodySmall?.copyWith(
             fontFamily: theme.textTheme.bodyMedium?.fontFamily,
@@ -319,16 +228,8 @@ class RemittanceObligationsSectionState
                   if (o.counterpartName.isNotEmpty)
                     Text(
                       merchant
-                          ? _t(
-                              context,
-                              'الكابتن: ${o.counterpartName}',
-                              'Captain: ${o.counterpartName}',
-                            )
-                          : _t(
-                              context,
-                              'المحل: ${o.counterpartName}',
-                              'Shop: ${o.counterpartName}',
-                            ),
+                          ? l.remittanceCaptainName(o.counterpartName)
+                          : l.remittanceShopName(o.counterpartName),
                     ),
                   Text(
                     isolateLtr(
@@ -349,42 +250,15 @@ class RemittanceObligationsSectionState
                   if (o.overdue)
                     Text(
                       merchant
-                          ? _t(
-                              context,
-                              'الميعاد عدى، فمفيش تمديد. الكابتن مش هياخد شغل جديد لحد ما يسلّم.',
-                              'The deadline passed, so no extension is possible. The captain gets no new work until he hands the cash over.',
-                            )
-                          : _t(
-                              context,
-                              'الميعاد عدى، فمفيش تمديد. سلّم الكاش للمحل عشان ترجع تاخد شغل.',
-                              'The deadline passed, so no extension is possible. Hand the cash to the shop to take work again.',
-                            ),
+                          ? l.remittanceOverdueMerchant
+                          : l.remittanceOverdueDriver,
                     )
                   else if (merchant && !o.extensionPending)
-                    Text(
-                      _t(
-                        context,
-                        'الكابتن ما طلبش تمديد على الالتزام ده.',
-                        'The captain has not requested an extension on this obligation.',
-                      ),
-                    )
+                    Text(l.remittanceExtNotRequested)
                   else if (!merchant && o.extensionPending)
-                    Text(
-                      _t(
-                        context,
-                        'طلبت التمديد ومستنى موافقة المحل. الميعاد زى ما هو لحد ما يوافق.',
-                        'Extension requested; waiting for the shop. The deadline stays as it is until it approves.',
-                      ),
-                    )
+                    Text(l.remittanceExtWaitingShop)
                   else ...[
-                    if (merchant)
-                      Text(
-                        _t(
-                          context,
-                          'الكابتن طلب ساعة زيادة على الميعاد ده.',
-                          'The captain asked for one more hour on this deadline.',
-                        ),
-                      ),
+                    if (merchant) Text(l.remittanceExtCaptainAsked),
                     const SizedBox(height: AppSpacing.md),
                     FilledButton(
                       style: FilledButton.styleFrom(
@@ -401,16 +275,8 @@ class RemittanceObligationsSectionState
                       onPressed: _busy ? null : () => _act(o),
                       child: Text(
                         merchant
-                            ? _t(
-                                context,
-                                'الموافقة على تمديد ساعة',
-                                'Grant one more hour',
-                              )
-                            : _t(
-                                context,
-                                'طلب تمديد ساعة من المحل',
-                                'Ask the shop for one more hour',
-                              ),
+                            ? l.remittanceExtGrantButton
+                            : l.remittanceExtRequestButton,
                         textAlign: TextAlign.center,
                       ),
                     ),

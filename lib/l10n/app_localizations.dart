@@ -24353,6 +24353,198 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'What changed since the refusal? This is recorded in the audit.'**
   String get reversalReasonHint;
+
+  /// No description provided for @remittanceExtNoPendingRequest.
+  ///
+  /// In en, this message translates to:
+  /// **'There is no pending extension request on this obligation. Showing the latest state.'**
+  String get remittanceExtNoPendingRequest;
+
+  /// No description provided for @remittanceExtOverdueRefusal.
+  ///
+  /// In en, this message translates to:
+  /// **'The deadline has already passed, so an extension is no longer possible. Hand the cash to the shop as soon as possible.'**
+  String get remittanceExtOverdueRefusal;
+
+  /// No description provided for @remittanceExtAlreadyRequestedToday.
+  ///
+  /// In en, this message translates to:
+  /// **'You already requested an extension today. One request per day.'**
+  String get remittanceExtAlreadyRequestedToday;
+
+  /// No description provided for @remittanceExtNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'This obligation was not found or is not yours. Showing the latest state.'**
+  String get remittanceExtNotFound;
+
+  /// No description provided for @remittanceExtInvalidState.
+  ///
+  /// In en, this message translates to:
+  /// **'This obligation is closed or already changed. Showing the latest state.'**
+  String get remittanceExtInvalidState;
+
+  /// No description provided for @remittanceExtNotMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the shop owner account can grant the extension.'**
+  String get remittanceExtNotMerchant;
+
+  /// No description provided for @remittanceExtNotDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the captain account can request the extension.'**
+  String get remittanceExtNotDriver;
+
+  /// No description provided for @remittanceExtUnauthenticated.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in again and retry.'**
+  String get remittanceExtUnauthenticated;
+
+  /// No description provided for @remittanceExtFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong and the request was not carried out. Retry.'**
+  String get remittanceExtFailed;
+
+  /// No description provided for @remittanceDueOverdue.
+  ///
+  /// In en, this message translates to:
+  /// **'Was due {due} and is overdue'**
+  String remittanceDueOverdue(String due);
+
+  /// No description provided for @remittanceDueBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Hand over by {due}'**
+  String remittanceDueBy(String due);
+
+  /// No description provided for @remittanceDueByMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'Hand over by {due} · {minutes} minutes left'**
+  String remittanceDueByMinutes(String due, int minutes);
+
+  /// No description provided for @remittanceExtGrantConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant one more hour?'**
+  String get remittanceExtGrantConfirmTitle;
+
+  /// No description provided for @remittanceExtRequestConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask the shop for one more hour?'**
+  String get remittanceExtRequestConfirmTitle;
+
+  /// No description provided for @remittanceExtGrantConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain gets one extra hour on the cash handover deadline. The new deadline will show here after you grant it.'**
+  String get remittanceExtGrantConfirmBody;
+
+  /// No description provided for @remittanceExtRequestConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The shop decides, and the deadline does not move without its approval. One request per day, and only before the deadline passes.'**
+  String get remittanceExtRequestConfirmBody;
+
+  /// No description provided for @remittanceExtGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Extended by one hour. The new deadline is below.'**
+  String get remittanceExtGranted;
+
+  /// No description provided for @remittanceExtRequestSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Request sent to the shop. The deadline stays as it is until it approves.'**
+  String get remittanceExtRequestSent;
+
+  /// No description provided for @remittanceObligationsLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the cash handover obligations.'**
+  String get remittanceObligationsLoadFailed;
+
+  /// No description provided for @remittanceCashWithCaptain.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash still with the captain'**
+  String get remittanceCashWithCaptain;
+
+  /// No description provided for @remittanceCashToHandShop.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash to hand to the shop'**
+  String get remittanceCashToHandShop;
+
+  /// No description provided for @remittanceCashMerchantHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain hands the cash over within two hours. If he asks for one more hour, you grant it here before the deadline passes.'**
+  String get remittanceCashMerchantHint;
+
+  /// No description provided for @remittanceCashDriverHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Hand the shop cash over within two hours. If you need one more hour, ask the shop before the deadline passes.'**
+  String get remittanceCashDriverHint;
+
+  /// No description provided for @remittanceCaptainName.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain: {name}'**
+  String remittanceCaptainName(String name);
+
+  /// No description provided for @remittanceShopName.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop: {name}'**
+  String remittanceShopName(String name);
+
+  /// No description provided for @remittanceOverdueMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'The deadline passed, so no extension is possible. The captain gets no new work until he hands the cash over.'**
+  String get remittanceOverdueMerchant;
+
+  /// No description provided for @remittanceOverdueDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'The deadline passed, so no extension is possible. Hand the cash to the shop to take work again.'**
+  String get remittanceOverdueDriver;
+
+  /// No description provided for @remittanceExtNotRequested.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain has not requested an extension on this obligation.'**
+  String get remittanceExtNotRequested;
+
+  /// No description provided for @remittanceExtWaitingShop.
+  ///
+  /// In en, this message translates to:
+  /// **'Extension requested; waiting for the shop. The deadline stays as it is until it approves.'**
+  String get remittanceExtWaitingShop;
+
+  /// No description provided for @remittanceExtCaptainAsked.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain asked for one more hour on this deadline.'**
+  String get remittanceExtCaptainAsked;
+
+  /// No description provided for @remittanceExtGrantButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant one more hour'**
+  String get remittanceExtGrantButton;
+
+  /// No description provided for @remittanceExtRequestButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask the shop for one more hour'**
+  String get remittanceExtRequestButton;
 }
 
 class _AppLocalizationsDelegate

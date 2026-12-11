@@ -63,9 +63,7 @@ class _DriverDirectOrdersPageState
             children: [
               // Cash the captain still owes a shop, with the one-hour
               // extension ask (749/854) before the two hours run out.
-              const RemittanceObligationsSection(
-                actor: RemittanceActor.driver,
-              ),
+              const RemittanceObligationsSection(actor: RemittanceActor.driver),
               const PendingHandoffsSection(),
               if (ids.isEmpty)
                 AppEmptyState(

@@ -81,9 +81,15 @@ abstract final class AppTheme {
         scrolledUnderElevation: AppElevationValues.none,
         backgroundColor: colorScheme.surface,
         foregroundColor: colorScheme.onSurface,
+        // AppTextStyles statics carry no fontFamily. A component style built
+        // from one becomes the DefaultTextStyle wholesale, so without the
+        // family here the AppBar title falls back to the system font instead of
+        // the theme's - the only label on a page that is not in the app's
+        // typeface.
         titleTextStyle: AppTextStyles.titleLarge.copyWith(
           color: colorScheme.onSurface,
           fontWeight: FontWeight.w800,
+          fontFamily: resolvedFamily,
         ),
       ),
       scaffoldBackgroundColor: colorScheme.surface,
@@ -287,13 +293,17 @@ abstract final class AppTheme {
           side: BorderSide(color: colorScheme.outlineVariant),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        // Same reason as the AppBar title: a chip label style replaces the
+        // ambient text style, so it has to name the family itself.
         labelStyle: AppTextStyles.labelLarge.copyWith(
           fontWeight: FontWeight.w600,
           color: colorScheme.onSurface,
+          fontFamily: resolvedFamily,
         ),
         secondaryLabelStyle: AppTextStyles.labelLarge.copyWith(
           fontWeight: FontWeight.w700,
           color: colorScheme.onPrimary,
+          fontFamily: resolvedFamily,
         ),
       ),
       dividerTheme: DividerThemeData(

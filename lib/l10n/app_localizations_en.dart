@@ -8380,6 +8380,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'This store is unavailable right now';
 
   @override
+  String get checkoutMerchantClosed =>
+      'This store isn\'t taking orders right now.';
+
+  @override
   String get checkoutEmptyCartError => 'Your cart is empty';
 
   @override
@@ -8405,7 +8409,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get checkoutDeliveryOutOfZone =>
-      'This store doesn\'t deliver to this address. Please pick a closer delivery address';
+      'We couldn\'t confirm delivery to this address. Please pick a closer one.';
 
   @override
   String get checkoutAccountSuspended =>

@@ -2847,6 +2847,7 @@
     }
   },
   "checkoutMerchantUnavailable": "This store is unavailable right now",
+  "checkoutMerchantClosed": "This store isn't taking orders right now.",
   "@checkoutMerchantUnavailable": {
     "description": "Checkout RPC error mapping"
   },
@@ -2876,7 +2877,7 @@
     "description": "Checkout RPC error mapping"
   },
   "checkoutMissingDeliveryLocation": "Please choose a delivery location on the map",
-  "checkoutDeliveryOutOfZone": "This store doesn't deliver to this address. Please pick a closer delivery address",
+  "checkoutDeliveryOutOfZone": "We couldn't confirm delivery to this address. Please pick a closer one.",
   "@checkoutMissingDeliveryLocation": {
     "description": "Checkout RPC error mapping"
   },

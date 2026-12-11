@@ -2767,6 +2767,7 @@
     }
   },
   "checkoutMerchantUnavailable": "هذا المتجر غير متاح حالياً",
+  "checkoutMerchantClosed": "هذا المتجر لا يستقبل طلبات الآن.",
   "@checkoutMerchantUnavailable": {
     "description": "Checkout RPC error mapping"
   },
@@ -2796,7 +2797,7 @@
     "description": "Checkout RPC error mapping"
   },
   "checkoutMissingDeliveryLocation": "يرجى اختيار موقع التوصيل على الخريطة",
-  "checkoutDeliveryOutOfZone": "هذا المتجر لا يوصّل إلى هذا العنوان. يرجى اختيار عنوان توصيل أقرب",
+  "checkoutDeliveryOutOfZone": "لم نتمكن من تأكيد التوصيل إلى هذا العنوان. يرجى اختيار عنوان أقرب.",
   "@checkoutMissingDeliveryLocation": {
     "description": "Checkout RPC error mapping"
   },

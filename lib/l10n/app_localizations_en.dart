@@ -2752,45 +2752,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tip => 'Tip';
 
   @override
-  String get remittanceQrTitle => "Hand cash to the merchant";
-
-  @override
-  String get remittanceScanHint => "Scan the QR the merchant shows after counting the cash, or type the code. This scan is what closes your obligation.";
-
-  @override
-  String get remittanceEnterCode => "Remittance code";
-
-  @override
-  String get remittanceSuccess => "Cash handed over and the obligation is closed.";
-
-  @override
-  String get remittanceTokenInvalid => "That code is not valid. Ask the merchant to show a new QR.";
-
-  @override
-  String get remittanceTokenExpired => "That QR expired. Ask the merchant to show a new one.";
-
-  @override
-  String get remittanceNoObligations => "There is no open cash obligation to settle right now.";
-
-  @override
-  String get remittanceAmountTooHigh => "The amount is more than the open obligation. Recount with the merchant.";
-
-  @override
-  String get remittanceNotDriver => "This account is not a captain account.";
-
-  @override
-  String get remittanceMerchantTitle => "Receive cash from the captain";
-
-  @override
-  String get remittanceAmountHint => "Count the cash the captain handed over, enter the actual amount, then show the QR for him to scan.";
-
-  @override
-  String get remittanceCreateQr => "Create remittance QR";
-
-  @override
-  String get remittanceQrValidHint => "The QR is valid for 10 minutes and single-use.";
-
-  @override
   String get withdrawalType => 'Withdrawal';
 
   @override
@@ -13348,4 +13309,158 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get reversalReasonHint =>
       'What changed since the refusal? This is recorded in the audit.';
+
+  @override
+  String get remittanceExtNoPendingRequest =>
+      'There is no pending extension request on this obligation. Showing the latest state.';
+
+  @override
+  String get remittanceExtOverdueRefusal =>
+      'The deadline has already passed, so an extension is no longer possible. Hand the cash to the shop as soon as possible.';
+
+  @override
+  String get remittanceExtAlreadyRequestedToday =>
+      'You already requested an extension today. One request per day.';
+
+  @override
+  String get remittanceExtNotFound =>
+      'This obligation was not found or is not yours. Showing the latest state.';
+
+  @override
+  String get remittanceExtInvalidState =>
+      'This obligation is closed or already changed. Showing the latest state.';
+
+  @override
+  String get remittanceExtNotMerchant =>
+      'Only the shop owner account can grant the extension.';
+
+  @override
+  String get remittanceExtNotDriver =>
+      'Only the captain account can request the extension.';
+
+  @override
+  String get remittanceExtUnauthenticated => 'Sign in again and retry.';
+
+  @override
+  String get remittanceExtFailed =>
+      'Something went wrong and the request was not carried out. Retry.';
+
+  @override
+  String remittanceDueOverdue(String due) {
+    return 'Was due $due and is overdue';
+  }
+
+  @override
+  String remittanceDueBy(String due) {
+    return 'Hand over by $due';
+  }
+
+  @override
+  String remittanceDueByMinutes(String due, int minutes) {
+    return 'Hand over by $due · $minutes minutes left';
+  }
+
+  @override
+  String get remittanceExtGrantConfirmTitle => 'Grant one more hour?';
+
+  @override
+  String get remittanceExtRequestConfirmTitle =>
+      'Ask the shop for one more hour?';
+
+  @override
+  String get remittanceExtGrantConfirmBody =>
+      'The captain gets one extra hour on the cash handover deadline. The new deadline will show here after you grant it.';
+
+  @override
+  String get remittanceExtRequestConfirmBody =>
+      'The shop decides, and the deadline does not move without its approval. One request per day, and only before the deadline passes.';
+
+  @override
+  String get remittanceExtGranted =>
+      'Extended by one hour. The new deadline is below.';
+
+  @override
+  String get remittanceExtRequestSent =>
+      'Request sent to the shop. The deadline stays as it is until it approves.';
+
+  @override
+  String get remittanceObligationsLoadFailed =>
+      'Could not load the cash handover obligations.';
+
+  @override
+  String get remittanceCashWithCaptain => 'Cash still with the captain';
+
+  @override
+  String get remittanceCashToHandShop => 'Cash to hand to the shop';
+
+  @override
+  String get remittanceCashMerchantHint =>
+      'The captain hands the cash over within two hours. If he asks for one more hour, you grant it here before the deadline passes.';
+
+  @override
+  String get remittanceCashDriverHint =>
+      'Hand the shop cash over within two hours. If you need one more hour, ask the shop before the deadline passes.';
+
+  @override
+  String remittanceCaptainName(String name) {
+    return 'Captain: $name';
+  }
+
+  @override
+  String remittanceShopName(String name) {
+    return 'Shop: $name';
+  }
+
+  @override
+  String get remittanceOverdueMerchant =>
+      'The deadline passed, so no extension is possible. The captain gets no new work until he hands the cash over.';
+
+  @override
+  String get remittanceOverdueDriver =>
+      'The deadline passed, so no extension is possible. Hand the cash to the shop to take work again.';
+
+  @override
+  String get remittanceExtNotRequested =>
+      'The captain has not requested an extension on this obligation.';
+
+  @override
+  String get remittanceExtWaitingShop =>
+      'Extension requested; waiting for the shop. The deadline stays as it is until it approves.';
+
+  @override
+  String get remittanceExtCaptainAsked =>
+      'The captain asked for one more hour on this deadline.';
+
+  @override
+  String get remittanceExtGrantButton => 'Grant one more hour';
+
+  @override
+  String get remittanceExtRequestButton => 'Ask the shop for one more hour';
+
+  @override
+  String get remittanceQrTitle => "Hand cash to the merchant";
+  @override
+  String get remittanceScanHint => "Scan the QR the merchant shows after counting the cash, or type the code. This scan is what closes your obligation.";
+  @override
+  String get remittanceEnterCode => "Remittance code";
+  @override
+  String get remittanceSuccess => "Cash handed over and the obligation is closed.";
+  @override
+  String get remittanceTokenInvalid => "That code is not valid. Ask the merchant to show a new QR.";
+  @override
+  String get remittanceTokenExpired => "That QR expired. Ask the merchant to show a new one.";
+  @override
+  String get remittanceNoObligations => "There is no open cash obligation to settle right now.";
+  @override
+  String get remittanceAmountTooHigh => "The amount is more than the open obligation. Recount with the merchant.";
+  @override
+  String get remittanceNotDriver => "This account is not a captain account.";
+  @override
+  String get remittanceMerchantTitle => "Receive cash from the captain";
+  @override
+  String get remittanceAmountHint => "Count the cash the captain handed over, enter the actual amount, then show the QR for him to scan.";
+  @override
+  String get remittanceCreateQr => "Create remittance QR";
+  @override
+  String get remittanceQrValidHint => "The QR is valid for 10 minutes and single-use.";
 }

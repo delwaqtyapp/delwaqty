@@ -2736,45 +2736,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get tip => 'إكرامية';
 
   @override
-  String get remittanceQrTitle => "تسليم الكاش للتاجر";
-
-  @override
-  String get remittanceScanHint => "امسح رمز QR اللي التاجر هيعرضه بعد ما يعدّ الكاش، أو اكتب الكود بإيدك. المسح ده هو اللي بيقفل التزامك.";
-
-  @override
-  String get remittanceEnterCode => "كود التسليم";
-
-  @override
-  String get remittanceSuccess => "تم تسليم الكاش وقفل الالتزام.";
-
-  @override
-  String get remittanceTokenInvalid => "الكود ده مش صحيح. اطلب من التاجر يعرض رمز جديد.";
-
-  @override
-  String get remittanceTokenExpired => "الرمز انتهت صلاحيته. اطلب من التاجر يعرض رمز جديد.";
-
-  @override
-  String get remittanceNoObligations => "مفيش التزام كاش مفتوح للتسليم دلوقتي.";
-
-  @override
-  String get remittanceAmountTooHigh => "المبلغ أكبر من الالتزام المفتوح. راجع العدّ مع التاجر.";
-
-  @override
-  String get remittanceNotDriver => "الحساب ده مش حساب كابتن.";
-
-  @override
-  String get remittanceMerchantTitle => "استلام كاش من الكابتن";
-
-  @override
-  String get remittanceAmountHint => "عدّ الكاش اللي الكابتن سلّمه واكتب المبلغ الفعلي، وبعدين اعرض الرمز عشان الكابتن يمسحه.";
-
-  @override
-  String get remittanceCreateQr => "إنشاء رمز التسليم";
-
-  @override
-  String get remittanceQrValidHint => "الرمز صالح 10 دقايق وبيستخدم مرة واحدة.";
-
-  @override
   String get withdrawalType => 'سحب';
 
   @override
@@ -13189,4 +13150,155 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get reversalReasonHint =>
       'ما الذي تغيّر منذ الرفض؟ يُسجَّل هذا في سجل التدقيق.';
+
+  @override
+  String get remittanceExtNoPendingRequest =>
+      'مفيش طلب تمديد مستنى على الالتزام ده. بنعرض آخر حالة.';
+
+  @override
+  String get remittanceExtOverdueRefusal =>
+      'الميعاد عدى خلاص، فالتمديد ما ينفعش. سلّم الكاش للمحل فى أسرع وقت.';
+
+  @override
+  String get remittanceExtAlreadyRequestedToday =>
+      'طلبت تمديد النهاردة خلاص. الطلب مرة واحدة فى اليوم.';
+
+  @override
+  String get remittanceExtNotFound =>
+      'الالتزام ده مش موجود أو مش بتاعك. بنعرض آخر حالة.';
+
+  @override
+  String get remittanceExtInvalidState =>
+      'الالتزام ده اتقفل أو اتغيّر. بنعرض آخر حالة.';
+
+  @override
+  String get remittanceExtNotMerchant =>
+      'الموافقة على التمديد من حساب صاحب المحل بس.';
+
+  @override
+  String get remittanceExtNotDriver => 'طلب التمديد من حساب الكابتن بس.';
+
+  @override
+  String get remittanceExtUnauthenticated => 'سجّل دخولك تانى وحاول مرة أخرى.';
+
+  @override
+  String get remittanceExtFailed =>
+      'حصلت مشكلة وما اتنفذش الطلب. حاول مرة أخرى.';
+
+  @override
+  String remittanceDueOverdue(String due) {
+    return 'الميعاد كان $due وعدى';
+  }
+
+  @override
+  String remittanceDueBy(String due) {
+    return 'التسليم قبل $due';
+  }
+
+  @override
+  String remittanceDueByMinutes(String due, int minutes) {
+    return 'التسليم قبل $due · باقى $minutes دقيقة';
+  }
+
+  @override
+  String get remittanceExtGrantConfirmTitle => 'الموافقة على تمديد ساعة؟';
+
+  @override
+  String get remittanceExtRequestConfirmTitle => 'طلب تمديد ساعة من المحل؟';
+
+  @override
+  String get remittanceExtGrantConfirmBody =>
+      'الكابتن هياخد ساعة زيادة على ميعاد تسليم الكاش. الميعاد الجديد هيظهر هنا بعد الموافقة.';
+
+  @override
+  String get remittanceExtRequestConfirmBody =>
+      'المحل هو اللى يوافق أو لا، والميعاد ما بيتحركش غير بموافقته. الطلب مرة واحدة فى اليوم ولازم قبل ما الميعاد يعدى.';
+
+  @override
+  String get remittanceExtGranted => 'اتمددت المهلة ساعة. الميعاد الجديد تحت.';
+
+  @override
+  String get remittanceExtRequestSent =>
+      'اتبعت الطلب للمحل. الميعاد زى ما هو لحد ما يوافق.';
+
+  @override
+  String get remittanceObligationsLoadFailed =>
+      'معرفناش نحمّل التزامات تسليم الكاش.';
+
+  @override
+  String get remittanceCashWithCaptain => 'كاش لسه مع الكابتن';
+
+  @override
+  String get remittanceCashToHandShop => 'كاش لازم تسلّمه للمحل';
+
+  @override
+  String get remittanceCashMerchantHint =>
+      'الكابتن يسلّم الكاش فى ساعتين. لو طلب ساعة زيادة، الموافقة منك هنا قبل ما الميعاد يعدى.';
+
+  @override
+  String get remittanceCashDriverHint =>
+      'سلّم كاش المحل فى ساعتين. لو محتاج ساعة زيادة، اطلبها من المحل قبل ما الميعاد يعدى.';
+
+  @override
+  String remittanceCaptainName(String name) {
+    return 'الكابتن: $name';
+  }
+
+  @override
+  String remittanceShopName(String name) {
+    return 'المحل: $name';
+  }
+
+  @override
+  String get remittanceOverdueMerchant =>
+      'الميعاد عدى، فمفيش تمديد. الكابتن مش هياخد شغل جديد لحد ما يسلّم.';
+
+  @override
+  String get remittanceOverdueDriver =>
+      'الميعاد عدى، فمفيش تمديد. سلّم الكاش للمحل عشان ترجع تاخد شغل.';
+
+  @override
+  String get remittanceExtNotRequested =>
+      'الكابتن ما طلبش تمديد على الالتزام ده.';
+
+  @override
+  String get remittanceExtWaitingShop =>
+      'طلبت التمديد ومستنى موافقة المحل. الميعاد زى ما هو لحد ما يوافق.';
+
+  @override
+  String get remittanceExtCaptainAsked =>
+      'الكابتن طلب ساعة زيادة على الميعاد ده.';
+
+  @override
+  String get remittanceExtGrantButton => 'الموافقة على تمديد ساعة';
+
+  @override
+  String get remittanceExtRequestButton => 'طلب تمديد ساعة من المحل';
+
+  @override
+  String get remittanceQrTitle => "تسليم الكاش للتاجر";
+  @override
+  String get remittanceScanHint => "امسح رمز QR اللي التاجر هيعرضه بعد ما يعدّ الكاش، أو اكتب الكود بإيدك. المسح ده هو اللي بيقفل التزامك.";
+  @override
+  String get remittanceEnterCode => "كود التسليم";
+  @override
+  String get remittanceSuccess => "تم تسليم الكاش وقفل الالتزام.";
+  @override
+  String get remittanceTokenInvalid => "الكود ده مش صحيح. اطلب من التاجر يعرض رمز جديد.";
+  @override
+  String get remittanceTokenExpired => "الرمز انتهت صلاحيته. اطلب من التاجر يعرض رمز جديد.";
+  @override
+  String get remittanceNoObligations => "مفيش التزام كاش مفتوح للتسليم دلوقتي.";
+  @override
+  String get remittanceAmountTooHigh => "المبلغ أكبر من الالتزام المفتوح. راجع العدّ مع التاجر.";
+  @override
+  String get remittanceNotDriver => "الحساب ده مش حساب كابتن.";
+  @override
+  String get remittanceMerchantTitle => "استلام كاش من الكابتن";
+  @override
+  String get remittanceAmountHint => "عدّ الكاش اللي الكابتن سلّمه واكتب المبلغ الفعلي، وبعدين اعرض الرمز عشان الكابتن يمسحه.";
+  @override
+  String get remittanceCreateQr => "إنشاء رمز التسليم";
+  @override
+  String get remittanceQrValidHint => "الرمز صالح 10 دقايق وبيستخدم مرة واحدة.";
 }

@@ -1,0 +1,778 @@
+using System.Collections.Generic;
+using System.Text;
+using Delwaqty.Pos.Core.Import;
+using Xunit;
+
+namespace Delwaqty.Pos.Core.Tests
+{
+    public class CatalogImportTests
+    {
+        private const string Header =
+            "item_id,barcode,name_ar,name_en,category,unit,price,compare_at_price,stock,image,image_url,sku,available";
+
+        private static string File(params string[] rows)
+        {
+            var sb = new StringBuilder();
+            sb.Append(Header).Append("\r\n");
+            foreach (var r in rows) sb.Append(r).Append("\r\n");
+            return sb.ToString();
+        }
+
+        private static CatalogProductRecord Product(string id, string nameAr, decimal price,
+            string barcode = null, string sku = null, string unit = null, decimal? stock = null,
+            string category = null, string imageUrl = null, bool available = true, string nameEn = null)
+        {
+            return new CatalogProductRecord
+            {
+                Id = id, NameAr = nameAr, Name = nameEn, Price = price, Barcode = barcode,
+                Sku = sku, Unit = unit, Stock = stock, Category = category, ImageUrl = imageUrl,
+                Available = available,
+            };
+        }
+
+        private sealed class RecordingSink : ICatalogImportSink
+        {
+            public readonly List<ImportRow> Created = new List<ImportRow>();
+            public readonly List<string> Updated = new List<string>();
+            public string Create(ImportRow row) { Created.Add(row); return "new-" + Created.Count; }
+            public void Update(string productId, ImportRow row) { Updated.Add(productId); }
+        }
+
+        // ---- reading the file
+
+        [Fact]
+        public void A_Bom_On_The_Header_Is_Stripped_So_The_First_Column_Is_Still_Found()
+        {
+            // The BOM lands on the first header name. With it left in place the file has no
+            // item_id column at all, so the row cannot be matched by its own id - the key a
+            // rename cannot take away - and it would land as a second, duplicate product.
+            var shop = new List<CatalogProductRecord> { Product("p1", "طماطم", 12.5m, unit: "kg", stock: 40m) };
+            var text = "\uFEFF" + File("p1,,طماطم بلدي,,خضروات,kg,12.50,,40,,,,");
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(0, preview.NewCount);
+            Assert.Equal(1, preview.UpdateCount);
+        }
+
+        [Fact]
+        public void A_Quoted_Name_Keeps_Its_Comma_And_A_Doubled_Quote()
+        {
+            var text = File(",,\"أرز مصري، ١ كجم\",,بقالة,pack,28.00,,120,,,,");
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal("أرز مصري، ١ كجم", preview.Rows[0].NameAr);
+        }
+
+        [Fact]
+        public void A_File_With_No_Price_Column_Is_Refused_As_A_File()
+        {
+            var ex = Assert.Throws<CatalogImportFormatException>(() =>
+                CatalogImportRunner.Preview("barcode,name_ar\r\n1,طماطم\r\n", null, null));
+            Assert.Contains("price", ex.Message);
+        }
+
+        // ---- a blank cell is not a value
+
+        [Fact]
+        public void A_Blank_Price_On_A_New_Row_Rejects_It_And_Names_The_Line()
+        {
+            var preview = CatalogImportRunner.Preview(
+                File(",,طماطم,Tomato,خضروات,kg,,,,,,", ",,بطاطس,Potato,خضروات,kg,9.00,,60,,,,"), null, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+            Assert.Equal(2, preview.RejectedRows[0].Line);
+            Assert.Contains("سعر", preview.RejectedRows[0].Reason);
+        }
+
+        [Fact]
+        public void A_Blank_Price_On_An_Update_Row_Is_Not_A_Rejection()
+        {
+            var shop = new List<CatalogProductRecord> { Product("p1", "طماطم", 12.5m, barcode: "6220001") };
+            var preview = CatalogImportRunner.Preview(File(",,طماطم,,,,,,,,,"), shop, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.UnchangedCount);
+        }
+
+        [Fact]
+        public void A_Blank_Stock_On_A_New_Row_Leaves_Stock_Untracked_And_The_Preview_Says_So()
+        {
+            var preview = CatalogImportRunner.Preview(File(",,طماطم,Tomato,خضروات,kg,12.50,,,,"), null, null);
+            var row = preview.Rows[0];
+            Assert.Equal(ImportRowState.New, row.State);
+            Assert.Null(row.Stock);            // never zero: zero is a claim the file did not make
+            Assert.True(row.StockUntracked);
+            Assert.Equal(1, preview.NewWithoutStock);
+        }
+
+        [Fact]
+        public void A_Blank_Cell_On_An_Update_Row_Never_Blanks_The_Product()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, barcode: "6220001", category: "خضروات", stock: 40m),
+            };
+            var preview = CatalogImportRunner.Preview(File(",,طماطم,,,,,,,,,"), shop, null);
+            Assert.Equal(ImportRowState.Unchanged, preview.Rows[0].State);
+            Assert.Empty(preview.Rows[0].Changes);
+        }
+
+        // ---- what is rejected, and why
+
+        [Fact]
+        public void A_Barcode_Twice_In_The_File_Rejects_Both_Rows()
+        {
+            var preview = CatalogImportRunner.Preview(File(
+                ",6220001,طماطم,,خضروات,kg,12.50,,40,,,,",
+                ",6220001,بطاطس,,خضروات,kg,9.00,,60,,,,"), null, null);
+            Assert.Equal(2, preview.RejectedCount);
+            Assert.Contains("متكرر", preview.Rows[0].Reason);
+            Assert.Contains("متكرر", preview.Rows[1].Reason);
+        }
+
+        [Fact]
+        public void An_Item_Id_And_A_Barcode_Naming_Two_Products_Rejects_The_Row()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, barcode: "6220001"),
+                Product("p2", "بطاطس", 9m, barcode: "6220002"),
+            };
+            var preview = CatalogImportRunner.Preview(File("p1,6220002,طماطم,,,kg,13.00,,,,"), shop, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Contains("صنفين مختلفين", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void A_Name_Matching_Two_Products_Is_Rejected_Not_Guessed()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "لبن", 20m, barcode: "111"),
+                Product("p2", "لبن", 22m, barcode: "222"),
+            };
+            var preview = CatalogImportRunner.Preview(File(",,لبن,,ألبان,piece,21.00,,,,"), shop, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Contains("أكتر من صنف", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void An_Item_Id_That_Is_Not_In_This_Shop_Rejects_The_Row()
+        {
+            var shop = new List<CatalogProductRecord> { Product("p1", "طماطم", 12.5m) };
+            var preview = CatalogImportRunner.Preview(File("p9,,طماطم,,,kg,12.50,,,,"), shop, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Contains("مش صنف في المتجر", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void An_Unknown_Unit_Rejects_The_Row()
+        {
+            var preview = CatalogImportRunner.Preview(File(",,طماطم,,,kilo,12.50,,,,"), null, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Contains("الوحدة", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void Fractional_Stock_Needs_A_Weight_Or_A_Volume_Unit()
+        {
+            var pieces = CatalogImportRunner.Preview(File(",,طماطم,,,piece,12.50,,2.5,,,,"), null, null);
+            Assert.Equal(1, pieces.RejectedCount);
+            Assert.Contains("كسور", pieces.Rows[0].Reason);
+
+            var kilos = CatalogImportRunner.Preview(File(",,لحم,,لحوم,kg,340.00,,12.5,,,,"), null, null);
+            Assert.Equal(0, kilos.RejectedCount);
+            Assert.Equal(12.5m, kilos.Rows[0].Stock);
+        }
+
+        [Fact]
+        public void A_Price_That_Is_Not_A_Number_Rejects_And_Is_Not_Read_As_Zero()
+        {
+            var preview = CatalogImportRunner.Preview(File(",,طماطم,,,kg,12.5.0,,,,"), null, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Null(preview.Rows[0].Price);
+            Assert.Contains("مش رقم", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void A_Sku_Used_By_Another_Product_Rejects_The_Row()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, barcode: "6220001"),
+                Product("p2", "بطاطس", 9m, barcode: "6220002", sku: "SKU-9"),
+            };
+            var preview = CatalogImportRunner.Preview(File("p1,,طماطم,,,kg,13.00,,,,,SKU-9,"), shop, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Contains("مستخدم لصنف تاني", preview.Rows[0].Reason);
+        }
+
+        // ---- pictures
+
+        [Fact]
+        public void A_Named_Picture_That_Is_Not_In_The_Folder_Rejects_The_Row()
+        {
+            var opts = new ImportOptions { ImageFiles = new List<string> { "potato.jpg" } };
+            var preview = CatalogImportRunner.Preview(File(",,طماطم,,,kg,12.50,,40,tomato.jpg,,,"), null, opts);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Contains("فولدر الصور", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void A_Picture_In_The_Wrong_Format_Rejects_The_Row()
+        {
+            var opts = new ImportOptions { ImageFiles = new List<string> { "tomato.bmp" } };
+            var preview = CatalogImportRunner.Preview(File(",,طماطم,,,kg,12.50,,40,tomato.bmp,,,"), null, opts);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Contains(".jpg", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void A_Blank_Picture_Cell_Falls_Through_To_The_Barcode_Then_The_Sku()
+        {
+            var opts = new ImportOptions { ImageFiles = new List<string> { "6220001.png", "SKU-1.jpg" } };
+            var byBarcode = CatalogImportRunner.Preview(File(",6220001,طماطم,,,kg,12.50,,40,,,,"), null, opts);
+            Assert.Equal("6220001.png", byBarcode.Rows[0].ImageRef);
+            Assert.Equal("barcode-file", byBarcode.Rows[0].ImageSource);
+
+            var bySku = CatalogImportRunner.Preview(File(",,طماطم,,,kg,12.50,,40,,,SKU-1,"), null, opts);
+            Assert.Equal("SKU-1.jpg", bySku.Rows[0].ImageRef);
+            Assert.Equal("sku-file", bySku.Rows[0].ImageSource);
+        }
+
+        [Fact]
+        public void A_Link_Wins_Over_A_File_And_A_Non_Http_Link_Is_Rejected()
+        {
+            var opts = new ImportOptions { ImageFiles = new List<string> { "tomato.jpg" } };
+            var linked = CatalogImportRunner.Preview(
+                File(",,طماطم,,,kg,12.50,,40,tomato.jpg,https://cdn.example.com/t.jpg,"), null, opts);
+            Assert.Equal("https://cdn.example.com/t.jpg", linked.Rows[0].ImageRef);
+            Assert.Equal("link", linked.Rows[0].ImageSource);
+
+            var bad = CatalogImportRunner.Preview(File(",,طماطم,,,kg,12.50,,40,,tomato.jpg,"), null, opts);
+            Assert.Equal(1, bad.RejectedCount);
+            Assert.Contains("لينك http", bad.Rows[0].Reason);
+        }
+
+        // ---- categories
+
+        [Fact]
+        public void The_Preview_Names_The_Categories_The_File_Introduces()
+        {
+            var shop = new List<CatalogProductRecord> { Product("p1", "طماطم", 12.5m, category: "خضروات") };
+            var preview = CatalogImportRunner.Preview(File(
+                ",,بطاطس,,خضروات,kg,9.00,,60,,,,",
+                ",,لبن,,ألبان,pack,20.00,,10,,,,",
+                ",,جبن,,ألبان,pack,60.00,,5,,,,"), shop, null);
+            Assert.Equal(new[] { "ألبان" }, preview.NewCategories);
+        }
+
+        // ---- apply
+
+        [Fact]
+        public void Apply_Writes_Nothing_When_One_Row_Is_Rejected()
+        {
+            var preview = CatalogImportRunner.Preview(File(
+                ",,طماطم,,,kg,12.50,,40,,,,",
+                ",,بطاطس,,,kg,abc,,60,,,,"), null, null);
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+            Assert.Equal(1, result.Skipped);
+            Assert.Contains("السطر 3", result.SkippedReasons[0]);
+        }
+
+        [Fact]
+        public void Apply_With_A_Partial_Import_Writes_The_Good_Rows_And_Says_What_It_Skipped()
+        {
+            var preview = CatalogImportRunner.Preview(File(
+                ",,طماطم,,,kg,12.50,,40,,,,",
+                ",,بطاطس,,,kg,abc,,60,,,,",
+                ",,لبن,,,pack,20.00,,10,,,,"), null, null);
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, true);
+            Assert.True(result.Applied);
+            Assert.Equal(2, result.Created);
+            Assert.Equal(1, result.Skipped);
+            Assert.Equal(2, sink.Created.Count);
+            Assert.Contains("مش رقم", result.SkippedReasons[0]);
+        }
+
+        [Fact]
+        public void An_Update_Names_Only_The_Fields_That_Change()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, barcode: "6220001", unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var preview = CatalogImportRunner.Preview(
+                File("p1,6220001,طماطم,,خضروات,kg,14.00,,40,,,,"), shop, null);
+            var row = preview.Rows[0];
+            Assert.Equal(ImportRowState.Update, row.State);
+            Assert.Single(row.Changes);
+            Assert.Equal("price", row.Changes[0].Field);
+            Assert.Equal("12.50", row.Changes[0].OldValue);
+            Assert.Equal("14", row.Changes[0].NewValue);
+
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.Equal(1, result.Updated);
+            Assert.Equal("p1", sink.Updated[0]);
+        }
+
+        [Fact]
+        public void An_Unchanged_Row_Is_Counted_And_Not_Written()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, barcode: "6220001", unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var preview = CatalogImportRunner.Preview(
+                File("p1,6220001,طماطم,,خضروات,kg,12.50,,40,,,,"), shop, null);
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.Equal(1, result.Unchanged);
+            Assert.Equal(0, result.Updated);
+            Assert.Empty(sink.Updated);
+        }
+
+        [Fact]
+        public void A_Row_That_Changes_An_Existing_Products_Barcode_Is_An_Update()
+        {
+            // The row matches by item_id, and every other field agrees. Only the barcode
+            // differs - and it was the one field Compare never looked at, so this came back
+            // Unchanged and the shop kept a product it could no longer scan.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, barcode: "6220001", unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var preview = CatalogImportRunner.Preview(
+                File("p1,9999999,طماطم,,خضروات,kg,12.50,,40,,,,"), shop, null);
+            var row = preview.Rows[0];
+            Assert.Equal(ImportRowState.Update, row.State);
+            Assert.Single(row.Changes);
+            Assert.Equal("barcode", row.Changes[0].Field);
+            Assert.Equal("6220001", row.Changes[0].OldValue);
+            Assert.Equal("9999999", row.Changes[0].NewValue);
+        }
+
+        [Fact]
+        public void A_Row_That_Gives_An_Existing_Product_Its_First_Barcode_Is_An_Update()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var preview = CatalogImportRunner.Preview(
+                File("p1,5550001,طماطم,,خضروات,kg,12.50,,40,,,,"), shop, null);
+            Assert.Equal(ImportRowState.Update, preview.Rows[0].State);
+            Assert.Equal("barcode", preview.Rows[0].Changes[0].Field);
+            Assert.Null(preview.Rows[0].Changes[0].OldValue);
+            Assert.Equal("5550001", preview.Rows[0].Changes[0].NewValue);
+        }
+
+        [Fact]
+        public void A_Blank_Barcode_Cell_On_An_Update_Row_Leaves_The_Barcode_Alone()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, barcode: "6220001", unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var preview = CatalogImportRunner.Preview(
+                File("p1,,طماطم,,خضروات,kg,12.50,,40,,,,"), shop, null);
+            Assert.Equal(ImportRowState.Unchanged, preview.Rows[0].State);
+        }
+
+        [Fact]
+        public void Every_Field_A_Row_Can_Fill_Shows_Up_As_A_Change()
+        {
+            var cases = new[]
+            {
+                new[] { "barcode", "p1,9999999,طماطم,Tomato,خضروات,kg,12.50,,40,,,SKU-1,1" },
+                new[] { "name_ar", "p1,6220001,طماطم بلدي,Tomato,خضروات,kg,12.50,,40,,,SKU-1,1" },
+                new[] { "name_en", "p1,6220001,طماطم,Tomatoes,خضروات,kg,12.50,,40,,,SKU-1,1" },
+                new[] { "category", "p1,6220001,طماطم,Tomato,فواكه,kg,12.50,,40,,,SKU-1,1" },
+                new[] { "unit", "p1,6220001,طماطم,Tomato,خضروات,piece,12.50,,40,,,SKU-1,1" },
+                new[] { "price", "p1,6220001,طماطم,Tomato,خضروات,kg,13.00,,40,,,SKU-1,1" },
+                new[] { "compare_at_price", "p1,6220001,طماطم,Tomato,خضروات,kg,12.50,15.00,40,,,SKU-1,1" },
+                new[] { "stock", "p1,6220001,طماطم,Tomato,خضروات,kg,12.50,,41,,,SKU-1,1" },
+                new[] { "sku", "p1,6220001,طماطم,Tomato,خضروات,kg,12.50,,40,,,SKU-2,1" },
+                new[] { "available", "p1,6220001,طماطم,Tomato,خضروات,kg,12.50,,40,,,SKU-1,0" },
+                new[] { "image", "p1,6220001,طماطم,Tomato,خضروات,kg,12.50,,40,tomato.jpg,,SKU-1,1" },
+            };
+            var opts = new ImportOptions { ImageFiles = new List<string> { "tomato.jpg" } };
+            foreach (var c in cases)
+            {
+                var shop = new List<CatalogProductRecord>
+                {
+                    Product("p1", "طماطم", 12.5m, barcode: "6220001", sku: "SKU-1", unit: "kg",
+                        stock: 40m, category: "خضروات", nameEn: "Tomato"),
+                };
+                var preview = CatalogImportRunner.Preview(File(c[1]), shop, opts);
+                var row = preview.Rows[0];
+                Assert.True(row.State == ImportRowState.Update, "changing " + c[0] + " did not make the row an update: " + row.State + " / " + row.Reason);
+                Assert.True(row.Changes.Count == 1, "changing " + c[0] + " produced " + row.Changes.Count + " changes");
+                Assert.True(row.Changes[0].Field == c[0], "changing " + c[0] + " was reported as " + row.Changes[0].Field);
+            }
+        }
+
+        [Fact]
+        public void Every_Pharmacy_Column_A_Row_Can_Fill_Shows_Up_As_A_Change()
+        {
+            var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
+            var values = new[]
+            {
+                new[] { "scientific_name", "Paracetamol" },
+                new[] { "form", "tablet" },
+                new[] { "concentration", "500mg" },
+                new[] { "pack_size", "24 tablets" },
+                new[] { "prescription", "1" },
+            };
+            foreach (var v in values)
+            {
+                var shop = new List<CatalogProductRecord>
+                {
+                    Product("p1", "بنادول", 45m, barcode: "6220001", unit: "pack", stock: 60m,
+                        category: "مسكنات", nameEn: "Panadol"),
+                };
+                shop[0].Extras = new Dictionary<string, string>();
+                var line = "p1,6220001,بنادول,Panadol,مسكنات,pack,45.00,,60,,,,";
+                foreach (var other in values)
+                {
+                    if (other[0] == v[0]) line += "," + v[1];
+                    else { line += "," + other[1]; shop[0].Extras[other[0]] = other[1]; }
+                }
+                var preview = CatalogImportRunner.Preview(header + "\r\n" + line + "\r\n", shop, null);
+                var row = preview.Rows[0];
+                Assert.True(row.State == ImportRowState.Update, "changing " + v[0] + " did not make the row an update: " + row.State + " / " + row.Reason);
+                Assert.True(row.Changes.Count == 1, "changing " + v[0] + " produced " + row.Changes.Count + " changes");
+                Assert.True(row.Changes[0].Field == v[0], "changing " + v[0] + " was reported as " + row.Changes[0].Field);
+            }
+        }
+
+        // ---- the real thing: a few hundred rows
+
+        [Fact]
+        public void Three_Hundred_Rows_With_Twenty_Bad_Ones_Are_Read_Judged_And_Applied()
+        {
+            var sb = new StringBuilder();
+            sb.Append(Header).Append("\r\n");
+            var bad = new HashSet<int>();
+            for (int i = 1; i <= 300; i++)
+            {
+                var barcode = "6221" + i.ToString("D7");
+                var name = "صنف رقم " + i.ToString();
+                var price = (5 + (i % 97)).ToString("0.00") ;
+                string line;
+                if (i % 25 == 0)            // 12 rows: a price that is not a number
+                {
+                    line = "," + barcode + "," + name + ",Item " + i + ",بقالة,piece,abc,," + (i % 50) + ",,,,";
+                    bad.Add(i + 1);         // +1: the header is line 1
+                }
+                else if (i % 30 == 0 && i % 25 != 0)   // rows with a fractional count
+                {
+                    line = "," + barcode + "," + name + ",Item " + i + ",بقالة,piece," + price + ",,2.5,,,,";
+                    bad.Add(i + 1);
+                }
+                else
+                {
+                    line = "," + barcode + "," + name + ",Item " + i + ",بقالة,piece," + price + ",," + (i % 50) + ",,,,";
+                }
+                sb.Append(line).Append("\r\n");
+            }
+            var text = sb.ToString();
+
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(300, preview.Rows.Count);
+            Assert.Equal(20, preview.RejectedCount);
+            Assert.Equal(280, preview.NewCount);
+            Assert.Equal(0, preview.UpdateCount);
+            foreach (var line in bad)
+            {
+                Assert.Contains(preview.RejectedRows, r => r.Line == line);
+            }
+
+            // nothing is written until the shop accepts a partial import
+            var strict = new RecordingSink();
+            var refused = CatalogImportRunner.Apply(preview, strict, false);
+            Assert.False(refused.Applied);
+            Assert.Empty(strict.Created);
+            Assert.Equal(20, refused.Skipped);
+
+            var partial = new RecordingSink();
+            var applied = CatalogImportRunner.Apply(preview, partial, true);
+            Assert.True(applied.Applied);
+            Assert.Equal(280, applied.Created);
+            Assert.Equal(20, applied.Skipped);
+            Assert.Equal(20, applied.SkippedReasons.Count);
+            Assert.Equal(280, partial.Created.Count);
+            Assert.All(partial.Created, r => Assert.Equal(ImportRowState.New, r.State));
+
+            // re-importing the same file now updates what it created, and changes nothing
+            var shop = new List<CatalogProductRecord>();
+            foreach (var row in partial.Created)
+                shop.Add(Product("id-" + row.Line, row.NameAr, row.Price.Value, barcode: row.Barcode,
+                    unit: row.Unit, stock: row.Stock, category: row.Category, nameEn: row.NameEn));
+            var again = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(280, again.UnchangedCount);
+            Assert.Equal(20, again.RejectedCount);
+            Assert.Equal(0, again.NewCount);
+        }
+
+        // ---- the same product written twice
+
+        // A file that names one product twice, with nothing in the row to tell the two apart,
+        // used to import as two products of the same name: the shop's stock is then counted in
+        // two places and its shelf holds one thing. The file is refused on both rows and the
+        // preview names the other line, so the shop can fix the file and import it again.
+
+        [Fact]
+        public void Two_Rows_With_The_Same_Name_And_No_Barcode_Refuse_The_File_And_Name_Both_Lines()
+        {
+            var text = File(
+                ",,شاي العروسة,,بقالة,piece,20.00,,10,,,,",
+                ",,شاي العروسة,,بقالة,piece,22.00,,5,,,,");
+            var preview = CatalogImportRunner.Preview(text, null, null);
+
+            Assert.Equal(2, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+            Assert.Contains("الصنف ده متكرر مرتين", preview.Rows[0].Reason);
+            Assert.Contains("حدد الباركود أو غيّر الاسم", preview.Rows[0].Reason);
+            Assert.Contains("السطر 3", preview.Rows[0].Reason);
+            Assert.Contains("السطر 2", preview.Rows[1].Reason);
+
+            // and the file is refused as a file: nothing is written
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+            Assert.Equal(2, result.Skipped);
+        }
+
+        [Fact]
+        public void The_Same_Name_With_Different_Barcodes_Is_Two_Products()
+        {
+            var text = File(
+                ",6221001,شاي العروسة,,بقالة,piece,20.00,,10,,,,",
+                ",6221002,شاي العروسة,,بقالة,piece,22.00,,5,,,,");
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(2, preview.NewCount);
+        }
+
+        [Fact]
+        public void The_Same_Name_With_One_Barcode_And_One_Blank_Is_Still_The_Same_Product_Twice()
+        {
+            // One row carrying a barcode does not tell the pair apart: the other row has nothing
+            // to be matched by, so it lands as a second product of the same name.
+            var text = File(
+                ",6221001,شاي العروسة,,بقالة,piece,20.00,,10,,,,",
+                ",,شاي العروسة,,بقالة,piece,22.00,,5,,,,");
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(2, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+        }
+
+        [Fact]
+        public void The_Same_Name_With_A_Different_Unit_Is_Two_Products_And_Says_So()
+        {
+            // A kilo of rice and a bag of rice share a name and are two products. Refusing this
+            // file would teach the shop to stop importing its real catalogue.
+            var text = File(
+                ",,أرز مصري,,بقالة,kg,28.00,,12.5,,,,",
+                ",,أرز مصري,,بقالة,pack,120.00,,4,,,,");
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(2, preview.NewCount);
+            Assert.Equal("kg", preview.Rows[0].Unit);
+            Assert.Equal("pack", preview.Rows[1].Unit);
+        }
+
+        [Fact]
+        public void The_Same_Name_With_A_Different_Pack_Size_Is_Two_Products()
+        {
+            var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
+            var text = header + "\r\n"
+                + ",,باراسيتامول,,دواء,pack,15.00,,20,,,,,Paracetamol,tablet,500 mg,24 tablets,0\r\n"
+                + ",,باراسيتامول,,دواء,pack,25.00,,20,,,,,Paracetamol,tablet,500 mg,48 tablets,0\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(2, preview.NewCount);
+        }
+
+        [Fact]
+        public void Two_Update_Rows_For_The_Same_Product_Are_Refused_Rather_Than_Last_One_Wins()
+        {
+            // Both rows name the same product by item_id with two different prices. Importing
+            // both would let whichever row is later win without the shop being told.
+            var shop = new List<CatalogProductRecord> { Product("p1", "شاي العروسة", 20m, unit: "piece", stock: 10m) };
+            var text = File(
+                "p1,,شاي العروسة,,بقالة,piece,20.00,,10,,,,",
+                "p1,,شاي العروسة,,بقالة,piece,25.00,,10,,,,");
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(2, preview.RejectedCount);
+            Assert.Equal(0, preview.UpdateCount);
+            Assert.Contains("الصنف ده متكرر مرتين", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void Two_Rows_With_The_Same_Name_And_Different_Item_Ids_Are_Two_Products()
+        {
+            // The shop already holds two products under one name and the file names both by the
+            // id a rename cannot take away. That is not the same product twice.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "شاي العروسة", 20m, unit: "piece", stock: 10m, category: "بقالة"),
+                Product("p2", "شاي العروسة", 22m, unit: "piece", stock: 5m, category: "بقالة"),
+            };
+            var text = File(
+                "p1,,شاي العروسة,,بقالة,piece,20.00,,10,,,,",
+                "p2,,شاي العروسة,,بقالة,piece,22.00,,5,,,,");
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(2, preview.UnchangedCount);
+        }
+
+        [Fact]
+        public void The_Duplicate_Name_Is_Matched_After_Normalising_So_A_Double_Space_Is_The_Same_Name()
+        {
+            var text = File(
+                ",,شاي  العروسة,,بقالة,piece,20.00,,10,,,,",
+                ",,شاي العروسة,,بقالة,piece,22.00,,5,,,,");
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(2, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+        }
+
+        [Fact]
+        public void A_Re_Import_Of_The_Two_Unit_Rows_Matches_Each_One_By_Its_Unit()
+        {
+            // The unit exception has to survive a second import: the two products it created share
+            // a name, so the name alone names both. The row states its unit, and that is what picks
+            // its own product out - otherwise the file that imported cleanly refuses itself the
+            // next time the shop runs it.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "أرز مصري", 28m, unit: "kg", stock: 12.5m, category: "بقالة"),
+                Product("p2", "أرز مصري", 120m, unit: "pack", stock: 4m, category: "بقالة"),
+            };
+            var text = File(
+                ",,أرز مصري,,بقالة,kg,28.00,,12.5,,,,",
+                ",,أرز مصري,,بقالة,pack,120.00,,4,,,,");
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(2, preview.UnchangedCount);
+        }
+
+        [Fact]
+        public void A_Row_That_States_No_Unit_Is_Still_Refused_When_The_Shop_Holds_The_Name_Twice()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "أرز مصري", 28m, unit: "kg", stock: 12.5m, category: "بقالة"),
+                Product("p2", "أرز مصري", 120m, unit: "pack", stock: 4m, category: "بقالة"),
+            };
+            var text = File(",,أرز مصري,,بقالة,,30.00,,,,,,");
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Contains("أكتر من صنف", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void A_Row_That_States_Its_Pack_Size_Is_Matched_To_The_Product_Of_That_Size()
+        {
+            var small = Product("p1", "باراسيتامول", 15m, unit: "pack", stock: 20m, category: "دواء");
+            small.Extras = new Dictionary<string, string>
+                { { "scientific_name", "Paracetamol" }, { "form", "tablet" }, { "concentration", "500 mg" },
+                  { "pack_size", "24 tablets" }, { "prescription", "0" } };
+            var large = Product("p2", "باراسيتامول", 25m, unit: "pack", stock: 20m, category: "دواء");
+            large.Extras = new Dictionary<string, string>
+                { { "scientific_name", "Paracetamol" }, { "form", "tablet" }, { "concentration", "500 mg" },
+                  { "pack_size", "48 tablets" }, { "prescription", "0" } };
+            var shop = new List<CatalogProductRecord> { small, large };
+
+            var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
+            var text = header + "\r\n"
+                + ",,باراسيتامول,,دواء,pack,25.00,,20,,,,,Paracetamol,tablet,500 mg,48 tablets,0\r\n";
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.UnchangedCount);
+            Assert.Equal("p2", preview.Rows[0].ProductId);
+        }
+
+        [Fact]
+        public void A_Name_Used_Once_Is_Not_Touched_By_The_Duplicate_Rule()
+        {
+            var text = File(
+                ",,شاي العروسة,,بقالة,piece,20.00,,10,,,,",
+                ",,سكر ناعم,,بقالة,kg,26.00,,30,,,,");
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(2, preview.NewCount);
+        }
+
+        // ---- pictures, and the folder that was never asked for
+
+        [Fact]
+        public void A_Row_That_Names_A_Picture_Lands_Without_One_When_No_Folder_Was_Given()
+        {
+            // No folder was handed over, so there is nothing to check the name against. Rejecting
+            // the row would tell the shop his file is wrong when what happened is that we never
+            // asked for the folder - and the shipped grocery template would refuse itself on the
+            // first import a shop ever runs.
+            var preview = CatalogImportRunner.Preview(
+                File(",6220001,طماطم,,خضروات,kg,12.50,,40,tomato.jpg,,1"), null, null);
+
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+            Assert.Equal(1, preview.WarningCount);
+            Assert.Equal(1, preview.NewWithoutPicture);
+            Assert.Null(preview.Rows[0].ImageRef);
+            Assert.Contains("lands without its picture", preview.Rows[0].Warning);
+            Assert.Contains("tomato.jpg", preview.Rows[0].Warning);
+
+            // a warning is not a rejection: the file still applies
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.True(result.Applied);
+            Assert.Equal(1, result.Created);
+        }
+
+        [Fact]
+        public void A_Picture_That_Is_Not_In_The_Folder_Is_Still_Rejected_When_The_Folder_Was_Given()
+        {
+            var opts = new ImportOptions { ImageFiles = new List<string> { "potato.jpg" } };
+            var preview = CatalogImportRunner.Preview(
+                File(",6220001,طماطم,,خضروات,kg,12.50,,40,tomato.jpg,,1"), null, opts);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Contains("فولدر الصور", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void The_Shipped_Grocery_Template_Imports_With_No_Folder_And_Warns_About_Its_Pictures()
+        {
+            // The rows of pos/docs/templates/grocery.csv, as shipped: five plus the two that are
+            // one product sold loose and in a bag. A shop's first act is to import this file, and
+            // with no pictures folder it must import rather than refuse itself.
+            var text =
+                "barcode,name_ar,name_en,category,unit,price,compare_at_price,stock,image,sku,available\r\n" +
+                "6221031234567,طماطم,Tomato,خضروات,kg,12.50,,40,tomato.jpg,,1\r\n" +
+                "6221031234568,بطاطس,Potato,خضروات,kg,9.00,,60,potato.jpg,,1\r\n" +
+                "6221031234570,أرز مصري ١ كجم,Egyptian rice 1kg,بقالة,pack,28.00,32.00,120,rice.jpg,,1\r\n" +
+                "6221031234571,زيت عافية ١ لتر,Afia oil 1L,بقالة,litre,64.00,,80,,,1\r\n" +
+                "6221031234572,سكر ١ كجم,Sugar 1kg,بقالة,pack,26.00,,200,,,1\r\n" +
+                "6221031234573,أرز مصري,Egyptian rice (loose),بقالة,kg,28.00,,12.5,,,1\r\n" +
+                "6221031234574,أرز مصري,Egyptian rice (5 kg bag),بقالة,pack,120.00,,40,,,1\r\n";
+
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(7, preview.NewCount);
+            Assert.Equal(3, preview.WarningCount);
+            Assert.Equal(3, preview.NewWithoutPicture);
+
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.True(result.Applied);
+            Assert.Equal(7, result.Created);
+        }
+    }
+}

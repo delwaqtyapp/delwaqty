@@ -9,10 +9,10 @@ import 'package:delwaqty/core/module/feature_registry.dart';
 import 'package:delwaqty/core/module/shell_customization.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/home_glass.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
-import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/nav_pill_button.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
@@ -20,9 +20,9 @@ import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 /// Vertical space (in logical pixels) reserved below the shell's body so pages
 /// scrolled to their end never hide their last item behind the floating bottom
 /// navigation pill (edge bottom margin 12 + pill vertical padding 8 + the
-/// 40px NavPillButton min height + a comfortable 24px breathing gap).
+/// icon-over-label NavPillButton height + a comfortable breathing gap).
 /// Callers add their own system bottom inset on top.
-const double kFloatingNavClearance = 84;
+const double kFloatingNavClearance = 100;
 
 class AppShell extends ConsumerWidget {
   const AppShell({super.key, required this.navigationShell});
@@ -117,7 +117,9 @@ class AppShell extends ConsumerWidget {
                           AppSpacing.radiusServiceCard,
                         ),
                         child: Image(
-                          image: Assets.egypt.delwaqtyLogoMark.provider(),
+                          image: const AssetImage(
+                            'assets/branding/logo_icon.webp',
+                          ),
                           width: 52,
                           height: 52,
                           fit: BoxFit.contain,
@@ -305,23 +307,19 @@ class _TransparentBottomNav extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppSpacing.radiusDialog),
         child: BackdropFilter(
-          // Frosted glass matching the customer search bar: a light sigma-8
-          // blur stays smooth on low-end phones, and the translucent
-          // surface alone keeps the bar readable if a device throttles the
-          // filter.
-          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+          // Transparent glass (Founder direction 2026-12-11 17:01
+          // EET): blur 18 with a translucent lavender tint by day and
+          // translucent deep purple by night (HomeGlass nav tokens,
+          // contrast computed from the token alphas in home_glass).
+          filter: ImageFilter.blur(
+            sigmaX: HomeGlass.blur,
+            sigmaY: HomeGlass.blur,
+          ),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.1)
-                  : Colors.white.withValues(alpha: 0.72),
+              color: HomeGlass.navTint(isDark),
               borderRadius: BorderRadius.circular(AppSpacing.radiusDialog),
-              border: Border.all(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.28)
-                    : Colors.black.withValues(alpha: 0.06),
-                width: 0.5,
-              ),
+              border: Border.all(color: HomeGlass.navBorder(isDark)),
             ),
             child: SafeArea(
               child: Padding(
@@ -336,13 +334,15 @@ class _TransparentBottomNav extends StatelessWidget {
                       label:
                           labelOverride?.call(module) ?? module.name(context),
                       isSelected: isSelected,
-                      labelVisible: false,
+                      labelVisible: true,
+                      vertical: true,
                       onTap: () => onDestinationSelected(index),
                       colorScheme: colorScheme,
                     );
-                    // Only the selected pill may shrink (its label ellipsizes);
-                    // the other icons keep their natural size.
-                    return isSelected ? Flexible(child: pill) : pill;
+                    // Equal width per tab: every icon-over-label pill
+                    // gets the same share so labels never squeeze the
+                    // selected tab into an ellipsis.
+                    return Expanded(child: pill);
                   }),
                 ),
               ),

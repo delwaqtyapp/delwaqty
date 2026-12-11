@@ -7,6 +7,7 @@ import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dar
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_order_card.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_common.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/pending_handoffs.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/remittance_extensions.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class DriverDirectOrdersPage extends ConsumerStatefulWidget {
@@ -60,6 +61,9 @@ class _DriverDirectOrdersPageState
           return ListView(
             padding: const EdgeInsetsDirectional.all(AppSpacing.lg),
             children: [
+              // Cash the captain still owes a shop, with the one-hour
+              // extension ask (749/854) before the two hours run out.
+              const RemittanceObligationsSection(actor: RemittanceActor.driver),
               const PendingHandoffsSection(),
               if (ids.isEmpty)
                 AppEmptyState(

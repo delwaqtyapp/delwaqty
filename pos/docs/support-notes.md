@@ -2,8 +2,10 @@
 
 Facts support needs when a shop calls. Keep this short; one line per fact.
 
-- Support number shown inside the cashier: 01555570885. It appears in the
-  cashier only, nowhere else on the platform.
+- Support number currently 01555570885; shown from server config
+  support_whatsapp (fallback in BuyWindow) and printed on receipts
+  (ReceiptBuilder.SupportLine) — if they ever differ, that is a bug to
+  report, not two numbers.
 - "نقل بيانات المتجر المحلي" (local data adoption): when a standalone buyer
   becomes a merchant, the cashier offers once to move the old local till data
   into the shop. A "no" writes `adoption.declined` into the shop's data folder

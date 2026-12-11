@@ -101,6 +101,38 @@ namespace Delwaqty.Pos.Wpf.Smoke
                     Save(window, shot);
                     Console.WriteLine("screenshot: " + shot + " (" + new FileInfo(shot).Length + " bytes)");
 
+                    // The error state after a preview with rejections: the partial-import
+                    // checkbox is showing the previous file's counts and ticked, then an
+                    // unreadable file is picked. The error must not sit over that stale
+                    // choice - the checkbox goes away, unticked, with the rows.
+                    var partial = window.FindName("AcceptPartialCheck") as CheckBox;
+                    if (partial == null) problems.Add("the partial-import checkbox is not on the window");
+                    else
+                    {
+                        if (partial.Visibility != Visibility.Visible)
+                            problems.Add("the partial-import checkbox is not showing on a preview with rejections");
+                        partial.IsChecked = true;
+                        Pump();
+                        var unreadable = Path.Combine(work, "unreadable.csv");
+                        File.WriteAllBytes(unreadable, new byte[] { 0xFF });
+                        window.OpenFile(unreadable);
+                        Pump();
+                        window.UpdateLayout();
+                        Pump();
+                        if (partial.Visibility != Visibility.Collapsed)
+                            problems.Add("the stale partial-import checkbox is still showing over the error state");
+                        if (partial.IsChecked == true)
+                            problems.Add("the stale partial-import checkbox is still ticked over the error state");
+                        if (window.ShownRowCount != 0)
+                            problems.Add("expected 0 rows previewed after an unreadable file, got " + window.ShownRowCount);
+                        texts.Clear();
+                        Walk(window, texts);
+                        Expect(texts, "مش متحفظ بترميز UTF-8", "the unreadable-file error in the shop's words", problems);
+                        var errorShot = Path.Combine(outDir, "import-window-error.png");
+                        Save(window, errorShot);
+                        Console.WriteLine("screenshot: " + errorShot + " (" + new FileInfo(errorShot).Length + " bytes)");
+                    }
+
                     if (problems.Count > 0)
                     {
                         Console.WriteLine("SMOKE FAILED:");
@@ -108,7 +140,7 @@ namespace Delwaqty.Pos.Wpf.Smoke
                         return 1;
                     }
 
-                    Console.WriteLine("SMOKE PASSED: the import screen renders with its rows, its refusal and its picture warning.");
+                    Console.WriteLine("SMOKE PASSED: the import screen renders with its rows, its refusal and its picture warning, and the error state clears the partial-import choice.");
                     window.Close();
                     return 0;
                 }

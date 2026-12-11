@@ -90,6 +90,8 @@ namespace Delwaqty.Pos.Wpf
             CountsText.Text = "";
             WarningText.Text = "";
             StatusText.Text = "";
+            AcceptPartialCheck.Visibility = Visibility.Collapsed;
+            AcceptPartialCheck.IsChecked = false;
             ApplyButton.IsEnabled = false;
         }
 
@@ -314,6 +316,28 @@ namespace Delwaqty.Pos.Wpf
             return string.Join(" · ", bits);
         }
 
+        /// <summary>
+        /// What apply did, in one line the shop can check against the file: every outcome is
+        /// named, including the rows that were skipped - a success line that omits them reads
+        /// as though the whole file landed.
+        /// </summary>
+        private static string ResultText(ImportResult result)
+        {
+            var parts = new List<string>
+            {
+                result.Created + " صنف جديد",
+                result.Updated + " تعديل",
+                result.Unchanged + " زي ما هو",
+            };
+            if (result.Adopted > 0)
+                parts.Add(result.Adopted + " صنف كان موجود فاتظبط مكانه");
+            if (result.UpdatedOverChange > 0)
+                parts.Add(result.UpdatedOverChange + " تعديل فوق تغيير حصل بعد المعاينة");
+            if (result.Skipped > 0)
+                parts.Add(result.Skipped + " صف اتساب");
+            return "تم: " + string.Join("، ", parts) + ".";
+        }
+
         private void Apply_Click(object sender, RoutedEventArgs e)
         {
             if (_preview == null) return;
@@ -348,13 +372,11 @@ namespace Delwaqty.Pos.Wpf
             }
 
             Imported = true;
-            StatusText.Text = "تم: " + result.Created + " صنف جديد، " + result.Updated + " تعديل، "
-                + result.Unchanged + " زي ما هو.";
+            StatusText.Text = ResultText(result);
             // Show the catalogue as it stands now: the same rows, re-read, should all read as
             // "no change" - the proof to the shop that the file landed once and not twice.
             RunPreview();
-            StatusText.Text = "تم: " + result.Created + " صنف جديد، " + result.Updated + " تعديل، "
-                + result.Unchanged + " زي ما هو.";
+            StatusText.Text = ResultText(result);
         }
 
         /// <summary>One row as the list shows it: the line in the file, what happens, and why.</summary>

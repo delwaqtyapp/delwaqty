@@ -94,6 +94,7 @@ namespace Delwaqty.Pos.Core.Import
 
             var preview = new ImportPreview();
             var barcodeLines = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            var skuLines = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
             for (int r = 1; r < records.Count; r++)
             {
                 var row = ReadRow(records[r], col);
@@ -108,6 +109,16 @@ namespace Delwaqty.Pos.Core.Import
                     }
                     lines.Add(row.Line);
                 }
+                if (row.Sku != null)
+                {
+                    List<int> lines;
+                    if (!skuLines.TryGetValue(row.Sku, out lines))
+                    {
+                        lines = new List<int>();
+                        skuLines[row.Sku] = lines;
+                    }
+                    lines.Add(row.Line);
+                }
             }
 
             var seenCategories = new HashSet<string>(categories, StringComparer.Ordinal);
@@ -116,7 +127,7 @@ namespace Delwaqty.Pos.Core.Import
             {
                 List<int> alsoOn;
                 if (sameProductTwice.TryGetValue(row.Line, out alsoOn)) Reject(row, SameProductReason(alsoOn));
-                Judge(row, byId, byBarcode, bySku, byName, barcodeLines, opts, pharmacySupported);
+                Judge(row, byId, byBarcode, bySku, byName, barcodeLines, skuLines, opts, pharmacySupported);
                 if (!pictureFilesSupported && row.ImageSource == "file")
                     row.Warnings.Add(PictureFileNotCopied(row.ImageRef));
                 if (row.Warnings.Count > 0)
@@ -612,7 +623,8 @@ namespace Delwaqty.Pos.Core.Import
             Dictionary<string, List<CatalogProductRecord>> byBarcode,
             Dictionary<string, List<CatalogProductRecord>> bySku,
             Dictionary<string, List<CatalogProductRecord>> byName,
-            Dictionary<string, List<int>> barcodeLines, ImportOptions opts, bool pharmacySupported)
+            Dictionary<string, List<int>> barcodeLines, Dictionary<string, List<int>> skuLines,
+            ImportOptions opts, bool pharmacySupported)
         {
             // ---- the values the row fills in
             if (row.PriceCell != null && row.Price == null) Reject(row, "السعر \"" + row.PriceCell + "\" مش رقم");
@@ -645,6 +657,16 @@ namespace Delwaqty.Pos.Core.Import
                 var others = new List<string>();
                 foreach (var line in barcodeLines[row.Barcode]) if (line != row.Line) others.Add(line.ToString());
                 Reject(row, "الباركود " + row.Barcode + " متكرر، وموجود كمان في السطر " + string.Join(" والسطر ", others));
+            }
+
+            if (row.Sku != null && skuLines.ContainsKey(row.Sku) && skuLines[row.Sku].Count > 1)
+            {
+                // A sku is an identity, not a hint: two rows wearing one sku would otherwise
+                // preview as two products and apply as one, the second silently overwriting
+                // the first. Name the other lines, as the duplicate-barcode refusal does.
+                var others = new List<string>();
+                foreach (var line in skuLines[row.Sku]) if (line != row.Line) others.Add(line.ToString());
+                Reject(row, "الـ sku " + row.Sku + " متكرر، وموجود كمان في السطر " + string.Join(" والسطر ", others));
             }
 
             // ---- which product the row is about; the first key that hits wins
@@ -697,10 +719,10 @@ namespace Delwaqty.Pos.Core.Import
                     // one name. A row that states its unit picks its own product out; a row that
                     // states nothing is still a guess, and the row is rejected rather than guessed.
                     var only = NarrowByName(byName[normName], row);
-                    if (only != null) match = only;
+                    if (only != null) { match = only; matchedBy = "name_ar"; }
                     else Reject(row, "الاسم مطابق لأكتر من صنف في المتجر؛ ضيف باركود أو sku");
                 }
-                else match = byNm;
+                else if (byNm != null) { match = byNm; matchedBy = "name_ar"; }
             }
 
             if (match != null && row.Sku != null && bySk != null && !ReferenceEquals(bySk, match))

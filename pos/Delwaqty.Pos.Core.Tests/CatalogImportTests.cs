@@ -178,6 +178,30 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Sku_Twice_In_The_File_Rejects_Both_Rows_And_Names_The_Other_Line()
+        {
+            // The sku is the product's identity in the shop. Two different names wearing one
+            // sku used to preview as two new products, then apply as one: the second row
+            // adopted the product the first had just created and overwrote it. Case does not
+            // tell them apart either - the shop index reads sku case-insensitively.
+            var preview = CatalogImportRunner.Preview(File(
+                ",,طماطم,,خضروات,kg,12.50,,40,,,SKU-1,",
+                ",,بطاطس,,خضروات,kg,9.00,,60,,,sku-1,"), null, null);
+            Assert.Equal(2, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+            Assert.Contains("الـ sku SKU-1 متكرر", preview.Rows[0].Reason);
+            Assert.Contains("السطر 3", preview.Rows[0].Reason);
+            Assert.Contains("الـ sku sku-1 متكرر", preview.Rows[1].Reason);
+            Assert.Contains("السطر 2", preview.Rows[1].Reason);
+
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+            Assert.Equal(2, result.Skipped);
+        }
+
+        [Fact]
         public void An_Item_Id_And_A_Barcode_Naming_Two_Products_Rejects_The_Row()
         {
             var shop = new List<CatalogProductRecord>
@@ -382,6 +406,55 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(1, result.Unchanged);
             Assert.Equal(0, result.Updated);
             Assert.Empty(sink.Updated);
+        }
+
+        [Fact]
+        public void A_Name_Only_Update_Row_Applies_To_The_Product_It_Names()
+        {
+            // No item_id, no barcode, no sku: the Arabic name is the only key. Preview used
+            // to call this an update while apply looked the row up by a null key, skipped it
+            // as deleted, and the new price never landed.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var preview = CatalogImportRunner.Preview(
+                File(",,طماطم,,خضروات,kg,14.00,,40,,,,"), shop, null);
+            Assert.Equal(ImportRowState.Update, preview.Rows[0].State);
+            Assert.Equal("name_ar", preview.Rows[0].MatchedBy);
+
+            var sink = new RecordingSink(shop);
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.True(result.Applied);
+            Assert.Equal(1, result.Updated);
+            Assert.Equal(0, result.Skipped);
+            Assert.Equal("p1", sink.Updated[0]);
+            Assert.Equal(ImportOutcome.Updated, result.Outcomes[0].Outcome);
+        }
+
+        [Fact]
+        public void A_Name_Only_Unchanged_Row_Applies_As_Unchanged_Not_Skipped()
+        {
+            // The same file sent again is the idempotence promise: a barcode-less product
+            // matched by name alone reads unchanged, and apply must agree instead of
+            // reporting the product gone.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var preview = CatalogImportRunner.Preview(
+                File(",,طماطم,,خضروات,kg,12.50,,40,,,,"), shop, null);
+            Assert.Equal(ImportRowState.Unchanged, preview.Rows[0].State);
+            Assert.Equal("name_ar", preview.Rows[0].MatchedBy);
+
+            var sink = new RecordingSink(shop);
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.True(result.Applied);
+            Assert.Equal(1, result.Unchanged);
+            Assert.Equal(0, result.Updated);
+            Assert.Equal(0, result.Skipped);
+            Assert.Empty(sink.Updated);
+            Assert.Equal(ImportOutcome.Unchanged, result.Outcomes[0].Outcome);
         }
 
         [Fact]
@@ -726,6 +799,38 @@ namespace Delwaqty.Pos.Core.Tests
             var preview = CatalogImportRunner.Preview(text, shop, null);
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(2, preview.UnchangedCount);
+        }
+
+        [Fact]
+        public void The_Two_Unit_Rows_Apply_Each_To_Its_Own_Product()
+        {
+            // The ambiguous-name branch, through apply: the unit narrows each row to its own
+            // product in the preview, and apply has to find that same product by the name
+            // key - one row updates, the other is unchanged, neither is skipped as deleted.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "أرز مصري", 28m, unit: "kg", stock: 12.5m, category: "بقالة"),
+                Product("p2", "أرز مصري", 120m, unit: "pack", stock: 4m, category: "بقالة"),
+            };
+            var text = File(
+                ",,أرز مصري,,بقالة,kg,30.00,,12.5,,,,",
+                ",,أرز مصري,,بقالة,pack,120.00,,4,,,,");
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(ImportRowState.Update, preview.Rows[0].State);
+            Assert.Equal(ImportRowState.Unchanged, preview.Rows[1].State);
+            Assert.Equal("name_ar", preview.Rows[0].MatchedBy);
+            Assert.Equal("name_ar", preview.Rows[1].MatchedBy);
+            Assert.Equal("p1", preview.Rows[0].ProductId);
+            Assert.Equal("p2", preview.Rows[1].ProductId);
+
+            var sink = new RecordingSink(shop);
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.True(result.Applied);
+            Assert.Equal(1, result.Updated);
+            Assert.Equal(1, result.Unchanged);
+            Assert.Equal(0, result.Skipped);
+            Assert.Equal("p1", sink.Updated[0]);
         }
 
         [Fact]

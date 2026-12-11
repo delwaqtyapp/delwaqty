@@ -60,9 +60,10 @@ enum _Open { none, search, location }
 
 /// Top of the customer home: the logo lockup, the menu at the start edge,
 /// the bell with the search button stacked under it at the end edge, and
-/// the location chip along the bottom of the hero band. The band itself is
-/// transparent (glass-bg-v2): the landmark photo behind the whole home
-/// screen shows through. Tapping search opens a full-width search, tapping
+/// the location chip along the bottom of the hero band. The band shows
+/// the landmark photo clear as a top image strip (restored by Founder
+/// decision 2026-12-11) over the blurred glass background of the whole
+/// home screen. Tapping search opens a full-width search, tapping
 /// the chip opens the location bubble below the hero; opening one closes
 /// the other. A one-line confirm card appears under the row only when the
 /// location match is doubtful (APPROX). Chat lives inside the side menu,
@@ -256,10 +257,7 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // glass-bg-v2: no panorama here any more. The band is
-              // transparent so the landmark photo behind the whole home
-              // screen (HomePage) shows through.
-              SizedBox(height: heroH),
+              const _HeroBand(),
               _HeaderRow(
                 topInset: topInset,
                 l10n: l10n,
@@ -347,6 +345,55 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// The restored top image strip: the landmark photo clear across the
+/// hero band (pyramids by day, Cairo Tower by night), rounded at the
+/// bottom, with a bottom scrim under the glass location chip and, at
+/// night, a top scrim under the header lockup. Same asset as the page
+/// background, so no new bytes ship. If the asset is missing, the
+/// blurred page background shows through instead of a broken image.
+class _HeroBand extends StatelessWidget {
+  const _HeroBand();
+
+  @override
+  Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
+    final dark = brightness == Brightness.dark;
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset(
+            HomeGlass.backgroundAsset(brightness),
+            fit: BoxFit.cover,
+            alignment: HomeGlass.heroAlignment(brightness),
+            excludeFromSemantics: true,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: const [0, 0.45, 1],
+                colors: [
+                  dark
+                      ? HomeGlass.heroTopScrimNight.withValues(alpha: 0.70)
+                      : Colors.transparent,
+                  Colors.transparent,
+                  HomeGlass.heroBottomScrim.withValues(
+                    alpha: dark ? 0.55 : 0.38,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

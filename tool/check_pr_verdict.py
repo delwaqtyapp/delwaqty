@@ -150,15 +150,33 @@ def classify(pr, comments, body=''):
                      'that never named a head would otherwise pass on a token it happened to mention')
         lines.append('  add "HEAD: %s" to the verdict' % head)
         return 1, lines
+    # What the verdict SAYS comes before which head it names. This used to be the other way round,
+    # and it turned a HOLD into a signature: the head-mismatch branch was reached first and printed
+    # "it approves a change that is no longer this pull request" about a comment whose VERDICT line
+    # said HOLD, without ever reading that line. On 2026-12-09 the code reviewer posted a HOLD at
+    # 450c849 and a head moved 44 seconds later; the check refused the stale verdict correctly and
+    # then described a refusal as an approval, and a person was sent to withdraw a GO that did not
+    # exist. A gate that misreports what a comment said costs more than one that says nothing.
+    if not verdict_is_go(f.get('VERDICT', '')):
+        said = (f.get('VERDICT') or '').strip() or '(no value)'
+        if claimed and not names_head(claimed, head):
+            lines.append('the latest verdict is a %s at %s, head is %s, not GO; a %s is a refusal and '
+                         'stands' % (said, claimed, head, said))
+            lines.append('  %s' % where)
+            lines.append('  the head moved under it, which changes nothing: a %s does not become a '
+                         'signature because the tree it refused is gone' % said)
+            lines.append('  what clears it is a fresh "VERDICT: GO" naming %s; nothing else does, and '
+                         'the old verdict is not carried forward by a new head' % head)
+        else:
+            lines.append('the latest verdict on head %s is %s, not GO' % (head, said))
+            lines.append('  %s' % where)
+            lines.append('  only a verdict whose line is "VERDICT: GO" can approve anything')
+        return 1, lines
     if not names_head(claimed, head):
         lines.append('verdict names %s, head is %s' % (claimed, head))
         lines.append('  %s' % where)
-        lines.append('  the verdict was written about a different tree; the head moved after it, '
+        lines.append('  the GO was written about a different tree; the head moved after it, '
                      'so it approves a change that is no longer this pull request')
-        return 1, lines
-    if not verdict_is_go(f.get('VERDICT', '')):
-        lines.append('the latest verdict on head %s is %s, not GO' % (head, f.get('VERDICT')))
-        lines.append('  %s' % where)
         return 1, lines
     approved = f.get('APPROVED BY', '').strip()
     if not approved:
@@ -264,6 +282,15 @@ SELF_TEST_CASES = [
        'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: pos lane' % ('a' * 40)},
       {'id': 7, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': 'PRODUCED BY: POS Lane'}], '', 1, 'self-approval on head'),
+    # The case that would have caught 2026-12-09: a HOLD naming an OLDER head, which is what a head
+    # moving under a live HOLD looks like. Both older HOLD cases named the current head, so they took
+    # the "not GO" branch and this one - the branch a moved head reaches - was never driven by a test.
+    # The last element is a phrase the output must NOT contain: "approves" is the word that made a
+    # refusal read as a signature.
+    ('HOLD at an older head is a refusal, not a signature', 1,
+     [{'id': 13, 'created_at': '2026-12-09T16:05:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: HOLD\nSCOPE: full\nAPPROVED BY: code reviewer' % ('b' * 40)}],
+     '', 1, 'is a refusal', 'approves'),
     ('GO then a later HOLD', 1,
      [{'id': 8, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer' % ('a' * 40)},
@@ -300,16 +327,24 @@ def self_test():
     head = 'a' * 40
     failures = []
     checks = 0
-    for name, number, comments, body, want_code, want_phrase in SELF_TEST_CASES:
+    for case in SELF_TEST_CASES:
+        name, number, comments, body, want_code, want_phrase = case[:6]
+        want_absent = case[6] if len(case) > 6 else ''
         pr = {'number': number, 'head': {'sha': head}, 'base': {'ref': 'master'}, 'draft': False}
         code, lines = classify(pr, comments, body)
         text = '\n'.join(lines)
         checks += 1
-        ok = code == want_code and want_phrase in text
+        ok = code == want_code and want_phrase in text and (not want_absent or want_absent not in text)
         print('%-4s %-46s exit=%d want=%d' % ('ok' if ok else 'FAIL', name, code, want_code))
         if not ok:
-            failures.append('%s: exit %d (wanted %d), output did not contain %r\n%s'
-                            % (name, code, want_code, want_phrase, text))
+            why = []
+            if code != want_code:
+                why.append('exit %d, wanted %d' % (code, want_code))
+            if want_phrase not in text:
+                why.append('output did not contain %r' % want_phrase)
+            if want_absent and want_absent in text:
+                why.append('output contained %r, which it must not' % want_absent)
+            failures.append('%s: %s\n%s' % (name, '; '.join(why), text))
 
     # The argument path, which is where the gate failed on every comment: an empty --pr must
     # reach the exit-3 sentence rather than argparse's usage error. GITHUB_EVENT_PATH is cleared

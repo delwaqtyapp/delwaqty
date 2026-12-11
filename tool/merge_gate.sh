@@ -1433,6 +1433,38 @@ PRODUCED BY: |" 2)" \
     failn=$((failn+1)); echo "FAIL  zsum1 the step summary header names the head it judged (got: $(head -1 "$sumf"))"
   fi
   rm -rf "$sumd"
+  # zsum2: the same defect from the call site rather than from the writer. zsum1 calls
+  # write_step_summary directly, so it would stay green if live() stopped calling it - and the call
+  # site is exactly what regressed. This runs the real script through live() with curl stubbed and
+  # asserts the whole run: the summary's first line names the head, and nothing printed says
+  # command-not-found. Two cases for one line on purpose; they fail differently.
+  mkdir -p "$tmp/bin"
+  cat > "$tmp/bin/curl" <<'CURL'
+#!/bin/bash
+url=""; wantcode=0
+for a in "$@"; do
+  case "$a" in http*) url=$a ;; -w) wantcode=1 ;; esac
+done
+case "$url" in
+  */pulls/*/files*) printf '[{"filename":"docs/README.md"}]' ;;
+  */pulls/*) printf '{"head":{"sha":"%s"},"base":{"sha":"%s"},"mergeable":true}' "$FIX_HEAD" "$FIX_HEAD" ;;
+  */commits/*/check-runs*) cat "$FIX_DIR/checks_ok.json" ;;
+  */commits?*) printf '[]' ;;
+  */issues/*/comments*) cat "$FIX_DIR/a.json" ;;
+  *) printf '{}' ;;
+esac
+if [ "$wantcode" = 1 ]; then printf '\n200'; fi
+CURL
+  chmod +x "$tmp/bin/curl"
+  live_sum="$tmp/live_summary.md"; : > "$live_sum"
+  live_out=$(PATH="$tmp/bin:$PATH" TOKEN=stub FIX_DIR="$tmp" FIX_HEAD="$head" GITHUB_STEP_SUMMARY="$live_sum" \
+    bash "$root/tool/merge_gate.sh" --pr 1 --repo o/r 2>&1)
+  live_hdr=$(head -n 1 "$live_sum" 2>/dev/null)
+  if printf '%s' "$live_hdr" | grep -qF "$head" && ! printf '%s\n%s' "$live_out" "$(cat "$live_sum" 2>/dev/null)" | grep -qi 'command not found'; then
+    pass=$((pass+1)); echo "PASS  zsum2 a real live() run names the head in its summary and prints no command-not-found"
+  else
+    failn=$((failn+1)); echo "FAIL  zsum2 a real live() run names the head in its summary and prints no command-not-found (header: ${live_hdr:-empty})"
+  fi
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -1470,7 +1502,7 @@ mutations() {
   mutate first_parent_blind v13
   mutate no_revert_retry v9
   mutate no_revert_cap v10
-  mutate no_summary_head zsum1
+  mutate no_summary_head zsum1 zsum2
   mutate merge_parents_blind v5 v14 v18
   mutate merge_absent_skips_parents v18
   mutate merge_always_revert v15

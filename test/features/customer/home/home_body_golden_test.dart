@@ -1,0 +1,613 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:delwaqty/core/module/feature_module.dart';
+import 'package:delwaqty/core/module/feature_registry.dart';
+import 'package:delwaqty/core/theme/app_theme.dart';
+import 'package:delwaqty/core/theme/home_glass.dart';
+import 'package:delwaqty/data/repositories/cached_service_booking_repository.dart';
+import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/_shared/campaigns/domain/entities/campaign.dart';
+import 'package:delwaqty/features/_shared/campaigns/presentation/campaign_providers.dart';
+import 'package:delwaqty/features/_shared/notifications/notifications_module.dart';
+import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/nearby_merchant.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/search_filter.dart';
+import 'package:delwaqty/features/customer/commerce/domain/repositories/favorite_repository.dart';
+import 'package:delwaqty/features/customer/commerce/domain/repositories/merchant_repository.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/pages/commerce_discovery_page.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/premium_merchant_card.dart';
+import 'package:delwaqty/features/customer/home/domain/discovery_distance.dart';
+import 'package:delwaqty/features/customer/home/domain/entities/platform_category.dart';
+import 'package:delwaqty/features/customer/home/domain/home_domain.dart';
+import 'package:delwaqty/features/customer/home/presentation/pages/home_page.dart';
+import 'package:delwaqty/features/customer/home/presentation/providers/home_area_provider.dart';
+import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/app_shell.dart';
+import 'package:delwaqty/shared/widgets/nav_pill_button.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:riverpod/misc.dart' show Override;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../helpers/golden_harness.dart';
+import '../home_services/helpers/service_samples.dart';
+
+// Goldens for the Founder-approved main screen (2026-12-11 16:58 EET,
+// UI HOLD on PR #1835): the home body with the search panel CLOSED --
+// hero melt, genie logo centre-top, headline, category tiles with the
+// label under the icon, «اكتشف الأفضل» premium tabs, premium cards and
+// the customer glass bottom nav -- plus the restaurants/discovery list
+// with the same tabs and horizontal premium cards. Arabic, light and
+// dark, 390x844. The drawer and the search button/panel are untouched
+// by these frames: the panel is never opened.
+//
+// Merchant photos come from a mocked HttpClient serving the pizza
+// fixture for the fake CDN host only; every other host answers 404, so
+// category tiles take their real icon fallback (label under icon, as
+// in the approved image) instead of a stock photo. No RPC fires:
+// every provider the two screens read is overridden.
+
+const _imageUrl = 'https://cdn.delwaqty.test/merchant.png';
+
+Uint8List _pizzaBytes() =>
+    File('test/features/customer/home/fixtures/pizza.png').readAsBytesSync();
+
+class _FakeHttpClient extends Fake implements HttpClient {
+  _FakeHttpClient(this.bytes);
+
+  final Uint8List bytes;
+
+  @override
+  bool autoUncompress = true;
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async =>
+      _FakeRequest(bytes, ok: url.host == 'cdn.delwaqty.test');
+
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) async =>
+      _FakeRequest(bytes, ok: url.host == 'cdn.delwaqty.test');
+}
+
+class _FakeRequest extends Fake implements HttpClientRequest {
+  _FakeRequest(this.bytes, {required this.ok});
+
+  final Uint8List bytes;
+  final bool ok;
+
+  @override
+  Future<HttpClientResponse> close() async => _FakeResponse(bytes, ok: ok);
+}
+
+class _FakeResponse extends Fake implements HttpClientResponse {
+  _FakeResponse(this.bytes, {required this.ok});
+
+  final Uint8List bytes;
+  final bool ok;
+
+  @override
+  int get statusCode => ok ? 200 : 404;
+
+  @override
+  int get contentLength => ok ? bytes.length : 0;
+
+  @override
+  HttpClientResponseCompressionState get compressionState =>
+      HttpClientResponseCompressionState.notCompressed;
+
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int> event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => Stream<List<int>>.value(ok ? bytes : const <int>[])
+      .listen(onData, onError: onError, onDone: onDone, cancelOnError: false);
+}
+
+class _FakeHttpOverrides extends HttpOverrides {
+  _FakeHttpOverrides(this.bytes);
+
+  final Uint8List bytes;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      _FakeHttpClient(bytes);
+}
+
+class _GuestAuth extends AuthStateNotifier {
+  @override
+  AuthState build() => const AuthState.guest();
+}
+
+class _FakeLocationNotifier extends UserLocationNotifier {
+  @override
+  Future<UserLocation?> build() async => null;
+}
+
+class _MockCachedServiceRepo extends Mock
+    implements CachedServiceBookingRepository {}
+
+class _FakeFavoriteRepository implements FavoriteRepository {
+  @override
+  Future<List<Favorite>> getFavorites({FavoriteType? type}) async => const [];
+
+  @override
+  Future<bool> isFavorite(String targetId, FavoriteType type) async => false;
+
+  @override
+  Future<void> toggleFavorite({
+    required String targetId,
+    required FavoriteType type,
+  }) async {}
+}
+
+Merchant _merchant(
+  String id,
+  String name, {
+  double rating = 4.8,
+  int ratingCount = 340,
+  bool isFeatured = false,
+  bool isVerified = false,
+  int minutes = 15,
+  double fee = 20,
+}) => Merchant(
+  id: id,
+  name: name,
+  type: MerchantType.restaurant,
+  latitude: 30.04,
+  longitude: 31.24,
+  rating: rating,
+  ratingCount: ratingCount,
+  imageUrl: _imageUrl,
+  isOpenNow: true,
+  isFeatured: isFeatured,
+  isVerified: isVerified,
+  deliveryAvailable: true,
+  estimatedDeliveryMinutes: minutes,
+  deliveryFee: fee,
+  city: 'القاهرة',
+  createdAt: DateTime(2024),
+);
+
+final _merchants = <Merchant>[
+  _merchant('m1', 'كشري أبو طارق', isFeatured: true),
+  _merchant(
+    'm2',
+    'برجر الحريف',
+    rating: 4.7,
+    ratingCount: 210,
+    minutes: 20,
+    fee: 25,
+  ),
+  _merchant(
+    'm3',
+    'مطعم حلة مصريو',
+    rating: 4.8,
+    ratingCount: 180,
+    isVerified: true,
+    minutes: 15,
+    fee: 20,
+  ),
+  _merchant(
+    'm4',
+    'بيتزا إيطاليانو',
+    rating: 4.6,
+    ratingCount: 96,
+    minutes: 30,
+    fee: 30,
+  ),
+];
+
+class _FakeMerchantRepository implements MerchantRepository {
+  @override
+  Future<List<Merchant>> getMerchants({
+    MerchantType? type,
+    String? city,
+    bool? isOpenNow,
+    SearchFilter? filter,
+    int limit = 20,
+    int offset = 0,
+  }) async => _merchants;
+
+  @override
+  Future<Merchant?> getMerchantById(String id) async =>
+      _merchants.where((m) => m.id == id).firstOrNull;
+
+  @override
+  Future<List<NearbyMerchant>> getNearbyMerchants({
+    required double latitude,
+    required double longitude,
+    int limit = 20,
+  }) async => const [];
+
+  @override
+  Future<Map<String, FulfillmentType>> getFulfillmentTypes(
+    Set<String> ids,
+  ) async => const {};
+
+  @override
+  Future<List<Merchant>> getFeaturedMerchants() async => [_merchants.first];
+
+  @override
+  Future<List<Merchant>> searchMerchants(String query) async => _merchants;
+
+  @override
+  Future<List<Merchant>> getMerchantsByType(MerchantType type) async =>
+      _merchants;
+}
+
+const _categories = <PlatformCategory>[
+  PlatformCategory(
+    id: 'c1',
+    name: 'restaurant',
+    nameAr: 'مطاعم',
+    nameEn: 'Restaurants',
+  ),
+  PlatformCategory(
+    id: 'c2',
+    name: 'grocery',
+    nameAr: 'سوبر ماركت',
+    nameEn: 'Groceries',
+    sortOrder: 1,
+  ),
+  PlatformCategory(
+    id: 'c3',
+    name: 'bakery',
+    nameAr: 'مخبز',
+    nameEn: 'Bakery',
+    sortOrder: 2,
+  ),
+  PlatformCategory(
+    id: 'c4',
+    name: 'sweets',
+    nameAr: 'حلويات',
+    nameEn: 'Sweets',
+    sortOrder: 3,
+  ),
+  PlatformCategory(
+    id: 'c5',
+    name: 'cafe',
+    nameAr: 'كافيه',
+    nameEn: 'Café',
+    sortOrder: 4,
+  ),
+  PlatformCategory(
+    id: 'c6',
+    name: 'vegetables',
+    nameAr: 'خضروات',
+    nameEn: 'Vegetables',
+    sortOrder: 5,
+  ),
+];
+
+List<Override> _overrides() {
+  final serviceRepo = _MockCachedServiceRepo();
+  when(() => serviceRepo.getCategories())
+      .thenAnswer((_) async => serviceSamples);
+  return [
+    authStateProvider.overrideWith(_GuestAuth.new),
+    userLocationProvider.overrideWith(_FakeLocationNotifier.new),
+    homeAreaProvider.overrideWith(
+      (ref) async => const HomeArea(
+        regionId: 'r1',
+        nameAr: 'منشية الشيخ عبد الرحمن',
+        nameEn: 'Manshiyat El-Sheikh',
+        markazAr: 'مركز كفر سعد',
+        markazEn: 'Kafr Saad',
+        governorateAr: 'دمياط',
+        governorateEn: 'Damietta',
+      ),
+    ),
+    nearbyMerchantsProvider.overrideWith((_) async => const <Merchant>[]),
+    activeCategoriesProvider.overrideWith((_) async => _categories),
+    discoveryEntriesProvider.overrideWith(
+      (_) async => [for (final m in _merchants) MerchantDiscoveryEntry(m)],
+    ),
+    discoveryPlacementProvider.overrideWith(
+      (_) async => const DiscoveryPlacement.unplaced([]),
+    ),
+    activeCampaignsProvider.overrideWith((_) async => const <Campaign>[]),
+    unreadCountProvider.overrideWith((_) async => 0),
+    unreadSupportCountProvider.overrideWith((_) => Stream.value(0)),
+    cachedServiceBookingRepositoryProvider.overrideWithValue(serviceRepo),
+    merchantRepositoryProvider.overrideWithValue(_FakeMerchantRepository()),
+    favoriteRepositoryProvider.overrideWithValue(_FakeFavoriteRepository()),
+    cartItemCountProvider.overrideWithValue(0),
+  ];
+}
+
+/// A customer nav tab with the real module's id, icon, priority and
+/// localized label; only the home branch renders a real page, the
+/// other branches are stubs that are never opened in these frames.
+class _CustomerTab extends FeatureModule {
+  _CustomerTab(
+    this.id,
+    this.path,
+    this.priority,
+    this.icon,
+    this.label,
+    this.page,
+  );
+
+  @override
+  final String id;
+  final String path;
+  final int priority;
+  @override
+  final IconData icon;
+  final String Function(AppLocalizations) label;
+  final Widget page;
+
+  @override
+  String name(BuildContext context) => label(AppLocalizations.of(context));
+
+  @override
+  bool get isNavModule => true;
+
+  @override
+  int get navPriority => priority;
+
+  @override
+  StatefulShellBranch? buildBranch() => StatefulShellBranch(
+    routes: [GoRoute(path: path, builder: (context, state) => page)],
+  );
+}
+
+/// Harness-only, same pattern as work_requests_golden_test.dart:
+/// production resolves the AppBar title and chip labels to the
+/// platform font (raw AppTextStyles with no font family), which the
+/// test engine renders as tofu boxes. Force Cairo here so the frame
+/// shows the real Arabic text.
+ThemeData _harnessTheme({required bool dark}) {
+  final base = dark
+      ? AppTheme.darkTheme(fontFamily: 'Cairo')
+      : AppTheme.lightTheme(fontFamily: 'Cairo');
+  return base.copyWith(
+    chipTheme: base.chipTheme.copyWith(
+      labelStyle: base.chipTheme.labelStyle?.copyWith(fontFamily: 'Cairo'),
+      secondaryLabelStyle: base.chipTheme.secondaryLabelStyle?.copyWith(
+        fontFamily: 'Cairo',
+      ),
+    ),
+    appBarTheme: base.appBarTheme.copyWith(
+      titleTextStyle: base.appBarTheme.titleTextStyle?.copyWith(
+        fontFamily: 'Cairo',
+      ),
+    ),
+  );
+}
+
+Widget _homeApp({required bool dark}) {
+  final router = GoRouter(
+    initialLocation: '/home',
+    routes: [
+      FeatureRegistry.instance.buildShellRoute(),
+      GoRoute(
+        path: '/market',
+        builder: (context, state) => const CommerceDiscoveryPage(),
+      ),
+    ],
+  );
+  return ProviderScope(
+    overrides: _overrides(),
+    child: RepaintBoundary(
+      key: const ValueKey('capture'),
+      child: MaterialApp.router(
+        debugShowCheckedModeBanner: false,
+        locale: const Locale('ar'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        theme: _harnessTheme(dark: dark),
+        routerConfig: router,
+      ),
+    ),
+  );
+}
+
+Widget _discoveryApp({required bool dark}) {
+  final router = GoRouter(
+    initialLocation: '/market?type=restaurant',
+    routes: [
+      GoRoute(
+        path: '/market',
+        builder: (context, state) => const CommerceDiscoveryPage(),
+      ),
+    ],
+  );
+  return ProviderScope(
+    overrides: _overrides(),
+    child: RepaintBoundary(
+      key: const ValueKey('capture'),
+      child: MaterialApp.router(
+        debugShowCheckedModeBanner: false,
+        locale: const Locale('ar'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        theme: _harnessTheme(dark: dark),
+        routerConfig: router,
+      ),
+    ),
+  );
+}
+
+/// Pump past the entrance animations (fade-ins, card reveal, shell
+/// tween) and let the real asset/network images decode, without
+/// pumpAndSettle: the discovery carousel keeps a 4s auto-scroll timer
+/// alive on purpose.
+Future<void> _settle(WidgetTester tester, {required bool dark}) async {
+  await tester.pump(const Duration(milliseconds: 100));
+  final ctx = tester.element(find.byKey(const ValueKey('capture')));
+  await tester.runAsync(() async {
+    final brightness = dark ? Brightness.dark : Brightness.light;
+    await precacheImage(AssetImage(HomeGlass.backgroundAsset(brightness)), ctx);
+    await precacheImage(AssetImage(HomeGlass.heroAsset(brightness)), ctx);
+    await precacheImage(
+      AssetImage(
+        dark
+            ? 'assets/branding/logo_horizontal_light.webp'
+            : 'assets/branding/logo_horizontal.webp',
+      ),
+      ctx,
+    );
+    // The widths the premium card (360), the featured MerchantCard
+    // (340) and the most-requested carousel (560) decode at.
+    for (final width in [340, 360, 560]) {
+      await precacheImage(
+        ResizeImage(const NetworkImage(_imageUrl), width: width),
+        ctx,
+      );
+    }
+  });
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// Dispose the tree and flush the carousel's pending auto-scroll
+/// delay so no timer outlives the test.
+Future<void> _teardown(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump(const Duration(seconds: 5));
+  await tester.pump(const Duration(milliseconds: 500));
+}
+
+void main() {
+  setUpAll(() async {
+    await loadGoldenFonts(
+      cairoWeights: const [400, 600, 700, 800, 900],
+      materialIcons: true,
+    );
+    FeatureRegistry.instance
+      ..registerAll([
+        _CustomerTab(
+          'home',
+          '/home',
+          10,
+          Icons.home_outlined,
+          (l10n) => l10n.home,
+          const HomePage(),
+        ),
+        _CustomerTab(
+          'search',
+          '/cart',
+          20,
+          Icons.shopping_cart_outlined,
+          (l10n) => l10n.cart,
+          const Scaffold(body: SizedBox.shrink()),
+        ),
+        _CustomerTab(
+          'orders',
+          '/orders',
+          30,
+          Icons.receipt_long_outlined,
+          (l10n) => l10n.orders,
+          const Scaffold(body: SizedBox.shrink()),
+        ),
+        _CustomerTab(
+          'profile',
+          '/profile',
+          40,
+          Icons.person_outline_rounded,
+          (l10n) => l10n.profile,
+          const Scaffold(body: SizedBox.shrink()),
+        ),
+      ])
+      ..freeze();
+  });
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    HttpOverrides.global = _FakeHttpOverrides(_pizzaBytes());
+    addTearDown(() => HttpOverrides.global = null);
+  });
+
+  for (final dark in [false, true]) {
+    final variant = dark ? 'dark' : 'light';
+
+    testWidgets('home body golden, panel closed (ar $variant)', (tester) async {
+      setGoldenViewport(tester, size: const Size(390, 844));
+      await tester.pumpWidget(_homeApp(dark: dark));
+      await _settle(tester, dark: dark);
+
+      // The approved main screen, panel closed: headline under the
+      // hero, tiles with the label under the icon, the «اكتشف
+      // الأفضل» tabs with الأعلى تقييماً selected, premium cards and
+      // the customer glass nav. The search panel is not open.
+      expect(find.byKey(const ValueKey('home-search-panel')), findsNothing);
+      expect(find.text('دلوقتي .. كل اللي محتاجه'), findsOneWidget);
+      expect(find.text('مطاعم • متاجر • خدمات .. وأكثر'), findsOneWidget);
+      expect(find.text('مطاعم'), findsWidgets);
+      expect(find.text('سوبر ماركت'), findsOneWidget);
+      expect(find.text('اكتشف الأفضل'), findsOneWidget);
+      expect(find.text('الأعلى تقييمًا'), findsOneWidget);
+      expect(find.text('الأكثر طلباً'), findsOneWidget);
+      expect(find.text('المفضلة'), findsOneWidget);
+      expect(find.byType(PremiumMerchantCard), findsWidgets);
+      expect(find.text('كشري أبو طارق'), findsOneWidget);
+      expect(find.byType(NavPillButton), findsNWidgets(4));
+      expect(find.text('الرئيسية'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await expectLater(
+        find.byKey(const ValueKey('capture')),
+        matchesGoldenFile('goldens/home_body_ar_$variant.png'),
+      );
+      await _teardown(tester);
+    });
+
+    testWidgets('restaurants discovery golden (ar $variant)', (tester) async {
+      setGoldenViewport(tester, size: const Size(390, 844));
+      await tester.pumpWidget(_discoveryApp(dark: dark));
+      await _settle(tester, dark: dark);
+
+      // Scroll the real list until the premium tabs and the
+      // horizontal premium cards under them are in frame, as in the
+      // approved restaurants screen.
+      await tester.scrollUntilVisible(
+        find.byType(PremiumDiscoveryTabs),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      // One more nudge so a full card row sits under the tabs.
+      await tester.drag(find.byType(ListView).first, const Offset(0, -160));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(find.byType(PremiumDiscoveryTabs), findsOneWidget);
+      // Scoped to the tabs: «الأكثر طلباً» is also a section header
+      // further up the same list.
+      for (final label in ['الأعلى تقييمًا', 'الأكثر طلباً', 'المفضلة']) {
+        expect(
+          find.descendant(
+            of: find.byType(PremiumDiscoveryTabs),
+            matching: find.text(label),
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(find.byType(PremiumMerchantCard), findsWidgets);
+      expect(tester.takeException(), isNull);
+
+      await expectLater(
+        find.byKey(const ValueKey('capture')),
+        matchesGoldenFile('goldens/restaurants_discovery_ar_$variant.png'),
+      );
+      await _teardown(tester);
+    });
+  }
+}

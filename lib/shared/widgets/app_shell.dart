@@ -12,7 +12,6 @@ import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
-import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/nav_pill_button.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
@@ -117,7 +116,7 @@ class AppShell extends ConsumerWidget {
                           AppSpacing.radiusServiceCard,
                         ),
                         child: Image(
-                          image: Assets.egypt.delwaqtyLogoMark.provider(),
+                          image: const AssetImage('assets/branding/logo_icon.webp'),
                           width: 52,
                           height: 52,
                           fit: BoxFit.contain,

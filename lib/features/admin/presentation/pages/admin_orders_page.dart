@@ -1,5 +1,4 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart';
-import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1150,7 +1149,7 @@ Future<bool> showAdminCancelOrderDialog(
       icon: ClipRRect(
         borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         child: Image(
-          image: Assets.egypt.delwaqtyLogoMark.provider(),
+          image: const AssetImage('assets/branding/logo_icon.webp'),
           width: 52,
           height: 52,
           fit: BoxFit.contain,

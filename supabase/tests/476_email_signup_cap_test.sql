@@ -25,7 +25,15 @@ BEGIN
   r := public.before_user_created_phone_guard(ev);
   ASSERT r #>> '{error,message}' LIKE 'SIGNUP_BUSY%', '476 2: confirmed signups do not count: ' || r::text;
   ASSERT (r #>> '{error,http_code}') = '429', '476 2b: wrong http code';
-  -- Google users do not use the email budget
+  -- Google users do not use the email budget.
+  -- Google is turned ON for this case since 1364: every method defaults off now, so a google event
+  -- under the flags above is refused by the provider allow-list before the cap is ever read, and the
+  -- assertion below would be measuring the wrong thing - it passed for months only because the
+  -- fallback admitted google without anyone saying so. With google explicitly on, a pass here means
+  -- the email cap does not touch a google sign-up.
+  UPDATE public.platform_settings
+     SET feature_flags = '{"auth_methods":{"email":true,"google":true},"email_signup_per_hour":3}'::jsonb
+   WHERE id = 'default';
   r := public.before_user_created_phone_guard(jsonb_set(ev, '{user,app_metadata,provider}', '"google"'));
   ASSERT r = '{}'::jsonb, '476 3: google blocked by email cap: ' || r::text;
   -- email closed still wins

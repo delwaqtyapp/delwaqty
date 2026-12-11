@@ -465,6 +465,24 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
+        /// <summary>
+        /// The cart is a snapshot: an import or a sync pull can mark a
+        /// product unavailable while its line is already rung, and search
+        /// hiding it does not stop the snapshot line being paid. Available
+        /// carries no reason, so it may be a licence withdrawal — re-read
+        /// every line's product before the payment dialog and again after
+        /// it closes (the dialog can stay open across an import), and
+        /// refuse by name. The cart is left exactly as it was.
+        /// </summary>
+        private bool EnsureCartSellable()
+        {
+            var blocked = CartAvailabilityCheck.BlockedLines(_sale.Lines, _products.ById);
+            if (blocked.Count == 0) return true;
+            MessageBox.Show(this, CartAvailabilityCheck.RefusalMessage(blocked),
+                "صنف لم يعد متاحاً", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+
         private async System.Threading.Tasks.Task PayCoreAsync()
         {
             if (!await EnsureSellingAllowedAsync()) return;
@@ -473,6 +491,7 @@ namespace Delwaqty.Pos.Wpf
                 CartNote.Text = "الفاتورة فارغة";
                 return;
             }
+            if (!EnsureCartSellable()) return;
             // The payload carries the server shift id when known, else the
             // local shift op id — the sync engine rewrites it through the
             // shift map before pushing (#117).
@@ -484,6 +503,7 @@ namespace Delwaqty.Pos.Wpf
             // or a suspension — re-evaluate the license AFTER it closes and
             // BEFORE anything is committed.
             if (!await EnsureSellingAllowedAsync()) return;
+            if (!EnsureCartSellable()) return;
 
             // The drawer opens by itself for the first sale of the day. A sale must
             // never wait for a cash count (fail-open), but a sale rung outside a shift

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
 import 'package:delwaqty/core/auth/admin_permission_labels.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Groups where turning a permission ON asks "are you sure?" first and where
@@ -131,7 +132,11 @@ class _AdminPermissionPickerState extends State<AdminPermissionPicker> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.lock_outline_rounded, size: 16, color: cs.primary),
+                Icon(
+                  Icons.lock_outline_rounded,
+                  size: 16,
+                  color: cs.primaryForeground,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -238,7 +243,7 @@ class _AdminPermissionPickerState extends State<AdminPermissionPicker> {
                           count,
                           style: theme.textTheme.labelMedium?.copyWith(
                             color: grantedCount > 0
-                                ? cs.primary
+                                ? cs.primaryForeground
                                 : cs.onSurfaceVariant,
                             fontWeight: FontWeight.w700,
                           ),

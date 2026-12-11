@@ -1697,6 +1697,42 @@ VERDICT: GO
 PRODUCED BY: code reviewer, edited" "HEAD: $other
 VERDICT: GO"
 
+  # read_comments: the verdict record is read in full, or it is refused. A reducer that reads page 1
+  # and calls it the record carries an older GO as if it were the latest, so the case has to see a
+  # verdict that only exists on page 2.
+  cmt_case() { # name want-name-in-joined want-exit stub-pages
+    local name=$1 want=$2 want_rc=$3 pages=$4 d rc got
+    d=$(mktemp -d)
+    # $api is the base URL the real reader builds its paths from, and it is unset here. With set -u
+    # an unset $api makes the call fail and read_comments refuses at page 1 - which looked like a
+    # pagination bug for two runs and was this harness missing a variable.
+    got=$( api="https://stub"; api() {
+        # The patterns end at the page number: "page=1" is a prefix of "page=10", and a glob that
+        # matches the prefix answers every page from 10 upward with a full page - which is how this
+        # stub first sent read_comments to its 50-page cap.
+        case "$1" in
+          *page=1) jq -nc '[range(100) | {id:., body:"VERDICT: GO", user:{login:"delwaqtyapp"}}]' ;;
+          *page=2) printf '%s' "$pages" ;;
+          *) echo '[]' ;;
+        esac
+      }; read_comments 9 "$d/c.json"; echo "rc=$?" )
+    rc=$(printf '%s\n' "$got" | sed -n 's/^rc=//p')
+    if [ "$rc" = "$want_rc" ]; then
+      if [ "$want_rc" != 0 ] || jq -e --arg w "$want" 'map(select(.body | contains($w))) | length > 0' "$d/c.json" >/dev/null 2>&1; then
+        pass=$((pass+1)); echo "PASS  $name"
+      else
+        failn=$((failn+1)); echo "FAIL  $name (page 2 was not joined into the record)"
+      fi
+    else
+      failn=$((failn+1)); echo "FAIL  $name (exit $rc, wanted $want_rc, said: $(printf '%s' "$got" | grep -v '^rc=' | head -1))"
+    fi
+    rm -rf "$d"
+  }
+  cmt_case "zcr1 a verdict that exists only on page 2 is part of the record" "VERDICT: NO-GO" 0 \
+    '[{"id":101,"body":"VERDICT: NO-GO","user":{"login":"delwaqtyapp"}}]'
+  cmt_case "zcr2 a page that is not a list is refused, not treated as the end" "" 1 \
+    '{"message":"API rate limit exceeded"}'
+
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }

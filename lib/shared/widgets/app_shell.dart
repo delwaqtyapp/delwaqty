@@ -116,7 +116,9 @@ class AppShell extends ConsumerWidget {
                           AppSpacing.radiusServiceCard,
                         ),
                         child: Image(
-                          image: const AssetImage('assets/branding/logo_icon.webp'),
+                          image: const AssetImage(
+                            'assets/branding/logo_icon.webp',
+                          ),
                           width: 52,
                           height: 52,
                           fit: BoxFit.contain,

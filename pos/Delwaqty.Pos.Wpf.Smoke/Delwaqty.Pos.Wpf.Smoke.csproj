@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The import screen's smoke test. Not part of the shipped cashier and not in the
+    solution: CI builds and runs it on windows-latest, it opens the real
+    CatalogImportWindow on a fixture file, asserts what the shop must see, and
+    writes a rendered screenshot of the screen as a run artifact.
+
+    A WPF window that has never been rendered is where layout breaks: a column that
+    does not fit, a button under the fold, Arabic reversing the wrong way. This makes
+    a machine look at the screen on every pull request that touches pos/**.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>Delwaqty.Pos.Wpf.Smoke</RootNamespace>
+    <AssemblyName>Delwaqty.Pos.Wpf.Smoke</AssemblyName>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Delwaqty.Pos.Wpf\Delwaqty.Pos.Wpf.csproj" />
+  </ItemGroup>
+</Project>

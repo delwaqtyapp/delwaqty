@@ -21,6 +21,13 @@ MONEY_PATHS=(
   "tool/" ".github/workflows/" "scripts/run_rollback.sh"
   "lib/features/customer/wallet/" "lib/features/_shared/order_payments/"
   "lib/features/admin/financial/"
+  # Measured 2026-12-11: the merchant direct-payment and commission family lives here and every one
+  # of its RPCs was missing from MONEY_RPCS, so a change that moves who gets paid merged on one lane.
+  # The back-office trees are deliberately NOT here: lib/features/admin/presentation, admin_module,
+  # lib/services/admin, lib/data/repositories/admin_repository, lib/core/utils/money_format and
+  # lib/core/errors/commission_rate_reporting display or report a number, they do not decide one, and
+  # a rule that fires on every admin screen is a rule people route around.
+  "lib/features/provider/merchant/"
 )
 # Money by content, for the client trees where a colour change and a money call live side by side.
 # Every name here was measured in the tree at 661cb987; a name that can never fire would make the
@@ -30,6 +37,35 @@ MONEY_RPCS=(
   "admin_settle_customer_refund_from_merchant_insurance" "pos_void_sale" "cashier_sync_push"
   "cashier_daily_close" "wallet_topup" "wallet_pay" "wallet_adjust" "wallet_refund"
   "_wallet_credit" "_platform_credit_grant" "_platform_credit_spend" "_platform_credit_restore"
+  # Re-measured 2026-12-11 against the tree at da42f978, one source line each. The list above had not
+  # been re-measured since 661cb987 and named none of these, which is how a change that decides who
+  # gets paid could merge on one lane.
+  "direct_payment_context"    # lib/features/provider/merchant/data/direct_payments_api.dart:552
+  "direct_payment_payee"      # .../direct_payments_api.dart:604
+  "start_direct_payment"      # .../direct_payments_api.dart:561
+  "driver_direct_orders"      # .../direct_payments_api.dart:554
+  "merchant_confirm_payment_received"      # .../direct_payments_api.dart:610
+  "merchant_report_payment_not_received"   # .../direct_payments_api.dart:614
+  "merchant_propose_delivery_fee"          # .../direct_payments_api.dart:568
+  "driver_respond_delivery_fee"            # .../direct_payments_api.dart:575
+  "merchant_request_commission_topup"      # .../direct_payments_api.dart:693
+  "merchant_list_commission_topups"        # .../direct_payments_api.dart:670
+  "merchant_wallet_status"                 # .../direct_payments_api.dart:631
+  "merchant_receipts"                      # .../direct_payments_api.dart:654
+  "merchant_set_direct_enabled"            # .../direct_payments_api.dart:545
+  "merchant_list_payment_methods"          # .../direct_payments_api.dart:522
+  "merchant_set_payment_method"            # .../direct_payments_api.dart:532
+  "merchant_remove_payment_method"         # .../direct_payments_api.dart:541
+  "get_active_receiving_accounts"          # .../direct_payments_api.dart:618
+  "owner_resolve_direct_dispute"           # .../direct_payments_api.dart:723
+  "owner_set_direct_payment_limits"        # .../direct_payments_api.dart:735
+  "owner_set_direct_payment_live"          # .../direct_payments_api.dart:744
+  "my_wallet_summary"          # lib/features/driver/data/datasources/remote/supabase_driver_platform_data_source.dart:281
+  "my_commission_rate"         # lib/features/provider/merchant/presentation/providers/my_commission_rate_provider.dart:14
+  "my_order_commission"        # .../my_commission_rate_provider.dart:54
+  "admin_payout_limits"        # lib/features/provider/merchant/data/merchant_payouts_api.dart:165
+  "list_commission_rules"      # lib/services/admin/admin_providers.dart:222
+  "admin_list_category_pricing"  # lib/services/admin/admin_providers.dart:241
 )
 CLIENT_PREFIXES=("lib/" "pos/")
 # REQUIRED_CONTEXTS is read from tool/required_contexts_baseline.txt below, after MUTANT is set.
@@ -369,7 +405,7 @@ money_paths_hit() {
 # Not "money_paths_hit | grep -q .": grep -q exits at its first match, the writer can take SIGPIPE,
 # and under pipefail that reads as "no match" - a money diff classed non-money once it names more
 # than ~20 files. Capture first, then test; no pipe, so nothing can be cut off.
-is_money() { [ -n "$(money_paths_hit "$@")" ]; }
+is_money() { [ "$MUTANT" = "all_paths_money" ] && return 0; [ -n "$(money_paths_hit "$@")" ]; }
 
 # verdict_of <body> -> GO|HOLD|NOGO|OTHER, reading only the comment's own opening lines.
 verdict_of() {
@@ -685,7 +721,9 @@ gate() {
       echo "MONEY PATH (client): a line naming a money RPC was added or removed:"
       local row; for row in "${rpc_rows[@]}"; do echo "  ${row%%|*}   (names ${row##*|})"; done
     fi
-    if [ "${#nonproducing[@]}" -lt 2 ]; then
+    local need=2
+    [ "$MUTANT" = "money_needs_three" ] && need=3
+    if [ "${#nonproducing[@]}" -lt "$need" ]; then
       echo "REFUSED: a money-path change needs two distinct APPROVED BY values, neither the producing lane. Found: ${nonproducing[*]:-none}"
       fails=$((fails+1))
       [ "${#nonproducing[@]}" -gt 0 ] || NOVERDICT=1
@@ -942,6 +980,16 @@ APPROVED BY: security reviewer
   run_case "h security produced it, nobody signs as security" 2 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "APPROVED BY: security reviewer"
   run_case "i security produced it, and signs its own security verdict" 2 "$tmp/money.json" "security reviewer" "" "$tmp/i.json" "" "APPROVED BY: security reviewer"
   run_case "j 1256 as it merged: four real paths, one code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/a.json" "" "matched supabase/migrations/"
+  # Measured 2026-12-11. The merchant direct-payment tree decides who gets paid and was not money by
+  # either rule; each of these three is one half of the fix, and the third is the boundary that keeps
+  # the rule from swallowing the back office.
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/provider/merchant/data/direct_payments_api.dart\"]}" > "$tmp/merchant.json"
+  run_case "zmon1 the merchant direct-payment tree is money by path" 2 "$tmp/merchant.json" "CI lane" "" "$tmp/a.json" "" "matched lib/features/provider/merchant/"
+  run_case "zmon2 and a properly approved change there still passes" 0 "$tmp/merchant.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/driver/data/datasources/remote/supabase_driver_platform_data_source.dart\"],\"rpc_hits\":[{\"file\":\"lib/features/driver/data/datasources/remote/supabase_driver_platform_data_source.dart\",\"rpc\":\"my_wallet_summary\"}]}" > "$tmp/driverpay.json"
+  run_case "zmon3 a money RPC named outside the money paths is money by content" 2 "$tmp/driverpay.json" "CI lane" "" "$tmp/a.json" "" "names my_wallet_summary"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/admin/presentation/pages/admin_dashboard_page.dart\"]}" > "$tmp/backoffice.json"
+  run_case "zmon4 a back-office screen stays non-money, so the rule keeps its teeth" 0 "$tmp/backoffice.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "k required context missing" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_none.json" "PENDING: Test (MISSING)"
   run_case "l two lanes, neither security" 2 "$tmp/money.json" "CI lane" "" "$tmp/l.json" "" "APPROVED BY: security reviewer"
   run_case "m required context from another app" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_foreign.json" "comes from app 'other-app'"
@@ -1465,6 +1513,34 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
+  # zmon5 and zmon6: the two ways the money-RPC scan could under-report its own input. Both are
+  # refusals-to-see rather than wrong answers, which is why neither was caught by the cases that
+  # assert a hit is found on a well-formed diff.
+  mdir=$(mktemp -d)
+  # A diff whose LAST line is an added money RPC with no trailing newline: the normal way a function
+  # is appended. `read` returns non-zero at EOF on that line, so without the guard the loop body
+  # never runs for it and the hit is lost.
+  mpatch=$(printf '%s\n%s\n%s' '@@ -1,1 +1,2 @@' ' context' "+  await supabase.rpc('wallet_topup');")
+  # The API hands back .patch as plain text and the scan encodes it itself, so the fixture carries
+  # the diff as text. Storing it pre-encoded made the scan decode base64 and look for RPC names in
+  # base64 - a fixture that would have gone green on a scanner that never read a diff.
+  jq -n --arg f 'lib/features/customer/wallet/x.dart' --arg p "$mpatch" '[{filename:$f, patch:$p}]' > "$mdir/files5.json"
+  money_rpc_scan "$mdir/files5.json" "$mdir/hits5.tsv"
+  if grep -q 'wallet_topup' "$mdir/hits5.tsv"; then pass=$((pass+1)); echo "PASS  zmon5 an added money RPC on an unterminated final diff line is still found"
+  else failn=$((failn+1)); echo "FAIL  zmon5 the last line of the diff was never scanned"; fi
+  # A filename containing a quote. Hand-built JSON made this malformed, the parse fell back to empty,
+  # and every other file's hits went with it - a money PR merging on ordinary lanes.
+  # Through the record builder directly, so this case is independent of the read-tail guard: one
+  # mutant per defect, or neither case says which defect it caught. The quoted filename is the input
+  # that used to turn the whole hit list into malformed JSON.
+  money_rpc_line 'lib/weird"name.dart' "+  await supabase.rpc('wallet_topup');" > "$mdir/hits6.tsv"
+  money_rpc_parse "$mdir/hits6.tsv" > "$mdir/hits6.json"
+  if jq -e '.[] | select(.file == "lib/weird\"name.dart" and .rpc == "wallet_topup")' "$mdir/hits6.json" >/dev/null 2>&1; then
+    pass=$((pass+1)); echo "PASS  zmon6 a filename containing a quote still yields its money-RPC hit"
+  else
+    failn=$((failn+1)); echo "FAIL  zmon6 a quoted filename lost the hit: $(head -c 200 "$mdir/hits6.json")"
+  fi
+  rm -rf "$mdir"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -1493,7 +1569,21 @@ mutations() {
   mutate no_security l
   mutate no_lane_registry z4
   mutate no_sticky_hold d
-  mutate no_money_paths a
+  # Both sides kept. no_money_paths lists zmon1 only: zmon2 and zmon4 assert PASSES, so a mutant
+  # that removes the rule leaves them green, and listing them here made the driver print BAD for
+  # cases that were never supposed to go red under it. Their own mutants are below.
+  mutate no_money_paths a zmon1
+  mutate no_rpc_rule n zmon3
+  # zmon2 and zmon4 assert passes, so a mutant that REMOVES a rule cannot kill them - only a mutant
+  # that over-fires can. all_paths_money calls every diff money (zmon4 is refused), money_needs_three
+  # asks for one more lane than the rule requires (zmon2 is refused). Without these two, two of the
+  # four new cases could not fail, and a case that cannot fail is decoration.
+  mutate all_paths_money zmon4
+  mutate money_needs_three zmon2
+  # The two under-reporting defects: the dropped final diff line, and the quoted filename that turned
+  # the whole hit list into malformed JSON.
+  mutate no_read_tail zmon5
+  mutate raw_json_interp zmon6
   # zc1 alone: removing the cancellation guard must publish on a superseded run and leave zc2 (a
   # genuine death still concludes the check) green. If one mutant killed both, the two behaviours
   # would not be distinguished and the fix would be decoration.
@@ -1502,7 +1592,6 @@ mutations() {
   # run that died, not a run with nothing to do. zc7 stays green, which is what separates "could not
   # decide" from "decided".
   mutate error_reads_as_skip zc5 zc6
-  mutate no_rpc_rule n
   mutate no_staleness u
   mutate no_master_revert u2 u3 u4 u5
   mutate swallow_revert_read_failure v3 v4 v6
@@ -1781,20 +1870,15 @@ live() {
   fi
   jq -s 'add // []' "$dir"/page_*.json > "$dir/files.json"
 
-  local hits="$dir/hits.jsonl"; : > "$hits"
-  jq -r '.[] | select(.filename|test("^(lib|pos)/")) | "\(.filename)\t\((.patch // "")|@base64)"' "$dir/files.json" |
-  while IFS=$(printf '\t') read -r fname b64; do
-    [ -n "$fname" ] || continue
-    printf '%s' "$b64" | base64 -d | while IFS= read -r line; do
-      case "$line" in +++*|---*|@@*) continue ;; +*|-[!-]*) ;; *) continue ;; esac
-      for r in "${MONEY_RPCS[@]}"; do
-        if grep -qE "(^|[^A-Za-z0-9_])$r([^A-Za-z0-9_]|$)" <<<"$line"; then
-          printf '{"file":"%s","rpc":"%s"}\n' "$fname" "$r"
-        fi
-      done
-    done
-  done > "$hits"
-  jq -s 'unique' "$hits" > "$dir/rpc_hits.json" 2>/dev/null || echo '[]' > "$dir/rpc_hits.json"
+  local hits="$dir/hits.tsv"; : > "$hits"
+  if ! money_rpc_scan "$dir/files.json" "$hits"; then
+    echo "REFUSED: the money-RPC scan could not run over the changed-file list, so the gate cannot tell whether this diff names a money RPC"
+    echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+  fi
+  if ! money_rpc_parse "$hits" > "$dir/rpc_hits.json"; then
+    echo "REFUSED: the money-RPC hits could not be read back, so the gate cannot tell whether this diff names a money RPC"
+    echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+  fi
 
   # staleness: commits on the base branch since the merge-base that touch a file this PR changes
   local cmp mb touched
@@ -1879,6 +1963,54 @@ fallback_step_decision() {
   fi
   out=$(bash "$script" --fallback-decide "$outcome" 2>/dev/null) || out=ERROR
   case "$out" in SKIP|PUBLISH|ERROR) echo "$out" ;; *) echo ERROR ;; esac
+}
+
+# money_rpc_scan <files.json> <hits.tsv> -> writes "<file>\t<rpc>" lines; non-zero if the file list
+# cannot be read at all.
+# Two defects lived here, both the same shape: a control that returns less than it was asked for, and
+# a caller that cannot tell.
+#   1. `read` without the `|| [ -n "$line" ]` guard drops the final line when it has no trailing
+#      newline, and the final line of a diff is exactly where an appended function appears.
+#   2. the hits were hand-built JSON, so a filename containing a quote produced malformed JSON, the
+#      parse fell back to empty, and valid money-RPC hits from other files were lost - a money PR
+#      then merging on two ordinary lanes. The output is tab-separated now and jq builds the
+#      objects, so no filename can break the record, and there is no fallback that reads as empty: a
+#      scan that cannot run is a refusal in the caller, never an empty hit list.
+money_rpc_line() { # <file> <diff line> -> hit lines on stdout
+  local fname=$1 line=$2 r
+  case "$line" in +++*|---*|@@*) return 0 ;; +*|-[!-]*) ;; *) return 0 ;; esac
+  for r in "${MONEY_RPCS[@]}"; do
+    if grep -qE "(^|[^A-Za-z0-9_])$r([^A-Za-z0-9_]|$)" <<<"$line"; then
+      if [ "$MUTANT" = "raw_json_interp" ]; then
+        printf '{"file":"%s","rpc":"%s"}\n' "$fname" "$r"
+      else
+        printf '%s\t%s\n' "$fname" "$r"
+      fi
+    fi
+  done
+  return 0
+}
+
+money_rpc_scan() {
+  local files=$1 out=$2 fname b64 line dec
+  if ! jq -e 'type == "array"' "$files" >/dev/null 2>&1; then return 1; fi
+  : > "$out"
+  jq -r '.[] | select(.filename|test("^(lib|pos)/")) | "\(.filename)\t\((.patch // "")|@base64)"' "$files" 2>/dev/null |
+  while IFS=$(printf '\t') read -r fname b64 || [ -n "$fname" ]; do
+    [ -n "$fname" ] || continue
+    dec=$(mktemp); printf '%s' "$b64" | base64 -d 2>/dev/null > "$dec"
+    if [ "$MUTANT" = "no_read_tail" ]; then
+      while IFS= read -r line; do money_rpc_line "$fname" "$line"; done < "$dec"
+    else
+      while IFS= read -r line || [ -n "$line" ]; do money_rpc_line "$fname" "$line"; done < "$dec"
+    fi
+    rm -f "$dec"
+  done >> "$out"
+  return 0
+}
+
+money_rpc_parse() {
+  jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | {file: .[0], rpc: (.[1] // "")}) | unique' "$1"
 }
 
 lane_alias_load

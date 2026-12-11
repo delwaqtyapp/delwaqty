@@ -1288,5 +1288,159 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(1, preview.NewCount);
             Assert.Empty(preview.PharmacyColumns);
         }
+
+        // ---- re-importing a file picture the till already copied
+
+        [Fact]
+        public void Reimporting_The_Same_File_Picture_Is_Unchanged_Not_An_Update_Every_Time()
+        {
+            // The sink copies the shop's picture into the till's own store and keeps the
+            // copy's full path (LocalCatalogImportSink.StorePicture), while the preview
+            // resolves the row's picture to the bare file name in the folder. Comparing
+            // those two strings verbatim made every re-import of the same file announce
+            // an image update that never happened.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.50m, barcode: "6221031234567",
+                    imageUrl: @"C:\Users\shop\AppData\Local\Delwaqty\CatalogImages\tomato.jpg"),
+            };
+            var text = "barcode,name_ar,price,image\r\n6221031234567,طماطم,12.50,tomato.jpg\r\n";
+            var opts = new ImportOptions { ImageFiles = new List<string> { "tomato.jpg" } };
+
+            var preview = CatalogImportRunner.Preview(text, shop, opts);
+
+            Assert.Equal(1, preview.UnchangedCount);
+            Assert.Equal(0, preview.UpdateCount);
+            Assert.Empty(preview.Rows[0].Changes);
+        }
+
+        [Fact]
+        public void Reimporting_An_Auto_Matched_Picture_Is_Unchanged_Too()
+        {
+            // No image cell at all: the folder file named after the barcode is the picture,
+            // and the stored copy of it must compare the same way.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.50m, barcode: "6221031234567",
+                    imageUrl: @"C:\Users\shop\AppData\Local\Delwaqty\CatalogImages\6221031234567.jpg"),
+            };
+            var text = "barcode,name_ar,price\r\n6221031234567,طماطم,12.50\r\n";
+            var opts = new ImportOptions { ImageFiles = new List<string> { "6221031234567.jpg" } };
+
+            var preview = CatalogImportRunner.Preview(text, shop, opts);
+
+            Assert.Equal("barcode-file", preview.Rows[0].ImageSource);
+            Assert.Equal(1, preview.UnchangedCount);
+            Assert.Empty(preview.Rows[0].Changes);
+        }
+
+        [Fact]
+        public void A_Different_File_Picture_Is_Still_An_Update()
+        {
+            // The control that proves the comparison can still tell two pictures apart.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.50m, barcode: "6221031234567",
+                    imageUrl: @"C:\Users\shop\AppData\Local\Delwaqty\CatalogImages\old.jpg"),
+            };
+            var text = "barcode,name_ar,price,image\r\n6221031234567,طماطم,12.50,tomato.jpg\r\n";
+            var opts = new ImportOptions { ImageFiles = new List<string> { "tomato.jpg" } };
+
+            var preview = CatalogImportRunner.Preview(text, shop, opts);
+
+            Assert.Equal(1, preview.UpdateCount);
+            Assert.Contains(preview.Rows[0].Changes, c => c.Field == "image");
+        }
+
+        [Fact]
+        public void A_Stored_Link_Is_Not_The_Same_Picture_As_A_Folder_File_With_Its_Name()
+        {
+            // Only a stored copy path may be read by its file name. A link that happens to
+            // end in the same name is a different picture source, and switching the row to
+            // a folder file is a real change the preview must keep announcing.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.50m, barcode: "6221031234567",
+                    imageUrl: "https://example.com/pictures/tomato.jpg"),
+            };
+            var text = "barcode,name_ar,price,image\r\n6221031234567,طماطم,12.50,tomato.jpg\r\n";
+            var opts = new ImportOptions { ImageFiles = new List<string> { "tomato.jpg" } };
+
+            var preview = CatalogImportRunner.Preview(text, shop, opts);
+
+            Assert.Equal(1, preview.UpdateCount);
+            Assert.Contains(preview.Rows[0].Changes, c => c.Field == "image");
+        }
+
+        [Fact]
+        public void A_Case_Only_Rename_In_The_Folder_Is_Unchanged()
+        {
+            // The folder match is case-insensitive (FindImage), so the stored-copy
+            // comparison is too: UPPER.PNG copied last time and upper.png in the folder
+            // today are the same picture on the till's own filesystem.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.50m, barcode: "6221031234567",
+                    imageUrl: @"C:\Users\shop\AppData\Local\Delwaqty\CatalogImages\UPPER.PNG"),
+            };
+            var text = "barcode,name_ar,price,image\r\n6221031234567,طماطم,12.50,upper.png\r\n";
+            var opts = new ImportOptions { ImageFiles = new List<string> { "upper.png" } };
+
+            var preview = CatalogImportRunner.Preview(text, shop, opts);
+
+            Assert.Equal(1, preview.UnchangedCount);
+            Assert.Empty(preview.Rows[0].Changes);
+        }
+
+        // ---- a column the import does not know
+
+        [Fact]
+        public void An_Unknown_Column_Is_Named_In_The_Preview_And_The_Known_Columns_Still_Work()
+        {
+            // dosage_unit is not a column this import reads. Before this, its value was
+            // dropped with no word to the shop - the silent half of the pharmacy refusal.
+            var text = "barcode,name_ar,price,dosage_unit,supplier_code\r\n"
+                + "6221031234567,طماطم,12.50,قرص,SUP-9\r\n";
+
+            var preview = CatalogImportRunner.Preview(text, null, null);
+
+            Assert.Equal(new[] { "dosage_unit", "supplier_code" }, preview.UnknownColumns);
+            Assert.Equal(1, preview.NewCount);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(12.50m, preview.Rows[0].Price);
+        }
+
+        [Fact]
+        public void An_Unknown_Column_Does_Not_Break_An_Unchanged_Row()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.50m, barcode: "6221031234567"),
+            };
+            var text = "barcode,name_ar,price,dosage_unit\r\n6221031234567,طماطم,12.50,قرص\r\n";
+
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+
+            Assert.Equal(new[] { "dosage_unit" }, preview.UnknownColumns);
+            Assert.Equal(1, preview.UnchangedCount);
+            Assert.Equal(0, preview.RejectedCount);
+        }
+
+        [Fact]
+        public void Known_And_Pharmacy_Columns_Are_Never_Reported_As_Unknown()
+        {
+            // Case variants of known names are known (the header map is case-insensitive),
+            // an empty header cell names nothing, a repeated unknown name is named once,
+            // and the five pharmacy columns keep their own refusal instead of landing here.
+            var text = "Barcode,NAME_AR,Price,,dosage_unit,Dosage_Unit,scientific_name,form,concentration,pack_size,prescription\r\n"
+                + "6221031234567,طماطم,12.50,,قرص,قرص,,,,,\r\n";
+
+            var preview = CatalogImportRunner.Preview(text, null, null);
+
+            Assert.Equal(new[] { "dosage_unit" }, preview.UnknownColumns);
+            Assert.Empty(preview.PharmacyColumns);
+            Assert.Equal(1, preview.NewCount);
+            Assert.Equal(0, preview.RejectedCount);
+        }
     }
 }

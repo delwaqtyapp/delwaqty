@@ -284,6 +284,13 @@ SELF_TEST_CASES = [
 ]
 
 
+def error_annotation(line):
+    # GitHub decodes %XX in workflow-command data, so a literal %0A inside a parsed field would
+    # render as a line break within the annotation text. Escaping % closes even that; the rest of
+    # the sentence stays readable as written.
+    return '::error::%s' % line.replace('%', '%25')
+
+
 def self_test():
     # The failures list is read once, at the end, after every check has run. It used to be read
     # in the middle: the argument case was added below that return, so its failure was appended,
@@ -319,12 +326,22 @@ def self_test():
     if not ok:
         failures.append('an empty --pr returned %d, wanted 3' % code)
 
+    # The annotation case: a literal %0A in the sentence must reach GitHub escaped, or it renders
+    # as a line break inside the annotation. This is the one assertion for the ::error:: line.
+    checks += 1
+    ok = error_annotation('no verdict %0A forged') == '::error::no verdict %250A forged'
+    print('%-4s %-46s' % ('ok' if ok else 'FAIL', 'the annotation escapes a literal %'))
+    if not ok:
+        failures.append('the annotation did not escape a literal %%: %r'
+                        % error_annotation('no verdict %0A forged'))
+
     if failures:
         print('\nSELF-TEST FAILED - %d of %d checks did not fire as expected:\n%s'
               % (len(failures), checks, '\n'.join(failures)))
         return 1
 
-    print('\nself-test: %d table cases, %d red and %d green, plus the argument case: '
+    print('\nself-test: %d table cases, %d red and %d green, plus the argument and '
+          'annotation cases: '
           '%d checks, every one fired as expected'
           % (len(SELF_TEST_CASES),
              sum(1 for c in SELF_TEST_CASES if c[4] != 0),
@@ -394,6 +411,14 @@ def main(argv=None):
     print('pull request #%d at head %s' % (number, pr['head']['sha']))
     for line in lines:
         print(line)
+    # A red with no reason on it is a red nobody can attribute. On the pull_request path Actions
+    # gives this job's own check run no output of its own - so the sentence this check exists to
+    # say ("no verdict on head <sha>") was only ever reaching the job log. (`PR verdict` is not a
+    # required context; `verdict-lanes` is - the annotation is for the reader, not for branch
+    # protection.) An annotation attaches to the job's check run, so the reason lands on the run
+    # the reader is already looking at, and no second check run is created to disagree with it.
+    if code != 0:
+        print(error_annotation(lines[0]))
     print('  what this does not prove: that the verdict is right, or that the workflow was not '
           'edited by the account it guards')
 

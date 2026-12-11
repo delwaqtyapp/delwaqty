@@ -54,6 +54,10 @@ BEGIN
   -- No matching rule for our fixtures: deactivate the seeded defaults in-transaction.
   UPDATE public.commission_rules SET is_active = false
    WHERE entity_type = 'account_type' AND entity_key IN ('merchant','driver','provider');
+  -- 901: the ladder reads commission_rates too, so the platform rows have to go
+  -- with the rules, or the till would settle at the seeded rate and the flag
+  -- this file asserts would never be written.
+  DELETE FROM public.commission_rates WHERE entity_type IN ('merchant','driver','provider');
 
   -- ── N5a: flagged sale, still no rule → backfill reports still_missing ──
   PERFORM set_config('request.jwt.claim.sub', mo::text, true);

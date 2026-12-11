@@ -1465,6 +1465,18 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
+  # The step summary's heading. The defect this replaces printed "command not found" beside a
+  # successful run and dropped the sha from the heading, which is why the summary is a case now.
+  local sh_out sh_errf sh_err rc_sh
+  sh_errf="$tmp/sh_err.txt"
+  sh_out=$(summary_header 1767 abc1234 2>"$sh_errf"); rc_sh=$?
+  sh_err=$(cat "$sh_errf" 2>/dev/null)
+  if [ "$rc_sh" = 0 ] && [ "$sh_out" = '## merge gate: #1767 at `abc1234`' ] && [ -z "$sh_err" ]; then
+    pass=$((pass+1)); echo "PASS  zsum1 the summary heading prints the head and runs nothing"
+  else
+    failn=$((failn+1)); echo "FAIL  zsum1 the summary heading exited $rc_sh with '$sh_out' and stderr '${sh_err:-nothing}'"
+  fi
+
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -1542,6 +1554,7 @@ mutations() {
   mutate baseline_missing_ok zctx4
   mutate self_written_required zctx1
   mutate no_anchoring zab zac zad zae zaf zag
+  mutate summary_backtick zsum1
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -1724,6 +1737,21 @@ revert_refusal() {
   return $rc
 }
 
+# summary_header <pr number> <head> -> the step summary's heading line.
+# A backtick inside a double-quoted string is a command substitution, not punctuation. The line this
+# replaces ran the head sha as a command: it wrote "command not found" into the log beside a
+# successful gate run, and printed the heading with no sha in it at all. A run that succeeded while
+# printing an error about itself has told you something is wrong, and "not in this diff, no effect on
+# the verdict" was right about the PR and wrong about the summary. printf with a single-quoted format
+# is the fix: the backticks are data.
+summary_header() {
+  if [ "$MUTANT" = "summary_backtick" ]; then
+    echo "## merge gate: #$1 at `$2`"
+    return 0
+  fi
+  printf '## merge gate: #%s at `%s`\n' "$1" "$2"
+}
+
 judge_head() { # <dir> [approved] [produced_raw]
   local dir=$1 approved=${2:-} produced_raw=${3:-} head produced ngo
   head=$(jq -r .head "$dir/pr.json")
@@ -1831,7 +1859,7 @@ live() {
   # about it - is made by judge_head(), the same function the self-test's run_case() calls.
   local rc; judge_head "$dir"; rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at `$head`"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    { summary_header "$n" "$head"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
   fi
   rm -rf "$dir"
   return $rc

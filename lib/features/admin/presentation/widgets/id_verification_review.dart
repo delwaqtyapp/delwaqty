@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/platform/secure_screen.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/features/admin/presentation/providers/id_verification_providers.dart';
@@ -70,7 +71,10 @@ class IdVerificationCard extends StatelessWidget {
                   color: cs.primary.withValues(alpha: 0.10),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.person_outline_rounded, color: cs.primary),
+                child: Icon(
+                  Icons.person_outline_rounded,
+                  color: cs.primaryForeground,
+                ),
               ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
@@ -411,7 +415,7 @@ class _IdVerificationDetailSheetState
                     _imageExt.hasMatch(path)
                         ? Icons.image_outlined
                         : Icons.picture_as_pdf_outlined,
-                    color: cs.primary,
+                    color: cs.primaryForeground,
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(child: Text(l10n.workRequestIdCard)),

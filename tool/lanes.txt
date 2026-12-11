@@ -3,25 +3,56 @@
 # The gate subtracts the producing lane from the approving set by name. A producer it has never
 # heard of therefore subtracts nothing, and two other lane names satisfy the two-lane rule on a
 # change whose producer nobody can name. This file is that name space: one lane per line, matched
-# case- and spacing-insensitively, `#` starts a comment. A PRODUCED BY or APPROVED BY value that
-# is not on this list is a refusal in the gate, not a pass.
+# after the canonicalisation described below, `#` starts a comment. A PRODUCED BY or APPROVED BY
+# value that is not on this list is a refusal in the gate, not a pass - on both fields. Until
+# 2026-12-10 the gate checked only PRODUCED BY, so the sentence above was true of half its inputs:
+# a money-path change was carried by one real lane and any string, measured as GATE PASS with
+# `APPROVED BY: ghost lane` beside the security GO.
 #
 # Adding a lane is a one-line change to a file under tool/, which the gate already treats as a
 # money path: it needs two lanes' GOs and the security lane like any other tool/ change.
 #
-# Names below are the strings that verdicts and commits on this repository have actually used.
+# ---------------------------------------------------------------------------------------------
+# SECTIONS. The file is read in two sections and the gate reads them differently.
 #
-# `delwaqtyapp` is not a lane. It is the account that posts the verdicts through the API, and
-# twelve verdict comments on six pull requests have carried it as a PRODUCED BY. It is listed so
-# those verdicts do not change meaning retroactively, not because the merge account produces
-# changes: a change "produced by delwaqtyapp" is a change nobody signed for. A new verdict should
-# name the lane that wrote the change.
-# `instinct` is the git author identity on commits written before the lanes were named - both
-# commits on #1527 carry it, and two GO verdicts at that head name it as PRODUCED BY. It is on
-# this list because the registry's rule is "a name that has actually been used", not because it
-# says who did the work: a change produced under it is a change nobody signed for, and a new
-# verdict should name the lane instead.
-instinct
+#   [section: lanes]
+#       A lane. Usable as PRODUCED BY and as APPROVED BY.
+#
+#   [section: producers-only]
+#       A historical appendix. Usable as PRODUCED BY only, and refused as APPROVED BY. Every entry
+#       here exists so an old verdict, or a pull request reopened after its head moved, keeps the
+#       meaning it had when it was written. None of them can approve anything: a change produced
+#       under one of these names is a change nobody signed for, and letting such a name serve as
+#       one of the two approvals is the opposite of what it means.
+#
+# An entry before the first marker is a lane, so a file whose markers are lost or mistyped behaves
+# as it did before the sections existed, rather than as an empty registry that refuses everything
+# or a flat list that accepts everything. A marker is a line of exactly `[section: <name>]`.
+#
+# SPELLING. An entry and the value a verdict wrote are compared after the gate folds case, runs of
+# spaces, hyphens and underscores to one key, and drops a leading `delwaqty ` and a trailing
+# ` lane`. So `Delwaqty CI`, `delwaqty-ci`, `delwaqty ci lane` and `ci lane` are one lane, and a
+# lane cannot produce under one spelling and approve under another. Both spellings stay on the list
+# below where both were used: the folding is what makes them one lane, not the deletion of a line.
+#
+# A NEW LANE CANNOT REGISTER ITSELF. The gate reads this file from the BASE commit's tree -
+# merge-gate.yml checks out `ref: steps.base.outputs.sha` at fetch-depth 1, and merge_gate.sh
+# builds LANE_LIST from the directory of the script it is running, which comes from that same
+# checkout. So a pull request that adds its own lane here and then writes a verdict under that
+# name is judged against the registry of the commit it is based on, and the verdict is refused
+# at the producer check, and the change cannot merge until a registration has landed ahead of it.
+# The remedy is this sentence: a lane's registration must land FIRST, in a pull request produced
+# by a lane the base tree already knows. The order is a property of where the gate reads this
+# file from, not of any one change, so it holds for every lane added from here on.
+#
+# KNOWN LIMIT, NOT FIXED HERE. The gate reads the login that posted a verdict and cannot tell who
+# typed it: any holder of the posting account can write `APPROVED BY: security reviewer`. This
+# registry makes the names mean something; it does not authenticate them, and nothing in this file
+# or in the gate should be read as solving that. It is an authorship problem, and a naming list
+# cannot answer it.
+# ---------------------------------------------------------------------------------------------
+
+[section: lanes]
 
 cashier-lane
 money chain lane
@@ -30,52 +61,31 @@ delwaqty ci lane
 delwaqty fix lane
 code reviewer
 security reviewer
-delwaqtyapp
+production restore lane
+glass-home lane
 
-# --- Audit 2026-12-09: producers that were missing ---------------------------------
-#
-# Every name below is the author of a real pull request head that this list did not know,
-# found by reading the repository rather than by waiting for a refusal to name it.
-#
-#   A. a `PRODUCED BY` value in a verdict comment on an open pull request, or the author of
-#      an open pull request's head commit. These are live: a verdict already carries the name,
-#      so a refusal would be a formatting complaint about a real review.
-#   B. the author of the head commit of a merged pull request on master - the second parent of
-#      each merge commit, plus the `(#N)` squash commits. These are here so an old verdict, or a
-#      pull request reopened after its head moved, is not refused as a change nobody can attribute.
-#
-# Not added, deliberately: `root`, and any name that authors only commits that were never the
-# head of a pull request. A name this list does not know is refused, which is the safe direction;
-# adding one later is a line here.
-
-# A. live names
+# The strings verdicts and commits on this repository have actually used, kept as they were used.
+# A name that is a lane under one spelling and a different string under another is one lane: see
+# SPELLING above.
 Delwaqty UI acceptance keeper
 Delwaqty CI
 Instinct Agent
-task agent
-keeper
-Delwaqty keeper lane
-Delwaqty DB keeper
 arrival-penalty lane
 money chain
-Elsayed Mohamed
 
-# B. authors of merged pull request heads
 Delwaqty DB lane
 captain-onboarding-agent
 cashier-team
 Delwaqty PR triage squad
-delwaqty-agent
 delwaqty-ci
-ui
-Instinct (for Elsayed)
-Delwaqty agent
-agent
 Delwaqty merge lane
 cashier-agent
 Delwaqty applier lane
-elsayed
 Instinct CI team
+# `Delwaqty DB keeper` is a real lane and is the producer of #1617. It canonicalises to
+# `db keeper`, not to `keeper`: there is no trailing ` lane` and the leading `delwaqty ` is
+# dropped. Removing the bare `keeper` line does not touch it.
+Delwaqty DB keeper
 Instinct P2
 merge lane
 Delwaqty renumber lane
@@ -85,7 +95,77 @@ Delwaqty wallet lane
 Delwaqty Bot
 review-agent
 decision-team
-749 attribution fix
 delwaqty-bot
 Instinct Builder
 Delwaqty Platform
+
+[section: producers-only]
+
+# `delwaqtyapp` is not a lane. It is the account that posts the verdicts through the API, and
+# twelve verdict comments on six pull requests have carried it as a PRODUCED BY. It is listed so
+# those verdicts do not change meaning retroactively, not because the merge account produces
+# changes: a change "produced by delwaqtyapp" is a change nobody signed for. A new verdict should
+# name the lane that wrote the change. It cannot approve.
+delwaqtyapp
+
+# `instinct` is the git author identity on commits written before the lanes were named - both
+# commits on #1527 carry it, and two GO verdicts at that head name it as PRODUCED BY. It is on
+# this list because the registry's rule is "a name that has actually been used", not because it
+# says who did the work: a change produced under it is a change nobody signed for, and a new
+# verdict should name the lane instead. It cannot approve.
+instinct
+
+# A real PRODUCED BY value that is not a lane: kept so a verdict already carrying it keeps its
+# meaning, and refused as an approval.
+#
+#   Elsayed Mohamed / elsayed / Instinct (for Elsayed)
+#       The owner. On this repository the git author field names one human under three addresses
+#       and the committer is a shared identity, so `PRODUCED BY: Elsayed Mohamed` is not a claim
+#       that the founder wrote the change - it is the true statement that the author field names
+#       him and no lane. A change nobody signed for, which is what this appendix is for. In the
+#       lanes section it was dangerous, because his name could serve as one of the two approvals on
+#       his own change; here it cannot approve anything.
+#   task agent / keeper / ui / Delwaqty agent / delwaqty-agent / Delwaqty keeper lane
+#       Role words that appear as PRODUCED BY values on real heads: `task agent` on #1609 and
+#       #1601, `keeper` on #1513 and #1589. They fold to `task agent`, `keeper`, `ui` and `agent`.
+#       None of them names a lane that can be held to a review, so none of them may approve.
+#
+# Measured on 2026-12-10: of the first 100 open pull requests, 23 have a head commit authored under
+# one of these strings - 19 `Elsayed Mohamed`, 2 `task agent`, 2 `keeper`. That is an upper bound:
+# the gate refuses on the PRODUCED BY line in a verdict, not on the git author, and the list
+# endpoint returned exactly 100 at limit 100, so the real number may be higher. This appendix
+# exists so those verdicts do not become refusals for a bookkeeping reason.
+Elsayed Mohamed
+elsayed
+Instinct (for Elsayed)
+task agent
+keeper
+ui
+Delwaqty agent
+delwaqty-agent
+Delwaqty keeper lane
+
+# Deleted, not moved, and refused if a verdict uses it again:
+#
+#   749 attribution fix          a commit subject, never an identity. A commit subject in a
+#                                producer field is a name that looks like work.
+#
+# Not added, deliberately: `root`, and any name that authors only commits that were never the head
+# of a pull request. A name this list does not know is refused, which is the safe direction; adding
+# one later is a line here.
+
+# ---------------------------------------------------------------------------------------------
+# ALIASES. A lane that verdicts have named under a second spelling, where the fold above does not
+# bring the two together on its own. `<alias> = <lane>`, both sides folded the same way a verdict
+# value is, and the two names are ONE lane: they satisfy one approval, not two.
+#
+# This is deliberately not a second entry in [section: lanes]. `security lane` folds to `security`
+# and the lane is `security reviewer`; adding `security lane` above would register a second key, and
+# one lane posting under both spellings would satisfy the two-lane rule on a money-path change by
+# itself. An alias maps the spelling onto the one lane; it never creates a lane.
+# This table is CLOSED. One line is here, and a spelling does not get a line by default: a new entry
+# needs a reason and a case in the pull request that adds it, the way this one has both. A table that
+# grows by default becomes a dictionary of every misspelling the lanes ever produced, and each entry
+# is another name that can approve a change.
+[section: aliases]
+security lane = security reviewer

@@ -3,8 +3,12 @@
 -- legacy admin mutators (all return 42501), cannot call the renamed _legacy_ bodies, still reads
 -- the tables, and the owner passes the gate.
 -- 885: the five wrappers it re-gated (region-assign x3, role-assign x2) deny a codeless
--- admin with APPOINT_NO_PERMISSION; the creation wrappers and the rest still say
--- 'forbidden: owner only'. The per-wrapper expectation lives in section 1.
+-- admin with APPOINT_NO_PERMISSION; the rest still say 'forbidden: owner only'. The per-wrapper
+-- expectation lives in section 1.
+-- 1304: create_admin_account and admin_apply_role_template are revoked from authenticated, so
+-- those two are refused at the door ('permission denied for function') instead of by their guard.
+-- The owner's own call is refused the same way in section 4, and that is asserted rather than
+-- tolerated.
 BEGIN;
 DO $$
 DECLARE
@@ -51,14 +55,20 @@ BEGIN
       -- wrappers must fail on their own gate, not inside the legacy body; the _legacy_ call fails on EXECUTE privilege
       -- 885: the five appointing wrappers it re-gated refuse with APPOINT_NO_PERMISSION
       -- (the action's own code is missing); creation and the rest stay owner-only.
+      -- 1304: create_admin_account and admin_apply_role_template are revoked from
+      -- authenticated, so those two are refused at the door and never reach their
+      -- guard. Both are 42501, so the expected message is what separates them, and
+      -- the guard behind the door is asserted in 885 case 9 and in the 1304 test.
       IF f NOT LIKE '%_legacy_%' THEN
         v_expected := CASE
-          WHEN f ~ 'admin_assign_region_by_id|assign_admin_region\(|admin_set_user_role|admin_apply_role_template'
+          WHEN f ~ 'create_admin_account|admin_apply_role_template'
+            THEN 'permission denied for function'
+          WHEN f ~ 'admin_assign_region_by_id|assign_admin_region\(|admin_set_user_role'
             THEN 'APPOINT_NO_PERMISSION'
           ELSE 'forbidden: owner only'
         END;
-        IF SQLERRM <> v_expected THEN
-          RAISE EXCEPTION 'wrong denial for %: %', f, SQLERRM;
+        IF position(v_expected in SQLERRM) = 0 THEN
+          RAISE EXCEPTION 'wrong denial for %: % (expected %)', f, SQLERRM, v_expected;
         END IF;
       END IF;
     END;
@@ -98,8 +108,20 @@ BEGIN
     BEGIN
       EXECUTE replace(replace(f,'%A%',a::text),'%T%',t::text);
     EXCEPTION WHEN OTHERS THEN
-      -- any error raised after the gate is fine here; the gate's own denial is not
-      IF SQLERRM = 'forbidden: owner only' THEN RAISE EXCEPTION 'owner blocked by gate: %', f; END IF;
+      -- any error raised after the gate is fine here; the gate's own denial is not.
+      -- 1304 revoked EXECUTE on create_admin_account and admin_apply_role_template
+      -- from authenticated, and the owner is authenticated like any other client,
+      -- so for those two the ACL refusal is the expected outcome. It is asserted
+      -- as such rather than tolerated: before this, the check only raised on the
+      -- exact string 'forbidden: owner only', so a permission-denied refusal would
+      -- have read as "the gate let the owner through" and gone vacuous.
+      IF f ~ 'create_admin_account|admin_apply_role_template' THEN
+        IF SQLERRM NOT LIKE '%permission denied for function%' THEN
+          RAISE EXCEPTION '1304: the owner was refused % by something other than the revoked grant: %', f, SQLERRM;
+        END IF;
+      ELSIF SQLERRM = 'forbidden: owner only' OR SQLERRM = 'APPOINT_NO_PERMISSION' THEN
+        RAISE EXCEPTION 'owner blocked by gate: % (%)', f, SQLERRM;
+      END IF;
     END;
   END LOOP;
   -- the owner reaches the legacy body through the wrapper and the work happens (grant row written)

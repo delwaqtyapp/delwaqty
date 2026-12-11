@@ -30,6 +30,11 @@ on:
         required: false
         default: ''
         type: string
+      update_goldens:
+        description: 'Run flutter test --update-goldens on the golden test file and upload the generated goldens as an artifact. No push, no secrets. False runs nothing extra.'
+        required: false
+        default: 'false'
+        type: boolean
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # PRs cancel their own earlier heads; a master push must never be cancelled by
@@ -380,6 +385,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The merge gate's own rules, in a REQUIRED context. merge-gate-tests.yml already runs this
+      # suite, but that workflow is not a required status check, so a red self-test there cannot
+      # block a merge - a rule with a test that cannot stop anything. This is the same suite in the
+      # context the gate requires, and it carries the assertion that the gate reads its registry
+      # from the pull request's base commit. No fixture can express that one: gate() cannot see the
+      # pull request's registry at all, so it is asserted against .github/workflows/merge-gate.yml
+      # itself and proved by copies of that file with each property removed.
+      - name: The merge gate's own rules, and the anchoring of the workflow that runs it
+        run: bash tool/merge_gate.sh --self-test
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -582,6 +596,49 @@ jobs:
           # nothing but files this run staged, so there is nothing to hide from.
           include-hidden-files: true
           if-no-files-found: ignore
+          retention-days: 14
+
+  update-goldens:
+    # Manual only: runs flutter test --update-goldens on the golden test file
+    # and uploads the generated goldens as an artifact. It never pushes and
+    # needs no write token and no secret: the lane downloads the artifact and
+    # commits the images via the API, the same path every golden has taken.
+    # It runs only on workflow_dispatch with update_goldens=true, so push and
+    # pull_request runs are unaffected and the job never reports a required
+    # check. The golden file it writes is the one the PR's tests point at.
+    name: Update goldens
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.update_goldens == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      # The hook skips the download when the file already exists in its shared
+      # output dir, so cache that dir (keyed on the lockfile). Same as Test.
+      - name: Cache PDFium binary
+        uses: actions/cache@v4
+        with:
+          path: .dart_tool/hooks_runner/shared/pdfium_dart
+          key: pdfium-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+      # The golden test renders widgets that import generated code, so codegen
+      # runs here exactly as in the Test job.
+      - name: Generate code
+        run: dart run build_runner build --delete-conflicting-outputs
+      - name: Update goldens
+        run: flutter test --update-goldens test/features/customer/home/home_search_panel_golden_test.dart
+      - name: Upload generated goldens
+        # Same shape as the golden-failures upload: the artifact is the
+        # evidence, and the lane commits it via the API after looking at it.
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-goldens
+          path: test/features/customer/home/goldens/
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 14
 
   gitleaks:

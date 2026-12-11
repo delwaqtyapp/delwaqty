@@ -80,7 +80,7 @@
                                    Foreground="{DynamicResource TextSub}"/>
                         <Border CornerRadius="12" BorderThickness="1" Background="{DynamicResource TileBg}"
                                 BorderBrush="{DynamicResource TileBorder}">
-                            <TextBox x:Name="StockBox" Style="{StaticResource FieldBox}" Text="0"
+                            <TextBox x:Name="StockBox" Style="{StaticResource FieldBox}"
                                      Foreground="{DynamicResource TextMain}"/>
                         </Border>
                     </StackPanel>

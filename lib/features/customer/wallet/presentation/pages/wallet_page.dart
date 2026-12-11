@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
+import 'package:delwaqty/features/customer/wallet/wallet_flags.dart';
 import 'package:delwaqty/features/customer/wallet/wallet_module.dart';
 import 'package:delwaqty/features/customer/wallet/domain/entities/wallet_transaction.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -55,6 +56,11 @@ class WalletPage extends ConsumerWidget {
 
     final balanceAsync = ref.watch(walletBalanceProvider(userId));
     final transactionsAsync = ref.watch(walletTransactionsProvider(userId));
+
+    // Off until the wallet can be spent: a top-up takes real money and
+    // credits a balance nothing debits. The tile is not drawn, and the
+    // transaction tile takes the row on its own.
+    final topUpEnabled = ref.watch(walletTopUpEnabledProvider);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.wallet)),
@@ -142,16 +148,19 @@ class WalletPage extends ConsumerWidget {
               delay: const Duration(milliseconds: 100),
               child: Row(
                 children: [
-                  Expanded(
-                    child: _QuickAction(
-                      icon: Icons.add_rounded,
-                      label: l10n.topUp,
-                      subtitle:
-                          '${l10n.paymentInstapay} • ${l10n.paymentVodafoneCash}',
-                      onTap: () => context.push('/wallet/topup'),
+                  if (topUpEnabled) ...[
+                    Expanded(
+                      child: _QuickAction(
+                        key: const Key('wallet_topup_tile'),
+                        icon: Icons.add_rounded,
+                        label: l10n.topUp,
+                        subtitle:
+                            '${l10n.paymentInstapay} • ${l10n.paymentVodafoneCash}',
+                        onTap: () => context.push('/wallet/topup'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: AppSpacing.d12),
+                    const SizedBox(width: AppSpacing.d12),
+                  ],
                   Expanded(
                     child: _QuickAction(
                       icon: Icons.receipt_long_rounded,
@@ -184,8 +193,10 @@ class WalletPage extends ConsumerWidget {
                       icon: Icons.receipt_long_outlined,
                       title: l10n.noTransactions,
                       message: l10n.topUpToGetStarted,
-                      actionLabel: l10n.topUp,
-                      onAction: () => context.push('/wallet/topup'),
+                      actionLabel: topUpEnabled ? l10n.topUp : null,
+                      onAction: topUpEnabled
+                          ? () => context.push('/wallet/topup')
+                          : null,
                     );
                   }
                   return Column(
@@ -226,6 +237,7 @@ class WalletPage extends ConsumerWidget {
 
 class _QuickAction extends StatelessWidget {
   const _QuickAction({
+    super.key,
     required this.icon,
     required this.label,
     this.subtitle,

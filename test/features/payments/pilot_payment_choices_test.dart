@@ -213,17 +213,20 @@ void main() {
         await tester.tap(find.text(l10n.placeOrder));
         await tester.pumpAndSettle();
 
-        // The checkout refuses: it stays on the page, shows the message
-        // the customer can read, and offers the Top Up action.
+        // The checkout refuses: it stays on the page and shows the message
+        // the customer can read.
         expect(orderRepo.calls, 1);
         expect(find.text(l10n.placeOrder), findsOneWidget);
         expect(find.text(l10n.walletPaymentFailed), findsOneWidget);
+        // Top-up is off (wallet_flags.dart): nothing in the app spends a
+        // balance, so the snackbar must not offer a way to fund one. The
+        // action returns with kWalletTopUpEnabled.
         expect(
           find.descendant(
             of: find.byType(SnackBar),
             matching: find.text(l10n.topUp),
           ),
-          findsOneWidget,
+          findsNothing,
         );
 
         // Flush the snackbar's tracking timer so the tree disposes cleanly.

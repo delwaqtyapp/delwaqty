@@ -8,6 +8,7 @@ import 'package:delwaqty/features/customer/wallet/data/repositories/wallet_repos
 import 'package:delwaqty/features/customer/wallet/domain/entities/wallet_balance.dart';
 import 'package:delwaqty/features/customer/wallet/domain/entities/wallet_transaction.dart';
 import 'package:delwaqty/features/customer/wallet/presentation/pages/wallet_page.dart';
+import 'package:delwaqty/features/customer/wallet/wallet_flags.dart';
 import 'package:delwaqty/features/customer/wallet/presentation/pages/wallet_topup_page.dart';
 import 'package:delwaqty/features/customer/wallet/presentation/pages/wallet_transactions_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -83,6 +84,16 @@ class WalletModule extends FeatureModule {
       routes: [
         GoRoute(
           path: 'topup',
+          // A notification deep link resolves `/wallet/topup` because the
+          // `/wallet` channel matches deeper paths, so the route refuses the
+          // same way the tiles do while top-up is off. It reads the provider
+          // rather than the constant so one switch governs every entry and a
+          // test can prove both branches.
+          redirect: (context, state) =>
+              ProviderScope.containerOf(context)
+                  .read(walletTopUpEnabledProvider)
+              ? null
+              : '/wallet',
           builder: (context, state) => const WalletTopUpPage(),
         ),
         GoRoute(

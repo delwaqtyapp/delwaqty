@@ -36,6 +36,12 @@ on:
       # has moved past, and that refusal is the only thing between the entry point and a verdict
       # about a commit nobody is on.
       - 'tool/gate_dispatch_guard.sh'
+      # The comment-path decision. The gate calls this script for every comment event, and the
+      # cases that prove its three rules call the same script - so a change here is a change to
+      # the behaviour the suite exists to pin, and a path filter that misses it would let the
+      # script move with no test running. The suite already failed this way once: a rewrite of the
+      # publication logic landed with the self-test still green.
+      - 'tool/gate_comment_decision.sh'
       # The step that turns a decision into the required check run is shell inside the workflow,
       # so a change to it needs a test that runs it. Without this line a rewrite of the publication
       # logic would land with the self-test still green, which is what happened three times tonight.

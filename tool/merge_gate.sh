@@ -226,6 +226,19 @@ verdict_seq() { # <dir> <idx>
   if [ "$up" -gt "$at" ]; then printf '%s' "$up"; else printf '%s' "$at"; fi
 }
 
+# verdict_posted_seq <dir> <idx> -> when the comment was POSTED, from created_at alone.
+#
+# The HOLD-answer rule is a question about posting, not about edits: a HOLD is a person stopping the
+# merge and saying why, and an edit to an earlier GO cannot answer it, because the HOLD was written
+# against the state that edit now changes. So this reader ignores updated_at entirely, and a comment
+# with no creation time has no place in the order.
+verdict_posted_seq() { # <dir> <idx>
+  local at
+  at=$(jq -r --argjson i "$2" '.[$i].at // empty' "$1/comments.json")
+  [ -n "$at" ] || return 1
+  printf '%s' "$at"
+}
+
 # producer_field <body> -> the PRODUCED BY line with its carriage return kept. canon_set is the one
 # place that trims the producer, and the no_cr_producer_strip mutant is what proves that trim is
 # load-bearing, so this reader must not trim it on the way in. The fence and quote rules are the ones
@@ -708,7 +721,9 @@ gate() {
             go_lanes+=("$lane_key")
           fi
         fi ;;
-      HOLD) hold_lanes+=("$lane|$cid|${vseq:-0}") ;;
+      HOLD)
+        vpost=$(verdict_posted_seq "$dir" "$idx" || echo 0)
+        hold_lanes+=("$lane|$cid|${vseq:-0}|${vpost:-0}") ;;
       NOGO)
         # A NO-GO that names no head cannot be superseded and cannot be ignored. The reduction is
         # built from verdicts that name this head, so a headless NO-GO never enters it: the lane's
@@ -816,7 +831,8 @@ gate() {
     local entry hlane hat answer hkey hcid hseq gi gtotal gbody gid gseq gh glane_key
     for entry in "${hold_lanes[@]:-}"; do
       [ -n "$entry" ] || continue
-      hlane=${entry%%|*}; hat=${entry#*|}; hcid=${hat%%|*}; hseq=${entry##*|}
+      hlane=${entry%%|*}; hat=${entry#*|}; hcid=${hat%%|*}
+      hpost=${entry##*|}; hseq=${hat%|*}
       if [ -z "$hlane" ]; then
         echo "REFUSED: a HOLD carries no lane, so it cannot be answered. Ask the holder to name itself in APPROVED BY."
         fails=$((fails+1)); continue
@@ -860,8 +876,11 @@ gate() {
           gbody=$(jq -r --argjson i "$gi" '.[$i].body // ""' "$dir/comments.json")
           [ "$(verdict_of "$gbody")" = "GO" ] || continue
           gid=$(jq -r --argjson i "$gi" '(.[$i].id // ($i + 1))' "$dir/comments.json")
-          gseq=$(verdict_seq "$dir" "$gi") || continue
-          newer "$gseq" "$gid" "$hseq" "$hcid" || continue
+          # Posted order, not edit order. An earlier GO edited after the HOLD has a later updated_at
+          # and would otherwise read as an answer; its created_at is still before the HOLD, so it is
+          # not one. A GO can only answer a HOLD by being posted after it.
+          gseq=$(verdict_posted_seq "$dir" "$gi") || continue
+          newer "$gseq" "$gid" "$hpost" "$hcid" || continue
           gh=$(field_of "$gbody" "HEAD" | tr -d ' ')
           names_tree "$gh" "$head" || continue
           glane_key=$(lane_canon "$(norm "$(field_of "$gbody" "APPROVED BY")")")

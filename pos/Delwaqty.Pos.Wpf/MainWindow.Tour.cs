@@ -17,6 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -38,6 +39,13 @@ namespace Delwaqty.Pos.Wpf
             ("dialog-payment", null, "payment"),
             ("dialog-addproduct", null, "addproduct"),
             ("dialog-receipt", null, "receipt"),
+            // 670: the post-sale transfer proof. dialog-attachproof opens on a
+            // sale that has a transfer payment; sale-attachproof-refused opens
+            // the same handler on a cash-only sale and captures the refusal,
+            // because a capture set with only happy paths has not shown the
+            // rule working.
+            ("dialog-attachproof", null, "attachproof"),
+            ("sale-attachproof-refused", null, "attachproof-refused"),
             ("screen-auth", null, "auth"),
             ("screen-signup", null, "signup"),
             ("screen-buy", null, "buy"),
@@ -49,6 +57,7 @@ namespace Delwaqty.Pos.Wpf
         private int _tourStep;
         private bool _tourWaitingAck;
         private Window _tourDialog;
+        private string _tourProofOverride;
 
         // Started from the window's Loaded event (wired in MainWindow.xaml.cs),
         // after every field, control and dataset is initialized - never from
@@ -98,6 +107,24 @@ namespace Delwaqty.Pos.Wpf
             sale.AddPayment("cash", 158m);
             sale.Close();
             _localDb.CommitSale(OutboxPayloads.Sale(sale), sale, "tour-shift-1");
+
+            // A second completed sale paid by InstaPay, with a reference already
+            // on record. The attach-proof capture needs a transfer payment to
+            // attach to: opened on the cash-only sale above, the dialog would
+            // not open at all and the capture would show the refusal instead of
+            // the flow.
+            var transferSale = new SaleBuilder
+            {
+                ShiftId = "tour-shift-1",
+                CustomerName = "عميل تحويل",
+            };
+            transferSale.AddLine(new SaleLine { ProductId = "tour-sugar", Name = "سكر ١ كجم", Qty = 1, UnitPrice = 30m });
+            transferSale.AddLine(new SaleLine { ProductId = "tour-tea", Name = "شاي ١٠٠ فتلة", Qty = 1, UnitPrice = 55m });
+            transferSale.AddPayment("instapay", 85m);
+            var transferProblem = transferSale.AttachTransfer("instapay", "900123456789", null);
+            if (transferProblem != null) throw new InvalidOperationException("tour: instapay fixture refused: " + transferProblem);
+            transferSale.Close();
+            _localDb.CommitSale(OutboxPayloads.Sale(transferSale), transferSale, "tour-shift-1");
             RefreshShiftSales();
         }
 
@@ -145,10 +172,26 @@ namespace Delwaqty.Pos.Wpf
             else
             {
                 _tourDialog = OpenTourDialog(dialog);
-                proof = "dialog open: " + dialog;
+                proof = _tourProofOverride ?? ("dialog open: " + dialog);
+                _tourProofOverride = null;
             }
             File.WriteAllText(Path.Combine(_tourDir, "ready-" + slug), proof);
             _tourWaitingAck = true;
+        }
+
+        /// <summary>The seeded sale that has, or does not have, a transfer payment.</summary>
+        private ShiftSaleRow TourSaleRow(bool withTransferPayment)
+        {
+            foreach (var item in ShiftSalesGrid.Items)
+            {
+                var row = item as ShiftSaleRow;
+                if (row == null) continue;
+                var hasTransfer = _localDb.Sales.SalePayments(row.OpId)
+                    .Any(p => p.Method == "instapay" || p.Method == "vodafone_cash");
+                if (hasTransfer == withTransferPayment) return row;
+            }
+            throw new InvalidOperationException(
+                "tour: no seeded sale with a transfer payment = " + withTransferPayment + " in the shift grid");
         }
 
         private static void AssertSearchRows(System.Windows.Controls.ItemsControl grid, string name)
@@ -177,6 +220,33 @@ namespace Delwaqty.Pos.Wpf
             else if (dialog == "buy") { var b = BuyWindow.ForTour(); b.Owner = this; w = b; }
             else if (dialog == "subscription") { var st = SubscriptionStatusWindow.ForTour(); st.Owner = this; w = st; }
             else if (dialog == "owner") { var o = OwnerActivateWindow.ForTour(); o.Owner = this; w = o; }
+            else if (dialog == "attachproof")
+            {
+                // The same call the shift sales list makes (MainWindow.ProofAttach.cs),
+                // on the sale this tour seeded with an InstaPay payment.
+                var row = TourSaleRow(withTransferPayment: true);
+                var payments = _localDb.Sales.SalePayments(row.OpId)
+                    .Where(p => p.Method == "instapay" || p.Method == "vodafone_cash")
+                    .ToList();
+                if (payments.Count == 0)
+                    throw new InvalidOperationException("tour: attachproof found no transfer payment on " + row.OpId);
+                w = new AttachProofDialog(row.OpId, row.ShortId, row.Total, row.CustomerName,
+                                          payments, _localDb.Outbox.PaymentMeta, _dataDir) { Owner = this };
+            }
+            else if (dialog == "attachproof-refused")
+            {
+                // The rule, not the absence of a dialog: a cash-only sale takes
+                // no transfer proof, and the handler says so in StatusText. The
+                // capture is of that message.
+                Tabs.SelectedIndex = 3;
+                var row = TourSaleRow(withTransferPayment: false);
+                ShiftSalesGrid.SelectedItem = row;
+                AttachProof_Click(this, null);
+                if (StatusText.Text.IndexOf("إنستاباي", StringComparison.Ordinal) < 0)
+                    throw new InvalidOperationException("tour: the proof refusal never reached StatusText, got: " + StatusText.Text);
+                _tourProofOverride = "refused: " + StatusText.Text;
+                return null;
+            }
             else
             {
                 var receipt = "دلوقتي كاشير - متجر تجريبي\n" +

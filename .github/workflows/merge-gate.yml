@@ -452,11 +452,11 @@ jobs:
           # Stale GOs: a VERDICT: GO whose HEAD line is a valid sha (at least 7 hex chars) that
           # the current head does NOT start with. A GO with no HEAD line is not stale - it never
           # approved anything - and a GO naming this head is current, not stale.
-          stale=$(printf '%s' "$comments" | jq -r --arg h "$NEW_HEAD" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | (([scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | gsub("[`*\\s]"; "") | ascii_downcase) as $s | select(($s | length) >= 7 and ($s | test("^[0-9a-f]{7,40}$")) and (($h | ascii_downcase) | startswith($s) | not)) ] | length')
+          stale=$(printf '%s' "$comments" | jq -r --arg h "$NEW_HEAD" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO"; "i")) | (([scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | gsub("[`*\\s]"; "") | ascii_downcase) as $s | select(($s | length) >= 7 and ($s | test("^[0-9a-f]{7,40}$")) and (($h | ascii_downcase) | startswith($s) | not)) ] | length')
           if [ "${stale:-0}" = "0" ]; then echo "no GO names an older head; nothing to re-request"; exit 0; fi
           marker="<!-- gate-reapproval-notice $NEW_HEAD -->"
           if printf '%s' "$comments" | grep -qF "$marker"; then echo "a re-approval notice for $NEW_HEAD is already posted; not posting again"; exit 0; fi
-          old_heads=$(printf '%s' "$comments" | jq -r --arg h "$NEW_HEAD" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | (([scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | gsub("[`*\\s]"; "") | ascii_downcase) as $s | select(($s | length) >= 7 and ($s | test("^[0-9a-f]{7,40}$")) and (($h | ascii_downcase) | startswith($s) | not)) | $s[0:12] ] | unique | join(", ")')
+          old_heads=$(printf '%s' "$comments" | jq -r --arg h "$NEW_HEAD" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO"; "i")) | (([scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | gsub("[`*\\s]"; "") | ascii_downcase) as $s | select(($s | length) >= 7 and ($s | test("^[0-9a-f]{7,40}$")) and (($h | ascii_downcase) | startswith($s) | not)) | $s[0:12] ] | unique | join(", ")')
           short=$(printf '%s' "$NEW_HEAD" | cut -c1-12)
           body=$(printf 'The head moved to %s. %s GO(s) on this pull request named an older head (%s) and no longer apply: an approval that does not name the version is not an approval. Please re-approve on the new head %s.\n\n%s' "$short" "$stale" "$old_heads" "$NEW_HEAD" "$marker")
           jq -n --arg b "$body" '{body:$b}' > /tmp/notice.json

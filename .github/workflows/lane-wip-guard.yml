@@ -59,7 +59,11 @@ jobs:
           produced_by_value() {
             printf '%s' "$1" | grep -i -m1 -E '^[[:space:]]*[-*]?[[:space:]]*PRODUCED BY:' | sed -E 's/^[^:]*:[[:space:]]*//' | sed 's/[[:space:]]*$//' | tr -d '`*' || true
           }
-          pr=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$api/pulls/$PR_NUMBER")
+          pr=$(curl -sS --fail -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$api/pulls/$PR_NUMBER") || { echo "::error::pull request read failed for #$PR_NUMBER (API error or token rejected); refusing to report no producing lane"; exit 1; }
+          if ! printf '%s' "$pr" | jq -e '.head.sha | type == "string"' > /dev/null; then
+            echo "::error::pull request read for #$PR_NUMBER returned an invalid payload; refusing to report no producing lane"
+            exit 1
+          fi
           body=$(printf '%s' "$pr" | jq -r '.body // ""')
           head_sha=$(printf '%s' "$pr" | jq -r '.head.sha // ""')
           raw=$(produced_by_value "$body")
@@ -79,7 +83,11 @@ jobs:
           pairs=""
           page=1
           while :; do
-            list=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$api/pulls?state=open&per_page=100&page=$page")
+            list=$(curl -sS --fail -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$api/pulls?state=open&per_page=100&page=$page") || { echo "::error::open pull request list read failed; refusing to report no duplicate"; exit 1; }
+            if ! printf '%s' "$list" | jq -e 'type == "array"' > /dev/null; then
+              echo "::error::open pull request list returned a payload that is not an array; refusing to report no duplicate"
+              exit 1
+            fi
             n=$(printf '%s' "$list" | jq 'length')
             [ "$n" = "0" ] && break
             page_pairs=$(printf '%s' "$list" | jq -r --argjson me "$PR_NUMBER" '.[] | select(.number != $me) | ((.body // "" | split("\n") | map(select(test("^[[:space:]]*[-*]?[[:space:]]*PRODUCED BY:"; "i"))) | first // "") | sub("^[[:space:]]*[-*]?[[:space:]]*PRODUCED BY:[[:space:]]*"; ""; "i") | gsub("[`*]"; "") | gsub("\r"; "") | gsub("^ +| +$"; "")) as $raw | "\(.number)\t\(.head.sha // "")\t\($raw)"')

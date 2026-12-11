@@ -348,4 +348,37 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     },
   );
+
+  group('compareHomeCategories', () {
+    test('admin sortOrder beats the fixed category rank', () {
+      const bakery = PlatformCategory(
+        id: 'bakery',
+        name: 'Bakery',
+        sortOrder: 1,
+      );
+      const restaurant = PlatformCategory(
+        id: 'restaurant',
+        name: 'Restaurant',
+        sortOrder: 2,
+      );
+
+      final sorted = [restaurant, bakery]..sort(compareHomeCategories);
+
+      expect(sorted.map((c) => c.id), ['bakery', 'restaurant']);
+    });
+
+    test('equal sortOrder falls back to the fixed category rank', () {
+      const bakery = PlatformCategory(id: 'bakery', name: 'Bakery');
+      const grocery = PlatformCategory(id: 'grocery', name: 'Grocery');
+      const restaurant = PlatformCategory(
+        id: 'restaurant',
+        name: 'Restaurant',
+      );
+
+      final sorted = [bakery, grocery, restaurant]
+        ..sort(compareHomeCategories);
+
+      expect(sorted.map((c) => c.id), ['restaurant', 'grocery', 'bakery']);
+    });
+  });
 }

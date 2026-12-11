@@ -18,6 +18,8 @@ namespace Delwaqty.Pos.Wpf
     public partial class CatalogImportWindow : Window
     {
         private readonly CatalogImportDoor _door;
+        private readonly System.Func<System.Threading.Tasks.Task<bool>> _applyGate;
+        private bool _gatePassed;
         private string _filePath;
         private string _folderPath;
         private ImportPreview _preview;
@@ -25,11 +27,20 @@ namespace Delwaqty.Pos.Wpf
         /// <summary>True when this window wrote something, so the caller refreshes its lists.</summary>
         public bool Imported { get; private set; }
 
-        public CatalogImportWindow(RetailCatalogCache cache)
+        /// <param name="applyGate">
+        /// The till's licence gate (MainWindow.EnsureSellingAllowedAsync):
+        /// awaited again at Apply, so a licence lapsing while this window
+        /// is open - or renewed from the locked prompt - is honoured.
+        /// Null only for the CI smoke render, which never applies.
+        /// </param>
+        public CatalogImportWindow(RetailCatalogCache cache,
+            System.Func<System.Threading.Tasks.Task<bool>> applyGate = null)
         {
             InitializeComponent();
+            _applyGate = applyGate;
+            _gatePassed = applyGate == null;
             // The till's own catalogue, and the only one this door can write.
-            _door = new CatalogImportDoor(new LocalCatalogImportSink(cache));
+            _door = new CatalogImportDoor(new LocalCatalogImportSink(cache), () => _gatePassed);
         }
 
         /// <summary>
@@ -343,9 +354,13 @@ namespace Delwaqty.Pos.Wpf
             return "تم: " + string.Join("، ", parts) + ".";
         }
 
-        private void Apply_Click(object sender, RoutedEventArgs e)
+        private async void Apply_Click(object sender, RoutedEventArgs e)
         {
             if (_preview == null) return;
+            // Licence gate at the write, not at open/preview: preview is a
+            // read and stays available while locked.
+            _gatePassed = _applyGate == null || await _applyGate();
+            if (!_gatePassed) return; // the gate already explained + offered renewal
             var toWrite = _preview.NewCount + _preview.UpdateCount;
             var acceptPartial = AcceptPartialCheck.IsChecked == true;
             var question = "هيتحفظ " + toWrite + " صنف في الكاشير.";

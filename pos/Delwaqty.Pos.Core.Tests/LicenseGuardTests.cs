@@ -27,6 +27,20 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Mutation_Gate_Full_And_Grace_Write_Locked_Does_Not()
+        {
+            // Import apply / prices (single+bulk) / stock count / add
+            // product all route through this one answer.
+            Assert.True(LicenseGuard.AllowsMutation(PosMode.Full));
+            Assert.True(LicenseGuard.AllowsMutation(PosMode.Grace));
+            Assert.False(LicenseGuard.AllowsMutation(PosMode.Locked));
+            Assert.False(LicenseGuard.AllowsMutation(
+                LicenseGuard.Evaluate(State(status: "suspended"), DateTimeOffset.UtcNow)));
+            Assert.False(LicenseGuard.AllowsMutation(
+                LicenseGuard.Evaluate(State(expiresInDays: -9), DateTimeOffset.UtcNow)));
+        }
+
+        [Fact]
         public void Suspended_Is_Locked_Even_Before_Expiry()
         {
             Assert.Equal(PosMode.Locked, LicenseGuard.Evaluate(State(status: "suspended"), DateTimeOffset.UtcNow));

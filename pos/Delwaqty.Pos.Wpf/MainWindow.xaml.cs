@@ -621,8 +621,9 @@ namespace Delwaqty.Pos.Wpf
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
         }
 
-        private void RecordCount_Click(object sender, RoutedEventArgs e)
+        private async void RecordCount_Click(object sender, RoutedEventArgs e)
         {
+            if (!await EnsureSellingAllowedAsync()) return; // stock-count mutation: license-gated
             var row = StockResults.SelectedItem as SearchRow;
             decimal counted;
             if (row == null || row.ProductId == null)
@@ -643,8 +644,9 @@ namespace Delwaqty.Pos.Wpf
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
         }
 
-        private void AddProduct_Click(object sender, RoutedEventArgs e)
+        private async void AddProduct_Click(object sender, RoutedEventArgs e)
         {
+            if (!await EnsureSellingAllowedAsync()) return; // stock intake: license-gated
             var creator = new ProductCreator(_sync, _state.MerchantId, _state.LocalOnly);
             // Local-only selling has no server to authenticate against, so the
             // dialog must not demand a session before adding an item.
@@ -664,9 +666,12 @@ namespace Delwaqty.Pos.Wpf
         /// hundred products. The window owns the whole flow and writes through the till's own
         /// catalogue, so what it previewed is what it keeps.
         /// </summary>
-        private void ImportCatalog_Click(object sender, RoutedEventArgs e)
+        private async void ImportCatalog_Click(object sender, RoutedEventArgs e)
         {
-            var dlg = new CatalogImportWindow(_products) { Owner = this };
+            if (!await EnsureSellingAllowedAsync()) return; // import mutation: license-gated
+            // The gate is handed to the window too: it re-asks at Apply, so
+            // a lapse while previewing still stops the write.
+            var dlg = new CatalogImportWindow(_products, EnsureSellingAllowedAsync) { Owner = this };
             dlg.ShowDialog();
             if (!dlg.Imported) return;
             StatusText.Text = "تم استيراد الأصناف من الملف";
@@ -689,8 +694,9 @@ namespace Delwaqty.Pos.Wpf
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
         }
 
-        private void BulkPrice_Click(object sender, RoutedEventArgs e)
+        private async void BulkPrice_Click(object sender, RoutedEventArgs e)
         {
+            if (!await EnsureSellingAllowedAsync()) return; // bulk price mutation: license-gated
             var pct = InputDialog.AskAmount(this, "زيادة أسعار جماعية",
                 "نسبة الزيادة % (مثال 10):", "");
             if (!pct.HasValue || pct.Value <= 0) return;

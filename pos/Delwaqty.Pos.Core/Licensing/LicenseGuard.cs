@@ -63,6 +63,18 @@ namespace Delwaqty.Pos.Core.Licensing
             var graceEnd = state.GraceUntil ?? state.ExpiresAt.Value.AddDays(DefaultGraceDays);
             return nowUtc <= graceEnd ? PosMode.Grace : PosMode.Locked;
         }
+
+        /// <summary>
+        /// One answer for every catalogue/stock mutation (import apply, price
+        /// change single or bulk, stock count, add product): Full and Grace
+        /// may write, Locked may not. Preview/read stays allowed while
+        /// Locked - only the write is gated. Recovery ops (debt repayment,
+        /// void/return) are deliberately NOT routed through here.
+        /// </summary>
+        public static bool AllowsMutation(PosMode mode)
+        {
+            return mode != PosMode.Locked;
+        }
     }
 
     /// <summary>

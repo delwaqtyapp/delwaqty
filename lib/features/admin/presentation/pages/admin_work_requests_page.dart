@@ -867,10 +867,16 @@ class _WorkRequestDetailSheetState
             _field(l10n.phone, phone, ltr: true),
             _field(
               l10n.workRequestFieldService,
-              (r['service']?.toString() ?? '').isEmpty
+              (r['service']?.toString() ?? '').isEmpty ||
+                      r['service']?.toString() == 'area_admin'
                   ? null
                   : workServiceLabel(l10n, r['service'].toString()),
             ),
+            // The applicant's own words exist only on the area-admin door. The
+            // row is not rendered at all for the other three types: an empty
+            // box on a reviewer screen reads as a missing requirement.
+            if (r['account_type']?.toString() == 'area_admin')
+              _field(l10n.workRequestWhy, r['why_text']?.toString()),
             _field(
               l10n.workRequestSubmittedAt,
               _formatSubmitted(r['created_at']?.toString()),

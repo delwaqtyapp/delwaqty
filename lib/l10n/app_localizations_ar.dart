@@ -9946,6 +9946,63 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String get workWithUsAreaAdminIntro =>
+      'مدير تشغيل منطقة: مسؤول عن تشغيل منطقة كاملة - المتاجر والكباتن والخدمات اللي فيها - ومتابعة الجودة والشكاوى، وإحنا هنتواصل معاك مباشرة بعد المراجعة.';
+
+  @override
+  String get workWithUsAreaAdminDuty1 => 'متابعة المتاجر والكباتن في منطقتك';
+
+  @override
+  String get workWithUsAreaAdminDuty2 => 'مراجعة شكاوى العملاء وحل المشاكل';
+
+  @override
+  String get workWithUsAreaAdminDuty3 => 'متابعة الجودة والأسعار داخل المنطقة';
+
+  @override
+  String get workWithUsAreaAdminNeedsTitle => 'اللي محتاجينه منك';
+
+  @override
+  String get workWithUsAreaAdminNeeds =>
+      'بطاقة شخصية سارية\nاختيار المنطقة اللي هتشتغل فيها\nالموافقة على شروط الدور\nكتابة سبب اهتمامك بالدور';
+
+  @override
+  String get workWithUsAreaAdminChooseRegion => 'اختر المنطقة';
+
+  @override
+  String get workWithUsAreaAdminRegionRequired =>
+      'اختر المنطقة اللي هتشتغل فيها.';
+
+  @override
+  String get workWithUsAreaAdminRegionType =>
+      'اختار مدينة أو مركز أو حي، مش محافظة.';
+
+  @override
+  String workWithUsAreaAdminTerms(String version) {
+    return 'أوافق على شروط الدور - النسخة $version';
+  }
+
+  @override
+  String get workWithUsAreaAdminTermsRequired =>
+      'لازم توافق على شروط الدور الأول.';
+
+  @override
+  String get workWithUsAreaAdminTermsUnavailable =>
+      'شروط الدور لسه مش منشورة. هنبعتلك نسخة الشروط قبل التفعيل.';
+
+  @override
+  String get workWithUsAreaAdminWhy => 'ليه عايز تشتغل معانا كمدير منطقة؟';
+
+  @override
+  String get workWithUsAreaAdminWhyHint =>
+      'اكتب بكلامك العادي. مفيش إجابة غلط.';
+
+  @override
+  String get workWithUsAreaAdminAlready => 'انت مسؤول منطقة بالفعل.';
+
+  @override
+  String get workRequestWhy => 'سبب التقديم';
+
+  @override
   String get workApprovedTitle => 'مبروك! تمت الموافقة على طلبك';
 
   @override

@@ -10047,6 +10047,66 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get workWithUsAreaAdminIntro =>
+      'Area operations manager: you run one whole area - the shops, the captains and the services in it - and follow up quality and complaints. We contact you directly after the review.';
+
+  @override
+  String get workWithUsAreaAdminDuty1 =>
+      'Follow up the shops and captains in your area';
+
+  @override
+  String get workWithUsAreaAdminDuty2 =>
+      'Review customer complaints and solve problems';
+
+  @override
+  String get workWithUsAreaAdminDuty3 =>
+      'Follow up quality and prices inside the area';
+
+  @override
+  String get workWithUsAreaAdminNeedsTitle => 'What we need from you';
+
+  @override
+  String get workWithUsAreaAdminNeeds =>
+      'A valid national ID\nChoose the area you will work in\nAccept the role terms\nWrite why the role interests you';
+
+  @override
+  String get workWithUsAreaAdminChooseRegion => 'Choose the area';
+
+  @override
+  String get workWithUsAreaAdminRegionRequired =>
+      'Choose the area you will work in.';
+
+  @override
+  String get workWithUsAreaAdminRegionType =>
+      'Pick a city, markaz or district - not a governorate.';
+
+  @override
+  String workWithUsAreaAdminTerms(String version) {
+    return 'I accept the role terms - version $version';
+  }
+
+  @override
+  String get workWithUsAreaAdminTermsRequired => 'Accept the role terms first.';
+
+  @override
+  String get workWithUsAreaAdminTermsUnavailable =>
+      'The role terms are not published yet. We will send you a copy before activation.';
+
+  @override
+  String get workWithUsAreaAdminWhy =>
+      'Why do you want to work with us as an area manager?';
+
+  @override
+  String get workWithUsAreaAdminWhyHint =>
+      'Write in your own words. There is no wrong answer.';
+
+  @override
+  String get workWithUsAreaAdminAlready => 'You are already an area manager.';
+
+  @override
+  String get workRequestWhy => 'Reason for applying';
+
+  @override
   String get workApprovedTitle => 'Congratulations! Your request was approved';
 
   @override

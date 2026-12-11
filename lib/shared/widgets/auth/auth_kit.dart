@@ -95,7 +95,7 @@ class AuthKit {
 
   static const Color ink = Color(0xFF2A1B63);
   static const Color hint = Color(0xFF4B3F7A);
-  static const Color gradientEnd = Color(0xFF14B8A6);
+  static const Color gradientEnd = Color(0xFF0B7C77);
   static const double fieldRadius = 22;
   static const double buttonHeight = 58;
 }

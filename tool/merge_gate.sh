@@ -1039,6 +1039,14 @@ APPROVED BY: security reviewer
   det_five_case
   det_case "v12 a parents field that is not a list is not called a merge" '^unreadable	f.txt.*no readable parents list' '[{"sha":"c0","parents":null}]' '{"sha":"BLOBB"}'
   det_case "v10 files past the cap are unreadable, not unchecked" '^unreadable	f.txt.*more than 0 files' "$c1" '{"sha":"BLOBA"}' BLOBB 0
+  # The default is a number with a measurement behind it, and it is asserted so it cannot drift back
+  # to 100 without a case going red.
+  rm -f "$tmp/stub"/*
+  jq -n '[range(301) | {filename:("g\(.)"), status:"modified", sha:"BLOBB"}]' > "$tmp/stub_files.json"
+  dout=$( api() { stub_api "$@"; }; detect_reverts "https://stub" base "$tmp/stub_files.json" )
+  dcount=$(printf '%s\n' "$dout" | grep -c 'more than 300 files' || true)
+  if [ "$dcount" = 1 ]; then pass=$((pass+1)); echo "PASS  ucap4 the default cap is 300: a 301-file diff stops exactly one file"
+  else failn=$((failn+1)); echo "FAIL  ucap4 the default cap is 300: a 301-file diff stops exactly one file (got $dcount)"; fi
   det_case "v8 a file with no history on the base branch is new" EMPTY '[]' ''
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[],\"revert_unreadable\":[\"lib/features/cart/presentation/cart_page.dart: the commit list request failed\"]}" > "$tmp/revert_unread.json"
   run_case "u4 a revert with no verdict at the head is a refusal, not NO VERDICT YET" 2 "$tmp/revert.json" "CI lane" "" "$tmp/f.json" "" "restores the previous version"
@@ -1522,9 +1530,13 @@ rapi() {
 }
 
 # At most REVERT_FILE_CAP files are checked (two reads each). Files past the cap are reported
-# unreadable, so a large PR refuses rather than passing unchecked.
+# unreadable, so a large PR refuses rather than passing unchecked. The default is 300, not 100: the
+# cost measured at master on 2026-12-11 is 0.20-0.21s per pair of reads, so 600 reads is about two
+# minutes serial and roughly 12% of the hourly REST quota - ugly, not dangerous, and no reason to
+# refuse a check that would have finished. It stays a guard so a pathological diff cannot run
+# unbounded; it is not a rate-limit guard, which is what the old default of 100 assumed.
 detect_reverts() {
-  local base_url=$1 base=$2 files=$3 path blob enc resp np prev pblob seen=0 cap=${REVERT_FILE_CAP:-100}
+  local base_url=$1 base=$2 files=$3 path blob enc resp np prev pblob seen=0 cap=${REVERT_FILE_CAP:-300}
   local msha mblob plist psha hit
   [ "$MUTANT" != "no_revert_cap" ] || cap=1000000
   unread() { [ "$MUTANT" = "swallow_revert_read_failure" ] && return 0; printf 'unreadable\t%s\t%s\n' "$1" "$2"; }

@@ -196,7 +196,9 @@ jobs:
               pg=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
                 "$api/issues/$PR_NUMBER/comments?per_page=100&page=$page") || { rm -rf "$tmpd"; echo "::error::the comment list could not be read at page $page"; return 1; }
               printf '%s' "$pg" | jq -e 'type == "array"' >/dev/null 2>&1 || { rm -rf "$tmpd"; echo "::error::page $page of the comment list is not a list"; return 1; }
-              printf '%s' "$pg" > "$tmpd/p$page.json"
+              # Zero-padded: the join globs the filenames, and p10 sorts before p2, which would
+              # make "newest comment" the wrong comment past nine pages.
+              printf '%s' "$pg" > "$tmpd/p$(printf '%03d' "$page").json"
               items=$(printf '%s' "$pg" | jq 'length')
               [ "$items" -lt 100 ] && break
               page=$((page+1))
@@ -561,7 +563,9 @@ jobs:
               pg=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
                 "$api/issues/$PR_NUMBER/comments?per_page=100&page=$page") || { rm -rf "$tmpd"; echo "::error::the comment list could not be read at page $page"; return 1; }
               printf '%s' "$pg" | jq -e 'type == "array"' >/dev/null 2>&1 || { rm -rf "$tmpd"; echo "::error::page $page of the comment list is not a list"; return 1; }
-              printf '%s' "$pg" > "$tmpd/p$page.json"
+              # Zero-padded: the join globs the filenames, and p10 sorts before p2, which would
+              # make "newest comment" the wrong comment past nine pages.
+              printf '%s' "$pg" > "$tmpd/p$(printf '%03d' "$page").json"
               items=$(printf '%s' "$pg" | jq 'length')
               [ "$items" -lt 100 ] && break
               page=$((page+1))

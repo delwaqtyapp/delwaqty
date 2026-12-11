@@ -1732,6 +1732,28 @@ VERDICT: GO"
     '[{"id":101,"body":"VERDICT: NO-GO","user":{"login":"delwaqtyapp"}}]'
   cmt_case "zcr2 a page that is not a list is refused, not treated as the end" "" 1 \
     '{"message":"API rate limit exceeded"}'
+  # Ordering past nine pages. The join globs the page filenames, so p10 sorts before p2 unless the
+  # names are padded - and a record joined in that order makes the newest comment the wrong comment.
+  # The stub answers eleven full pages and a final page carrying one identifiable item, and the case
+  # requires that item to be LAST in the joined record.
+  ord_case() {
+    local name=$1 d got
+    d=$(mktemp -d)
+    got=$( api="https://stub"; api() {
+        case "$1" in
+          *page=12) printf '%s' '[{"id":9999,"body":"VERDICT: NO-GO","user":{"login":"delwaqtyapp"}}]' ;;
+          *page=*) jq -nc --arg p "$1" '[range(100) | {id:., body:"VERDICT: GO", user:{login:"delwaqtyapp"}}]' ;;
+        esac
+      }; read_comments 9 "$d/c.json"; echo "rc=$?" )
+    if [ "$(printf '%s\n' "$got" | sed -n 's/^rc=//p')" = 0 ] && \
+       [ "$(jq -r '.[-1].id' "$d/c.json" 2>/dev/null)" = 9999 ]; then
+      pass=$((pass+1)); echo "PASS  $name"
+    else
+      failn=$((failn+1)); echo "FAIL  $name (last joined id $(jq -r '.[-1].id' "$d/c.json" 2>/dev/null), wanted 9999)"
+    fi
+    rm -rf "$d"
+  }
+  ord_case "zcr3 twelve pages join in page order, so the last page is last"
 
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -2252,7 +2274,10 @@ read_comments() {
       echo "REFUSED: page $page of the comment list for #$n did not come back as a list (rate limit, permission or a truncated response)."
       return 1
     fi
-    printf '%s' "$pg" > "$tmpd/p$page.json"
+    # Zero-padded, because the join below globs the filenames: p10 sorts before p2, and a record
+    # joined in that order makes "newest comment" the wrong comment on any pull request with more
+    # than nine pages. The page number is the order.
+    printf '%s' "$pg" > "$tmpd/p$(printf '%03d' "$page").json"
     items=$(printf '%s' "$pg" | jq 'length')
     [ "$items" -lt 100 ] && break
     page=$((page+1))

@@ -160,15 +160,40 @@ jobs:
           # key would make this fire skip a dump that does not exist yet.
           keys=$(printf '%s' "$out" | tr '\t' '\n' | grep -v '^$' | grep -v '^None$' || true)
           if [ -n "$keys" ]; then
-            echo "taken=true" >> "$GITHUB_OUTPUT"
-            echo "already taken today: $keys"
-            {
-              echo "### today's dump already exists"
-              echo "A previous fire today wrote it, so this fire is done:"
-              echo '```'
-              printf '%s\n' "$keys"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+            # A DUMP IS ONLY "TAKEN" WHEN THIS DAY'S OBJECT ALSO HAS A PROOF RECORD. Run 48770898083 is
+            # the instance: it completed success with the dump job SKIPPED, because an object from
+            # 04:14Z existed and predated the restore proof entirely. A green run beside an unproved
+            # object reads as a working backup from the Actions tab, which is the failure this
+            # workflow exists to prevent, one layer further in. So the question here is not "is
+            # there an object today" but "is there an object today that a proof has passed on".
+            # The proof record is written by the dump job only after the proof step succeeds, so it
+            # cannot exist for a dump whose proof failed or never ran.
+            proven=""; proven_key=""
+            for k in $keys; do
+              stamp=$(basename "$k"); stamp=${stamp#prod_}; stamp=${stamp%.dump.age}
+              pk="db-backups/${TODAY}/prod_${stamp}.proof.json"
+              if aws --endpoint-url "$R2_ENDPOINT" s3api head-object --bucket "$R2_BUCKET" --key "$pk" >/dev/null 2>&1; then
+                proven="$pk"; proven_key="$k"; break
+              fi
+            done
+            if [ -n "$proven" ]; then
+              echo "taken=true" >> "$GITHUB_OUTPUT"
+              echo "already taken today: $proven_key, proof record $proven"
+              {
+                echo "### today's dump already exists, with a proof record"
+                echo "A previous fire today wrote it and a restore proof passed on it, so this fire is done:"
+                echo '```'
+                printf '%s\n' "$proven_key"
+                printf '%s\n' "$proven"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "taken=false" >> "$GITHUB_OUTPUT"
+              echo "::warning title=Backup::today's dump object exists but no proof record does, so this fire takes the dump again: a dump no restore proof has passed on is not a backup. Run 48770898083 is the case that produced this rule - it completed success with the dump job skipped."
+              echo "today's object(s) without a proof record: $keys"
+              echo "### today's dump exists but is unproved" >> "$GITHUB_STEP_SUMMARY"
+              echo "No proof record beside it, so this fire dumps again rather than reporting green on an object nothing has restored." >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
             echo "nothing under db-backups/${TODAY} yet; this fire takes the dump"
           fi
@@ -476,6 +501,36 @@ jobs:
           set -euo pipefail
           bash tool/prove_restore.sh "$PWD" "$RUN_KEY" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "This proof covers this run's dump only. It cannot prove an earlier one." >> "$GITHUB_STEP_SUMMARY"
+      - name: Write the proof record beside the object
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          # THIS STEP IS THE ONLY THING THAT MAKES AN OBJECT COUNT AS TAKEN. It runs after the proof
+          # and only when the proof succeeded, so a dump whose proof failed, or a run that stopped
+          # before the proof, leaves no record and the next fire dumps again. Without it,
+          # taken-today answers "is there an object" and a proof-less dump silences the rest of the
+          # day - run 48770898083 completed success with the dump job skipped on an object from 04:14Z
+          # that predated the proof entirely.
+          DUMP_FILE=$(ls prod_*.dump.age)
+          STAMP=${DUMP_FILE#prod_}; STAMP=${STAMP%.dump.age}
+          SHA=$(grep "${DUMP_FILE}\$" prod_${STAMP}.sha256 | awk '{print $1}')
+          SIZE=$(wc -c < "$DUMP_FILE" | tr -d ' ')
+          [ -n "$SHA" ] || { echo "refusing: no sha256 for $DUMP_FILE in prod_${STAMP}.sha256, so the record would not name the object" >&2; exit 1; }
+          cat > prod_${STAMP}.proof.json <<JSON
+          {"dump_key":"db-backups/${STAMP}/${DUMP_FILE}","dump_sha256":"${SHA}","dump_bytes":${SIZE},"run_id":"${GITHUB_RUN_ID}","head_sha":"${GITHUB_SHA}","event":"${GITHUB_EVENT_NAME}","proved_at":"$(date -u +%Y-%m-%dT%H:%M:%SZ)","proof":"RESTORE PROOF PASSED for this run's dump only"}
+          JSON
+          DEST="s3://${R2_BUCKET}/db-backups/${STAMP}/prod_${STAMP}.proof.json"
+          aws --endpoint-url "$R2_ENDPOINT" s3 cp prod_${STAMP}.proof.json "$DEST" --only-show-errors
+          remote=$(aws --endpoint-url "$R2_ENDPOINT" s3api head-object --bucket "$R2_BUCKET" \
+            --key "db-backups/${STAMP}/prod_${STAMP}.proof.json" --query ContentLength --output text)
+          [ "$remote" = "$(wc -c < prod_${STAMP}.proof.json | tr -d ' ')" ] || {
+            echo "refusing to report success: the proof record is $(wc -c < prod_${STAMP}.proof.json | tr -d ' ') bytes here and $remote in R2" >&2; exit 1; }
+          echo "PROOF RECORD WRITTEN ${DEST} for ${DUMP_FILE} sha256 ${SHA}"
       - name: Shred the per-run key
         if: always()
         run: |

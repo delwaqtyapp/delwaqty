@@ -27,7 +27,7 @@ function fakeEnv({ objects, listThrows = false, dispatchStatus = 204 }) {
   const puts = [];
   const calls = [];
   globalThis.fetch = async (url, opts) => {
-    calls.push({ url: String(url), method: opts && opts.method });
+    calls.push({ url: String(url), method: opts && opts.method, body: opts && opts.body });
     return { ok: dispatchStatus === 204, status: dispatchStatus, text: async () => "nope" };
   };
   return {
@@ -41,6 +41,10 @@ function fakeEnv({ objects, listThrows = false, dispatchStatus = 204 }) {
       },
       async put(key, value) {
         puts.push({ key, value });
+      },
+      async get(key) {
+        const found = puts.filter((p) => p.key === key).pop();
+        return found ? { text: async () => String(found.value) } : null;
       },
     },
     GITHUB_TOKEN: "not-a-real-token",
@@ -131,7 +135,10 @@ await test("13h old: one dispatch, no alarm marker", async () => {
   assert.equal(r.action, "dispatch");
   assert.equal(env.calls.length, 1);
   assert.match(env.calls[0].url, /nightly-pg-dump\.yml\/dispatches$/);
-  assert.equal(env.puts.length, 0);
+  // The dispatch is recorded so the next tick can ask whether it produced anything; the record is
+  // not an alarm, so no marker is written on a plain dispatch.
+  assert.equal(env.puts.filter((p) => p.key.startsWith("_watchdog/alarm/")).length, 0);
+  assert.equal(env.puts.filter((p) => p.key === "_watchdog/state/dispatch.json").length, 1);
 });
 
 await test("27h old: dispatch and a marker in R2", async () => {
@@ -139,9 +146,10 @@ await test("27h old: dispatch and a marker in R2", async () => {
   const r = await run(env, now);
   assert.equal(r.action, "dispatch+raise");
   assert.equal(env.calls.length, 1);
-  assert.equal(env.puts.length, 1);
-  assert.match(env.puts[0].key, /^_watchdog\/alarm\/.+\.json$/);
-  assert.match(JSON.parse(env.puts[0].value).reason, /past 26h/);
+  const markers = env.puts.filter((p) => p.key.startsWith("_watchdog/alarm/"));
+  assert.equal(markers.length, 1);
+  assert.match(markers[0].key, /^_watchdog\/alarm\/.+\.json$/);
+  assert.match(JSON.parse(markers[0].value).reason, /past 26h/);
 });
 
 await test("empty bucket: dispatch and a marker, and the reason says no dump found", async () => {
@@ -219,9 +227,14 @@ await test("a stray key under db-backups/ is not mistaken for a dump", () => {
 await test("the alarm marker lives outside the dump namespace", async () => {
   const env = fakeEnv({ objects: [dump(hoursAgo(27))] });
   await run(env, now);
-  assert.equal(env.puts.length, 1);
-  assert.match(env.puts[0].key, /^_watchdog\/alarm\/.+\.json$/);
-  assert.ok(!env.puts[0].key.startsWith("db-backups/"), "a marker under db-backups/ corrupts the alarm's own read");
+  const markers = env.puts.filter((p) => p.key.startsWith("_watchdog/alarm/"));
+  assert.equal(markers.length, 1);
+  assert.match(markers[0].key, /^_watchdog\/alarm\/.+\.json$/);
+  assert.ok(!markers[0].key.startsWith("db-backups/"), "a marker under db-backups/ corrupts the alarm's own read");
+  // The dispatch record lives outside the namespace too, for the same reason.
+  const record = env.puts.find((p) => p.key === "_watchdog/state/dispatch.json");
+  assert.ok(record, "the dispatch was recorded");
+  assert.ok(!record.key.startsWith("db-backups/"));
 });
 
 await test("a marker already in the bucket does not make a fresh dump look stale", async () => {
@@ -261,5 +274,62 @@ await test("/check does not cache an unreadable bucket", async () => {
   assert.equal((await res.json()).would, "none");
 });
 
+await test("the dispatch carries force, so the taken-today guard yields", async () => {
+  const env = fakeEnv({ objects: [dump(hoursAgo(13))] });
+  await run(env, now);
+  assert.equal(env.calls.length, 1);
+  const body = JSON.parse(env.calls[0].body);
+  assert.deepEqual(body, { ref: "master", inputs: { force: true } });
+});
+
+await test("a dispatch that produced no dump alarms on the next tick", async () => {
+  const env = fakeEnv({ objects: [dump(hoursAgo(20))] });
+  await env.BACKUPS.put(
+    "_watchdog/state/dispatch.json",
+    JSON.stringify({ at: new Date(now.getTime() - 2 * 36e5).toISOString(), reason: "13h old" }),
+  );
+  const r = await run(env, now);
+  assert.equal(r.action, "dispatch+raise");
+  assert.match(r.reason, /recovery path/);
+  const marker = env.puts.find((p) => p.key.startsWith("_watchdog/alarm/"));
+  assert.ok(marker, "an alarm marker was written");
+  assert.match(JSON.parse(marker.value).reason, /produced no verifiable dump/);
+});
+
+await test("a dispatch inside the grace window is not called a failure", async () => {
+  const env = fakeEnv({ objects: [dump(hoursAgo(13))] });
+  await env.BACKUPS.put(
+    "_watchdog/state/dispatch.json",
+    JSON.stringify({ at: new Date(now.getTime() - 10 * 60e3).toISOString(), reason: "13h old" }),
+  );
+  const r = await run(env, now);
+  assert.equal(r.action, "dispatch");
+  assert.equal(env.puts.filter((p) => p.key.startsWith("_watchdog/alarm/")).length, 0);
+});
+
+await test("a dump newer than the dispatch clears the recovery check", async () => {
+  const env = fakeEnv({ objects: [dump(hoursAgo(1))] });
+  await env.BACKUPS.put(
+    "_watchdog/state/dispatch.json",
+    JSON.stringify({ at: new Date(now.getTime() - 2 * 36e5).toISOString(), reason: "13h old" }),
+  );
+  const r = await run(env, now);
+  assert.equal(r.action, "none");
+  assert.equal(env.calls.length, 0);
+});
+
+await test("a future-dated key does not suppress the recovery alarm", async () => {
+  const future = new Date(now.getTime() + 3 * 36e5).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const env = fakeEnv({ objects: [dump(future)] });
+  await env.BACKUPS.put(
+    "_watchdog/state/dispatch.json",
+    JSON.stringify({ at: new Date(now.getTime() - 2 * 36e5).toISOString(), reason: "13h old" }),
+  );
+  const r = await run(env, now);
+  assert.equal(r.action, "dispatch+raise");
+  assert.match(r.reason, /recovery path/);
+});
+
 console.log(results.join("\n"));
 console.log(`\n${results.filter((r) => r.startsWith("ok")).length}/${results.length} passed`);
+

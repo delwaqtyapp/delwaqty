@@ -98,11 +98,17 @@ deploy in step 4, not before it.
 
 **A fresh bucket proves nothing about the credential.** A tick that finds a fresh dump never
 dispatches, so an unusable token stays undetected until the first morning it is needed, which is
-the worst morning to find out. So before trusting the lane, dispatch once on purpose with the same
-token the Worker holds - either by calling the workflow's dispatch endpoint directly with that
-token, or by letting one tick run against a bucket the Worker sees as stale - and record the run id
-and its conclusion in this section. That is the only proof the credential works. A deliberate
-dispatch writes one extra dump object, which is harmless: nothing is pruned.
+the worst morning to find out.
+
+So the smoke check runs the thing that will actually run: point the deployed Worker at a bucket it
+sees as stale (a scratch bucket, or the real one with the state file temporarily moved), let it
+tick, and read what it did - the run id it triggered and that run's conclusion. Calling the
+workflow's dispatch endpoint by hand with the same token proves the credential and proves nothing
+about the Worker: not the binding, not the listing, not the force input, not the record it writes.
+The deployed Worker is what has to work at 04:00 on a night nobody is watching.
+
+Record the run id and the conclusion in this section. A deliberate dispatch writes one extra dump
+object, which is harmless: nothing is pruned.
 
 The 90-day expiry is a recurring obligation. When the PAT expires the dispatch returns 401, the
 Worker raises within the hour it next ticks, and the marker records the 401. That is visible, but

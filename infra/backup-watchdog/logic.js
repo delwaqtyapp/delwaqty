@@ -10,6 +10,9 @@ export const DEFAULTS = {
   markerPrefix: "_watchdog/alarm/",
   dispatchAfterHours: 12,
   raiseAfterHours: 26,
+  // A dump takes minutes, not an hour, so the tick straight after a dispatch must not call it a
+  // failure. One hour is longer than the dump job's bound plus the queue it can sit in.
+  recoveryGraceMinutes: 60,
 };
 
 // A stored dump lives at `<prefix><stamp>/prod_<stamp>.dump.age`, stamp is `YYYYMMDDTHHMMSSZ`.
@@ -91,4 +94,29 @@ export function decide({ age, dispatchAfterHours, raiseAfterHours }) {
     return { action: "dispatch", reason: `newest dump is ${age.toFixed(1)}h old, at or past ${cfg.dispatchAfterHours}h` };
   }
   return { action: "none", reason: `newest dump is ${age.toFixed(1)}h old` };
+}
+
+// A DISPATCH WE SENT IS NOT A BACKUP WE HAVE. If a tick dispatched and the next tick still sees no
+// verifiable dump newer than that dispatch, the recovery path is broken and there is no second one
+// behind it - which is the loudest thing this lane can say. `newest` is the newest *verifiable*
+// dump, so a future-dated or malformed key cannot answer this question either.
+export function recoveryFailed({ lastDispatch, newest, now, graceMinutes = DEFAULTS.recoveryGraceMinutes }) {
+  if (!lastDispatch || Number.isNaN(lastDispatch.getTime())) return null;
+  const waited = (now.getTime() - lastDispatch.getTime()) / 60000;
+  if (waited < graceMinutes) return null;
+  // A KEY DATED IN THE FUTURE DOES NOT COUNT AS THE DUMP ARRIVING. It is newer than the dispatch
+  // by the string on it, but it is not evidence that anything was written, and letting it clear
+  // this check would put the alarm back behind the same defect the age guard closed.
+  if (
+    newest &&
+    newest.when &&
+    newest.when.getTime() > lastDispatch.getTime() &&
+    newest.when.getTime() <= now.getTime()
+  ) {
+    return null;
+  }
+  return (
+    `the dispatch sent at ${lastDispatch.toISOString()} has produced no verifiable dump ` +
+    `${Math.round(waited)} minutes later, so the recovery path itself is broken`
+  );
 }

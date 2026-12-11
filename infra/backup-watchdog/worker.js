@@ -9,7 +9,7 @@
 // The read-only route answers "how old is the newest backup" with no credential at all, which
 // is the question that has to be answerable from anywhere when something is wrong.
 
-import { DEFAULTS, newestDump, ageHours, decide } from "./logic.js";
+import { DEFAULTS, newestDump, ageHours, decide, recoveryFailed } from "./logic.js";
 
 const CFG = {
   prefix: DEFAULTS.prefix,
@@ -23,6 +23,9 @@ const CFG = {
   // spend. One answer per minute per isolate is enough for a question whose subject changes
   // once a night.
   checkCacheMs: 60_000,
+  // Where the Worker records the dispatch it sent, so the next tick can ask whether it produced
+  // anything. Outside db-backups/, like the alarm marker, so it can never be read as a dump.
+  statePrefix: "_watchdog/state/",
 };
 
 async function listAll(env, prefix) {
@@ -42,6 +45,20 @@ async function readState(env, now) {
   try {
     const objects = await listAll(env, CFG.prefix);
     const newest = newestDump(objects, CFG.prefix);
+    // The dispatch we sent last, if any. A failed read here is not a failed backup, so it is
+    // swallowed: the age question is answered either way, and a missing record only means the
+    // recovery check has nothing to compare.
+    let lastDispatch = null;
+    try {
+      const record = await env.BACKUPS.get(`${CFG.statePrefix}dispatch.json`);
+      if (record) {
+        const parsed = JSON.parse(await record.text());
+        const at = new Date(parsed.at);
+        if (!Number.isNaN(at.getTime())) lastDispatch = at;
+      }
+    } catch (err) {
+      lastDispatch = null;
+    }
     const markers = await listAll(env, CFG.alarmMarkerPrefix);
     const alarm = markers
       .filter((o) => o.key.endsWith(".json"))
@@ -52,6 +69,7 @@ async function readState(env, now) {
       newest,
       age: newest ? ageHours(now, newest.when) : null,
       lastAlarm: alarm ? alarm.key.slice(CFG.alarmMarkerPrefix.length) : null,
+      lastDispatch,
     };
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err) };
@@ -69,7 +87,9 @@ async function dispatchDump(env) {
         "Content-Type": "application/json",
         "User-Agent": "delwaqty-backup-watchdog",
       },
-      body: JSON.stringify({ ref: CFG.ref }),
+      // `force` is what makes the taken-today guard yield: without it a day that already has a
+      // dump answers 204 and takes nothing, which is a recovery that never ran.
+      body: JSON.stringify({ ref: CFG.ref, inputs: { force: true } }),
     },
   );
   // 204 is the only success. Everything else is a dispatch that did not happen.
@@ -122,12 +142,35 @@ async function run(env, now = new Date()) {  const state = await readState(env, 
     raiseAfterHours: CFG.raiseAfterHours,
   });
 
-  if (decision.action === "none") {
+  // A DISPATCH WE SENT IS NOT A BACKUP WE HAVE. This is checked before the age, and it does not
+  // care what the newest key says: if the dump we asked for has not arrived, the recovery path is
+  // broken and that is louder than any age.
+  const recovery = recoveryFailed({ lastDispatch: state.lastDispatch, newest: state.newest, now });
+
+  if (decision.action === "none" && !recovery) {
     return decision;
   }
 
   const d = await dispatchDump(env).catch((err) => ({ ok: false, status: 0, body: String(err) }));
   const dispatchNote = d.ok ? "dispatched" : `dispatch failed (${d.status} ${d.body})`;
+
+  if (d.ok) {
+    // Recorded so the next tick can ask whether this dispatch produced anything.
+    try {
+      await env.BACKUPS.put(
+        `${CFG.statePrefix}dispatch.json`,
+        JSON.stringify({ at: now.toISOString(), reason: recovery || decision.reason }),
+        { httpMetadata: { contentType: "application/json" } },
+      );
+    } catch (err) {
+      console.error("backup-watchdog: could not record the dispatch", String(err));
+    }
+  }
+
+  if (recovery) {
+    await raise(env, now, `${recovery}; ${dispatchNote}`, state);
+    return { action: "dispatch+raise", reason: `${recovery}; ${dispatchNote}` };
+  }
 
   if (decision.action === "dispatch+raise" || !d.ok) {
     // A dispatch that did not happen is an alarm condition on its own: at that point nothing

@@ -6,7 +6,6 @@ import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/router/admin_router.dart';
 import 'package:delwaqty/core/router/app_router.dart';
 import 'package:delwaqty/driver/app_router.dart';
-import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/provider/app_router.dart';
 import 'package:delwaqty/services/ota/ota_update_manager.dart';
 
@@ -223,7 +222,7 @@ class _OtaUpdateDialogState extends State<OtaUpdateDialog>
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(18),
                 child: Image(
-                  image: Assets.egypt.delwaqtyLogoMark.provider(),
+                  image: const AssetImage('assets/branding/logo_icon.webp'),
                   width: 36,
                   height: 36,
                   fit: BoxFit.contain,
@@ -249,7 +248,7 @@ class _OtaUpdateDialogState extends State<OtaUpdateDialog>
             ClipRRect(
               borderRadius: BorderRadius.circular(22),
               child: Image(
-                image: Assets.egypt.delwaqtyLogoMark.provider(),
+                image: const AssetImage('assets/branding/logo_icon.webp'),
                 width: 80,
                 height: 80,
                 fit: BoxFit.contain,

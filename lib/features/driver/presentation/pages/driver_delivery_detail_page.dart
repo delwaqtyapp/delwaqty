@@ -121,6 +121,9 @@ class _DriverDeliveryDetailPageState
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(context).colorScheme.error,
+              // The error fill is a pale tone in dark mode, so the label takes
+              // the ink the scheme pairs with it rather than the default white.
+              foregroundColor: Theme.of(context).colorScheme.onError,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: Text(l10n.confirm),

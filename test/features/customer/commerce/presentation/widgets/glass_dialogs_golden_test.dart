@@ -255,6 +255,24 @@ void main() {
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/glass_cancel_order_${e.key}.png'),
       );
+
+      // The label on the destructive confirm, measured against the fill it
+      // sits on. In dark mode the error fill is the pale #F2B8B5, where white
+      // ink measures 1.71:1 and the scheme's own onError (#690005) measures
+      // 7.67:1. A golden shows that it is legible; this says why.
+      final ctxEl = tester.element(find.byType(CancelOrderButton));
+      final l10n = AppLocalizations.of(ctxEl);
+      final scheme = Theme.of(ctxEl).colorScheme;
+      final confirm = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, l10n.cancelOrder),
+      );
+      final ink = confirm.style?.foregroundColor?.resolve(
+        const <WidgetState>{},
+      );
+      expect(ink, scheme.onError);
+      if (e.value.dark) {
+        expect(ink, isNot(Colors.white));
+      }
     });
 
     testWidgets('refund request glass dialog ${e.key}', (tester) async {

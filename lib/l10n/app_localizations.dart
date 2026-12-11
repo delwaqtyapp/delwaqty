@@ -15674,16 +15674,22 @@ abstract class AppLocalizations {
   /// **'Review driver documents'**
   String get reviewDriverDocuments;
 
-  /// No description provided for @driverDocumentsReviewed.
+  /// No description provided for @driverDocumentsReviewedIdOnly.
   ///
   /// In en, this message translates to:
-  /// **'I reviewed both required documents'**
-  String get driverDocumentsReviewed;
+  /// **'I reviewed the national ID'**
+  String get driverDocumentsReviewedIdOnly;
+
+  /// No description provided for @driverDocumentsReviewedAll.
+  ///
+  /// In en, this message translates to:
+  /// **'I reviewed the national ID, the driving license and the vehicle registration'**
+  String get driverDocumentsReviewedAll;
 
   /// No description provided for @driverRequiredDocuments.
   ///
   /// In en, this message translates to:
-  /// **'Upload a driving license and vehicle registration before submitting. Rejected or expired documents must be replaced.'**
+  /// **'Upload your national ID before submitting. The driving license and vehicle registration are optional.'**
   String get driverRequiredDocuments;
 
   /// No description provided for @driverActiveVehicleRequired.
@@ -15691,6 +15697,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add an active vehicle before submitting your application.'**
   String get driverActiveVehicleRequired;
+
+  /// No description provided for @identityDocumentSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'National ID card'**
+  String get identityDocumentSubtitle;
+
+  /// No description provided for @documentRequiredLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Required'**
+  String get documentRequiredLabel;
+
+  /// No description provided for @documentOptionalLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional'**
+  String get documentOptionalLabel;
+
+  /// No description provided for @documentOptionalHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Not required to activate your account'**
+  String get documentOptionalHint;
+
+  /// No description provided for @documentRequiredHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Required to activate your account'**
+  String get documentRequiredHint;
+
+  /// No description provided for @documentUploadedShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Uploaded'**
+  String get documentUploadedShort;
+
+  /// No description provided for @documentNotUploadedLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Not uploaded'**
+  String get documentNotUploadedLabel;
+
+  /// No description provided for @documentsCompleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready to activate'**
+  String get documentsCompleteTitle;
+
+  /// No description provided for @onboardingMissingRequiredDocument.
+  ///
+  /// In en, this message translates to:
+  /// **'A required document is still missing. Upload it to continue.'**
+  String get onboardingMissingRequiredDocument;
+
+  /// No description provided for @onboardingDocumentsRuleUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'We could not confirm which documents are required. We will confirm when you submit.'**
+  String get onboardingDocumentsRuleUnconfirmed;
+
+  /// No description provided for @nationalIdRejectedSentence.
+  ///
+  /// In en, this message translates to:
+  /// **'Your national ID was rejected. Upload a new photo and we will review it again.'**
+  String get nationalIdRejectedSentence;
+
+  /// No description provided for @documentsCompleteBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your national ID is required. The driving license and vehicle registration are optional, and so is every other document on this screen.'**
+  String get documentsCompleteBody;
+
+  /// No description provided for @nationalIdUploadedShort.
+  ///
+  /// In en, this message translates to:
+  /// **'National ID uploaded.'**
+  String get nationalIdUploadedShort;
+
+  /// No description provided for @onboardingDocumentsLead.
+  ///
+  /// In en, this message translates to:
+  /// **'Your national ID is the only document required.'**
+  String get onboardingDocumentsLead;
+
+  /// No description provided for @onboardingDocumentsLeadAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Your national ID, driving license and vehicle registration are required.'**
+  String get onboardingDocumentsLeadAll;
+
+  /// No description provided for @onboardingNoOtherDocuments.
+  ///
+  /// In en, this message translates to:
+  /// **'No other document will be asked for'**
+  String get onboardingNoOtherDocuments;
+
+  /// No description provided for @driverDocumentsMissingForReview.
+  ///
+  /// In en, this message translates to:
+  /// **'This captain is missing a required document.'**
+  String get driverDocumentsMissingForReview;
 
   /// No description provided for @pickupHandoffCode.
   ///

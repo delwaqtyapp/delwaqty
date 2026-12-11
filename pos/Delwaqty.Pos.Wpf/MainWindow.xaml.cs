@@ -639,6 +639,21 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
+        /// <summary>
+        /// The import door: a shop with five hundred products picks a file instead of typing five
+        /// hundred products. The window owns the whole flow and writes through the till's own
+        /// catalogue, so what it previewed is what it keeps.
+        /// </summary>
+        private void ImportCatalog_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new CatalogImportWindow(_products) { Owner = this };
+            dlg.ShowDialog();
+            if (!dlg.Imported) return;
+            StatusText.Text = "تم استيراد الأصناف من الملف";
+            SearchResults.ItemsSource = DoSearch(SearchBox.Text);
+            StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
+        }
+
         private async void PriceChange_Click(object sender, RoutedEventArgs e)
         {
             if (!await EnsureSellingAllowedAsync()) return; // price mutation: license-gated

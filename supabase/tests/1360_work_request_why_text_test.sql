@@ -208,12 +208,14 @@ BEGIN
     ON CONFLICT(id) DO NOTHING;
   INSERT INTO storage.objects(bucket_id, name)
     VALUES ('identity-documents', c3::text || '/idcard-0000000000000000.jpg');
+  -- Publish a version while the owner still holds the session, with the setup rows above and for
+  -- the same reason: an authenticated session has no INSERT on this table, so doing it after the
+  -- role change is a permission denial rather than the state the calls below need. The unique index
+  -- allows one active row, so this is the whole state.
+  INSERT INTO public.area_admin_terms(version, active) VALUES (7, true);
   PERFORM set_config('role','authenticated',true);
   PERFORM set_config('request.jwt.claim.sub', c3::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', c3::text, 'role', 'authenticated')::text, true);
-
-  -- Publish a version. The unique index allows one active row, so this is the whole state.
-  INSERT INTO public.area_admin_terms(version, active) VALUES (7, true);
 
   -- A stale version is refused, and it is refused as TERMS_REQUIRED rather than as a
   -- constraint error, because the client already handles that code.

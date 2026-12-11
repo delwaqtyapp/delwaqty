@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_card.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/premium_merchant_card.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_type_chip.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cart_badge.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/category_visuals.dart';
@@ -46,6 +48,50 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
   bool _openNowOnly = false;
+
+  /// Approved-image tabs (2026-12-11): 0 الأعلى تقييماً,
+  /// 1 الأكثر طلباً, 2 المفضلة. They sort/filter the main list.
+  int _sortTab = 0;
+  Set<String>? _favoriteIds;
+  bool _favoritesLoading = false;
+
+  Future<void> _selectSortTab(int index) async {
+    setState(() => _sortTab = index);
+    if (index != 2) return;
+    setState(() => _favoritesLoading = true);
+    try {
+      final favorites = await ref
+          .read(favoriteRepositoryProvider)
+          .getFavorites(type: FavoriteType.merchant);
+      if (!mounted) return;
+      setState(() {
+        _favoriteIds = {for (final f in favorites) f.targetId};
+        _favoritesLoading = false;
+      });
+    } catch (_) {
+      // Guests have no favorites: the tab shows the empty state.
+      if (!mounted) return;
+      setState(() {
+        _favoriteIds = const {};
+        _favoritesLoading = false;
+      });
+    }
+  }
+
+  List<Merchant> _sortedForTab(List<Merchant> merchants) {
+    final list = [...merchants];
+    switch (_sortTab) {
+      case 1:
+        list.sort((a, b) => b.ratingCount.compareTo(a.ratingCount));
+        return list;
+      case 2:
+        final ids = _favoriteIds ?? const <String>{};
+        return list.where((m) => ids.contains(m.id)).toList();
+      default:
+        list.sort((a, b) => b.rating.compareTo(a.rating));
+        return list;
+    }
+  }
 
   static const List<Set<MerchantType>> _typeFamilies = [
     {
@@ -383,6 +429,20 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
               ),
 
               AnimatedFadeIn(
+                delay: const Duration(milliseconds: 280),
+                child: PremiumDiscoveryTabs(
+                  labels: [l10n.topRated, l10n.mostRequested, l10n.favorites],
+                  icons: const [
+                    Icons.star_rounded,
+                    Icons.local_fire_department_rounded,
+                    Icons.favorite_rounded,
+                  ],
+                  selectedIndex: _sortTab,
+                  onSelected: _selectSortTab,
+                ),
+              ),
+              const SizedBox(height: 16),
+              AnimatedFadeIn(
                 delay: const Duration(milliseconds: 300),
                 child: Text(
                   l10n.allMerchants,
@@ -415,7 +475,7 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 40),
                       child: PremiumEmptyState(
-                        art: GenieKind.merchantStore,
+                        art: GenieKind.searchEmpty,
                         icon: Icons.store_outlined,
                         title: l10n.noMerchantsFound,
                         message: l10n.nearbyEmptyHint,
@@ -423,26 +483,70 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
                     );
                   }
 
-                  return GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: ResponsiveGrid.columns(context),
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      // Taller cells at large text scales so the card
-                      // content below the image never clips.
-                      childAspectRatio: 0.74 / _textScaleFactor(context),
-                    ),
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      final merchant = filtered[index];
-                      return MerchantCard(
-                        merchant: merchant,
-                        onTap: () =>
-                            context.push('/market/merchant/${merchant.id}'),
-                      );
-                    },
+                  final sorted = _sortedForTab(filtered);
+                  if (_sortTab == 2 && _favoritesLoading) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 40),
+                      child: Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  if (sorted.isEmpty) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 40),
+                      child: PremiumEmptyState(
+                        art: _sortTab == 2
+                            ? GenieKind.emptyFavorites
+                            : GenieKind.merchantStore,
+                        icon: Icons.store_outlined,
+                        title: _sortTab == 2
+                            ? l10n.noFavorites
+                            : l10n.noMerchantsFound,
+                        message: _sortTab == 2
+                            ? l10n.noFavoritesMessage
+                            : l10n.nearbyEmptyHint,
+                      ),
+                    );
+                  }
+                  return Column(
+                    children: [
+                      for (final merchant in sorted)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: PremiumMerchantCard(
+                            imageUrl: merchant.imageUrl,
+                            emoji: merchantEmoji(merchant.type),
+                            color: merchantTypeColor(merchant.type),
+                            name: merchant.name,
+                            typeLabel: merchantTypeLabel(merchant.type, l10n),
+                            open: merchant.isOpenNow,
+                            openLabel: merchant.isOpenNow
+                                ? l10n.open
+                                : l10n.closed,
+                            rating: merchant.rating,
+                            ratingCount: merchant.ratingCount,
+                            ribbonLabel: merchant.isFeatured
+                                ? l10n.featured
+                                : merchant.isVerified
+                                ? l10n.verified
+                                : null,
+                            deliveryLabel: merchant.deliveryAvailable
+                                ? merchant.estimatedDeliveryMinutes != null
+                                      ? '${merchant.estimatedDeliveryMinutes} '
+                                            '${l10n.minutesShort}'
+                                      : l10n.delivery
+                                : null,
+                            feeLabel: merchant.deliveryAvailable
+                                ? (merchant.deliveryFee ?? 0) > 0
+                                      ? '${formatMoney(merchant.deliveryFee)} '
+                                            '${l10n.currencySymbol}'
+                                      : l10n.freeDelivery
+                                : null,
+                            favoriteId: merchant.id,
+                            onTap: () =>
+                                context.push('/market/merchant/${merchant.id}'),
+                          ),
+                        ),
+                    ],
                   );
                 },
                 loading: () => GridView.count(

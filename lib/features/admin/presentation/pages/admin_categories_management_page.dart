@@ -9,6 +9,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/features/admin/data/admin_service_category_repository.dart';
+import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
 import 'package:delwaqty/data/repositories/category_repository_impl.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -21,6 +24,12 @@ final _adminCategoriesProvider =
     FutureProvider.autoDispose<List<PlatformCategory>>((ref) async {
       final repo = ref.watch(platformCategoryRepositoryProvider);
       return repo.getAllCategories();
+    });
+
+final _adminServiceCategoriesProvider =
+    FutureProvider.autoDispose<List<ServiceCategory>>((ref) async {
+      final repo = ref.watch(adminServiceCategoryRepositoryProvider);
+      return repo.getAllServiceCategories();
     });
 
 class AdminCategoriesManagementPage extends ConsumerStatefulWidget {
@@ -38,6 +47,9 @@ class _AdminCategoriesManagementPageState
   PlatformCategoryRepository get _repo =>
       ref.read(platformCategoryRepositoryProvider);
 
+  AdminServiceCategoryRepository get _serviceRepo =>
+      ref.read(adminServiceCategoryRepositoryProvider);
+
   bool get _isOwner {
     final authState = ref.read(authStateProvider);
     return authState is AuthAuthenticated && authState.user.role == 'owner';
@@ -45,6 +57,61 @@ class _AdminCategoriesManagementPageState
 
   Future<void> _refresh() async {
     ref.invalidate(_adminCategoriesProvider);
+    ref.invalidate(_adminServiceCategoriesProvider);
+  }
+
+  Future<void> _toggleServiceActive(ServiceCategory cat) async {
+    setState(() => _busy = true);
+    try {
+      await _serviceRepo.setServiceCategoryActive(
+        id: cat.id,
+        isActive: !cat.isActive,
+      );
+      await _refresh();
+    } catch (e) {
+      _showError(e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _uploadServiceIcon(ServiceCategory cat) async {
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 512,
+      maxHeight: 512,
+      imageQuality: 85,
+    );
+    if (picked == null || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      await _serviceRepo.uploadServiceCategoryIcon(
+        category: cat,
+        imageBytes: bytes,
+        fileName: picked.name,
+      );
+      await _refresh();
+    } catch (e) {
+      _showError(e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _removeServiceIcon(ServiceCategory cat) async {
+    if (cat.iconUrl == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await _serviceRepo.removeServiceCategoryIcon(cat);
+      await _refresh();
+    } catch (e) {
+      _showError(e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _toggleActive(PlatformCategory cat) async {
@@ -228,6 +295,7 @@ class _AdminCategoriesManagementPageState
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final categoriesAsync = ref.watch(_adminCategoriesProvider);
+    final serviceCategoriesAsync = ref.watch(_adminServiceCategoriesProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -261,41 +329,41 @@ class _AdminCategoriesManagementPageState
           ),
         ),
         data: (categories) {
-          if (categories.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const GenieArt(
-                    kind: GenieKind.adminSettings,
-                    size: 64,
-                    artSize: 89,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    l10n.adminCategoriesEmpty,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      color: AppColors.textMuted,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }
-
           final sorted = List<PlatformCategory>.from(categories)
             ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
 
-          return ListView.separated(
+          return ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-            itemCount: sorted.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final cat = sorted[index];
-              return _buildCategoryCard(context, l10n, cat);
-            },
+            children: [
+              if (sorted.isEmpty)
+                Column(
+                  children: [
+                    const GenieArt(
+                      kind: GenieKind.adminSettings,
+                      size: 64,
+                      artSize: 89,
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      l10n.adminCategoriesEmpty,
+                      style: AppTextStyles.titleMedium.copyWith(
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                )
+              else
+                for (final cat in sorted) ...[
+                  _buildCategoryCard(context, l10n, cat),
+                  const SizedBox(height: 12),
+                ],
+              const SizedBox(height: 12),
+              _buildServiceCategoriesSection(
+                context,
+                l10n,
+                serviceCategoriesAsync,
+              ),
+            ],
           );
         },
       ),
@@ -425,6 +493,161 @@ class _AdminCategoriesManagementPageState
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildServiceCategoriesSection(
+    BuildContext context,
+    AppLocalizations l10n,
+    AsyncValue<List<ServiceCategory>> serviceCategoriesAsync,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(l10n.adminHomeServiceCategories, style: AppTextStyles.titleMedium),
+        const SizedBox(height: 12),
+        serviceCategoriesAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l10n.operationFailed,
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: AppColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(onPressed: _refresh, child: Text(l10n.retry)),
+            ],
+          ),
+          data: (serviceCategories) {
+            if (serviceCategories.isEmpty) {
+              return Text(
+                l10n.adminHomeServiceCategoriesEmpty,
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: AppColors.textMuted,
+                ),
+              );
+            }
+            return Column(
+              children: [
+                for (final cat in serviceCategories) ...[
+                  _buildServiceCategoryCard(context, l10n, cat),
+                  const SizedBox(height: 12),
+                ],
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildServiceCategoryCard(
+    BuildContext context,
+    AppLocalizations l10n,
+    ServiceCategory cat,
+  ) {
+    return PremiumCard(
+      padding: const EdgeInsets.all(14),
+      borderColor: cat.isActive
+          ? null
+          : Theme.of(context).colorScheme.outlineVariant,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _buildServiceThumbnail(cat),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      cat.nameAr.isNotEmpty ? cat.nameAr : cat.nameEn,
+                      style: AppTextStyles.titleSmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      cat.nameEn,
+                      style: AppTextStyles.bodySmall.copyWith(
+                        color: AppColors.textMuted,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                key: ValueKey('service-category-toggle-${cat.id}'),
+                value: cat.isActive,
+                onChanged: _busy ? null : (_) => _toggleServiceActive(cat),
+                activeThumbColor: AppColors.brandPurple,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ],
+          ),
+          if (_isOwner) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                _IconActionButton(
+                  icon: Icons.cloud_upload_rounded,
+                  tooltip: l10n.uploadImage,
+                  color: AppColors.brandCyan,
+                  onTap: _busy ? null : () => _uploadServiceIcon(cat),
+                ),
+                if (cat.iconUrl != null && cat.iconUrl!.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  _IconActionButton(
+                    icon: Icons.image_not_supported_rounded,
+                    tooltip: l10n.removeImage,
+                    color: AppColors.warningLight,
+                    onTap: _busy ? null : () => _removeServiceIcon(cat),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildServiceThumbnail(ServiceCategory cat) {
+    if (cat.iconUrl != null && cat.iconUrl!.isNotEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Image.network(
+          cat.iconUrl!,
+          width: 56,
+          height: 56,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => _serviceFallbackIcon(),
+        ),
+      );
+    }
+    return _serviceFallbackIcon();
+  }
+
+  Widget _serviceFallbackIcon() {
+    return Container(
+      width: 56,
+      height: 56,
+      decoration: BoxDecoration(
+        color: AppColors.brandPurple.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: const Icon(
+        Icons.home_repair_service_rounded,
+        color: AppColors.brandPurple,
+        size: 28,
       ),
     );
   }

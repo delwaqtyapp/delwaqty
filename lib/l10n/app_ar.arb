@@ -2153,6 +2153,8 @@
   "adminCategoriesSubtitle": "إدارة تصنيفات المتجر والصور وترتيب العرض",
   "adminCategoriesEmpty": "لا توجد تصنيفات بعد",
   "adminCategoriesEmptyHint": "أضف أول تصنيف للبدء",
+  "adminHomeServiceCategories": "تصنيفات خدمات المنزل",
+  "adminHomeServiceCategoriesEmpty": "لا توجد تصنيفات خدمات منزل بعد",
   "adminVerificationsSubtitle": "مراجعة الموافقة على تسجيلات التجار والمناديب أو رفضها",
   "adminVerificationsEmpty": "لا توجد طلبات قيد الانتظار",
   "adminPendingCount": "{count} قيد الانتظار",

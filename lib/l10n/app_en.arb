@@ -2173,6 +2173,8 @@
   "adminCategoriesSubtitle": "Manage store categories, images, and display order",
   "adminCategoriesEmpty": "No categories yet",
   "adminCategoriesEmptyHint": "Add your first category to get started",
+  "adminHomeServiceCategories": "Home service categories",
+  "adminHomeServiceCategoriesEmpty": "No home service categories yet",
   "adminVerificationsSubtitle": "Review and approve or reject merchant and driver registrations",
   "adminVerificationsEmpty": "No pending requests",
   "adminPendingCount": "{count} pending",

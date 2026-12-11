@@ -12710,6 +12710,18 @@ abstract class AppLocalizations {
   /// **'Add your first category to get started'**
   String get adminCategoriesEmptyHint;
 
+  /// No description provided for @adminHomeServiceCategories.
+  ///
+  /// In en, this message translates to:
+  /// **'Home service categories'**
+  String get adminHomeServiceCategories;
+
+  /// No description provided for @adminHomeServiceCategoriesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No home service categories yet'**
+  String get adminHomeServiceCategoriesEmpty;
+
   /// No description provided for @adminVerificationsSubtitle.
   ///
   /// In en, this message translates to:

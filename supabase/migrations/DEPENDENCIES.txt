@@ -250,3 +250,9 @@
 # client roles and neither re-grants it, so the grant state is the same in
 # either order.
 1317 requires 790 791 443 564
+
+# 1353 anchor-patches the bodies 635 (cashier_license_issue), 744 (the G4
+# carve-out inside grant_admin_permission) and reads the 885 level helpers;
+# it re-issues the 749 insurance predicates/setters and the 1227 merchant
+# predicate. On any earlier state an anchor is absent and the file refuses.
+1353 requires 635 744 749 885 1227

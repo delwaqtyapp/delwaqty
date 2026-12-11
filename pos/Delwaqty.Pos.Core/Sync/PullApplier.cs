@@ -93,6 +93,20 @@ namespace Delwaqty.Pos.Core.Sync
                     foreach (var el in products.EnumerateArray())
                     {
                         returned.Add(Str(el, "id") ?? "");
+                        // 1264: a pull older than the widened payload simply does not carry
+                        // these keys, and every one of them stays at its default rather than
+                        // being written as empty - the same rule the import keeps for a blank
+                        // cell. The unit is lowercased because the server's CHECK is exact and
+                        // "Kg" from a hand-edited row must not read as an unknown unit.
+                        var unit = Str(el, "unit");
+                        if (unit != null)
+                        {
+                            unit = unit.Trim().ToLowerInvariant();
+                            if (unit.Length == 0) unit = null;
+                        }
+                        var available = true;
+                        if (el.TryGetProperty("available", out var availEl) && availEl.ValueKind == JsonValueKind.False)
+                            available = false;
                         cache.Upsert(new RetailProduct
                         {
                             Id = Str(el, "id"),
@@ -102,6 +116,12 @@ namespace Delwaqty.Pos.Core.Sync
                             Stock = Dec(el, "stock"),
                             Barcode = Str(el, "barcode"),
                             UpdatedAt = Str(el, "updated_at"),
+                            Category = Str(el, "category"),
+                            Unit = unit,
+                            CompareAtPrice = Dec(el, "compare_at_price"),
+                            ImageUrl = Str(el, "image_url"),
+                            Sku = Str(el, "sku"),
+                            Available = available,
                         });
                         summary.Products++;
                     }

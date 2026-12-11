@@ -267,6 +267,48 @@ def warning_and_patch(work, out):
     return "::warning::more than one" in out and len(bodies(work, "patched.log")) == 1
 
 
+def thrice_then(conclusion, text=None):
+    """The gate ran three times and exactly one conclusion was published.
+
+    Three is the bound: the first read, then two re-reads while the record moved. Asserting the
+    count matters - a publisher that re-read once and published would satisfy the conclusion and
+    not the rule.
+    """
+    def check(work, out):
+        made = bodies(work, "patched.log")
+        if script_calls(work) != 3 or len(made) != 1:
+            return False
+        if made[0][1].get("conclusion") != conclusion:
+            return False
+        if text is not None and text not in json.dumps(made[0][1]):
+            return False
+        return True
+    return check
+
+
+def bounded_then(conclusion):
+    """Four gate runs - the first read and the three re-reads - then the last decision, and a warning.
+
+    The bound is the whole point of this case: an unbounded re-read loop is a job that never
+    finishes, and a publisher that stops without publishing is the abandon path back again.
+    """
+    def check(work, out):
+        made = bodies(work, "patched.log")
+        return (script_calls(work) == 4 and len(made) == 1
+                and made[0][1].get("conclusion") == conclusion
+                and "still changing after 3 re-reads" in out)
+    return check
+
+
+def created_completed(conclusion):
+    """A run created at this head with a conclusion, because the last read settled it."""
+    def check(work, out):
+        made = bodies(work, "created.log")
+        return (len(made) == 1 and made[0][1].get("status") == "completed"
+                and made[0][1].get("conclusion") == conclusion)
+    return check
+
+
 def twice_then(conclusion, text=None):
     def check(work, out):
         made = bodies(work, "patched.log")
@@ -317,36 +359,42 @@ CASES = [
     case("a HOLD-only head with no run publishes the refusal",
          env(SIM_COMMENTS_SEQ=HOLD_COMMENTS, GATE_RC_SEQ="4", GATE_OUT_SEQ=NOVERDICT),
          created_failure_naming("security lane")),
-    case("a GO lands while the script runs: the gate is read again and it passes",
+    # The race cases below all assert a published decision, because there is no abandon path any
+    # more: a publisher that gives up when the record moves strands the check, and a check left
+    # unfinished on a head that carries a GO blocks a merge that was approved. What changes with the
+    # record is the decision, so each case pins the decision from the LAST read and the number of
+    # reads it took to get there.
+    case("a GO lands while the script runs: the record settles on the second read and the pass is published",
          env(SIM_RUNS=json.dumps(RUN["placeholder"]),
              SIM_COMMENTS_SEQ="|".join([comments((5, GO)), comments((6, GO)), comments((6, GO))]),
              GATE_RC_SEQ="1|0", GATE_OUT_SEQ=NOVERDICT + "|" + PASSED),
          twice_then("success")),
-    case("a GO is present and the second read still refuses: the push run may say no",
+    case("the record settles on a refusal: the push run says no, from the settled read",
          env(SIM_RUNS=json.dumps(RUN["placeholder"]),
              SIM_COMMENTS_SEQ="|".join([comments((5, GO)), comments((6, GO)), comments((6, GO))]),
              GATE_RC_SEQ="1|2", GATE_OUT_SEQ=NOVERDICT + "|" + REFUSAL),
          twice_then("failure", "REFUSED: security lane posted a HOLD")),
-    case("the script says yes and a HOLD lands while it runs: green is not published",
+    case("a HOLD lands while the script runs and settles there: green is not published",
          env(SIM_RUNS=json.dumps(RUN["placeholder"]),
              SIM_COMMENTS_SEQ="|".join([comments((5, GO)), comments((6, GO), (7, HOLD)), comments((6, GO), (7, HOLD))]),
              GATE_RC_SEQ="0|2", GATE_OUT_SEQ=PASSED + "|" + REFUSAL),
          twice_then("failure")),
-    case("the script says yes and the second read also says yes: success, no harm",
-         env(SIM_RUNS=json.dumps(RUN["placeholder"]),
-             SIM_COMMENTS_SEQ="|".join([comments((5, GO)), comments((6, GO)), comments((6, GO))]),
-             GATE_RC_SEQ="0|0", GATE_OUT_SEQ=PASSED + "|" + PASSED),
-         twice_then("success")),
-    case("a verdict lands again during the second read: no green from a stale read, run left for the comment path",
+    case("the record moves on every read: the third read decides, and the check is concluded rather than stranded",
          env(SIM_RUNS=json.dumps(RUN["placeholder"]),
              SIM_COMMENTS_SEQ="|".join([comments((5, GO)), comments((6, GO)), comments((7, GO))]),
-             GATE_RC_SEQ="0|0", GATE_OUT_SEQ=PASSED + "|" + PASSED),
-         nothing),
-    case("the same, with no run at the head: the push run creates the placeholder rather than nothing",
+             GATE_RC_SEQ="0|2|0", GATE_OUT_SEQ=PASSED + "|" + REFUSAL + "|" + PASSED),
+         thrice_then("success")),
+    case("the same, with no run at the head: the push run creates the concluded run rather than a placeholder",
          env(SIM_RUNS=json.dumps(RUN["none"]),
              SIM_COMMENTS_SEQ="|".join([comments((5, GO)), comments((6, GO)), comments((7, GO))]),
-             GATE_RC_SEQ="0|0", GATE_OUT_SEQ=PASSED + "|" + PASSED),
-         created_in_progress_stale),
+             GATE_RC_SEQ="1|2|0", GATE_OUT_SEQ=NOVERDICT + "|" + REFUSAL + "|" + PASSED),
+         created_completed("success")),
+    case("the record never settles: three re-reads, then the last decision is published with a warning",
+         env(SIM_RUNS=json.dumps(RUN["placeholder"]),
+             SIM_COMMENTS_SEQ="|".join([comments((5, GO)), comments((6, GO)), comments((7, GO)),
+                                        comments((8, GO)), comments((9, GO))]),
+             GATE_RC_SEQ="0|2|2|0", GATE_OUT_SEQ=PASSED + "|" + REFUSAL + "|" + REFUSAL + "|" + PASSED),
+         bounded_then("success")),
     case("an old-format GO with no PRODUCED BY is a refusal, not silence",
          env(SIM_RUNS=json.dumps(RUN["placeholder"]),
              SIM_COMMENTS_SEQ=comments((5, "VERDICT: GO\nHEAD: " + HEAD + "\nAPPROVED BY: code reviewer")),
@@ -354,10 +402,12 @@ CASES = [
          patched_with(conclusion="failure", text="no GO verdict states PRODUCED BY")),
 ]
 
-RACE_CASES = {"a GO lands while the script runs: the gate is read again and it passes",
-              "a GO is present and the second read still refuses: the push run may say no",
-              "the script says yes and a HOLD lands while it runs: green is not published",
-              "the script says yes and the second read also says yes: success, no harm"}
+# The cases that must go red when the re-read is removed. They are the ones where the number of
+# reads, or the decision from the last one, differs from what a single read would produce - a case
+# whose outcome is the same either way proves nothing about the re-read and is kept as a plain case.
+RACE_CASES = {"the record moves on every read: the third read decides, and the check is concluded rather than stranded",
+              "the same, with no run at the head: the push run creates the concluded run rather than a placeholder",
+              "the record never settles: three re-reads, then the last decision is published with a warning"}
 
 
 def prepare(tmp):
@@ -404,11 +454,16 @@ def main():
 
     # The same step with the re-read removed. If the race cases still pass against this,
     # they are not testing the re-read and the green above means nothing.
-    marker = 'if [ "$newest_now" != "$newest_before" ]'
+    #
+    # The anchor is the loop, not the old `if` block: when the publisher abandoned on a changed
+    # digest, cutting the `if` removed the abandon. The abandon is gone and the loop is what the
+    # race cases now test, so cutting anything else would leave the re-read in place and report the
+    # race cases as weak when they are not.
+    marker = 'while [ "$newest_now" != "$newest_before" ] && [ "$reread" -lt 3 ]'
     if marker not in gate:
-        raise SystemExit("the re-read block is not in the step, so this test cannot check it")
+        raise SystemExit("the re-read loop is not in the step, so this test cannot check it")
     start = gate.index(marker)
-    end = gate.index("\nfi\n", start) + len("\nfi\n")
+    end = gate.index("\ndone\n", start) + len("\ndone\n")
     mutant = gate[:start] + gate[end:]
 
     tmp = tempfile.mkdtemp(prefix="merge-gate-publish-")

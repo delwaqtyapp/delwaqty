@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 
@@ -60,7 +61,11 @@ class _AppEmptyStateState extends State<AppEmptyState>
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final color = widget.illustrationColor ?? colorScheme.primary;
+    // Two roles, two tokens: the disc is a fill/tint and keeps primary;
+    // the icon is a glyph and takes primaryForeground. In dark the old
+    // single primary icon measured 2.68-2.90:1 on the disc (< 3.0).
+    final discColor = widget.illustrationColor ?? colorScheme.primary;
+    final iconColor = widget.illustrationColor ?? colorScheme.primaryForeground;
 
     // Content-sized and scrollable: at narrow widths and large text
     // scales the message wraps and the action button must never be
@@ -89,17 +94,17 @@ class _AppEmptyStateState extends State<AppEmptyState>
                             begin: AlignmentDirectional.topStart,
                             end: AlignmentDirectional.bottomEnd,
                             colors: [
-                              color.withValues(alpha: 0.15),
-                              color.withValues(alpha: 0.05),
+                              discColor.withValues(alpha: 0.15),
+                              discColor.withValues(alpha: 0.05),
                             ],
                           ),
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: color.withValues(alpha: 0.2),
+                            color: discColor.withValues(alpha: 0.2),
                             width: 2,
                           ),
                         ),
-                        child: Icon(widget.icon, size: 56, color: color),
+                        child: Icon(widget.icon, size: 56, color: iconColor),
                       )
                     : GenieArt(kind: widget.art!, size: 120),
               ),

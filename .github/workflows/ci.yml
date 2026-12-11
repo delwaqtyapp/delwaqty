@@ -435,6 +435,12 @@ jobs:
         # applier that applies the same rule: inspecting the command list it builds
         # is a test of a test, and it stays green with main() deleted. No database.
         run: python3 tool/test_restore_recipe.py
+      - name: Backup alarm prefix selection tests
+        # The alarm takes the last sorted child prefix of db-backups/ as "the newest dump", so
+        # any other child decides the answer by sorting after the stamps. This runs the block
+        # extracted from the workflow against fixture listings, including the one that used to
+        # win: a marker directory whose name sorts after every digit. No bucket, no network.
+        run: bash tool/test_backup_alarm_prefix.sh
       - name: Mark the start of the test run
         # The upload below must carry only what this run wrote. A marker taken
         # here - after checkout, pub get and codegen, before any test runs -

@@ -167,7 +167,32 @@ jobs:
           # lexicographically because it is a fixed-width UTC timestamp. One page of
           # CommonPrefixes holds 1000 nights, so pagination is not a concern here and
           # listing objects would be a much larger read for the same answer.
-          mapfile -t prefixes < <(printf '%s\n' "$listing" | tr '\t' '\n' | grep -v -e '^None$' -e '^$' || true)
+          #
+          # ONLY A STAMP IS A DUMP. This step answers "how old is the newest copy" by taking the
+          # last sorted child prefix, so any other child of db-backups/ decides the answer by
+          # sorting after the stamps: `_alarm` and `_watchdog` sort after every digit, and a
+          # marker written under either name made this alarm read a directory that is not a
+          # dump. The filter below is the guard; keeping markers out of this namespace is the
+          # other half. Both, because the next stray key will be one nobody thought of.
+          mapfile -t all_prefixes < <(printf '%s\n' "$listing" | tr '\t' '\n' | grep -v -e '^None$' -e '^$' || true)
+          mapfile -t prefixes < <(printf '%s\n' "${all_prefixes[@]}" | grep -E '^db-backups/[0-9]{8}T[0-9]{6}Z/$' || true)
+
+          if [ "${#prefixes[@]}" -eq 0 ] && [ "${#all_prefixes[@]}" -gt 0 ]; then
+            echo "::error title=Backup absence alarm::the bucket has db-backups/ prefixes and none of them is a dump stamp."
+            {
+              echo "## No dump-shaped prefix"
+              echo
+              echo "The bucket holds ${#all_prefixes[@]} child prefix(es) under \`db-backups/\`, and none matches"
+              echo "\`db-backups/<YYYYMMDDTHHMMSSZ>/\`. Something is writing into the backup namespace under another"
+              echo "name, or the dumps are landing where this alarm cannot read them. Either way the age of the"
+              echo "newest backup is unknown, which is not the same as fresh."
+              echo
+              echo '```'
+              printf '%s\n' "${all_prefixes[@]}"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
           if [ "${#prefixes[@]}" -eq 0 ]; then
             echo "::error title=Backup absence alarm::the bucket holds no db-backups/ prefix at all."

@@ -815,6 +815,7 @@ DECLARE
   v_order public.orders%rowtype;
   v_fee numeric;
   v_reason text;
+  v_collection text;
   v_debt uuid;
   v_balance numeric;
   v_owner uuid;
@@ -832,7 +833,7 @@ BEGIN
   END IF;
   -- Only a door refusal recorded through the incident flow counts. A customer's
   -- own cancellation sets the same cancelled_by and owes nothing.
-  SELECT i.refusal_reason_code INTO v_reason
+  SELECT i.refusal_reason_code, i.refusal_fee_collection INTO v_reason, v_collection
     FROM public.delivery_incidents i
    WHERE i.order_id = v_order.id AND i.kind = 'customer_refused'
    ORDER BY i.created_at
@@ -917,6 +918,20 @@ BEGIN
   IF v_fee <= 0 THEN
     RETURN;
   END IF;
+  -- The captain said at the door that he took the fee in cash. That is the third way
+  -- the fee is collected, beside a paid order and a confirmed transfer, and it is the
+  -- one this helper used to miss: the mark is written on the incident by the report
+  -- route (1338:849-852) before this function runs, so it is here to be read. Missing
+  -- it charged a customer twice for one delivery - a debt for money already in the
+  -- captain's hand, and the wallet collection on top of it.
+  --
+  -- Only 'collected' skips. 'unrecorded' is the shipped two-argument route, where the
+  -- platform genuinely does not know; treating that as paid would let a real debt
+  -- vanish, and 1351 holds the fee until a person answers.
+  IF v_collection = 'collected' THEN
+    RETURN;
+  END IF;
+
   -- The customer may have paid the shop directly, in a transfer the shop
   -- CONFIRMED. Then the fee was collected and a debt would charge him twice for
   -- one delivery. 'paid_marked' is only the customer saying he paid: if the shop

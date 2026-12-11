@@ -21,7 +21,7 @@
 --
 -- Run after migration 1344. Synthetic fixtures; everything rolls back.
 BEGIN;
-SELECT plan(105);
+SELECT plan(109);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -30,7 +30,8 @@ CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, 
                          r_reject uuid, r_mreject uuid, r_settle uuid,
                          o_paid uuid, o_short uuid, o_paidshort uuid, o_wrong uuid,
                          o_damaged uuid, o_none uuid, o_invalid uuid, o_debt uuid,
-                         o_reject uuid, o_mreject uuid, o_settle uuid);
+                         o_reject uuid, o_mreject uuid, o_settle uuid,
+                         o_cash uuid, r_cash uuid);
 GRANT SELECT ON _t912 TO anon, authenticated;
 -- The fixture records which step died and why, in the test's own title: the CI log
 -- cuts a failing line at about 120 characters and drops the died: diagnostic.
@@ -54,6 +55,7 @@ DECLARE v_step text := 'declare'; v_reg uuid := gen_random_uuid(); cap uuid := g
         o_invalid uuid := gen_random_uuid(); o_debt uuid := gen_random_uuid();
         o_reject uuid := gen_random_uuid(); o_mreject uuid := gen_random_uuid();
         o_settle uuid := gen_random_uuid();
+        o_cash uuid := gen_random_uuid(); r_cash uuid := gen_random_uuid();
 BEGIN
   -- financial_permissions has foreign keys to auth.users, so the six ids exist there
   -- first, as 601_admin_money_fixes_test and financial_helpers_561_regression seed them.
@@ -108,7 +110,8 @@ BEGIN
            (o_debt,     cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
            (o_reject,   cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
            (o_mreject,  cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
-           (o_settle,   cu, m1, d1, 'delivering', 10, 15, 25, 'pending');
+           (o_settle,   cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
+           (o_cash,     cu, m1, d1, 'delivering', 10, 15, 25, 'pending');
 
   v_step := 'rides';
   INSERT INTO public.rides(id, driver_id, order_id, status,
@@ -124,7 +127,8 @@ BEGIN
            (r_debt, d1, o_debt, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r_reject, d1, o_reject, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r_mreject, d1, o_mreject, 'inTrip', 30.0, 31.0, 30.1, 31.1),
-           (r_settle, d1, o_settle, 'inTrip', 30.0, 31.0, 30.1, 31.1);
+           (r_settle, d1, o_settle, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r_cash, d1, o_cash, 'inTrip', 30.0, 31.0, 30.1, 31.1);
   -- the captain is at the door: the arrival check is what decides whether
   -- the fee is paid at report time or held for review
   INSERT INTO public.driver_locations(driver_id, latitude, longitude, updated_at)
@@ -138,7 +142,7 @@ BEGIN
     r_paid, r_short, r_paidshort, r_wrong, r_damaged, r_none, r_invalid, r_debt,
     r_reject, r_mreject, r_settle,
     o_paid, o_short, o_paidshort, o_wrong, o_damaged, o_none, o_invalid, o_debt,
-    o_reject, o_mreject, o_settle);
+    o_reject, o_mreject, o_settle, o_cash, r_cash);
 EXCEPTION WHEN OTHERS THEN
   INSERT INTO _t912_fxerr VALUES (v_step, SQLSTATE || ' ' || SQLERRM);
 END
@@ -767,6 +771,25 @@ SELECT is((SELECT l.amount FROM public.merchant_commission_ledger l, zz1344_eq x
   -15::numeric, 'the merchant bears the delivery fee as one named charge');
 SELECT is((SELECT e.amount FROM public.driver_earnings e, zz1344_eq x WHERE e.order_id = x.omf),
   15::numeric, 'the captain is paid the full fee on a merchant-fault refusal');
+
+-- ── the fee the captain already took in cash is not owed, and not charged twice ──
+-- The captain says at the door that he collected the fee. That mark is written on the
+-- incident by the report route, and _refusal_reason_effects used to ignore it: the
+-- customer got a debt for money already in the captain's hand, was blocked at
+-- checkout, and the wallet collection could take it again. The third assertion is the
+-- one that stops a fix from clearing the mark to make the first two pass.
+SELECT is((pg_temp.t912_report((SELECT o_cash FROM _t912), 'مش عايزه', 'not_wanted', true) ->> 'ok'),
+  'true', 'a not_wanted refusal the captain collected in cash is recorded');
+SELECT is((SELECT count(*) FROM public.customer_delivery_debts d, _t912 t
+            WHERE d.order_id = t.o_cash),
+  0::bigint, 'the customer owes nothing for a fee the captain says he already took');
+SELECT set_config('request.jwt.claim.sub', (SELECT cust FROM _t912)::text, true);
+SELECT is((SELECT count(*) FROM jsonb_array_elements(public.get_my_order_block() -> 'debts') e
+            WHERE (e ->> 'order_id')::uuid = (SELECT o_cash FROM _t912)),
+  0::bigint, 'and the checkout block names no debt for the order he already paid');
+SELECT is((SELECT i.refusal_fee_collection FROM public.delivery_incidents i, _t912 t
+            WHERE i.order_id = t.o_cash AND i.kind = 'customer_refused'),
+  'collected', 'the collection answer the captain gave is still on the record');
 
 SELECT * FROM finish();
 ROLLBACK;

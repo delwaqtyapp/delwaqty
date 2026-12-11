@@ -1,0 +1,6 @@
+# Workflows that trigger on push and do NOT cancel superseded runs, with the reason each is accepted.
+# The list only shrinks: an entry whose workflow is gone or now cancels is a failure, so the
+# exception cannot outlive its reason.
+ci.yml publishes the required contexts Analyze & Format, Test, Secret scan and pgTAP RLS negative tests; a cancelled push run could be the newest run of a required check at a head being merged, and that collision has not been proven impossible
+harness-suites.yml has not been read for which contexts it publishes; it is the expensive one, so it is next, not safe
+codeql.yml publishes no required context, but it is not a required check and changing it buys nothing until the two above are settled

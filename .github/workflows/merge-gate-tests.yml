@@ -32,6 +32,16 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A superseded run on the same branch is a run nobody needs: the newer commit's run answers the
+  # same question about newer code. This workflow publishes no required context, so cancelling a
+  # superseded push run here cannot take a check away from a merge - which is the reason the five
+  # workflows in this commit go before the ones that do publish required contexts.
+  #
+  # Per workflow AND per ref, never global: a group without the workflow name would let one
+  # workflow cancel another's run, and a group without the ref would let one branch cancel another's.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   self-test:
     name: Merge gate self-test
@@ -41,6 +51,7 @@ jobs:
         with:
           persist-credentials: false
       - name: The cases
+
         run: bash tool/merge_gate.sh --self-test
       - name: A dispatch naming a moved head is refused
         run: bash tool/gate_dispatch_guard.sh --self-test

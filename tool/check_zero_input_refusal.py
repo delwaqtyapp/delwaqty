@@ -89,6 +89,13 @@ TABLE = {
     # because the tree is not its input; the API is. Its own --self-test covers
     # the case where a baseline exists but records nothing.
     'tool/check_required_contexts.py': ['--baseline', '{root}/none.txt'],
+    # Audits the branch-protection configuration against a recorded baseline. Its input
+    # is the baseline plus the live protection body, never a tree, so the empty-tree
+    # probe has nothing to walk and the missing-baseline case is this checker's
+    # empty-input case: pointed at a baseline that is not there it refuses rather than
+    # passing over nothing - "REFUSED: <path> is missing, so there is no baseline to
+    # audit against", exit 2.
+    'tool/check_protection_audit.py': ['--baseline', '{root}/none.json'],
 }
 
 TRACEBACK = 'Traceback (most recent call last)'

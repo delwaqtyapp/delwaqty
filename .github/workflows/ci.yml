@@ -387,6 +387,18 @@ jobs:
         run: |
           python3 tool/check_zero_input_refusal.py --self-test
           python3 tool/check_zero_input_refusal.py
+      - name: The protection audit's logic, on fixtures
+        # The live half of this tool reads branch protection and the rulesets API, and
+        # GITHUB_TOKEN cannot: it answers 403, which is why the workflow that runs it
+        # needs its own token and why that workflow is not on master yet. What runs
+        # here is the self-test - the comparison, the baseline parsing and the gate
+        # parsing, on fixtures - so the logic is exercised on every pull request even
+        # though the live read is not.
+        #
+        # Naming it here is also what tool/check_checker_wiring.py requires: a checker
+        # no workflow names has never run against the repository at all.
+        run: |
+          python3 tool/check_protection_audit.py --self-test
       - name: Money-path migrations do not read ROW_COUNT
         # GET DIAGNOSTICS ROW_COUNT describes the last statement executed, not the
         # statement you are looking at, and the number feeds a branch that decides

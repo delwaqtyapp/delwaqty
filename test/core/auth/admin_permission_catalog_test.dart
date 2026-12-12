@@ -10,6 +10,16 @@ import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
 Set<String> _quoted(String block) =>
     RegExp(r"'([A-Z_]+)'").allMatches(block).map((m) => m.group(1)!).toSet();
 
+int _byMigrationNumber(File a, File b) {
+  final byNumber = _migrationNumber(a.path).compareTo(_migrationNumber(b.path));
+  return byNumber != 0 ? byNumber : a.path.compareTo(b.path);
+}
+
+int _migrationNumber(String path) {
+  final m = RegExp(r'^(\d+)').firstMatch(path.split('/').last);
+  return m == null ? -1 : int.parse(m.group(1)!);
+}
+
 /// The IN (...) list of the LATEST migration that defines [fn].
 String _latestDefinition(String fn) {
   final files =
@@ -18,7 +28,10 @@ String _latestDefinition(String fn) {
           .whereType<File>()
           .where((f) => f.path.endsWith('.sql'))
           .toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
+        // Numeric order, not lexicographic: '1355_...' sorts before
+        // '477_...' as text, which made every four-digit migration
+        // invisible to this pin (1355).
+        ..sort(_byMigrationNumber);
   String? found;
   for (final f in files) {
     final text = f.readAsStringSync();

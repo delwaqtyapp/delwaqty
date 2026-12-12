@@ -267,3 +267,11 @@
 # live (grace starts at zero). On any earlier state an anchor is absent and
 # the file refuses.
 1354 requires 533 749
+
+# 1355 anchor-patches pos_create_sale (985 pins that body at 945's text by
+# md5 and 1000 re-emits it), staff_create_walk_in_sale and cashier_sync_push
+# (1242's stock-kind text), and cashier_sync_pull (1264's body); its
+# permission wiring reads the owner-only grant gate 1353 restores. In the
+# gap rehearsal 1355 must apply after 985/1000 or 985's md5 precondition
+# refuses the patched body.
+1355 requires 985 1000 1242 1264 1353

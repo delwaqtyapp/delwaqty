@@ -267,3 +267,11 @@
 # live (grace starts at zero). On any earlier state an anchor is absent and
 # the file refuses.
 1354 requires 533 749
+
+# 1355 anchor-patches the bodies 477 (_valid_permission), 635
+# (cashier_license_issue), 789 (nearby_merchants), 1000 (pos_create_sale),
+# 1115 as patched by 1252 (cashier_sync_push) and 1264 (cashier_sync_pull)
+# leave live, and reads the helpers 412, 554, 603, 652, 690 and the
+# pharmacy type 1207. On any earlier state an anchor is absent and the
+# file refuses.
+1355 requires 412 477 554 603 635 652 690 789 1000 1115 1207 1252 1264

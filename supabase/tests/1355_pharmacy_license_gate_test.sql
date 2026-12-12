@@ -236,6 +236,11 @@ DO $$
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT platform_owner FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT platform_owner FROM zz1355)::text, true);
+  ASSERT auth.uid() = (SELECT platform_owner FROM zz1355),
+    '1355 diag: auth.uid() must be the platform owner, got ' || coalesce(auth.uid()::text, 'NULL');
+  ASSERT public._is_owner_uid(auth.uid()),
+    '1355 diag: _is_owner_uid(auth.uid()) must be true for the platform owner';
   PERFORM public.grant_admin_permission((SELECT admin_granted FROM zz1355), 'PHARMACY_LICENSE_APPROVE', NULL);
   ASSERT EXISTS (SELECT 1 FROM public.admin_permission_grants
     WHERE admin_id = (SELECT admin_granted FROM zz1355) AND permission = 'PHARMACY_LICENSE_APPROVE'),

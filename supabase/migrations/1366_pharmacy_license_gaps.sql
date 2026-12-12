@@ -380,9 +380,9 @@ DECLARE
     'delivery_fee','min_order','delivery_time_min','is_featured','is_open'];
   v_reloptions text[];
   v_def text;
-  v_shape_a constant text := 'SELECT id, name, type, status, description, logo_url, cover_url, address, latitude, longitude, rating, total_reviews, delivery_fee, min_order, delivery_time_min, is_featured, is_open FROM merchants WHERE (status = ''active''::text)';
-  v_shape_b constant text := 'SELECT id, name, type, status, description, logo_url, cover_url, address, latitude, longitude, rating, total_reviews, delivery_fee, min_order, delivery_time_min, is_featured, is_open FROM merchants WHERE ((status = ''active''::text) AND NOT (COALESCE(is_demo, false) AND COALESCE(is_demo_hidden, false)))';
-  v_shape_r1 constant text := 'SELECT id, name, type, status, description, logo_url, cover_url, address, latitude, longitude, rating, total_reviews, delivery_fee, min_order, delivery_time_min, is_featured, is_open FROM merchants WHERE ((status = ''active''::text) AND NOT (COALESCE(is_demo, false) AND COALESCE(is_demo_hidden, false)) AND ((type <> ''pharmacy''::text) OR is_merchant_owner(id)))';
+  v_shape_a constant text := 'SELECT id, name, type, status, description, logo_url, cover_url, address, latitude, longitude, rating, total_reviews, delivery_fee, min_order, delivery_time_min, is_featured, is_open FROM merchants WHERE status = ''active''::text';
+  v_shape_b constant text := 'SELECT id, name, type, status, description, logo_url, cover_url, address, latitude, longitude, rating, total_reviews, delivery_fee, min_order, delivery_time_min, is_featured, is_open FROM merchants WHERE status = ''active''::text AND NOT (COALESCE(is_demo, false) AND COALESCE(is_demo_hidden, false))';
+  v_shape_r1 constant text := 'SELECT id, name, type, status, description, logo_url, cover_url, address, latitude, longitude, rating, total_reviews, delivery_fee, min_order, delivery_time_min, is_featured, is_open FROM merchants WHERE status = ''active''::text AND NOT (COALESCE(is_demo, false) AND COALESCE(is_demo_hidden, false)) AND (type <> ''pharmacy''::text OR is_merchant_owner(id))';
 BEGIN
   SELECT array_agg(a.attname::text ORDER BY a.attnum) INTO v_cols
     FROM pg_attribute a

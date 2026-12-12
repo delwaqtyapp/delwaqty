@@ -72,9 +72,7 @@ void main() {
           adminIsOwnerProvider.overrideWith((ref) async => true),
           adminDetailProvider.overrideWith((ref, id) async => null),
           adminPermissionsProvider.overrideWith(
-            (ref, id) async => <String, dynamic>{
-              'grants': grants,
-            },
+            (ref, id) async => <String, dynamic>{'grants': grants},
           ),
         ],
         child: MaterialApp(

@@ -43,25 +43,43 @@ SELECT u, 'zz1355.' || n || '@example.invalid' FROM (VALUES
   ((SELECT admin_scoped FROM zz1355), 'adminscoped'),
   ((SELECT staff_cashier FROM zz1355), 'staffcashier')) AS x(u, n);
 
+-- Insert as customer, then UPDATE the role (648 pattern): a direct
+-- role='owner' insert does not survive the users insert guards.
 INSERT INTO public.users(id, email, role, user_type, verification_status, username, account_status)
-SELECT u, 'zz1355.' || n || '@example.invalid', r, 'customer', 'approved', 'zz1355' || n, 'active'
+SELECT u, 'zz1355.' || n || '@example.invalid', 'customer', 'customer', 'approved', 'zz1355' || n, 'active'
 FROM (VALUES
-  ((SELECT platform_owner FROM zz1355), 'platformowner', 'owner'),
-  ((SELECT mowner1 FROM zz1355), 'mowner1', 'merchant'),
-  ((SELECT mowner2 FROM zz1355), 'mowner2', 'merchant'),
-  ((SELECT customer FROM zz1355), 'customer', 'customer'),
-  ((SELECT admin_granted FROM zz1355), 'admingranted', 'admin'),
-  ((SELECT admin_plain FROM zz1355), 'adminplain', 'admin'),
-  ((SELECT admin_scoped FROM zz1355), 'adminscoped', 'admin'),
-  ((SELECT staff_cashier FROM zz1355), 'staffcashier', 'customer')) AS x(u, n, r)
-ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, account_status = 'active',
-  username = EXCLUDED.username;
+  ((SELECT platform_owner FROM zz1355), 'platformowner'),
+  ((SELECT mowner1 FROM zz1355), 'mowner1'),
+  ((SELECT mowner2 FROM zz1355), 'mowner2'),
+  ((SELECT customer FROM zz1355), 'customer'),
+  ((SELECT admin_granted FROM zz1355), 'admingranted'),
+  ((SELECT admin_plain FROM zz1355), 'adminplain'),
+  ((SELECT admin_scoped FROM zz1355), 'adminscoped'),
+  ((SELECT staff_cashier FROM zz1355), 'staffcashier')) AS x(u, n)
+ON CONFLICT (id) DO UPDATE SET account_status = 'active', username = EXCLUDED.username;
+
+UPDATE public.users SET role = 'owner' WHERE id = (SELECT platform_owner FROM zz1355);
+UPDATE public.users SET role = 'merchant' WHERE id IN ((SELECT mowner1 FROM zz1355), (SELECT mowner2 FROM zz1355));
+UPDATE public.users SET role = 'admin' WHERE id IN (
+  (SELECT admin_granted FROM zz1355), (SELECT admin_plain FROM zz1355), (SELECT admin_scoped FROM zz1355));
+
+DO $$
+BEGIN
+  ASSERT public._is_owner_uid((SELECT platform_owner FROM zz1355)),
+    '1355 fixture: platform_owner must read as owner';
+END $$;
 
 INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES
   ((SELECT admin_granted FROM zz1355), (SELECT platform_owner FROM zz1355), true),
   ((SELECT admin_plain FROM zz1355), (SELECT platform_owner FROM zz1355), true),
   ((SELECT admin_scoped FROM zz1355), (SELECT platform_owner FROM zz1355), true)
 ON CONFLICT DO NOTHING;
+
+DO $$
+BEGIN
+  ASSERT public._is_active_admin_uid((SELECT admin_granted FROM zz1355)),
+    '1355 fixture: admin_granted must read as an active admin';
+END $$;
 
 INSERT INTO public.admin_region_assignments(admin_id, region_id)
 SELECT a, (SELECT region_leaf FROM zz1355) FROM (VALUES

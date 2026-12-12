@@ -85,6 +85,7 @@ namespace Delwaqty.Pos.Core.Sync
         public static Summary Apply(string pullJson, RetailCatalogCache cache, bool fullPull)
         {
             var summary = new Summary();
+            var keptIds = new HashSet<string>();
             using (var doc = JsonDocument.Parse(pullJson))
             {
                 var root = doc.RootElement;
@@ -141,7 +142,7 @@ namespace Delwaqty.Pos.Core.Sync
                             if (cachedRow != null && ImportOverride.Has(cachedRow.ImportOverride))
                             {
                                 if (ImportOverride.ApplyTo(product, cachedRow.ImportOverride))
-                                    summary.KeptLocalEdits.Add(product.Id + " " + (product.NameAr ?? product.Name ?? ""));
+                                    AddKeptLocalEdit(summary, keptIds, product.Id, product.NameAr ?? product.Name);
                                 product.ImportOverride = cachedRow.ImportOverride;
                             }
                         }
@@ -176,7 +177,7 @@ namespace Delwaqty.Pos.Core.Sync
                         var goneRow = cache.ById(goneId);
                         if (goneRow != null && ImportOverride.Has(goneRow.ImportOverride))
                         {
-                            summary.KeptLocalEdits.Add(goneId + " " + (goneRow.NameAr ?? goneRow.Name ?? ""));
+                            AddKeptLocalEdit(summary, keptIds, goneId, goneRow.NameAr ?? goneRow.Name);
                             continue;
                         }
                         cache.Delete(goneId);
@@ -214,7 +215,7 @@ namespace Delwaqty.Pos.Core.Sync
                             // would delete the shop's imported goods silently.
                             if (ImportOverride.Has(c.ImportOverride))
                             {
-                                summary.KeptLocalEdits.Add(c.Id + " " + (c.NameAr ?? c.Name ?? ""));
+                                AddKeptLocalEdit(summary, keptIds, c.Id, c.NameAr ?? c.Name);
                                 continue;
                             }
                             cache.Delete(c.Id);
@@ -252,6 +253,18 @@ namespace Delwaqty.Pos.Core.Sync
                 }
             }
             return summary;
+        }
+
+        /// <summary>One kept product is named once, however many of this
+        /// pull's lists tried to take it: a tombstoned import edit in a full
+        /// pull is also missing from the returned list, and counting it at
+        /// the tombstone and again in the removal sweep doubled the number
+        /// the screen reports (code HOLD on #1850, smaller note).</summary>
+        private static void AddKeptLocalEdit(Summary summary, HashSet<string> keptIds,
+            string id, string name)
+        {
+            if (id == null || !keptIds.Add(id)) return;
+            summary.KeptLocalEdits.Add(id + " " + (name ?? ""));
         }
 
         private static string Str(JsonElement el, string name)

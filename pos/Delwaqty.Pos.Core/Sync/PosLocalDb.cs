@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Core.Sales;
 using Microsoft.Data.Sqlite;
 
@@ -194,7 +195,14 @@ namespace Delwaqty.Pos.Core.Sync
 
         /// <summary>Move the local balance for every tracked product on the
         /// sale, aggregating duplicate lines of one product first so the
-        /// oversell check sees the whole quantity leaving the shelf.</summary>
+        /// oversell check sees the whole quantity leaving the shelf. When
+        /// the row carries an import override that recorded a stock, the
+        /// recorded stock moves to the post-sale balance in this same
+        /// transaction: otherwise the next pull re-applies the imported
+        /// stock and the goods sold return to the shelf silently, on every
+        /// pull (code HOLD on #1850). A catalogue file from before the
+        /// override column existed has no override to move, and the plain
+        /// decrement it always got is still exactly right.</summary>
         private void DecrementLocalStock(SaleBuilder sale, List<OversoldLine> oversold)
         {
             var wanted = new Dictionary<string, decimal>();
@@ -207,17 +215,27 @@ namespace Delwaqty.Pos.Core.Sync
                 wanted[line.ProductId] = soFar + line.Qty;
                 names[line.ProductId] = line.Name;
             }
+            var hasOverrideColumn = CatalogHasImportOverrideColumn();
             foreach (var entry in wanted)
             {
                 decimal? before = null;
+                string importOverride = null;
                 using (var cmd = _db.CreateCommand())
                 {
                     cmd.Transaction = Outbox.Tx;
-                    cmd.CommandText = "SELECT stock FROM catalog.products WHERE id = $id;";
+                    cmd.CommandText = hasOverrideColumn
+                        ? "SELECT stock, import_override FROM catalog.products WHERE id = $id;"
+                        : "SELECT stock FROM catalog.products WHERE id = $id;";
                     cmd.Parameters.AddWithValue("$id", entry.Key);
-                    var raw = cmd.ExecuteScalar();
-                    if (raw != null && raw != DBNull.Value)
-                        before = Convert.ToDecimal(raw);
+                    using (var r = cmd.ExecuteReader())
+                    {
+                        if (r.Read())
+                        {
+                            if (!r.IsDBNull(0)) before = Convert.ToDecimal(r.GetValue(0));
+                            if (hasOverrideColumn && !r.IsDBNull(1))
+                                importOverride = r.GetString(1);
+                        }
+                    }
                 }
                 if (!before.HasValue) continue; // absent or untracked: no balance to move
                 if (entry.Value > before.Value)
@@ -228,17 +246,51 @@ namespace Delwaqty.Pos.Core.Sync
                         Requested = entry.Value,
                         AvailableBefore = before.Value,
                     });
+                var after = before.Value - entry.Value;
+                var movedOverride = ImportOverride.WithStockAfterSale(importOverride, after);
                 using (var cmd = _db.CreateCommand())
                 {
                     cmd.Transaction = Outbox.Tx;
-                    cmd.CommandText =
-                        "UPDATE catalog.products SET stock = stock - $qty " +
-                        "WHERE id = $id AND stock IS NOT NULL;";
+                    if (movedOverride != null &&
+                        !string.Equals(movedOverride, importOverride, StringComparison.Ordinal))
+                    {
+                        cmd.CommandText =
+                            "UPDATE catalog.products SET stock = stock - $qty, " +
+                            "import_override = $imp " +
+                            "WHERE id = $id AND stock IS NOT NULL;";
+                        cmd.Parameters.AddWithValue("$imp", movedOverride);
+                    }
+                    else
+                    {
+                        cmd.CommandText =
+                            "UPDATE catalog.products SET stock = stock - $qty " +
+                            "WHERE id = $id AND stock IS NOT NULL;";
+                    }
                     cmd.Parameters.AddWithValue("$qty", Convert.ToDouble(entry.Value));
                     cmd.Parameters.AddWithValue("$id", entry.Key);
                     cmd.ExecuteNonQuery();
                 }
             }
+        }
+
+        /// <summary>True when the ATTACHed catalogue already carries the
+        /// import_override column. A till whose catalogue file predates it
+        /// (and has not opened the catalogue since the upgrade added the
+        /// column on open) must still sell: no column, no override, plain
+        /// decrement.</summary>
+        private bool CatalogHasImportOverrideColumn()
+        {
+            using (var cmd = _db.CreateCommand())
+            {
+                cmd.Transaction = Outbox.Tx;
+                cmd.CommandText = "PRAGMA catalog.table_info(products);";
+                using (var r = cmd.ExecuteReader())
+                    while (r.Read())
+                        if (string.Equals(r.GetString(1), "import_override",
+                                StringComparison.OrdinalIgnoreCase))
+                            return true;
+            }
+            return false;
         }
 
         /// <summary>

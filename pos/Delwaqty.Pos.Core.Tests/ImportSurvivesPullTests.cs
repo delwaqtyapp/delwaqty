@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Core.Import;
+using Delwaqty.Pos.Core.Sales;
 using Delwaqty.Pos.Core.Sync;
 using Xunit;
 
@@ -48,11 +49,14 @@ namespace Delwaqty.Pos.Core.Tests
             });
         }
 
-        private static string ServerProduct(string id, string name, string barcode, decimal price)
+        private static string ServerProduct(string id, string name, string barcode, decimal price,
+            decimal stock = 5m)
         {
             return "{\"id\":\"" + id + "\",\"name\":\"" + name + "\",\"name_ar\":null,\"price\":" +
                    price.ToString(System.Globalization.CultureInfo.InvariantCulture) +
-                   ",\"stock\":5,\"barcode\":\"" + barcode +
+                   ",\"stock\":" +
+                   stock.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                   ",\"barcode\":\"" + barcode +
                    "\",\"unit\":\"piece\",\"available\":true,\"updated_at\":\"2026-12-11T00:00:00Z\"}";
         }
 
@@ -134,7 +138,9 @@ namespace Delwaqty.Pos.Core.Tests
                 Assert.NotNull(tea);
                 Assert.Equal(12.5m, tea.Price);
                 Assert.DoesNotContain("srv-tea", summary.Tombstoned);
-                Assert.NotEmpty(summary.KeptLocalEdits);
+                // Named once: the tombstone and the full-pull removal sweep
+                // both meet this row, and the screen's count must not double.
+                Assert.Single(summary.KeptLocalEdits);
             }
         }
 
@@ -228,5 +234,149 @@ namespace Delwaqty.Pos.Core.Tests
             }
         }
 
+        /// <summary>Import one row against the seeded catalogue.</summary>
+        private static void ImportRow(RetailCatalogCache cache, string row)
+        {
+            var sink = new LocalCatalogImportSink(cache);
+            var preview = CatalogImportRunner.Preview(Csv(row), sink.ReadAll(), null);
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.True(result.Applied);
+        }
+
+        /// <summary>Sell through the real commit path: outbox op, journal
+        /// and the local stock decrement in one transaction, the catalogue
+        /// file ATTACHed exactly as the till does it.</summary>
+        private void Sell(string productId, string name, decimal qty, decimal unitPrice)
+        {
+            // Its own directory: PosLocalDb looks beside pos.db for legacy
+            // outbox.db/sales.db to import, and the temp root is shared.
+            var posDir = Path.Combine(Path.GetTempPath(),
+                "import-survives-pos-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(posDir);
+            var posPath = Path.Combine(posDir, "pos.db");
+            try
+            {
+                var sale = new SaleBuilder();
+                sale.AddLine(new SaleLine
+                    { ProductId = productId, Name = name, Qty = qty, UnitPrice = unitPrice });
+                sale.AddPayment("cash", sale.Total);
+                sale.Close();
+                using (var db = new PosLocalDb(posPath))
+                {
+                    var oversold = db.CommitSale(
+                        OutboxPayloads.Sale(sale), sale, "shift-1", _path);
+                    Assert.Empty(oversold);
+                }
+            }
+            finally
+            {
+                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+                try { Directory.Delete(posDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void A_Sale_After_An_Import_Stock_Edit_Survives_The_Pull()
+        {
+            // Code HOLD on #1850: the import recorded stock 40 in the
+            // override and the pull re-applied it, but the sale decrement
+            // moved only the row - so selling 3 left 37 locally and the
+            // next pull silently put the 3 back, every pull.
+            using (var cache = new RetailCatalogCache(_path))
+            {
+                SeedServerTea(cache);
+                ImportRow(cache, "6221000001,شاي,Tea,بقالة,piece,12.50,,40,,,1");
+                Assert.Equal(40m, cache.ById("srv-tea").Stock.Value);
+            }
+
+            Sell("srv-tea", "شاي", 3m, 12.5m);
+
+            using (var cache = new RetailCatalogCache(_path))
+            {
+                Assert.Equal(37m, cache.ById("srv-tea").Stock.Value);
+
+                // Restart sync: the server still holds the old tea.
+                var pull = "{\"ok\":true,\"products\":[" +
+                           ServerProduct("srv-tea", "Tea", "6221000001", 10m) + "]}";
+                PullApplier.Apply(pull, cache, true);
+                var tea = cache.ById("srv-tea");
+                Assert.Equal(37m, tea.Stock.Value); // not back to the imported 40
+                Assert.Equal(12.5m, tea.Price);
+
+                // And it stays sold on the pull after that, not creeping back.
+                PullApplier.Apply(pull, cache, true);
+                Assert.Equal(37m, cache.ById("srv-tea").Stock.Value);
+            }
+        }
+
+        [Fact]
+        public void A_Price_Only_Import_Does_Not_Freeze_The_Stock_On_A_Sale()
+        {
+            // The sale moves the recorded stock only when the import
+            // recorded one. A price-only import leaves the balance the
+            // server's: gaining a stock record at the till would revert
+            // every later restock to the post-sale number.
+            using (var cache = new RetailCatalogCache(_path))
+            {
+                cache.Upsert(new RetailProduct
+                {
+                    Id = "srv-coffee", Name = "Coffee", NameAr = "قهوة", Price = 90m,
+                    Stock = 5m, Barcode = "6221000003", Unit = "piece", Available = true,
+                });
+                ImportRow(cache, "6221000003,قهوة,Coffee,بقالة,piece,100,,,,,1");
+                var coffee = cache.ById("srv-coffee");
+                Assert.Equal(100m, coffee.Price);
+                Assert.Equal(5m, coffee.Stock.Value);
+                Assert.DoesNotContain("\"stock\"", coffee.ImportOverride);
+            }
+
+            Sell("srv-coffee", "قهوة", 2m, 100m);
+
+            using (var cache = new RetailCatalogCache(_path))
+            {
+                Assert.Equal(3m, cache.ById("srv-coffee").Stock.Value);
+                // The server restocked to 10 and still holds the old price:
+                // the price edit is kept, the restock lands.
+                var pull = "{\"ok\":true,\"products\":[" +
+                           ServerProduct("srv-coffee", "Coffee", "6221000003", 90m, 10m) + "]}";
+                PullApplier.Apply(pull, cache, true);
+                var coffee = cache.ById("srv-coffee");
+                Assert.Equal(100m, coffee.Price);
+                Assert.Equal(10m, coffee.Stock.Value);
+            }
+        }
+
+        [Fact]
+        public void A_Sale_Still_Decrements_A_Catalogue_Without_The_Override_Column()
+        {
+            // A catalogue file from before the override column existed, sold
+            // from before anything opened it since the upgrade: no column
+            // means no override to move, and the sale must not fail on it.
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection(
+                       "Data Source=" + _path + ";Pooling=False"))
+            {
+                db.Open();
+                using (var cmd = db.CreateCommand())
+                {
+                    cmd.CommandText =
+                        "CREATE TABLE products (id TEXT PRIMARY KEY, stock REAL);" +
+                        "INSERT INTO products (id, stock) VALUES ('srv-tea', 40);";
+                    cmd.ExecuteNonQuery();
+                }
+            }
+
+            Sell("srv-tea", "شاي", 3m, 12.5m);
+
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection(
+                       "Data Source=" + _path + ";Pooling=False"))
+            {
+                db.Open();
+                using (var cmd = db.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT stock FROM products WHERE id = 'srv-tea';";
+                    Assert.Equal(37m, Convert.ToDecimal(cmd.ExecuteScalar()));
+                }
+            }
+        }
     }
 }

@@ -55,6 +55,26 @@ namespace Delwaqty.Pos.Core.Catalog
         }
 
         /// <summary>
+        /// The override after a sale moved the local balance: when the import
+        /// recorded a stock, that record must move with the sale, in the same
+        /// transaction, or the next pull re-applies the imported stock over
+        /// the post-sale balance and the goods sold walk back onto the shelf
+        /// silently, pull after pull (code HOLD on #1850). An override that
+        /// recorded no stock (a price-only import) gains none here: that
+        /// balance is still the server's to move, and freezing it locally
+        /// would revert every later restock. No override in, null out; a
+        /// corrupt override comes back untouched rather than rewritten.
+        /// </summary>
+        public static string WithStockAfterSale(string existingJson, decimal stockAfterSale)
+        {
+            if (!Has(existingJson)) return null;
+            var fields = Read(existingJson);
+            if (!fields.ContainsKey("stock")) return existingJson;
+            fields["stock"] = stockAfterSale;
+            return JsonSerializer.Serialize(fields);
+        }
+
+        /// <summary>
         /// Write the override's fields over a product a pull just built from the
         /// server's row. Returns true when the server row disagreed with the
         /// import on at least one field - i.e. the pull would have reverted an

@@ -205,6 +205,13 @@ tip-removal lane
 # into [section: lanes] is a separate decision.
 pharmacy-1903-rebuild lane
 
+# `cashier order-status lane` produces the cashier order-status authority PR
+# (Founder decision 2026-12-12 21:46 EET: the cashier moves the order from
+# received to preparing, and to out-for-delivery by scanning the captain's
+# QR). Producer-only, not a signer: a GO naming it as APPROVED BY is
+# refused here, and moving it into [section: lanes] is a separate decision.
+cashier order-status lane
+
 # Deleted, not moved, and refused if a verdict uses it again:
 #
 #   749 attribution fix          a commit subject, never an identity. A commit subject in a

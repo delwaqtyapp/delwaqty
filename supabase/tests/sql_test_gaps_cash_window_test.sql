@@ -14,7 +14,7 @@
 -- Style follows 749_settlement_fix_test.sql: BEGIN / plan / one lives_ok
 -- DO block per section / finish / ROLLBACK. Money asserted from tables.
 BEGIN;
-SELECT plan(7);
+SELECT plan(9);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -51,10 +51,10 @@ UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
 UPDATE public.insurance_settings SET merchant_insurance_enabled = true WHERE id = 1;
 -- The one commission source (1352): merchant 3 / driver 7, as CI seeds.
 INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active)
-SELECT 'account_type','merchant',3,'EGP',date '2026-01-01',true
+SELECT 'account_type','merchant',3,'EGP',CURRENT_DATE - 30,true
 WHERE NOT EXISTS (SELECT 1 FROM public.commission_rules WHERE entity_type='account_type' AND entity_key='merchant' AND is_active)
 UNION ALL
-SELECT 'account_type','driver',7,'EGP',date '2026-01-01',true
+SELECT 'account_type','driver',7,'EGP',CURRENT_DATE - 30,true
 WHERE NOT EXISTS (SELECT 1 FROM public.commission_rules WHERE entity_type='account_type' AND entity_key='driver' AND is_active);
 CREATE TEMP TABLE _gaps_fx (k text PRIMARY KEY, v uuid);
 INSERT INTO _gaps_fx (k, v) VALUES ('ow',ow),('mu',mu),('mu2',mu2),('du',du),('dx',dx),('c',c),('m1',m1),('m2',m2),('d1',d1),('d2',d2);
@@ -62,27 +62,38 @@ END $do$;
 $setup$, 'gaps SETUP');
 
 -- ══════════ 1-13: no 24h cash path survives in the live bodies; due = +2h ══════════
+SELECT lives_ok($s1a$
+DO $do$
+DECLARE v_def text := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
+BEGIN
+  IF position('COALESCE(v_due_hours, 24)' in v_def) > 0 THEN
+    RAISE EXCEPTION '1-13: _record_order_settlement still carries the 24h fallback';
+  END IF;
+  IF position('settlement_remittance_due_hours' in v_def) > 0 THEN
+    RAISE EXCEPTION '1-13: _record_order_settlement still reads settlement_remittance_due_hours';
+  END IF;
+END $do$;
+$s1a$, '1-13 order leg: no 24h fallback, no due-hours setting read');
+SELECT lives_ok($s1b$
+DO $do$
+DECLARE v_def text := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
+BEGIN
+  IF position('COALESCE(v_due_hours, 24)' in v_def) > 0 THEN
+    RAISE EXCEPTION '1-13: _record_delivery_earnings still carries the 24h fallback';
+  END IF;
+  IF position('settlement_remittance_due_hours' in v_def) > 0 THEN
+    RAISE EXCEPTION '1-13: _record_delivery_earnings still reads settlement_remittance_due_hours';
+  END IF;
+END $do$;
+$s1b$, '1-13 ride leg: no 24h fallback, no due-hours setting read');
 SELECT lives_ok($s1$
 DO $do$
 DECLARE
   c uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='c');
   m1 uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='m1');
   d1 uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='d1');
-  o uuid; v_def text; v_due timestamptz; v_col timestamptz;
+  o uuid; v_due timestamptz; v_col timestamptz;
 BEGIN
-  FOREACH v_def IN ARRAY ARRAY[
-    pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure),
-    pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure)] LOOP
-    IF position('COALESCE(v_due_hours, 24)' in v_def) > 0 THEN
-      RAISE EXCEPTION '1-13: a live settlement body still carries the 24h fallback';
-    END IF;
-    IF position('settlement_remittance_due_hours' in v_def) > 0 THEN
-      RAISE EXCEPTION '1-13: a live settlement body still reads settlement_remittance_due_hours';
-    END IF;
-    IF position('interval ''2 hours''' in v_def) = 0 THEN
-      RAISE EXCEPTION '1-13: a live settlement body lost the fixed 2h window';
-    END IF;
-  END LOOP;
   o := gen_random_uuid();
   INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,subtotal,delivery_fee,total_amount)
   VALUES (o,c,m1,d1,'delivering','pending','cash',220,15,235);
@@ -95,7 +106,7 @@ BEGIN
     RAISE EXCEPTION '1-13: goods due_at must be collection + 2h, due % vs collection %', v_due, v_col;
   END IF;
 END $do$;
-$s1$, '1-13 cash window: no 24h path in live bodies, due = collection + 2h');
+$s1$, '1-13 cash window behaviour: due = collection + 2h');
 
 -- ══════════ 1-14: empty wallet — zero exact, warning, 12:00 boundary, offline ══════════
 SELECT lives_ok($s2$

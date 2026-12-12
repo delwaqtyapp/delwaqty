@@ -26,7 +26,7 @@ jobs:
     name: No two migrations share a number
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The steps below run tool/check_migration_numbers.py from the checked
           # out tree, which on a pull_request is the PR's merge commit, so the PR

@@ -39,7 +39,7 @@ jobs:
     name: Every body the migrations install, and every rewrite of one
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The steps below run tool/test_sqlbody.py from the checked out tree, which on
           # a pull_request is the PR's merge commit: PR-controlled code. Nothing here runs

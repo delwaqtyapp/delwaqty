@@ -80,7 +80,7 @@ jobs:
     name: PR base branch
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The default branch, never the pull request: this job must run the
           # script that master has, not the one the PR is carrying.

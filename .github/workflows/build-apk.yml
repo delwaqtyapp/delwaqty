@@ -86,7 +86,7 @@ jobs:
         flavor: [customer, admin, driver, provider]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -240,7 +240,7 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Report the result
         env:
           GITHUB_TOKEN: ${{ github.token }}

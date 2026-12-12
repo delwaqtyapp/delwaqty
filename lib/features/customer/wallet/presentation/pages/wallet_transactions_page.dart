@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
+import 'package:delwaqty/features/customer/wallet/wallet_flags.dart';
 import 'package:delwaqty/features/customer/wallet/wallet_module.dart';
 import 'package:delwaqty/features/customer/wallet/domain/entities/wallet_transaction.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -39,6 +40,9 @@ class WalletTransactionsPage extends ConsumerWidget {
     }
 
     final transactionsAsync = ref.watch(walletTransactionsProvider(userId));
+    // Same sentence as the wallet page's empty state, and for the same reason:
+    // one tap apart, the app must not invite a top-up it does not offer.
+    final topUpEnabled = ref.watch(walletTopUpEnabledProvider);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.transactions)),
@@ -57,7 +61,9 @@ class WalletTransactionsPage extends ConsumerWidget {
                     art: GenieKind.emptyWallet,
                     icon: Icons.receipt_long_outlined,
                     title: l10n.noTransactions,
-                    message: l10n.topUpToGetStarted,
+                    message: topUpEnabled
+                        ? l10n.topUpToGetStarted
+                        : l10n.walletNoActivity,
                   ),
                 ],
               );

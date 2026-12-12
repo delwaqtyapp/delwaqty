@@ -2017,6 +2017,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get topUpToGetStarted => 'اشحن محفظتك للبدء';
 
   @override
+  String get walletNoActivity => 'لا يوجد نشاط في محفظتك بعد.';
+
+  @override
   String get selectAmount => 'اختر المبلغ';
 
   @override
@@ -3519,7 +3522,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get faqAnswer1 =>
-      'تصفح المطاعم أو المتاجر القريبة منك، أضف المنتجات إلى سلة التسوق، أكّد عنوان التوصيل، ثم اضغط على تقديم الطلب. الدفع نقداً للمندوب عند التوصيل أو من رصيد محفظة دلوقتي.';
+      'تصفح المطاعم أو المتاجر القريبة منك، أضف المنتجات إلى سلة التسوق، أكّد عنوان التوصيل، ثم اضغط على تقديم الطلب. الدفع نقداً للمندوب عند التوصيل.';
 
   @override
   String get faqQuestion2 => 'كيف أتتبع طلبي؟';

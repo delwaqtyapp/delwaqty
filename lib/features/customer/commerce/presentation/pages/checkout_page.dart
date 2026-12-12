@@ -15,6 +15,7 @@ import 'package:delwaqty/features/customer/location/presentation/providers/locat
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/location/presentation/widgets/smart_map_picker_sheet.dart';
+import 'package:delwaqty/features/customer/wallet/wallet_flags.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -1087,11 +1088,16 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           SnackBar(
             content: Text(l10n.walletPaymentFailed),
             backgroundColor: cs.error,
-            action: SnackBarAction(
-              label: l10n.topUp,
-              textColor: AppColors.surfaceLight,
-              onPressed: () => context.push('/wallet/topup'),
-            ),
+            // The action leads to the top-up flow, so it follows the same
+            // switch as the wallet's own entries: no door to a balance that
+            // nothing can spend.
+            action: ref.read(walletTopUpEnabledProvider)
+                ? SnackBarAction(
+                    label: l10n.topUp,
+                    textColor: AppColors.surfaceLight,
+                    onPressed: () => context.push('/wallet/topup'),
+                  )
+                : null,
           ),
         );
         return;

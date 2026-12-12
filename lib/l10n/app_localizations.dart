@@ -3920,6 +3920,12 @@ abstract class AppLocalizations {
   /// **'Top up your wallet to get started'**
   String get topUpToGetStarted;
 
+  /// No description provided for @walletNoActivity.
+  ///
+  /// In en, this message translates to:
+  /// **'Your wallet has no activity yet.'**
+  String get walletNoActivity;
+
   /// No description provided for @selectAmount.
   ///
   /// In en, this message translates to:
@@ -6803,7 +6809,7 @@ abstract class AppLocalizations {
   /// No description provided for @faqAnswer1.
   ///
   /// In en, this message translates to:
-  /// **'Simply browse restaurants or stores near you, add items to your cart, confirm your delivery address, and tap Place Order. You pay in cash to the courier on delivery, or from your Delwaqty wallet balance.'**
+  /// **'Simply browse restaurants or stores near you, add items to your cart, confirm your delivery address, and tap Place Order. You pay in cash to the courier on delivery.'**
   String get faqAnswer1;
 
   /// No description provided for @faqQuestion2.

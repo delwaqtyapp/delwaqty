@@ -16,6 +16,8 @@ import 'package:delwaqty/features/customer/driver/domain/entities/driver_stats.d
 import 'package:delwaqty/features/driver/domain/entities/wallet_detail.dart';
 import 'package:delwaqty/features/customer/driver/presentation/providers/dispatch_providers.dart';
 import 'package:delwaqty/features/driver/presentation/widgets/daily_target_card.dart';
+import 'package:delwaqty/features/driver/data/captain_penalty_claims_api.dart';
+import 'package:delwaqty/features/driver/presentation/widgets/captain_compensations_section.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
 
@@ -88,6 +90,7 @@ class _EarningsBody extends ConsumerWidget {
         ref.invalidate(_walletDetailProvider(driverId));
         ref.invalidate(dailyTargetProvider(driverId));
         ref.invalidate(todayEarningsProvider(driverId));
+        ref.invalidate(captainPenaltyClaimsProvider);
       },
       child: ListView(
         padding: const EdgeInsets.all(16),
@@ -210,6 +213,7 @@ class _EarningsBody extends ConsumerWidget {
               );
             },
           ),
+          const CaptainCompensationsSection(),
         ],
       ),
     );

@@ -24990,6 +24990,492 @@ abstract class AppLocalizations {
   /// **'Something went wrong. Try again'**
   String get pharmacyLicenseAdminFailed;
 
+  /// No description provided for @merchantPenaltiesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain-arrival cancellation fines'**
+  String get merchantPenaltiesTitle;
+
+  /// No description provided for @merchantPenaltiesSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Fines for orders cancelled after the captain arrived. Confirm or object before the deadline.'**
+  String get merchantPenaltiesSubtitle;
+
+  /// No description provided for @merchantPenaltiesEntryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Review fines and confirm or object before the deadline'**
+  String get merchantPenaltiesEntryHint;
+
+  /// No description provided for @merchantPenaltiesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No fines'**
+  String get merchantPenaltiesEmpty;
+
+  /// No description provided for @merchantPenaltiesEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'You have no captain-arrival cancellation fines.'**
+  String get merchantPenaltiesEmptyHint;
+
+  /// No description provided for @mpStatePendingAck.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for your confirmation'**
+  String get mpStatePendingAck;
+
+  /// No description provided for @mpStateDisputed.
+  ///
+  /// In en, this message translates to:
+  /// **'Your objection is under admin review'**
+  String get mpStateDisputed;
+
+  /// No description provided for @mpStateEscalated.
+  ///
+  /// In en, this message translates to:
+  /// **'Under admin review after the confirmation deadline passed'**
+  String get mpStateEscalated;
+
+  /// No description provided for @mpStateOutstanding.
+  ///
+  /// In en, this message translates to:
+  /// **'Outstanding — not collected yet'**
+  String get mpStateOutstanding;
+
+  /// No description provided for @mpStateExecuted.
+  ///
+  /// In en, this message translates to:
+  /// **'Executed'**
+  String get mpStateExecuted;
+
+  /// No description provided for @mpStateCollected.
+  ///
+  /// In en, this message translates to:
+  /// **'Collected'**
+  String get mpStateCollected;
+
+  /// No description provided for @mpStateRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected'**
+  String get mpStateRejected;
+
+  /// No description provided for @mpStateWaived.
+  ///
+  /// In en, this message translates to:
+  /// **'Waived'**
+  String get mpStateWaived;
+
+  /// No description provided for @mpAckButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm fine'**
+  String get mpAckButton;
+
+  /// No description provided for @mpObjectButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Object'**
+  String get mpObjectButton;
+
+  /// No description provided for @mpAckConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm this fine?'**
+  String get mpAckConfirmTitle;
+
+  /// No description provided for @mpAckConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirming executes the fine from your wallet. You can object instead if you disagree.'**
+  String get mpAckConfirmBody;
+
+  /// No description provided for @mpObjectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Object to this fine'**
+  String get mpObjectTitle;
+
+  /// No description provided for @mpObjectNoteHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Why do you object? (sent to admin review)'**
+  String get mpObjectNoteHint;
+
+  /// No description provided for @mpObjectSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Send objection'**
+  String get mpObjectSubmit;
+
+  /// No description provided for @mpDeadlineRemaining.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours}h {minutes}m left to confirm or object'**
+  String mpDeadlineRemaining(Object hours, Object minutes);
+
+  /// No description provided for @mpDeadlinePassed.
+  ///
+  /// In en, this message translates to:
+  /// **'The confirmation deadline has passed'**
+  String get mpDeadlinePassed;
+
+  /// No description provided for @mpOrderLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Order {order}'**
+  String mpOrderLabel(Object order);
+
+  /// No description provided for @mpRecordedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Recorded'**
+  String get mpRecordedAt;
+
+  /// No description provided for @mpReasonLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason'**
+  String get mpReasonLabel;
+
+  /// No description provided for @mpCodeExecuted.
+  ///
+  /// In en, this message translates to:
+  /// **'The fine was executed'**
+  String get mpCodeExecuted;
+
+  /// No description provided for @mpCodeDisputed.
+  ///
+  /// In en, this message translates to:
+  /// **'Your objection was sent to admin review'**
+  String get mpCodeDisputed;
+
+  /// No description provided for @mpCodeEscalatedObjectionRecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'Your objection was recorded and will be reviewed with the escalation'**
+  String get mpCodeEscalatedObjectionRecorded;
+
+  /// No description provided for @mpCodeInAdminReview.
+  ///
+  /// In en, this message translates to:
+  /// **'This fine is under admin review'**
+  String get mpCodeInAdminReview;
+
+  /// No description provided for @mpCodeNotPending.
+  ///
+  /// In en, this message translates to:
+  /// **'This fine is not waiting for a decision now'**
+  String get mpCodeNotPending;
+
+  /// No description provided for @mpCodeGenericError.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Please try again'**
+  String get mpCodeGenericError;
+
+  /// No description provided for @adminMerchantPenaltiesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant fine review'**
+  String get adminMerchantPenaltiesTitle;
+
+  /// No description provided for @adminMpFilterDisputed.
+  ///
+  /// In en, this message translates to:
+  /// **'Objections'**
+  String get adminMpFilterDisputed;
+
+  /// No description provided for @adminMpFilterEscalated.
+  ///
+  /// In en, this message translates to:
+  /// **'Escalated'**
+  String get adminMpFilterEscalated;
+
+  /// No description provided for @adminMpFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get adminMpFilterAll;
+
+  /// No description provided for @adminMpEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to review'**
+  String get adminMpEmpty;
+
+  /// No description provided for @adminMpEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'No merchant fines match this filter.'**
+  String get adminMpEmptyHint;
+
+  /// No description provided for @adminMpAccept.
+  ///
+  /// In en, this message translates to:
+  /// **'Uphold fine'**
+  String get adminMpAccept;
+
+  /// No description provided for @adminMpReject.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject fine'**
+  String get adminMpReject;
+
+  /// No description provided for @adminMpDecisionNoteHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Decision note (optional)'**
+  String get adminMpDecisionNoteHint;
+
+  /// No description provided for @adminMpDecisionDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Decision saved'**
+  String get adminMpDecisionDone;
+
+  /// No description provided for @adminMpDecisionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The decision could not be saved'**
+  String get adminMpDecisionFailed;
+
+  /// No description provided for @adminMpTotalAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Total fine'**
+  String get adminMpTotalAmount;
+
+  /// No description provided for @adminMpCaptainShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain share'**
+  String get adminMpCaptainShare;
+
+  /// No description provided for @adminMpPlatformShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Platform share'**
+  String get adminMpPlatformShare;
+
+  /// No description provided for @adminMpObjectionNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Objection note'**
+  String get adminMpObjectionNote;
+
+  /// No description provided for @adminMpEscalationEvidence.
+  ///
+  /// In en, this message translates to:
+  /// **'Escalation evidence'**
+  String get adminMpEscalationEvidence;
+
+  /// No description provided for @adminMpAckDeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Ack deadline'**
+  String get adminMpAckDeadline;
+
+  /// No description provided for @adminMpObjectedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Objected at'**
+  String get adminMpObjectedAt;
+
+  /// No description provided for @adminMpEscalatedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Escalated at'**
+  String get adminMpEscalatedAt;
+
+  /// No description provided for @adminMpAckTimeoutLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant confirmation deadline (hours)'**
+  String get adminMpAckTimeoutLabel;
+
+  /// No description provided for @adminMpAckTimeoutCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Current deadline: {hours} hours'**
+  String adminMpAckTimeoutCurrent(Object hours);
+
+  /// No description provided for @adminMpAckTimeoutUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Current deadline is not set'**
+  String get adminMpAckTimeoutUnknown;
+
+  /// No description provided for @adminMpAckTimeoutHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Hours, e.g. 48'**
+  String get adminMpAckTimeoutHint;
+
+  /// No description provided for @adminMpAckTimeoutSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save deadline'**
+  String get adminMpAckTimeoutSave;
+
+  /// No description provided for @adminMpAckTimeoutSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Deadline saved: {hours} hours'**
+  String adminMpAckTimeoutSaved(Object hours);
+
+  /// No description provided for @adminMpAckTimeoutInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid number of hours'**
+  String get adminMpAckTimeoutInvalid;
+
+  /// No description provided for @captainCompensationsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancellation compensations'**
+  String get captainCompensationsTitle;
+
+  /// No description provided for @captainCompensationsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No compensations yet. When a merchant cancels after you arrive, your compensation appears here.'**
+  String get captainCompensationsEmpty;
+
+  /// No description provided for @capStatePendingAck.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for merchant confirmation'**
+  String get capStatePendingAck;
+
+  /// No description provided for @capStateDisputed.
+  ///
+  /// In en, this message translates to:
+  /// **'Under admin review'**
+  String get capStateDisputed;
+
+  /// No description provided for @capStateEscalated.
+  ///
+  /// In en, this message translates to:
+  /// **'Under admin review after the merchant deadline passed'**
+  String get capStateEscalated;
+
+  /// No description provided for @capStateOutstanding.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirmed — waiting for collection'**
+  String get capStateOutstanding;
+
+  /// No description provided for @capStateExecuted.
+  ///
+  /// In en, this message translates to:
+  /// **'Executed'**
+  String get capStateExecuted;
+
+  /// No description provided for @capStateRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected'**
+  String get capStateRejected;
+
+  /// No description provided for @capStateWaived.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant waived'**
+  String get capStateWaived;
+
+  /// No description provided for @adminMpMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant'**
+  String get adminMpMerchant;
+
+  /// No description provided for @adminMpAcceptedDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Accepted distance'**
+  String get adminMpAcceptedDistance;
+
+  /// No description provided for @adminMpArrivalDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrival distance at cancellation'**
+  String get adminMpArrivalDistance;
+
+  /// No description provided for @adminMpEvidenceOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Order'**
+  String get adminMpEvidenceOrder;
+
+  /// No description provided for @adminMpEvidenceAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Penalty total'**
+  String get adminMpEvidenceAmount;
+
+  /// No description provided for @adminMpEvidenceCaptainShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain share'**
+  String get adminMpEvidenceCaptainShare;
+
+  /// No description provided for @adminMpEvidencePlatformShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Platform share'**
+  String get adminMpEvidencePlatformShare;
+
+  /// No description provided for @adminMpEvidenceReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancellation reason'**
+  String get adminMpEvidenceReason;
+
+  /// No description provided for @adminMpEvidenceCreatedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Penalty recorded at'**
+  String get adminMpEvidenceCreatedAt;
+
+  /// No description provided for @adminMpEvidenceDeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Ack deadline'**
+  String get adminMpEvidenceDeadline;
+
+  /// No description provided for @adminMpEvidenceReminderAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Reminder sent at'**
+  String get adminMpEvidenceReminderAt;
+
+  /// No description provided for @adminMpEvidenceEscalatedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Escalated at'**
+  String get adminMpEvidenceEscalatedAt;
+
+  /// No description provided for @adminMpEvidenceNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications sent to the merchant'**
+  String get adminMpEvidenceNotifications;
+
+  /// No description provided for @adminMpEvidenceDistanceKm.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} km'**
+  String adminMpEvidenceDistanceKm(String value);
+
+  /// No description provided for @adminMpEvidenceDistanceM.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} m'**
+  String adminMpEvidenceDistanceM(String value);
+
   /// No description provided for @pharmacyLicenseAdminVersionChanged.
   ///
   /// In en, this message translates to:

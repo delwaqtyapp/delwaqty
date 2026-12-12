@@ -66,7 +66,10 @@ BEGIN
     '1338 H6: the acknowledgement door is missing before the rollback';
 END $$;
 
--- ── the rollbacks, run for real: 1339's doors and views first, then 1338 ──
+-- ── the rollbacks, run for real, in chain order: 1375's deadline layer
+-- first (its rollback restores the 1339 bodies), then 1339's doors and
+-- views, then 1338 ──
+\i supabase/rollback/1375_merchant_penalty_ack_timeout_escalation_rollback.sql
 \i supabase/rollback/1339_merchant_penalty_collection_and_refusal_earning_type_rollback.sql
 \i supabase/rollback/1338_arrival_penalty_and_door_refusal_rollback.sql
 

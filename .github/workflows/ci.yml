@@ -553,7 +553,7 @@ jobs:
       # its shared output dir, so cache that dir (keyed on the lockfile).
       - name: Cache PDFium binary
         if: ${{ needs.changes.outputs.dart != 'false' }}
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .dart_tool/hooks_runner/shared/pdfium_dart
           key: pdfium-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
@@ -772,7 +772,7 @@ jobs:
       # The hook skips the download when the file already exists in its shared
       # output dir, so cache that dir (keyed on the lockfile). Same as Test.
       - name: Cache PDFium binary
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .dart_tool/hooks_runner/shared/pdfium_dart
           key: pdfium-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}

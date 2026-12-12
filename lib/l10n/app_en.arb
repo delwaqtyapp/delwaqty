@@ -3386,7 +3386,7 @@
   "cashierLicenseNone": "No license yet",
   "cashierLicenseDaysOptional": "Days (optional)",
   "cashierLicenseTrialUsed": "The free trial was already used for this shop.",
-  "cashierLicenseAdminOnly": "Paid licenses are issued by an admin.",
+  "cashierLicenseAdminOnly": "Paid licenses are issued by the platform owner only.",
   "cashierLicenseNotAllowed": "You are not allowed to issue a license for this shop.",
   "cashierLicenseIssueFailed": "Could not issue the license. Try again.",
   "cashierLicenseInvalidDays": "Days must be between 1 and 400.",

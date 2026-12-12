@@ -3279,7 +3279,7 @@
   "cashierLicenseNone": "لا يوجد ترخيص بعد",
   "cashierLicenseDaysOptional": "عدد الأيام (اختياري)",
   "cashierLicenseTrialUsed": "تم استخدام التجربة المجانية لهذا المتجر من قبل.",
-  "cashierLicenseAdminOnly": "التراخيص المدفوعة يصدرها المشرف.",
+  "cashierLicenseAdminOnly": "التراخيص المدفوعة يصدرها مالك المنصة وحده.",
   "cashierLicenseNotAllowed": "غير مسموح لك بإصدار ترخيص لهذا المتجر.",
   "cashierLicenseIssueFailed": "تعذر إصدار الترخيص. حاول مرة أخرى.",
   "cashierLicenseInvalidDays": "يجب أن يكون عدد الأيام بين 1 و400.",

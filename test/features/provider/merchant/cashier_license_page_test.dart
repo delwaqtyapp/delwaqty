@@ -10,8 +10,12 @@ void main() {
         CashierLicenseError.trialUsed,
       );
       expect(
+        cashierLicenseErrorOf(Exception('PAID_PLANS_REQUIRE_OWNER')),
+        CashierLicenseError.ownerOnly,
+      );
+      expect(
         cashierLicenseErrorOf(Exception('PAID_PLANS_REQUIRE_ADMIN')),
-        CashierLicenseError.adminOnly,
+        CashierLicenseError.ownerOnly,
       );
       expect(
         cashierLicenseErrorOf(Exception('INVALID_DAYS')),
@@ -24,6 +28,27 @@ void main() {
       expect(
         cashierLicenseErrorOf(Exception('boom')),
         CashierLicenseError.other,
+      );
+    });
+  });
+
+  group('canIssuePaidPlan', () {
+    test('only an owner-confirmed admin gets the paid door', () {
+      expect(
+        canIssuePaidPlan(adminMode: true, paidIssueAllowed: true),
+        isTrue,
+      );
+      expect(
+        canIssuePaidPlan(adminMode: true, paidIssueAllowed: false),
+        isFalse,
+      );
+      expect(
+        canIssuePaidPlan(adminMode: false, paidIssueAllowed: true),
+        isFalse,
+      );
+      expect(
+        canIssuePaidPlan(adminMode: false, paidIssueAllowed: false),
+        isFalse,
       );
     });
   });

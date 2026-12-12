@@ -16010,6 +16010,12 @@ abstract class AppLocalizations {
   /// **'This store is unavailable right now'**
   String get checkoutMerchantUnavailable;
 
+  /// No description provided for @checkoutMerchantClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'This store isn\'t taking orders right now.'**
+  String get checkoutMerchantClosed;
+
   /// Checkout RPC error mapping
   ///
   /// In en, this message translates to:
@@ -16049,7 +16055,7 @@ abstract class AppLocalizations {
   /// No description provided for @checkoutDeliveryOutOfZone.
   ///
   /// In en, this message translates to:
-  /// **'This store doesn\'t deliver to this address. Please pick a closer delivery address'**
+  /// **'We couldn\'t confirm delivery to this address. Please pick a closer one.'**
   String get checkoutDeliveryOutOfZone;
 
   /// Checkout RPC error mapping

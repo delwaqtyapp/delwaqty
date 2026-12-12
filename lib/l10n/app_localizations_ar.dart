@@ -8388,6 +8388,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get checkoutMerchantUnavailable => 'هذا المتجر غير متاح حالياً';
 
   @override
+  String get checkoutMerchantClosed => 'هذا المتجر لا يستقبل طلبات الآن.';
+
+  @override
   String get checkoutEmptyCartError => 'سلة التسوق فارغة';
 
   @override
@@ -8412,7 +8415,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get checkoutDeliveryOutOfZone =>
-      'هذا المتجر لا يوصّل إلى هذا العنوان. يرجى اختيار عنوان توصيل أقرب';
+      'لم نتمكن من تأكيد التوصيل إلى هذا العنوان. يرجى اختيار عنوان أقرب.';
 
   @override
   String get checkoutAccountSuspended => 'حسابك لا يمكنه إتمام الطلبات حالياً';

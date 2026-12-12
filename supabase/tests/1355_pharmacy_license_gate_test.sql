@@ -599,12 +599,16 @@ BEGIN
     'zz1355 sentinel: medicine sold after revoke (push): ' || v_r::text;
   ASSERT (v_r->'results'->0->>'reason') LIKE 'PHARMACY_LICENSE_REQUIRED%',
     '1355: post-revoke push refusal must be PHARMACY_LICENSE_REQUIRED, got ' || (v_r->'results'->0->>'reason');
-  -- a return line (negative qty) for medicine stays allowed after revoke
+  -- a return line (negative qty) for medicine stays allowed after revoke;
+  -- mixed with a grocery sale so the cart total stays positive (1252
+  -- refuses negative payment rows): -25 + 2*20 = 15
   v_r := public.cashier_sync_push((SELECT ph FROM zz1355), jsonb_build_array(jsonb_build_object(
     'type', 'sale', 'op_id', gen_random_uuid(), 'created_offline_at', now() - interval '5 minutes',
     'payload', jsonb_build_object(
-      'items', jsonb_build_array(jsonb_build_object('product_id', (SELECT med FROM zz1355), 'qty', -1, 'unit_price', 25)),
-      'payments', jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', -25))))));
+      'items', jsonb_build_array(
+        jsonb_build_object('product_id', (SELECT med FROM zz1355), 'qty', -1, 'unit_price', 25),
+        jsonb_build_object('product_id', (SELECT g_ph FROM zz1355), 'qty', 2, 'unit_price', 20)),
+      'payments', jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 15))))));
   ASSERT (v_r->'results'->0->>'ok')::boolean IS TRUE,
     '1355: medicine return after revoke must stay allowed: ' || v_r::text;
   PERFORM set_config('request.jwt.claims',
@@ -639,8 +643,8 @@ BEGIN
   ASSERT (SELECT count(*) FROM public.pos_sales WHERE merchant_id = (SELECT ph FROM zz1355)) = v_sales + 1,
     '1355: only the return may add a sale row after revoke (refusals and replay write nothing)';
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = (SELECT g_ph FROM zz1355))
-       = (SELECT grocery_stock FROM zz1355_revoked_snapshot),
-    '1355: refused mixed cart must not touch grocery stock';
+       = (SELECT grocery_stock FROM zz1355_revoked_snapshot) - 2,
+    '1355: only the allowed return cart may move grocery stock (refused carts write nothing)';
   BEGIN
     INSERT INTO public.products(id, merchant_id, name, name_ar, price, stock_quantity, is_available)
     VALUES (gen_random_uuid(), (SELECT ph FROM zz1355), 'zz1355 new med', 'برشام جديد', 10, 5, true);

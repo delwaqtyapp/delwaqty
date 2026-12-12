@@ -44,6 +44,8 @@ DECLARE
   v_mer uuid := gen_random_uuid();        -- the shop under test
   v_mer2 uuid := gen_random_uuid();       -- pharmacy-typed, no proof
   v_groc uuid := gen_random_uuid();
+  v_groc2 uuid := gen_random_uuid();      -- grocery product on the grocery shop (J)
+  v_order2 uuid := gen_random_uuid();     -- the J orderability order
   v_med uuid := gen_random_uuid();
   v_legacy uuid := gen_random_uuid();
   v_legacy2 uuid := gen_random_uuid();
@@ -570,12 +572,23 @@ BEGIN
   -- The app reads products_public / merchants_public, owner-executed
   -- views that do not apply the products policies. Medicine and
   -- pharmacies must be absent there too, for anon and for a customer.
+  -- The grocery witness sits on the grocery shop (...0001), not on
+  -- v_mer: approval set v_mer's type to 'pharmacy' (decide, 1355 §6),
+  -- and §13b excludes pharmacy merchants' products from
+  -- products_public - the same merchant-level closure H proved for
+  -- orders (PHARMACY_NOT_ORDERABLE). v_groc, the pharmacy's own
+  -- grocery product, is therefore absent too, and that absence is
+  -- asserted, not assumed.
+  INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
+    VALUES (v_groc2, '13550000-0000-0000-0000-000000000001', '1355 grocery 2', 40, 100, true);
   PERFORM set_config('role', 'anon', true);
   SELECT count(*) INTO v_n FROM public.products_public WHERE id = v_med;
   ASSERT v_n = 0, '1355 J: anon reads a medicine product through products_public';
   SELECT count(*) INTO v_n FROM public.products_public WHERE id = v_legacy;
   ASSERT v_n = 0, '1355 J: anon reads a legacy medicine product through products_public';
   SELECT count(*) INTO v_n FROM public.products_public WHERE id = v_groc;
+  ASSERT v_n = 0, '1355 J: anon reads a pharmacy merchant product through products_public';
+  SELECT count(*) INTO v_n FROM public.products_public WHERE id = v_groc2;
   ASSERT v_n = 1, '1355 J: anon lost the grocery product in products_public';
   SELECT count(*) INTO v_n FROM public.merchants_public WHERE id = v_mer;
   ASSERT v_n = 0, '1355 J: anon reads a pharmacy through merchants_public';
@@ -587,9 +600,29 @@ BEGIN
   PERFORM set_config('role', 'authenticated', true);
   SELECT count(*) INTO v_n FROM public.products_public WHERE id = v_med;
   ASSERT v_n = 0, '1355 J: a customer reads a medicine product through products_public';
+  SELECT count(*) INTO v_n FROM public.products_public WHERE id = v_groc;
+  ASSERT v_n = 0, '1355 J: a customer reads a pharmacy merchant product through products_public';
+  SELECT count(*) INTO v_n FROM public.products_public WHERE id = v_groc2;
+  ASSERT v_n = 1, '1355 J: a customer lost the grocery product in products_public';
   SELECT count(*) INTO v_n FROM public.merchants_public WHERE id = v_mer;
   ASSERT v_n = 0, '1355 J: a customer reads a pharmacy through merchants_public';
   PERFORM set_config('role', 'none', true);
+
+  -- The grocery product the views show is orderable end to end: an
+  -- order to the grocery shop carrying it lands (the H guards refuse
+  -- only pharmacy merchants and medicine products).
+  v_err := NULL;
+  BEGIN
+    INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status,
+                              subtotal, total_amount, delivery_fee)
+      VALUES (v_order2, v_customer, '13550000-0000-0000-0000-000000000001',
+              'pending', 'unpaid', 40, 40, 0);
+    INSERT INTO public.order_items(order_id, product_id, quantity, unit_price, total_price)
+      VALUES (v_order2, v_groc2, 1, 40, 40);
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err IS NULL,
+    format('1355 J: the grocery product shown in products_public is not orderable (err: %s)', v_err);
 
   -- ── K. the proof document is bound to the decision ──────────────────
   -- v_mer2 (pharmacy-typed, owner v_stranger) runs the document flow:

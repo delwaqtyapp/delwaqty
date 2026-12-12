@@ -442,10 +442,19 @@ BEGIN
   -- line on a shop with no approved pharmacy license proof. The medicine product can
   -- only be fixtured while a proof stands approved (the 1355 guard trigger refuses
   -- the insert otherwise), so the proof is approved for the insert and withdrawn for
-  -- the sale - which is also the shape a real revocation takes.
+  -- the sale - which is also the shape a real revocation takes. The approval is
+  -- bound to its document fingerprint (1355 §4): the proof object and its recorded
+  -- eTag land with the row, or the gate stays closed and the guard refuses the
+  -- medicine insert itself, outside the guarded sale blocks below.
+  INSERT INTO storage.objects(bucket_id, name, metadata)
+    VALUES ('pharmacy-licenses', 'pharmacy_licenses/' || m1 || '/proof.pdf',
+            jsonb_build_object('eTag', 'etag-1190', 'size', 119))
+    ON CONFLICT DO NOTHING;
   INSERT INTO public.merchant_pharmacy_licenses
-    (merchant_id, status, license_number, document_path, submitted_by, decided_by, decided_at)
-  VALUES (m1, 'approved', 'ZZ-1190', 'pharmacy_licenses/' || m1 || '/proof.pdf', o1, o1, now());
+    (merchant_id, status, license_number, document_path, document_etag, submitted_by, decided_by, decided_at)
+  VALUES (m1, 'approved', 'ZZ-1190', 'pharmacy_licenses/' || m1 || '/proof.pdf', 'etag-1190', o1, o1, now());
+  ASSERT public._pharmacy_license_approved(m1),
+    '1190 setup: the fixtured proof does not open the 1355 gate';
   INSERT INTO public.products(merchant_id, name, price, stock_quantity, is_medicine)
     VALUES (m1, 'zz-1190 medicine', 10, 100, true) RETURNING id INTO med_pid;
   DELETE FROM public.merchant_pharmacy_licenses WHERE merchant_id = m1;
@@ -465,9 +474,9 @@ BEGIN
   v_exercised := v_exercised + 1;
 
   INSERT INTO public.merchant_pharmacy_licenses
-    (merchant_id, status, license_number, document_path, submitted_by, decided_by, decided_at,
+    (merchant_id, status, license_number, document_path, document_etag, submitted_by, decided_by, decided_at,
      decision_reason)
-  VALUES (m1, 'revoked', 'ZZ-1190', 'pharmacy_licenses/' || m1 || '/proof.pdf', o1, o1, now(),
+  VALUES (m1, 'revoked', 'ZZ-1190', 'pharmacy_licenses/' || m1 || '/proof.pdf', 'etag-1190', o1, o1, now(),
           'zz-1190 revocation');
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN

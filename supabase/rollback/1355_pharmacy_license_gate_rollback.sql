@@ -150,7 +150,7 @@ END $rb_searchm$;
 DO $rb_order$
 DECLARE v_def text;
 BEGIN
-  v_def := pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text)'::regprocedure);
+  v_def := pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure);
   IF position('/* 1355 */' in v_def) = 0 THEN RETURN; END IF;
   EXECUTE replace(v_def, $I$
 
@@ -171,7 +171,7 @@ BEGIN
       raise exception 'MEDICINE_NOT_AVAILABLE';
     end if;
   end if; /* 1355 */$I$, '');
-  IF position('/* 1355 */' in pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text)'::regprocedure)) > 0 THEN
+  IF position('/* 1355 */' in pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '1355 rollback: create_order patch did not reverse';
   END IF;
 END $rb_order$;

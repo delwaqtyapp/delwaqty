@@ -94,7 +94,7 @@ BEGIN
      OR to_regprocedure('public.staff_create_walk_in_sale(jsonb,jsonb,uuid,numeric,uuid,uuid,text)') IS NULL
      OR to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)') IS NULL
      OR to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)') IS NULL
-     OR to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text)') IS NULL
+     OR to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)') IS NULL
      OR to_regprocedure('public.nearby_merchants(numeric,numeric,integer)') IS NULL
      OR to_regprocedure('public.search_products_ar(text,integer)') IS NULL
      OR to_regprocedure('public.search_merchants_ar(text,integer)') IS NULL
@@ -1084,7 +1084,7 @@ DECLARE
     end if;
   end if; /* 1355 */$I$;
 BEGIN
-  v_def := pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text)'::regprocedure);
+  v_def := pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure);
   IF position('/* 1355 */' in v_def) > 0 THEN
     RETURN;
   END IF;
@@ -1092,7 +1092,7 @@ BEGIN
     RAISE EXCEPTION '1355 aborted: MERCHANT_UNAVAILABLE anchor not found exactly once in create_order - reconcile drift before patching';
   END IF;
   EXECUTE replace(v_def, v_anchor, v_anchor || v_insert);
-  IF position('/* 1355 */' in pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text)'::regprocedure)) = 0 THEN
+  IF position('/* 1355 */' in pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1355 postcheck failed for create_order';
   END IF;
 END $m1355_order$;

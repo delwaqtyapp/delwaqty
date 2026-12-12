@@ -824,13 +824,13 @@ BEGIN
     jsonb_build_object('sub', (SELECT customer FROM zz1355), 'role', 'authenticated')::text, true);
   v_res := public.create_order((SELECT gr FROM zz1355),
     jsonb_build_array(jsonb_build_object('product_id', (SELECT g_gr FROM zz1355), 'quantity', 1)),
-    'zz1355 address', 30.0, 31.0, 'cash', NULL, NULL, 'zz1355-order-gr-1');
+    'zz1355 address', 30.0, 31.0, 'cash', NULL, NULL, 'zz1355-order-gr-1', NULL, 'zz1355 customer', '+201012345678');
   ASSERT (v_res->>'ok')::boolean IS TRUE, '1355 control: grocery customer order must succeed: ' || v_res::text;
   SELECT count(*) INTO v_orders FROM public.orders WHERE user_id = (SELECT customer FROM zz1355);
   BEGIN
     PERFORM public.create_order((SELECT ph FROM zz1355),
       jsonb_build_array(jsonb_build_object('product_id', (SELECT med FROM zz1355), 'quantity', 1)),
-      'zz1355 address', 30.0, 31.0, 'cash', NULL, NULL, 'zz1355-order-med-1');
+      'zz1355 address', 30.0, 31.0, 'cash', NULL, NULL, 'zz1355-order-med-1', NULL, 'zz1355 customer', '+201012345678');
     RAISE EXCEPTION 'zz1355 sentinel: customer ordered medicine from an approved pharmacy';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM LIKE 'zz1355 sentinel%' THEN RAISE; END IF;
@@ -839,7 +839,7 @@ BEGIN
   BEGIN
     PERFORM public.create_order((SELECT ph FROM zz1355),
       jsonb_build_array(jsonb_build_object('product_id', (SELECT g_ph FROM zz1355), 'quantity', 1)),
-      'zz1355 address', 30.0, 31.0, 'cash', NULL, NULL, 'zz1355-order-ph-grocery-1');
+      'zz1355 address', 30.0, 31.0, 'cash', NULL, NULL, 'zz1355-order-ph-grocery-1', NULL, 'zz1355 customer', '+201012345678');
     RAISE EXCEPTION 'zz1355 sentinel: customer ordered from a pharmacy merchant';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM LIKE 'zz1355 sentinel%' THEN RAISE; END IF;

@@ -106,7 +106,12 @@ BEGIN
       'public.get_permission_matrix()'
     ] LOOP
       IF to_regprocedure(v_sig) IS NULL THEN
-        RAISE EXCEPTION '1355 aborted: required function % is missing - reconcile drift before applying', v_sig;
+        RAISE EXCEPTION '1355 aborted: required function % is missing (live: %) - reconcile drift before applying',
+          v_sig,
+          (SELECT string_agg(p.oid::regprocedure::text, ' | ')
+             FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public'
+              AND p.proname = split_part(split_part(v_sig, '(', 1), '.', 2));
       END IF;
     END LOOP;
   END;

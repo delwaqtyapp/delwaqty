@@ -578,6 +578,8 @@
   "productDescription": "الوصف",
   "productCategory": "الفئة",
   "productStock": "الكمية المتاحة",
+  "invalidStockQuantity": "أدخل رقمًا صحيحًا، أو اتركه فارغًا للإبقاء على المخزون كما هو.",
+  "posInvalidStockQuantity": "أدخل رقمًا صحيحًا، أو اتركه فارغًا لمنتج متاح للبيع دائمًا.",
   "productAvailable": "متاح للعملاء",
   "productImageUrl": "رابط الصورة (اختياري)",
   "saveProduct": "حفظ المنتج",

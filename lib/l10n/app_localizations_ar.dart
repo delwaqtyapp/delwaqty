@@ -11545,6 +11545,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get handoffErrState => 'سجل أجرة التوصيل اتغيّر. بنعرض آخر حالة.';
 
   @override
+  String get handoffErrComplaintOpen =>
+      'الطلب ده مش هينفع يتقفل دلوقتي. الكابتن اللي سلّمه عليه شكوى مفتوحة، فالتسليم بيفضل معاه لحد ما الدعم يقفل الشكوى. متحصّلش أي مبلغ.';
+
+  @override
+  String get handoffErrCaptainChanged =>
+      'الطلب ده اتسلّم لكابتن تاني غير اللي أكّد التسليم، فالتأكيد ده مش هيكمّله. متحصّلش أي مبلغ. كلّم الدعم عشان الطلب والتسليم يبقوا على نفس الكابتن.';
+
+  @override
   String get handoffReasonShort => 'اكتب 3 حروف على الأقل.';
 
   @override

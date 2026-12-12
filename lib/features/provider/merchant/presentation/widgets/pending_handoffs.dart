@@ -11,6 +11,13 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 String handoffErrorText(AppLocalizations l, Object? error) => switch (error) {
   DirectPaymentException(code: 'NOT_FOUND') => l.handoffErrNotFound,
   DirectPaymentException(code: 'INVALID_STATE') => l.handoffErrState,
+  // 1347 splits the one INVALID_STATE answer into two, each with its own reason.
+  // Both carry the server's own sentence as the client string: the server wrote
+  // it for the party reading it, and it is the only place that knows which of the
+  // two happened. A generic failure here would tell a merchant standing in front
+  // of a customer nothing he can do, which is what these codes exist to avoid.
+  DirectPaymentException(code: 'COMPLAINT_OPEN') => l.handoffErrComplaintOpen,
+  DirectPaymentException(code: 'CAPTAIN_CHANGED') => l.handoffErrCaptainChanged,
   DirectPaymentException(code: 'RATE_LIMITED') => l.directRate,
   DirectPaymentException(code: 'REASON_REQUIRED') => l.handoffReasonShort,
   _ => l.directError,

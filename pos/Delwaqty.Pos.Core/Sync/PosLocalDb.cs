@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Core.Close;
+using Delwaqty.Pos.Core.Licensing;
 using Delwaqty.Pos.Core.Sales;
 using Microsoft.Data.Sqlite;
 
@@ -33,6 +34,9 @@ namespace Delwaqty.Pos.Core.Sync
         /// <summary>Where the last successful pull got to (857). The till polls every
         /// 15 seconds, so it must ask only for what changed since then.</summary>
         public readonly PullCursorStore PullCursor;
+        /// <summary>The last pharmacy-license verdict a pull carried (1355):
+        /// the medicine gate's offline memory, ageing out on its own.</summary>
+        public readonly PharmacyLicenseStore PharmacyLicense;
 
         /// <summary>
         /// Non-null when a legacy import failed or its row counts did not add
@@ -58,6 +62,7 @@ namespace Delwaqty.Pos.Core.Sync
                 CashMovements = new CashMovementsLog(_db, false);
                 CommissionMissing = new CommissionMissingStore(_db);
                 PullCursor = new PullCursorStore(_db);
+                PharmacyLicense = new PharmacyLicenseStore(_db);
                 if (importLegacy)
                 {
                     var dir = Path.GetDirectoryName(path);

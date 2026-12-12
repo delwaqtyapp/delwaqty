@@ -14,16 +14,19 @@ namespace Delwaqty.Pos.Core.Sales
     /// import, but a medicine typed in by hand as a generic product — or rung
     /// as a quick line — sold with no gate at all.
     ///
-    /// Whether a pharmacy may use this cashier before company registration is
-    /// an open owner/licence decision; this gate does not invent that
-    /// decision. The safe interim rule is refusal: a declared medicine, or a
-    /// name that plainly says medicine/prescription/pharmacy, cannot be
-    /// created or sold as a generic item until that decision lands.
+    /// The owner decision landed 2026-12-12: a licensed pharmacy, and only a
+    /// licensed pharmacy with recorded license proof, may use this cashier
+    /// for medicine. The server is the authority (migration 1355); this gate
+    /// is its till mirror. Without a currently approved license proof the
+    /// rule stays refusal: a declared medicine, or a name that plainly says
+    /// medicine/prescription/pharmacy, cannot be created or sold as a
+    /// generic item. With one, the same item rings as medicine and the sale
+    /// carries its declaration to the server, which re-checks the proof.
     /// </summary>
     public static class MedicineGate
     {
         public const string RefusalText =
-            "بيع الأدوية من الكاشير موقوف لحد ما يتقرر ترخيص الصيدلية. الصنف ده مش هيتباع كمنتج عام.";
+            "بيع الأدوية من الكاشير محتاج إثبات ترخيص صيدلية معتمد على الخادم. الصنف ده مش هيتباع لحد ما الإثبات يتعتمد.";
 
         // Strong terms only: words that name the thing itself, not dosage
         // forms a grocery can also carry (شراب/أقراص alone would refuse juice
@@ -89,6 +92,22 @@ namespace Delwaqty.Pos.Core.Sales
 
         public static void RefuseIfMedicine(bool declaredMedicine, params string[] names)
         {
+            RefuseIfMedicine(declaredMedicine, false, names);
+        }
+
+        /// <summary>
+        /// The licensed form: a shop whose pharmacy license proof is currently
+        /// approved (PharmacyLicenseState.IsLicensed) may create and sell the
+        /// item as medicine. Anything else — no proof, a proof still waiting,
+        /// a revoked or expired one, or a verification too old to trust
+        /// offline — refuses exactly as before. The server re-checks the
+        /// proof on every sale, so this mirror can only refuse early; it can
+        /// never authorise what the server would refuse.
+        /// </summary>
+        public static void RefuseIfMedicine(bool declaredMedicine, bool pharmacyLicensed,
+            params string[] names)
+        {
+            if (pharmacyLicensed) return;
             if (declaredMedicine) throw new MedicineSaleRefusedException();
             if (names != null)
             {

@@ -30,7 +30,7 @@ BEGIN
   -- actually on sale is what this block is about, so use core_monthly (active, priced).
   BEGIN PERFORM public.cashier_license_issue(m, 'core_monthly'); v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
-  ASSERT v_err = 'PAID_PLANS_REQUIRE_ADMIN', '454 A5: paid plan: ' || v_err;
+  ASSERT v_err = 'PAID_PLANS_REQUIRE_OWNER', '454 A5: paid plan: ' || v_err;
 
   -- B. lookup normalization: dashed, spaced, Arabic-Indic, Persian digits
   v_r := public.cashier_license_validate(v_key, 'dev-1');

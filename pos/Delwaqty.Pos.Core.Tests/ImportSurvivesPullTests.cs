@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Core.Import;
 using Delwaqty.Pos.Core.Sync;
@@ -8,7 +9,8 @@ using Xunit;
 namespace Delwaqty.Pos.Core.Tests
 {
     /// <summary>
-    /// The import writes this device only (no platform push yet), and every
+    /// The import writes this device first (a created row is published by the
+    /// launch sweep, an update stays local until its push), and every
     /// launch starts with a full sync pull. These tests are the defect that
     /// combination caused: a merchant imported five hundred products, sold
     /// from them, restarted, synced - and the new products were deleted and
@@ -191,5 +193,40 @@ namespace Delwaqty.Pos.Core.Tests
                 Assert.Equal("{\"price\":12.5}", cache.ById("srv-tea").ImportOverride);
             }
         }
+        [Fact]
+        public async Task Publishing_An_Imported_Product_Clears_Its_Import_Override()
+        {
+            using (var cache = new RetailCatalogCache(_path))
+            {
+                SeedServerTea(cache);
+                ImportTeaEditAndTomato(cache);
+                var tomato = cache.All().Find(p => p.Barcode == "6221000002");
+                var localId = tomato.Id;
+                Assert.NotNull(tomato.ImportOverride);
+
+                // The launch sweep (#1848) publishes the created row with
+                // every field (kg, available) and re-keys it; that publish
+                // is the push the override waits for, so it must clear -
+                // otherwise every later pull re-applies the imported values
+                // over the server's.
+                var result = await LocalDataAdoption.PublishProductsWithReportAsync(
+                    cache, new[] { tomato }, p => Task.FromResult("srv-tomato"));
+                Assert.Equal(1, result.Published);
+                Assert.Null(cache.ById(localId));
+                var published = cache.ById("srv-tomato");
+                Assert.NotNull(published);
+                Assert.Null(published.ImportOverride);
+                Assert.Equal("kg", published.Unit);
+                Assert.True(published.Available);
+
+                // The server is the truth now: a later price change there
+                // is not reverted to the imported 9.00.
+                var pull = "{\"ok\":true,\"products\":[" +
+                           ServerProduct("srv-tomato", "Tomato", "6221000002", 11m) + "]}";
+                PullApplier.Apply(pull, cache, true);
+                Assert.Equal(11m, cache.ById("srv-tomato").Price);
+            }
+        }
+
     }
 }

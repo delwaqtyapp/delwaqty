@@ -16,7 +16,6 @@ import 'package:delwaqty/features/admin/financial/presentation/providers/admin_f
 import 'package:delwaqty/features/admin/floating_sidebar/sidebar_theme.dart';
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart'
     show myAdminPermissionsProvider;
-import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
 import 'package:delwaqty/shared/widgets/glass_side_menu.dart';
@@ -492,7 +491,7 @@ class _AdminShellState extends ConsumerState<AdminShell> {
             icon: ClipRRect(
               borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
               child: Image(
-                image: Assets.egypt.delwaqtyLogoMark.provider(),
+                image: const AssetImage('assets/branding/logo_icon.webp'),
                 width: 52,
                 height: 52,
                 fit: BoxFit.contain,

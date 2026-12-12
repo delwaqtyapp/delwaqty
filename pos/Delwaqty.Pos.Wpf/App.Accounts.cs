@@ -299,16 +299,50 @@ namespace Delwaqty.Pos.Wpf
                 if (!File.Exists(path)) return 0;
                 using (var cache = new RetailCatalogCache(path))
                 {
-                    if (LocalDataAdoption.UnpublishedProducts(cache).Count == 0) return 0;
+                    var waiting = LocalDataAdoption.UnpublishedProducts(cache).Count;
+                    if (waiting == 0) return 0;
+                    // Medicine must not reach the customer app until the company is
+                    // registered (owner rule): a pharmacy shop's items stay on the
+                    // till, and the merchant is told so instead of wondering why
+                    // nothing appeared on the platform.
+                    if (string.Equals(shop.Type, "pharmacy", StringComparison.OrdinalIgnoreCase))
+                    {
+                        MessageBox.Show(
+                            "فيه " + waiting + " صنف على الكاشير بس ومش هيتنشر للمنصة: بيع الأدوية " +
+                            "لعملاء التطبيق موقوف لحد تسجيل الشركة. الأصناف شغالة على الكاشير زى ما هى.",
+                            "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Information);
+                        return 0;
+                    }
                     var creator = new ProductCreator(accounts.Rpc, shop.Id, localOnly: false);
-                    return RunBlocking(LocalDataAdoption.PublishUnpublishedAsync(cache,
-                        p => creator.CreateAsync(cache, p.Name, p.NameAr, p.Price,
-                            (int)(p.Stock ?? 0), p.Barcode)), 30);
+                    // Wait for the sweep to actually finish, however many
+                    // items are waiting: abandoning it at a fixed cap while
+                    // it kept POSTing, then closing the cache under it, left
+                    // created items local- to be created again next launch
+                    // (duplicate products). The creator gets no cache: the
+                    // sweep alone re-keys each created item, atomically, in
+                    // the same pass that created it.
+                    var report = LocalDataAdoption.PublishUnpublishedBlocking(cache,
+                        p => creator.CreateAsync(null, p));
+                    if (report.Failures.Count > 0)
+                    {
+                        // Core words the whole warning: needs-an-edit separated from
+                        // will-retry, and any unshown remainder counted out loud.
+                        MessageBox.Show(report.MerchantMessage(),
+                            "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    }
+                    return report.Published;
                 }
             }
-            catch
+            catch (Exception)
             {
-                return 0; // the items stay local and sellable; retry next launch
+                // Not silent: the items stay local and sellable and retry next
+                // launch, and the merchant hears that they did not publish - in
+                // Arabic, without the technical exception text.
+                MessageBox.Show(
+                    "أصناف على الكاشير لسه ما اتنشرتش للمنصة. " +
+                    "هى شغالة على الكاشير وهيتحاول نشرها تانى مع التشغيل الجاى، واتأكد إن النت شغال.",
+                    "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return 0;
             }
         }
 

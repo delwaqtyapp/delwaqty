@@ -357,7 +357,7 @@
                                 </Grid.RowDefinitions>
                                 <TextBlock Text="الفاتورة" Foreground="{DynamicResource TextMain}" FontSize="22" FontWeight="Bold" Margin="4,0,0,8"/>
                                 <Grid Grid.Row="1">
-                                <DataGrid x:Name="CartGrid" AutoGenerateColumns="False" CanUserAddRows="False"
+                                <DataGrid x:Name="CartGrid" AutoGenerateColumns="False" CanUserAddRows="False" CellEditEnding="CartGrid_CellEditEnding"
                                           Background="Transparent" Foreground="{DynamicResource TextMain}" RowBackground="{DynamicResource CartRow}"
                                           AlternatingRowBackground="{DynamicResource CartRowAlt}" BorderThickness="0" GridLinesVisibility="None"
                                           HeadersVisibility="Column" RowHeight="40" FontSize="16">
@@ -371,8 +371,8 @@
                                     </DataGrid.ColumnHeaderStyle>
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="الصنف" Width="2*" Binding="{Binding Name}" IsReadOnly="True"/>
-                                        <DataGridTextColumn Header="الكمية" Width="*" Binding="{Binding Qty}"/>
-                                        <DataGridTextColumn Header="السعر" Width="*" Binding="{Binding UnitPrice}"/>
+                                        <DataGridTextColumn Header="الكمية" Width="*" Binding="{Binding Qty, Mode=TwoWay}"/>
+                                        <DataGridTextColumn Header="السعر" Width="*" Binding="{Binding UnitPrice, Mode=TwoWay}"/>
                                         <DataGridTextColumn Header="الإجمالي" Width="*" Binding="{Binding Total}" IsReadOnly="True"/>
                                     </DataGrid.Columns>
                                 </DataGrid>

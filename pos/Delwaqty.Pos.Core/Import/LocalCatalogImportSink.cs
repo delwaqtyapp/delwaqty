@@ -9,8 +9,10 @@ namespace Delwaqty.Pos.Core.Import
     /// The import's first real user: it writes applied rows into the till's own catalogue, in one
     /// transaction, and reads that catalogue back for the re-read apply does before it writes.
     ///
-    /// This sink writes THIS DEVICE only: nothing here reaches the platform yet, and the
-    /// screens say so. What it writes must therefore survive the sync pull that runs on
+    /// This sink writes THIS DEVICE first: a created product is published by the
+    /// launch sweep (#1848), an update to a platform product stays local until its
+    /// push lands, and the screens say which is which. What it writes must survive
+    /// the sync pull that runs on
     /// every launch - a created product gets a "local-" id (the prefix a full pull never
     /// removes, same as ProductCreator's offline items), and an update records the fields
     /// it filled in as the row's ImportOverride, which a pull re-applies instead of
@@ -30,7 +32,13 @@ namespace Delwaqty.Pos.Core.Import
 
         /// <summary>
         /// <paramref name="newId"/> supplies the id of a product the import creates. The default is
-        /// a new guid; a test passes its own so an id it asserts on is the id it chose.
+        /// a "local-" id: the import writes the till's catalogue first, and a local- id is the
+        /// mark the publish sweep (LocalDataAdoption.UnpublishedProducts) and the full pull
+        /// (PullApplier) both read - the sweep creates the product on the platform under the
+        /// shop, where the customer app reads it, and the pull leaves it alone until then.
+        /// A plain guid would read as a server id nobody issued: never published, and deleted
+        /// from the till by the first full pull. A test passes its own id so an id it asserts
+        /// on is the id it chose.
         /// </summary>
         public LocalCatalogImportSink(RetailCatalogCache cache, Func<string> newId) : this(cache, newId, null) { }
 

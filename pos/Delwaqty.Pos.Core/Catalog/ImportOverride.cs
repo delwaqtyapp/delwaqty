@@ -8,15 +8,17 @@ namespace Delwaqty.Pos.Core.Catalog
     /// The fields a catalogue import wrote on this device and the platform has not
     /// been told about yet, kept as one JSON object on the product row.
     ///
-    /// Why this exists: the import writes the till's own catalogue only - there is
-    /// no platform push for it yet (pos/docs/catalog-import-apply-contract.md).
+    /// Why this exists: the import writes the till's own catalogue first - a
+    /// created row is published by the launch sweep, which clears this record,
+    /// and an update to a platform product has no push yet
+    /// (pos/docs/catalog-import-apply-contract.md).
     /// Without a record of what the import changed, the next sync pull writes the
     /// server's older values over the shop's imported price/stock/availability,
     /// and a full pull deletes an imported product the server does not return -
     /// the goods vanish silently on the first restart. With the record, a pull
     /// re-applies exactly the fields the import filled in (a blank cell filled
     /// nothing and stays the server's to change) and never removes the row, until
-    /// the platform push lands and can clear it.
+    /// the platform push (the sweep for a created row) clears it.
     /// </summary>
     public static class ImportOverride
     {

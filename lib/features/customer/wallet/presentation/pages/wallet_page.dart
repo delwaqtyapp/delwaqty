@@ -138,37 +138,9 @@ class WalletPage extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: AppSpacing.d20),
-            // Tips are a separate line, not part of the spendable balance
-            // story: 100% to the captain, no commission. The sum covers
-            // the fetched recent transactions only (limit 20), and the
-            // label says so instead of posing as an all-time total.
-            transactionsAsync.when(
-              skipLoadingOnRefresh: true,
-              data: (transactions) {
-                final tips = transactions
-                    .where((tx) => tx.type == TransactionType.tip)
-                    .fold<double>(0, (sum, tx) => sum + tx.amount);
-                if (tips <= 0) return const SizedBox.shrink();
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.d20),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.volunteer_activism_rounded, size: 20),
-                      const SizedBox(width: AppSpacing.d8),
-                      Expanded(child: Text(l10n.tipRecentTransactions)),
-                      Text(
-                        l10n.amountWithCurrency(
-                          tips.toStringAsFixed(2),
-                          l10n.currencySymbol,
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-              loading: () => const SizedBox.shrink(),
-              error: (e, _) => const SizedBox.shrink(),
-            ),
+            // No tips summary: a tip is cash hand-to-hand outside the
+            // platform and is never recorded (Founder correction
+            // 2026-12-12), so there is no tip line to total.
             AnimatedFadeIn(
               delay: const Duration(milliseconds: 100),
               child: Row(
@@ -374,10 +346,7 @@ class _TransactionTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    transaction.type == TransactionType.tip &&
-                            transaction.description.isEmpty
-                        ? l10n.tip
-                        : transaction.description,
+                    transaction.description,
                     style: AppTextStyles.bodyMedium.copyWith(
                       fontWeight: FontWeight.w500,
                       color: _primaryText(context),
@@ -428,8 +397,6 @@ class _TransactionTile extends StatelessWidget {
         return Icons.money_off_rounded;
       case TransactionType.transfer:
         return Icons.swap_horiz_rounded;
-      case TransactionType.tip:
-        return Icons.volunteer_activism_rounded;
     }
   }
 

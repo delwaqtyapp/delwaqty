@@ -3,7 +3,10 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 part 'wallet_transaction.freezed.dart';
 part 'wallet_transaction.g.dart';
 
-enum TransactionType { topup, payment, refund, withdrawal, transfer, tip }
+// No tip type: a tip is cash hand-to-hand outside the platform and is
+// never recorded (Founder correction 2026-12-12), so the wallet has
+// no tip line.
+enum TransactionType { topup, payment, refund, withdrawal, transfer }
 
 @freezed
 abstract class WalletTransaction with _$WalletTransaction {

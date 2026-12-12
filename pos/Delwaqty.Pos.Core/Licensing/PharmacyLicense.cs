@@ -201,6 +201,33 @@ namespace Delwaqty.Pos.Core.Licensing
         public static PharmacyLicenseRefusal For(PharmacyLicenseState state, DateTimeOffset nowUtc)
         {
             if (state != null && state.IsLicensed(nowUtc)) return null;
+            if (state != null)
+            {
+                var status = (state.Status ?? "").Trim().ToLowerInvariant();
+                if (status == "revoked")
+                    return new PharmacyLicenseRefusal(CodeRevoked,
+                        "اعتماد ترخيص الصيدلية اتلغى — بيع الأدوية من الكاشير واقف من دلوقتي. " +
+                        "الصنف ده مش هيتباع.");
+                if (status == "submitted")
+                    return new PharmacyLicenseRefusal(CodePending,
+                        "إثبات ترخيص الصيدلية قيد المراجعة لسه — بيع الأدوية هيتفتح بعد الاعتماد. " +
+                        "الصنف ده مش هيتباع دلوقتي.");
+                if (state.Approved && status == "approved")
+                {
+                    // Approved on the server, closed here by the calendar:
+                    // the proof expired, or its last verification aged out
+                    // of the offline window (or the till clock is wrong,
+                    // which IsLicensed also fails closed on).
+                    if (state.ExpiresOn.HasValue &&
+                        state.ExpiresOn.Value.Date < nowUtc.UtcDateTime.Date)
+                        return new PharmacyLicenseRefusal(CodeExpired,
+                            "ترخيص الصيدلية منتهي — بيع الأدوية واقف لحد تجديد الاعتماد. " +
+                            "الصنف ده مش هيتباع.");
+                    return new PharmacyLicenseRefusal(CodeStale,
+                        "آخر تحقق من ترخيص الصيدلية عدى عليه أكتر من 24 ساعة من غير اتصال — " +
+                        "وصّل الكاشير بالإنترنت عشان بيع الأدوية يكمل. باقي البيع شغال عادي.");
+                }
+            }
             return new PharmacyLicenseRefusal(CodeRequired,
                 Delwaqty.Pos.Core.Sales.MedicineGate.RefusalText);
         }
@@ -224,12 +251,37 @@ namespace Delwaqty.Pos.Core.Licensing
         /// <summary>Write a pull verdict into the sealed state. Null verdict: no stamp.</summary>
         public static void StampInto(ActivationState state, PharmacyLicenseState verdict)
         {
+            if (state == null || verdict == null) return;
+            state.PharmacyLicenseApproved = verdict.Approved;
+            state.PharmacyLicenseStatus = verdict.Status;
+            state.PharmacyLicenseExpiresAt = verdict.ExpiresOn.HasValue
+                ? new DateTimeOffset(DateTime.SpecifyKind(verdict.ExpiresOn.Value, DateTimeKind.Utc))
+                : (DateTimeOffset?)null;
+            state.PharmacyLicenseVerifiedAtUtc = verdict.LastVerifiedAt;
         }
 
         /// <summary>The stamped verdict, or null when the state carries no stamp.</summary>
         public static PharmacyLicenseState FromState(ActivationState state)
         {
-            return null;
+            if (state == null) return null;
+            // A seal written before the stamp existed carries none of
+            // these: no stamp, and the gate stays closed until a pull
+            // stamps one.
+            if (state.PharmacyLicenseStatus == null &&
+                !state.PharmacyLicenseApproved &&
+                !state.PharmacyLicenseVerifiedAtUtc.HasValue)
+                return null;
+            return new PharmacyLicenseState
+            {
+                Status = state.PharmacyLicenseStatus,
+                Approved = state.PharmacyLicenseApproved,
+                ExpiresOn = state.PharmacyLicenseExpiresAt.HasValue
+                    ? state.PharmacyLicenseExpiresAt.Value.UtcDateTime.Date
+                    : (DateTime?)null,
+                LastVerifiedAt = state.PharmacyLicenseVerifiedAtUtc.HasValue
+                    ? state.PharmacyLicenseVerifiedAtUtc.Value
+                    : default(DateTimeOffset),
+            };
         }
     }
 }

@@ -31,7 +31,17 @@ namespace Delwaqty.Pos.Core.Sales
             IEnumerable<SaleLine> lines, Func<bool> pharmacyLicensed)
         {
             if (lines == null) throw new ArgumentNullException("lines");
-            return new List<SaleLine>();
+            var blocked = new List<SaleLine>();
+            var licensed = false;
+            try { licensed = pharmacyLicensed != null && pharmacyLicensed(); }
+            catch { licensed = false; }
+            if (licensed) return blocked;
+            foreach (var line in lines)
+            {
+                if (line != null && MedicineGate.IsMedicine(line.DeclaredMedicine, line.Name))
+                    blocked.Add(line);
+            }
+            return blocked;
         }
 
         /// <summary>
@@ -43,7 +53,15 @@ namespace Delwaqty.Pos.Core.Sales
             IReadOnlyList<SaleLine> blocked, PharmacyLicenseState license, DateTimeOffset nowUtc)
         {
             if (blocked == null) throw new ArgumentNullException("blocked");
-            return "";
+            var names = new List<string>();
+            foreach (var line in blocked)
+                if (line != null && !string.IsNullOrWhiteSpace(line.Name))
+                    names.Add(line.Name.Trim());
+            var refusal = PharmacyLicenseRefusal.For(license, nowUtc);
+            var why = refusal != null ? refusal.Message : MedicineGate.RefusalText;
+            return "لا يمكن إتمام البيع: " + why +
+                " الأسطر التالية أدوية: " + string.Join("، ", names) +
+                ". احذفها من الفاتورة وكمل بيع الباقي — الفاتورة كما هي ولم يُسجَّل أي بيع.";
         }
     }
 }

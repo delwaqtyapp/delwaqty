@@ -16,6 +16,11 @@ on:
       # The guard reads migrations only. Test filenames are descriptive and are
       # not policed here: see the note in tool/test_number_collisions.txt.
       - 'tool/check_migration_numbers.py'
+      # The reservation check below reads both of these, so a change to either
+      # has to re-run it: a ledger edit that drops a reservation is as much a
+      # collision as a new file under a number nobody recorded.
+      - 'tool/check_number_free.py'
+      - 'docs/MIGRATION_NUMBERS.md'
       - '.github/workflows/migration-number-guard.yml'
 
 permissions:
@@ -28,6 +33,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # The merge-coverage step below reads HISTORY (git log base..head), so the
+          # default depth of 1 truncates exactly the input it needs. At depth 1 the
+          # checker refuses with exit 2 rather than reporting a short log as clean -
+          # correct, but it would look like a broken workflow.
+          fetch-depth: 0
           # The steps below run tool/check_migration_numbers.py from the checked
           # out tree, which on a pull_request is the PR's merge commit, so the PR
           # author controls that code. Nothing in this job runs an authenticated
@@ -39,3 +49,102 @@ jobs:
         run: python3 tool/check_migration_numbers.py --self-test
       - name: Check supabase/migrations
         run: python3 tool/check_migration_numbers.py
+      # check_number_free.py answers a different question from the two steps above.
+      # Not "do two files share a number", which is a comparison inside one tree and
+      # blind to a number another branch is about to open, but "is this number
+      # recorded in the ledger" - the one record that is not a snapshot of a moment.
+      # It refuses with exit 2 when the ledger, its block or the corpus is missing,
+      # so a clean line cannot come from a check that read nothing.
+      - name: Self-test the ledger reservation guard
+        run: python3 tool/check_number_free.py --self-test
+      - name: Every migration number is reserved in the ledger
+        run: python3 tool/check_number_free.py
+      # The step above asks "is this number reserved", against the ledger's floor of
+      # 1002. This one asks the question a floor cannot fool: which numbers did the
+      # tree GAIN in this range, and does the ledger carry a row for each. It reads
+      # BOTH blocks - the 1002-and-up register and the catch-up record below the floor -
+      # and names both counts in its first line. It walks history rather than diffing
+      # two trees, because a tree diff cannot see a file added and then removed inside
+      # the range. PR mode only: the --since window mode is built and proven but is not
+      # wired, because a window sweeps the backlog and PR mode protects the normal path.
+      - name: Self-test the ledger merge-coverage guard
+        run: python3 tool/check_ledger_merge_coverage.py --self-test
+      - name: Every migration this pull request adds has a ledger row
+        # --head-ref is the half that Plant C found missing. Bare, the tool asks only "is there a
+        # row"; with the head branch it also asks "is this row ours", because a number the ledger
+        # RESERVES to another branch is not free here just because that branch's file is not in
+        # this tree. The comparison is against the row's own recorded source, not against a
+        # branch-prefix-to-lane table: that table would be a second registry, and it would drift
+        # the way the first one did.
+        #
+        # This workflow runs on pull_request only - there is no push, schedule or dispatch entry -
+        # so github.event.pull_request.head.ref is always present here and the bare path is
+        # unreachable from CI. The bare path still exists for an operator running the tool by hand
+        # against a tree with no branch in mind, and it says so in its first line. An EMPTY
+        # --head-ref is refused rather than treated as "skip the comparison": a workflow
+        # expression that resolved to nothing must not pass as a green.
+        run: |
+          python3 tool/check_ledger_merge_coverage.py \
+            --base-ref "origin/${{ github.base_ref }}" \
+            --head-ref "${{ github.event.pull_request.head.ref }}"
+
+      - name: Plant C - a number reserved to another lane is red, in this workflow
+        # The tool's --self-test proves the rule against the tool's own harness, which is the tool
+        # agreeing with itself. This plants the case in a throwaway repository and runs the same
+        # entry point the step above runs, so what is tested is the wiring in THIS file.
+        #
+        # It also requires the opposite: the row's own branch must be green. A guard that reds a
+        # legitimate file is a guard that gets switched off.
+        run: |
+          set -eu
+          tool="$GITHUB_WORKSPACE/tool/check_ledger_merge_coverage.py"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          cd "$work"
+          git init -q .
+          git config user.email plant-c@example.invalid
+          git config user.name "plant C"
+          mkdir -p supabase/migrations docs
+          printf -- '-- base\n' > supabase/migrations/1000_base.sql
+          cat > docs/MIGRATION_NUMBERS.md <<'LEDGER'
+          # ledger
+
+          <!-- RESERVATIONS: one line per number -->
+          ```
+          1000 APPLIED keeper 2026-12-09T00:00Z seed
+          1355 RESERVED money-chain-lane 2026-12-10T20:29+02:00 origin/lane/class-13 (plant C)
+          ```
+          LEDGER
+          git add -A
+          git commit -qm base
+          base="$(git rev-parse HEAD)"
+          printf -- '-- 1355\n' > supabase/migrations/1355_plant_c.sql
+          git add -A
+          git commit -qm 'plant C'
+
+          set +e
+          out="$(python3 "$tool" --root . --ledger docs/MIGRATION_NUMBERS.md --base-ref "$base" --head-ref 'db/another-lane' 2>&1)"
+          code=$?
+          set -e
+          echo "$out"
+          if [ "$code" -ne 1 ]; then
+            echo "::error::Plant C exited $code with --head-ref naming another branch; a number reserved to another lane must be red"
+            exit 1
+          fi
+          for want in 1355 money-chain-lane origin/lane/class-13 db/another-lane; do
+            case "$out" in
+              *"$want"*) ;;
+              *) echo "::error::Plant C was red but its message does not name $want; a refusal that does not say what it compared cannot be acted on"; exit 1 ;;
+            esac
+          done
+          echo "Plant C: red, naming the number, the lane and both refs"
+
+          set +e
+          python3 "$tool" --root . --ledger docs/MIGRATION_NUMBERS.md --base-ref "$base" --head-ref 'lane/class-13' >/dev/null 2>&1
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error::the row's own branch was refused ($code); the guard would red a legitimate file"
+            exit 1
+          fi
+          echo "Plant C: the row's own branch is green"

@@ -144,6 +144,9 @@ void main() {
     expect(find.textContaining('WhatsApp'), findsNothing);
     expect(find.textContaining('Merchant'), findsNothing);
     expect(find.textContaining('Driver'), findsNothing);
+    // Referral removed completely (no flag): no invite-code field, so
+    // the form is back to five fields and shows no invite hint.
+    expect(find.textContaining('Invite code'), findsNothing);
     expect(find.byType(TextFormField), findsNWidgets(5));
   });
 

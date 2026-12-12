@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 
 import 'sidebar_theme.dart';
@@ -36,8 +38,8 @@ class SidebarHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
       decoration: const BoxDecoration(
         borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(24),
-          topRight: Radius.circular(24),
+          topLeft: Radius.circular(AppSpacing.radiusCard),
+          topRight: Radius.circular(AppSpacing.radiusCard),
         ),
       ),
       child: Column(
@@ -56,7 +58,7 @@ class SidebarHeader extends StatelessWidget {
                         begin: AlignmentDirectional.topStart,
                         end: AlignmentDirectional.bottomEnd,
                       ),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: AppSpacing.borderRadiusLg,
                       boxShadow: [
                         BoxShadow(
                           color: cs.primary.withValues(alpha: 0.3),
@@ -66,7 +68,7 @@ class SidebarHeader extends StatelessWidget {
                       ],
                     ),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: AppSpacing.borderRadiusLg,
                       child: (avatarUrl != null && avatarUrl!.isNotEmpty)
                           ? Image.network(
                               avatarUrl!,
@@ -77,10 +79,9 @@ class SidebarHeader extends StatelessWidget {
                                       (userName.isNotEmpty
                                           ? userName[0].toUpperCase()
                                           : 'U'),
-                                  style: AppTextStyles.titleLarge.copyWith(
+                                  style: AppTextStyles.titleMedium.copyWith(
                                     color: cs.onPrimary,
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 16,
                                   ),
                                 ),
                               ),
@@ -91,10 +92,9 @@ class SidebarHeader extends StatelessWidget {
                                     (userName.isNotEmpty
                                         ? userName[0].toUpperCase()
                                         : 'U'),
-                                style: AppTextStyles.titleLarge.copyWith(
+                                style: AppTextStyles.titleMedium.copyWith(
                                   color: cs.onPrimary,
                                   fontWeight: FontWeight.bold,
-                                  fontSize: 16,
                                 ),
                               ),
                             ),
@@ -107,7 +107,7 @@ class SidebarHeader extends StatelessWidget {
                       child: Container(
                         padding: const EdgeInsets.all(2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF34D399),
+                          color: AppColors.successLight,
                           shape: BoxShape.circle,
                           border: Border.all(
                             color: st.cardGradientTop,
@@ -129,7 +129,7 @@ class SidebarHeader extends StatelessWidget {
                         width: 12,
                         height: 12,
                         decoration: BoxDecoration(
-                          color: const Color(0xFF34D399),
+                          color: AppColors.successLight,
                           shape: BoxShape.circle,
                           border: Border.all(
                             color: st.cardGradientTop,
@@ -147,10 +147,9 @@ class SidebarHeader extends StatelessWidget {
                   children: [
                     Text(
                       userName,
-                      style: AppTextStyles.titleMedium.copyWith(
+                      style: AppTextStyles.titleSmall.copyWith(
                         color: st.textPrimary,
                         fontWeight: FontWeight.w600,
-                        fontSize: 14,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -161,7 +160,6 @@ class SidebarHeader extends StatelessWidget {
                         userEmail!,
                         style: AppTextStyles.labelSmall.copyWith(
                           color: st.textSecondary,
-                          fontSize: 11,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -179,7 +177,7 @@ class SidebarHeader extends StatelessWidget {
                     height: 30,
                     decoration: BoxDecoration(
                       color: st.quickSettingsBackground,
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: AppSpacing.borderRadiusMd,
                     ),
                     child: Icon(
                       Icons.edit_rounded,
@@ -201,7 +199,7 @@ class SidebarHeader extends StatelessWidget {
                     cs.tertiary.withValues(alpha: 0.15),
                   ],
                 ),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: AppSpacing.borderRadiusMd,
                 border: Border.all(
                   color: cs.primary.withValues(alpha: 0.2),
                   width: 0.5,
@@ -214,10 +212,9 @@ class SidebarHeader extends StatelessWidget {
                   const SizedBox(width: 4),
                   Text(
                     roleBadge!,
-                    style: AppTextStyles.labelSmall.copyWith(
+                    style: AppTextStyles.labelXSmall.copyWith(
                       color: cs.primary,
                       fontWeight: FontWeight.w600,
-                      fontSize: 10,
                     ),
                   ),
                 ],
@@ -264,7 +261,7 @@ class _InfoChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
         color: st.quickSettingsBackground,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: AppSpacing.borderRadiusMd,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -273,10 +270,7 @@ class _InfoChip extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             label,
-            style: AppTextStyles.labelSmall.copyWith(
-              color: st.textSecondary,
-              fontSize: 11,
-            ),
+            style: AppTextStyles.labelSmall.copyWith(color: st.textSecondary),
           ),
         ],
       ),

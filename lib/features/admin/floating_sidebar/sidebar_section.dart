@@ -33,9 +33,8 @@ class SidebarSection extends StatelessWidget {
             index: startIndex,
             child: Text(
               title.toUpperCase(),
-              style: AppTextStyles.labelSmall.copyWith(
+              style: AppTextStyles.labelXSmall.copyWith(
                 color: st.sectionTitleColor,
-                fontSize: 10,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 1,
               ),
@@ -131,9 +130,8 @@ class _CollapsibleSidebarSectionState extends State<CollapsibleSidebarSection> {
                 Expanded(
                   child: Text(
                     widget.title.toUpperCase(),
-                    style: AppTextStyles.labelSmall.copyWith(
+                    style: AppTextStyles.labelXSmall.copyWith(
                       color: st.sectionTitleColor,
-                      fontSize: 10,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 1,
                     ),

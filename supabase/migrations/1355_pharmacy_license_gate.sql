@@ -50,7 +50,10 @@
 -- Enforcement points (server first; the till mirrors):
 --   1. products trigger: is_medicine, or a name that declares medicine
 --      (the till's MedicineGate terms, same normalization), needs an
---      approved proof, else PHARMACY_LICENSE_REQUIRED.
+--      approved proof, else PHARMACY_LICENSE_REQUIRED. A medicine name
+--      flags the row on write, and rows written before 1355 (no server
+--      name gate existed) are backfilled to is_medicine=true before the
+--      trigger is created, so no unflagged medicine row survives.
 --   2. cashier_license_issue: a type='pharmacy' shop gets no cashier
 --      licence (trial or paid) without approved proof.
 --   3. cashier_sync_push sale op: a medicine line (flagged product,
@@ -64,9 +67,20 @@
 --      is_medicine per product, excludes medicine products while
 --      unapproved and reports them as removals.
 --   6. Customer surface: a restrictive SELECT policy hides medicine
---      products from anon/authenticated non-owners; orders and
---      order_items triggers refuse pharmacy merchants and medicine
---      products outright; nearby_merchants never lists a pharmacy.
+--      products (flag or medicine name) from anon/authenticated
+--      non-owners; orders and order_items triggers refuse pharmacy
+--      merchants and medicine products outright; nearby_merchants
+--      never lists a pharmacy; and the views the customer app
+--      actually reads (products_public, merchants_public - owner-
+--      executed, so the table policies do not reach them) carry the
+--      same exclusion in their own bodies.
+--   7. The proof document is bound to the decision: a submission
+--      whose document object does not exist is refused; the
+--      decision names the reviewed version (submitted_at,
+--      document_path, document fingerprint) and refuses a changed
+--      one; the approved document cannot be replaced under the
+--      approval, and the approval predicate itself re-checks the
+--      fingerprint, so a tampered document closes the gate.
 --
 -- The system does not verify a license with any government body; no
 -- such integration exists. Approval is a recorded human decision by
@@ -85,7 +99,9 @@ BEGIN
      OR to_regclass('public.order_items') IS NULL
      OR to_regclass('public.admin_permission_grants') IS NULL
      OR to_regclass('storage.buckets') IS NULL
-     OR to_regclass('storage.objects') IS NULL THEN
+     OR to_regclass('storage.objects') IS NULL
+     OR to_regclass('public.products_public') IS NULL
+     OR to_regclass('public.merchants_public') IS NULL THEN
     RAISE EXCEPTION '1355 aborted: a table this migration needs is missing';
   END IF;
   IF to_regprocedure('public._valid_permission(text)') IS NULL
@@ -138,6 +154,7 @@ CREATE TABLE IF NOT EXISTS public.merchant_pharmacy_licenses (
   status         text NOT NULL CHECK (status IN ('submitted', 'approved', 'revoked')),
   license_number text NOT NULL CHECK (char_length(btrim(license_number)) >= 3),
   document_path  text NOT NULL CHECK (char_length(btrim(document_path)) > 0),
+  document_etag  text,
   submitted_by   uuid NOT NULL REFERENCES public.users(id),
   submitted_at   timestamptz NOT NULL DEFAULT now(),
   decided_by     uuid REFERENCES public.users(id),
@@ -159,11 +176,18 @@ CREATE TABLE IF NOT EXISTS public.merchant_pharmacy_license_events (
   actor_id       uuid NOT NULL REFERENCES public.users(id),
   reason         text,
   document_path  text,
+  document_etag  text,
   license_number text,
   created_at     timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS merchant_pharmacy_license_events_merchant_idx
   ON public.merchant_pharmacy_license_events (merchant_id, created_at);
+
+-- The fingerprint columns, for a table an earlier 1355 apply created.
+ALTER TABLE public.merchant_pharmacy_licenses
+  ADD COLUMN IF NOT EXISTS document_etag text;
+ALTER TABLE public.merchant_pharmacy_license_events
+  ADD COLUMN IF NOT EXISTS document_etag text;
 
 -- No client access at all: RLS on, no policies, no client grants. The
 -- RPCs below (SECURITY DEFINER) are the only doors, the same shape as
@@ -189,7 +213,12 @@ AS $function$
                           '', 'g'),
            'أإآٱةى', 'ااااهي');
 $function$;
-REVOKE ALL ON FUNCTION public._medicine_name_normalize(text) FROM PUBLIC, anon, authenticated;
+-- The two match functions are pure IMMUTABLE text functions (no table
+-- reads, search_path pinned) and the customer policies below call the
+-- match by name, so anon/authenticated hold EXECUTE: without it every
+-- customer product read would fail on the policy's own privilege.
+REVOKE ALL ON FUNCTION public._medicine_name_normalize(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._medicine_name_normalize(text) TO anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public._medicine_name_match(p_name text)
  RETURNS boolean LANGUAGE sql IMMUTABLE
@@ -210,7 +239,8 @@ AS $function$
                   WHERE w.word IN ('دوا', 'الدوا'))
   END;
 $function$;
-REVOKE ALL ON FUNCTION public._medicine_name_match(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._medicine_name_match(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._medicine_name_match(text) TO anon, authenticated;
 
 -- ── 4. the gate predicate: fail closed on every absence ──────────────
 CREATE OR REPLACE FUNCTION public._pharmacy_license_status(p_merchant_id uuid)
@@ -230,7 +260,14 @@ AS $function$
   -- never NULL, so `IF NOT _pharmacy_license_approved(...)` fires.
   SELECT COALESCE((SELECT l.status = 'approved'
                      AND (l.expires_at IS NULL OR l.expires_at >= CURRENT_DATE)
-                     AND m.status NOT IN ('suspended', 'rejected')
+                     AND m.status = 'active'
+                     -- The approval is bound to the document that was
+                     -- decided: if the approved proof object is gone
+                     -- or its fingerprint no longer matches the one
+                     -- recorded at decision time, the gate closes.
+                     AND l.document_etag IS NOT NULL
+                     AND public._pharmacy_license_document_etag(l.document_path)
+                         = l.document_etag
                      FROM public.merchant_pharmacy_licenses l
                      JOIN public.merchants m ON m.id = l.merchant_id
                     WHERE l.merchant_id = p_merchant_id), false);
@@ -274,6 +311,38 @@ AS $function$
   END;
 $function$;
 REVOKE ALL ON FUNCTION public._pharmacy_license_can_decide(uuid, uuid) FROM PUBLIC, anon, authenticated;
+
+-- The proof document's fingerprint: the storage eTag when the object
+-- carries one, else a hash of the object's identity and last write -
+-- either way a value that changes when the object is replaced.
+-- NULL means no such object: a submission naming it is refused, and
+-- an approval bound to a vanished document closes. SECURITY DEFINER
+-- because storage.objects is not readable by the calling roles; the
+-- function answers only about the one path it is given.
+CREATE OR REPLACE FUNCTION public._pharmacy_license_document_etag(p_path text)
+ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE(o.metadata->>'eTag',
+                  md5(o.id::text || '|' || COALESCE(o.updated_at::text, '')))
+    FROM storage.objects o
+   WHERE o.bucket_id = 'pharmacy-licenses' AND o.name = p_path;
+$function$;
+REVOKE ALL ON FUNCTION public._pharmacy_license_document_etag(text) FROM PUBLIC, anon, authenticated;
+
+-- Is this document the approved proof of some shop? The bucket UPDATE
+-- policy asks it so the owner cannot replace the evidence under an
+-- approval. Policy-facing like the path helpers below: definer,
+-- granted to authenticated, answers only about the path given.
+CREATE OR REPLACE FUNCTION public._pharmacy_license_document_locked(p_name text)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT EXISTS (SELECT 1 FROM public.merchant_pharmacy_licenses l
+                  WHERE l.document_path = p_name AND l.status = 'approved');
+$function$;
+REVOKE ALL ON FUNCTION public._pharmacy_license_document_locked(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._pharmacy_license_document_locked(text) TO authenticated;
 
 -- Policy-facing helpers. An RLS policy expression reads the tables it
 -- names with the querying role's privileges, and authenticated holds
@@ -346,6 +415,7 @@ AS $function$
 DECLARE
   v_actor uuid := auth.uid();
   v_from text;
+  v_etag text;
 BEGIN
   IF v_actor IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
     RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
@@ -359,22 +429,31 @@ BEGIN
   IF COALESCE(p_document_path, '') NOT LIKE 'pharmacy_licenses/' || p_merchant_id::text || '/%' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_DOCUMENT_PATH');
   END IF;
+  -- The document must exist, not merely be well-shaped: the shape
+  -- check alone would let a submission point at nothing and be
+  -- approved on an empty proof. The fingerprint taken here is the
+  -- version the decision later names.
+  v_etag := public._pharmacy_license_document_etag(p_document_path);
+  IF v_etag IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'DOCUMENT_NOT_FOUND');
+  END IF;
   SELECT l.status INTO v_from FROM public.merchant_pharmacy_licenses l
    WHERE l.merchant_id = p_merchant_id FOR UPDATE;
   v_from := COALESCE(v_from, 'none');
   INSERT INTO public.merchant_pharmacy_licenses AS l
-    (merchant_id, status, license_number, document_path, submitted_by, submitted_at,
+    (merchant_id, status, license_number, document_path, document_etag, submitted_by, submitted_at,
      decided_by, decided_at, decision_reason, expires_at, updated_at)
-  VALUES (p_merchant_id, 'submitted', btrim(p_license_number), p_document_path,
+  VALUES (p_merchant_id, 'submitted', btrim(p_license_number), p_document_path, v_etag,
           v_actor, now(), NULL, NULL, NULL, NULL, now())
   ON CONFLICT (merchant_id) DO UPDATE
     SET status = 'submitted', license_number = EXCLUDED.license_number,
-        document_path = EXCLUDED.document_path, submitted_by = EXCLUDED.submitted_by,
+        document_path = EXCLUDED.document_path, document_etag = EXCLUDED.document_etag,
+        submitted_by = EXCLUDED.submitted_by,
         submitted_at = now(), decided_by = NULL, decided_at = NULL,
         decision_reason = NULL, expires_at = NULL, updated_at = now();
   INSERT INTO public.merchant_pharmacy_license_events
-    (merchant_id, from_status, to_status, actor_id, document_path, license_number)
-  VALUES (p_merchant_id, v_from, 'submitted', v_actor, p_document_path, btrim(p_license_number));
+    (merchant_id, from_status, to_status, actor_id, document_path, document_etag, license_number)
+  VALUES (p_merchant_id, v_from, 'submitted', v_actor, p_document_path, v_etag, btrim(p_license_number));
   PERFORM public.write_audit('PHARMACY_LICENSE_SUBMIT', 'merchant_pharmacy_licenses',
     p_merchant_id::text, jsonb_build_object('license_number', btrim(p_license_number),
                                             'from_status', v_from));
@@ -384,7 +463,19 @@ $function$;
 REVOKE ALL ON FUNCTION public.submit_pharmacy_license(uuid, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.submit_pharmacy_license(uuid, text, text) TO authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION public.decide_pharmacy_license(p_merchant_id uuid, p_approve boolean, p_reason text DEFAULT NULL, p_expires_at date DEFAULT NULL)
+-- The decision names the version reviewed (submitted_at,
+-- document_path, document fingerprint, as merchant_pharmacy_license_state
+-- reports them). Without that, a resubmission landing between the
+-- decider's read and this lock would be approved unreviewed: the row
+-- lock serializes the writes, but only the named version proves the
+-- decider saw what he is approving.
+DROP FUNCTION IF EXISTS public.decide_pharmacy_license(uuid, boolean, text, date);
+CREATE OR REPLACE FUNCTION public.decide_pharmacy_license(
+  p_merchant_id uuid, p_approve boolean, p_reason text DEFAULT NULL,
+  p_expires_at date DEFAULT NULL,
+  p_expected_submitted_at timestamptz DEFAULT NULL,
+  p_expected_document_path text DEFAULT NULL,
+  p_expected_document_etag text DEFAULT NULL)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
@@ -393,6 +484,9 @@ DECLARE
   v_status text;
   v_doc text;
   v_num text;
+  v_sub_at timestamptz;
+  v_etag text;
+  v_current_etag text;
 BEGIN
   IF NOT public._pharmacy_license_can_decide(v_actor, p_merchant_id) THEN
     RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
@@ -400,7 +494,8 @@ BEGIN
   IF p_approve IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID');
   END IF;
-  SELECT l.status, l.document_path, l.license_number INTO v_status, v_doc, v_num
+  SELECT l.status, l.document_path, l.license_number, l.submitted_at, l.document_etag
+    INTO v_status, v_doc, v_num, v_sub_at, v_etag
     FROM public.merchant_pharmacy_licenses l
    WHERE l.merchant_id = p_merchant_id FOR UPDATE;
   IF v_status IS NULL THEN
@@ -409,6 +504,23 @@ BEGIN
   IF v_status <> 'submitted' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_DECIDED', 'status', v_status);
   END IF;
+  IF p_expected_submitted_at IS NULL OR p_expected_document_path IS NULL
+     OR p_expected_document_etag IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'VERSION_REQUIRED',
+      'submitted_at', v_sub_at, 'document_path', v_doc, 'document_etag', v_etag);
+  END IF;
+  -- The document object is re-read under the lock: a same-path
+  -- replacement after submission changes the fingerprint even though
+  -- the row did not move, and that too is a changed version.
+  v_current_etag := public._pharmacy_license_document_etag(v_doc);
+  IF v_sub_at IS DISTINCT FROM p_expected_submitted_at
+     OR v_doc IS DISTINCT FROM p_expected_document_path
+     OR v_etag IS DISTINCT FROM p_expected_document_etag
+     OR v_etag IS NULL
+     OR v_current_etag IS DISTINCT FROM v_etag THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'VERSION_CHANGED',
+      'submitted_at', v_sub_at, 'document_path', v_doc, 'document_etag', v_etag);
+  END IF;
   IF p_approve THEN
     IF p_expires_at IS NOT NULL AND p_expires_at < CURRENT_DATE THEN
       RETURN jsonb_build_object('ok', false, 'code', 'INVALID_EXPIRY');
@@ -416,7 +528,7 @@ BEGIN
     UPDATE public.merchant_pharmacy_licenses
        SET status = 'approved', decided_by = v_actor, decided_at = now(),
            decision_reason = NULLIF(btrim(COALESCE(p_reason, '')), ''),
-           expires_at = p_expires_at, updated_at = now()
+           expires_at = p_expires_at, document_etag = v_current_etag, updated_at = now()
      WHERE merchant_id = p_merchant_id;
     -- The type records what the shop is; the license state, never the
     -- type, is the gate. Same transaction, so the two cannot disagree.
@@ -428,9 +540,9 @@ BEGIN
     UPDATE public.products SET updated_at = now()
      WHERE merchant_id = p_merchant_id AND is_medicine;
     INSERT INTO public.merchant_pharmacy_license_events
-      (merchant_id, from_status, to_status, actor_id, reason, document_path, license_number)
+      (merchant_id, from_status, to_status, actor_id, reason, document_path, document_etag, license_number)
     VALUES (p_merchant_id, 'submitted', 'approved', v_actor,
-            NULLIF(btrim(COALESCE(p_reason, '')), ''), v_doc, v_num);
+            NULLIF(btrim(COALESCE(p_reason, '')), ''), v_doc, v_current_etag, v_num);
     PERFORM public.write_audit('PHARMACY_LICENSE_APPROVE', 'merchant_pharmacy_licenses',
       p_merchant_id::text, jsonb_build_object('license_number', v_num,
                                               'expires_at', p_expires_at));
@@ -442,15 +554,15 @@ BEGIN
   END IF;
   DELETE FROM public.merchant_pharmacy_licenses WHERE merchant_id = p_merchant_id;
   INSERT INTO public.merchant_pharmacy_license_events
-    (merchant_id, from_status, to_status, actor_id, reason, document_path, license_number)
-  VALUES (p_merchant_id, 'submitted', 'none', v_actor, btrim(p_reason), v_doc, v_num);
+    (merchant_id, from_status, to_status, actor_id, reason, document_path, document_etag, license_number)
+  VALUES (p_merchant_id, 'submitted', 'none', v_actor, btrim(p_reason), v_doc, v_etag, v_num);
   PERFORM public.write_audit('PHARMACY_LICENSE_REJECT', 'merchant_pharmacy_licenses',
     p_merchant_id::text, jsonb_build_object('license_number', v_num, 'reason', btrim(p_reason)));
   RETURN jsonb_build_object('ok', true, 'status', 'none');
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.decide_pharmacy_license(uuid, boolean, text, date) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.decide_pharmacy_license(uuid, boolean, text, date) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.decide_pharmacy_license(uuid, boolean, text, date, timestamptz, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.decide_pharmacy_license(uuid, boolean, text, date, timestamptz, text, text) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.revoke_pharmacy_license(p_merchant_id uuid, p_reason text)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -461,6 +573,7 @@ DECLARE
   v_status text;
   v_doc text;
   v_num text;
+  v_etag text;
 BEGIN
   IF NOT public._pharmacy_license_can_decide(v_actor, p_merchant_id) THEN
     RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
@@ -468,7 +581,8 @@ BEGIN
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REASON');
   END IF;
-  SELECT l.status, l.document_path, l.license_number INTO v_status, v_doc, v_num
+  SELECT l.status, l.document_path, l.license_number, l.document_etag
+    INTO v_status, v_doc, v_num, v_etag
     FROM public.merchant_pharmacy_licenses l
    WHERE l.merchant_id = p_merchant_id FOR UPDATE;
   IF v_status IS DISTINCT FROM 'approved' THEN
@@ -483,8 +597,8 @@ BEGIN
   UPDATE public.products SET updated_at = now()
    WHERE merchant_id = p_merchant_id AND is_medicine;
   INSERT INTO public.merchant_pharmacy_license_events
-    (merchant_id, from_status, to_status, actor_id, reason, document_path, license_number)
-  VALUES (p_merchant_id, 'approved', 'revoked', v_actor, btrim(p_reason), v_doc, v_num);
+    (merchant_id, from_status, to_status, actor_id, reason, document_path, document_etag, license_number)
+  VALUES (p_merchant_id, 'approved', 'revoked', v_actor, btrim(p_reason), v_doc, v_etag, v_num);
   PERFORM public.write_audit('PHARMACY_LICENSE_REVOKE', 'merchant_pharmacy_licenses',
     p_merchant_id::text, jsonb_build_object('license_number', v_num, 'reason', btrim(p_reason)));
   RETURN jsonb_build_object('ok', true, 'status', 'revoked');
@@ -513,6 +627,7 @@ BEGIN
     'approved', public._pharmacy_license_approved(p_merchant_id),
     'license_number', v_row.license_number,
     'document_path', v_row.document_path,
+    'document_etag', v_row.document_etag,
     'expires_at', v_row.expires_at,
     'decision_reason', COALESCE(v_row.decision_reason,
       (SELECT e.reason FROM public.merchant_pharmacy_license_events e
@@ -526,14 +641,49 @@ REVOKE ALL ON FUNCTION public.merchant_pharmacy_license_state(uuid) FROM PUBLIC,
 GRANT EXECUTE ON FUNCTION public.merchant_pharmacy_license_state(uuid) TO authenticated, service_role;
 
 -- ── 7. product writes: medicine needs approved proof ─────────────────
+-- Legacy rows first: before 1355 the server had no name gate (only the
+-- till did), so a shop can hold a medicine-named product whose new
+-- is_medicine column sits at its false default. Flag every
+-- name-matched row now, before the guard trigger exists to refuse the
+-- UPDATE for an unapproved shop; on a re-apply the trigger is disabled
+-- around the same UPDATE and re-enabled after. updated_at is bumped so
+-- the next incremental pull reports each flagged row as a removal to
+-- tills that already hold it.
+DO $m1355_backfill$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_trigger
+              WHERE tgrelid = 'public.products'::regclass
+                AND tgname = 'products_pharmacy_license_guard'
+                AND NOT tgisinternal) THEN
+    ALTER TABLE public.products DISABLE TRIGGER products_pharmacy_license_guard;
+  END IF;
+  UPDATE public.products
+     SET is_medicine = true, updated_at = now()
+   WHERE NOT is_medicine
+     AND (public._medicine_name_match(name)
+          OR public._medicine_name_match(name_ar));
+  IF EXISTS (SELECT 1 FROM pg_trigger
+              WHERE tgrelid = 'public.products'::regclass
+                AND tgname = 'products_pharmacy_license_guard'
+                AND NOT tgisinternal) THEN
+    ALTER TABLE public.products ENABLE TRIGGER products_pharmacy_license_guard;
+  END IF;
+END $m1355_backfill$;
+
 CREATE OR REPLACE FUNCTION public._products_pharmacy_license_guard()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
-  IF (NEW.is_medicine
-      OR public._medicine_name_match(NEW.name)
-      OR public._medicine_name_match(NEW.name_ar))
+  -- Flag-or-name is the definition of medicine everywhere in 1355, so
+  -- a medicine name flags the row on write: the flag-only readers
+  -- (pull, the till) can then never meet an unflagged medicine row
+  -- written after this migration.
+  IF public._medicine_name_match(NEW.name)
+     OR public._medicine_name_match(NEW.name_ar) THEN
+    NEW.is_medicine := true;
+  END IF;
+  IF NEW.is_medicine
      AND NOT public._pharmacy_license_approved(NEW.merchant_id) THEN
     RAISE EXCEPTION 'PHARMACY_LICENSE_REQUIRED' USING ERRCODE = '42501';
   END IF;
@@ -552,21 +702,28 @@ CREATE TRIGGER products_pharmacy_license_guard
 -- Restrictive, so it ANDs with whatever permissive policies exist;
 -- SECURITY DEFINER readers (pull, pricing) run as the owner and are
 -- not addressed by a policy written TO anon/authenticated.
--- Two restrictive policies, not one: the anon form names no function and
--- reads no other table, so an anonymous catalogue read can never fail on
--- a privilege the policy itself needs; the authenticated form asks the
+-- Two restrictive policies, not one: the anon form reads no other
+-- table and calls only the pure IMMUTABLE name match (EXECUTE granted
+-- in section 3), so an anonymous catalogue read can never fail on a
+-- privilege the policy itself needs; the authenticated form asks the
 -- definer helpers (_pharmacy_merchant_owner and friends), never a bare
 -- subquery on merchants, whose SELECT the querying role may not hold
 -- (that shape answered "permission denied for table merchants" to
--- every product read).
+-- every product read). Both forms exclude flag-or-name, the same
+-- definition the guard enforces, so a medicine row is hidden even if
+-- its flag were ever lost.
 DROP POLICY IF EXISTS products_no_medicine_to_customers ON public.products;
 DROP POLICY IF EXISTS products_no_medicine_to_anon ON public.products;
 CREATE POLICY products_no_medicine_to_anon ON public.products
   AS RESTRICTIVE FOR SELECT TO anon
-  USING (NOT is_medicine);
+  USING (NOT is_medicine
+         AND NOT public._medicine_name_match(name)
+         AND NOT public._medicine_name_match(name_ar));
 CREATE POLICY products_no_medicine_to_customers ON public.products
   AS RESTRICTIVE FOR SELECT TO authenticated
-  USING (NOT is_medicine
+  USING ((NOT is_medicine
+          AND NOT public._medicine_name_match(name)
+          AND NOT public._medicine_name_match(name_ar))
          OR public._is_owner_uid(auth.uid())
          OR public.is_admin()
          OR public._pharmacy_merchant_owner(products.merchant_id));
@@ -598,7 +755,10 @@ AS $function$
 BEGIN
   IF NEW.product_id IS NOT NULL AND EXISTS (
        SELECT 1 FROM public.products p
-        WHERE p.id = NEW.product_id AND p.is_medicine) THEN
+        WHERE p.id = NEW.product_id
+          AND (p.is_medicine
+               OR public._medicine_name_match(p.name)
+               OR public._medicine_name_match(p.name_ar))) THEN
     RAISE EXCEPTION 'MEDICINE_NOT_ORDERABLE' USING ERRCODE = '42501';
   END IF;
   RETURN NEW;
@@ -851,6 +1011,87 @@ BEGIN
   END IF;
 END $m1355_nearby$;
 
+-- ── 13b. the views the customer app actually reads ───────────────────
+-- products_public / merchants_public are owner-executed views
+-- (security_barrier, no security_invoker): the restrictive policies
+-- on public.products do not reach them, and the customer app reads
+-- products through products_public, not the table. The exclusion
+-- therefore lives in the view bodies themselves: medicine flag-or-
+-- name and pharmacy merchants' products out of products_public,
+-- pharmacies out of merchants_public. Column lists stay byte-for-
+-- byte the live ones (910 §E / 726), so OR REPLACE keeps dependents
+-- (product_images_public) and grants; a drifted shape raises.
+DO $m1355_views$
+DECLARE
+  v_cols text[];
+  v_target text[] := ARRAY['id','merchant_id','category','name','name_ar',
+    'description','description_ar','price','compare_at_price','image_url',
+    'is_available','is_featured','sort_order','tags','created_at','updated_at',
+    'base_unit_kind','min_money_amount','selling_units'];
+BEGIN
+  SELECT array_agg(a.attname::text ORDER BY a.attnum) INTO v_cols
+    FROM pg_attribute a
+   WHERE a.attrelid = to_regclass('public.products_public')
+     AND a.attnum > 0 AND NOT a.attisdropped;
+  IF v_cols IS DISTINCT FROM v_target THEN
+    RAISE EXCEPTION '1355 aborted: products_public drifted from the 910 shape - reconcile before patching';
+  END IF;
+  IF pg_get_viewdef('public.merchants_public'::regclass, true) NOT LIKE '%fulfillment_type%'
+     OR pg_get_viewdef('public.merchants_public'::regclass, true) NOT LIKE '%busy_until%' THEN
+    RAISE EXCEPTION '1355 aborted: merchants_public drifted from the 726 shape - reconcile before patching';
+  END IF;
+END $m1355_views$;
+
+CREATE OR REPLACE VIEW public.products_public
+WITH (security_barrier = true) AS
+SELECT p.id, p.merchant_id, p.category, p.name, p.name_ar, p.description,
+       p.description_ar, p.price, p.compare_at_price, p.image_url,
+       p.is_available, p.is_featured, p.sort_order, p.tags, p.created_at,
+       p.updated_at,
+       p.base_unit_kind,
+       p.min_money_amount,
+       coalesce(
+         (SELECT jsonb_agg(
+            jsonb_build_object(
+              'id', u.id,
+              'unit_kind', u.unit_kind,
+              'grams', u.grams,
+              'amount_egp', u.amount_egp,
+              'item_count', u.item_count,
+              'liters', u.liters,
+              'fixed_price_egp', u.fixed_price_egp,
+              'approx_weight_grams', u.approx_weight_grams,
+              'label_ar', u.label_ar,
+              'is_default', u.is_default,
+              'sort_order', u.sort_order)
+            ORDER BY u.sort_order, u.id)
+          FROM public.product_selling_units u
+          WHERE u.product_id = p.id AND u.is_active),
+         '[]'::jsonb) AS selling_units
+  FROM public.products p
+ WHERE p.merchant_id IN (SELECT m.id FROM public.merchants m
+                          WHERE m.status = 'active' AND m.type <> 'pharmacy')
+   AND NOT p.is_medicine
+   AND NOT public._medicine_name_match(p.name)
+   AND NOT public._medicine_name_match(p.name_ar);
+
+CREATE OR REPLACE VIEW public.merchants_public
+WITH (security_barrier = true) AS
+SELECT id, name, type, status, description, logo_url, cover_url, phone,
+       address, latitude, longitude, rating, total_reviews, total_orders,
+       delivery_fee, min_order, delivery_time_min, is_featured, is_open,
+       created_at, updated_at,
+       CASE WHEN busy_until > now() THEN busy_until ELSE NULL::timestamp with time zone END AS busy_until,
+       fulfillment_type
+  FROM public.merchants
+ WHERE status = 'active'
+   AND type <> 'pharmacy'
+   AND NOT (COALESCE(is_demo, false) AND COALESCE(is_demo_hidden, false));
+
+GRANT SELECT ON public.products_public TO anon, authenticated;
+GRANT SELECT ON public.merchants_public TO anon, authenticated;
+GRANT ALL ON public.merchants_public TO service_role;
+
 -- ── 14. the proof documents: private bucket, owner-scoped paths ──────
 -- Path shape pharmacy_licenses/<merchant_id>/<file> (segment 2 is the
 -- merchant), the 412 pattern. The shop owner writes and reads his own
@@ -870,15 +1111,21 @@ CREATE POLICY pharmacy_licenses_insert_owner ON storage.objects
   );
 
 DROP POLICY IF EXISTS pharmacy_licenses_update_owner ON storage.objects;
+-- An approved proof is evidence: its owner may not replace it under
+-- the approval. Replacing a still-submitted document is allowed and
+-- is caught at decision time by the fingerprint check; replacing an
+-- approved one needs a resubmission and a new decision.
 CREATE POLICY pharmacy_licenses_update_owner ON storage.objects
   AS PERMISSIVE FOR UPDATE TO authenticated
   USING (
     bucket_id = 'pharmacy-licenses'::text
     AND public._pharmacy_license_path_owner(name)
+    AND NOT public._pharmacy_license_document_locked(name)
   )
   WITH CHECK (
     bucket_id = 'pharmacy-licenses'::text
     AND public._pharmacy_license_path_owner(name)
+    AND NOT public._pharmacy_license_document_locked(name)
   );
 
 DROP POLICY IF EXISTS pharmacy_licenses_select_owner ON storage.objects;
@@ -985,6 +1232,31 @@ BEGIN
                     AND NOT polpermissive) THEN
     RAISE EXCEPTION '1355 postcheck: a restrictive customer policy is missing';
   END IF;
+  -- Legacy rows: the backfill flagged every pre-1355 medicine-named
+  -- product, and the guard flags on write, so no unflagged
+  -- medicine-named row may remain - the customer exclusion keys on
+  -- the flag in the pull and must never meet one.
+  IF EXISTS (SELECT 1 FROM public.products
+              WHERE NOT is_medicine
+                AND (public._medicine_name_match(name)
+                     OR public._medicine_name_match(name_ar))) THEN
+    RAISE EXCEPTION '1355 postcheck: an unflagged medicine-named product remains after the backfill';
+  END IF;
+  IF position('is_medicine := true' in
+       pg_get_functiondef('public._products_pharmacy_license_guard()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1355 postcheck: the guard does not flag medicine-named rows on write';
+  END IF;
+  IF (SELECT count(*) FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'products'
+         AND policyname IN ('products_no_medicine_to_customers',
+                            'products_no_medicine_to_anon')
+         AND qual LIKE '%_medicine_name_match%') <> 2 THEN
+    RAISE EXCEPTION '1355 postcheck: a customer policy lost the flag-or-name exclusion';
+  END IF;
+  IF position('_medicine_name_match' in
+       pg_get_functiondef('public._order_items_medicine_guard()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1355 postcheck: the order_items guard lost the flag-or-name exclusion';
+  END IF;
   IF EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()) THEN
     RAISE EXCEPTION '1355 postcheck: 471 policy pin drift after the re-pin';
   END IF;
@@ -999,11 +1271,51 @@ BEGIN
                   WHERE id = 'pharmacy-licenses' AND public = false) THEN
     RAISE EXCEPTION '1355 postcheck: the pharmacy-licenses bucket is missing or public';
   END IF;
+  -- The views the customer app reads carry the exclusion in their
+  -- live bodies (owner-executed views bypass the table policies).
+  IF position('is_medicine' in pg_get_viewdef('public.products_public'::regclass, true)) = 0
+     OR position('_medicine_name_match' in pg_get_viewdef('public.products_public'::regclass, true)) = 0
+     OR position('pharmacy' in pg_get_viewdef('public.products_public'::regclass, true)) = 0 THEN
+    RAISE EXCEPTION '1355 postcheck: products_public lost the medicine exclusion';
+  END IF;
+  IF position('pharmacy' in pg_get_viewdef('public.merchants_public'::regclass, true)) = 0 THEN
+    RAISE EXCEPTION '1355 postcheck: merchants_public lost the pharmacy exclusion';
+  END IF;
+  -- The document binding: existence at submit, named version at
+  -- decide, fingerprint in the predicate and in the events.
+  IF position('DOCUMENT_NOT_FOUND' in
+       pg_get_functiondef('public.submit_pharmacy_license(uuid,text,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1355 postcheck: submit does not verify the document exists';
+  END IF;
+  IF position('VERSION_CHANGED' in
+       pg_get_functiondef('public.decide_pharmacy_license(uuid,boolean,text,date,timestamptz,text,text)'::regprocedure)) = 0
+     OR position('VERSION_REQUIRED' in
+       pg_get_functiondef('public.decide_pharmacy_license(uuid,boolean,text,date,timestamptz,text,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1355 postcheck: decide does not name the reviewed version';
+  END IF;
+  IF position('_pharmacy_license_document_etag' in
+       pg_get_functiondef('public._pharmacy_license_approved(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1355 postcheck: the approval predicate lost the document binding';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies
+                  WHERE schemaname = 'storage' AND tablename = 'objects'
+                    AND policyname = 'pharmacy_licenses_update_owner'
+                    AND qual LIKE '%_pharmacy_license_document_locked%') THEN
+    RAISE EXCEPTION '1355 postcheck: the approved document is not locked against replacement';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public'
+                    AND table_name = 'merchant_pharmacy_license_events'
+                    AND column_name = 'document_etag') THEN
+    RAISE EXCEPTION '1355 postcheck: events do not record the document fingerprint';
+  END IF;
 END $m1355_post$;
 
 -- ACLs stated explicitly so a fresh apply and a re-apply agree.
-REVOKE ALL ON FUNCTION public._medicine_name_normalize(text) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public._medicine_name_match(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._medicine_name_normalize(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._medicine_name_normalize(text) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public._medicine_name_match(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._medicine_name_match(text) TO anon, authenticated;
 REVOKE ALL ON FUNCTION public._pharmacy_license_status(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._pharmacy_license_approved(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._pharmacy_license_state_json(uuid) FROM PUBLIC, anon, authenticated;
@@ -1016,8 +1328,11 @@ REVOKE ALL ON FUNCTION public._pharmacy_license_path_decider(text) FROM PUBLIC, 
 GRANT EXECUTE ON FUNCTION public._pharmacy_license_path_decider(text) TO authenticated;
 REVOKE ALL ON FUNCTION public.submit_pharmacy_license(uuid, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.submit_pharmacy_license(uuid, text, text) TO authenticated, service_role;
-REVOKE ALL ON FUNCTION public.decide_pharmacy_license(uuid, boolean, text, date) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.decide_pharmacy_license(uuid, boolean, text, date) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public._pharmacy_license_document_etag(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._pharmacy_license_document_locked(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._pharmacy_license_document_locked(text) TO authenticated;
+REVOKE ALL ON FUNCTION public.decide_pharmacy_license(uuid, boolean, text, date, timestamptz, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.decide_pharmacy_license(uuid, boolean, text, date, timestamptz, text, text) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.revoke_pharmacy_license(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.revoke_pharmacy_license(uuid, text) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.merchant_pharmacy_license_state(uuid) FROM PUBLIC, anon;

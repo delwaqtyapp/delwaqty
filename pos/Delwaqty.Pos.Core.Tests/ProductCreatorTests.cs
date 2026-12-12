@@ -189,6 +189,49 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task Publish_Refuses_A_Flagged_Medicine_With_A_Plain_Name_And_Category()
+        {
+            // 1355 defect: isMedicine is computed from the flag too and
+            // posted, but the unlicensed refusal checked name and category
+            // only. A flagged medicine with a plain name and category
+            // (reachable when a licensed publish fails mid-flight and the
+            // license is then revoked) was POSTed with is_medicine=true,
+            // the server trigger refused it, and the sweep retried it
+            // silently on every launch. The flag alone must refuse, as a
+            // PublishRefusalException, before any request.
+            var stub = new StubHandler().Ok("[{\"id\":\"p-22\"}]");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            var creator = new ProductCreator(client, "m-1"); // no license provider: not licensed
+            var refusal = await Assert.ThrowsAsync<PublishRefusalException>(() => creator.CreateAsync(null,
+                new RetailProduct
+                {
+                    Id = "local-22", Name = "Item", NameAr = "صنف عام", Price = 10m, Stock = 3m,
+                    Category = "بقالة", IsMedicine = true,
+                }));
+            Assert.Contains("صنف أدوية", refusal.Message);
+            Assert.Contains("موقوف لحد تسجيل الشركة", refusal.Message);
+            Assert.Empty(stub.Requests);
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task Licensed_Publish_Of_A_Flagged_Medicine_Posts_Is_Medicine()
+        {
+            var stub = new StubHandler().Ok("[{\"id\":\"p-23\"}]");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            var creator = new ProductCreator(client, "m-1")
+            {
+                PharmacyLicensedProvider = () => true,
+            };
+            var id = await creator.CreateAsync(null, new RetailProduct
+            {
+                Id = "local-23", Name = "Item", NameAr = "صنف عام", Price = 10m, Stock = 3m,
+                Category = "بقالة", IsMedicine = true,
+            });
+            Assert.Equal("p-23", id);
+            Assert.Contains("\"is_medicine\":true", stub.Requests[0].Body);
+        }
+
+        [Fact]
         public async System.Threading.Tasks.Task Create_Requires_A_Name()
         {
             var creator = new ProductCreator(new SyncClient("https://x", "k"), "m-1");

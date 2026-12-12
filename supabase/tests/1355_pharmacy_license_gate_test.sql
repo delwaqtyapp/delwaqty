@@ -18,6 +18,14 @@
 --   G. expiry and suspension close the gate without touching state.
 --   H. customer surface: orders refuse pharmacy merchants and
 --      medicine products; anon/authenticated reads hide medicine.
+--   I. legacy rows: a pre-1355 medicine-named product on a grocery
+--      shop (is_medicine=false, no server name gate existed) stays
+--      hidden and unorderable, and the 1355 backfill flags it.
+--   J. the views the customer app actually reads (products_public,
+--      merchants_public) exclude medicine and pharmacies too.
+--   K. the proof document is bound: it must exist, the decision
+--      names the reviewed version, and an approved document cannot
+--      be replaced under the approval.
 --
 -- On pre-1355 master this file fails at the first gate call (the
 -- functions do not exist): that is the red proof. Fixtures roll back.
@@ -37,6 +45,11 @@ DECLARE
   v_mer2 uuid := gen_random_uuid();       -- pharmacy-typed, no proof
   v_groc uuid := gen_random_uuid();
   v_med uuid := gen_random_uuid();
+  v_legacy uuid := gen_random_uuid();
+  v_legacy2 uuid := gen_random_uuid();
+  v_sub_at timestamptz;
+  v_doc_path text;
+  v_doc_etag text;
   v_shift uuid := gen_random_uuid();
   v_order uuid := gen_random_uuid();
   v_res jsonb;
@@ -73,6 +86,15 @@ BEGIN
     VALUES (v_shift, v_mer, v_shop, now() - interval '1 hour', 0);
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
     VALUES (v_groc, v_mer, '1355 grocery', 50, 100, true);
+  -- The proof documents the submits below name: a submission whose
+  -- document does not exist is refused, so the objects land first.
+  INSERT INTO storage.objects(bucket_id, name, metadata) VALUES
+    ('pharmacy-licenses', 'pharmacy_licenses/' || v_mer::text || '/proof.pdf',
+     jsonb_build_object('eTag', 'etag-proof-1', 'size', 101)),
+    ('pharmacy-licenses', 'pharmacy_licenses/' || v_mer::text || '/proof2.pdf',
+     jsonb_build_object('eTag', 'etag-proof-2', 'size', 102)),
+    ('pharmacy-licenses', 'pharmacy_licenses/' || v_mer::text || '/proof3.pdf',
+     jsonb_build_object('eTag', 'etag-proof-3', 'size', 103));
 
   -- ── A. the name match is the till's match ───────────────────────────
   ASSERT public._medicine_name_match('دواء كحة'), '1355 A: دواء must match';
@@ -140,6 +162,10 @@ BEGIN
   ASSERT v_res->>'code' = 'INVALID_DOCUMENT_PATH',
     format('1355 C: a foreign document path was accepted: %s', v_res);
   v_res := public.submit_pharmacy_license(v_mer, 'LIC-1355',
+    'pharmacy_licenses/' || v_mer::text || '/missing.pdf');
+  ASSERT v_res->>'code' = 'DOCUMENT_NOT_FOUND',
+    format('1355 C: a submission naming a nonexistent document was accepted: %s', v_res);
+  v_res := public.submit_pharmacy_license(v_mer, 'LIC-1355',
     'pharmacy_licenses/' || v_mer::text || '/proof.pdf');
   ASSERT (v_res->>'ok')::boolean AND v_res->>'status' = 'submitted',
     format('1355 C: owner submit failed: %s', v_res);
@@ -191,10 +217,18 @@ BEGIN
 
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
-  v_res := public.decide_pharmacy_license(v_mer, true);
+  -- The decision names the version reviewed: read it from the state
+  -- door exactly as a decider's client does.
+  v_res := public.merchant_pharmacy_license_state(v_mer);
+  v_sub_at := (v_res->>'submitted_at')::timestamptz;
+  v_doc_path := v_res->>'document_path';
+  v_doc_etag := v_res->>'document_etag';
+  v_res := public.decide_pharmacy_license(v_mer, true, NULL, NULL,
+    v_sub_at, v_doc_path, v_doc_etag);
   ASSERT (v_res->>'ok')::boolean AND v_res->>'status' = 'approved',
     format('1355 D: granted admin approval failed: %s', v_res);
-  v_res := public.decide_pharmacy_license(v_mer, true);
+  v_res := public.decide_pharmacy_license(v_mer, true, NULL, NULL,
+    v_sub_at, v_doc_path, v_doc_etag);
   ASSERT v_res->>'code' = 'ALREADY_DECIDED',
     format('1355 D: a second decision was not refused as decided: %s', v_res);
   PERFORM set_config('role', 'none', true);
@@ -326,10 +360,16 @@ BEGIN
   ASSERT (v_res->>'ok')::boolean, format('1355 F: resubmit after revoke failed: %s', v_res);
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
-  v_res := public.decide_pharmacy_license(v_mer, false, NULL);
+  v_res := public.merchant_pharmacy_license_state(v_mer);
+  v_sub_at := (v_res->>'submitted_at')::timestamptz;
+  v_doc_path := v_res->>'document_path';
+  v_doc_etag := v_res->>'document_etag';
+  v_res := public.decide_pharmacy_license(v_mer, false, NULL, NULL,
+    v_sub_at, v_doc_path, v_doc_etag);
   ASSERT v_res->>'code' = 'INVALID_REASON',
     format('1355 F: reasonless rejection was accepted: %s', v_res);
-  v_res := public.decide_pharmacy_license(v_mer, false, '1355 test rejection reason');
+  v_res := public.decide_pharmacy_license(v_mer, false, '1355 test rejection reason', NULL,
+    v_sub_at, v_doc_path, v_doc_etag);
   ASSERT (v_res->>'ok')::boolean AND v_res->>'status' = 'none',
     format('1355 F: rejection failed: %s', v_res);
   PERFORM set_config('request.jwt.claims',
@@ -348,10 +388,16 @@ BEGIN
     'pharmacy_licenses/' || v_mer::text || '/proof3.pdf');
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
-  v_res := public.decide_pharmacy_license(v_mer, true, NULL, CURRENT_DATE - 1);
+  v_res := public.merchant_pharmacy_license_state(v_mer);
+  v_sub_at := (v_res->>'submitted_at')::timestamptz;
+  v_doc_path := v_res->>'document_path';
+  v_doc_etag := v_res->>'document_etag';
+  v_res := public.decide_pharmacy_license(v_mer, true, NULL, CURRENT_DATE - 1,
+    v_sub_at, v_doc_path, v_doc_etag);
   ASSERT v_res->>'code' = 'INVALID_EXPIRY',
     format('1355 G: a past expiry was accepted: %s', v_res);
-  v_res := public.decide_pharmacy_license(v_mer, true, NULL, CURRENT_DATE);
+  v_res := public.decide_pharmacy_license(v_mer, true, NULL, CURRENT_DATE,
+    v_sub_at, v_doc_path, v_doc_etag);
   ASSERT (v_res->>'ok')::boolean, format('1355 G: approval with today expiry failed: %s', v_res);
   PERFORM set_config('role', 'none', true);
   ASSERT public._pharmacy_license_approved(v_mer),
@@ -421,6 +467,223 @@ BEGIN
   SELECT count(*) INTO v_n FROM public.products WHERE id = v_med;
   ASSERT v_n = 1, '1355 H: the owner cannot read his own medicine product';
   PERFORM set_config('role', 'none', true);
+
+  -- ── I. legacy rows: pre-1355 medicine names stay closed ─────────────
+  -- Before 1355 the server had no name gate (only the till did), so a
+  -- grocery shop can hold a product named «دواء كحة» with the new
+  -- is_medicine column at its false default. Simulate that row exactly
+  -- (guard trigger disabled, as it was before 1355 existed), then prove
+  -- the customer surface refuses it anyway - flag-or-name, not flag
+  -- only - and that the backfill 1355 runs flags it.
+  ALTER TABLE public.products DISABLE TRIGGER products_pharmacy_license_guard;
+  INSERT INTO public.products(id, merchant_id, name, name_ar, price, stock_quantity, is_available, is_medicine)
+    VALUES (v_legacy, '13550000-0000-0000-0000-000000000001', '1355 legacy', 'دواء كحة', 30, 10, true, false);
+  ALTER TABLE public.products ENABLE TRIGGER products_pharmacy_license_guard;
+
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_customer, 'role', 'authenticated')::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  SELECT count(*) INTO v_n FROM public.products WHERE id = v_legacy;
+  ASSERT v_n = 0, '1355 I: a customer can read a legacy medicine-named product';
+  PERFORM set_config('role', 'none', true);
+
+  v_err := NULL;
+  BEGIN
+    INSERT INTO public.order_items(order_id, product_id, quantity, unit_price, total_price)
+      VALUES (v_order, v_legacy, 1, 30, 30);
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err LIKE '%MEDICINE_NOT_ORDERABLE%',
+    format('1355 I: a legacy medicine order item was accepted (err: %s)', v_err);
+
+  -- The backfill statement 1355 runs, with the guard disabled around it
+  -- exactly as the migration does (the guard would refuse the UPDATE
+  -- for an unapproved shop): the legacy row comes out flagged.
+  ALTER TABLE public.products DISABLE TRIGGER products_pharmacy_license_guard;
+  UPDATE public.products SET is_medicine = true, updated_at = now()
+   WHERE NOT is_medicine
+     AND (public._medicine_name_match(name) OR public._medicine_name_match(name_ar));
+  ALTER TABLE public.products ENABLE TRIGGER products_pharmacy_license_guard;
+  ASSERT (SELECT is_medicine FROM public.products WHERE id = v_legacy),
+    '1355 I: the backfill did not flag the legacy row';
+
+  -- A second legacy row written after the backfill: its next write is
+  -- refused outright by the guard (name-matched means medicine, and
+  -- this shop has no proof), and the flag-or-name customer exclusion
+  -- hides it even while it sits unflagged.
+  ALTER TABLE public.products DISABLE TRIGGER products_pharmacy_license_guard;
+  INSERT INTO public.products(id, merchant_id, name, name_ar, price, stock_quantity, is_available, is_medicine)
+    VALUES (v_legacy2, '13550000-0000-0000-0000-000000000001', '1355 legacy 2', 'برشام صداع', 20, 5, true, false);
+  ALTER TABLE public.products ENABLE TRIGGER products_pharmacy_license_guard;
+  v_err := NULL;
+  BEGIN
+    UPDATE public.products SET name_ar = name_ar WHERE id = v_legacy2;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err LIKE '%PHARMACY_LICENSE_REQUIRED%',
+    format('1355 I: a write to a legacy medicine row was not refused (err: %s)', v_err);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_customer, 'role', 'authenticated')::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  SELECT count(*) INTO v_n FROM public.products WHERE id = v_legacy2;
+  ASSERT v_n = 0, '1355 I: a customer can read an unflagged legacy medicine row';
+  PERFORM set_config('role', 'none', true);
+
+  -- Where writes are allowed the guard flags on write: the approved
+  -- shop (v_mer, restored in G) creates a medicine-named row with the
+  -- flag left false and it lands flagged.
+  INSERT INTO public.products(merchant_id, name, name_ar, price, stock_quantity, is_medicine)
+    VALUES (v_mer, '1355 autoflag', 'دواء كحة', 10, 5, false);
+  ASSERT (SELECT is_medicine FROM public.products
+           WHERE merchant_id = v_mer AND name = '1355 autoflag'),
+    '1355 I: the guard did not flag a medicine-named row on write';
+
+  -- The backfill heals the second legacy row too (the re-apply path).
+  ALTER TABLE public.products DISABLE TRIGGER products_pharmacy_license_guard;
+  UPDATE public.products SET is_medicine = true, updated_at = now()
+   WHERE NOT is_medicine
+     AND (public._medicine_name_match(name) OR public._medicine_name_match(name_ar));
+  ALTER TABLE public.products ENABLE TRIGGER products_pharmacy_license_guard;
+  ASSERT (SELECT is_medicine FROM public.products WHERE id = v_legacy2),
+    '1355 I: the backfill did not flag the second legacy row';
+
+  -- The postcheck invariant, on the fixtures: no unflagged
+  -- medicine-named row remains anywhere.
+  ASSERT NOT EXISTS (SELECT 1 FROM public.products
+                      WHERE NOT is_medicine
+                        AND (public._medicine_name_match(name)
+                             OR public._medicine_name_match(name_ar))),
+    '1355 I: an unflagged medicine-named product remains';
+
+  -- Pull for the grocery shop carries neither legacy row as a
+  -- sellable product.
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_stranger, 'role', 'authenticated')::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_res := public.cashier_sync_pull('13550000-0000-0000-0000-000000000001'::uuid);
+  ASSERT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'products') e
+                      WHERE e->>'id' IN (v_legacy::text, v_legacy2::text)),
+    '1355 I: pull carries a legacy medicine product as a row';
+  PERFORM set_config('role', 'none', true);
+
+  -- ── J. the customer app's actual read path: the public views ────────
+  -- The app reads products_public / merchants_public, owner-executed
+  -- views that do not apply the products policies. Medicine and
+  -- pharmacies must be absent there too, for anon and for a customer.
+  PERFORM set_config('role', 'anon', true);
+  SELECT count(*) INTO v_n FROM public.products_public WHERE id = v_med;
+  ASSERT v_n = 0, '1355 J: anon reads a medicine product through products_public';
+  SELECT count(*) INTO v_n FROM public.products_public WHERE id = v_legacy;
+  ASSERT v_n = 0, '1355 J: anon reads a legacy medicine product through products_public';
+  SELECT count(*) INTO v_n FROM public.products_public WHERE id = v_groc;
+  ASSERT v_n = 1, '1355 J: anon lost the grocery product in products_public';
+  SELECT count(*) INTO v_n FROM public.merchants_public WHERE id = v_mer;
+  ASSERT v_n = 0, '1355 J: anon reads a pharmacy through merchants_public';
+  SELECT count(*) INTO v_n FROM public.merchants_public
+   WHERE id = '13550000-0000-0000-0000-000000000001';
+  ASSERT v_n = 1, '1355 J: anon lost the grocery shop in merchants_public';
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_customer, 'role', 'authenticated')::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  SELECT count(*) INTO v_n FROM public.products_public WHERE id = v_med;
+  ASSERT v_n = 0, '1355 J: a customer reads a medicine product through products_public';
+  SELECT count(*) INTO v_n FROM public.merchants_public WHERE id = v_mer;
+  ASSERT v_n = 0, '1355 J: a customer reads a pharmacy through merchants_public';
+  PERFORM set_config('role', 'none', true);
+
+  -- ── K. the proof document is bound to the decision ──────────────────
+  -- v_mer2 (pharmacy-typed, owner v_stranger) runs the document flow:
+  -- the document must exist, the decision must name the reviewed
+  -- version, a resubmission invalidates a stale decision, and the
+  -- approved document cannot be replaced under the approval.
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_stranger, 'role', 'authenticated')::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_res := public.submit_pharmacy_license(v_mer2, 'LIC-1355-K',
+    'pharmacy_licenses/' || v_mer2::text || '/proofK.pdf');
+  ASSERT v_res->>'code' = 'DOCUMENT_NOT_FOUND',
+    format('1355 K: a submission without a document object was accepted: %s', v_res);
+  PERFORM set_config('role', 'none', true);
+  INSERT INTO storage.objects(bucket_id, name, metadata) VALUES
+    ('pharmacy-licenses', 'pharmacy_licenses/' || v_mer2::text || '/proofK.pdf',
+     jsonb_build_object('eTag', 'etag-k1', 'size', 201)),
+    ('pharmacy-licenses', 'pharmacy_licenses/' || v_mer2::text || '/proofK2.pdf',
+     jsonb_build_object('eTag', 'etag-k2', 'size', 202));
+  PERFORM set_config('role', 'authenticated', true);
+  v_res := public.submit_pharmacy_license(v_mer2, 'LIC-1355-K',
+    'pharmacy_licenses/' || v_mer2::text || '/proofK.pdf');
+  ASSERT (v_res->>'ok')::boolean, format('1355 K: submit with a real document failed: %s', v_res);
+  v_res := public.merchant_pharmacy_license_state(v_mer2);
+  v_sub_at := (v_res->>'submitted_at')::timestamptz;
+  v_doc_path := v_res->>'document_path';
+  v_doc_etag := v_res->>'document_etag';
+  ASSERT v_doc_etag = 'etag-k1',
+    format('1355 K: the state does not carry the document fingerprint: %s', v_res);
+
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+  v_res := public.decide_pharmacy_license(v_mer2, true);
+  ASSERT v_res->>'code' = 'VERSION_REQUIRED',
+    format('1355 K: a decision naming no reviewed version was accepted: %s', v_res);
+
+  -- The owner resubmits a different document; the version the decider
+  -- read is stale and must not decide the new submission.
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_stranger, 'role', 'authenticated')::text, true);
+  v_res := public.submit_pharmacy_license(v_mer2, 'LIC-1355-K2',
+    'pharmacy_licenses/' || v_mer2::text || '/proofK2.pdf');
+  ASSERT (v_res->>'ok')::boolean, format('1355 K: resubmit failed: %s', v_res);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+  v_res := public.decide_pharmacy_license(v_mer2, true, NULL, NULL,
+    v_sub_at, v_doc_path, v_doc_etag);
+  ASSERT v_res->>'code' = 'VERSION_CHANGED',
+    format('1355 K: a stale-version decision approved a replaced submission: %s', v_res);
+  v_res := public.merchant_pharmacy_license_state(v_mer2);
+  v_sub_at := (v_res->>'submitted_at')::timestamptz;
+  v_doc_path := v_res->>'document_path';
+  v_doc_etag := v_res->>'document_etag';
+  v_res := public.decide_pharmacy_license(v_mer2, true, NULL, NULL,
+    v_sub_at, v_doc_path, v_doc_etag);
+  ASSERT (v_res->>'ok')::boolean AND v_res->>'status' = 'approved',
+    format('1355 K: approval of the reviewed version failed: %s', v_res);
+  PERFORM set_config('role', 'none', true);
+  ASSERT EXISTS (SELECT 1 FROM public.merchant_pharmacy_license_events
+                  WHERE merchant_id = v_mer2 AND to_status = 'approved'
+                    AND document_etag = 'etag-k2'),
+    '1355 K: the approval event does not record the document fingerprint';
+
+  -- The owner cannot replace the approved document under the approval.
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_stranger, 'role', 'authenticated')::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_err := NULL;
+  BEGIN
+    UPDATE storage.objects SET metadata = jsonb_build_object('eTag', 'etag-evil', 'size', 999)
+     WHERE bucket_id = 'pharmacy-licenses'
+       AND name = 'pharmacy_licenses/' || v_mer2::text || '/proofK2.pdf';
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  PERFORM set_config('role', 'none', true);
+  ASSERT (SELECT metadata->>'eTag' FROM storage.objects
+           WHERE bucket_id = 'pharmacy-licenses'
+             AND name = 'pharmacy_licenses/' || v_mer2::text || '/proofK2.pdf') = 'etag-k2',
+    format('1355 K: the approved document was replaced under the approval (err: %s)', v_err);
+  ASSERT public._pharmacy_license_approved(v_mer2),
+    '1355 K: the intact approved document must keep the gate open';
+
+  -- If the document is tampered with anyway (a write past the policy),
+  -- the gate closes: approval is bound to the recorded fingerprint.
+  UPDATE storage.objects SET metadata = jsonb_build_object('eTag', 'etag-evil', 'size', 999)
+   WHERE bucket_id = 'pharmacy-licenses'
+     AND name = 'pharmacy_licenses/' || v_mer2::text || '/proofK2.pdf';
+  ASSERT public._pharmacy_license_approved(v_mer2) IS DISTINCT FROM true,
+    '1355 K: a tampered approved document still approves';
+  UPDATE storage.objects SET metadata = jsonb_build_object('eTag', 'etag-k2', 'size', 202)
+   WHERE bucket_id = 'pharmacy-licenses'
+     AND name = 'pharmacy_licenses/' || v_mer2::text || '/proofK2.pdf';
+  ASSERT public._pharmacy_license_approved(v_mer2),
+    '1355 K: restoring the approved document must reopen the gate';
 
   -- ── history: every transition was recorded ──────────────────────────
   SELECT count(*) INTO v_n FROM public.merchant_pharmacy_license_events

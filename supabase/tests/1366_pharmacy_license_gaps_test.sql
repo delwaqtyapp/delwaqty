@@ -65,6 +65,8 @@ DECLARE
   v_err text;
   v_n int;
   v_sales int;
+  v_region uuid := gen_random_uuid();     -- country root for the scoped-admin UPDATE case
+  v_benign_sale uuid;                      -- grocery sale the UPDATE door must not rewrite
 BEGIN
   -- ── fixtures ────────────────────────────────────────────────────────
   INSERT INTO auth.users(id, email) VALUES
@@ -87,6 +89,15 @@ BEGIN
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
     VALUES (v_admin, v_owner, true, v_owner),
            (v_admin_plain, v_owner, true, v_owner);
+  -- v_admin_plain is a country-scoped admin with no pharmacy grant:
+  -- the insider of the security HOLD, whose pos_sales writes RLS
+  -- admits through pos_sales_admin (359) on region scope alone.
+  INSERT INTO public.regions(id, code, type, name_ar, name_en)
+    VALUES (v_region, 'T1366R', 'governorate', 'اختبار ١٣٦٦ جذر', 'T1366 root');
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
+    VALUES (v_admin_plain, v_region, 'descendants', v_owner);
+  ASSERT public._is_country_admin_uid(v_admin_plain),
+    '1366 fixture: plain admin must read as country-scoped';
 
   INSERT INTO public.merchants(id, owner_user_id, name, type, status, is_open)
     VALUES (v_ph, v_shop, '1366 pharmacy candidate', 'grocery', 'active', true),
@@ -610,6 +621,175 @@ BEGIN
   END;
   IF v_err IS NOT NULL THEN
     PERFORM pg_temp.f1366(format('R5: trigger refused a replay insert (err: %s)', v_err));
+  END IF;
+
+  -- ── R4 update door: the backstop fires on UPDATE too ─────────────────
+  -- Security HOLD on 7e48b5ae: the guard was BEFORE INSERT only, so a
+  -- region-scoped admin could UPDATE a recorded benign sale's items
+  -- into medicine lines after a revoke (pos_sales_admin, 359) and no
+  -- trigger ever saw it.
+  INSERT INTO public.pos_sales(merchant_id, cashier_user_id, items, subtotal,
+                               discount, total_amount, payment_method,
+                               idempotency_key, shift_id)
+    VALUES (v_ph, v_shop,
+            jsonb_build_array(jsonb_build_object(
+              'product_id', v_gph, 'qty', 1, 'unit_price', 20, 'name', '1366 berry syrup')),
+            20, 0, 20, 'cash', '1366-upd-benign', v_shift)
+    RETURNING id INTO v_benign_sale;
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_admin_plain, 'role', 'authenticated')::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_err := NULL;
+  BEGIN
+    UPDATE public.pos_sales
+       SET items = jsonb_build_array(jsonb_build_object(
+             'product_id', v_medflag, 'qty', 1, 'unit_price', 100, 'name', '1366 flagged item'))
+     WHERE id = v_benign_sale;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  IF v_err IS NULL OR v_err NOT LIKE '%PHARMACY_LICENSE_REVOKED%' THEN
+    PERFORM pg_temp.f1366(format('R4-update: scoped-admin UPDATE of items to medicine after revoke was not refused (err: %s)', v_err));
+  END IF;
+  -- the replay exemption is insert-only: rewriting the recorded
+  -- pre-revoke medicine sale must not hide behind its own key
+  v_err := NULL;
+  BEGIN
+    UPDATE public.pos_sales
+       SET items = jsonb_build_array(jsonb_build_object(
+             'drug_catalog_id', '1366-drug-x', 'qty', 2, 'unit_price', 100, 'name', '1366 drug line'))
+     WHERE merchant_id = v_ph AND idempotency_key = v_op1::text;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  IF v_err IS NULL OR v_err NOT LIKE '%PHARMACY_LICENSE_REVOKED%' THEN
+    PERFORM pg_temp.f1366(format('R4-update: UPDATE of the recorded sale hid behind the replay exemption (err: %s)', v_err));
+  END IF;
+  -- moving a sale to an unapproved pharmacy with medicine lines is refused
+  v_err := NULL;
+  BEGIN
+    UPDATE public.pos_sales
+       SET merchant_id = v_ph2,
+           items = jsonb_build_array(jsonb_build_object(
+             'drug_catalog_id', '1366-drug-x', 'qty', 1, 'unit_price', 100, 'name', '1366 drug line'))
+     WHERE id = v_benign_sale;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  IF v_err IS NULL OR v_err NOT LIKE '%PHARMACY_LICENSE%' THEN
+    PERFORM pg_temp.f1366(format('R4-update: UPDATE moving a medicine sale to an unapproved pharmacy was not refused (err: %s)', v_err));
+  END IF;
+  -- controls: a status-only UPDATE (the returns flow) and a grocery
+  -- items UPDATE still pass after the revoke
+  v_err := NULL;
+  BEGIN
+    UPDATE public.pos_sales SET status = 'voided' WHERE id = v_benign_sale;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  IF v_err IS NOT NULL THEN
+    PERFORM pg_temp.f1366(format('R4-update control: status-only UPDATE was refused (err: %s)', v_err));
+  END IF;
+  v_err := NULL;
+  BEGIN
+    UPDATE public.pos_sales
+       SET items = jsonb_build_array(jsonb_build_object(
+             'product_id', v_gph, 'qty', 2, 'unit_price', 20, 'name', '1366 berry syrup'))
+     WHERE id = v_benign_sale;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  IF v_err IS NOT NULL THEN
+    PERFORM pg_temp.f1366(format('R4-update control: grocery items UPDATE was refused (err: %s)', v_err));
+  END IF;
+  PERFORM set_config('role', 'none', true);
+  -- the trigger shape itself: INSERT OR UPDATE OF items, merchant_id,
+  -- replay scoped to INSERT, license row locked FOR SHARE (TOCTOU)
+  IF pg_get_triggerdef((SELECT oid FROM pg_trigger
+                         WHERE tgrelid = 'public.pos_sales'::regclass
+                           AND tgname = 'pos_sales_medicine_guard')) NOT LIKE '%UPDATE OF items%' THEN
+    PERFORM pg_temp.f1366('R4-update: pos_sales_medicine_guard does not fire on UPDATE OF items');
+  END IF;
+  IF position('FOR SHARE' in pg_get_functiondef(
+       to_regprocedure('public._pos_sales_medicine_guard()'))) = 0 THEN
+    PERFORM pg_temp.f1366('R4-update: the guard takes no FOR SHARE on the license row (revoke TOCTOU open)');
+  END IF;
+
+  -- ── R1 pin: the storefront pre-image assert refuses drift ────────────
+  -- Code HOLD on 7e48b5ae: the pin checked 17 columns and %status%
+  -- only, so a changed 1365 text (extra predicate, security_barrier)
+  -- passed the pin and the replace dropped the change silently.
+  IF to_regprocedure('public._1366_storefront_preimage_assert()') IS NULL THEN
+    PERFORM pg_temp.f1366('R1-pin: _1366_storefront_preimage_assert is missing - the pre-image pin cannot refuse drift');
+  ELSE
+    CREATE OR REPLACE VIEW public.merchant_storefront AS
+    SELECT id, name, type, status, description, logo_url, cover_url, address,
+           latitude, longitude, rating, total_reviews, delivery_fee, min_order,
+           delivery_time_min, is_featured, is_open
+      FROM public.merchants
+     WHERE status = 'active';
+    v_err := NULL;
+    BEGIN PERFORM public._1366_storefront_preimage_assert();
+    EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+    IF v_err IS NOT NULL THEN
+      PERFORM pg_temp.f1366(format('R1-pin: the pre-1365 shape was refused (err: %s)', v_err));
+    END IF;
+    CREATE OR REPLACE VIEW public.merchant_storefront AS
+    SELECT id, name, type, status, description, logo_url, cover_url, address,
+           latitude, longitude, rating, total_reviews, delivery_fee, min_order,
+           delivery_time_min, is_featured, is_open
+      FROM public.merchants
+     WHERE status = 'active'
+       AND NOT (COALESCE(is_demo, false) AND COALESCE(is_demo_hidden, false));
+    v_err := NULL;
+    BEGIN PERFORM public._1366_storefront_preimage_assert();
+    EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+    IF v_err IS NOT NULL THEN
+      PERFORM pg_temp.f1366(format('R1-pin: the post-1365 shape was refused (err: %s)', v_err));
+    END IF;
+    CREATE OR REPLACE VIEW public.merchant_storefront AS
+    SELECT id, name, type, status, description, logo_url, cover_url, address,
+           latitude, longitude, rating, total_reviews, delivery_fee, min_order,
+           delivery_time_min, is_featured, is_open
+      FROM public.merchants
+     WHERE status = 'active'
+       AND NOT (COALESCE(is_demo, false) AND COALESCE(is_demo_hidden, false))
+       AND is_open;
+    v_err := NULL;
+    BEGIN PERFORM public._1366_storefront_preimage_assert();
+    EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+    IF v_err IS NULL OR v_err NOT LIKE '%1366 aborted%' THEN
+      PERFORM pg_temp.f1366(format('R1-pin: an extra predicate passed the pin (err: %s)', v_err));
+    END IF;
+    CREATE OR REPLACE VIEW public.merchant_storefront
+      WITH (security_barrier = true) AS
+    SELECT id, name, type, status, description, logo_url, cover_url, address,
+           latitude, longitude, rating, total_reviews, delivery_fee, min_order,
+           delivery_time_min, is_featured, is_open
+      FROM public.merchants
+     WHERE status = 'active'
+       AND NOT (COALESCE(is_demo, false) AND COALESCE(is_demo_hidden, false));
+    v_err := NULL;
+    BEGIN PERFORM public._1366_storefront_preimage_assert();
+    EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+    IF v_err IS NULL OR v_err NOT LIKE '%1366 aborted%' THEN
+      PERFORM pg_temp.f1366(format('R1-pin: security_barrier reloptions passed the pin (err: %s)', v_err));
+    END IF;
+    -- restore the 1366 shape: the pin accepts its own output (a
+    -- re-run is a no-op, not an abort) and R1 behaviour is back
+    CREATE OR REPLACE VIEW public.merchant_storefront AS
+    SELECT id, name, type, status, description, logo_url, cover_url, address,
+           latitude, longitude, rating, total_reviews, delivery_fee, min_order,
+           delivery_time_min, is_featured, is_open
+      FROM public.merchants
+     WHERE status = 'active'
+       AND NOT (COALESCE(is_demo, false) AND COALESCE(is_demo_hidden, false))
+       AND (type <> 'pharmacy' OR public.is_merchant_owner(id));
+    v_err := NULL;
+    BEGIN PERFORM public._1366_storefront_preimage_assert();
+    EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+    IF v_err IS NOT NULL THEN
+      PERFORM pg_temp.f1366(format('R1-pin: the 1366 shape was refused on re-run (err: %s)', v_err));
+    END IF;
+    SELECT count(*) INTO v_n FROM public.merchant_storefront WHERE id = v_ph2;
+    IF v_n <> 0 THEN
+      PERFORM pg_temp.f1366('R1-pin: after the pin cases the storefront shows a pharmacy again');
+    END IF;
   END IF;
 
   -- ── verdict ──────────────────────────────────────────────────────────

@@ -3,6 +3,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
+import 'package:delwaqty/core/auth/admin_permission_labels.dart';
+import 'package:delwaqty/l10n/app_localizations_ar.dart';
+import 'package:delwaqty/l10n/app_localizations_en.dart';
 
 /// Pins the client's permission list against the SQL the server runs, so the
 /// two cannot drift again (the old chips sent 10 codes the server rejects).
@@ -111,6 +114,29 @@ void main() {
       revocablePermissions(['MEMBER_VIEW', 'MEMBER_VIEW'], isOwner: false),
       ['MEMBER_VIEW'],
     );
+  });
+
+  test('every code has a plain-language label in EN and AR', () {
+    // UI HOLD on 7e48b5ae: PHARMACY_LICENSE_APPROVE reached the picker
+    // with no label case, so the row rendered the raw server code and
+    // Arabic search could not find it. The labels file's contract is
+    // one plain-language label per code; pin it for every code.
+    final en = AppLocalizationsEn();
+    final ar = AppLocalizationsAr();
+    for (final code in kAdminPermissionCodes) {
+      expect(
+        adminPermissionLabel(en, code),
+        isNot(code),
+        reason: '$code renders its raw code in EN',
+      );
+      expect(
+        adminPermissionLabel(ar, code),
+        isNot(code),
+        reason: '$code renders its raw code in AR',
+      );
+      expect(adminPermissionLabel(en, code).trim(), isNotEmpty);
+      expect(adminPermissionLabel(ar, code).trim(), isNotEmpty);
+    }
   });
 
   test('no lib file still uses the 11 retired chip codes', () {

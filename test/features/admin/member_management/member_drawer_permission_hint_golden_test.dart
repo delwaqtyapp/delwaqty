@@ -49,6 +49,7 @@ void main() {
     WidgetTester tester, {
     required Locale locale,
     required bool dark,
+    List<String> grants = const ['MEMBER_VIEW'],
   }) async {
     setGoldenViewport(tester, size: const Size(320, 1900));
     // The app's chipTheme builds its label style from the raw
@@ -72,7 +73,7 @@ void main() {
           adminDetailProvider.overrideWith((ref, id) async => null),
           adminPermissionsProvider.overrideWith(
             (ref, id) async => <String, dynamic>{
-              'grants': <String>['MEMBER_VIEW'],
+              'grants': grants,
             },
           ),
         ],
@@ -125,6 +126,40 @@ void main() {
     'ar_light': (locale: const Locale('ar'), dark: false),
     'ar_dark': (locale: const Locale('ar'), dark: true),
   };
+
+  // UI HOLD on 7e48b5ae: with only MEMBER_VIEW granted the Merchants
+  // group stays collapsed, so no golden rendered the new
+  // PHARMACY_LICENSE_APPROVE row. Granting MERCHANT_VIEW opens the
+  // group; the row must render its plain-language label, never the
+  // raw server code, in AR/EN x light/dark at 320dp / text scale 2.
+  for (final entry in variants.entries) {
+    testWidgets('merchants group open renders the pharmacy label ${entry.key}', (
+      tester,
+    ) async {
+      await pumpSection(
+        tester,
+        locale: entry.value.locale,
+        dark: entry.value.dark,
+        grants: const ['MERCHANT_VIEW'],
+      );
+      expect(find.text('PHARMACY_LICENSE_APPROVE'), findsNothing);
+      expect(
+        find.text(
+          entry.key.startsWith('ar')
+              ? 'وافق على تراخيص الصيدليات'
+              : 'Approve pharmacy licenses',
+        ),
+        findsOneWidget,
+      );
+      await expectLater(
+        find.byKey(const ValueKey('capture')),
+        matchesGoldenFile(
+          'goldens/member_drawer_permissions_merchants_open_${entry.key}.png',
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   for (final entry in variants.entries) {
     testWidgets('non-admin permission chips ${entry.key}', (tester) async {

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 
 String _targetKey(String driverId) => 'driver_daily_target_egp_$driverId';
 // A tip is cash hand-to-hand outside the platform and is never
@@ -172,7 +173,9 @@ class _TargetDialogState extends State<_TargetDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final v = double.tryParse(_controller.text.trim().replaceAll(',', '.'));
+    // parseMoneyAmount, not a hand-rolled comma swap: a target typed
+    // as `1,000` is a thousand-pound target, not one pound.
+    final v = parseMoneyAmount(_controller.text)?.toDouble();
     final valid = v != null && v > 0 && v <= 100000;
     return AlertDialog(
       title: Text(l10n.dailyTargetEdit),

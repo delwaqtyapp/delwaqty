@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.Text;
 using Delwaqty.Pos.Core.Import;
+using Delwaqty.Pos.Core.Licensing;
 using Xunit;
 
 namespace Delwaqty.Pos.Core.Tests
@@ -65,6 +67,47 @@ namespace Delwaqty.Pos.Core.Tests
         private static RecordingSink PharmacySink(List<CatalogProductRecord> shop = null)
         {
             return new RecordingSink(shop) { SupportsPharmacyColumns = true };
+        }
+
+        // The license verdict the import judges by (1355 rebuild): the
+        // gate follows the shop's approved proof, not the sink's column
+        // capability. LicNow pins the verification window, not the date.
+        private static readonly DateTimeOffset LicNow =
+            new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+
+        private static PharmacyLicenseState ApprovedProof()
+        {
+            return new PharmacyLicenseState
+            {
+                Status = "approved",
+                Approved = true,
+                ExpiresOn = new DateTime(2027, 6, 1),
+                LastVerifiedAt = LicNow,
+            };
+        }
+
+        private static PharmacyLicenseState RevokedProof()
+        {
+            return new PharmacyLicenseState
+            {
+                Status = "revoked",
+                Approved = false,
+                LastVerifiedAt = LicNow,
+            };
+        }
+
+        private static ImportOptions Licensed()
+        {
+            return WithProof(ApprovedProof());
+        }
+
+        private static ImportOptions WithProof(PharmacyLicenseState state)
+        {
+            return new ImportOptions
+            {
+                PharmacyLicenseProvider = () => state,
+                Clock = () => LicNow,
+            };
         }
 
         /// <summary>A sink whose second write throws, to prove the write is one transaction.</summary>
@@ -1192,11 +1235,11 @@ namespace Delwaqty.Pos.Core.Tests
             var text = "barcode,name_ar,price,scientific_name,form,concentration,pack_size,prescription\r\n"
                 + "6221031234599,بنادول 500,25.00,Paracetamol,أقراص,500mg,20,1\r\n";
             var shop = new List<CatalogProductRecord>();
-            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(shop), null);
+            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(shop), Licensed());
             Assert.Equal(1, preview.NewCount);
 
             var sink = new RecordingSink(shop);
-            var result = CatalogImportRunner.Apply(preview, sink, false);
+            var result = CatalogImportRunner.Apply(preview, sink, false, ApprovedProof(), LicNow);
 
             Assert.False(result.Applied);
             Assert.Empty(sink.Created);
@@ -1209,19 +1252,27 @@ namespace Delwaqty.Pos.Core.Tests
         [Fact]
         public void The_Preview_And_The_Sink_Agree_Because_They_Read_The_Same_Answer()
         {
-            // One rule, one place: the preview asks the sink what it can hold, so a sink that says
-            // it can hold the columns previews as an import and a sink that says it cannot previews
-            // as a refusal. Nothing else carries a copy of that answer.
+            // Two questions, two answers, neither copied: the license
+            // proof decides whether a medicine row may land at all, and
+            // the sink decides whether the pharmacy columns have a home.
+            // Licensed on a catalogue that holds the columns: a clean
+            // import. Licensed on the till's own catalogue: the row lands
+            // as medicine and the columns are named in a warning.
+            // Unlicensed on either: refused.
             var text = "barcode,name_ar,price,scientific_name,form,concentration,pack_size,prescription\r\n"
                 + "6221031234599,بنادول 500,25.00,Paracetamol,أقراص,500mg,20,1\r\n";
 
-            var canHold = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), null);
-            var cannotHold = CatalogImportRunner.PreviewWithSink(text, new RecordingSink(), null);
+            var canHold = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), Licensed());
+            var cannotHold = CatalogImportRunner.PreviewWithSink(text, new RecordingSink(), Licensed());
+            var unlicensed = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), null);
 
             Assert.Empty(canHold.PharmacyColumns);
             Assert.Equal(1, canHold.NewCount);
             Assert.Equal(5, cannotHold.PharmacyColumns.Count);
-            Assert.Equal(0, cannotHold.NewCount);
+            Assert.Equal(1, cannotHold.NewCount);
+            Assert.Equal(1, cannotHold.WarningCount);
+            Assert.Equal(0, unlicensed.NewCount);
+            Assert.Equal(1, unlicensed.RejectedCount);
         }
 
         [Fact]
@@ -1273,10 +1324,11 @@ namespace Delwaqty.Pos.Core.Tests
             var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
             var text = header + "\r\n"
                 + ",6221031234600,بانادول أدفانس,,مسكنات,pack,45.00,,60,,,,,Paracetamol,tablet,500mg,24 tablets,0\r\n";
-            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), null);
+            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), Licensed());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(1, preview.NewCount);
             Assert.Empty(preview.PharmacyColumns);
+            Assert.True(preview.Rows[0].IsMedicine);
         }
 
         [Fact]
@@ -1313,27 +1365,28 @@ namespace Delwaqty.Pos.Core.Tests
         {
             var preview = CatalogImportRunner.PreviewWithSink(
                 File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"),
-                PharmacySink(), null);
+                PharmacySink(), Licensed());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(1, preview.NewCount);
+            Assert.True(preview.Rows[0].IsMedicine);
         }
 
         [Fact]
-        public void A_Brand_Medicine_Previewed_On_A_Pharmacy_Catalogue_Is_Refused_At_Apply_On_A_Non_Pharmacy_Sink()
+        public void A_Brand_Medicine_Previewed_Under_Approval_Is_Refused_At_Apply_When_The_Proof_Is_Revoked()
         {
-            // The preview ran against a catalogue that can hold pharmacy, so the brand-name
-            // row previewed as new. Apply runs against the catalogue that will actually take
-            // the row, and that one is not a pharmacy catalogue: the sink has the last word,
-            // so the write is refused by name instead of landing as generic grocery.
+            // The preview ran under an approved proof, so the brand-name
+            // row previewed as new. By apply time the proof is revoked:
+            // the preview's permission is not lasting, so the write is
+            // refused by name instead of landing as generic grocery.
             var shop = new List<CatalogProductRecord>();
             var preview = CatalogImportRunner.PreviewWithSink(
                 File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"),
-                PharmacySink(shop), null);
+                PharmacySink(shop), Licensed());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(1, preview.NewCount);
 
             var sink = new RecordingSink(shop);
-            var result = CatalogImportRunner.Apply(preview, sink, false);
+            var result = CatalogImportRunner.Apply(preview, sink, false, RevokedProof(), LicNow);
 
             Assert.False(result.Applied);
             Assert.Empty(sink.Created);
@@ -1342,21 +1395,22 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(1, result.Skipped);
             Assert.Contains(result.SkippedReasons, r => r.Contains("بنادول اكسترا"));
             Assert.Contains(result.SkippedReasons, r => r.Contains("اسمه دوائي"));
+            Assert.Contains(result.SkippedReasons, r => r.Contains("اتلغى"));
             Assert.Contains(result.Outcomes, o => o.Outcome == ImportOutcome.SkippedRejected);
         }
 
         [Fact]
-        public void A_Brand_Medicine_In_Name_En_Previewed_On_A_Pharmacy_Catalogue_Is_Refused_At_Apply_On_A_Non_Pharmacy_Sink()
+        public void A_Brand_Medicine_In_Name_En_Previewed_Under_Approval_Is_Refused_At_Apply_When_The_Proof_Is_Revoked()
         {
             var shop = new List<CatalogProductRecord>();
             var preview = CatalogImportRunner.PreviewWithSink(
                 File(",6221031234602,مسكن,Panadol Extra 500,مسكنات,pack,45.00,,60,,,,1"),
-                PharmacySink(shop), null);
+                PharmacySink(shop), Licensed());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(1, preview.NewCount);
 
             var sink = new RecordingSink(shop);
-            var result = CatalogImportRunner.Apply(preview, sink, false);
+            var result = CatalogImportRunner.Apply(preview, sink, false, RevokedProof(), LicNow);
 
             Assert.False(result.Applied);
             Assert.Empty(sink.Created);
@@ -1367,22 +1421,22 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
-        public void A_Rename_To_A_Brand_Medicine_Previewed_On_A_Pharmacy_Catalogue_Is_Refused_At_Apply_On_A_Non_Pharmacy_Sink()
+        public void A_Rename_To_A_Brand_Medicine_Previewed_Under_Approval_Is_Refused_At_Apply_When_The_Proof_Is_Revoked()
         {
             // The write boundary covers updates too: renaming a grocery product to a
-            // brand-name medicine must not land on a catalogue that is not a pharmacy.
+            // brand-name medicine must not land once the proof is gone.
             var shop = new List<CatalogProductRecord>
             {
                 Product("p1", "سكر", 10m, barcode: "6221031234601", unit: "pack"),
             };
             var preview = CatalogImportRunner.PreviewWithSink(
                 File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"),
-                PharmacySink(shop), null);
+                PharmacySink(shop), Licensed());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(1, preview.UpdateCount);
 
             var sink = new RecordingSink(shop);
-            var result = CatalogImportRunner.Apply(preview, sink, false);
+            var result = CatalogImportRunner.Apply(preview, sink, false, RevokedProof(), LicNow);
 
             Assert.False(result.Applied);
             Assert.Empty(sink.Created);
@@ -1398,16 +1452,17 @@ namespace Delwaqty.Pos.Core.Tests
             var shop = new List<CatalogProductRecord>();
             var preview = CatalogImportRunner.PreviewWithSink(
                 File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"),
-                PharmacySink(shop), null);
+                PharmacySink(shop), Licensed());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(1, preview.NewCount);
 
             var sink = PharmacySink(shop);
-            var result = CatalogImportRunner.Apply(preview, sink, false);
+            var result = CatalogImportRunner.Apply(preview, sink, false, ApprovedProof(), LicNow);
 
             Assert.True(result.Applied);
             Assert.Equal(1, result.Created);
             Assert.Single(sink.Created);
+            Assert.True(sink.Created[0].IsMedicine);
             Assert.Empty(result.SkippedReasons);
         }
 
@@ -1433,33 +1488,193 @@ namespace Delwaqty.Pos.Core.Tests
         {
             var preview = CatalogImportRunner.PreviewWithSink(
                 File(",6221031234603,مسكن عام,,صيدلية,pack,45.00,,60,,,,1"),
-                PharmacySink(), null);
+                PharmacySink(), Licensed());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(1, preview.NewCount);
+            Assert.True(preview.Rows[0].IsMedicine);
         }
 
         [Fact]
-        public void A_Pharmacy_Category_Row_Previewed_On_A_Pharmacy_Catalogue_Is_Refused_At_Apply_On_A_Non_Pharmacy_Sink()
+        public void A_Pharmacy_Category_Row_Previewed_Under_Approval_Is_Refused_At_Apply_When_The_Proof_Is_Revoked()
         {
             // The category refusal rides the same write boundary as the name
-            // refusal: previewed where pharmacy columns fit, applied where
-            // they do not, the row is refused by its category instead of
+            // refusal: previewed under an approved proof, applied after
+            // revocation, the row is refused by its category instead of
             // landing as generic grocery.
             var shop = new List<CatalogProductRecord>();
             var preview = CatalogImportRunner.PreviewWithSink(
                 File(",6221031234603,مسكن عام,,صيدلية,pack,45.00,,60,,,,1"),
-                PharmacySink(shop), null);
+                PharmacySink(shop), Licensed());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(1, preview.NewCount);
 
             var sink = new RecordingSink(shop);
-            var result = CatalogImportRunner.Apply(preview, sink, false);
+            var result = CatalogImportRunner.Apply(preview, sink, false, RevokedProof(), LicNow);
 
             Assert.False(result.Applied);
             Assert.Empty(sink.Created);
             Assert.Empty(sink.Updated);
             Assert.Contains(result.SkippedReasons, r => r.Contains("صيدلية"));
             Assert.Contains(result.SkippedReasons, r => r.Contains("تصنيفه دوائي"));
+        }
+
+        // ---- the import gate follows the license proof (1355 rebuild)
+
+        [Fact]
+        public void A_Licensed_Pharmacy_Imports_Medicine_On_The_Tills_Own_Catalogue()
+        {
+            // The production sink cannot hold the pharmacy columns, but
+            // a name-declared medicine row carries no columns to drop:
+            // under an approved proof it lands, flagged as medicine.
+            var sink = new RecordingSink();
+            var preview = CatalogImportRunner.PreviewWithSink(
+                File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"),
+                sink, Licensed());
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+            Assert.True(preview.Rows[0].IsMedicine);
+            Assert.Equal(0, preview.WarningCount);
+
+            var result = CatalogImportRunner.Apply(preview, sink, false, ApprovedProof(), LicNow);
+            Assert.True(result.Applied);
+            Assert.Equal(1, result.Created);
+            Assert.True(sink.Created[0].IsMedicine);
+        }
+
+        [Fact]
+        public void A_Licensed_Extras_Row_Lands_With_The_Columns_Named_In_A_Warning()
+        {
+            // The row lands as medicine; the five pharmacy columns have
+            // no home in this catalogue yet, so they are named in a
+            // warning on the row that lands — never dropped silently,
+            // never a reason to refuse a licensed pharmacy its file.
+            var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
+            var text = header + "\r\n"
+                + ",6221031234600,بانادول أدفانس,,مسكنات,pack,45.00,,60,,,,,Paracetamol,tablet,500mg,24 tablets,0\r\n";
+            var sink = new RecordingSink();
+            var preview = CatalogImportRunner.PreviewWithSink(text, sink, Licensed());
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+            Assert.True(preview.Rows[0].IsMedicine);
+            Assert.Equal(1, preview.WarningCount);
+            Assert.Contains("scientific_name", preview.Rows[0].Warning);
+            Assert.Contains("scientific_name", preview.PharmacyColumns);
+
+            var result = CatalogImportRunner.Apply(preview, sink, false, ApprovedProof(), LicNow);
+            Assert.True(result.Applied);
+            Assert.Equal(1, result.Created);
+        }
+
+        [Fact]
+        public void A_Proof_Revoked_Between_Preview_And_Apply_Refuses_And_Writes_Nothing()
+        {
+            // The whole file waits: a refused apply writes nothing, the
+            // grocery row included, and the same preview applies cleanly
+            // once the proof holds again — the file is intact, not half
+            // written.
+            var sink = new RecordingSink();
+            var preview = CatalogImportRunner.PreviewWithSink(
+                File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1",
+                     ",6221031234567,طماطم,,خضروات,kg,12.50,,40,,,1"),
+                sink, Licensed());
+            Assert.Equal(2, preview.NewCount);
+
+            var refused = CatalogImportRunner.Apply(preview, sink, false, RevokedProof(), LicNow);
+            Assert.False(refused.Applied);
+            Assert.Empty(sink.Created);
+            Assert.Contains(refused.SkippedReasons, r => r.Contains("بنادول اكسترا"));
+
+            var applied = CatalogImportRunner.Apply(preview, sink, false, ApprovedProof(), LicNow);
+            Assert.True(applied.Applied);
+            Assert.Equal(2, applied.Created);
+        }
+
+        [Fact]
+        public void A_Category_Only_Medicine_Row_Follows_The_Proof()
+        {
+            // Category مضاد حيوي declares the medicine the generic name
+            // hides; the gate reads the category with the same terms as
+            // the names.
+            var unlicensed = CatalogImportRunner.Preview(
+                File(",6221031234604,مسكن عام,,مضاد حيوي,pack,45.00,,60,,,,1"), null, null);
+            Assert.Equal(1, unlicensed.RejectedCount);
+            Assert.Contains("مضاد حيوي", unlicensed.Rows[0].Reason);
+
+            var licensed = CatalogImportRunner.PreviewWithSink(
+                File(",6221031234604,مسكن عام,,مضاد حيوي,pack,45.00,,60,,,,1"),
+                new RecordingSink(), Licensed());
+            Assert.Equal(0, licensed.RejectedCount);
+            Assert.Equal(1, licensed.NewCount);
+            Assert.True(licensed.Rows[0].IsMedicine);
+        }
+
+        [Fact]
+        public void Grocery_Rows_Are_Unaffected_By_Every_Proof_State()
+        {
+            var stale = ApprovedProof();
+            stale.LastVerifiedAt = LicNow.AddHours(-25);
+            var submitted = new PharmacyLicenseState
+            {
+                Status = "submitted", Approved = false, LastVerifiedAt = LicNow,
+            };
+            foreach (var state in new PharmacyLicenseState[]
+                { null, submitted, RevokedProof(), stale, ApprovedProof() })
+            {
+                var sink = new RecordingSink();
+                var preview = CatalogImportRunner.PreviewWithSink(
+                    File(",6221031234567,طماطم,,خضروات,kg,12.50,,40,,,1"),
+                    sink, WithProof(state));
+                Assert.Equal(0, preview.RejectedCount);
+                Assert.Equal(1, preview.NewCount);
+                Assert.False(preview.Rows[0].IsMedicine);
+
+                var result = CatalogImportRunner.Apply(preview, sink, false, state, LicNow);
+                Assert.True(result.Applied);
+                Assert.Equal(1, result.Created);
+            }
+        }
+
+        [Fact]
+        public void Rows_Told_Apart_Only_By_Discarded_Concentration_Need_A_Retained_Id()
+        {
+            // Two approved rows, one name, told apart only by a
+            // concentration this catalogue cannot store: landing both
+            // would keep two products nothing can tell apart on the next
+            // import. A retained identifier (barcode/sku) keeps them
+            // apart; a single row lands with the columns warning.
+            var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
+            var pair = header + "\r\n"
+                + ",,صنف,,مسكنات,piece,10.00,,5,,,,,Paracetamol,tablet,100mg,20,0\r\n"
+                + ",,صنف,,مسكنات,piece,12.00,,5,,,,,Paracetamol,tablet,200mg,20,0\r\n";
+            var preview = CatalogImportRunner.PreviewWithSink(pair, new RecordingSink(), Licensed());
+            Assert.Equal(2, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+            Assert.Contains("باركود", preview.Rows[0].Reason);
+
+            var single = header + "\r\n"
+                + ",,صنف,,مسكنات,piece,10.00,,5,,,,,Paracetamol,tablet,100mg,20,0\r\n";
+            var one = CatalogImportRunner.PreviewWithSink(single, new RecordingSink(), Licensed());
+            Assert.Equal(0, one.RejectedCount);
+            Assert.Equal(1, one.NewCount);
+
+            var identified = header + "\r\n"
+                + ",6221031234610,صنف,,مسكنات,piece,10.00,,5,,,,,Paracetamol,tablet,100mg,20,0\r\n"
+                + ",6221031234611,صنف,,مسكنات,piece,12.00,,5,,,,,Paracetamol,tablet,200mg,20,0\r\n";
+            var both = CatalogImportRunner.PreviewWithSink(identified, new RecordingSink(), Licensed());
+            Assert.Equal(0, both.RejectedCount);
+            Assert.Equal(2, both.NewCount);
+        }
+
+        [Fact]
+        public void A_Stale_Proof_Refuses_Medicine_With_The_Stale_Sentence()
+        {
+            var stale = ApprovedProof();
+            stale.LastVerifiedAt = LicNow.AddHours(-25);
+            var preview = CatalogImportRunner.PreviewWithSink(
+                File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"),
+                new RecordingSink(), WithProof(stale));
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Contains("24 ساعة", preview.Rows[0].Reason);
         }
 
         [Fact]

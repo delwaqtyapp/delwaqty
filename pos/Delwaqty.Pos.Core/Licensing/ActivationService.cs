@@ -21,6 +21,17 @@ namespace Delwaqty.Pos.Core.Licensing
         public string MerchantId;
         public string MerchantName;
         public string MerchantType;        // grocery | restaurant | ... (merchant's business type)
+        // The pharmacy-license stamp, sealed beside MerchantType: the last
+        // verdict a sync pull carried (pharmacy_license), copied here by
+        // PharmacyLicenseStamp.StampInto and by nothing else. The server's
+        // own approved flag rides along because it is the verdict: status
+        // and expiry alone never open the medicine gate. Absent on seals
+        // written before this stamp existed — deserializes to no stamp, and
+        // the gate fails closed on it.
+        public bool PharmacyLicenseApproved;
+        public string PharmacyLicenseStatus;        // none | submitted | approved | revoked
+        public DateTimeOffset? PharmacyLicenseExpiresAt;
+        public DateTimeOffset? PharmacyLicenseVerifiedAtUtc;
         public string MerchantPhone;
         public string MerchantAddress;
         public string DeviceId;

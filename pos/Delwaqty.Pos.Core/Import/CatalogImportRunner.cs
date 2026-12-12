@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Delwaqty.Pos.Core.Licensing;
 using Delwaqty.Pos.Core.Sales;
 using Delwaqty.Pos.Core.Text;
 
@@ -122,6 +123,11 @@ namespace Delwaqty.Pos.Core.Import
                 }
             }
 
+            preview.PharmacyColumnsHeld = pharmacySupported;
+            PharmacyLicenseState previewLicense;
+            DateTimeOffset previewNow;
+            preview.MedicineAllowed = LicensedNow(opts, out previewLicense, out previewNow);
+
             var seenCategories = new HashSet<string>(categories, StringComparer.Ordinal);
             var sameProductTwice = SameProductTwice(preview.Rows);
             foreach (var row in preview.Rows)
@@ -164,6 +170,20 @@ namespace Delwaqty.Pos.Core.Import
         /// rows were skipped and why.
         /// </summary>
         public static ImportResult Apply(ImportPreview preview, ICatalogImportSink sink, bool acceptPartial)
+        {
+            return Apply(preview, sink, acceptPartial, null, DateTimeOffset.UtcNow);
+        }
+
+        /// <summary>
+        /// Apply with the license verdict as it stands at write time. A
+        /// preview judged under an approved proof is not a lasting
+        /// permission: medicine rows are re-judged against
+        /// <paramref name="licenseNow"/> before anything is written, so
+        /// a proof revoked or expired while the preview sat open refuses
+        /// the file instead of landing medicine on a stale approval.
+        /// </summary>
+        public static ImportResult Apply(ImportPreview preview, ICatalogImportSink sink, bool acceptPartial,
+            PharmacyLicenseState licenseNow, DateTimeOffset nowUtc)
         {
             if (preview == null) throw new ArgumentNullException("preview");
             if (sink == null) throw new ArgumentNullException("sink");
@@ -707,6 +727,31 @@ namespace Delwaqty.Pos.Core.Import
             if (!col.TryGetValue(name, out i) || i >= cells.Length) return null;
             var v = (cells[i] ?? "").Trim();
             return v.Length == 0 ? null : v;
+        }
+
+        /// <summary>
+        /// The license verdict the import judges by, read fail-closed the
+        /// way SaleBuilder reads its provider: no provider, a null
+        /// verdict, or a throwing provider is not a license. The verdict
+        /// itself is judged by PharmacyLicenseState.IsLicensed — the
+        /// server's approved flag is required, never recomputed here.
+        /// </summary>
+        private static bool LicensedNow(ImportOptions opts,
+            out PharmacyLicenseState state, out DateTimeOffset nowUtc)
+        {
+            state = null;
+            nowUtc = DateTimeOffset.UtcNow;
+            try
+            {
+                if (opts != null && opts.Clock != null) nowUtc = opts.Clock();
+                if (opts != null && opts.PharmacyLicenseProvider != null)
+                    state = opts.PharmacyLicenseProvider();
+            }
+            catch
+            {
+                state = null;
+            }
+            return state != null && state.IsLicensed(nowUtc);
         }
 
         private static void Judge(ImportRow row, Dictionary<string, CatalogProductRecord> byId,

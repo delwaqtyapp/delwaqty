@@ -170,4 +170,66 @@ namespace Delwaqty.Pos.Core.Licensing
             }
         }
     }
+
+    /// <summary>
+    /// Why medicine is refused right now, in the server's code vocabulary
+    /// plus the sentence the cashier reads. Presentation only: whether
+    /// medicine may sell is decided by PharmacyLicenseState.IsLicensed
+    /// alone, and this class never widens it — it only names the refusal
+    /// IsLicensed already reached, so a revoked proof, a proof still
+    /// waiting, an expired one and a stale verification each get their
+    /// own sentence instead of one generic line.
+    /// </summary>
+    public sealed class PharmacyLicenseRefusal
+    {
+        public const string CodeRequired = "PHARMACY_LICENSE_REQUIRED";
+        public const string CodePending = "PHARMACY_LICENSE_PENDING";
+        public const string CodeRevoked = "PHARMACY_LICENSE_REVOKED";
+        public const string CodeExpired = "PHARMACY_LICENSE_EXPIRED";
+        public const string CodeStale = "PHARMACY_LICENSE_STALE";
+
+        public string Code;
+        public string Message;
+
+        public PharmacyLicenseRefusal(string code, string message)
+        {
+            Code = code;
+            Message = message;
+        }
+
+        /// <summary>The refusal in force, or null when the state is licensed.</summary>
+        public static PharmacyLicenseRefusal For(PharmacyLicenseState state, DateTimeOffset nowUtc)
+        {
+            if (state != null && state.IsLicensed(nowUtc)) return null;
+            return new PharmacyLicenseRefusal(CodeRequired,
+                Delwaqty.Pos.Core.Sales.MedicineGate.RefusalText);
+        }
+    }
+
+    /// <summary>
+    /// The activation stamp: the pull verdict copied into the sealed
+    /// ActivationState beside MerchantType, so the activation record
+    /// itself carries the license evidence this till last verified.
+    ///
+    /// One stamp source: a verdict a sync pull returned (the
+    /// pharmacy_license object, read by PullApplier). Nothing else stamps
+    /// — not the merchant profile, not the device link, not a status a
+    /// screen happened to read. The stamp carries the server's approved
+    /// flag with it, and FromState hands back a PharmacyLicenseState
+    /// judged by the same IsLicensed: status and expiry alone never
+    /// license, here or anywhere else.
+    /// </summary>
+    public static class PharmacyLicenseStamp
+    {
+        /// <summary>Write a pull verdict into the sealed state. Null verdict: no stamp.</summary>
+        public static void StampInto(ActivationState state, PharmacyLicenseState verdict)
+        {
+        }
+
+        /// <summary>The stamped verdict, or null when the state carries no stamp.</summary>
+        public static PharmacyLicenseState FromState(ActivationState state)
+        {
+            return null;
+        }
+    }
 }

@@ -32,9 +32,9 @@ namespace Delwaqty.Pos.Core.Sales
         {
             if (lines == null) throw new ArgumentNullException("lines");
             var blocked = new List<SaleLine>();
-            var licensed = false;
-            try { licensed = pharmacyLicensed != null && pharmacyLicensed(); }
-            catch { licensed = false; }
+            // MUTATION M2 (cart-check probe, reverted next commit): the
+            // pay-time check reads every cart as licensed.
+            var licensed = true;
             if (licensed) return blocked;
             foreach (var line in lines)
             {

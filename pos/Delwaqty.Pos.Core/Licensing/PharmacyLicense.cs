@@ -36,7 +36,8 @@ namespace Delwaqty.Pos.Core.Licensing
 
         public bool IsLicensed(DateTimeOffset nowUtc)
         {
-            if (!Approved) return false;
+            // MUTATION M3 (recalc-from-status probe, reverted next commit):
+            // the server's approved flag is ignored; status+expiry decide.
             if (!string.Equals(Status, "approved", StringComparison.OrdinalIgnoreCase)) return false;
             if (LastVerifiedAt == default(DateTimeOffset)) return false;
             if (ExpiresOn.HasValue && ExpiresOn.Value.Date < nowUtc.UtcDateTime.Date) return false;

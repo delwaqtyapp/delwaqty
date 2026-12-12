@@ -200,8 +200,9 @@ AS $function$
            '%دواء%', '%ادويه%', '%روشته%', '%صيدليه%', '%مضاد حيوي%', '%برشام%',
            '%medicine%', '%prescription%', '%pharmacy%', '%antibiotic%'])
       OR EXISTS (SELECT 1
-                   FROM regexp_split_to_array(public._medicine_name_normalize(p_name),
-                                              '[\s\-_/().,]+') AS w(word)
+                   FROM unnest(regexp_split_to_array(
+                          public._medicine_name_normalize(p_name),
+                          '[\s\-_/().,]+')) AS w(word)
                   WHERE w.word IN ('دوا', 'الدوا'))
   END;
 $function$;

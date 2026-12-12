@@ -16,7 +16,7 @@ namespace Delwaqty.Pos.Core.Tests
         {
             var s = new SaleBuilder();
             s.AddLine(Line("كونتافيفير ن", 2, 33));
-            s.AddLine(Line("بنادول اكسترا", 1, 45.5m, 0.5m));
+            s.AddLine(Line("شاي ليبتون", 1, 45.5m, 0.5m));
             Assert.Equal(66 + 45, s.Subtotal);
             s.SetDiscount(5);
             Assert.Equal(106, s.Total);

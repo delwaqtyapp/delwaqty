@@ -136,7 +136,8 @@ BEGIN
   v_def := pg_get_functiondef('public.search_products_ar(text,integer)'::regprocedure);
   IF position('/* 1355 */' in v_def) = 0 THEN RETURN; END IF;
   EXECUTE replace(v_def, $A$    FROM products p
-   WHERE NOT public._pharmacy_product_is_medicine(p.merchant_id, p.is_medicine, p.name, p.name_ar, p.category) /* 1355 */
+   WHERE NOT public._pharmacy_product_is_medicine(p.merchant_id, p.is_medicine, p.name, p.name_ar, p.category)
+     AND NOT EXISTS (SELECT 1 FROM public.merchants m1355 WHERE m1355.id = p.merchant_id AND m1355.type = 'pharmacy') /* 1355 */
      AND ($A$, $A$    FROM products p
    WHERE
      ($A$);

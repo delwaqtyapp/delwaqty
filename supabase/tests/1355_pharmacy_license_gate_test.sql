@@ -920,6 +920,9 @@ BEGIN
    WHERE s.id = (SELECT med FROM zz1355);
   ASSERT v_n = 0, '1355: search_products_ar body must exclude medicine';
   SELECT count(*) INTO v_n FROM public.search_products_ar('توت', 20) s
+   WHERE s.id = (SELECT g_ph FROM zz1355);
+  ASSERT v_n = 0, '1355: search_products_ar must not surface a pharmacy grocery';
+  SELECT count(*) INTO v_n FROM public.search_products_ar('أرز', 20) s
    WHERE s.id = (SELECT g_gr FROM zz1355);
   ASSERT v_n = 1, '1355: search_products_ar still finds grocery';
   SELECT count(*) INTO v_n FROM public.search_merchants_ar('zz1355-pharmacy-candidate', 20) s

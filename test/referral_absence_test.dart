@@ -62,9 +62,8 @@ void main() {
       reason: 'referral UI must be deleted, not flagged: $offenders',
     );
     expect(
-      File(
-        'lib/features/customer/commerce/data/referral_api.dart',
-      ).existsSync(),
+      File('lib/features/customer/commerce/data/referral_api.dart')
+          .existsSync(),
       isFalse,
     );
   });
@@ -102,8 +101,7 @@ void main() {
       await SharedPreferences.getInstance(),
     );
     final repo = _MockProfileRepository();
-    when(() => repo.watchProfile(any()))
-        .thenAnswer((_) => Stream.value(_user));
+    when(() => repo.watchProfile(any())).thenAnswer((_) => Stream.value(_user));
 
     await tester.pumpWidget(
       ProviderScope(

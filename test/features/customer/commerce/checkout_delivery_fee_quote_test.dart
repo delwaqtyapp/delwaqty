@@ -434,8 +434,10 @@ void main() {
     expect(find.text('-24 EGP'), findsWidgets);
 
     // A 200 fixed coupon caps at subtotal + quoted fee (124), not at
-    // subtotal + base price (115).
-    await tester.enterText(find.byType(TextField).at(2), 'BIG');
+    // subtotal + base price (115). The field is addressed by its hint
+    // again: after the scroll the lazy list may have dropped the
+    // address and note fields, so a positional index is not stable.
+    await tester.enterText(couponField, 'BIG');
     await tester.ensureVisible(find.text(l10n.apply));
     await tester.tap(find.text(l10n.apply));
     await tester.pumpAndSettle();

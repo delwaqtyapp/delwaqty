@@ -497,10 +497,19 @@ class UserLocationNotifier extends AsyncNotifier<UserLocation?> {
       final response = await http
           .get(uri, headers: headers)
           .timeout(const Duration(seconds: 8));
-      if (response.statusCode != 200) return null;
 
-      final data = json.decode(response.body) as Map<String, dynamic>;
-      if ((data['status'] as String?) != 'OK') return null;
+      // A non-OK answer used to be discarded silently: no log, no error, just a
+      // null that the caller reads as "no address". That is why a day of
+      // REQUEST_DENIED / ZERO_RESULTS left no trace anywhere except a counter in
+      // the Google console, and why the failure had to be reconstructed from a
+      // chart instead of read from a log. Accept only OK, and say what came back
+      // otherwise. Behaviour is unchanged: null either way.
+      final data = acceptGoogleGeocodeBody(
+        response.statusCode,
+        response.body,
+        logger,
+      );
+      if (data == null) return null;
 
       final results = data['results'] as List<dynamic>?;
       if (results == null || results.isEmpty) return null;
@@ -514,6 +523,39 @@ class UserLocationNotifier extends AsyncNotifier<UserLocation?> {
       logger.d('Google structured geocoding error: $e');
       return null;
     }
+  }
+
+  /// Interprets a Google Geocoding response body.
+  ///
+  /// Returns the decoded body only when Google said `OK`. Every other outcome -
+  /// a transport status that is not 200, or a body whose `status` is anything
+  /// else - is logged with the status and, when Google sent one, its
+  /// `error_message`, and then returns null. `ZERO_RESULTS` is logged and
+  /// treated as a failure here on purpose: this call exists to produce address
+  /// components, and an empty result cannot supply them. The caller's fallback
+  /// chain decides what to do next.
+  @visibleForTesting
+  static Map<String, dynamic>? acceptGoogleGeocodeBody(
+    int statusCode,
+    String body,
+    dynamic logger,
+  ) {
+    if (statusCode != 200) {
+      logger.w('Google geocoding HTTP $statusCode');
+      return null;
+    }
+    final data = json.decode(body) as Map<String, dynamic>;
+    final status = data['status'] as String?;
+    if (status != 'OK') {
+      final message = data['error_message'] as String?;
+      final hasMessage = message != null && message.isNotEmpty;
+      logger.w(
+        'Google geocoding status=${status ?? 'missing'}'
+        '${hasMessage ? ' error_message=$message' : ''}',
+      );
+      return null;
+    }
+    return data;
   }
 
   @visibleForTesting

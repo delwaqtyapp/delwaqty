@@ -18,13 +18,13 @@
 DO $rb_pos$
 DECLARE v_def text;
 BEGIN
-  v_def := pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)'::regprocedure);
+  v_def := pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'::regprocedure);
   IF position('/* 1355 */' in v_def) = 0 THEN RETURN; END IF;
   EXECUTE replace(v_def, $I$
   -- 1355: medicine lines need an approved pharmacy license. After the
   -- replay lookup (a replay is not a new sale), before pricing/stock.
   PERFORM public._pharmacy_assert_lines_allowed(p_merchant_id, p_items); /* 1355 */$I$, '');
-  IF position('/* 1355 */' in pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)'::regprocedure)) > 0 THEN
+  IF position('/* 1355 */' in pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '1355 rollback: pos_create_sale patch did not reverse';
   END IF;
 END $rb_pos$;

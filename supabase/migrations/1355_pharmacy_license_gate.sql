@@ -94,7 +94,7 @@ BEGIN
       'public._num_or_null(text)',
       'public.is_merchant_owner(uuid)',
       'public.write_audit(text,text,text,jsonb)',
-      'public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)',
+      'public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)',
       'public.staff_create_walk_in_sale(jsonb,jsonb,uuid,numeric,uuid,uuid,text)',
       'public.cashier_sync_push(uuid,jsonb,uuid,text)',
       'public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)',
@@ -793,7 +793,7 @@ DECLARE
   -- replay lookup (a replay is not a new sale), before pricing/stock.
   PERFORM public._pharmacy_assert_lines_allowed(p_merchant_id, p_items); /* 1355 */$I$;
 BEGIN
-  v_def := pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)'::regprocedure);
+  v_def := pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'::regprocedure);
   IF position('/* 1355 */' in v_def) > 0 THEN
     RETURN;
   END IF;
@@ -801,7 +801,7 @@ BEGIN
     RAISE EXCEPTION '1355 aborted: EMPTY_CART anchor not found exactly once in pos_create_sale - reconcile drift before patching';
   END IF;
   EXECUTE replace(v_def, v_anchor, v_anchor || v_insert);
-  IF position('/* 1355 */' in pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)'::regprocedure)) = 0 THEN
+  IF position('/* 1355 */' in pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1355 postcheck failed for pos_create_sale';
   END IF;
 END $m1355_pos$;

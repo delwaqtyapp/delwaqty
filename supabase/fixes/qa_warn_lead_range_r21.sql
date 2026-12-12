@@ -1,7 +1,8 @@
 -- QA r21 fix (prepared, NOT merged, no migration number chosen -- DB keeper
--- owns numbers): owner_update_wallet_settings warn_lead_hours guard.
--- Read on master 6fab14d1 / 533_merchant_commission_wallet.sql:548-572;
--- body unchanged except the OUT_OF_RANGE guard. Produced by: qa-testing-r21 lane.
+-- owns numbers): owner_update_wallet_settings range guards for
+-- warn_lead_hours, override_hours and unlock_buffer.
+-- Read on master 6fab14d1 / 533_merchant_commission_wallet.sql:17,20,548-572;
+-- body unchanged except the OUT_OF_RANGE guards. Produced by: qa-testing-r21 lane.
 CREATE OR REPLACE FUNCTION public.owner_update_wallet_settings(p_settings jsonb)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public','pg_temp'
@@ -16,9 +17,26 @@ BEGIN
   -- QA r21: warn_lead_hours outside 0..48 (or non-integer) used to die as a
   -- raw CHECK/cast error; refuse cleanly like owner_set_wallet_limits.
   IF p_settings ? 'warn_lead_hours' AND (
-       (p_settings->>'warn_lead_hours') !~ '^-?[0-9]+$'
+       (p_settings->>'warn_lead_hours') !~ '^-?[0-9]{1,9}$'
        OR (p_settings->>'warn_lead_hours')::integer NOT BETWEEN 0 AND 48) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'OUT_OF_RANGE', 'field', 'warn_lead_hours');
+  END IF;
+  -- QA r21: override_hours outside 1..168 (533:20 CHECK) or non-integer used
+  -- to die as a raw CHECK/cast error; the {1,9} cap keeps the cast itself from
+  -- overflowing on huge digit strings before BETWEEN can refuse cleanly.
+  IF p_settings ? 'override_hours' AND (
+       (p_settings->>'override_hours') !~ '^-?[0-9]{1,9}$'
+       OR (p_settings->>'override_hours')::integer NOT BETWEEN 1 AND 168) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'OUT_OF_RANGE', 'field', 'override_hours');
+  END IF;
+  -- QA r21: unlock_buffer below 0 (533:17 CHECK), above numeric(10,2), or
+  -- non-numeric used to die raw; refuse cleanly. Exponent forms the old cast
+  -- accepted (1e2) stay accepted. JSON null still falls through to the
+  -- COALESCE no-op, unchanged.
+  IF p_settings ? 'unlock_buffer' AND (
+       (p_settings->>'unlock_buffer') !~ '^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]{1,3})?$'
+       OR (p_settings->>'unlock_buffer')::numeric NOT BETWEEN 0 AND 99999999.99) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'OUT_OF_RANGE', 'field', 'unlock_buffer');
   END IF;
   UPDATE public.merchant_wallet_settings SET
     merchant_commission_pct = COALESCE((p_settings->>'merchant_commission_pct')::numeric, merchant_commission_pct),

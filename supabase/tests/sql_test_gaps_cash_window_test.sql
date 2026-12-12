@@ -480,12 +480,15 @@ DECLARE
 BEGIN
   -- closed obligation: request and grant both refuse INVALID_STATE
   UPDATE public.driver_obligations SET status='settled', due_at = now() + interval '2 hours' WHERE id=ob;
+  IF (SELECT status FROM public.driver_obligations WHERE id=ob) <> 'settled' THEN
+    RAISE EXCEPTION '1-18 diag: status readback %', (SELECT status FROM public.driver_obligations WHERE id=ob);
+  END IF;
   PERFORM set_config('request.jwt.claim.sub',du::text,true);
   PERFORM set_config('role','authenticated',true);
   v := public.driver_request_remittance_extension(ob);
   PERFORM set_config('role','none',true);
   IF v->>'code' IS DISTINCT FROM 'INVALID_STATE' THEN
-    RAISE EXCEPTION '1-18: request on closed obligation must refuse INVALID_STATE, got %', v::text;
+    RAISE EXCEPTION '1-18 diag code=%', v->>'code';
   END IF;
 END $do$;
 $s6$, '1-18 extension: request on closed obligation refuses INVALID_STATE');

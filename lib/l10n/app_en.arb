@@ -2537,6 +2537,8 @@
   "whatsappVerifiedSuccess": "Phone number verified via WhatsApp successfully!",
   "invalidOtpCode": "Invalid or expired verification code.",
   "pickLocationOnMap": "Pick Exact Location on Map",
+  "exactLocationRequired": "Pick your exact location on the map so the courier can find you.",
+  "pickOnMap": "Pick on map",
   "smartGpsHighPrecision": "Ultra-Precise Smart GPS",
   "acquiringHighAccuracyGps": "Locking onto high-precision satellite signal…",
   "gpsLockedWithinMeters": "High-accuracy GPS locked (±{meters}m)",

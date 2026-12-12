@@ -75,7 +75,7 @@ const List<double> kTextScales = <double>[1.6, 2.0];
 void main() {
   setUpAll(() async {
     final font = FontLoader('Cairo')
-      ..addFont(rootBundle.load('assets/fonts/Cairo-400.ttf'));
+      ..addFont(rootBundle.load('fonts/Cairo-400.ttf'));
     await font.load();
   });
 

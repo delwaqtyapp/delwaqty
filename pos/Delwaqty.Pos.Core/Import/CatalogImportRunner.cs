@@ -32,6 +32,20 @@ namespace Delwaqty.Pos.Core.Import
         private static readonly string[] WholeUnits = { "piece", "pack" };
         private static readonly string[] PharmacyColumns =
             { "scientific_name", "form", "concentration", "pack_size", "prescription" };
+        /// <summary>
+        /// Every header name this import reads, pharmacy columns included: they are known and
+        /// refused by name where the catalogue cannot hold them, so they are never "unknown".
+        /// A header outside this list is named in <see cref="ImportPreview.UnknownColumns"/>
+        /// instead of being dropped silently. Keep this list beside ReadRow: a column ReadRow
+        /// starts reading and this list does not name would be reported as ignored while it
+        /// is in fact kept, which is the same lie in the other direction.
+        /// </summary>
+        private static readonly string[] KnownColumns =
+        {
+            "item_id", "barcode", "sku", "name_ar", "name_en", "category", "unit",
+            "image", "image_url", "price", "compare_at_price", "stock", "available",
+            "scientific_name", "form", "concentration", "pack_size", "prescription",
+        };
         /// <summary>The columns that state a size. Two rows with one name and two sizes are two products.</summary>
         private static readonly string[] SizeColumns = { "form", "concentration", "pack_size" };
 
@@ -63,12 +77,20 @@ namespace Delwaqty.Pos.Core.Import
             var records = CsvReader.Parse(csvText);
             if (records.Count == 0) throw new CatalogImportFormatException("الملف فاضي");
 
+            var preview = new ImportPreview();
             var header = records[0];
             var col = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < header.Cells.Length; i++)
             {
                 var name = (header.Cells[i] ?? "").Trim();
-                if (name.Length > 0 && !col.ContainsKey(name)) col[name] = i;
+                if (name.Length == 0) continue;
+                if (!col.ContainsKey(name)) col[name] = i;
+                // A column nobody reads is named, once, as the file spells it. The row is
+                // still judged on the known columns; what changes is only that the shop is
+                // told which of his columns will not be kept, instead of finding out later
+                // that a filled column was dropped without a word.
+                if (!IsKnownColumn(name) && !ContainsIgnoreCase(preview.UnknownColumns, name))
+                    preview.UnknownColumns.Add(name);
             }
             var missing = new List<string>();
             if (!col.ContainsKey("name_ar")) missing.Add("name_ar");
@@ -92,7 +114,6 @@ namespace Delwaqty.Pos.Core.Import
                 if (c != null) categories.Add(c);
             }
 
-            var preview = new ImportPreview();
             var barcodeLines = new Dictionary<string, List<int>>(StringComparer.Ordinal);
             var skuLines = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
             for (int r = 1; r < records.Count; r++)
@@ -659,6 +680,20 @@ namespace Delwaqty.Pos.Core.Import
             return b.Length == 0 ? null : b;
         }
 
+        private static bool IsKnownColumn(string name)
+        {
+            for (int i = 0; i < KnownColumns.Length; i++)
+                if (string.Equals(KnownColumns[i], name, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private static bool ContainsIgnoreCase(List<string> names, string name)
+        {
+            for (int i = 0; i < names.Count; i++)
+                if (string.Equals(names[i], name, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
         private static ImportRow ReadRow(CsvRecord record, Dictionary<string, int> col)
         {
             var row = new ImportRow { Line = record.Line };
@@ -918,7 +953,7 @@ namespace Delwaqty.Pos.Core.Import
             // found the product unscannable at the till. A blank barcode cell still leaves
             // the barcode alone, like every other blank cell.
             Text(row, p, "barcode", row.Barcode, p.Barcode);
-            Text(row, p, "image", row.ImageRef, p.ImageUrl);
+            Image(row, p);
             Money(row, p, "price", row.Price, p.Price);
             Money(row, p, "compare_at_price", row.CompareAtPrice, p.CompareAtPrice);
             Money(row, p, "stock", row.Stock, p.Stock);
@@ -936,6 +971,40 @@ namespace Delwaqty.Pos.Core.Import
                 if (!string.Equals(old, kv.Value, StringComparison.Ordinal))
                     row.Changes.Add(new ImportFieldChange { Field = kv.Key, OldValue = old, NewValue = kv.Value });
             }
+        }
+
+        /// <summary>
+        /// The picture, compared the way it is stored. A link is stored as itself, so it
+        /// compares as itself. A folder picture is copied into the till's own store and the
+        /// copy's full path is what the catalogue keeps (LocalCatalogImportSink.StorePicture),
+        /// while the row resolved only the bare file name in the shop's folder - so a folder
+        /// picture compares by that file name, case-insensitively like the folder match
+        /// itself (FindImage). Comparing the bare name against the full path verbatim made
+        /// every re-import of the same file announce an image update that never happened.
+        /// A stored link is never read by its last segment: switching a row from a link to
+        /// a folder file of the same name is a real change. The name is the identity this
+        /// import has for a folder picture; replacing the file's contents under the same
+        /// name is not a change it can see, before or after this comparison.
+        /// </summary>
+        private static void Image(ImportRow row, CatalogProductRecord p)
+        {
+            if (row.ImageRef == null) return;
+            if (SamePicture(row, p.ImageUrl)) return;
+            row.Changes.Add(new ImportFieldChange { Field = "image", OldValue = p.ImageUrl, NewValue = row.ImageRef });
+        }
+
+        private static bool SamePicture(ImportRow row, string stored)
+        {
+            if (stored == null) return false;
+            if (string.Equals(row.ImageRef, stored, StringComparison.Ordinal)) return true;
+            var fromFolder = row.ImageSource == "file" || row.ImageSource == "barcode-file"
+                || row.ImageSource == "sku-file";
+            if (!fromFolder) return false;
+            if (stored.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                || stored.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) return false;
+            var cut = Math.Max(stored.LastIndexOf('\\'), stored.LastIndexOf('/'));
+            var name = cut >= 0 ? stored.Substring(cut + 1) : stored;
+            return string.Equals(row.ImageRef, name, StringComparison.OrdinalIgnoreCase);
         }
 
         private static void Text(ImportRow row, CatalogProductRecord p, string field, string value, string current)

@@ -141,6 +141,15 @@ namespace Delwaqty.Pos.Core.Import
         /// </summary>
         public readonly List<string> PharmacyColumns = new List<string>();
 
+        /// <summary>
+        /// Header names this import does not know, in file order and as the file spells them.
+        /// Their values are not read and not stored; the preview names them so a column the
+        /// shop filled in is never dropped silently, while the row is still judged on the
+        /// columns that are known. The five pharmacy columns are known and are reported in
+        /// <see cref="PharmacyColumns"/> instead, never here.
+        /// </summary>
+        public readonly List<string> UnknownColumns = new List<string>();
+
         /// <summary>Rows that are written but carry something the shop should see first.</summary>
         public int WarningCount;
         /// <summary>New products that land without a picture because no images folder was supplied.</summary>

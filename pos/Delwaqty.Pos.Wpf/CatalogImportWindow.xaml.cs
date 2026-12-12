@@ -208,6 +208,9 @@ namespace Delwaqty.Pos.Wpf
                     + " صنف هيتحفظ من غير ما نتتبع مخزونه، لأن خانة المخزون فاضية. تقدر تظبطه بعدين من شاشة الأصناف.");
             if (_preview.NewCategories.Count > 0)
                 notes.Add("تصنيفات جديدة: " + UpTo(_preview.NewCategories, 5));
+            if (_preview.UnknownColumns.Count > 0)
+                notes.Add("أعمدة مش معروفة في الملف هتتجاهل ومش هتتحفظ: "
+                    + string.Join("، ", _preview.UnknownColumns));
             CountsText.Text = string.Join("\n", notes);
 
             // A rejected row stops the whole file unless the shop says otherwise. The choice is the

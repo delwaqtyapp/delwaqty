@@ -2,8 +2,27 @@ name: Merge gate tests
 
 # The merge gate decides what a verdict has to be, so it gets a test that fails when the
 # rule is removed. The self-test drives the gate over fixture JSON: no token, no network,
-# no pull request. The second step removes one rule at a time and requires the cases that
+# no pull request. The mutation step removes one rule at a time and requires the cases that
 # depend on it to go red, because a test that has never been red is a test of nothing.
+#
+# TWO PATHS, and they are different questions.
+#
+#   push / pull_request  runs the cases, the dispatch guard, the publication cases and the mutation
+#                        driver. A rule that loses its case must fail the pull request that removes
+#                        it, so the mutants belong on the path that gates a change.
+#
+#   schedule (nightly)   runs everything above AND the flake loop, in full at 50 iterations. The loop
+#                        exists to catch a race that shows on some runs and not others: at 50 it finds
+#                        a 5% flake about 92% of the time, and at 10 it would find it about 65% of the
+#                        time - so cutting the count to fit a queue keeps the step and loses the
+#                        property. It is nightly because 50 x ~55s is longer than a queue can absorb
+#                        per push, not because the property matters less.
+#
+# 2026-12-11, why this file changed: with both paths in one per-push job, a single run took ~88
+# minutes (mutation driver 39m20s, flake loop 47m) and there was no concurrency group, so every push
+# started another one and nothing cancelled the superseded head. Eight in flight held eight runner
+# slots and starved Test, Analyze & Format and pgTAP on every pull request in the repository. The
+# fix is the concurrency group below and the split, not a shorter loop.
 
 on:
   pull_request:
@@ -17,6 +36,12 @@ on:
       # has moved past, and that refusal is the only thing between the entry point and a verdict
       # about a commit nobody is on.
       - 'tool/gate_dispatch_guard.sh'
+      # The comment-path decision. The gate calls this script for every comment event, and the
+      # cases that prove its three rules call the same script - so a change here is a change to
+      # the behaviour the suite exists to pin, and a path filter that misses it would let the
+      # script move with no test running. The suite already failed this way once: a rewrite of the
+      # publication logic landed with the self-test still green.
+      - 'tool/gate_comment_decision.sh'
       # The step that turns a decision into the required check run is shell inside the workflow,
       # so a change to it needs a test that runs it. Without this line a rewrite of the publication
       # logic would land with the self-test still green, which is what happened three times tonight.
@@ -28,6 +53,25 @@ on:
     paths:
       - 'tool/merge_gate.sh'
       - 'tool/lanes.txt'
+  schedule:
+    # Nightly, off the hour. This is the only path that runs the flake loop; see the header.
+    - cron: '17 2 * * *'
+
+# A superseded run is cancelled rather than queued. A push run still going when the next push lands
+# is judging a tree nobody will merge, and it holds a runner slot for ~88 minutes while it does it.
+# Cancelling costs no coverage for exactly that reason, and without it eight in-flight runs starve
+# every other workflow in the repository.
+concurrency:
+  # github.event_name is in the group, not just the ref. A push to the default branch shares a ref
+  # with the nightly run on that same branch, so without it a push landing at 02:20 would cancel the
+  # scheduled run in the middle of its 50 flake iterations - and a nightly that reports a result it
+  # did not finish is worse than one that reports nothing, because the partial result looks like a
+  # verdict. Scheduled runs get their own group and are never cancelled.
+  group: merge-gate-tests-${{ github.event_name }}-${{ github.ref }}
+  # Only a superseded head is cancelled, and only on the paths where a newer run exists to replace
+  # it: the per-push path (pull_request) and master pushes. The schedule and a manual dispatch run
+  # to completion.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 permissions:
   contents: read
@@ -53,6 +97,13 @@ jobs:
       - name: Every rule has a case that goes red without it
         run: bash tool/merge_gate.sh --self-test --mutants
       - name: The cases, fifty times - a race shows as a red on some run and not others
+        # Nightly only. In full at 50, never shortened to fit a queue: the loop exists to catch a race
+        # that shows on some runs and not others, and a count chosen for the queue would keep the step
+        # and lose the property it is there for. A red here is the nightly failing, which is the same
+        # conclusion a pull request run publishes - the run is red in the Actions tab and on the
+        # workflow, and the lane that owns this file checks it every morning rather than letting it
+        # accumulate.
+        if: ${{ github.event_name == 'schedule' }}
         run: |
           red=0
           for i in $(seq 1 50); do

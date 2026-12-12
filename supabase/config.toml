@@ -47,3 +47,8 @@ verify_jwt = true
 
 [functions.cashier-staff-login]
 verify_jwt = true
+
+# Explicit: the only server-side holder of the R2 write credential; the caller
+# must be a signed-in user, and the handler re-checks the identity itself.
+[functions.r2-assets]
+verify_jwt = true

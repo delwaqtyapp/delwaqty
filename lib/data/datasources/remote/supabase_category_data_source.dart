@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/core/storage/r2_asset_storage.dart';
+import 'package:delwaqty/core/utils/upload_content_type.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
 import 'package:delwaqty/features/customer/home/domain/entities/platform_category.dart';
@@ -10,14 +12,16 @@ final supabaseCategoryDataSourceProvider = Provider<SupabaseCategoryDataSource>(
   (ref) => SupabaseCategoryDataSource(
     ref.watch(supabaseClientProvider),
     ref.watch(loggerProvider),
+    ref.watch(r2AssetStorageProvider),
   ),
 );
 
 class SupabaseCategoryDataSource {
-  SupabaseCategoryDataSource(this._client, this._logger);
+  SupabaseCategoryDataSource(this._client, this._logger, this._assets);
 
   final SupabaseClient _client;
   final AppLogger _logger;
+  final R2AssetStorage _assets;
   static const String _tableName = 'categories';
   static const String _bucketName = 'category-images';
 
@@ -191,18 +195,18 @@ class SupabaseCategoryDataSource {
     required String fileName,
   }) async {
     try {
-      final stamp = DateTime.now().millisecondsSinceEpoch;
-      final uniqueName = '${stamp}_$fileName';
-      final path = 'categories/$categoryId/$uniqueName';
-      await _client.storage
-          .from(_bucketName)
-          .uploadBinary(
-            path,
-            imageBytes,
-            fileOptions: const FileOptions(upsert: true),
-          );
-      final url = _client.storage.from(_bucketName).getPublicUrl(path);
-      return url;
+      final contentType = uploadContentType(fileName);
+      if (contentType == null) {
+        throw ArgumentError.value(fileName, 'fileName', 'unsupported type');
+      }
+      // Category tiles are the first pictures a customer sees on the home
+      // screen, so they belong on the CDN with the rest of the public images.
+      return await _assets.uploadImage(
+        folder: R2AssetStorage.folderCategories,
+        bytes: imageBytes,
+        contentType: contentType,
+        categoryId: categoryId,
+      );
     } catch (e, stack) {
       _logger.e('Failed to upload category image', e, stack);
       rethrow;
@@ -211,7 +215,17 @@ class SupabaseCategoryDataSource {
 
   Future<void> deleteCategoryImage(String imageUrl) async {
     try {
-      final uri = Uri.parse(imageUrl);
+      final url = imageUrl.trim();
+      if (url.isEmpty) return;
+      // Images uploaded before the move to R2 live in the old Supabase bucket
+      // and are deleted the old way, so replacing one still cleans up after
+      // itself. Everything new is a CDN URL and goes through the edge
+      // function.
+      if (!url.contains('/storage/v1/object/public/')) {
+        await _assets.deleteByUrl(url);
+        return;
+      }
+      final uri = Uri.parse(url);
       final pathSegments = uri.pathSegments;
       final bucketIndex = pathSegments.indexOf(_bucketName);
       if (bucketIndex != -1 && bucketIndex < pathSegments.length - 1) {

@@ -1,8 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart'
-    show FileObject, FileOptions;
+import 'package:delwaqty/core/storage/r2_asset_storage.dart';
 import 'package:delwaqty/core/utils/upload_content_type.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_product_images_data_source.dart';
 import 'package:delwaqty/features/provider/merchant/domain/product_images_logic.dart';
@@ -17,7 +18,6 @@ import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/provider/merchant/domain/pos_product_lookup.dart';
 import 'package:delwaqty/features/provider/merchant/merchant_module.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/barcode_scanner_page.dart';
-import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -59,9 +59,9 @@ class _MerchantProductFormPageState
   final _categoryController = TextEditingController();
   // Ordered gallery; first image is the main one (products.image_url).
   List<String> _images = [];
-  // Storage path of every image uploaded in this session, to clean up when the
-  // merchant removes it before saving.
-  final Map<String, String> _uploadedPaths = {};
+  // URL of every image uploaded in this session, to clean up when the merchant
+  // removes it before saving.
+  final Set<String> _uploadedUrls = {};
   bool _galleryDirty = false;
   // False when the saved gallery could not be read: the form then shows the
   // main image only, and must not write the gallery back unless the merchant
@@ -161,9 +161,7 @@ class _MerchantProductFormPageState
       if (picked.isEmpty) return;
       if (!mounted) return;
       setState(() => _isUploadingPhoto = true);
-      final client = ref.read(supabaseClientProvider);
-      final uid = client.auth.currentUser?.id ?? 'anon';
-      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final storage = ref.read(r2AssetStorageProvider);
       var skipped = 0;
       for (var i = 0; i < picked.length; i++) {
         if (uploaded.length >= room) {
@@ -186,17 +184,14 @@ class _MerchantProductFormPageState
           }
           continue;
         }
-        final ext = name.substring(name.lastIndexOf('.')).toLowerCase();
-        final path = '$uid/products/${stamp}_$i$ext';
-        await client.storage
-            .from('profile-photos')
-            .uploadBinary(
-              path,
-              bytes,
-              fileOptions: FileOptions(contentType: contentType),
-            );
-        final url = client.storage.from('profile-photos').getPublicUrl(path);
-        _uploadedPaths[url] = path;
+        // Straight to R2 through a signed URL: the URL exists only once the
+        // object is stored, so a failed upload never lands in the gallery.
+        final url = await storage.uploadImage(
+          folder: R2AssetStorage.folderProducts,
+          bytes: bytes,
+          contentType: contentType,
+        );
+        _uploadedUrls.add(url);
         uploaded.add(url);
       }
       if (!mounted) return;
@@ -268,17 +263,13 @@ class _MerchantProductFormPageState
   /// a failed delete must not turn into a second error on top of the first.
   Future<void> _dropUploaded(List<String> urls) async {
     if (urls.isEmpty) return;
-    final client = ref.read(supabaseClientProvider);
-    final paths = <String>[];
+    final storage = ref.read(r2AssetStorageProvider);
+    final dropped = <String>[];
     for (final url in urls) {
-      final path = _uploadedPaths.remove(url);
-      if (path != null) paths.add(path);
+      if (_uploadedUrls.remove(url)) dropped.add(url);
     }
-    if (paths.isEmpty) return;
-    try {
-      await client.storage.from('profile-photos').remove(paths);
-    } catch (_) {
-      // Orphan cleanup is a known follow-up (see 641's header), not a blocker.
+    for (final url in dropped) {
+      await storage.deleteByUrl(url);
     }
   }
 
@@ -292,14 +283,8 @@ class _MerchantProductFormPageState
     // A photo uploaded in this session and dropped before saving is garbage:
     // delete it. Photos that were already saved stay in storage until the
     // product is saved without them (cleanup of those is out of scope).
-    final path = _uploadedPaths.remove(url);
-    if (path != null) {
-      ref
-          .read(supabaseClientProvider)
-          .storage
-          .from('profile-photos')
-          .remove([path])
-          .catchError((Object _) => <FileObject>[]);
+    if (_uploadedUrls.remove(url)) {
+      unawaited(ref.read(r2AssetStorageProvider).deleteByUrl(url));
     }
   }
 

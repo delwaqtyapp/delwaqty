@@ -466,8 +466,10 @@ BEGIN
   ASSERT (SELECT is_medicine FROM public.products WHERE id = v_legacy),
     '1355 I: the backfill did not flag the legacy row';
 
-  -- A second legacy row written after the backfill is flagged by the
-  -- guard itself on its next write: name-matched means medicine.
+  -- A second legacy row written after the backfill: its next write is
+  -- refused outright by the guard (name-matched means medicine, and
+  -- this shop has no proof), and the flag-or-name customer exclusion
+  -- hides it even while it sits unflagged.
   ALTER TABLE public.products DISABLE TRIGGER products_pharmacy_license_guard;
   INSERT INTO public.products(id, merchant_id, name, name_ar, price, stock_quantity, is_available, is_medicine)
     VALUES (v_legacy2, '13550000-0000-0000-0000-000000000001', '1355 legacy 2', 'برشام صداع', 20, 5, true, false);
@@ -477,8 +479,32 @@ BEGIN
     UPDATE public.products SET name_ar = name_ar WHERE id = v_legacy2;
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
+  ASSERT v_err LIKE '%PHARMACY_LICENSE_REQUIRED%',
+    format('1355 I: a write to a legacy medicine row was not refused (err: %s)', v_err);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_customer, 'role', 'authenticated')::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  SELECT count(*) INTO v_n FROM public.products WHERE id = v_legacy2;
+  ASSERT v_n = 0, '1355 I: a customer can read an unflagged legacy medicine row';
+  PERFORM set_config('role', 'none', true);
+
+  -- Where writes are allowed the guard flags on write: the approved
+  -- shop (v_mer, restored in G) creates a medicine-named row with the
+  -- flag left false and it lands flagged.
+  INSERT INTO public.products(merchant_id, name, name_ar, price, stock_quantity, is_medicine)
+    VALUES (v_mer, '1355 autoflag', 'دواء كحة', 10, 5, false);
+  ASSERT (SELECT is_medicine FROM public.products
+           WHERE merchant_id = v_mer AND name = '1355 autoflag'),
+    '1355 I: the guard did not flag a medicine-named row on write';
+
+  -- The backfill heals the second legacy row too (the re-apply path).
+  ALTER TABLE public.products DISABLE TRIGGER products_pharmacy_license_guard;
+  UPDATE public.products SET is_medicine = true, updated_at = now()
+   WHERE NOT is_medicine
+     AND (public._medicine_name_match(name) OR public._medicine_name_match(name_ar));
+  ALTER TABLE public.products ENABLE TRIGGER products_pharmacy_license_guard;
   ASSERT (SELECT is_medicine FROM public.products WHERE id = v_legacy2),
-    format('1355 I: the guard did not flag a medicine-named row on write (err: %s)', v_err);
+    '1355 I: the backfill did not flag the second legacy row';
 
   -- The postcheck invariant, on the fixtures: no unflagged
   -- medicine-named row remains anywhere.

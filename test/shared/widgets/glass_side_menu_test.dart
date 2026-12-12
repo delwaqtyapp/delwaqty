@@ -379,49 +379,48 @@ void main() {
     },
   );
 
-  testWidgets(
-    'drawer entry badge shows the unread count and hides at zero',
-    (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            authStateProvider.overrideWith(() => _FakeAuthNotifier()),
-            sharedPreferencesProvider.overrideWith((ref) => prefsService),
-          ],
-          child: MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: _BubbleHarness(
-              entries: [
-                DrawerEntry(
-                  id: 'support_chat',
-                  label: (_) => 'Support chat',
-                  icon: Icons.chat_bubble_outline_rounded,
-                  badgeStream: (_) => Stream.value(3),
-                  onTap: (ctx, ref) {},
-                ),
-                DrawerEntry(
-                  id: 'quiet',
-                  label: (_) => 'Quiet entry',
-                  icon: Icons.notifications_outlined,
-                  badgeStream: (_) => Stream.value(0),
-                  onTap: (ctx, ref) {},
-                ),
-              ],
-            ),
+  testWidgets('drawer entry badge shows the unread count and hides at zero', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(() => _FakeAuthNotifier()),
+          sharedPreferencesProvider.overrideWith((ref) => prefsService),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: _BubbleHarness(
+            entries: [
+              DrawerEntry(
+                id: 'support_chat',
+                label: (_) => 'Support chat',
+                icon: Icons.chat_bubble_outline_rounded,
+                badgeStream: (_) => Stream.value(3),
+                onTap: (ctx, ref) {},
+              ),
+              DrawerEntry(
+                id: 'quiet',
+                label: (_) => 'Quiet entry',
+                icon: Icons.notifications_outlined,
+                badgeStream: (_) => Stream.value(0),
+                onTap: (ctx, ref) {},
+              ),
+            ],
           ),
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.text('open'));
-      await tester.pumpAndSettle();
-      expect(find.byType(GlassMenuPanel), findsOneWidget);
-      expect(find.byType(CountBadge), findsOneWidget);
-      expect(find.text('3'), findsOneWidget);
-      expect(find.text('0'), findsNothing);
-    },
-  );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassMenuPanel), findsOneWidget);
+    expect(find.byType(CountBadge), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('0'), findsNothing);
+  });
 
   testWidgets('home module drawer entries no longer include the home tile', (
     tester,

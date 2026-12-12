@@ -795,8 +795,8 @@ class GlassMenuPanel extends StatelessWidget {
 /// widget build. Any failure (e.g. Supabase not initialised in a test
 /// without overrides) yields 0: the tile still renders, just without
 /// a badge.
-final _drawerBadgeCountProvider =
-    StreamProvider.autoDispose.family<int, DrawerEntry>((ref, entry) {
+final _drawerBadgeCountProvider = StreamProvider.autoDispose
+    .family<int, DrawerEntry>((ref, entry) {
       try {
         return entry.badgeStream?.call(ref) ?? Stream.value(0);
       } catch (_) {

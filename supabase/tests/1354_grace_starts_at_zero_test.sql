@@ -2,10 +2,15 @@
 -- 12 hours, offline. On pre-1354 master every zero assertion here fails
 -- (episode starts only below zero; zero debt answers 'grace' forever):
 -- this file is the red proof, run before the migration lands.
+-- Sections 7-8 (HOLD fix, code 7647667114 / security 7647667513):
+-- debt_cap = 0 is a permitted owner configuration; at exactly zero the
+-- cap comparisons must not fire (0 >= 0), so zero warns/locks by TIME
+-- only, while a real negative debt still locks instantly at cap 0.
+-- On the pre-fix 1354 head sections 7-8 fail ('locked' at zero).
 -- Style follows 749_settlement_fix_test.sql / sql_test_gaps: BEGIN / plan /
 -- lives_ok DO blocks / finish / ROLLBACK. Money asserted from tables.
 BEGIN;
-SELECT plan(7);
+SELECT plan(9);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -165,8 +170,102 @@ BEGIN
      OR position('ELSIF a.balance > 0 THEN' in pg_get_functiondef('public._merchant_lock_state(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1354: lock-state bodies must let zero warn/lock by time';
   END IF;
+  IF position('(v_debt > 0 AND v_debt >= v_cap)' in pg_get_functiondef('public._driver_lock_state(uuid)'::regprocedure)) = 0
+     OR position('(v_debt > 0 AND v_debt >= v_cap)' in pg_get_functiondef('public._merchant_lock_state(uuid)'::regprocedure)) = 0
+     OR position('(v_debt > 0 AND v_debt >= 0.8 * v_cap)' in pg_get_functiondef('public._driver_lock_state(uuid)'::regprocedure)) = 0
+     OR position('(v_debt > 0 AND v_debt >= 0.8 * v_cap)' in pg_get_functiondef('public._merchant_lock_state(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1354: cap comparisons must require positive debt (debt_cap = 0 must not lock a zero wallet)';
+  END IF;
 END $do$;
-$s6$, '1354 bodies: zero rule installed in all four functions');
+$s6$, '1354 bodies: zero rule + positive-debt cap guard in all four functions');
+
+
+-- 7. Captain at debt_cap = 0: zero is grace/warning/lock by TIME only
+--    (0 >= 0 must not lock); a real negative debt still locks instantly.
+SELECT lives_ok($s7$
+DO $do$
+DECLARE d1 uuid := (SELECT v FROM _gz_fx WHERE k='d1'); v jsonb; bal numeric;
+BEGIN
+  UPDATE public.driver_wallet_limits SET debt_cap = 0;
+  UPDATE public.drivers SET status = 'online' WHERE id = d1; -- s2 sweep took him offline
+  SELECT balance INTO bal FROM public.driver_commission_accounts WHERE driver_id=d1;
+  PERFORM public._dwallet_post(d1,'commission',-bal,gen_random_uuid(),'gz cap0 to zero',NULL);
+  IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1) <> 0 THEN
+    RAISE EXCEPTION '1354 cap0: fixture balance must be exactly zero';
+  END IF;
+  v := public._driver_lock_state(d1);
+  IF (v->>'debt_cap')::numeric <> 0 THEN
+    RAISE EXCEPTION '1354 cap0: fixture must run at debt_cap 0, cap %', v->>'debt_cap';
+  END IF;
+  IF v->>'state' <> 'grace' THEN
+    RAISE EXCEPTION '1354 cap0: zero at debt_cap 0 inside 12h must be grace, not instant lock, state %', v->>'state';
+  END IF;
+  IF NOT public.driver_accepting_orders(d1) THEN
+    RAISE EXCEPTION '1354 cap0: zero captain at cap 0 must still accept orders during grace';
+  END IF;
+  UPDATE public.driver_commission_accounts SET grace_started_at = now() - interval '10 hours' WHERE driver_id=d1;
+  v := public._driver_lock_state(d1);
+  IF v->>'state' <> 'warning' THEN
+    RAISE EXCEPTION '1354 cap0: zero at 10:00 must warn by time, state %', v->>'state';
+  END IF;
+  UPDATE public.driver_commission_accounts SET grace_started_at = now() - interval '11 hours 59 minutes' WHERE driver_id=d1;
+  IF (public._driver_lock_state(d1)->>'state') = 'locked' THEN
+    RAISE EXCEPTION '1354 cap0: zero at 11:59 must not lock yet';
+  END IF;
+  UPDATE public.driver_commission_accounts SET grace_started_at = now() - interval '12 hours' WHERE driver_id=d1;
+  v := public._driver_lock_state(d1);
+  IF v->>'state' <> 'locked' THEN
+    RAISE EXCEPTION '1354 cap0: zero at exactly 12:00 must lock by time, state %', v->>'state';
+  END IF;
+  PERFORM public._dwallet_post(d1,'commission',-1,gen_random_uuid(),'gz cap0 real debt',NULL);
+  UPDATE public.driver_commission_accounts SET grace_started_at = now() WHERE driver_id=d1;
+  v := public._driver_lock_state(d1);
+  IF v->>'state' <> 'locked' THEN
+    RAISE EXCEPTION '1354 cap0: negative debt at cap 0 must lock instantly, state %', v->>'state';
+  END IF;
+  UPDATE public.driver_wallet_limits SET debt_cap = 500;
+  PERFORM public._dwallet_post(d1,'topup',2,NULL,'gz cap0 restore',NULL);
+END $do$;
+$s7$, '1354 captain cap0: zero by time only, real debt locks instantly');
+
+-- 8. Merchant mirror at debt_cap = 0.
+SELECT lives_ok($s8$
+DO $do$
+DECLARE m1 uuid := (SELECT v FROM _gz_fx WHERE k='m1'); v jsonb; bal numeric;
+BEGIN
+  UPDATE public.merchant_wallet_limits SET debt_cap = 0;
+  SELECT balance INTO bal FROM public.merchant_commission_accounts WHERE merchant_id=m1;
+  PERFORM public._mwallet_post(m1,'commission',-bal,gen_random_uuid(),'gz cap0 to zero',NULL);
+  IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> 0 THEN
+    RAISE EXCEPTION '1354 cap0: merchant fixture balance must be exactly zero';
+  END IF;
+  v := public._merchant_lock_state(m1);
+  IF (v->>'debt_cap')::numeric <> 0 THEN
+    RAISE EXCEPTION '1354 cap0: merchant fixture must run at debt_cap 0, cap %', v->>'debt_cap';
+  END IF;
+  IF v->>'state' <> 'grace' THEN
+    RAISE EXCEPTION '1354 cap0: merchant zero at debt_cap 0 inside 12h must be grace, not instant lock, state %', v->>'state';
+  END IF;
+  UPDATE public.merchant_commission_accounts SET grace_started_at = now() - interval '10 hours' WHERE merchant_id=m1;
+  v := public._merchant_lock_state(m1);
+  IF v->>'state' <> 'warning' THEN
+    RAISE EXCEPTION '1354 cap0: merchant zero at 10:00 must warn by time, state %', v->>'state';
+  END IF;
+  UPDATE public.merchant_commission_accounts SET grace_started_at = now() - interval '12 hours' WHERE merchant_id=m1;
+  v := public._merchant_lock_state(m1);
+  IF v->>'state' <> 'locked' THEN
+    RAISE EXCEPTION '1354 cap0: merchant zero at exactly 12:00 must lock by time, state %', v->>'state';
+  END IF;
+  PERFORM public._mwallet_post(m1,'commission',-1,gen_random_uuid(),'gz cap0 real debt',NULL);
+  UPDATE public.merchant_commission_accounts SET grace_started_at = now() WHERE merchant_id=m1;
+  v := public._merchant_lock_state(m1);
+  IF v->>'state' <> 'locked' THEN
+    RAISE EXCEPTION '1354 cap0: merchant negative debt at cap 0 must lock instantly, state %', v->>'state';
+  END IF;
+  UPDATE public.merchant_wallet_limits SET debt_cap = 500;
+  PERFORM public._mwallet_post(m1,'topup',2,NULL,'gz cap0 restore',NULL);
+END $do$;
+$s8$, '1354 merchant cap0: zero by time only, real debt locks instantly');
 
 SELECT * FROM finish();
 ROLLBACK;

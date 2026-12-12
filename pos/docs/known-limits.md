@@ -38,8 +38,16 @@ Honest list, so nobody finds them in front of a customer.
   poll is still the whole catalogue.
 - A product deleted on the platform leaves the PC within one poll, as a
   tombstone (857); a product hidden on the platform leaves with the next pull
-  (858). The shown stock can still jump back for up to 15 s after an offline
-  sale, because the pull overwrites it with the server value.
+  (858). A sale decrements the local balance in the same transaction as
+  the sale itself; the shown stock can still jump back for up to 15 s
+  after an offline sale, because the pull overwrites it with the server
+  value.
+- Selling past the local balance is allowed and warned about, never
+  blocked (no owner decision makes the till refuse it): the sale records
+  normally, the cashier gets an explicit warning naming the items, and
+  the local balance goes negative until the next pull overwrites it with
+  the server value. Untracked stock (no balance) neither decrements nor
+  warns.
 - Numbers sent as text by the server are parsed with the PC's culture; the
   server sends JSON numbers, so this is expected to be harmless, not tested on
   an Arabic-locale Windows PC.

@@ -79,29 +79,37 @@ BEGIN
      OR to_regclass('public.merchant_storefront') IS NULL THEN
     RAISE EXCEPTION '1355 aborted: a required table or view is missing';
   END IF;
-  IF to_regprocedure('public._valid_permission(text)') IS NULL
-     OR to_regprocedure('public._owner_only_permission(text)') IS NULL
-     OR to_regprocedure('public._delegable_permission(text)') IS NULL
-     OR to_regprocedure('public._is_owner_uid(uuid)') IS NULL
-     OR to_regprocedure('public._is_active_admin_uid(uuid)') IS NULL
-     OR to_regprocedure('public._merchant_region_id(uuid)') IS NULL
-     OR to_regprocedure('public._region_within(uuid,uuid)') IS NULL
-     OR to_regprocedure('public.admin_has_row_permission(text,uuid,uuid)') IS NULL
-     OR to_regprocedure('public._num_or_null(text)') IS NULL
-     OR to_regprocedure('public.is_merchant_owner(uuid)') IS NULL
-     OR to_regprocedure('public.write_audit(text,text,text,jsonb)') IS NULL
-     OR to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)') IS NULL
-     OR to_regprocedure('public.staff_create_walk_in_sale(jsonb,jsonb,uuid,numeric,uuid,uuid,text)') IS NULL
-     OR to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)') IS NULL
-     OR to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)') IS NULL
-     OR to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)') IS NULL
-     OR to_regprocedure('public.nearby_merchants(numeric,numeric,integer)') IS NULL
-     OR to_regprocedure('public.search_products_ar(text,integer)') IS NULL
-     OR to_regprocedure('public.search_merchants_ar(text,integer)') IS NULL
-     OR to_regprocedure('public.get_admin_permissions(uuid)') IS NULL
-     OR to_regprocedure('public.get_permission_matrix()') IS NULL THEN
-    RAISE EXCEPTION '1355 aborted: a required function is missing - reconcile drift before applying';
-  END IF;
+  DECLARE
+    v_sig text;
+  BEGIN
+    FOREACH v_sig IN ARRAY ARRAY[
+      'public._valid_permission(text)',
+      'public._owner_only_permission(text)',
+      'public._delegable_permission(text)',
+      'public._is_owner_uid(uuid)',
+      'public._is_active_admin_uid(uuid)',
+      'public._merchant_region_id(uuid)',
+      'public._region_within(uuid,uuid)',
+      'public.admin_has_row_permission(text,uuid,uuid)',
+      'public._num_or_null(text)',
+      'public.is_merchant_owner(uuid)',
+      'public.write_audit(text,text,text,jsonb)',
+      'public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)',
+      'public.staff_create_walk_in_sale(jsonb,jsonb,uuid,numeric,uuid,uuid,text)',
+      'public.cashier_sync_push(uuid,jsonb,uuid,text)',
+      'public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)',
+      'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)',
+      'public.nearby_merchants(numeric,numeric,integer)',
+      'public.search_products_ar(text,integer)',
+      'public.search_merchants_ar(text,integer)',
+      'public.get_admin_permissions(uuid)',
+      'public.get_permission_matrix()'
+    ] LOOP
+      IF to_regprocedure(v_sig) IS NULL THEN
+        RAISE EXCEPTION '1355 aborted: required function % is missing - reconcile drift before applying', v_sig;
+      END IF;
+    END LOOP;
+  END;
 END $pre1355$;
 
 -- ── 1. license state + append-only history ───────────────────────────────

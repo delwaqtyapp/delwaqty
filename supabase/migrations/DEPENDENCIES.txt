@@ -305,3 +305,9 @@
 # above that one: apply order, not a requires edge. On any earlier
 # state an anchor is absent and the file refuses.
 1366 requires 448 477 651 721 1355
+
+# 1372 closes the two server tip-recording paths 749 (driver_record_tip +
+# its authenticated EXECUTE grant) and 392 as re-emitted by 424b (rate_ride
+# p_tip) leave live. Its guards read those bodies and refuse on any other
+# state.
+1372 requires 392 749

@@ -2749,12 +2749,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bonus => 'Bonus';
 
   @override
-  String get tip => 'Tip';
-
-  @override
-  String get tipRecentTransactions => 'Tips (last 20 transactions)';
-
-  @override
   String get withdrawalType => 'Withdrawal';
 
   @override

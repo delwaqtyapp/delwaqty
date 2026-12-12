@@ -2733,12 +2733,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get bonus => 'مكافأة';
 
   @override
-  String get tip => 'إكرامية';
-
-  @override
-  String get tipRecentTransactions => 'إكراميات آخر 20 معاملة';
-
-  @override
   String get withdrawalType => 'سحب';
 
   @override

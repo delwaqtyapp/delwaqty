@@ -50,13 +50,11 @@ class SupabaseWalletDataSource {
 
   WalletTransaction _transactionFromRow(Map<String, dynamic> row) {
     final typeStr = row['type'] as String;
+    // No tip mapping: tips are cash outside the platform and are never
+    // recorded (Founder correction 2026-12-12); an unknown type,
+    // including any historical 'tip', falls back to payment below.
     final type = switch (typeStr) {
-      // A tip is its own wallet line (100% to the captain, no commission),
-      // never folded into a generic payment. Rows may carry it as the type
-      // or as the reference type of a debit.
-      'tip' => TransactionType.tip,
       'credit' => TransactionType.topup,
-      'debit' when row['reference_type'] == 'tip' => TransactionType.tip,
       'debit' => TransactionType.payment,
       _ => TransactionType.values.firstWhere(
         (t) => t.name == typeStr,

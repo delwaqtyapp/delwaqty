@@ -1,0 +1,265 @@
+# P|CODE|reason: migration produced-but-unmapped membership.
+# M|CODE|reason: client mapped-but-unproduced membership.
+# Reconciliation of the earlier estimate: 216 P / 82 M implied 132 mapped literals
+# with 50 producer overlap. The documented 18-helper extraction below is 127
+# mapped literals with 73 producer overlap: 23 producer matches move to M, and
+# five literals present in the earlier estimate are outside the scoped helper
+# set. Candidates inspected outside scope: WHATSAPP_NOT_CONFIGURED
+# (whatsapp_otp_sheet handles the raw RPC response); INVALID_PERMISSION
+# (permission_denials_section _failure); REGION_INVALID (home_area_provider
+# control-flow state); INVALID_PHONE and PHONE_ALREADY_REGISTERED
+# (edit_profile_page input validation). These are incidental/display-flow
+# matches, not named error/reason display helpers in the 18-helper rule.
+# ORDER_NOT_FOUND was inspected in order_chat_api: it is an extractor alias
+# yielding NOT_FOUND, not a distinct displayed code. CONFIRM_HOLDINGS is a
+# typed confirmation control, not error copy. Therefore they do not alter the
+# documented scope or baseline counts.
+# Exact accepted mismatch set snapshot. Additions and removals in either set fail.
+# The 353 dynamic/missing-code sites are a reported blind spot, never implicit members.
+P|ABOVE_CEILING|literal ok=false JSON refusal code; no scoped client mapping
+P|ALREADY_CANCELLED|literal ok=false JSON refusal code; no scoped client mapping
+P|ALREADY_CREDITED|literal ok=false JSON refusal code; no scoped client mapping
+P|ALREADY_DECIDED|literal ok=false JSON refusal code; no scoped client mapping
+P|ALREADY_DISPUTED|literal ok=false JSON refusal code; no scoped client mapping
+P|ALREADY_HIDDEN|literal ok=false JSON refusal code; no scoped client mapping
+P|ALREADY_PROCESSED|literal ok=false JSON refusal code; no scoped client mapping
+P|ALREADY_RELEASED|literal ok=false JSON refusal code; no scoped client mapping
+P|ALREADY_STARTED|literal ok=false JSON refusal code; no scoped client mapping
+P|ALREADY_TIPPED|literal ok=false JSON refusal code; no scoped client mapping
+P|ALREADY_UNDONE|literal ok=false JSON refusal code; no scoped client mapping
+P|AMOUNT_EXCEEDS_ORDER_TOTAL|literal ok=false JSON refusal code; no scoped client mapping
+P|AMOUNT_EXCEEDS_REMAINING|literal ok=false JSON refusal code; no scoped client mapping
+P|AMOUNT_TOO_HIGH|literal ok=false JSON refusal code; no scoped client mapping
+P|APPEAL_ALREADY_PENDING|literal ok=false JSON refusal code; no scoped client mapping
+P|APPROVED_PAYOUT|literal ok=false JSON refusal code; no scoped client mapping
+P|BAD_ACTION|literal ok=false JSON refusal code; no scoped client mapping
+P|BAD_KEY|literal ok=false JSON refusal code; no scoped client mapping
+P|BAD_OP|literal ok=false JSON refusal code; no scoped client mapping
+P|BAD_QTY|literal ok=false JSON refusal code; no scoped client mapping
+P|BAD_RULE|literal ok=false JSON refusal code; no scoped client mapping
+P|BATCH_NOT_IN_SCOPE|literal ok=false JSON refusal code; no scoped client mapping
+P|BELOW_RESERVED|literal ok=false JSON refusal code; no scoped client mapping
+P|BELOW_ZERO|literal ok=false JSON refusal code; no scoped client mapping
+P|CARRIED_SHORTFALL_NOT_PAYABLE_BY_CODE|literal ok=false JSON refusal code; no scoped client mapping
+P|CEILING_CHANGED|literal ok=false JSON refusal code; no scoped client mapping
+P|CHALLENGE_REQUIRED|literal ok=false JSON refusal code; no scoped client mapping
+P|CODE_ALREADY_USED|literal ok=false JSON refusal code; no scoped client mapping
+P|CODE_GEN_FAILED|literal ok=false JSON refusal code; no scoped client mapping
+P|CODE_NOT_FOUND|literal ok=false JSON refusal code; no scoped client mapping
+P|CONFIRM_HOLDINGS|literal ok=false JSON refusal code; no scoped client mapping
+P|CONFIRM_MISMATCH|literal ok=false JSON refusal code; no scoped client mapping
+P|CONFLICT|literal ok=false JSON refusal code; no scoped client mapping
+P|DELIVERY_PROVEN|literal ok=false JSON refusal code; no scoped client mapping
+P|DERIVED_KEY|literal ok=false JSON refusal code; no scoped client mapping
+P|DETAILS_TOO_LONG|literal ok=false JSON refusal code; no scoped client mapping
+P|DIRECT_NOT_ENABLED|literal ok=false JSON refusal code; no scoped client mapping
+P|DRIVER_INELIGIBLE|literal ok=false JSON refusal code; no scoped client mapping
+P|DRIVER_RETARGETED|literal ok=false JSON refusal code; no scoped client mapping
+P|DUPLICATE_LINE|literal ok=false JSON refusal code; no scoped client mapping
+P|ENTITY_REQUIRED|literal ok=false JSON refusal code; no scoped client mapping
+P|EXTENSION_ALREADY_REQUESTED_TODAY|literal ok=false JSON refusal code; no scoped client mapping
+P|FORBIDDEN_INTERNAL_ONLY|literal ok=false JSON refusal code; no scoped client mapping
+P|GLOBAL_REQUIRED|literal ok=false JSON refusal code; no scoped client mapping
+P|GRACE_EXHAUSTED|literal ok=false JSON refusal code; no scoped client mapping
+P|HOLDER_NOT_FOUND|literal ok=false JSON refusal code; no scoped client mapping
+P|IDEMPOTENCY_CONFLICT|literal ok=false JSON refusal code; no scoped client mapping
+P|INSUFFICIENT_INSURANCE|literal ok=false JSON refusal code; no scoped client mapping
+P|INSURANCE_INSUFFICIENT|literal ok=false JSON refusal code; no scoped client mapping
+P|INSURANCE_RESERVED|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_ACCOUNT|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_ACCOUNT_IDENTIFIER|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_ACTION|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_AMOUNTS|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_APPROVER|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_CODE|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_CONFIRM_MINUTES|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_DECISION|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_DISPLAY_NAME|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_FEE|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_IDEMPOTENCY_KEY|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_ITEMS|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_KEY|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_LIFECYCLE|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_LIMIT|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_LIMITS|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_METHOD|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_MINUTES|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_MODE|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_MODEL|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_OP|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_OR_EXPIRED_OTP|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_OUTCOME|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_PARTY|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_PARTY_SIZE|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_PERMISSION|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_PHONE|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_PURPOSE|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_QUOTE_TTL|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_REASON|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_REFERENCE|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_REFERENCE_TYPE|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_REQUEST|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_REQUEST_ID|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_SOURCE|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_TIME|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_TOTAL|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_USER|literal ok=false JSON refusal code; no scoped client mapping
+P|INVALID_VALUE|literal ok=false JSON refusal code; no scoped client mapping
+P|KEY_REQUIRED|literal ok=false JSON refusal code; no scoped client mapping
+P|KEY_REUSED|literal ok=false JSON refusal code; no scoped client mapping
+P|LEDGER_NOT_RECONCILED|literal ok=false JSON refusal code; no scoped client mapping
+P|LINE_NOT_FOUND|literal ok=false JSON refusal code; no scoped client mapping
+P|LIVE_ORDERS|literal ok=false JSON refusal code; no scoped client mapping
+P|LOCKED|literal ok=false JSON refusal code; no scoped client mapping
+P|MERCHANT_ONLY_STATUS|literal ok=false JSON refusal code; no scoped client mapping
+P|MERCHANT_RETARGETED|literal ok=false JSON refusal code; no scoped client mapping
+P|MERCHANT_STATUS_FORBIDDEN|literal ok=false JSON refusal code; no scoped client mapping
+P|METHOD_MISMATCH|literal ok=false JSON refusal code; no scoped client mapping
+P|MISSING_DOCUMENTS|literal ok=false JSON refusal code; no scoped client mapping
+P|MISSING_ID|literal ok=false JSON refusal code; no scoped client mapping
+P|MISSING_IDEMPOTENCY_KEY|literal ok=false JSON refusal code; no scoped client mapping
+P|MISSING_MERCHANT_ORDER_ID|literal ok=false JSON refusal code; no scoped client mapping
+P|NOTE_TOO_LONG|literal ok=false JSON refusal code; no scoped client mapping
+P|NOTHING_TO_RETURN|literal ok=false JSON refusal code; no scoped client mapping
+P|NOT_AN_ADMIN_SETTLEMENT|literal ok=false JSON refusal code; no scoped client mapping
+P|NOT_AUTHENTICATED|literal ok=false JSON refusal code; no scoped client mapping
+P|NOT_A_DRIVER_OR_MERCHANT|literal ok=false JSON refusal code; no scoped client mapping
+P|NOT_CASH|literal ok=false JSON refusal code; no scoped client mapping
+P|NOT_DEMO|literal ok=false JSON refusal code; no scoped client mapping
+P|NOT_DUTY_ADMIN|literal ok=false JSON refusal code; no scoped client mapping
+P|NOT_HIDDEN|literal ok=false JSON refusal code; no scoped client mapping
+P|NOT_IN_DEBT|literal ok=false JSON refusal code; no scoped client mapping
+P|NOT_OPEN|literal ok=false JSON refusal code; no scoped client mapping
+P|NOT_PENDING|literal ok=false JSON refusal code; no scoped client mapping
+P|NOT_REFUSABLE|literal ok=false JSON refusal code; no scoped client mapping
+P|NO_ACCEPTED_QUOTE|literal ok=false JSON refusal code; no scoped client mapping
+P|NO_CODE|literal ok=false JSON refusal code; no scoped client mapping
+P|NO_DRIVER|literal ok=false JSON refusal code; no scoped client mapping
+P|NO_OPEN_OBLIGATIONS|literal ok=false JSON refusal code; no scoped client mapping
+P|NO_OPEN_QUOTE|literal ok=false JSON refusal code; no scoped client mapping
+P|NO_OPEN_SHIFT|literal ok=false JSON refusal code; no scoped client mapping
+P|NO_ORDERS|literal ok=false JSON refusal code; no scoped client mapping
+P|NO_PENDING_REQUEST|literal ok=false JSON refusal code; no scoped client mapping
+P|NO_PROVIDER|literal ok=false JSON refusal code; no scoped client mapping
+P|NO_REGION|literal ok=false JSON refusal code; no scoped client mapping
+P|NO_RIDE|literal ok=false JSON refusal code; no scoped client mapping
+P|NO_SLOT|literal ok=false JSON refusal code; no scoped client mapping
+P|OBLIGATION_OVERDUE|literal ok=false JSON refusal code; no scoped client mapping
+P|ORDER_CANCELLED|literal ok=false JSON refusal code; no scoped client mapping
+P|ORDER_HAS_NO_CUSTOMER|literal ok=false JSON refusal code; no scoped client mapping
+P|ORDER_NOT_FOUND|literal ok=false JSON refusal code; no scoped client mapping
+P|ORDER_NOT_PAID|literal ok=false JSON refusal code; no scoped client mapping
+P|ORDER_NOT_PAYABLE|literal ok=false JSON refusal code; no scoped client mapping
+P|ORDER_REFUNDED|literal ok=false JSON refusal code; no scoped client mapping
+P|ORDER_REQUIRED|literal ok=false JSON refusal code; no scoped client mapping
+P|OTHER_FLOW_IN_USE|literal ok=false JSON refusal code; no scoped client mapping
+P|OUT_OF_RANGE|literal ok=false JSON refusal code; no scoped client mapping
+P|OWNER_ALREADY_AUTHORIZED|literal ok=false JSON refusal code; no scoped client mapping
+P|OWNER_CANNOT_BE_REVOKED|literal ok=false JSON refusal code; no scoped client mapping
+P|PAST_SLOT|literal ok=false JSON refusal code; no scoped client mapping
+P|PAYMENT_STATUS_FORBIDDEN|literal ok=false JSON refusal code; no scoped client mapping
+P|PHONE_ALREADY_REGISTERED|literal ok=false JSON refusal code; no scoped client mapping
+P|PHONE_NOT_VERIFIED|literal ok=false JSON refusal code; no scoped client mapping
+P|PLATFORM_ENTITY_MUST_BE_NULL|literal ok=false JSON refusal code; no scoped client mapping
+P|PROOF_PATH_FORBIDDEN|literal ok=false JSON refusal code; no scoped client mapping
+P|PROVIDER_NOT_FOUND|literal ok=false JSON refusal code; no scoped client mapping
+P|PROVIDER_UNAVAILABLE|literal ok=false JSON refusal code; no scoped client mapping
+P|QTY_EXCEEDS_REFUNDABLE|literal ok=false JSON refusal code; no scoped client mapping
+P|RECEIPT_NOT_IN_SCOPE|literal ok=false JSON refusal code; no scoped client mapping
+P|REFERENCE_REQUIRED|literal ok=false JSON refusal code; no scoped client mapping
+P|REFUND_ALREADY_CREDITED|literal ok=false JSON refusal code; no scoped client mapping
+P|REFUND_EXCEEDS_ORDER_TOTAL|literal ok=false JSON refusal code; no scoped client mapping
+P|REGION_FORBIDDEN|literal ok=false JSON refusal code; no scoped client mapping
+P|REGION_INVALID|literal ok=false JSON refusal code; no scoped client mapping
+P|REGION_UNKNOWN|literal ok=false JSON refusal code; no scoped client mapping
+P|REGION_UNRESOLVED|literal ok=false JSON refusal code; no scoped client mapping
+P|REMITTANCE_OVERDUE|literal ok=false JSON refusal code; no scoped client mapping
+P|REQUEST_PENDING|literal ok=false JSON refusal code; no scoped client mapping
+P|RESERVATIONS_DISABLED|literal ok=false JSON refusal code; no scoped client mapping
+P|RETURN_NOT_FOUND|literal ok=false JSON refusal code; no scoped client mapping
+P|RIDE_NOT_FOUND|literal ok=false JSON refusal code; no scoped client mapping
+P|SALE_NOT_FOUND|literal ok=false JSON refusal code; no scoped client mapping
+P|SALE_VOIDED|literal ok=false JSON refusal code; no scoped client mapping
+P|SANCTION_NOT_ACTIVE|literal ok=false JSON refusal code; no scoped client mapping
+P|SELF_ADJUST|literal ok=false JSON refusal code; no scoped client mapping
+P|SELF_APPROVAL|literal ok=false JSON refusal code; no scoped client mapping
+P|SELF_GRANT_NOT_ALLOWED|literal ok=false JSON refusal code; no scoped client mapping
+P|SELF_REFERRAL|literal ok=false JSON refusal code; no scoped client mapping
+P|SELF_REJECT_NOT_ALLOWED|literal ok=false JSON refusal code; no scoped client mapping
+P|SEND_CODE_VIA_WHATSAPP|literal ok=false JSON refusal code; no scoped client mapping
+P|SEPARATION_OF_DUTY|literal ok=false JSON refusal code; no scoped client mapping
+P|SLOT_TAKEN|literal ok=false JSON refusal code; no scoped client mapping
+P|SOURCE_NOT_ALLOWED|literal ok=false JSON refusal code; no scoped client mapping
+P|START_TRIP_FAILED|literal ok=false JSON refusal code; no scoped client mapping
+P|STOCK_NOT_TRACKED|literal ok=false JSON refusal code; no scoped client mapping
+P|TOKEN_EXPIRED|literal ok=false JSON refusal code; no scoped client mapping
+P|TOKEN_INVALID|literal ok=false JSON refusal code; no scoped client mapping
+P|TRANSFER_WINDOW_REQUIRED|literal ok=false JSON refusal code; no scoped client mapping
+P|UNDO_SHIFT_CLOSED|literal ok=false JSON refusal code; no scoped client mapping
+P|UNKNOWN_KEY|literal ok=false JSON refusal code; no scoped client mapping
+P|UNPAID_BALANCE|literal ok=false JSON refusal code; no scoped client mapping
+P|USE_REAPPLY|literal ok=false JSON refusal code; no scoped client mapping
+P|WALLET_MOVEMENT|literal ok=false JSON refusal code; no scoped client mapping
+P|WHATSAPP_NOT_CONFIGURED|literal ok=false JSON refusal code; no scoped client mapping
+P|WINDOW_CLOSED|literal ok=false JSON refusal code; no scoped client mapping
+P|WITHDRAWAL_SUSPENDED|literal ok=false JSON refusal code; no scoped client mapping
+P|WRONG_MERCHANT|literal ok=false JSON refusal code; no scoped client mapping
+P|WRONG_PAYMENT_METHOD|literal ok=false JSON refusal code; no scoped client mapping
+P|ZERO_VALUE|literal ok=false JSON refusal code; no scoped client mapping
+P|ZERO_VALUE_LINE|literal ok=false JSON refusal code; no scoped client mapping
+P|ZERO_VALUE_NOT_ZERO|literal ok=false JSON refusal code; no scoped client mapping
+M|ACCOUNT_SUSPENDED|RAISE EXCEPTION literal producer, excluded form
+M|ACTIVE_VEHICLE_REQUIRED|static JSON reason response, excluded from ok=false code key corpus
+M|ALREADY_CLOSED|order-chat mapper, producer form outside corpus; exact producer unresolved
+M|ALREADY_COMPLAINED|order-chat mapper, producer form outside corpus; exact producer unresolved
+M|BAD_TRANSFER_REFERENCE|POS mapper, producer form outside corpus; exact producer unresolved
+M|BELOW_MIN_ORDER|RAISE EXCEPTION literal producer, excluded form
+M|CARD_PAYMENT_NOT_AVAILABLE|RAISE EXCEPTION literal producer, excluded form
+M|CASHIER_LICENSE_REQUIRED|POS mapper, producer form outside corpus; exact producer unresolved
+M|CASH_TENDERED_SHORT|POS mapper, producer form outside corpus; exact producer unresolved
+M|COMMISSION_RATE_MISSING|RAISE EXCEPTION literal producer, excluded form
+M|DELIVERY_NOT_ASSIGNED|unresolved producer; triage required
+M|DELIVERY_OUT_OF_ZONE|RAISE EXCEPTION literal producer, excluded form
+M|DOCUMENT_NOT_FOUND|static JSON reason response, excluded from ok=false code key corpus
+M|DRIVER_NOT_FOUND|static JSON reason response, excluded from ok=false code key corpus
+M|DUPLICATE_DRIVER_NATIONAL_ID|unresolved producer; triage required
+M|DUPLICATE_DRIVER_PHONE|unresolved producer; triage required
+M|DUPLICATE_IDENTITY|static JSON reason response, excluded from ok=false code key corpus
+M|DUPLICATE_NATIONAL_ID|static JSON reason response, excluded from ok=false code key corpus
+M|EMPTY_CART|RAISE EXCEPTION literal producer, excluded form
+M|EXPIRY_REQUIRED|static JSON reason response, excluded from ok=false code key corpus
+M|IDEMPOTENCY_MISMATCH|RAISE EXCEPTION literal producer, excluded form
+M|IDENTITY_DOCUMENT_MISSING|static JSON reason response, excluded from ok=false code key corpus
+M|IDENTITY_DOCUMENT_REQUIRED|unresolved producer; triage required
+M|INSUFFICIENT_STOCK|RAISE EXCEPTION literal producer, excluded form
+M|INSUFFICIENT_WALLET_BALANCE|RAISE EXCEPTION literal producer, excluded form
+M|INSURANCE_DISABLED|RAISE EXCEPTION literal in 853 and 1227; excluded producer form
+M|INVALID_CATEGORY|order-chat mapper, producer form outside corpus; exact producer unresolved
+M|INVALID_MODIFIER|POS mapper, producer form outside corpus; exact producer unresolved
+M|INVALID_PRICE|booking mapper, producer form outside corpus; exact producer unresolved
+M|INVALID_QUANTITY|POS mapper, producer form outside corpus; exact producer unresolved
+M|INVALID_RATING|order-chat mapper, producer form outside corpus; exact producer unresolved
+M|MERCHANT_ACCOUNT_SUSPENDED|POS mapper, producer form outside corpus; exact producer unresolved
+M|MISSING_DELIVERY_LOCATION|RAISE EXCEPTION literal producer, excluded form
+M|MODIFIER_MAX_EXCEEDED|RAISE EXCEPTION literal producer, excluded form
+M|NATIONAL_ID_NUMBER_INVALID|static JSON reason response, excluded from ok=false code key corpus
+M|NATIONAL_ID_NUMBER_REQUIRED|static JSON reason response, excluded from ok=false code key corpus
+M|NOT_RATEABLE_YET|order-chat mapper, producer form outside corpus; exact producer unresolved
+M|NOT_YOUR_BOOKING|booking mapper, producer form outside corpus; exact producer unresolved
+M|OFFERS_ON_HOLD|unresolved producer; triage required
+M|ORDER_CHAT_CLOSED|order-chat mapper, producer form outside corpus; exact producer unresolved
+M|ORDER_NOT_ACTIVE|order-chat mapper, producer form outside corpus; exact producer unresolved
+M|PHONE_REQUIRED|static JSON reason response, excluded from ok=false code key corpus
+M|PRICE_PROVIDER_ONLY|booking mapper, producer form outside corpus; exact producer unresolved
+M|PRICE_REQUIRED|booking mapper, producer form outside corpus; exact producer unresolved
+M|PRODUCT_UNAVAILABLE|RAISE EXCEPTION literal producer, excluded form
+M|RECIPIENT_NAME_REQUIRED|RAISE EXCEPTION literal producer, excluded form
+M|RECIPIENT_PHONE_REQUIRED|RAISE EXCEPTION literal producer, excluded form
+M|REQUIRED_DOCUMENTS_MISSING|static JSON reason response, excluded from ok=false code key corpus
+M|REQUIRED_MODIFIER_MISSING|RAISE EXCEPTION literal producer, excluded form
+M|STOCK_RECORDS_INCOMPLETE|RAISE EXCEPTION literal producer, excluded form
+M|TOO_MANY_ITEMS|POS mapper, producer form outside corpus; exact producer unresolved
+M|TOO_MANY_MODIFIERS|POS mapper, producer form outside corpus; exact producer unresolved
+M|WALLET_DEBT|unresolved producer; triage required
+M|WALLET_PAYMENT_NOT_AVAILABLE|RAISE EXCEPTION literal producer, excluded form

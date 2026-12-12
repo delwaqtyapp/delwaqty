@@ -17,6 +17,8 @@ String insuranceErrorText(AppLocalizations l10n, Object? e) {
   final code = e is InsuranceException ? e.code : '';
   return switch (code) {
     'INSURANCE_DISABLED' => l10n.insInsuranceIsStoppedRightNow,
+    'MERCHANT_INSURANCE_OFF' => l10n.insInsuranceIsStoppedRightNow,
+    'CAPTAIN_INSURANCE_OFF' => l10n.insInsuranceIsStoppedRightNow,
     'INVALID_AMOUNT' => l10n.insTheAmountIsNotValid,
     'PROOF_REQUIRED' => l10n.insAddTheTransferScreenshotFirst,
     'INVALID_PROOF' => l10n.insTheTransferImageWasNot,

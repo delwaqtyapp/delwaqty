@@ -114,6 +114,7 @@ SELECT p.id,
        p.order_id,
        p.ride_id,
        p.driver_id,
+       d.user_id AS driver_user_id,
        p.kind,
        p.amount,
        p.captain_share,
@@ -125,6 +126,7 @@ SELECT p.id,
        (now() - p.created_at) AS outstanding_for
   FROM public.merchant_penalties p
   LEFT JOIN public.merchants m ON m.id = p.merchant_id
+  LEFT JOIN public.drivers d ON d.id = p.driver_id
  WHERE p.state = 'outstanding';
 
 COMMENT ON VIEW public.merchant_penalties_outstanding IS
@@ -182,6 +184,20 @@ BEGIN
   SELECT * INTO v_row FROM public.merchant_penalties WHERE id = p_penalty_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'penalty_id', p_penalty_id);
+  END IF;
+  -- A party to the penalty does not settle it (security HOLD F1-a on
+  -- #1899): the penalty's driver settling his own claim, or the shop's
+  -- owner settling his own debt, is self-dealing in the money path. The
+  -- check sits under the row lock, before any state answer, so a party
+  -- learns nothing about the penalty's progress either. It moves no money
+  -- today only because the debit stub refuses; the check must exist
+  -- before that stub is replaced.
+  IF EXISTS (SELECT 1 FROM public.merchants m
+              WHERE m.id = v_row.merchant_id AND m.owner_user_id = v_uid)
+     OR (v_row.driver_id IS NOT NULL AND EXISTS (
+           SELECT 1 FROM public.drivers d
+            WHERE d.id = v_row.driver_id AND d.user_id = v_uid)) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'PARTY_FORBIDDEN', 'penalty_id', v_row.id);
   END IF;
   -- Authority (owner ruling 2026-12-05, recorded in 1174): is_admin() alone
   -- is not authority to settle a shop's debt. Settling requires the
@@ -267,6 +283,7 @@ SELECT p.id,
        p.order_id,
        p.ride_id,
        p.driver_id,
+       d.user_id AS driver_user_id,
        p.kind,
        p.amount,
        p.captain_share,
@@ -281,6 +298,7 @@ SELECT p.id,
        (now() - p.objected_at) AS waiting_for
   FROM public.merchant_penalties p
   LEFT JOIN public.merchants m ON m.id = p.merchant_id
+  LEFT JOIN public.drivers d ON d.id = p.driver_id
  WHERE p.state = 'disputed';
 
 COMMENT ON VIEW public.merchant_penalties_pending_review IS
@@ -295,7 +313,8 @@ CREATE OR REPLACE FUNCTION public.admin_list_merchant_penalties(
                 driver_id uuid, amount numeric, captain_share numeric,
                 platform_share numeric, currency text, state text, reason text,
                 accepted_distance_km numeric, arrival_distance_m numeric,
-                objection_note text, objected_at timestamptz, created_at timestamptz)
+                objection_note text, objected_at timestamptz, created_at timestamptz,
+                owner_user_id uuid, driver_user_id uuid)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -307,13 +326,16 @@ BEGIN
   -- Visibility follows 1174's read: any active admin may read the queue,
   -- but a scoped admin sees his own region only - the split and the
   -- objection notes in these rows are not every region's to read (H2).
+  -- owner_user_id and driver_user_id ride along so the reviewing admin can
+  -- see a circular claim (both sides one user) before deciding it (F1-b).
   RETURN QUERY
     SELECT p.id, p.merchant_id, m.name, p.order_id, p.driver_id, p.amount,
            p.captain_share, p.platform_share, p.currency, p.state, p.reason,
            p.accepted_distance_km, p.arrival_distance_m, p.objection_note,
-           p.objected_at, p.created_at
+           p.objected_at, p.created_at, m.owner_user_id, d.user_id
       FROM public.merchant_penalties p
       LEFT JOIN public.merchants m ON m.id = p.merchant_id
+      LEFT JOIN public.drivers d ON d.id = p.driver_id
      WHERE p.state = p_state
        AND public._region_in_scope(auth.uid(), public._merchant_region(p.merchant_id))
      ORDER BY COALESCE(p.objected_at, p.created_at)
@@ -358,6 +380,19 @@ BEGIN
   SELECT * INTO v_row FROM public.merchant_penalties WHERE id = p_penalty_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'penalty_id', p_penalty_id);
+  END IF;
+  -- A party to the penalty does not decide it (security HOLD F1-a on
+  -- #1899). An admin who is the penalty's driver accepting his own
+  -- disputed claim is the self-execution the acknowledgement door refuses,
+  -- returning through the decision door for anyone holding both roles; an
+  -- admin who owns the shop deciding his own penalty is the same conflict
+  -- from the other side. Under the row lock, before any state answer.
+  IF EXISTS (SELECT 1 FROM public.merchants m
+              WHERE m.id = v_row.merchant_id AND m.owner_user_id = v_uid)
+     OR (v_row.driver_id IS NOT NULL AND EXISTS (
+           SELECT 1 FROM public.drivers d
+            WHERE d.id = v_row.driver_id AND d.user_id = v_uid)) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'PARTY_FORBIDDEN', 'penalty_id', v_row.id);
   END IF;
   -- Authority (owner ruling 2026-12-05, recorded in 1174): ruling on a
   -- captain's debt requires the resolve permission scoped to the shop's
@@ -719,6 +754,25 @@ BEGIN
   v_def := pg_get_functiondef('public.admin_list_merchant_penalties(text,integer)'::regprocedure);
   IF position('_region_in_scope' in v_def) = 0 THEN
     RAISE EXCEPTION '1339 postcheck: admin_list_merchant_penalties no longer filters by region scope, so a scoped admin reads every region''s splits and objections';
+  END IF;
+  -- a party to the penalty neither decides nor settles it: the driver
+  -- accepting his own claim through the decision door is the
+  -- self-execution the acknowledgement door refuses
+  v_def := pg_get_functiondef('public.admin_decide_merchant_penalty(uuid,text,text)'::regprocedure);
+  IF position('PARTY_FORBIDDEN' in v_def) = 0 THEN
+    RAISE EXCEPTION '1339 postcheck: admin_decide_merchant_penalty no longer refuses a party admin, so a driver-admin can accept his own claim';
+  END IF;
+  v_def := pg_get_functiondef('public.admin_settle_merchant_penalty(uuid,text)'::regprocedure);
+  IF position('PARTY_FORBIDDEN' in v_def) = 0 THEN
+    RAISE EXCEPTION '1339 postcheck: admin_settle_merchant_penalty no longer refuses a party admin, so a party can settle his own penalty once the debit goes live';
+  END IF;
+  -- the review surfaces expose both parties' user ids, so a circular
+  -- claim (owner == driver) is visible to the admin asked to decide it
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public'
+                    AND table_name = 'merchant_penalties_pending_review'
+                    AND column_name = 'driver_user_id') THEN
+    RAISE EXCEPTION '1339 postcheck: the pending-review queue no longer exposes driver_user_id, so a circular claim is invisible to its reviewer';
   END IF;
 
   IF NOT EXISTS (

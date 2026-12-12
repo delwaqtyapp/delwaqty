@@ -413,6 +413,24 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_EXECUTABLE',
                               'penalty_id', v_row.id, 'state', v_row.state);
   END IF;
+  -- A circular claim never executes (security HOLD F1-b on #1899). When the
+  -- shop's owner and the penalty's driver are the same auth user there is
+  -- no arm's-length dispute to review: the arrival evidence is
+  -- self-supplied, the cancel self-issued, the objection self-filed, and
+  -- execution would credit 15 of real earnings against a 20 debt the
+  -- debit cannot yet collect - a repeatable manufactured-event payout, one
+  -- per order. The refusal lives here, in the one money path, so neither
+  -- door can execute it; reject remains the admin's decision for such
+  -- rows, and the acknowledgement door already refuses the driver himself.
+  IF v_row.driver_id IS NOT NULL AND EXISTS (
+       SELECT 1
+         FROM public.merchants m
+         JOIN public.drivers d ON d.id = v_row.driver_id
+        WHERE m.id = v_row.merchant_id
+          AND m.owner_user_id = d.user_id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'CIRCULAR_CLAIM',
+                              'penalty_id', v_row.id, 'state', v_row.state);
+  END IF;
 
   UPDATE public.merchant_penalties
      SET state = 'outstanding',
@@ -1474,6 +1492,14 @@ BEGIN
    WHERE oid = 'public.merchant_ack_merchant_penalty(uuid)'::regprocedure;
   IF position('SELF_ACK_FORBIDDEN' in v_src) = 0 THEN
     RAISE EXCEPTION '1338 postcheck: merchant_ack_merchant_penalty no longer refuses the penalty''s own driver, so an owner-captain can acknowledge his own claim';
+  END IF;
+  -- execution itself refuses a circular claim (owner == driver), so no
+  -- door - acknowledgement or admin accept - can credit a manufactured
+  -- event; reject is the only decision such a row can receive
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = 'public._execute_merchant_penalty(uuid,uuid,text,text)'::regprocedure;
+  IF position('CIRCULAR_CLAIM' in v_src) = 0 THEN
+    RAISE EXCEPTION '1338 postcheck: _execute_merchant_penalty no longer refuses a circular claim, so an owner-captain can manufacture a penalty and be credited for it';
   END IF;
   -- the customer-cancel guard locks the order's rides before reading
   -- arrival, serialising it against driver_arrive's row lock; without the

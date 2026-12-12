@@ -149,10 +149,12 @@ BEGIN
   ASSERT n = 2, '1339 H2: the in-region admin must see both disputed penalties, found '||n;
   -- settle authority passes; the debit stub still refuses, row stays owed
   v := public.admin_settle_merchant_penalty(pO, 'region A settles');
+  PERFORM set_config('role', 'none', true);
   ASSERT (v->>'code') = 'INSURANCE_NOT_LIVE',
     '1339 H2: the in-region settle must pass authority and meet the debit refusal, got '||v::text;
   ASSERT (SELECT state FROM public.merchant_penalties WHERE id = pO) = 'outstanding',
     '1339 H2: the refused debit marked the penalty collected';
+  PERFORM set_config('role', 'authenticated', true);
   v := public.admin_decide_merchant_penalty(pD, 'accept', 'evidence checks out');
   ASSERT COALESCE((v->>'ok')::boolean, false) AND (v->>'code') = 'EXECUTED',
     '1339 H2: the in-region accept must execute, got '||v::text;

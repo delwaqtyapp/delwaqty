@@ -38,10 +38,16 @@ namespace Delwaqty.Pos.Wpf
             public string DisplayStock { get; set; }
             public string Barcode { get; set; }
             public decimal Price;
+            /// <summary>The gate counts this product as medicine (flag, name, or category).</summary>
+            public bool IsMedicine;
         }
 
         private readonly ActivationService _activation;
         private readonly ActivationState _state;
+        /// <summary>The sealed pharmacy-licence stamp, refreshed each sync
+        /// cycle; the sale builder and the creator read this same object,
+        /// so a revoke lands on the next AddLine and at Close.</summary>
+        private readonly PharmacyLicenseContext _pharmacyLicense;
         /// <summary>Set by the account-first startup: used to keep the clock
         /// and the subscription fresh while running local-only.</summary>
         internal AccountContext Accounts;
@@ -112,6 +118,8 @@ namespace Delwaqty.Pos.Wpf
             _activation = activation;
             _dataDir = activation.CurrentScopeDir;
             _state = state;
+            _pharmacyLicense = PharmacyLicenseContext.FromState(state);
+            _sale.LicenseContext = _pharmacyLicense;
             _drawer = Delwaqty.Pos.Core.Drawer.DrawerSettings.Load(_dataDir);
 
             _sync = new SyncClient(PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, _http.Client);
@@ -325,13 +333,20 @@ namespace Delwaqty.Pos.Wpf
 
         // ==================== SELL ====================
 
-        private List<SearchRow> DoSearch(string q)
+        private List<SearchRow> DoSearch(string q, bool forSale)
         {
             var rows = new List<SearchRow>();
             if (string.IsNullOrWhiteSpace(q) || q.Trim().Length < 2) return rows;
+            // On revoke (or any unapproved stamp) medicine disappears from
+            // selling: the sale search hides it, while the stock search
+            // keeps it visible — the catalogue row stays for receipts and
+            // counts, marked unsellable by the gate at AddLine/Close.
+            var medicineSellable = _pharmacyLicense.MedicineSellingAllowed;
             // Store products first (stock + store price)...
             foreach (var h in _products.Search(q, 15))
             {
+                var isMedicine = MedicineGate.IsMedicineProduct(h.Product);
+                if (forSale && isMedicine && !medicineSellable) continue;
                 rows.Add(new SearchRow
                 {
                     ProductId = h.Product.Id,
@@ -342,6 +357,7 @@ namespace Delwaqty.Pos.Wpf
                     DisplayStock = h.Product.Stock.HasValue ? h.Product.Stock.Value.ToString("0.##") : "-",
                     Barcode = h.Product.Barcode,
                     Price = h.Product.Price,
+                    IsMedicine = isMedicine,
                 });
             }
             return rows;
@@ -349,7 +365,7 @@ namespace Delwaqty.Pos.Wpf
 
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
-            SearchResults.ItemsSource = DoSearch(SearchBox.Text);
+            SearchResults.ItemsSource = DoSearch(SearchBox.Text, true);
         }
 
         private void SearchBox_KeyDown(object sender, KeyEventArgs e)
@@ -377,6 +393,10 @@ namespace Delwaqty.Pos.Wpf
                 Name = row.DisplayName,
                 Qty = 1,
                 UnitPrice = row.Price,
+                // A catalogue medicine (flag or category) rings as a
+                // declared medicine line, so the licence gate judges it
+                // even when its name is plain.
+                DeclaredMedicine = row.IsMedicine,
             };
             try
             {
@@ -520,10 +540,24 @@ namespace Delwaqty.Pos.Wpf
         private bool EnsureCartSellable()
         {
             var blocked = CartAvailabilityCheck.BlockedLines(_sale.Lines, _products.ById);
-            if (blocked.Count == 0) return true;
-            MessageBox.Show(this, CartAvailabilityCheck.RefusalMessage(blocked),
-                "صنف لم يعد متاحاً", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return false;
+            if (blocked.Count > 0)
+            {
+                MessageBox.Show(this, CartAvailabilityCheck.RefusalMessage(blocked),
+                    "صنف لم يعد متاحاً", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+            // A licence revoke that landed while this cart was open blocks
+            // its medicine lines here, by name, before the payment dialog;
+            // the rest of the cart is untouched. Close() re-checks as the
+            // last defence.
+            var medicineBlocked = MedicineCartCheck.BlockedLines(_sale.Lines, _pharmacyLicense);
+            if (medicineBlocked.Count > 0)
+            {
+                MessageBox.Show(this, MedicineCartCheck.RefusalMessage(medicineBlocked, _pharmacyLicense),
+                    "بيع الأدوية واقف", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+            return true;
         }
 
         private async System.Threading.Tasks.Task PayCoreAsync()
@@ -588,9 +622,9 @@ namespace Delwaqty.Pos.Wpf
                     "تنبيه مخزون", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             // The balances on screen just moved: re-read them.
-            SearchResults.ItemsSource = DoSearch(SearchBox.Text);
+            SearchResults.ItemsSource = DoSearch(SearchBox.Text, true);
             if (!string.IsNullOrWhiteSpace(StockSearchBox.Text))
-                StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
+                StockResults.ItemsSource = DoSearch(StockSearchBox.Text, false);
 
             var receiptCtx = new ReceiptBuilder.Context
             {
@@ -683,7 +717,7 @@ namespace Delwaqty.Pos.Wpf
 
         private void StockSearch_TextChanged(object sender, TextChangedEventArgs e)
         {
-            StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
+            StockResults.ItemsSource = DoSearch(StockSearchBox.Text, false);
         }
 
         private void RecordCount_Click(object sender, RoutedEventArgs e)
@@ -710,22 +744,23 @@ namespace Delwaqty.Pos.Wpf
             }
             StatusText.Text = "سُجل جرد: " + row.DisplayName;
             UpdateSyncBadge();
-            StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
+            StockResults.ItemsSource = DoSearch(StockSearchBox.Text, false);
         }
 
         private void AddProduct_Click(object sender, RoutedEventArgs e)
         {
-            var creator = new ProductCreator(_sync, _state.MerchantId, _state.LocalOnly);
+            var creator = new ProductCreator(_sync, _state.MerchantId, _state.LocalOnly, _pharmacyLicense);
             // Local-only selling has no server to authenticate against, so the
             // dialog must not demand a session before adding an item.
             System.Func<System.Threading.Tasks.Task<bool>> sessionCheck =
                 _state.LocalOnly ? null : (System.Func<System.Threading.Tasks.Task<bool>>)EnsureSession;
-            var dlg = new AddProductDialog(creator, _products, sessionCheck) { Owner = this };
+            var dlg = new AddProductDialog(creator, _products, sessionCheck,
+                _pharmacyLicense.MedicineSellingAllowed) { Owner = this };
             if (dlg.ShowDialog() == true)
             {
                 StatusText.Text = "تمت إضافة الصنف إلى متجرك على المنصة";
-                SearchResults.ItemsSource = DoSearch(SearchBox.Text);
-                StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
+                SearchResults.ItemsSource = DoSearch(SearchBox.Text, true);
+                StockResults.ItemsSource = DoSearch(StockSearchBox.Text, false);
             }
         }
 
@@ -736,12 +771,12 @@ namespace Delwaqty.Pos.Wpf
         /// </summary>
         private void ImportCatalog_Click(object sender, RoutedEventArgs e)
         {
-            var dlg = new CatalogImportWindow(_products) { Owner = this };
+            var dlg = new CatalogImportWindow(_products, _pharmacyLicense) { Owner = this };
             dlg.ShowDialog();
             if (!dlg.Imported) return;
             StatusText.Text = "تم استيراد الأصناف — الجديدة هتتنشر للمنصة مع التشغيل الجاى، وتعديلات الموجودة محفوظة على الجهاز ده لحد الرفع";
-            SearchResults.ItemsSource = DoSearch(SearchBox.Text);
-            StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
+            SearchResults.ItemsSource = DoSearch(SearchBox.Text, true);
+            StockResults.ItemsSource = DoSearch(StockSearchBox.Text, false);
         }
 
         /// <summary>
@@ -770,7 +805,7 @@ namespace Delwaqty.Pos.Wpf
             }
             StatusText.Text = "سُجل تغيير سعر: " + row.DisplayName;
             UpdateSyncBadge();
-            StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
+            StockResults.ItemsSource = DoSearch(StockSearchBox.Text, false);
         }
 
         private void BulkPrice_Click(object sender, RoutedEventArgs e)
@@ -1445,6 +1480,10 @@ namespace Delwaqty.Pos.Wpf
 
                 var summary = await PullOnceAsync();
                 ApplyPullUi(summary);
+                // The licence stamp rides the same cycle: a revoke decided
+                // on the server reaches this running till within one sync,
+                // not only at the next restart.
+                await RefreshPharmacyLicenseAsync();
                 SyncDetailText.Text = "آخر مزامنة: " + DateTime.Now.ToString("HH:mm:ss") +
                     " — أصناف: " + summary.Products + "، عملاء: " + summary.Customers +
                     (summary.Warning != null ? "\n⚠ " + summary.Warning : "") +
@@ -1469,6 +1508,43 @@ namespace Delwaqty.Pos.Wpf
             {
                 _syncing = false;
                 UpdateSyncBadge();
+            }
+        }
+
+        /// <summary>
+        /// Re-read the shop profile and re-stamp the pharmacy licence from
+        /// the server's answer (get_my_merchant_profile via AccountContext).
+        /// A failed read keeps the sealed stamp: the 24-hour offline
+        /// verification window governs medicine until contact returns,
+        /// and grocery never waits on this.
+        /// </summary>
+        private async System.Threading.Tasks.Task RefreshPharmacyLicenseAsync()
+        {
+            if (Accounts == null || _state.LocalOnly) return;
+            AccountContext.ShopResolution res;
+            try
+            {
+                res = await Accounts.LoadShopProfileAsync(_state.MerchantId);
+            }
+            catch
+            {
+                return;
+            }
+            if (res == null || res.Shop == null) return;
+            var wasAllowed = _pharmacyLicense.MedicineSellingAllowed;
+            _pharmacyLicense.ApplyStamp(res.Shop.Type, res.Shop.PharmacyLicenseStatus,
+                res.Shop.PharmacyLicenseExpiresAt, DateTimeOffset.UtcNow);
+            _state.MerchantType = res.Shop.Type;
+            _pharmacyLicense.StampInto(_state);
+            try { _activation.Reseal(_state); } catch { /* the in-memory stamp still governs this run */ }
+            UpdateLicenseBadge();
+            if (wasAllowed != _pharmacyLicense.MedicineSellingAllowed)
+            {
+                // Medicine just appeared or disappeared from selling:
+                // repaint the sale search so the screen matches the gate.
+                SearchResults.ItemsSource = DoSearch(SearchBox.Text, true);
+                if (!_pharmacyLicense.MedicineSellingAllowed && _pharmacyLicense.Refusal != null)
+                    StatusText.Text = _pharmacyLicense.Refusal.Message;
             }
         }
 
@@ -1954,6 +2030,21 @@ namespace Delwaqty.Pos.Wpf
             {
                 var days = (int)(_state.ExpiresAt.Value - DateTimeOffset.UtcNow).TotalDays;
                 planAr += days >= 0 ? " (" + days + " يوم)" : " (منتهي - فترة سماح)";
+            }
+            // A pharmacy shop also reads its licence state off the badge:
+            // the cashier must see why medicine will or will not ring.
+            if (string.Equals((_state.MerchantType ?? "").Trim(), "pharmacy",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                var refusal = _pharmacyLicense.Refusal;
+                planAr += " • صيدلية: " + (refusal == null
+                    ? "ترخيص معتمد"
+                    : refusal.Code == PharmacyLicenseContext.CodePending ? "الإثبات قيد المراجعة"
+                    : refusal.Code == PharmacyLicenseContext.CodeRevoked ? "الاعتماد ملغي"
+                    : refusal.Code == PharmacyLicenseContext.CodeRejected ? "الإثبات مرفوض"
+                    : refusal.Code == PharmacyLicenseContext.CodeExpired ? "الترخيص منتهي"
+                    : refusal.Code == PharmacyLicenseContext.CodeStale ? "محتاج تحقق بالاتصال"
+                    : "محتاج إثبات ترخيص");
             }
             LicenseBadge.Text = planAr;
         }

@@ -21,6 +21,13 @@ namespace Delwaqty.Pos.Core.Licensing
         public string MerchantId;
         public string MerchantName;
         public string MerchantType;        // grocery | restaurant | ... (merchant's business type)
+        // The pharmacy-licence stamp, sealed beside MerchantType (founder
+        // 2026-12-12): status + expiry as the server last answered them,
+        // and when that answer was verified. Absent on pre-gate seals —
+        // deserializes null, and the medicine gate fails closed on it.
+        public string PharmacyLicenseStatus;        // none | submitted | approved | revoked | rejected
+        public DateTimeOffset? PharmacyLicenseExpiresAt;
+        public DateTimeOffset? PharmacyLicenseVerifiedAtUtc;
         public string MerchantPhone;
         public string MerchantAddress;
         public string DeviceId;
@@ -253,6 +260,12 @@ namespace Delwaqty.Pos.Core.Licensing
                         state.MerchantType = Str(m, "type");
                         state.MerchantPhone = Str(m, "phone");
                         state.MerchantAddress = Str(m, "address");
+                        // The device link is a verified server answer: stamp
+                        // the licence it carries (PR-1 keys, absent pre-PR-1)
+                        // with this verification time.
+                        state.PharmacyLicenseStatus = Str(m, "pharmacy_license_status");
+                        state.PharmacyLicenseExpiresAt = Date(m, "pharmacy_license_expires_at");
+                        state.PharmacyLicenseVerifiedAtUtc = state.ValidatedAtUtc;
                     }
                     return new ActivateResult { Ok = true, State = state };
                 }

@@ -67,6 +67,24 @@ namespace Delwaqty.Pos.Core.Tests
             return new RecordingSink(shop) { SupportsPharmacyColumns = true };
         }
 
+        /// <summary>An approved pharmacy licence stamp: the column-mechanics
+        /// tests below run as the licensed pharmacy they describe, so the
+        /// medicine gate (PharmacyLicenseGateTests) is not what they measure.</summary>
+        private static ImportOptions ApprovedPharmacyOptions()
+        {
+            var now = new System.DateTimeOffset(2026, 12, 12, 12, 0, 0, System.TimeSpan.Zero);
+            return new ImportOptions
+            {
+                License = new Delwaqty.Pos.Core.Sales.PharmacyLicenseContext
+                {
+                    MerchantType = "pharmacy",
+                    Status = "approved",
+                    VerifiedAtUtc = now,
+                    Clock = () => now,
+                },
+            };
+        }
+
         /// <summary>A sink whose second write throws, to prove the write is one transaction.</summary>
         private sealed class FailingSink : ICatalogImportSink
         {
@@ -664,7 +682,7 @@ namespace Delwaqty.Pos.Core.Tests
                     if (other[0] == v[0]) line += "," + v[1];
                     else { line += "," + other[1]; shop[0].Extras[other[0]] = other[1]; }
                 }
-                var preview = CatalogImportRunner.PreviewWithSink(header + "\r\n" + line + "\r\n", PharmacySink(shop), null);
+                var preview = CatalogImportRunner.PreviewWithSink(header + "\r\n" + line + "\r\n", PharmacySink(shop), ApprovedPharmacyOptions());
                 var row = preview.Rows[0];
                 Assert.True(row.State == ImportRowState.Update, "changing " + v[0] + " did not make the row an update: " + row.State + " / " + row.Reason);
                 Assert.True(row.Changes.Count == 1, "changing " + v[0] + " produced " + row.Changes.Count + " changes");
@@ -833,7 +851,7 @@ namespace Delwaqty.Pos.Core.Tests
             var text = header + "\r\n"
                 + ",,باراسيتامول,,دواء,pack,15.00,,20,,,,,Paracetamol,tablet,500 mg,24 tablets,0\r\n"
                 + ",,باراسيتامول,,دواء,pack,25.00,,20,,,,,Paracetamol,tablet,500 mg,48 tablets,0\r\n";
-            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), null);
+            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), ApprovedPharmacyOptions());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(2, preview.NewCount);
         }
@@ -964,7 +982,7 @@ namespace Delwaqty.Pos.Core.Tests
             var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
             var text = header + "\r\n"
                 + ",,باراسيتامول,,دواء,pack,25.00,,20,,,,,Paracetamol,tablet,500 mg,48 tablets,0\r\n";
-            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(shop), null);
+            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(shop), ApprovedPharmacyOptions());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(1, preview.UnchangedCount);
             Assert.Equal("p2", preview.Rows[0].ProductId);
@@ -1192,7 +1210,7 @@ namespace Delwaqty.Pos.Core.Tests
             var text = "barcode,name_ar,price,scientific_name,form,concentration,pack_size,prescription\r\n"
                 + "6221031234599,بنادول 500,25.00,Paracetamol,أقراص,500mg,20,1\r\n";
             var shop = new List<CatalogProductRecord>();
-            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(shop), null);
+            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(shop), ApprovedPharmacyOptions());
             Assert.Equal(1, preview.NewCount);
 
             var sink = new RecordingSink(shop);
@@ -1209,19 +1227,29 @@ namespace Delwaqty.Pos.Core.Tests
         [Fact]
         public void The_Preview_And_The_Sink_Agree_Because_They_Read_The_Same_Answer()
         {
-            // One rule, one place: the preview asks the sink what it can hold, so a sink that says
-            // it can hold the columns previews as an import and a sink that says it cannot previews
-            // as a refusal. Nothing else carries a copy of that answer.
+            // Two answers, each read in one place: the licence stamp decides
+            // refusal (PharmacyLicenseGateTests C-09), and the sink decides
+            // what happens to the columns. For a licensed pharmacy, a sink
+            // that holds the columns previews a clean import; a sink that
+            // cannot previews the row landing as declared medicine with the
+            // columns named in a warning — the production door's shape.
+            // Without the licence, the same file previews as a refusal.
             var text = "barcode,name_ar,price,scientific_name,form,concentration,pack_size,prescription\r\n"
                 + "6221031234599,بنادول 500,25.00,Paracetamol,أقراص,500mg,20,1\r\n";
 
-            var canHold = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), null);
-            var cannotHold = CatalogImportRunner.PreviewWithSink(text, new RecordingSink(), null);
+            var canHold = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), ApprovedPharmacyOptions());
+            var cannotHold = CatalogImportRunner.PreviewWithSink(text, new RecordingSink(), ApprovedPharmacyOptions());
+            var unlicensed = CatalogImportRunner.PreviewWithSink(text, new RecordingSink(), null);
 
             Assert.Empty(canHold.PharmacyColumns);
             Assert.Equal(1, canHold.NewCount);
+            Assert.Equal(0, canHold.WarningCount);
             Assert.Equal(5, cannotHold.PharmacyColumns.Count);
-            Assert.Equal(0, cannotHold.NewCount);
+            Assert.Equal(1, cannotHold.NewCount);
+            Assert.Equal(1, cannotHold.WarningCount);
+            Assert.True(cannotHold.Rows[0].IsMedicine);
+            Assert.Equal(0, unlicensed.NewCount);
+            Assert.Equal(1, unlicensed.RejectedCount);
         }
 
         [Fact]
@@ -1273,7 +1301,7 @@ namespace Delwaqty.Pos.Core.Tests
             var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
             var text = header + "\r\n"
                 + ",6221031234600,بانادول أدفانس,,مسكنات,pack,45.00,,60,,,,,Paracetamol,tablet,500mg,24 tablets,0\r\n";
-            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), null);
+            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), ApprovedPharmacyOptions());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(1, preview.NewCount);
             Assert.Empty(preview.PharmacyColumns);

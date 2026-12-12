@@ -28,6 +28,15 @@ namespace Delwaqty.Pos.Core.Catalog
         public bool Available = true;
 
         /// <summary>
+        /// Declared medicine (products.is_medicine on the server, PR-1).
+        /// False on a row from a pull older than PR-1; the name/category
+        /// halves of MedicineGate.IsMedicineProduct still catch those.
+        /// A medicine product is sellable only under an approved pharmacy
+        /// licence stamp and never publishes to the customer apps.
+        /// </summary>
+        public bool IsMedicine;
+
+        /// <summary>
         /// JSON of the fields a catalogue import wrote on this device that the
         /// platform has not been told about yet (ImportOverride), or null when
         /// the row is purely the server's. A pull re-applies these fields and

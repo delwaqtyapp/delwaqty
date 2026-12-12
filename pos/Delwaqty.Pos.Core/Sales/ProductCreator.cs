@@ -35,12 +35,15 @@ namespace Delwaqty.Pos.Core.Sales
         private readonly SyncClient _client;
         private readonly string _merchantId;
         private readonly bool _localOnly;
+        private readonly PharmacyLicenseContext _license;
 
-        public ProductCreator(SyncClient client, string merchantId, bool localOnly = false)
+        public ProductCreator(SyncClient client, string merchantId, bool localOnly = false,
+            PharmacyLicenseContext license = null)
         {
             _client = client;
             _merchantId = merchantId;
             _localOnly = localOnly;
+            _license = license;
         }
 
         public static string CanonicalBarcode(string barcode)
@@ -53,12 +56,17 @@ namespace Delwaqty.Pos.Core.Sales
         public async Task<string> CreateAsync(RetailCatalogCache cache, string name, string nameAr,
             decimal price, int stock, string barcode, bool declaredMedicine = false)
         {
-            // A medicine never enters the catalogue as a generic product.
-            MedicineGate.RefuseIfMedicine(declaredMedicine, name, nameAr);
+            // A medicine enters the catalogue only under an approved
+            // pharmacy licence stamp, and then as a declared medicine
+            // (is_medicine), never as a generic product. The server
+            // re-checks the same gate on the write (PR-1).
+            var medicine = MedicineGate.IsMedicine(declaredMedicine, name, nameAr);
+            if (medicine)
+                MedicineGate.RefuseIfMedicine(_license, declaredMedicine, name, nameAr);
             if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(nameAr))
                 throw new ArgumentException("name required");
             if (price < 0) throw new ArgumentOutOfRangeException("price");
-            var body = JsonSerializer.Serialize(new Dictionary<string, object>
+            var fields = new Dictionary<string, object>
             {
                 ["merchant_id"] = _merchantId,
                 ["name"] = string.IsNullOrWhiteSpace(name) ? nameAr.Trim() : name.Trim(),
@@ -67,7 +75,12 @@ namespace Delwaqty.Pos.Core.Sales
                 ["stock_quantity"] = stock,
                 ["barcode"] = CanonicalBarcode(barcode),
                 ["is_available"] = true,
-            });
+            };
+            // Sent only on the approved-medicine path: that path exists
+            // only once PR-1 has landed the column and an approval, so a
+            // pre-PR-1 server never sees a field it does not know.
+            if (medicine) fields["is_medicine"] = true;
+            var body = JsonSerializer.Serialize(fields);
             if (_localOnly)
             {
                 // Standalone buyer (no merchant yet): the item lives in this
@@ -85,6 +98,7 @@ namespace Delwaqty.Pos.Core.Sales
                         Price = price,
                         Stock = stock,
                         Barcode = CanonicalBarcode(barcode),
+                        IsMedicine = medicine,
                     });
                 }
                 return localId;
@@ -110,6 +124,7 @@ namespace Delwaqty.Pos.Core.Sales
                     Price = price,
                     Stock = stock,
                     Barcode = CanonicalBarcode(barcode),
+                    IsMedicine = medicine,
                 });
             }
             return id;
@@ -157,18 +172,21 @@ namespace Delwaqty.Pos.Core.Sales
                     "سعر قبل الخصم (" + Num(product.CompareAtPrice.Value) + " جنيه) مش صالح للنشر — " +
                     "عدّله لسعر برقمين عشريين بالكتير وما يزيدش عن 99999999.99 جنيه، أو شيله.");
             // Medicine must not reach the customer app until the company is
-            // registered (owner rule). A pharmacy-column import is already refused
-            // at the door; this closes the plain file whose category says medicine,
-            // and the imported/local item whose NAME says medicine under an empty
-            // or generic category («دواء كحة» in «عام»). The name refusal is a
+            // registered (owner rule) — in EVERY licence state, approved
+            // included: the founder's 2026-12-12 decision opens the
+            // cashier for a licensed pharmacy, never a customer path. This
+            // publish path writes a customer-visible generic product, so a
+            // medicine stays refused here even for an approved pharmacy;
+            // its medicine is created through the direct create above,
+            // which stamps is_medicine for the server to keep out of
+            // customer reads (PR-1). The refusal is a
             // PublishRefusalException, not MedicineSaleRefusedException: the sweep
             // treats only this type as final and named (NeedsItemFix) and anything
             // else as retryable, so a plain refusal would be retried silently on
             // every launch instead of reported to the merchant once, by name.
-            // The sweep reports it by name. A medicine-NAMED item is also
-            // refused at the till (AddLine), so its sentence must not claim
-            // it still sells there; a category-only item with a plain name
-            // does stay sellable at the till, and its sentence says so.
+            // The sentences say the new truth at the till: a medicine sells
+            // there only under an approved licence stamp — never that it
+            // simply works as-is.
             if (MedicineGate.NameDeclaresMedicine(product.Name) ||
                 MedicineGate.NameDeclaresMedicine(product.NameAr))
                 throw new PublishRefusalException(
@@ -176,13 +194,17 @@ namespace Delwaqty.Pos.Core.Sales
                     (string.IsNullOrWhiteSpace(product.NameAr)
                         ? product.Name.Trim() : product.NameAr.Trim()) +
                     "»): بيع الأدوية لعملاء التطبيق موقوف لحد تسجيل الشركة، " +
-                    "فالصنف ده مش هيتنشر للمنصة، ومش هيتباع من الكاشير بالاسم ده كمان. " +
+                    "فالصنف ده مش هيتنشر للمنصة، ومش هيتباع من الكاشير إلا لو المتجر صيدلية مرخصة بإثبات ترخيص معتمد. " +
                     "لو الاسم غلط عدّله وهيتنشر.");
             if (IsMedicineCategory(product.Category))
                 throw new PublishRefusalException(
                     "صنف أدوية (تصنيفه «" + product.Category.Trim() + "»): بيع الأدوية لعملاء التطبيق " +
-                    "موقوف لحد تسجيل الشركة، فالصنف ده مش هيتنشر للمنصة. هو شغال على الكاشير زى ما هو، " +
+                    "موقوف لحد تسجيل الشركة، فالصنف ده مش هيتنشر للمنصة. بيتباع من الكاشير بس لو المتجر صيدلية مرخصة بإثبات ترخيص معتمد، " +
                     "ولو تصنيفه غلط عدّل التصنيف وهيتنشر.");
+            if (product.IsMedicine)
+                throw new PublishRefusalException(
+                    "صنف أدوية (معلّم كدواء): بيع الأدوية لعملاء التطبيق موقوف لحد تسجيل الشركة، " +
+                    "فالصنف ده مش هيتنشر للمنصة. بيتباع من الكاشير بس لو المتجر صيدلية مرخصة بإثبات ترخيص معتمد.");
             if (product.Stock.HasValue && product.Stock.Value < 0)
                 throw new PublishRefusalException(
                     "مخزون الصنف سالب (" + Num(product.Stock.Value) + ") — " +
@@ -258,17 +280,11 @@ namespace Delwaqty.Pos.Core.Sales
             return value.ToString(CultureInfo.InvariantCulture);
         }
 
-        /// <summary>Category text that names medicine, in either language the file may use.</summary>
+        /// <summary>Category text that names medicine, in either language the file may use.
+        /// The definition lives on MedicineGate so every door reads the same one.</summary>
         public static bool IsMedicineCategory(string category)
         {
-            if (string.IsNullOrWhiteSpace(category)) return false;
-            // Same normalization as the name gate, so «ادويه»/«صيدليه» as a
-            // category cannot walk past where «أدوية»/«صيدلية» is refused.
-            var c = MedicineGate.Normalize(category);
-            string[] words = { "صيدل", "ادويه", "دواء", "روشته",
-                               "pharmacy", "medicine", "medicines", "drug", "drugs" };
-            foreach (var w in words) if (c.Contains(w)) return true;
-            return false;
+            return MedicineGate.IsMedicineCategory(category);
         }
     }
 }

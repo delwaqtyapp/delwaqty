@@ -67,6 +67,14 @@ namespace Delwaqty.Pos.Core.Sync
             if (string.Equals(opType, "rpc:daily_close", StringComparison.Ordinal) &&
                 string.Equals(r, ShiftNotOpen, StringComparison.Ordinal))
                 return true;
+            // A medicine sale the pharmacy-licence gate refused (PR-1 codes):
+            // the server's answer stands until the licence state changes,
+            // and a sale rung offline before a revoke must surface by name
+            // instead of retrying silently every flush. The local journal
+            // keeps the sale; no server stock was touched (never applied).
+            if (string.Equals(opType, "sale", StringComparison.Ordinal) &&
+                r.StartsWith("PHARMACY_LICENSE_", StringComparison.Ordinal))
+                return true;
             return false;
         }
 
@@ -118,6 +126,11 @@ namespace Delwaqty.Pos.Core.Sync
                        "وقد أُزيل من طابور المزامنة. قد يكون إغلاقك وصل إليه قبل أن تنقطع الإجابة، " +
                        "فيكون الإغلاق قد تم؛ وقد تكون الوردية أُغلقت من جهاز آخر. راجع الوردية في " +
                        "سجل الورديات على الخادم قبل أن تحسب النقدية فاشلة، ولو فيه فرق سجّله.";
+            if (string.Equals(opType, "sale", StringComparison.Ordinal) &&
+                (reason ?? "").Trim().StartsWith("PHARMACY_LICENSE_", StringComparison.Ordinal))
+                return "الخادم رفض فاتورة فيها أدوية: ترخيص الصيدلية مش معتمد عنده دلوقتي (اتلغى أو لسه مش معتمد)، " +
+                       "فالفاتورة دي مش هتتسجل على الخادم ومش هتتعاد محاولتها. الفاتورة محفوظة في سجل الكاشير المحلي — " +
+                       "راجع حالة إثبات الترخيص، ولو البيع تم فعلاً سجّله من جديد بعد الاعتماد من غير أسطر الأدوية.";
             if (IsTerminal(opType, reason))
                 return "الفاتورة عليها مرتجع، فلم يقبل الخادم إلغاءها. الأصناف والمبالغ المرتجعة في سجل المرتجعات: " +
                        "ألغِ المرتجع من هناك أولاً، وبعدها ينفع تلغي الفاتورة. الفاتورة نفسها لم تتغير على الخادم.";

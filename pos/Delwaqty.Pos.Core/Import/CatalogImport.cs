@@ -82,6 +82,13 @@ namespace Delwaqty.Pos.Core.Import
         public readonly Dictionary<string, string> Extras = new Dictionary<string, string>();
 
         /// <summary>
+        /// The gate counted this row as medicine (name, category, or
+        /// pharmacy columns) and the licence stamp allowed it: the row
+        /// lands as a declared medicine, never as a generic product.
+        /// </summary>
+        public bool IsMedicine;
+
+        /// <summary>
         /// A new row whose stock cell was blank. Stock stays untracked (NULL) rather than
         /// becoming a claim of zero, and the preview counts these rows before apply.
         /// </summary>
@@ -115,7 +122,7 @@ namespace Delwaqty.Pos.Core.Import
                 ImageRef = ImageRef, ImageSource = ImageSource, ImageCell = ImageCell,
                 ImageUrlCell = ImageUrlCell, PriceCell = PriceCell,
                 CompareAtPriceCell = CompareAtPriceCell, StockCell = StockCell, AvailableCell = AvailableCell,
-                StockUntracked = StockUntracked, ProductId = ProductId,
+                StockUntracked = StockUntracked, ProductId = ProductId, IsMedicine = IsMedicine,
             };
             foreach (var kv in Extras) c.Extras[kv.Key] = kv.Value;
             return c;
@@ -140,6 +147,25 @@ namespace Delwaqty.Pos.Core.Import
         /// when the file carries none, or when the catalogue can hold them.
         /// </summary>
         public readonly List<string> PharmacyColumns = new List<string>();
+
+        /// <summary>
+        /// True when this preview ran under an approved pharmacy licence
+        /// stamp: medicine rows were judged as declared medicine, not
+        /// refused. Apply reads it so a sink-capability re-check cannot
+        /// undo the licence judgment the preview already made.
+        /// </summary>
+        public bool MedicineAllowed;
+
+        /// <summary>
+        /// True when the catalogue this preview ran against could hold
+        /// the pharmacy columns. Apply compares it with the sink that
+        /// will actually take the rows: a capability downgrade between
+        /// preview and apply still refuses (the sink has the last word),
+        /// while the production door — same non-holding sink at preview
+        /// and apply — lands a licensed pharmacy's rows with the columns
+        /// named in a warning.
+        /// </summary>
+        public bool PharmacyColumnsHeld;
 
         /// <summary>Rows that are written but carry something the shop should see first.</summary>
         public int WarningCount;
@@ -189,6 +215,7 @@ namespace Delwaqty.Pos.Core.Import
         public decimal? CompareAtPrice;
         public decimal? Stock;
         public bool Available = true;
+        public bool IsMedicine;
         public Dictionary<string, string> Extras;
     }
 
@@ -200,6 +227,14 @@ namespace Delwaqty.Pos.Core.Import
         /// no folder must not reject every row that names one.
         /// </summary>
         public IList<string> ImageFiles;
+
+        /// <summary>
+        /// The shop's pharmacy-licence stamp at import time. Medicine rows
+        /// follow it exactly as AddLine does: refused at the door under
+        /// any state but approved, landed as declared medicine under
+        /// approved. Null is no stamp — medicine refused.
+        /// </summary>
+        public Sales.PharmacyLicenseContext License;
 
     }
 

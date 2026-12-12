@@ -110,16 +110,17 @@ namespace Delwaqty.Pos.Core.Tests
                 }));
             Assert.Contains("أدوية", ex.Message);
             Assert.Contains("مش هيتنشر", ex.Message);
-            // AddLine refuses a medicine-named line too, so the publish
-            // refusal must say it will not sell from the cashier under
-            // this name either — never that it still works there as-is.
-            Assert.Contains("مش هيتباع من الكاشير بالاسم ده كمان", ex.Message);
+            // The publish refusal states the licence truth at the till: a
+            // medicine sells there only under an approved stamp — never
+            // that it still works there as-is.
+            Assert.Contains("مش هيتباع من الكاشير إلا لو المتجر صيدلية مرخصة", ex.Message);
             Assert.Contains("لو الاسم غلط عدّله", ex.Message);
             Assert.DoesNotContain("شغال على الكاشير", ex.Message);
         }
 
-        // Category-only refusal (plain name): AddLine does not refuse it, so
-        // «هو شغال على الكاشير زى ما هو» is true here and stays.
+        // Category-only refusal (plain name): since the licence gate, a
+        // medicine-category line is gated at the till too, so the sentence
+        // names the licence condition instead of claiming it just works.
         [Fact]
         public async System.Threading.Tasks.Task Medicine_Category_Only_Product_Keeps_Cashier_Sentence()
         {
@@ -133,8 +134,8 @@ namespace Delwaqty.Pos.Core.Tests
                     Price = 10m,
                 }));
             Assert.Contains("تصنيفه", ex.Message);
-            Assert.Contains("هو شغال على الكاشير زى ما هو", ex.Message);
-            Assert.DoesNotContain("مش هيتباع من الكاشير", ex.Message);
+            Assert.Contains("بيتباع من الكاشير بس لو المتجر صيدلية مرخصة", ex.Message);
+            Assert.DoesNotContain("شغال على الكاشير", ex.Message);
         }
 
         [Fact]

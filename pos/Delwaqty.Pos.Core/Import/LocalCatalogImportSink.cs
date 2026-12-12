@@ -179,6 +179,7 @@ namespace Delwaqty.Pos.Core.Import
             if (p.Sku != null) fields["sku"] = p.Sku;
             if (p.ImageUrl != null) fields["image_url"] = p.ImageUrl;
             if (p.CompareAtPrice != null) fields["compare_at_price"] = p.CompareAtPrice;
+            if (p.IsMedicine) fields["is_medicine"] = true;
             return fields;
         }
 
@@ -197,6 +198,7 @@ namespace Delwaqty.Pos.Core.Import
             if (row.CompareAtPrice != null) fields["compare_at_price"] = p.CompareAtPrice;
             if (row.Stock != null) fields["stock"] = p.Stock;
             if (row.Available != null) fields["available"] = p.Available;
+            if (row.IsMedicine) fields["is_medicine"] = true;
             return fields;
         }
 
@@ -207,6 +209,7 @@ namespace Delwaqty.Pos.Core.Import
                 Id = p.Id, Name = p.Name, NameAr = p.NameAr, Category = p.Category, Unit = p.Unit,
                 Barcode = p.Barcode, Sku = p.Sku, ImageUrl = p.ImageUrl, Price = p.Price,
                 CompareAtPrice = p.CompareAtPrice, Stock = p.Stock, Available = p.Available,
+                IsMedicine = p.IsMedicine,
             };
         }
 
@@ -230,6 +233,7 @@ namespace Delwaqty.Pos.Core.Import
             if (row.CompareAtPrice != null) p.CompareAtPrice = row.CompareAtPrice;
             if (row.Stock != null) p.Stock = row.Stock;
             if (row.Available != null) p.Available = row.Available.Value;
+            if (row.IsMedicine) p.IsMedicine = true;
             return p;
         }
     }

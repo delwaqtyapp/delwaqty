@@ -659,20 +659,23 @@ END $$;
 -- void of a pre-revoke sale still works after revoke, restoring stock
 SET LOCAL ROLE authenticated;
 DO $$
-DECLARE v_sale uuid; v_res jsonb; v_before int;
+DECLARE v_sale uuid; v_res jsonb;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   SELECT id INTO v_sale FROM public.pos_sales
    WHERE merchant_id = (SELECT ph FROM zz1355) AND idempotency_key = 'zz1355-med-sale-1';
-  SELECT stock_quantity INTO v_before FROM public.products WHERE id = (SELECT med FROM zz1355);
   v_res := public.pos_void_sale(v_sale, 'zz1355 void after revoke');
   ASSERT (v_res->>'ok')::boolean IS TRUE, '1355: void after revoke must stay allowed: ' || v_res::text;
-  ASSERT (SELECT stock_quantity FROM public.products WHERE id = (SELECT med FROM zz1355)) = v_before + 2,
-    '1355: void after revoke must restore the 2 units';
 END $$;
 RESET ROLE;
+DO $$
+BEGIN
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = (SELECT med FROM zz1355))
+       = (SELECT med_stock FROM zz1355_revoked_snapshot) + 3,
+    '1355: return line restocked 1 and void restored 2 after revoke';
+END $$;
 
 -- pull after revoke: status carried, medicine leaves the shelf list
 SET LOCAL ROLE authenticated;

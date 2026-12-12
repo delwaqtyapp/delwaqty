@@ -145,8 +145,22 @@ void main() {
     expect(find.textContaining('Merchant'), findsNothing);
     expect(find.textContaining('Driver'), findsNothing);
     // Referral removed completely (no flag): no invite-code field, so
-    // the form is back to five fields and shows no invite hint.
-    expect(find.textContaining('Invite code'), findsNothing);
+    // the form is back to five fields and shows no invite hint. Both
+    // assertions fail if the invite AuthField returns: its hint renders
+    // as text and the field count goes back to six.
+    expect(find.textContaining('Invite code (optional)'), findsNothing);
+    expect(find.textContaining('Invite'), findsNothing);
+    expect(find.byType(TextFormField), findsNWidgets(5));
+  });
+
+  testWidgets('has no referral invite-code field in Arabic either', (
+    tester,
+  ) async {
+    bigScreen(tester);
+    await tester.pumpWidget(_app(calls, locale: 'ar'));
+    await tester.pumpAndSettle();
+    // Arabic referral hint (referralInviteCodeHint): absent with the field.
+    expect(find.textContaining('كود الدعوة'), findsNothing);
     expect(find.byType(TextFormField), findsNWidgets(5));
   });
 

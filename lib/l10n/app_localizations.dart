@@ -5276,18 +5276,6 @@ abstract class AppLocalizations {
   /// **'Bonus'**
   String get bonus;
 
-  /// No description provided for @tip.
-  ///
-  /// In en, this message translates to:
-  /// **'Tip'**
-  String get tip;
-
-  /// No description provided for @tipRecentTransactions.
-  ///
-  /// In en, this message translates to:
-  /// **'Tips (last 20 transactions)'**
-  String get tipRecentTransactions;
-
   /// No description provided for @withdrawalType.
   ///
   /// In en, this message translates to:

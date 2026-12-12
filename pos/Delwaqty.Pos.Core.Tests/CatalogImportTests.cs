@@ -1279,6 +1279,131 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Empty(preview.PharmacyColumns);
         }
 
+        // ---- columns the import does not know by name
+
+        [Fact]
+        public void A_Filled_Unknown_Column_Is_Named_In_The_Preview_Not_Dropped_In_Silence()
+        {
+            // dosage_unit is not one of the five pharmacy columns and not a known column:
+            // before this, its values vanished and the shop was told nothing. The row still
+            // imports (a warning, not a refusal), but the column is named.
+            var text = Header + ",dosage_unit\r\n"
+                + ",6221031234600,بانادول,,مسكنات,pack,45.00,,60,,,,,tablet\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(1, preview.NewCount);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Contains("dosage_unit", preview.UnknownColumns);
+        }
+
+        [Fact]
+        public void A_Typo_Column_Is_Named_So_The_Shop_Sees_What_Was_Lost()
+        {
+            var text = "name_ar,price,stockk\r\n" + "طماطم,12.50,40\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Contains("stockk", preview.UnknownColumns);
+        }
+
+        [Fact]
+        public void An_Empty_Unknown_Column_And_Known_Columns_Are_Not_Named()
+        {
+            var text = Header + ",supplier_note\r\n"
+                + ",6221031234567,طماطم,,خضروات,kg,12.50,,40,,,,,\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Empty(preview.UnknownColumns);
+        }
+
+        [Fact]
+        public void A_Brand_Medicine_Row_Without_Pharmacy_Columns_Is_Refused_By_Name()
+        {
+            // No pharmacy columns to refuse: the name alone must refuse the
+            // row, or a supplier file of brand-name medicines lands as
+            // generic grocery.
+            var preview = CatalogImportRunner.Preview(
+                File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"), null, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+            Assert.Contains("بنادول اكسترا", preview.Rows[0].Reason);
+            Assert.Contains("اسمه دوائي", preview.Rows[0].Reason);
+
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+        }
+
+        [Fact]
+        public void A_Brand_Medicine_In_Name_En_Is_Refused_By_Name()
+        {
+            var preview = CatalogImportRunner.Preview(
+                File(",6221031234602,مسكن,Panadol Extra 500,مسكنات,pack,45.00,,60,,,,1"), null, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+            Assert.Contains("Panadol Extra 500", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void A_Brand_Medicine_Row_Imports_When_The_Catalogue_Can_Hold_Pharmacy()
+        {
+            var preview = CatalogImportRunner.PreviewWithSink(
+                File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"),
+                PharmacySink(), null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+        }
+
+        [Fact]
+        public void A_Pharmacy_Category_Row_With_A_Generic_Name_Is_Refused_By_Name()
+        {
+            // The category declares the medicine the generic name hides:
+            // category=صيدلية must refuse like a medicine name does.
+            var preview = CatalogImportRunner.Preview(
+                File(",6221031234603,مسكن عام,,صيدلية,pack,45.00,,60,,,,1"), null, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+            Assert.Contains("صيدلية", preview.Rows[0].Reason);
+
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+        }
+
+        [Fact]
+        public void A_Pharmacy_Category_Row_Imports_When_The_Catalogue_Can_Hold_Pharmacy()
+        {
+            var preview = CatalogImportRunner.PreviewWithSink(
+                File(",6221031234603,مسكن عام,,صيدلية,pack,45.00,,60,,,,1"),
+                PharmacySink(), null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+        }
+
+        [Fact]
+        public void A_Filled_Duplicate_Header_Column_Is_Named_In_The_Preview()
+        {
+            var text = "name_ar,price,price\r\nطماطم,12.50,99.00\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(1, preview.NewCount);
+            Assert.Equal(new[] { "price" }, preview.DuplicateColumns);
+        }
+
+        [Fact]
+        public void A_Duplicate_Header_With_Different_Case_Is_Still_Named()
+        {
+            var text = "name_ar,price,PRICE\r\nطماطم,12.50,99.00\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(1, preview.DuplicateColumns.Count);
+        }
+
+        [Fact]
+        public void An_Empty_Duplicate_Header_Column_Is_Not_Named()
+        {
+            var text = "name_ar,price,price\r\nطماطم,12.50,\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(1, preview.NewCount);
+            Assert.Empty(preview.DuplicateColumns);
+        }
+
         [Fact]
         public void A_Grocery_File_Is_Not_Touched_By_The_Pharmacy_Refusal()
         {

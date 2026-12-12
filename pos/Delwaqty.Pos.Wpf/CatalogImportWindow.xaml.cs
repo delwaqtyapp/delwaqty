@@ -183,6 +183,11 @@ namespace Delwaqty.Pos.Wpf
                 WarningText.Text = "الملف فيه أعمدة صيدلية (" + string.Join("، ", _preview.PharmacyColumns)
                     + ") والكاشير مش بيخزنها، فالملف مش هيتستورد.";
             }
+            else if (_preview.DuplicateColumns.Count > 0)
+            {
+                WarningText.Text = "الملف فيه أعمدة مكررة في الهيدر (" + string.Join("، ", _preview.DuplicateColumns)
+                    + ") والنسخة التانية مش هتتقرا، قيمها هتضيع. صلّح الهيدر لو القيم دي مهمة.";
+            }
             else WarningText.Text = "";
 
             // One line per fact, because a single total cannot tell the shop which rows it means.
@@ -206,6 +211,10 @@ namespace Delwaqty.Pos.Wpf
             if (_preview.NewWithoutStock > 0)
                 notes.Add(_preview.NewWithoutStock
                     + " صنف هيتحفظ من غير ما نتتبع مخزونه، لأن خانة المخزون فاضية. تقدر تظبطه بعدين من شاشة الأصناف.");
+            if (_preview.UnknownColumns.Count > 0)
+                notes.Add("أعمدة في الملف الكاشير مش بيخزنها ومش هتتستورد: "
+                    + string.Join("، ", _preview.UnknownColumns)
+                    + ". لو دي بيانات مهمة، صلّح اسم العمود أو كلّم الدعم قبل الاستيراد.");
             if (_preview.NewCategories.Count > 0)
                 notes.Add("تصنيفات جديدة: " + UpTo(_preview.NewCategories, 5));
             CountsText.Text = string.Join("\n", notes);

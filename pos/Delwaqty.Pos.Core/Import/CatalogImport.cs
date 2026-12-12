@@ -141,6 +141,22 @@ namespace Delwaqty.Pos.Core.Import
         /// </summary>
         public readonly List<string> PharmacyColumns = new List<string>();
 
+        /// <summary>
+        /// Header names that appear more than once with a filled later copy, by name. Only the
+        /// first copy is read; the later copy's values would be dropped silently, so the
+        /// preview names them and the screen warns before import.
+        /// </summary>
+        public readonly List<string> DuplicateColumns = new List<string>();
+
+        /// <summary>
+        /// Columns the file fills that the import does not know by name (a supplier's
+        /// dosage_unit, or a typo like stockk). Their values are not stored, so the preview
+        /// names them: a column dropped in silence is data the shop believes it imported.
+        /// An unknown column with no filled cell loses nothing and is not named. A warning,
+        /// not a refusal - extra supplier columns are ordinary, losing them silently is not.
+        /// </summary>
+        public readonly List<string> UnknownColumns = new List<string>();
+
         /// <summary>Rows that are written but carry something the shop should see first.</summary>
         public int WarningCount;
         /// <summary>New products that land without a picture because no images folder was supplied.</summary>

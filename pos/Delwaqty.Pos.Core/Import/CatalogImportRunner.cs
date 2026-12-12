@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Delwaqty.Pos.Core.Sales;
 using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Core.Import
@@ -32,6 +33,11 @@ namespace Delwaqty.Pos.Core.Import
         private static readonly string[] WholeUnits = { "piece", "pack" };
         private static readonly string[] PharmacyColumns =
             { "scientific_name", "form", "concentration", "pack_size", "prescription" };
+        /// <summary>Every column name ReadRow reads. A filled header outside this set is named in the preview, never dropped in silence.</summary>
+        private static readonly string[] KnownColumns =
+            { "item_id", "barcode", "sku", "name_ar", "name_en", "category", "unit", "image",
+              "image_url", "price", "compare_at_price", "stock", "available",
+              "scientific_name", "form", "concentration", "pack_size", "prescription" };
         /// <summary>The columns that state a size. Two rows with one name and two sizes are two products.</summary>
         private static readonly string[] SizeColumns = { "form", "concentration", "pack_size" };
 
@@ -65,10 +71,13 @@ namespace Delwaqty.Pos.Core.Import
 
             var header = records[0];
             var col = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var duplicateAt = new List<KeyValuePair<string, int>>();
             for (int i = 0; i < header.Cells.Length; i++)
             {
                 var name = (header.Cells[i] ?? "").Trim();
-                if (name.Length > 0 && !col.ContainsKey(name)) col[name] = i;
+                if (name.Length == 0) continue;
+                if (!col.ContainsKey(name)) col[name] = i;
+                else duplicateAt.Add(new KeyValuePair<string, int>(name, i));
             }
             var missing = new List<string>();
             if (!col.ContainsKey("name_ar")) missing.Add("name_ar");
@@ -93,6 +102,29 @@ namespace Delwaqty.Pos.Core.Import
             }
 
             var preview = new ImportPreview();
+            foreach (var dup in duplicateAt)
+            {
+                var filled = false;
+                for (int r = 1; r < records.Count && !filled; r++)
+                    filled = dup.Value < records[r].Cells.Length
+                        && !string.IsNullOrWhiteSpace(records[r].Cells[dup.Value]);
+                if (filled && !preview.DuplicateColumns.Exists(
+                        n => string.Equals(n, dup.Key, StringComparison.OrdinalIgnoreCase)))
+                    preview.DuplicateColumns.Add(dup.Key);
+            }
+            foreach (var kv in col)
+            {
+                if (Array.IndexOf(KnownColumns, kv.Key.ToLowerInvariant()) >= 0) continue;
+                for (int r = 1; r < records.Count; r++)
+                {
+                    var cells = records[r].Cells;
+                    if (kv.Value < cells.Length && !string.IsNullOrWhiteSpace(cells[kv.Value]))
+                    {
+                        preview.UnknownColumns.Add(kv.Key);
+                        break;
+                    }
+                }
+            }
             var barcodeLines = new Dictionary<string, List<int>>(StringComparer.Ordinal);
             var skuLines = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
             for (int r = 1; r < records.Count; r++)
@@ -728,6 +760,24 @@ namespace Delwaqty.Pos.Core.Import
 
             if (row.Extras.Count > 0 && !pharmacySupported)
                 Reject(row, PharmacyNotSupported(row.Extras));
+
+            // A medicine by name, with no pharmacy columns to declare it: the
+            // columns refusal above never sees this row, so a supplier file
+            // of brand-name medicines landed as generic grocery. Same gate
+            // as sale/creation/publish, same explicit refusal; a catalogue
+            // that can hold the pharmacy columns is a pharmacy catalogue
+            // and is not refused here.
+            // The category declares it too: a generic name under
+            // category=صيدلية / pharmacy is a medicine row the name check
+            // alone never sees, and it landed as generic grocery.
+            if (!pharmacySupported
+                && (MedicineGate.NameDeclaresMedicine(row.NameAr)
+                    || MedicineGate.NameDeclaresMedicine(row.NameEn)
+                    || MedicineGate.NameDeclaresMedicine(row.Category)))
+                Reject(row, "الصنف \"" + (MedicineGate.NameDeclaresMedicine(row.NameAr) ? row.NameAr
+                        : MedicineGate.NameDeclaresMedicine(row.NameEn) ? row.NameEn : row.Category)
+                    + "\" اسمه دوائي أو تصنيفه دوائي، واستيراده لكتالوج مش صيدلية مرفوض. "
+                    + MedicineGate.RefusalText);
 
             if (row.Barcode != null && barcodeLines.ContainsKey(row.Barcode) && barcodeLines[row.Barcode].Count > 1)
             {

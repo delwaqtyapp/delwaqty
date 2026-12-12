@@ -110,6 +110,31 @@ namespace Delwaqty.Pos.Core.Tests
                 }));
             Assert.Contains("أدوية", ex.Message);
             Assert.Contains("مش هيتنشر", ex.Message);
+            // AddLine refuses a medicine-named line too, so the publish
+            // refusal must say it will not sell from the cashier under
+            // this name either — never that it still works there as-is.
+            Assert.Contains("مش هيتباع من الكاشير بالاسم ده كمان", ex.Message);
+            Assert.Contains("لو الاسم غلط عدّله", ex.Message);
+            Assert.DoesNotContain("شغال على الكاشير", ex.Message);
+        }
+
+        // Category-only refusal (plain name): AddLine does not refuse it, so
+        // «هو شغال على الكاشير زى ما هو» is true here and stays.
+        [Fact]
+        public async System.Threading.Tasks.Task Medicine_Category_Only_Product_Keeps_Cashier_Sentence()
+        {
+            var creator = new ProductCreator(new SyncClient("https://x", "k"), "m-1");
+            var ex = await Assert.ThrowsAsync<PublishRefusalException>(
+                () => creator.CreateAsync(null, new RetailProduct
+                {
+                    Id = "local-2",
+                    Name = "صنف عام",
+                    Category = "صيدلية",
+                    Price = 10m,
+                }));
+            Assert.Contains("تصنيفه", ex.Message);
+            Assert.Contains("هو شغال على الكاشير زى ما هو", ex.Message);
+            Assert.DoesNotContain("مش هيتباع من الكاشير", ex.Message);
         }
 
         [Fact]

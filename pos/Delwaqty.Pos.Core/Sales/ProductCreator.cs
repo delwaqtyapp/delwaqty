@@ -165,7 +165,10 @@ namespace Delwaqty.Pos.Core.Sales
             // treats only this type as final and named (NeedsItemFix) and anything
             // else as retryable, so a plain refusal would be retried silently on
             // every launch instead of reported to the merchant once, by name.
-            // The item stays on the till, sellable there, and the sweep reports it.
+            // The sweep reports it by name. A medicine-NAMED item is also
+            // refused at the till (AddLine), so its sentence must not claim
+            // it still sells there; a category-only item with a plain name
+            // does stay sellable at the till, and its sentence says so.
             if (MedicineGate.NameDeclaresMedicine(product.Name) ||
                 MedicineGate.NameDeclaresMedicine(product.NameAr))
                 throw new PublishRefusalException(
@@ -173,8 +176,8 @@ namespace Delwaqty.Pos.Core.Sales
                     (string.IsNullOrWhiteSpace(product.NameAr)
                         ? product.Name.Trim() : product.NameAr.Trim()) +
                     "»): بيع الأدوية لعملاء التطبيق موقوف لحد تسجيل الشركة، " +
-                    "فالصنف ده مش هيتنشر للمنصة. هو شغال على الكاشير زى ما هو، " +
-                    "ولو اسمه غلط عدّل الاسم وهيتنشر.");
+                    "فالصنف ده مش هيتنشر للمنصة، ومش هيتباع من الكاشير بالاسم ده كمان. " +
+                    "لو الاسم غلط عدّله وهيتنشر.");
             if (IsMedicineCategory(product.Category))
                 throw new PublishRefusalException(
                     "صنف أدوية (تصنيفه «" + product.Category.Trim() + "»): بيع الأدوية لعملاء التطبيق " +

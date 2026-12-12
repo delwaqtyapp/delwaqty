@@ -602,23 +602,39 @@ BEGIN
   RETURN public.admin_has_row_permission('PHARMACY_LICENSE_APPROVE', v_region);
 END;
 $function$;
-REVOKE ALL ON FUNCTION public._pharmacy_license_decider(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._pharmacy_license_decider(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._pharmacy_license_decider(uuid) TO authenticated, service_role;
+
+-- Strict shop-owner check for the read policies: a policy subquery on
+-- merchants runs as the caller, and 556 grants authenticated SELECT(id)
+-- only there, so the EXISTS form raises 42501 instead of refusing.
+CREATE OR REPLACE FUNCTION public._pharmacy_merchant_owner_is(p_merchant_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1 FROM public.merchants m
+     WHERE m.id = p_merchant_id AND m.owner_user_id = auth.uid()
+  );
+$function$;
+REVOKE ALL ON FUNCTION public._pharmacy_merchant_owner_is(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._pharmacy_merchant_owner_is(uuid) TO authenticated, service_role;
 
 -- read scoping: the shop owner, the platform owner and deciders
 DROP POLICY IF EXISTS merchant_pharmacy_licenses_select ON public.merchant_pharmacy_licenses;
 CREATE POLICY merchant_pharmacy_licenses_select ON public.merchant_pharmacy_licenses
   FOR SELECT TO authenticated
   USING (
-    EXISTS (SELECT 1 FROM public.merchants m
-             WHERE m.id = merchant_id AND m.owner_user_id = auth.uid())
+    public._pharmacy_merchant_owner_is(merchant_id)
     OR public._pharmacy_license_decider(merchant_id)
   );
 DROP POLICY IF EXISTS merchant_pharmacy_license_events_select ON public.merchant_pharmacy_license_events;
 CREATE POLICY merchant_pharmacy_license_events_select ON public.merchant_pharmacy_license_events
   FOR SELECT TO authenticated
   USING (
-    EXISTS (SELECT 1 FROM public.merchants m
-             WHERE m.id = merchant_id AND m.owner_user_id = auth.uid())
+    public._pharmacy_merchant_owner_is(merchant_id)
     OR public._pharmacy_license_decider(merchant_id)
   );
 

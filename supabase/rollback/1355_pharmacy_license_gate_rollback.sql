@@ -316,6 +316,7 @@ DROP FUNCTION IF EXISTS public.submit_pharmacy_license(uuid, text, text);
 DROP FUNCTION IF EXISTS public.decide_pharmacy_license(uuid, boolean, text, date);
 DROP FUNCTION IF EXISTS public.revoke_pharmacy_license(uuid, text);
 DROP FUNCTION IF EXISTS public._pharmacy_license_decider(uuid);
+DROP FUNCTION IF EXISTS public._pharmacy_merchant_owner_is(uuid);
 DROP FUNCTION IF EXISTS public._pos_sales_pharmacy_license_guard();
 DROP FUNCTION IF EXISTS public._products_pharmacy_license_guard();
 DROP FUNCTION IF EXISTS public._pharmacy_assert_lines_allowed(uuid, jsonb);

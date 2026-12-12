@@ -10,6 +10,7 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/_shared/order_payments/order_payments_repository.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 
 String _money(AppLocalizations l10n, Object? v) {
   final n = (v as num?)?.toDouble() ?? 0;
@@ -17,20 +18,14 @@ String _money(AppLocalizations l10n, Object? v) {
 }
 
 /// Parses Arabic-Indic digits and a comma decimal separator.
-double? parseOrderAmount(String raw) {
-  final t = raw.trim().replaceAll('\u066B', '.').replaceAll(',', '.');
-  final b = StringBuffer();
-  for (final c in t.runes) {
-    if (c >= 0x0660 && c <= 0x0669) {
-      b.write(c - 0x0660);
-    } else if (c >= 0x06F0 && c <= 0x06F9) {
-      b.write(c - 0x06F0);
-    } else {
-      b.writeCharCode(c);
-    }
-  }
-  return double.tryParse(b.toString());
-}
+///
+/// The reading is [parseMoneyAmount]'s: a thousands comma groups
+/// (`1,000` is 1000), a decimal comma decimals (`45,5` is 45.5), and
+/// anything ambiguous is refused. The `replaceAll(',', '.')` this
+/// replaces read a reported transfer of `1,000` as 1.0 - the same
+/// silent misreading as the payout defect (#3, 2026-12-12), on the
+/// amount a customer reports having paid.
+double? parseOrderAmount(String raw) => parseMoneyAmount(raw)?.toDouble();
 
 String statusLabel(AppLocalizations l10n, String? s) => switch (s) {
   'confirmed' => l10n.opStatusConfirmed,

@@ -736,11 +736,16 @@ namespace Delwaqty.Pos.Core.Import
             // as sale/creation/publish, same explicit refusal; a catalogue
             // that can hold the pharmacy columns is a pharmacy catalogue
             // and is not refused here.
+            // The category declares it too: a generic name under
+            // category=صيدلية / pharmacy is a medicine row the name check
+            // alone never sees, and it landed as generic grocery.
             if (!pharmacySupported
                 && (MedicineGate.NameDeclaresMedicine(row.NameAr)
-                    || MedicineGate.NameDeclaresMedicine(row.NameEn)))
-                Reject(row, "الصنف \"" + (MedicineGate.NameDeclaresMedicine(row.NameAr) ? row.NameAr : row.NameEn)
-                    + "\" اسمه دوائي، واستيراده لكتالوج مش صيدلية مرفوض. "
+                    || MedicineGate.NameDeclaresMedicine(row.NameEn)
+                    || MedicineGate.NameDeclaresMedicine(row.Category)))
+                Reject(row, "الصنف \"" + (MedicineGate.NameDeclaresMedicine(row.NameAr) ? row.NameAr
+                        : MedicineGate.NameDeclaresMedicine(row.NameEn) ? row.NameEn : row.Category)
+                    + "\" اسمه أو تصنيفه دوائي، واستيراده لكتالوج مش صيدلية مرفوض. "
                     + MedicineGate.RefusalText);
 
             if (row.Barcode != null && barcodeLines.ContainsKey(row.Barcode) && barcodeLines[row.Barcode].Count > 1)

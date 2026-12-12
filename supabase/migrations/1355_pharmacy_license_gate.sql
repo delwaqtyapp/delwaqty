@@ -187,7 +187,7 @@ AS $function$
            regexp_replace(lower(btrim(COALESCE(p_text, ''))),
                           '[' || chr(1611) || '-' || chr(1631) || chr(1648) || chr(1600) || ']',
                           '', 'g'),
-           'أإآٱةى', 'اااااهي');
+           'أإآٱةى', 'ااااهي');
 $function$;
 REVOKE ALL ON FUNCTION public._medicine_name_normalize(text) FROM PUBLIC, anon, authenticated;
 

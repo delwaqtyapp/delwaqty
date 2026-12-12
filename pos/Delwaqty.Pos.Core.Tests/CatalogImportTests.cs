@@ -1379,6 +1379,32 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Filled_Duplicate_Header_Column_Is_Named_In_The_Preview()
+        {
+            var text = "name_ar,price,price\r\nطماطم,12.50,99.00\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(1, preview.NewCount);
+            Assert.Equal(new[] { "price" }, preview.DuplicateColumns);
+        }
+
+        [Fact]
+        public void A_Duplicate_Header_With_Different_Case_Is_Still_Named()
+        {
+            var text = "name_ar,price,PRICE\r\nطماطم,12.50,99.00\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(1, preview.DuplicateColumns.Count);
+        }
+
+        [Fact]
+        public void An_Empty_Duplicate_Header_Column_Is_Not_Named()
+        {
+            var text = "name_ar,price,price\r\nطماطم,12.50,\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(1, preview.NewCount);
+            Assert.Empty(preview.DuplicateColumns);
+        }
+
+        [Fact]
         public void A_Grocery_File_Is_Not_Touched_By_The_Pharmacy_Refusal()
         {
             var preview = CatalogImportRunner.Preview(

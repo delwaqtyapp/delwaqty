@@ -144,7 +144,7 @@ void main() {
     expect(find.textContaining('WhatsApp'), findsNothing);
     expect(find.textContaining('Merchant'), findsNothing);
     expect(find.textContaining('Driver'), findsNothing);
-    expect(find.byType(TextFormField), findsNWidgets(6));
+    expect(find.byType(TextFormField), findsNWidgets(5));
   });
 
   testWidgets('requires accepting the terms', (tester) async {

@@ -14,10 +14,15 @@ curl and merge_gate.sh stubbed, against cases that pin each branch. It is the sa
 the runner executes: extraction is textual, by indentation, with no YAML parser, so the
 test needs nothing installed.
 
-Every case is checked twice: once against the step as written, where it must pass, and
-once against a mutant of the step with the re-read removed, where the race cases must go
-red. A case that cannot fail is a case that proves nothing, so the mutant half is not
-optional - it is what makes the first half mean anything.
+Every case is checked against the step as written, where it must pass, and against
+mutants of the step: one with the re-read removed, where the race cases must go red,
+and one with the HTTP status check removed, where the rejected-publish and
+rejected-read cases must go red. A case that cannot fail is a case that proves
+nothing, so the mutant halves are not optional - they are what make the first half
+mean anything. The publish/read cases pin the checked API helpers: a rejection is
+retried only on 403/429 (bounded, with backoff), any other non-2xx fails the step
+loud with the body, a deciding read never parses an error object as "none", and a
+2xx publish response must verify id/name/head_sha before the step may go green.
 """
 
 import json
@@ -71,12 +76,19 @@ def step_run(workflow_text, step_name):
 
 
 STUB_CURL = r"""#!/bin/bash
-# A stand-in for curl: answers the five endpoints the step calls and records the writes.
+# A stand-in for curl: answers the endpoints the step calls, records the writes, and
+# honours -w '%{http_code}' so the checked helpers see the status they would live.
+# SIM_PUBLISH_SEQ is a comma list of publish statuses (last repeats); a non-2xx body
+# is an error object unless SIM_PUBLISH_BODY=valid, which answers a run that would
+# verify - the case that proves the status check, not the verify, does the refusing.
+# SIM_READ_ERROR names a read (comments|pull|runs) answered SIM_READ_STATUS with an
+# error object, or with a valid body when SIM_READ_BODY_MODE=valid.
 args="$*"
 echo "CALL $args" >> "$SIM_DIR/calls.log"
-url=""; method=GET; prev=""
+url=""; method=GET; prev=""; writeout=""
 for a in "$@"; do
   [ "$prev" = "-X" ] && method="$a"
+  [ "$prev" = "-w" ] && writeout="$a"
   case "$a" in http*) url="$a" ;; esac
   prev="$a"
 done
@@ -85,24 +97,59 @@ for a in "$@"; do
   [ "$prev" = "-d" ] && body="$a"
   prev="$a"
 done
+emit() { # status body
+  printf '%s' "$2"
+  case "$writeout" in *'%{http_code}'*) printf '\n%s' "$1" ;; esac
+  printf '\n'
+}
+read_error() { # kind valid-body
+  [ "${SIM_READ_ERROR:-}" = "$1" ] || return 1
+  if [ "${SIM_READ_BODY_MODE:-}" = "valid" ]; then emit "${SIM_READ_STATUS:-403}" "$2";
+  else emit "${SIM_READ_STATUS:-403}" "{\"message\":\"stubbed read rejection\",\"status\":\"${SIM_READ_STATUS:-403}\"}"; fi
+  exit 0
+}
 case "$url" in
+  */commits/*/check-runs*)
+    read_error runs "$SIM_RUNS"
+    emit 200 "$SIM_RUNS"; exit 0 ;;
   */pulls/*)
-    printf '{"head":{"sha":"%s"},"base":{"sha":"%s"}}\n' "$SIM_HEAD" "$SIM_HEAD"; exit 0 ;;
+    read_error pull "{\"head\":{\"sha\":\"$SIM_HEAD\"},\"base\":{\"sha\":\"$SIM_HEAD\"}}"
+    printf '{"head":{"sha":"%s"},"base":{"sha":"%s"}}\n' "$SIM_HEAD" "$SIM_HEAD"
+    case "$writeout" in *'%{http_code}'*) printf '200\n' ;; esac
+    exit 0 ;;
   */comments*)
+    read_error comments '[]'
     n=$(cat "$SIM_DIR/ncomments" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$SIM_DIR/ncomments"
     IFS='|' read -r -a lists <<< "$SIM_COMMENTS_SEQ"
-    if [ "$n" -le "${#lists[@]}" ]; then printf '%s\n' "${lists[$((n-1))]}"; else printf '%s\n' "${lists[${#lists[@]}-1]}"; fi
+    if [ "$n" -le "${#lists[@]}" ]; then chosen="${lists[$((n-1))]}"; else chosen="${lists[${#lists[@]}-1]}"; fi
+    emit 200 "$chosen"; exit 0 ;;
+  */check-runs/*|*/check-runs)
+    b="${body#@}"
+    if [ "$method" = "PATCH" ]; then
+      echo "PATCHED $url $(cat "$b" 2>/dev/null | tr -d '\n')" >> "$SIM_DIR/patched.log"
+      default_status=200; default_id="${url##*/}"
+    else
+      echo "CREATED $url $(cat "$b" 2>/dev/null | tr -d '\n')" >> "$SIM_DIR/created.log"
+      default_status=201; default_id=333
+    fi
+    n=$(cat "$SIM_DIR/npublish" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$SIM_DIR/npublish"
+    status="$default_status"
+    if [ -n "${SIM_PUBLISH_SEQ:-}" ]; then
+      IFS=',' read -r -a seq <<< "$SIM_PUBLISH_SEQ"
+      if [ "$n" -le "${#seq[@]}" ]; then status="${seq[$((n-1))]}"; else status="${seq[${#seq[@]}-1]}"; fi
+    fi
+    case "$status" in
+      2??) valid=1 ;;
+      *) if [ "${SIM_PUBLISH_BODY:-}" = "valid" ]; then valid=1; else valid=0; fi ;;
+    esac
+    if [ "$valid" = 1 ]; then
+      emit "$status" "{\"id\":${SIM_PUBLISH_ID:-$default_id},\"name\":\"${SIM_PUBLISH_NAME:-verdict-lanes}\",\"head_sha\":\"${SIM_PUBLISH_HEAD:-$SIM_HEAD}\"}"
+    else
+      emit "$status" "{\"message\":\"stubbed publish rejection\",\"status\":\"$status\"}"
+    fi
     exit 0 ;;
-  */check-runs/*)
-    b="${body#@}"; echo "PATCHED $url $(cat "$b" 2>/dev/null | tr -d '\n')" >> "$SIM_DIR/patched.log"
-    printf '{}\n'; exit 0 ;;
-  */check-runs)
-    b="${body#@}"; echo "CREATED $url $(cat "$b" 2>/dev/null | tr -d '\n')" >> "$SIM_DIR/created.log"
-    printf '{}\n'; exit 0 ;;
-  */commits/*/check-runs*)
-    printf '%s\n' "$SIM_RUNS"; exit 0 ;;
 esac
-printf '{}\n'
+emit 200 '{}'
 """
 
 STUB_GATE = r"""#!/bin/bash
@@ -208,6 +255,9 @@ def env(**kw):
             "COMMENT_BODY": "", "SIM_HEAD": HEAD, "SIM_COMMENTS_SEQ": NO_COMMENTS,
             "CODE_SHA": CODE_SHA, "CODE_BRANCH": "master",
             "SIM_RUNS": json.dumps(RUN["none"]),
+            "SIM_PUBLISH_SEQ": "", "SIM_PUBLISH_ID": "", "SIM_PUBLISH_NAME": "",
+            "SIM_PUBLISH_HEAD": "", "SIM_PUBLISH_BODY": "",
+            "SIM_READ_ERROR": "", "SIM_READ_STATUS": "", "SIM_READ_BODY_MODE": "",
             "GATE_RC_SEQ": "0", "GATE_OUT_SEQ": PASSED}
     base.update(kw)
     return base
@@ -303,6 +353,64 @@ def twice_then(conclusion, text=None):
     return check
 
 
+
+def rc_of(out):
+    m = re.search(r"__RC__=(\d+)", out)
+    return int(m.group(1)) if m else -1
+
+
+def publish_attempts(work):
+    return len(bodies(work, "created.log")) + len(bodies(work, "patched.log"))
+
+
+def sleeps(work):
+    path = os.path.join(work, "sleep.log")
+    return open(path).read().split() if os.path.exists(path) else []
+
+
+def publish_failed(attempts, text):
+    """A rejected publish is a red step naming the status and body, never a green
+    job with the required check absent and never the success sentence."""
+    def check(work, out):
+        return (rc_of(out) != 0 and publish_attempts(work) == attempts
+                and text in out and "stubbed publish rejection" in out
+                and "posted as" not in out and "updated to" not in out)
+    return check
+
+
+def publish_rejected_despite_valid_body(work, out):
+    return (rc_of(out) != 0 and publish_attempts(work) == 1
+            and "HTTP 422" in out and "posted as" not in out)
+
+
+def retried_then_published(attempts, text):
+    def check(work, out):
+        return (rc_of(out) == 0 and publish_attempts(work) == attempts
+                and text in out and len(sleeps(work)) == attempts - 1)
+    return check
+
+
+def publish_unverified(text):
+    """A 2xx whose run does not verify is still a red step."""
+    def check(work, out):
+        return (rc_of(out) != 0 and publish_attempts(work) == 1
+                and "does not verify" in out and text in out
+                and "posted as" not in out and "updated to" not in out)
+    return check
+
+
+def read_failed(text, attempts=None):
+    """A deciding read that is rejected (or answers an error object) fails the step
+    and publishes nothing: an error object is not "none"."""
+    def check(work, out):
+        if rc_of(out) == 0 or not nothing(work, out) or text not in out:
+            return False
+        if attempts is not None and calls(work).count("comments?per_page=100") != attempts:
+            return False
+        return True
+    return check
+
+
 CASES = [
     case("push, no run, no verdict: the placeholder is created",
          env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT), created_in_progress),
@@ -377,7 +485,57 @@ CASES = [
              SIM_COMMENTS_SEQ=comments((5, "VERDICT: GO\nHEAD: " + HEAD + "\nAPPROVED BY: code reviewer")),
              GATE_RC_SEQ="4", GATE_OUT_SEQ="HEAD 21cd2e0e: no GO verdict states PRODUCED BY a registered lane"),
          patched_with(conclusion="failure", text="no GO verdict states PRODUCED BY")),
+    case("publish 403 then success: retried with backoff, then created and verified",
+         env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT, SIM_PUBLISH_SEQ="403,201"),
+         retried_then_published(2, "posted as in_progress")),
+    case("publish 429 then success on PATCH: retried with backoff, then updated",
+         env(SIM_RUNS=json.dumps(RUN["signed"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT,
+             SIM_PUBLISH_SEQ="429,200"),
+         retried_then_published(2, "updated to in_progress")),
+    case("publish persistent 403: bounded retries, then a red step with the body",
+         env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT, SIM_PUBLISH_SEQ="403"),
+         publish_failed(3, "HTTP 403")),
+    case("publish 422: no retry, a red step with the body",
+         env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT, SIM_PUBLISH_SEQ="422"),
+         publish_failed(1, "HTTP 422")),
+    case("publish 422 with a body that would verify: the status alone refuses it",
+         env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT, SIM_PUBLISH_SEQ="422",
+             SIM_PUBLISH_BODY="valid"),
+         publish_rejected_despite_valid_body),
+    case("publish 2xx naming another head: verification refuses it",
+         env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT, SIM_PUBLISH_HEAD=OTHER),
+         publish_unverified(OTHER)),
+    case("publish 2xx naming another check: verification refuses it",
+         env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT, SIM_PUBLISH_NAME="not-verdict-lanes"),
+         publish_unverified("not-verdict-lanes")),
+    case("PATCH 2xx answering a different id: verification refuses it",
+         env(SIM_RUNS=json.dumps(RUN["signed"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT,
+             SIM_PUBLISH_ID="999"),
+         publish_unverified('"id":999')),
+    case("comments read persistent 403 with a valid body: red, nothing published",
+         env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT, SIM_READ_ERROR="comments",
+             SIM_READ_STATUS="403", SIM_READ_BODY_MODE="valid"),
+         read_failed("API read issue comments failed: HTTP 403", attempts=3)),
+    case("comments read error object on a 200: red, not read as no verdict",
+         env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT, SIM_READ_ERROR="comments",
+             SIM_READ_STATUS="200"),
+         read_failed("returned an error object")),
+    case("check-runs read error object: red, not read as no run exists",
+         env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT, SIM_READ_ERROR="runs",
+             SIM_READ_STATUS="403"),
+         read_failed("API read check runs failed: HTTP 403")),
+    case("pull read error object on the comment path: red, head never guessed",
+         env(EVENT_NAME="issue_comment", EVENT_HEAD="", COMMENT_BODY=GO,
+             SIM_RUNS=json.dumps(RUN["placeholder"]), SIM_COMMENTS_SEQ=GO_COMMENTS,
+             SIM_READ_ERROR="pull", SIM_READ_STATUS="404"),
+         read_failed("API read pull request failed: HTTP 404")),
 ]
+
+# The cases that must go red when the HTTP status check is removed: each answers a
+# body that would otherwise pass (a run that verifies, a valid comment list), so only
+# the status check can be what refused it.
+STATUS_CASES = {"publish 422 with a body that would verify: the status alone refuses it",
+                "comments read persistent 403 with a valid body: red, nothing published"}
 
 RACE_CASES = {"a GO lands while the script runs: the gate is read again and it passes",
               "a GO is present and the second read still refuses: the push run may say no",
@@ -391,6 +549,11 @@ def prepare(tmp):
     with open(os.path.join(tmp, "bin", "curl"), "w") as fh:
         fh.write(STUB_CURL)
     os.chmod(os.path.join(tmp, "bin", "curl"), 0o755)
+    # Backoff is recorded, not slept: the retry cases assert the pauses happened
+    # without the suite paying them.
+    with open(os.path.join(tmp, "bin", "sleep"), "w") as fh:
+        fh.write('#!/bin/bash\necho "$@" >> "$SIM_DIR/sleep.log"\n')
+    os.chmod(os.path.join(tmp, "bin", "sleep"), 0o755)
     with open(os.path.join(tmp, "tool", "merge_gate.sh"), "w") as fh:
         fh.write(STUB_GATE)
     os.chmod(os.path.join(tmp, "tool", "merge_gate.sh"), 0o755)
@@ -413,7 +576,7 @@ def run_suite(step_script, tmp, tag):
         p = invoke(step_script, work, c["env"])
         ok = False
         try:
-            ok = c["check"](work, p.stdout + p.stderr)
+            ok = c["check"](work, p.stdout + p.stderr + "\n__RC__=%d" % p.returncode)
         except Exception as exc:  # a case that cannot even be evaluated is a failure
             print("  case %r raised %s" % (c["name"], exc))
         if not ok:
@@ -425,6 +588,15 @@ def run_suite(step_script, tmp, tag):
 
 def main():
     workflow = open(WORKFLOW).read()
+    # Every API call in the workflow goes through a checked helper: the only curl
+    # lines are the two inside each api_call definition, and none discards its
+    # output. A new bare call site - in a step this file does not extract - is red
+    # here instead of green with the check absent.
+    curl_lines = [l for l in workflow.splitlines() if "curl -sS" in l]
+    if len(curl_lines) != 2 * workflow.count("api_call()"):
+        raise SystemExit("curl outside a checked api_call helper: %r" % curl_lines)
+    if any("> /dev/null" in l for l in curl_lines):
+        raise SystemExit("a curl line discards its output: %r" % curl_lines)
     gate = step_run(workflow, "Gate the head and set the required check")
 
     # The same step with the re-read removed. If the race cases still pass against this,
@@ -436,24 +608,39 @@ def main():
     end = gate.index("\nfi\n", start) + len("\nfi\n")
     mutant = gate[:start] + gate[end:]
 
+    # The same step with the HTTP status check removed. The STATUS_CASES answer
+    # bodies that would verify/parse, so if they stay green here the status check
+    # was never what refused them.
+    status_marker = 'if [ "$http" -lt 200 ] || [ "$http" -ge 300 ]; then'
+    if gate.count(status_marker) != 1:
+        raise SystemExit("the status check is not in the step exactly once, so this test cannot check it")
+    status_mutant = gate.replace(status_marker, "if false; then")
+
     tmp = tempfile.mkdtemp(prefix="merge-gate-publish-")
     try:
         print("the step as written: %d cases" % len(CASES))
         bad = run_suite(gate, tmp, "real")
         print("the step with the re-read removed: the race cases must go red")
         mutant_bad = run_suite(mutant, tmp, "mutant")
+        print("the step with the status check removed: the rejection cases must go red")
+        status_bad = run_suite(status_mutant, tmp, "status-mutant")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
     survived = RACE_CASES - set(mutant_bad)
     for name in sorted(survived):
         print("FAIL  %s stayed green without the re-read, so it does not test it" % name)
+    status_survived = STATUS_CASES - set(status_bad)
+    for name in sorted(status_survived):
+        print("FAIL  %s stayed green without the status check, so it does not test it" % name)
 
-    if bad or survived:
-        print("merge gate publication: %d case(s) failed, %d race case(s) unguarded" % (len(bad), len(survived)))
+    if bad or survived or status_survived:
+        print("merge gate publication: %d case(s) failed, %d race case(s) unguarded, %d status case(s) unguarded"
+              % (len(bad), len(survived), len(status_survived)))
         return 1
-    print("merge gate publication: %d cases green, and the %d race cases go red without the re-read"
-          % (len(CASES), len(RACE_CASES)))
+    print("merge gate publication: %d cases green, the %d race cases go red without the re-read, "
+          "and the %d status cases go red without the status check"
+          % (len(CASES), len(RACE_CASES), len(STATUS_CASES)))
     return 0
 
 

@@ -172,6 +172,52 @@ jobs:
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # Checked API access, defined in every step that calls the API because steps are
+          # separate shells and this file must not depend on a helper that is not yet on the
+          # default branch. The calls this replaces discarded body and status, so curl exited
+          # 0 on an API rejection: publishing went green with the check absent, and a deciding
+          # read parsed an error object as "none". api_call captures body + HTTP status,
+          # retries only an explicit 403/429 (3 attempts, backoff; a transport failure on
+          # POST may already have created the run, so it is never retried blind), and any
+          # non-2xx is a loud failure carrying the body - never a green job, never "none".
+          api_call() { # label method url payload-file-or-empty; body lands in $api_body
+            attempt=1
+            while :; do
+              curl_rc=0
+              if [ -n "$4" ]; then
+                resp=$(curl -sS -X "$2" -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3" -d @"$4") || curl_rc=$?
+              else
+                resp=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3") || curl_rc=$?
+              fi
+              http="${resp##*$'\n'}"; api_body="${resp%$'\n'*}"
+              case "$http" in ''|*[!0-9]*) http=000 ;; esac
+              if [ "$curl_rc" != 0 ] && [ "$http" = 000 ]; then api_body="curl transport failure (rc=$curl_rc)"; fi
+              case "$http" in
+                403|429)
+                  [ "$attempt" -lt 3 ] || break
+                  echo "$1: HTTP $http: $api_body; retrying after backoff (attempt $attempt of 3)"
+                  sleep $((attempt * 2)); attempt=$((attempt + 1)) ;;
+                *) break ;;
+              esac
+            done
+            if [ "$http" -lt 200 ] || [ "$http" -ge 300 ]; then
+              echo "::error::$1 failed: HTTP $http: $api_body"; return 1
+            fi
+          }
+          api_get_checked() { # label url
+            api_call "API read $1" GET "$2" "" || return 1
+            if ! printf '%s' "$api_body" | jq -e 'if type == "object" and (.message // null) != null then error else . end' > /dev/null; then
+              echo "::error::API read $1 returned an error object or invalid JSON: $api_body"; return 1
+            fi
+          }
+          publish_check() { # method url payload-file expected-id-or-empty head-sha
+            api_call "publishing verdict-lanes ($1 $2)" "$1" "$2" "$3" || return 1
+            # A 2xx is not proof the right run was written: the response must name this check,
+            # this head, a numeric id, and on PATCH the very id that was addressed.
+            if ! printf '%s' "$api_body" | jq -e --arg id "$4" --arg h "$5" '(.id | type == "number") and .name == "verdict-lanes" and .head_sha == $h and ($id == "" or (.id | tostring) == $id)' > /dev/null; then
+              echo "::error::publishing verdict-lanes ($1 $2) returned HTTP $http but the run does not verify (id/name/head_sha): $api_body"; return 1
+            fi
+          }
           # The number goes into a URL and curl normalises the path, so it is checked before use.
           case "${PR_NUMBER:-}" in
             ''|*[!0-9]*) echo "::error::no pull request number in the event payload"; exit 1 ;;
@@ -181,8 +227,8 @@ jobs:
           # taken afterwards is then one comment apart from the answer it is publishing. This id is
           # what says the answer is stale, and unlike a test for "a GO appeared" or "a HOLD
           # appeared" it covers every verdict type, including the ones nobody thought of.
-          newest_before=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/issues/$PR_NUMBER/comments?per_page=100" | jq -r '.[-1].id // 0')
+          api_get_checked "issue comments" "$api/issues/$PR_NUMBER/comments?per_page=100" || exit 1
+          newest_before=$(printf '%s' "$api_body" | jq -r 'if type == "array" then (.[-1].id // 0) else error end') || { echo "::error::issue comments read was not a list: $api_body"; exit 1; }
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
           rc=$?
           printf '%s\n' "$out"
@@ -191,8 +237,8 @@ jobs:
             # A verdict comment names a head, and the head it is about is the pull request's head
             # now. This is the one place the head is read rather than taken from the event, because
             # an issue_comment payload does not carry one.
-            head=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/pulls/$PR_NUMBER" | jq -r '.head.sha // empty')
+            api_get_checked "pull request" "$api/pulls/$PR_NUMBER" || exit 1
+            head=$(printf '%s' "$api_body" | jq -r '.head.sha // empty')
             if [ -z "$head" ]; then echo "::error::could not resolve the head of #$PR_NUMBER"; exit 1; fi
             echo "head resolved from the pull request at comment time: $head"
           fi
@@ -214,8 +260,9 @@ jobs:
           # script and the fetch disagree. A GO posted while the script was running lands in the gap
           # between the two, and deciding on the older read publishes a red for a signed head.
           read_verdicts() {
-            comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/issues/$PR_NUMBER/comments?per_page=100")
+            api_get_checked "issue comments" "$api/issues/$PR_NUMBER/comments?per_page=100" || exit 1
+            comments="$api_body"
+            printf '%s' "$comments" | jq -e 'type == "array"' > /dev/null || { echo "::error::issue comments read was not a list: $comments"; exit 1; }
             has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
             # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from
             # GO verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a
@@ -255,15 +302,14 @@ jobs:
           # a green on a commit nobody signed. Duplicates at one head should not exist - creation is
           # refused whenever a run is found - so the earliest is taken and a duplicate is logged
           # rather than silently resolved.
-          runs=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
-            | jq -r --arg h "$head" '[ .check_runs[]?
+          api_get_checked "check runs" "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" || exit 1
+          runs=$(printf '%s' "$api_body" | jq -r --arg h "$head" '[ (if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end)
                 | select(.name=="verdict-lanes")
                 | select((.app.slug // "")=="github-actions")
                 | select(.head_sha==$h) ]
               | sort_by(.started_at)
               | (if length > 1 then "DUPLICATE" else "-" end) as $dup
-              | "\($dup) \(.[0].id // "") \(.[0].status // "") \(.[0].conclusion // "") \(.[0].completed_at // "")"')
+              | "\($dup) \(.[0].id // "") \(.[0].status // "") \(.[0].conclusion // "") \(.[0].completed_at // "")"') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
           existing=$(printf '%s' "$runs" | awk '{print $2}')
           existing_status=$(printf '%s' "$runs" | awk '{print $3}')
           existing_concl=$(printf '%s' "$runs" | awk '{print $4}')
@@ -380,17 +426,16 @@ jobs:
           fi
           if [ -n "$existing" ]; then
             printf '%s' "$payload" > /tmp/check.json
-            curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
+            publish_check PATCH "$api/check-runs/$existing" /tmp/check.json "$existing" "$head" || exit 1
             echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head"
           else
             printf '%s' "$payload" | jq --arg h "$head" '. + {name:"verdict-lanes", head_sha:$h}' > /tmp/check.json
-            curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs" -d @/tmp/check.json > /dev/null
+            publish_check POST "$api/check-runs" /tmp/check.json "" "$head" || exit 1
             echo "verdict-lanes posted as $state${concl:+ $concl} at $head"
           fi
           # The job's own conclusion is not a required check, so it says only whether this script
-          # ran: the judgement is in the check run above.
+          # ran and published: a rejected publish exits 1 above instead of leaving this job
+          # green with the required check absent. The judgement is in the check run above.
           exit 0
 
       # Guard 2: a run that dies before publishing must not leave an in_progress check looking like
@@ -429,18 +474,57 @@ jobs:
             *) decision=ERROR ;;
           esac
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # The same checked helpers as the gate job above (steps are separate shells):
+          # body + HTTP status captured, 403/429 retried bounded, non-2xx fails loud.
+          api_call() { # label method url payload-file-or-empty; body lands in $api_body
+            attempt=1
+            while :; do
+              curl_rc=0
+              if [ -n "$4" ]; then
+                resp=$(curl -sS -X "$2" -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3" -d @"$4") || curl_rc=$?
+              else
+                resp=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3") || curl_rc=$?
+              fi
+              http="${resp##*$'\n'}"; api_body="${resp%$'\n'*}"
+              case "$http" in ''|*[!0-9]*) http=000 ;; esac
+              if [ "$curl_rc" != 0 ] && [ "$http" = 000 ]; then api_body="curl transport failure (rc=$curl_rc)"; fi
+              case "$http" in
+                403|429)
+                  [ "$attempt" -lt 3 ] || break
+                  echo "$1: HTTP $http: $api_body; retrying after backoff (attempt $attempt of 3)"
+                  sleep $((attempt * 2)); attempt=$((attempt + 1)) ;;
+                *) break ;;
+              esac
+            done
+            if [ "$http" -lt 200 ] || [ "$http" -ge 300 ]; then
+              echo "::error::$1 failed: HTTP $http: $api_body"; return 1
+            fi
+          }
+          api_get_checked() { # label url
+            api_call "API read $1" GET "$2" "" || return 1
+            if ! printf '%s' "$api_body" | jq -e 'if type == "object" and (.message // null) != null then error else . end' > /dev/null; then
+              echo "::error::API read $1 returned an error object or invalid JSON: $api_body"; return 1
+            fi
+          }
+          publish_check() { # method url payload-file expected-id-or-empty head-sha
+            api_call "publishing verdict-lanes ($1 $2)" "$1" "$2" "$3" || return 1
+            # A 2xx is not proof the right run was written: the response must name this check,
+            # this head, a numeric id, and on PATCH the very id that was addressed.
+            if ! printf '%s' "$api_body" | jq -e --arg id "$4" --arg h "$5" '(.id | type == "number") and .name == "verdict-lanes" and .head_sha == $h and ($id == "" or (.id | tostring) == $id)' > /dev/null; then
+              echo "::error::publishing verdict-lanes ($1 $2) returned HTTP $http but the run does not verify (id/name/head_sha): $api_body"; return 1
+            fi
+          }
           head="${HEAD_SHA:-}"
           if [ -z "$head" ]; then
             case "${PR_NUMBER:-}" in
               ''|*[!0-9]*) echo "no pull request number, so there is no check run to conclude"; exit 0 ;;
             esac
-            head=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/pulls/$PR_NUMBER" | jq -r '.head.sha // empty')
+            api_get_checked "pull request" "$api/pulls/$PR_NUMBER" || exit 1
+            head=$(printf '%s' "$api_body" | jq -r '.head.sha // empty')
             if [ -z "$head" ]; then echo "no head resolved, so there is no check run to conclude"; exit 0; fi
           fi
-          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
-            | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
+          api_get_checked "check runs" "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" || exit 1
+          existing=$(printf '%s' "$api_body" | jq -r --arg h "$head" '[(if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end) | select(.name=="verdict-lanes" and (.app.slug=="github-actions") and .head_sha==$h)] | sort_by(.started_at) | last | .id // empty') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
           if [ -z "$existing" ]; then echo "no verdict-lanes run exists at $head; nothing to conclude"; exit 0; fi
           if [ "$decision" = ERROR ]; then
             title="merge gate: did not finish (the fallback decision could not be made)"
@@ -450,8 +534,7 @@ jobs:
             summary="The gate job died before it could publish a conclusion for this head - a checkout failure, a missing tool/merge_gate.sh, or an error in the gate itself. This check run is the gate\u0027s own, concluded as failure so it does not sit unfinished and look like a job still working. Re-run the gate with the gate-rerun label or a new push."
           fi
           jq -n --arg t "$title" --arg s "$summary" '{status:"completed", conclusion:"failure", output:{title:$t, summary:$s}}' > /tmp/check.json
-          curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
+          publish_check PATCH "$api/check-runs/$existing" /tmp/check.json "$existing" "$head" || exit 1
           echo "verdict-lanes $existing concluded as failure at $head: this job did not publish"
 
   gate-dispatch:
@@ -491,14 +574,46 @@ jobs:
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # The same checked helpers as the gate job above (steps are separate shells):
+          # body + HTTP status captured, 403/429 retried bounded, non-2xx fails loud.
+          api_call() { # label method url payload-file-or-empty; body lands in $api_body
+            attempt=1
+            while :; do
+              curl_rc=0
+              if [ -n "$4" ]; then
+                resp=$(curl -sS -X "$2" -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3" -d @"$4") || curl_rc=$?
+              else
+                resp=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3") || curl_rc=$?
+              fi
+              http="${resp##*$'\n'}"; api_body="${resp%$'\n'*}"
+              case "$http" in ''|*[!0-9]*) http=000 ;; esac
+              if [ "$curl_rc" != 0 ] && [ "$http" = 000 ]; then api_body="curl transport failure (rc=$curl_rc)"; fi
+              case "$http" in
+                403|429)
+                  [ "$attempt" -lt 3 ] || break
+                  echo "$1: HTTP $http: $api_body; retrying after backoff (attempt $attempt of 3)"
+                  sleep $((attempt * 2)); attempt=$((attempt + 1)) ;;
+                *) break ;;
+              esac
+            done
+            if [ "$http" -lt 200 ] || [ "$http" -ge 300 ]; then
+              echo "::error::$1 failed: HTTP $http: $api_body"; return 1
+            fi
+          }
+          api_get_checked() { # label url
+            api_call "API read $1" GET "$2" "" || return 1
+            if ! printf '%s' "$api_body" | jq -e 'if type == "object" and (.message // null) != null then error else . end' > /dev/null; then
+              echo "::error::API read $1 returned an error object or invalid JSON: $api_body"; return 1
+            fi
+          }
           # The number goes into a URL, and curl normalises the path: a ".." in it would point the
           # live-head read at a different endpoint, and the guard's whole premise is that `live` is
           # this pull request's head. So the number is checked before it is used.
           case "$INPUT_PR" in
             ''|*[!0-9]*) echo "::error::the dispatch named '$INPUT_PR', which is not a pull request number"; exit 1 ;;
           esac
-          live=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/pulls/$INPUT_PR" | jq -r '.head.sha // empty')
+          api_get_checked "pull request" "$api/pulls/$INPUT_PR" || exit 1
+          live=$(printf '%s' "$api_body" | jq -r '.head.sha // empty')
           # `|| exit 1` and not a bare call: with `set +e` above, the step's status would be the
           # guard's status only by accident of ordering, and appending any command after it would
           # turn a refused dispatch into a passing step that goes on to judge a head the pull
@@ -521,8 +636,48 @@ jobs:
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
-          newest_before=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/issues/$PR_NUMBER/comments?per_page=100" | jq -r '.[-1].id // 0')
+          # The same checked helpers as the gate job above (steps are separate shells):
+          # body + HTTP status captured, 403/429 retried bounded, non-2xx fails loud.
+          api_call() { # label method url payload-file-or-empty; body lands in $api_body
+            attempt=1
+            while :; do
+              curl_rc=0
+              if [ -n "$4" ]; then
+                resp=$(curl -sS -X "$2" -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3" -d @"$4") || curl_rc=$?
+              else
+                resp=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3") || curl_rc=$?
+              fi
+              http="${resp##*$'\n'}"; api_body="${resp%$'\n'*}"
+              case "$http" in ''|*[!0-9]*) http=000 ;; esac
+              if [ "$curl_rc" != 0 ] && [ "$http" = 000 ]; then api_body="curl transport failure (rc=$curl_rc)"; fi
+              case "$http" in
+                403|429)
+                  [ "$attempt" -lt 3 ] || break
+                  echo "$1: HTTP $http: $api_body; retrying after backoff (attempt $attempt of 3)"
+                  sleep $((attempt * 2)); attempt=$((attempt + 1)) ;;
+                *) break ;;
+              esac
+            done
+            if [ "$http" -lt 200 ] || [ "$http" -ge 300 ]; then
+              echo "::error::$1 failed: HTTP $http: $api_body"; return 1
+            fi
+          }
+          api_get_checked() { # label url
+            api_call "API read $1" GET "$2" "" || return 1
+            if ! printf '%s' "$api_body" | jq -e 'if type == "object" and (.message // null) != null then error else . end' > /dev/null; then
+              echo "::error::API read $1 returned an error object or invalid JSON: $api_body"; return 1
+            fi
+          }
+          publish_check() { # method url payload-file expected-id-or-empty head-sha
+            api_call "publishing verdict-lanes ($1 $2)" "$1" "$2" "$3" || return 1
+            # A 2xx is not proof the right run was written: the response must name this check,
+            # this head, a numeric id, and on PATCH the very id that was addressed.
+            if ! printf '%s' "$api_body" | jq -e --arg id "$4" --arg h "$5" '(.id | type == "number") and .name == "verdict-lanes" and .head_sha == $h and ($id == "" or (.id | tostring) == $id)' > /dev/null; then
+              echo "::error::publishing verdict-lanes ($1 $2) returned HTTP $http but the run does not verify (id/name/head_sha): $api_body"; return 1
+            fi
+          }
+          api_get_checked "issue comments" "$api/issues/$PR_NUMBER/comments?per_page=100" || exit 1
+          newest_before=$(printf '%s' "$api_body" | jq -r 'if type == "array" then (.[-1].id // 0) else error end') || { echo "::error::issue comments read was not a list: $api_body"; exit 1; }
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
           rc=$?
           printf '%s\n' "$out"
@@ -532,8 +687,9 @@ jobs:
           # script and the fetch disagree. A GO posted while the script was running lands in the gap
           # between the two, and deciding on the older read publishes a red for a signed head.
           read_verdicts() {
-            comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/issues/$PR_NUMBER/comments?per_page=100")
+            api_get_checked "issue comments" "$api/issues/$PR_NUMBER/comments?per_page=100" || exit 1
+            comments="$api_body"
+            printf '%s' "$comments" | jq -e 'type == "array"' > /dev/null || { echo "::error::issue comments read was not a list: $comments"; exit 1; }
             has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
             # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from
             # GO verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a
@@ -570,15 +726,14 @@ jobs:
           fi
           # The same publication rule as the gate job: the run is addressed by name AND head sha,
           # never "the latest run", so a dispatch can only ever update a run at the head it named.
-          runs=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
-            | jq -r --arg h "$head" '[ .check_runs[]?
+          api_get_checked "check runs" "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" || exit 1
+          runs=$(printf '%s' "$api_body" | jq -r --arg h "$head" '[ (if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end)
                 | select(.name=="verdict-lanes")
                 | select((.app.slug // "")=="github-actions")
                 | select(.head_sha==$h) ]
               | sort_by(.started_at)
               | (if length > 1 then "DUPLICATE" else "-" end) as $dup
-              | "\($dup) \(.[0].id // "") \(.[0].status // "") \(.[0].conclusion // "") \(.[0].completed_at // "")"')
+              | "\($dup) \(.[0].id // "") \(.[0].status // "") \(.[0].conclusion // "") \(.[0].completed_at // "")"') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
           existing=$(printf '%s' "$runs" | awk '{print $2}')
           existing_status=$(printf '%s' "$runs" | awk '{print $3}')
           existing_concl=$(printf '%s' "$runs" | awk '{print $4}')
@@ -647,8 +802,7 @@ jobs:
             concl="$want"
           fi
           printf '%s' "$payload" > /tmp/check.json
-          curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
+          publish_check PATCH "$api/check-runs/$existing" /tmp/check.json "$existing" "$head" || exit 1
           echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head (dispatch)"
           exit 0
 

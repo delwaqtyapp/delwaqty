@@ -745,7 +745,7 @@ namespace Delwaqty.Pos.Core.Import
                     || MedicineGate.NameDeclaresMedicine(row.Category)))
                 Reject(row, "الصنف \"" + (MedicineGate.NameDeclaresMedicine(row.NameAr) ? row.NameAr
                         : MedicineGate.NameDeclaresMedicine(row.NameEn) ? row.NameEn : row.Category)
-                    + "\" اسمه أو تصنيفه دوائي، واستيراده لكتالوج مش صيدلية مرفوض. "
+                    + "\" اسمه دوائي أو تصنيفه دوائي، واستيراده لكتالوج مش صيدلية مرفوض. "
                     + MedicineGate.RefusalText);
 
             if (row.Barcode != null && barcodeLines.ContainsKey(row.Barcode) && barcodeLines[row.Barcode].Count > 1)

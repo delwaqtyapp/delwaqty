@@ -20,7 +20,7 @@ BEGIN
   IF p_amount IS NULL OR round(p_amount, 2) <= 0 OR p_amount > 1000000 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT');
   END IF;
-  IF p_source NOT IN ('customer', 'merchant') THEN
+  IF p_source IS NULL OR p_source NOT IN ('customer', 'merchant') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_SOURCE');
   END IF;
   -- The caller is the customer (p_source='customer') or the merchant

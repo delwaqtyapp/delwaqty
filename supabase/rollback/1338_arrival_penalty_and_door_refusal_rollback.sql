@@ -564,8 +564,8 @@ BEGIN
 
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = to_regprocedure('public._execute_merchant_penalty(uuid,uuid,text,text)');
-  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM 'f08e6efeb56524d7f1a8473c01396714' OR v_len IS DISTINCT FROM 5717) THEN
-    RAISE EXCEPTION '1338 rollback: _execute_merchant_penalty(uuid,uuid,text,text) is md5 % length %, not the body 1338 left (f08e6efe / 5717); refusing to drop a body this file did not write', v_md5, v_len;
+  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM '0df4a4e5a3943a767b1606113f5f624b' OR v_len IS DISTINCT FROM 6279) THEN
+    RAISE EXCEPTION '1338 rollback: _execute_merchant_penalty(uuid,uuid,text,text) is md5 % length %, not the body 1338 left (0df4a4e5 / 6279); refusing to drop a body this file did not write', v_md5, v_len;
   END IF;
 END $drops$;
 

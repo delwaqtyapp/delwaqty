@@ -396,6 +396,15 @@ BEGIN
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'penalty_id', p_penalty_id);
   END IF;
+  -- An unknown via is refused by name (security HOLD non-blocking note on
+  -- #1899): without this, a value naming neither door skips both
+  -- via-guards below and executes a pending or disputed row. Unreachable
+  -- by clients today - the function is revoked and its two callers pass
+  -- literals - but the money path names its own doors.
+  IF p_via IS NULL OR p_via NOT IN ('merchant_ack', 'admin_accept') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_VIA',
+                              'penalty_id', v_row.id, 'via', p_via);
+  END IF;
   IF v_row.state IN ('outstanding', 'collected') THEN
     RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_EXECUTED',
                               'penalty_id', v_row.id, 'state', v_row.state,
@@ -1500,6 +1509,9 @@ BEGIN
    WHERE oid = 'public._execute_merchant_penalty(uuid,uuid,text,text)'::regprocedure;
   IF position('CIRCULAR_CLAIM' in v_src) = 0 THEN
     RAISE EXCEPTION '1338 postcheck: _execute_merchant_penalty no longer refuses a circular claim, so an owner-captain can manufacture a penalty and be credited for it';
+  END IF;
+  IF position('INVALID_VIA' in v_src) = 0 THEN
+    RAISE EXCEPTION '1338 postcheck: _execute_merchant_penalty no longer refuses an unknown p_via, so a caller naming neither door skips both via-guards';
   END IF;
   -- the customer-cancel guard locks the order's rides before reading
   -- arrival, serialising it against driver_arrive's row lock; without the

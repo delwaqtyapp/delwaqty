@@ -231,13 +231,17 @@ BEGIN
     RAISE;
   END;
 
+  -- The UPDATE restates the state it read (security HOLD non-blocking
+  -- note on #1899): the FOR UPDATE lock already serialises writers, and
+  -- the restated guard keeps the collected stamp tied to an outstanding
+  -- row even if a future edit loosens the lock.
   UPDATE public.merchant_penalties
      SET state = 'collected',
          collected_at = now(),
          collected_by = v_uid,
          collected_from = 'insurance_wallet',
          settle_note = p_note
-   WHERE id = v_row.id;
+   WHERE id = v_row.id AND state = 'outstanding';
 
   RETURN jsonb_build_object(
     'ok', true,
@@ -763,6 +767,9 @@ BEGIN
     RAISE EXCEPTION '1339 postcheck: admin_decide_merchant_penalty no longer refuses a party admin, so a driver-admin can accept his own claim';
   END IF;
   v_def := pg_get_functiondef('public.admin_settle_merchant_penalty(uuid,text)'::regprocedure);
+  IF position('and state = ''outstanding''' in lower(v_def)) = 0 THEN
+    RAISE EXCEPTION '1339 postcheck: admin_settle_merchant_penalty no longer restates state = outstanding in its final UPDATE, so the collected stamp is not tied to the state it read';
+  END IF;
   IF position('PARTY_FORBIDDEN' in v_def) = 0 THEN
     RAISE EXCEPTION '1339 postcheck: admin_settle_merchant_penalty no longer refuses a party admin, so a party can settle his own penalty once the debit goes live';
   END IF;

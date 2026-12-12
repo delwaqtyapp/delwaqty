@@ -479,7 +479,7 @@ DECLARE
   v jsonb;
 BEGIN
   -- closed obligation: request and grant both refuse INVALID_STATE
-  UPDATE public.driver_obligations SET status='settled', due_at = now() + interval '2 hours' WHERE id=ob;
+  PERFORM public._749_settle_obligation(ob,'merchant_qr_scan',220,220,0,0);
   IF (SELECT status FROM public.driver_obligations WHERE id=ob) <> 'settled' THEN
     RAISE EXCEPTION '1-18 diag: status readback %', (SELECT status FROM public.driver_obligations WHERE id=ob);
   END IF;

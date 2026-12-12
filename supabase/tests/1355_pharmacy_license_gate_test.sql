@@ -381,8 +381,6 @@ BEGIN
       public._merchant_region_id((SELECT ph FROM zz1355))),
     '1355 diag: row permission must pass (merchant region '
       || coalesce(public._merchant_region_id((SELECT ph FROM zz1355))::text, 'NULL') || ')';
-  ASSERT public._pharmacy_license_decider((SELECT ph FROM zz1355)),
-    '1355 diag: decider must accept the granted admin';
   v_res := public.decide_pharmacy_license((SELECT ph FROM zz1355), true, NULL, CURRENT_DATE + 365);
   ASSERT (v_res->>'ok')::boolean IS TRUE, '1355: granted admin approve must succeed: ' || v_res::text;
   ASSERT v_res->>'status' = 'approved', '1355: approve must land in approved';

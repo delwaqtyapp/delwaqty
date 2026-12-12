@@ -30,6 +30,7 @@ import 'package:delwaqty/features/customer/ride/presentation/widgets/ride_map.da
 import 'package:delwaqty/features/driver/driver_module.dart';
 import 'package:delwaqty/features/driver/presentation/widgets/cash_collection_card.dart';
 import 'package:delwaqty/features/driver/presentation/widgets/customer_refused_button.dart';
+import 'package:delwaqty/features/driver/presentation/pages/captain_pickup_qr_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/maps/maps_service.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
@@ -661,6 +662,28 @@ class _DriverDeliveryDetailPageState
                           ? null
                           : () => _startWithOtp(driverId, order),
                       child: Text(l10n.startDelivery),
+                    ),
+                  // 1375: at a shop with a till, the cashier scans this QR
+                  // to start the delivery; the server refuses the OTP path
+                  // there, so the QR is the way in.
+                  if (status == 'matched' || status == 'arrived')
+                    FilledButton(
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              await Navigator.of(context).push<void>(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      CaptainPickupQrPage(rideId: order.id),
+                                ),
+                              );
+                              if (mounted) {
+                                ref.invalidate(
+                                  deliveryOrderByIdProvider(order.id),
+                                );
+                              }
+                            },
+                      child: Text(l10n.pickupQrShow),
                     ),
                   if (status == 'inTrip')
                     FilledButton(

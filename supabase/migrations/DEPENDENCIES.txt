@@ -312,3 +312,8 @@
 # earlier state an anchor is absent and the file refuses.
 1374 requires 526 672 788 941
 
+# 1375 reads the cashier actor 471 and device registration 630 leave live,
+# the order-status guard 503, and the ride->order sync 217; it
+# anchor-patches the start_trip body the baseline leaves live. On any
+# earlier state a precondition is absent and the file refuses.
+1375 requires 217 471 503 630

@@ -24726,6 +24726,54 @@ abstract class AppLocalizations {
   /// **'The QR is valid for 10 minutes and single-use.'**
   String get remittanceQrValidHint;
 
+  /// No description provided for @pickupQrTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pickup QR for the cashier'**
+  String get pickupQrTitle;
+
+  /// No description provided for @pickupQrShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show pickup QR to the cashier'**
+  String get pickupQrShow;
+
+  /// No description provided for @pickupQrCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Create pickup QR'**
+  String get pickupQrCreate;
+
+  /// No description provided for @pickupQrHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Show this QR to the shop cashier. He scans it and the delivery starts.'**
+  String get pickupQrHint;
+
+  /// No description provided for @pickupQrValidHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The QR is valid for 5 minutes and single-use.'**
+  String get pickupQrValidHint;
+
+  /// No description provided for @pickupQrNotReady.
+  ///
+  /// In en, this message translates to:
+  /// **'The order is not ready for pickup yet.'**
+  String get pickupQrNotReady;
+
+  /// No description provided for @pickupQrNotYours.
+  ///
+  /// In en, this message translates to:
+  /// **'This delivery is not assigned to you.'**
+  String get pickupQrNotYours;
+
+  /// No description provided for @pickupQrNoRide.
+  ///
+  /// In en, this message translates to:
+  /// **'There is no active delivery to start right now.'**
+  String get pickupQrNoRide;
+
   /// No description provided for @pharmacyLicenseTitle.
   ///
   /// In en, this message translates to:

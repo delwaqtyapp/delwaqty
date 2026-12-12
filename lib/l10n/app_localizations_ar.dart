@@ -13310,6 +13310,31 @@ class AppLocalizationsAr extends AppLocalizations {
   String get remittanceQrValidHint => 'الرمز صالح 10 دقايق وبيستخدم مرة واحدة.';
 
   @override
+  String get pickupQrTitle => 'QR الاستلام للكاشير';
+
+  @override
+  String get pickupQrShow => 'اعرض QR الاستلام للكاشير';
+
+  @override
+  String get pickupQrCreate => 'إنشاء QR الاستلام';
+
+  @override
+  String get pickupQrHint =>
+      'اعرض الـQR ده لكاشير المحل. هو بيمسحه والتوصيل بيبدأ.';
+
+  @override
+  String get pickupQrValidHint => 'الرمز صالح 5 دقايق وبيستخدم مرة واحدة.';
+
+  @override
+  String get pickupQrNotReady => 'الأوردر لسه مش جاهز للاستلام.';
+
+  @override
+  String get pickupQrNotYours => 'التوصيل ده مش معيّن ليك.';
+
+  @override
+  String get pickupQrNoRide => 'مفيش توصيل شغال يبدأ دلوقتي.';
+
+  @override
   String get pharmacyLicenseTitle => 'ترخيص الصيدلية';
 
   @override

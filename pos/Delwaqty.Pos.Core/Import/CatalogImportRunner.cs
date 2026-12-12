@@ -254,7 +254,16 @@ namespace Delwaqty.Pos.Core.Import
             foreach (var row in preview.Rows)
             {
                 if (row.State == ImportRowState.Rejected || row.State == ImportRowState.Unchanged) continue;
-                if (!sink.SupportsPharmacyColumns && row.Extras.Count > 0) cannot[row] = PharmacyNotSupported(row.Extras);
+                if (sink.SupportsPharmacyColumns) continue;
+                // The same two pharmacy rules Judge applies at preview, read again from the
+                // sink that will actually take the row: a preview built against a pharmacy
+                // catalogue is not permission for this sink to write a medicine by name, or
+                // to drop the pharmacy columns it cannot keep.
+                string why = null;
+                if (row.Extras.Count > 0) why = PharmacyNotSupported(row.Extras);
+                var medicineName = MedicineNameRefusal(row);
+                if (medicineName != null) why = why == null ? medicineName : why + "; " + medicineName;
+                if (why != null) cannot[row] = why;
             }
             return cannot;
         }
@@ -736,12 +745,11 @@ namespace Delwaqty.Pos.Core.Import
             // as sale/creation/publish, same explicit refusal; a catalogue
             // that can hold the pharmacy columns is a pharmacy catalogue
             // and is not refused here.
-            if (!pharmacySupported
-                && (MedicineGate.NameDeclaresMedicine(row.NameAr)
-                    || MedicineGate.NameDeclaresMedicine(row.NameEn)))
-                Reject(row, "الصنف \"" + (MedicineGate.NameDeclaresMedicine(row.NameAr) ? row.NameAr : row.NameEn)
-                    + "\" اسمه دوائي، واستيراده لكتالوج مش صيدلية مرفوض. "
-                    + MedicineGate.RefusalText);
+            if (!pharmacySupported)
+            {
+                var medicineName = MedicineNameRefusal(row);
+                if (medicineName != null) Reject(row, medicineName);
+            }
 
             if (row.Barcode != null && barcodeLines.ContainsKey(row.Barcode) && barcodeLines[row.Barcode].Count > 1)
             {
@@ -969,6 +977,21 @@ namespace Delwaqty.Pos.Core.Import
                 OldValue = current == null ? null : MoneyText.Money(current.Value),
                 NewValue = MoneyText.Money(value.Value),
             });
+        }
+
+        /// <summary>
+        /// The refusal for a row whose name declares a medicine, naming the row the way the
+        /// shop wrote it, or null when neither name declares one. One text for the preview
+        /// (Judge) and for the write boundary (CannotKeep), so the two surfaces cannot drift:
+        /// a catalogue that cannot hold pharmacy columns refuses the row by name at both.
+        /// </summary>
+        private static string MedicineNameRefusal(ImportRow row)
+        {
+            var ar = MedicineGate.NameDeclaresMedicine(row.NameAr);
+            if (!ar && !MedicineGate.NameDeclaresMedicine(row.NameEn)) return null;
+            return "الصنف \"" + (ar ? row.NameAr : row.NameEn)
+                + "\" اسمه دوائي، واستيراده لكتالوج مش صيدلية مرفوض. "
+                + MedicineGate.RefusalText;
         }
 
         /// <summary>

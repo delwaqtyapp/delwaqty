@@ -36,11 +36,8 @@ namespace Delwaqty.Pos.Core.Licensing
 
         public bool IsLicensed(DateTimeOffset nowUtc)
         {
-            // MUTATION M1 (ignore-revocation probe, reverted next commit):
-            // a revoked verdict is treated as still approved.
-            var revoked = string.Equals(Status, "revoked", StringComparison.OrdinalIgnoreCase);
-            if (!Approved && !revoked) return false;
-            if (!revoked && !string.Equals(Status, "approved", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!Approved) return false;
+            if (!string.Equals(Status, "approved", StringComparison.OrdinalIgnoreCase)) return false;
             if (LastVerifiedAt == default(DateTimeOffset)) return false;
             if (ExpiresOn.HasValue && ExpiresOn.Value.Date < nowUtc.UtcDateTime.Date) return false;
             var age = nowUtc - LastVerifiedAt;

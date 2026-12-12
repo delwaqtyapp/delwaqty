@@ -391,7 +391,7 @@ $s5$, '1-17 batch 5/6/10 exact capacity, 11th refused, release leaves nine, comm
 
 -- ══════════ 1-18: extension — pending granted after due, closed obligation,
 -- wrong merchant, due_at = now() boundary ══════════
-SELECT lives_ok($s6$
+SELECT lives_ok($s6a$
 DO $do$
 DECLARE
   c uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='c');

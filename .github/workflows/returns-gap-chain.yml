@@ -324,6 +324,13 @@ jobs:
               # file ran and the door it closes is still open.
               1311_admin_upsert_product_keeps_stock.sql)
                 echo "case when position('COALESCE(p_stock_quantity, stock_quantity)' in coalesce((select prosrc from pg_proc where proname = 'admin_upsert_product' and pronamespace = 'public'::regnamespace), '')) > 0 then 'admin_upsert_product keeps stock when the quantity is omitted' end" ;;
+              # 1355's claim is that a medicine sale without an approved pharmacy
+              # license proof is refused on the door the till writes through, so it
+              # is certified by that door's own body: if the refusal name is not in
+              # cashier_sync_push, the file ran and the gate is not there. Named by
+              # its full signature, so an overload cannot answer for it.
+              1355_pharmacy_license_gate.sql)
+                echo "case when position('PHARMACY_LICENSE_REQUIRED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)')), '')) > 0 then 'cashier_sync_push refuses medicine without an approved pharmacy license' end" ;;
               *)
                 echo "" ;;
             esac

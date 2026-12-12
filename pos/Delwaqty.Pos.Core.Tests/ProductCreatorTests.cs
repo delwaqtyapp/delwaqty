@@ -156,6 +156,39 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task Licensed_Create_Posts_Is_Medicine()
+        {
+            var stub = new StubHandler().Ok("[{\"id\":\"p-20\"}]");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            var creator = new ProductCreator(client, "m-1")
+            {
+                PharmacyLicensedProvider = () => true,
+            };
+            var id = await creator.CreateAsync(null, "Cough syrup", "دواء كحة", 40m, 5, "6222",
+                declaredMedicine: true);
+            Assert.Equal("p-20", id);
+            Assert.Contains("\"is_medicine\":true", stub.Requests[0].Body);
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task Licensed_Publish_Of_A_Medicine_Category_Posts_Is_Medicine()
+        {
+            var stub = new StubHandler().Ok("[{\"id\":\"p-21\"}]");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            var creator = new ProductCreator(client, "m-1")
+            {
+                PharmacyLicensedProvider = () => true,
+            };
+            var id = await creator.CreateAsync(null, new RetailProduct
+            {
+                Id = "local-9", Name = "Item", NameAr = "صنف عام", Price = 10m, Stock = 3m,
+                Category = "صيدلية",
+            });
+            Assert.Equal("p-21", id);
+            Assert.Contains("\"is_medicine\":true", stub.Requests[0].Body);
+        }
+
+        [Fact]
         public async System.Threading.Tasks.Task Create_Requires_A_Name()
         {
             var creator = new ProductCreator(new SyncClient("https://x", "k"), "m-1");

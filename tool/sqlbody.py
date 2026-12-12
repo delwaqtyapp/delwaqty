@@ -906,6 +906,16 @@ def apply(body: str, pairs: Iterable[Pair]) -> str:
 
 
 def _apply_stages(body: str, pairs: Iterable[Pair]) -> Tuple[List[Stage], str]:
+    """THE ONLY PLACE REWRITE PAIRS ARE APPLIED. resolve() calls this; it must not reimplement it.
+
+    It is sequential by design: each pair is applied to the body the previous one produced and
+    the result is re-scanned, because a replacement can reintroduce an anchor and a later anchor
+    can depend on an earlier replacement. A pre-check that tests every anchor against the
+    ORIGINAL body reads a chain of rewrites as "this block does not rewrite it" - measured on
+    #1739, where the second of two chained replaces was dropped for exactly that reason. If a
+    caller needs to know whether a block rewrites a given body, the test is the FIRST anchor;
+    the rest is this function's business.
+    """
     current = body
     stages: List[Stage] = [Stage(0, "start", "body as given", md5_of(current),
                                  len(current))]
@@ -933,6 +943,38 @@ def _function_named_by(do_block: str) -> Optional[str]:
         if match:
             return match.group(1).lower()
     return None
+
+
+def _signature_named_by(block: str) -> Tuple[Optional[str], Optional[int]]:
+    """(name, argument count) a DO block names, from its quoted regprocedure string.
+
+    `_function_named_by` answers the name question and is blind to the signature, which is
+    enough for a function that has one form and wrong for one that has two: 907 rewrites
+    merchant_stop_remittance(uuid,numeric,text,text,uuid) while the only literal CREATE in the
+    tree installs the four-argument form, and a resolver that matched on the name alone
+    returned the four-argument body for the five-argument question.
+    """
+    for region in lex(block):
+        if region.kind != STRING:
+            continue
+        value = unquote_string(region.text)
+        match = re.match(r"\s*(?:public\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)", value)
+        if match:
+            arguments = [part for part in match.group(2).split(",") if part.strip()]
+            return match.group(1).lower(), len(arguments)
+    return None, None
+
+
+def _executes(text: str) -> bool:
+    """True when a DO block runs an EXECUTE.
+
+    A block with no readable replace() pair is not necessarily a block that does nothing:
+    `EXECUTE v_fn || ...` rewrites a body through a value assembled at runtime, and there
+    is no anchor argument to read. Treating "no pairs" as "no rewrite" is how a resolver
+    certifies a body it has just been told may have changed.
+    """
+    toks = tokens(text)
+    return any(token.kind == WORD and _is_word(token, "execute") for token in toks)
 
 
 def _events(text: str) -> List[Tuple[int, str, object]]:
@@ -1036,6 +1078,324 @@ def replay_chain(paths: Sequence[str], name: str) -> Replay:
 
 
 # --------------------------------------------------------------------------------------
+# the resolver: what the tree leaves installed, and by which mechanism
+# --------------------------------------------------------------------------------------
+
+@dataclass
+class Provenance:
+    """Where the winning statement is, and what kind of statement it was."""
+
+    path: str
+    line: str
+    mechanism: str
+
+    def __str__(self) -> str:
+        return "%s at %s:%s" % (self.mechanism, self.path, self.line)
+
+
+@dataclass
+class Resolution:
+    """The answer to "what body does this tree leave installed for one function".
+
+    `proven` is False whenever something in the tree could have changed the body and this
+    module cannot read it - a DO block that rewrites a function it computes at runtime. An
+    unproven answer is still printed, because a reader needs to see what was found, but the
+    exit status is a refusal and no caller may treat it as the body.
+    """
+
+    name: str
+    directory: str
+    files_examined: int = 0
+    files_touching: int = 0
+    events: int = 0
+    creates: int = 0
+    drops: int = 0
+    rewrites: int = 0
+    md5: Optional[str] = None
+    length: Optional[int] = None
+    provenance: Optional[Provenance] = None
+    dropped: bool = False
+    unattributable: List[Tuple[str, str]] = field(default_factory=list)
+    unproven_reasons: List[str] = field(default_factory=list)
+    skipped_files: List[str] = field(default_factory=list)
+    notes: List[str] = field(default_factory=list)
+    arity: Optional[int] = None
+    arities: List[int] = field(default_factory=list)
+    created_arities: List[int] = field(default_factory=list)
+
+    @property
+    def found(self) -> bool:
+        return self.md5 is not None or self.dropped
+
+    @property
+    def proven(self) -> bool:
+        return self.found and not self.unproven_reasons
+
+    def report(self) -> str:
+        lines = ["%s: %d file(s) examined, %d touch it, %d event(s) "
+                 "(create %d, drop %d, rewrite %d)"
+                 % (self.name, self.files_examined, self.files_touching, self.events,
+                    self.creates, self.drops, self.rewrites)]
+        if self.provenance is not None:
+            lines.append("installed by: %s" % self.provenance)
+        # The caveat goes on the same line as the value. A digest printed above its own
+        # "unproven:" lines reads as an answer, and the only thing that stops a person
+        # copying it is the word sitting where the number is.
+        caveat = "  (UNPROVEN - see below)" if self.unproven_reasons else ""
+        if self.dropped:
+            lines.append("leaves installed: nothing - the last statement that touched it "
+                         "drops it%s" % caveat)
+        elif self.md5 is not None:
+            lines.append("leaves installed: %s / %d%s" % (self.md5, self.length, caveat))
+        else:
+            lines.append("leaves installed: nothing - no file in this tree creates it%s"
+                         % caveat)
+        for path, line in self.unattributable:
+            lines.append("cannot read: %s:%s rewrites a function it computes at runtime"
+                         % (path, line))
+        for reason in self.unproven_reasons:
+            lines.append("unproven: %s" % reason)
+        for note in self.notes:
+            lines.append("note: %s" % note)
+        for base in self.skipped_files:
+            lines.append("skipped: %s does not match the chain's filename rule, so the "
+                         "chain never applies it" % base)
+        return "\n".join(lines)
+
+
+def migration_paths(directory: str) -> Tuple[List[Tuple[str, str]], List[str]]:
+    """([(basename, path)] in the order the chain applies them, [skipped names]).
+
+    The order is `tool/apply_migration_chain.py`'s own: files matching
+    `^(\d+)_[^/]*\.sql$` sorted by (number, name), and everything else skipped rather
+    than applied. Copying that rule exactly is the whole point of this function - the
+    chain is what installs bodies, so a resolver with its own idea of the order would
+    answer a question about the chain with an answer about the alphabet. A file the
+    chain skips is named in the answer, because a body that looks stale is explained by
+    a skip and by nothing else.
+    """
+    import glob
+    import os
+    import re
+
+    applied = []
+    skipped = []
+    for path in sorted(glob.glob("%s/*.sql" % directory.rstrip("/"))):
+        base = os.path.basename(path)
+        match = re.match(r"^(\d+)_[^/]*\.sql$", base)
+        if match:
+            applied.append((int(match.group(1)), base, path))
+        else:
+            skipped.append(base)
+    if not applied:
+        raise SqlBodyError("%s holds no .sql file the chain would apply; an empty chain is a "
+                           "failure, not a pass" % directory)
+    applied.sort(key=lambda row: (row[0], row[1]))
+    for number in sorted({row[0] for row in applied}):
+        sharing = [row[1] for row in applied if row[0] == number]
+        if len(sharing) > 1:
+            raise SqlBodyError(
+                "%s share the number %d; which one the chain applies second is not something "
+                "this module can decide" % (" and ".join(sharing), number))
+    return [(base, path) for _, base, path in applied], skipped
+
+
+def resolve(directory: str, name: str, arity: Optional[int] = None) -> Resolution:
+    """Walk the tree in order and report the last body installed for `name`.
+
+    This is the question every lane has been answering by hand: not "what does this file
+    contain" but "what does the chain leave installed, and what put it there". The body is
+    carried forward the same way `replay_chain` carries it, and the provenance names the
+    winning statement so a wrong middle step reads as a wrong middle step.
+    """
+    bare = name.split(".")[-1].lower()
+    result = Resolution(name=bare, directory=directory, arity=arity)
+    paths, skipped = migration_paths(directory)
+    result.files_examined = len(paths)
+    result.skipped_files = skipped
+    current: Optional[str] = None
+    winner: Optional[Tuple[int, int]] = None
+    dropped_at: Optional[Tuple[int, int]] = None
+    unattributable_keys: List[Tuple[Tuple[int, int], str, str]] = []
+
+    for index, (base, path) in enumerate(paths):
+        text = read_text(path)
+        relevant = []
+        for offset, kind, payload in _events(text):
+            if kind in ("create", "drop"):
+                if payload.name != bare:
+                    continue
+                # A statement about another overload is not a statement about this function.
+                # Without this, f(uuid,integer)'s DROP reads as f(uuid)'s drop and the
+                # resolver reports a function gone that the tree still installs.
+                if arity is not None and payload.arity >= 0 and payload.arity != arity:
+                    continue
+                if payload.arity >= 0:
+                    result.arities.append(payload.arity)
+                    if kind == "create" and payload.body is not None:
+                        result.created_arities.append(payload.arity)
+                relevant.append((offset, kind, payload))
+            else:
+                pairs = replace_pairs(payload.content or "")
+                if not pairs:
+                    # No readable rewrite. If the block still executes something, it may
+                    # have changed a body through a value this module cannot read - that is
+                    # a fact about the answer, not a block to drop.
+                    if _executes(payload.content or ""):
+                        owner, block_arity = _signature_named_by(payload.content or "")
+                        if owner == bare:
+                            relevant.append((offset, "opaque", payload, block_arity))
+                        elif owner is None:
+                            result.unattributable.append((path, _line_col(text, payload.start)))
+                            unattributable_keys.append(((index, payload.start), path,
+                                                        _line_col(text, payload.start)))
+                    continue
+                owner, block_arity = _signature_named_by(payload.content or "")
+                if owner == bare:
+                    if block_arity is not None:
+                        result.arities.append(block_arity)
+                    relevant.append((offset, "do", payload, block_arity))
+                elif owner is None:
+                    result.unattributable.append((path, _line_col(text, payload.start)))
+                    unattributable_keys.append(((index, payload.start), path,
+                                                _line_col(text, payload.start)))
+        if not relevant:
+            continue
+        result.files_touching += 1
+        result.events += len(relevant)
+
+        for item in relevant:
+            offset, kind, payload = item[0], item[1], item[2]
+            key = (index, offset)
+            where = _line_col(text, offset)
+            if kind == "opaque":
+                result.unproven_reasons.append(
+                    "%s:%s executes a statement this module cannot read as a rewrite of %s, "
+                    "so the body it leaves installed is unknown" % (path, where, bare))
+                winner = key
+                continue
+            if kind == "create":
+                if payload.body is None:
+                    continue
+                current = payload.body.text
+                # A complete replacement is the one event that ends an earlier uncertainty:
+                # whatever an unreadable block did to the previous body, that body is gone.
+                del result.unproven_reasons[:]
+                result.creates += 1
+                result.dropped = False
+                if dropped_at is not None:
+                    result.provenance = Provenance(
+                        path, where,
+                        "CREATE FUNCTION after the DROP at %s:%s"
+                        % (paths[dropped_at[0]][0], dropped_at[1]))
+                else:
+                    result.provenance = Provenance(path, where, "CREATE FUNCTION")
+                dropped_at = None
+                winner = key
+            elif kind == "drop":
+                current = None
+                result.drops += 1
+                result.dropped = True
+                result.provenance = Provenance(path, where, "DROP FUNCTION")
+                dropped_at = key
+                winner = key
+            else:
+                pairs = replace_pairs(payload.content or "")
+                if current is None:
+                    result.rewrites += 1
+                    result.unproven_reasons.append(
+                        "%s:%s rewrites it before any file in this tree installs a body "
+                        "for it" % (path, where))
+                    winner = key
+                    continue
+                # A block can name a function it does not rewrite - a to_regprocedure
+                # guard, a grant, a pin - and attributing those would install a body the
+                # chain never installs. The test is the FIRST anchor, because that is the
+                # one a rewrite of this body has to match. The rest are applied in order to
+                # the body the earlier ones produce: a later pair whose anchor only exists
+                # after the first ran is a chain, not a mismatch, and testing every anchor
+                # against the original body reads a chain as "does not rewrite it".
+                # The application below is apply(), which is the only place pairs are
+                # applied - see the note on _apply_stages. Do not add a second copy of the
+                # loop here: two implementations of the same rewrite is how the chain case
+                # went wrong in the first place.
+                if pairs[0].anchor not in current:
+                    result.notes.append(
+                        "%s:%s names it but its first anchor is not in the body, so it does "
+                        "not rewrite it" % (path, where))
+                    continue
+                try:
+                    rewritten = apply(current, pairs)
+                except SqlBodyError as exc:
+                    result.unproven_reasons.append(
+                        "%s:%s rewrites it but a later anchor does not match the body the "
+                        "earlier ones produce: %s" % (path, where, exc))
+                    winner = key
+                    continue
+                result.rewrites += 1
+                current = rewritten
+                result.dropped = False
+                result.provenance = Provenance(
+                    path, where, "anchor rewrite in a DO block")
+                winner = key
+
+    result.arities = sorted(set(result.arities))
+
+    # THE ARITY GATE. A name with more than one signature cannot be answered without being told
+    # which one: the two bodies are different functions, and returning either one silently is the
+    # failure mode this gate exists to remove.
+    if arity is None and len(result.arities) > 1:
+        result.unproven_reasons.append(
+            "this tree carries %d signature(s) for %s - %s - so the answer depends on which one "
+            "is meant; pass arity=N. It refuses rather than picking one, because a resolver that "
+            "answers confidently and wrongly is worse than one that declines"
+            % (len(result.arities), bare, ", ".join(str(a) for a in result.arities)))
+        result.md5 = None
+        result.length = None
+        return result
+    if arity is not None and result.arities and arity not in result.arities:
+        result.unproven_reasons.append(
+            "no statement in this tree names %s with %d argument(s); the arities present are %s"
+            % (bare, arity, ", ".join(str(a) for a in result.arities)))
+        result.md5 = None
+        result.length = None
+        return result
+
+    # A REQUESTED ARITY THAT NO CREATE INSTALLS IS A REFUSAL, NOT AN ANSWER. 907 builds the
+    # five-argument body by replacing the signature string inside pg_get_functiondef's output, so
+    # the tree contains a literal CREATE for the four-argument form only. Printing that body under
+    # a request for the five-argument one is the confident-and-wrong answer this gate exists to
+    # prevent, so the digest is withheld and the reason names the file that reshapes it.
+    if arity is not None and result.provenance is not None \
+            and result.provenance.mechanism.startswith("CREATE FUNCTION") \
+            and result.created_arities and arity not in result.created_arities:
+        result.unproven_reasons.append(
+            "no CREATE in this tree installs %s with %d argument(s); the bodies it installs have %s. "
+            "The %d-argument body is produced by a rewrite that changes the signature, which this "
+            "module does not follow - read the rewriting file and the applied database's "
+            "pg_get_functiondef instead"
+            % (bare, arity, ", ".join(str(a) for a in result.created_arities), arity))
+        result.md5 = None
+        result.length = None
+        return result
+
+    if current is not None:
+        result.md5 = md5_of(current)
+        result.length = len(current)
+
+    # An unattributable rewrite only matters if it comes after the winning statement: a
+    # later CREATE overwrites whatever an earlier unreadable block did.
+    for key, path, line in unattributable_keys:
+        if winner is None or key > winner:
+            result.unproven_reasons.append(
+                "%s:%s comes after the winning statement and rewrites a function it "
+                "computes at runtime, so this tree cannot be read as proof of the body "
+                "above" % (path, line))
+
+    return result
+
+
+# --------------------------------------------------------------------------------------
 # files and the command line
 # --------------------------------------------------------------------------------------
 
@@ -1122,6 +1482,14 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
     chain_cmd.add_argument("files", nargs="+")
     chain_cmd.add_argument("--function", required=True)
 
+    resolve_cmd = sub.add_parser(
+        "resolve", help="the body the tree leaves installed for one function, and what "
+                        "put it there")
+    resolve_cmd.add_argument("directory")
+    resolve_cmd.add_argument("function")
+    resolve_cmd.add_argument("--arity", type=int, default=None,
+                             help="which overload, when the tree carries more than one")
+
     args = parser.parse_args(argv)
 
     if args.command == "body":
@@ -1166,6 +1534,13 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "chain":
         print(replay_chain(args.files, args.function).report())
         return 0
+
+    if args.command == "resolve":
+        resolution = resolve(args.directory, args.function, arity=args.arity)
+        print(resolution.report())
+        if not resolution.found and not resolution.unproven_reasons:
+            return 1
+        return 0 if resolution.proven else 2
 
     start = None
     if args.start:

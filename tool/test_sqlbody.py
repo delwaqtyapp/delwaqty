@@ -40,6 +40,7 @@ Each group is one real thing that happened, not a hypothetical:
 Run: python3 tool/test_sqlbody.py
 """
 
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -427,6 +428,218 @@ class GroupJ(unittest.TestCase):
         body = body_of("985", "_pos_void_core")
         self.assertEqual(4959, body.length)
         self.assertEqual(4982, len(body.text.encode("utf-8")))
+
+
+
+class GroupK(unittest.TestCase):
+    """The resolver, and the one thing it must never do: answer for the wrong overload.
+
+    merchant_stop_remittance is the case that produced this group. 907 rewrites the
+    five-argument form while the only literal CREATE in the tree installs the four-argument
+    one, so a resolver that matched on the name returned the four-argument body for a
+    five-argument question - confidently, and wrongly. Every test here is about the refusal
+    rather than the answer, because the answer was never the hard part.
+    """
+
+    CREATE_4 = ("CREATE OR REPLACE FUNCTION public.f(p_a uuid, p_b text, p_c text, p_d text)\n"
+                " RETURNS int LANGUAGE sql AS $f$ SELECT 1 $f$;\n")
+    CREATE_5 = ("CREATE OR REPLACE FUNCTION public.f(p_a uuid, p_b text, p_c text, p_d text,"
+                " p_e uuid)\n RETURNS int LANGUAGE sql AS $f$ SELECT 2 $f$;\n")
+    # A block that names the five-argument signature and rewrites a body it fetched, which is
+    # the shape 907 uses: the signature it names is not the signature any CREATE installs.
+    RESHAPE = ("DO $m$ DECLARE v_def text; BEGIN\n"
+               "  v_def := pg_get_functiondef('public.f(uuid,text,text,text,uuid)'::regprocedure);\n"
+               "  EXECUTE replace(v_def, 'SELECT 2', 'SELECT 3');\n"
+               "END $m$;\n")
+
+    def _tree(self, files):
+        import tempfile
+        directory = tempfile.mkdtemp()
+        for name, body in files.items():
+            with open(os.path.join(directory, name), "w", encoding="utf-8") as handle:
+                handle.write(body)
+        return directory
+
+    def test_a_name_with_two_signatures_and_no_arity_refuses(self):
+        tree = self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.CREATE_5})
+        resolution = sb.resolve(tree, "f")
+        self.assertIsNone(resolution.md5,
+                          "it answered for one overload without being told which")
+        self.assertFalse(resolution.proven)
+        reasons = " ".join(resolution.unproven_reasons)
+        self.assertIn("arity=N", reasons)
+        self.assertIn("4, 5", reasons)
+
+    def test_a_requested_arity_no_create_installs_refuses_and_withholds_the_digest(self):
+        tree = self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.RESHAPE})
+        resolution = sb.resolve(tree, "f", arity=5)
+        self.assertIsNone(resolution.md5,
+                          "it printed a four-argument body under a five-argument request")
+        # Either gate may answer here - "no statement names it with 5 arguments" when the block's
+        # signature could not be read, "no CREATE installs 5 arguments" when it could - and both
+        # are refusals. What must hold is that no digest came back.
+        reasons = " ".join(resolution.unproven_reasons)
+        self.assertIn("5 argument", reasons)
+
+    def test_the_arity_that_is_installed_is_answered(self):
+        tree = self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.CREATE_5})
+        resolution = sb.resolve(tree, "f", arity=5)
+        self.assertIsNotNone(resolution.md5)
+        self.assertIn("002_b.sql", str(resolution.provenance))
+
+    def test_an_absent_function_and_a_refusal_are_different_exit_statuses(self):
+        # Load-bearing: a caller that reads both as 1 cannot tell "there is no such function"
+        # from "I will not answer", and those want different things done about them.
+        import subprocess
+        tree = self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.CREATE_5})
+        refused = subprocess.run([sys.executable, str(ROOT / "tool" / "sqlbody.py"),
+                                  "resolve", tree, "f"],
+                                 capture_output=True).returncode
+        absent = subprocess.run([sys.executable, str(ROOT / "tool" / "sqlbody.py"),
+                                 "resolve", tree, "no_such_function"],
+                                capture_output=True).returncode
+        self.assertEqual(1, absent)
+        self.assertEqual(2, refused)
+
+    def test_an_empty_directory_is_a_failure_not_a_pass(self):
+        import tempfile
+        with self.assertRaises(sb.SqlBodyError):
+            sb.resolve(tempfile.mkdtemp(), "f")
+
+class GroupK(unittest.TestCase):
+    """The four Major findings on #1739's resolver, each written to be RED on this head.
+
+    CodeRabbit's four Majors are one class: the resolver certifying a digest it did not
+    compute. Each fixture below is the smallest tree that shows one of them, and each
+    asserts the answer the resolver SHOULD give. They are added red on purpose - a
+    resolver suite that has never been red is a suite nobody knows runs - and the fix
+    turns them green without editing the expectation.
+    """
+
+    CREATE_4 = ("CREATE OR REPLACE FUNCTION public.f(p_a uuid)\n"
+                " RETURNS int LANGUAGE sql AS $f$ SELECT 1 $f$;\n")
+    CREATE_5 = ("CREATE OR REPLACE FUNCTION public.f(p_a uuid, p_b integer)\n"
+                " RETURNS int LANGUAGE sql AS $f$ SELECT 2 $f$;\n")
+    DROP_5 = "DROP FUNCTION public.f(uuid, integer);\n"
+
+    # A block that rewrites the body through a value this module cannot read: the call to
+    # replace() is assembled at runtime, so there is no anchor argument to read. The body
+    # may or may not have changed and nothing here can say which.
+    OPAQUE = ("DO $m$ DECLARE v_def text; v_fn text; BEGIN\n"
+              "  v_def := pg_get_functiondef('public.f(uuid)'::regprocedure);\n"
+              "  v_fn := 'replace';\n"
+              "  EXECUTE v_fn || '(' || quote_literal(v_def) || ', ''SELECT 1'', ''SELECT 9'')';\n"
+              "END $m$;\n")
+
+    # A readable rewrite that changes only part of the body - it does not replace it in full,
+    # so it cannot clear an earlier uncertainty.
+    PARTIAL = ("DO $m$ DECLARE v_def text; BEGIN\n"
+               "  v_def := pg_get_functiondef('public.f(uuid)'::regprocedure);\n"
+               "  EXECUTE replace(v_def, 'SELECT 1', 'SELECT 2');\n"
+               "END $m$;\n")
+
+    # Two rewrites in one block where the second anchor only exists after the first has been
+    # applied. Applied against the original body the second pair matches nothing.
+    CHAINED = ("DO $m$ DECLARE v_def text; BEGIN\n"
+               "  v_def := pg_get_functiondef('public.f(uuid)'::regprocedure);\n"
+               "  v_def := replace(v_def, 'SELECT 1', 'SELECT 2');\n"
+               "  v_def := replace(v_def, 'SELECT 2', 'SELECT 3');\n"
+               "  EXECUTE v_def;\n"
+               "END $m$;\n")
+
+    def _tree(self, files):
+        import tempfile
+        directory = tempfile.mkdtemp()
+        for name, body in files.items():
+            with open(os.path.join(directory, name), "w", encoding="utf-8") as handle:
+                handle.write(body)
+        return directory
+
+    def test_major_1_an_unrecognised_executable_rewrite_refuses(self):
+        # A rewrite the module cannot read must not certify the previous digest. Reporting
+        # "unchanged" after reading something that says it changed is a checker answering
+        # about input it could not parse.
+        tree = self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.OPAQUE})
+        resolution = sb.resolve(tree, "f", arity=1)
+        # The contract is that an unproven answer is printed and REFUSED: the digest stays
+        # visible because a reader needs to see what was found, and the exit status is 2 so
+        # no caller may treat it as the body. That is the boundary this fixture holds.
+        self.assertFalse(resolution.proven,
+                         "it certified a digest while a rewrite it could not read was in "
+                         "the tree")
+        reasons = " ".join(resolution.unproven_reasons)
+        self.assertIn("cannot read as a rewrite", reasons)
+        import subprocess
+        code = subprocess.run([sys.executable, str(ROOT / "tool" / "sqlbody.py"),
+                               "resolve", tree, "f", "--arity", "1"],
+                              capture_output=True).returncode
+        self.assertEqual(2, code, "the CLI exited as if the answer were proven")
+
+    def test_major_2_a_drop_of_another_overload_is_not_this_functions_drop(self):
+        # f(uuid) is installed and f(uuid,integer) is dropped in a later file. Asking for the
+        # one-argument body must answer with it, not report the function gone.
+        tree = self._tree({"001_a.sql": self.CREATE_4 + self.CREATE_5,
+                           "002_b.sql": self.DROP_5})
+        resolution = sb.resolve(tree, "f", arity=1)
+        self.assertFalse(resolution.dropped,
+                         "a drop of the two-argument overload was read as a drop of the "
+                         "one-argument function")
+        self.assertIsNotNone(resolution.md5)
+
+    def test_major_3_a_partial_rewrite_does_not_clear_earlier_uncertainty(self):
+        # 001 leaves a rewrite nobody can read; 002 rewrites part of the body. The body is not
+        # replaced in full by 002, so what 001 did is still unknown and the answer is unproven.
+        tree = self._tree({"001_a.sql": self.CREATE_4,
+                           "002_b.sql": self.OPAQUE,
+                           "003_c.sql": self.PARTIAL})
+        resolution = sb.resolve(tree, "f", arity=1)
+        self.assertFalse(resolution.proven,
+                         "a readable partial rewrite cleared an earlier unreadable one")
+        reasons = " ".join(resolution.unproven_reasons)
+        self.assertIn("cannot read as a rewrite", reasons,
+                      "the earlier unreadable rewrite is no longer recorded at all")
+
+    def test_major_4_pairs_apply_sequentially_so_a_later_anchor_sees_the_earlier_result(self):
+        # The second replace's anchor exists only after the first one ran. Applied to the
+        # original body both, neither, or the wrong one wins.
+        tree = self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.CHAINED})
+        resolution = sb.resolve(tree, "f", arity=1)
+        self.assertTrue(resolution.proven)
+        expected = sb.md5_of(" SELECT 3 ")
+        self.assertEqual(expected, resolution.md5,
+                         "the chained rewrites did not resolve to the twice-rewritten body")
+
+    def test_major_5_the_caveat_is_printed_on_the_same_line_as_the_digest(self):
+        # A digest printed above its own "unproven:" lines reads as an answer, because the
+        # number is what a person copies. The word has to sit where the number is, on the
+        # value line itself - and it must not appear on a proven answer, or it stops meaning
+        # anything. Both directions are asserted, from the CLI's own output rather than from
+        # report() called directly, because the CLI is what a reader sees.
+        import subprocess
+
+        def printed(tree):
+            return subprocess.run([sys.executable, str(ROOT / "tool" / "sqlbody.py"),
+                                   "resolve", tree, "f", "--arity", "1"],
+                                  capture_output=True, text=True)
+
+        unproven = printed(self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.OPAQUE}))
+        value_lines = [line for line in unproven.stdout.splitlines()
+                       if line.startswith("leaves installed:")]
+        self.assertEqual(1, len(value_lines), "the report printed no single value line")
+        self.assertIn("(UNPROVEN", value_lines[0],
+                      "the digest was printed on a line with no caveat on it")
+        import re
+        self.assertRegex(value_lines[0], r"leaves installed: [0-9a-f]{32} / \d+\s+\(UNPROVEN",
+                         "the caveat is not on the line that carries the digest")
+
+        proven = printed(self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.CHAINED}))
+        proven_lines = [line for line in proven.stdout.splitlines()
+                        if line.startswith("leaves installed:")]
+        self.assertEqual(1, len(proven_lines))
+        self.assertNotIn("UNPROVEN", proven_lines[0],
+                         "a proven answer carried the unproven caveat, which makes the "
+                         "caveat worthless on the answers that need it")
+
 
 
 def main():

@@ -36,6 +36,7 @@ END $rb1366_pre$;
 -- by a trigger whose helpers are about to change.
 DROP TRIGGER IF EXISTS pos_sales_medicine_guard ON public.pos_sales;
 DROP FUNCTION IF EXISTS public._pos_sales_medicine_guard();
+DROP FUNCTION IF EXISTS public._1366_storefront_preimage_assert();
 
 -- R4 staff door: remove the assert, keep everything else.
 DO $rb1366_staff$

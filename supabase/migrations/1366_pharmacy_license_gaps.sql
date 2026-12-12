@@ -29,10 +29,14 @@
 --      type, food -> restaurant) is not a medicine declaration: a
 --      pharmacy's grocery carrying category 'pharmacy' stays grocery.
 --   R4 staff_create_walk_in_sale had no medicine check. It now
---      asserts after its replay return, and a pos_sales BEFORE INSERT
---      trigger backstops every sale door (catalog, custom, direct
---      insert). Return lines (qty <= 0) are never gated; a replay of
---      a recorded sale is exempt (see R5).
+--      asserts after its replay return, and a pos_sales trigger
+--      (BEFORE INSERT OR UPDATE OF items, merchant_id) backstops
+--      every sale door (catalog, custom, direct insert, and the
+--      scoped-admin UPDATE door pos_sales_admin leaves open). Return
+--      lines (qty <= 0) are never gated; a replay of a recorded sale
+--      is exempt on insert only (see R5); the guard holds the
+--      license row FOR SHARE so a revoke cannot commit under a sale
+--      already checked (TOCTOU).
 --   R5 a sync-push replay of a sale recorded before a revoke was
 --      refused PHARMACY_LICENSE_REVOKED (terminal at the till)
 --      instead of answering duplicate. The push medicine check now
@@ -354,12 +358,31 @@ SELECT p.id, p.merchant_id, p.category, p.name, p.name_ar, p.description,
 GRANT SELECT ON public.products_public TO anon, authenticated;
 
 -- ── 4. R1: merchant_storefront hides pharmacies, owner excepted ──────
-DO $m1366_storefront$
+-- The pre-image pin (code HOLD on 7e48b5ae): the first cut checked
+-- the 17 columns and %status% only, so a 1365 text that changed
+-- before merge - an extra predicate, a security_barrier reloption -
+-- passed the pin and the replace below dropped the change silently,
+-- the postcheck's reloptions-IS-NULL passing exactly because the
+-- barrier was gone. The pin now names the only two pre-images this
+-- replace may start from (pre-1365 status-only; post-1365
+-- status+demo-hidden), refuses non-empty reloptions before the
+-- replace, and accepts its own output so a re-run is a no-op. It
+-- stays callable after apply so the pgTAP pin cases exercise the
+-- same code the migration ran, not a copy of it.
+CREATE OR REPLACE FUNCTION public._1366_storefront_preimage_assert()
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 DECLARE
   v_cols text[];
   v_target text[] := ARRAY['id','name','type','status','description','logo_url',
     'cover_url','address','latitude','longitude','rating','total_reviews',
     'delivery_fee','min_order','delivery_time_min','is_featured','is_open'];
+  v_reloptions text[];
+  v_def text;
+  v_shape_a constant text := 'SELECT id, name, type, status, description, logo_url, cover_url, address, latitude, longitude, rating, total_reviews, delivery_fee, min_order, delivery_time_min, is_featured, is_open FROM merchants WHERE (status = ''active''::text)';
+  v_shape_b constant text := 'SELECT id, name, type, status, description, logo_url, cover_url, address, latitude, longitude, rating, total_reviews, delivery_fee, min_order, delivery_time_min, is_featured, is_open FROM merchants WHERE ((status = ''active''::text) AND NOT (COALESCE(is_demo, false) AND COALESCE(is_demo_hidden, false)))';
+  v_shape_r1 constant text := 'SELECT id, name, type, status, description, logo_url, cover_url, address, latitude, longitude, rating, total_reviews, delivery_fee, min_order, delivery_time_min, is_featured, is_open FROM merchants WHERE ((status = ''active''::text) AND NOT (COALESCE(is_demo, false) AND COALESCE(is_demo_hidden, false)) AND ((type <> ''pharmacy''::text) OR is_merchant_owner(id)))';
 BEGIN
   SELECT array_agg(a.attname::text ORDER BY a.attnum) INTO v_cols
     FROM pg_attribute a
@@ -368,9 +391,27 @@ BEGIN
   IF v_cols IS DISTINCT FROM v_target THEN
     RAISE EXCEPTION '1366 aborted: merchant_storefront drifted from the 17-column shape - reconcile before patching';
   END IF;
-  IF pg_get_viewdef('public.merchant_storefront'::regclass, true) NOT LIKE '%status%' THEN
-    RAISE EXCEPTION '1366 aborted: merchant_storefront viewdef lost its status filter - reconcile before patching';
+  SELECT reloptions INTO v_reloptions FROM pg_class
+   WHERE oid = 'public.merchant_storefront'::regclass;
+  IF v_reloptions IS NOT NULL THEN
+    RAISE EXCEPTION '1366 aborted: merchant_storefront carries reloptions % - a replace would drop them silently; reconcile before patching', v_reloptions;
   END IF;
+  v_def := btrim(regexp_replace(
+    pg_get_viewdef('public.merchant_storefront'::regclass, true), '\s+', ' ', 'g'));
+  v_def := replace(v_def, 'public.', '');
+  IF right(v_def, 1) = ';' THEN
+    v_def := btrim(left(v_def, length(v_def) - 1));
+  END IF;
+  IF v_def <> v_shape_a AND v_def <> v_shape_b AND v_def <> v_shape_r1 THEN
+    RAISE EXCEPTION '1366 aborted: merchant_storefront viewdef is neither known pre-image (pre-1365 status-only, post-1365 status+demo-hidden) nor the 1366 shape - reconcile before patching; saw: %', v_def;
+  END IF;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._1366_storefront_preimage_assert() FROM PUBLIC, anon, authenticated;
+
+DO $m1366_storefront$
+BEGIN
+  PERFORM public._1366_storefront_preimage_assert();
 END $m1366_storefront$;
 
 CREATE OR REPLACE VIEW public.merchant_storefront AS
@@ -445,13 +486,32 @@ BEGIN
   -- A replay of a sale recorded before a revoke is not a new sale:
   -- the insert is about to be absorbed by ON CONFLICT DO NOTHING,
   -- and the till must hear "duplicate", not a license refusal for a
-  -- sale the server already holds (1366 R5, trigger arm).
-  IF NEW.idempotency_key IS NOT NULL AND EXISTS (
+  -- sale the server already holds (1366 R5, trigger arm). Inserts
+  -- only (security HOLD on 7e48b5ae): on UPDATE the EXISTS would
+  -- match the row's own key and re-open the door it guards.
+  IF TG_OP = 'INSERT' AND NEW.idempotency_key IS NOT NULL AND EXISTS (
        SELECT 1 FROM public.pos_sales s
         WHERE s.merchant_id = NEW.merchant_id
           AND s.idempotency_key = NEW.idempotency_key) THEN
     RETURN NEW;
   END IF;
+  -- An UPDATE that changes neither items nor merchant writes no new
+  -- sale (a touch rewrite of the same lines); a status-only UPDATE
+  -- never reaches here at all (UPDATE OF below).
+  IF TG_OP = 'UPDATE'
+     AND NEW.merchant_id = OLD.merchant_id
+     AND NEW.items IS NOT DISTINCT FROM OLD.items THEN
+    RETURN NEW;
+  END IF;
+  -- Serialize against revoke (TOCTOU inherited from 1355): revoke
+  -- takes the license row FOR UPDATE, so holding it FOR SHARE until
+  -- this transaction ends makes the approved check below read the
+  -- state revoke must wait behind - a sale checked before a revoke
+  -- can no longer land after it. Every sale door writes pos_sales,
+  -- so the trigger is the one serialization point.
+  PERFORM 1 FROM public.merchant_pharmacy_licenses l
+   WHERE l.merchant_id = NEW.merchant_id
+   FOR SHARE;
   PERFORM public._medicine_assert_lines_allowed(NEW.merchant_id, NEW.items);
   RETURN NEW;
 END;
@@ -460,7 +520,7 @@ REVOKE ALL ON FUNCTION public._pos_sales_medicine_guard() FROM PUBLIC, anon, aut
 
 DROP TRIGGER IF EXISTS pos_sales_medicine_guard ON public.pos_sales;
 CREATE TRIGGER pos_sales_medicine_guard
-  BEFORE INSERT ON public.pos_sales
+  BEFORE INSERT OR UPDATE OF items, merchant_id ON public.pos_sales
   FOR EACH ROW EXECUTE FUNCTION public._pos_sales_medicine_guard();
 
 -- ── 7. R3+R5: pos sale, push and pull read the one definition ────────
@@ -703,6 +763,20 @@ BEGIN
                   WHERE tgrelid = 'public.pos_sales'::regclass
                     AND tgname = 'pos_sales_medicine_guard' AND NOT tgisinternal) THEN
     RAISE EXCEPTION '1366 postcheck: the pos_sales backstop trigger is missing (R4)';
+  END IF;
+  IF pg_get_triggerdef((SELECT oid FROM pg_trigger
+                         WHERE tgrelid = 'public.pos_sales'::regclass
+                           AND tgname = 'pos_sales_medicine_guard')) NOT LIKE '%UPDATE OF items%' THEN
+    RAISE EXCEPTION '1366 postcheck: the pos_sales backstop does not fire on UPDATE (R4)';
+  END IF;
+  IF position('FOR SHARE' in pg_get_functiondef(
+       to_regprocedure('public._pos_sales_medicine_guard()'))) = 0
+     OR position('TG_OP = ''INSERT''' in pg_get_functiondef(
+       to_regprocedure('public._pos_sales_medicine_guard()'))) = 0 THEN
+    RAISE EXCEPTION '1366 postcheck: the pos_sales guard lost its insert-only replay scope or its license lock (R4/R5)';
+  END IF;
+  IF to_regprocedure('public._1366_storefront_preimage_assert()') IS NULL THEN
+    RAISE EXCEPTION '1366 postcheck: the storefront pre-image pin is missing (R1)';
   END IF;
   IF pg_get_triggerdef((SELECT oid FROM pg_trigger
                          WHERE tgrelid = 'public.products'::regclass

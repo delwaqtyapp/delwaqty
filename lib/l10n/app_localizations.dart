@@ -21923,6 +21923,12 @@ abstract class AppLocalizations {
   /// **'Suspend merchants'**
   String get permMerchantSuspend;
 
+  /// No description provided for @permPharmacyLicenseApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve pharmacy licenses'**
+  String get permPharmacyLicenseApprove;
+
   /// No description provided for @permDriverView.
   ///
   /// In en, this message translates to:

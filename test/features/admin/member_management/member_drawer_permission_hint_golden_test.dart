@@ -133,9 +133,7 @@ void main() {
   // group; the row must render its plain-language label, never the
   // raw server code, in AR/EN x light/dark at 320dp / text scale 2.
   for (final entry in variants.entries) {
-    testWidgets('merchants group open renders the pharmacy label ${entry.key}', (
-      tester,
-    ) async {
+    testWidgets('merchants-open pharmacy label ${entry.key}', (tester) async {
       await pumpSection(
         tester,
         locale: entry.value.locale,

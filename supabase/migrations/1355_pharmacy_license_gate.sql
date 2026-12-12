@@ -94,7 +94,6 @@ BEGIN
       'public._num_or_null(text)',
       'public.is_merchant_owner(uuid)',
       'public.write_audit(text,text,text,jsonb)',
-      'public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)',
       'public.staff_create_walk_in_sale(jsonb,jsonb,uuid,numeric,uuid,uuid,text)',
       'public.cashier_sync_push(uuid,jsonb,uuid,text)',
       'public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)',
@@ -114,6 +113,17 @@ BEGIN
               AND p.proname = split_part(split_part(v_sig, '(', 1), '.', 2));
       END IF;
     END LOOP;
+    -- pos_create_sale exists in two signatures: the 9-arg 945 body the
+    -- main chain ends on, and the 10-arg 985/1000 body the returns-gap
+    -- rehearsal ends on. Either is patchable (same EMPTY_CART anchor);
+    -- neither is drift this file can reconcile.
+    IF to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)') IS NULL
+       AND to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)') IS NULL THEN
+      RAISE EXCEPTION '1355 aborted: pos_create_sale is missing in both known signatures (live: %) - reconcile drift before applying',
+        (SELECT string_agg(p.oid::regprocedure::text, ' | ')
+           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public' AND p.proname = 'pos_create_sale');
+    END IF;
   END;
 END $pre1355$;
 
@@ -792,8 +802,14 @@ DECLARE
   -- 1355: medicine lines need an approved pharmacy license. After the
   -- replay lookup (a replay is not a new sale), before pricing/stock.
   PERFORM public._pharmacy_assert_lines_allowed(p_merchant_id, p_items); /* 1355 */$I$;
+  v_oid oid;
 BEGIN
-  v_def := pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'::regprocedure);
+  -- Two live signatures (9-arg 945 body on the main chain, 10-arg
+  -- 985/1000 body in the returns-gap rehearsal); patch whichever exists.
+  v_oid := COALESCE(
+    to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'),
+    to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)'));
+  v_def := pg_get_functiondef(v_oid);
   IF position('/* 1355 */' in v_def) > 0 THEN
     RETURN;
   END IF;
@@ -801,7 +817,7 @@ BEGIN
     RAISE EXCEPTION '1355 aborted: EMPTY_CART anchor not found exactly once in pos_create_sale - reconcile drift before patching';
   END IF;
   EXECUTE replace(v_def, v_anchor, v_anchor || v_insert);
-  IF position('/* 1355 */' in pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'::regprocedure)) = 0 THEN
+  IF position('/* 1355 */' in pg_get_functiondef(v_oid)) = 0 THEN
     RAISE EXCEPTION '1355 postcheck failed for pos_create_sale';
   END IF;
 END $m1355_pos$;

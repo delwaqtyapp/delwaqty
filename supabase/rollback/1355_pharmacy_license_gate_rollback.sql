@@ -16,15 +16,22 @@
 
 -- ── reverse anchor patches ───────────────────────────────────────────────
 DO $rb_pos$
-DECLARE v_def text;
+DECLARE
+  v_def text;
+  v_oid oid;
 BEGIN
-  v_def := pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'::regprocedure);
+  -- Either live signature (9-arg main chain, 10-arg gap rehearsal).
+  v_oid := COALESCE(
+    to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'),
+    to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)'));
+  IF v_oid IS NULL THEN RETURN; END IF;
+  v_def := pg_get_functiondef(v_oid);
   IF position('/* 1355 */' in v_def) = 0 THEN RETURN; END IF;
   EXECUTE replace(v_def, $I$
   -- 1355: medicine lines need an approved pharmacy license. After the
   -- replay lookup (a replay is not a new sale), before pricing/stock.
   PERFORM public._pharmacy_assert_lines_allowed(p_merchant_id, p_items); /* 1355 */$I$, '');
-  IF position('/* 1355 */' in pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text)'::regprocedure)) > 0 THEN
+  IF position('/* 1355 */' in pg_get_functiondef(v_oid)) > 0 THEN
     RAISE EXCEPTION '1355 rollback: pos_create_sale patch did not reverse';
   END IF;
 END $rb_pos$;

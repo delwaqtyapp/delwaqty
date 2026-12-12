@@ -28,9 +28,11 @@ INSERT INTO zz1355 SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid(
   gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), NULL;
 GRANT SELECT ON TABLE zz1355 TO authenticated, anon;
 
--- a non-root region for the scoped-grant fixture (seeded by the chain)
-UPDATE zz1355 SET region_leaf = (SELECT id FROM public.regions
-  WHERE parent_region_id IS NOT NULL ORDER BY id LIMIT 1);
+-- Own regions (648 pattern): the chain DB seeds no non-root region, and
+-- admin_has_row_permission refuses an admin with no region footprint.
+UPDATE zz1355 SET region_leaf = gen_random_uuid();
+INSERT INTO public.regions(id, code, type, name_ar, parent_region_id) VALUES
+  ((SELECT region_leaf FROM zz1355), 'T1355-LEAF', 'district', 'اختبار ١٣٥٥', NULL);
 
 INSERT INTO auth.users(id, email)
 SELECT u, 'zz1355.' || n || '@example.invalid' FROM (VALUES
@@ -81,13 +83,19 @@ BEGIN
     '1355 fixture: admin_granted must read as an active admin';
 END $$;
 
-INSERT INTO public.admin_region_assignments(admin_id, region_id)
-SELECT a, (SELECT region_leaf FROM zz1355) FROM (VALUES
+INSERT INTO public.admin_region_assignments(admin_id, region_id, created_by, scope)
+SELECT a, (SELECT region_leaf FROM zz1355), (SELECT platform_owner FROM zz1355), 'descendants' FROM (VALUES
   ((SELECT admin_granted FROM zz1355)),
   ((SELECT admin_plain FROM zz1355)),
   ((SELECT admin_scoped FROM zz1355))) AS x(a)
-WHERE (SELECT region_leaf FROM zz1355) IS NOT NULL
 ON CONFLICT DO NOTHING;
+
+DO $$
+BEGIN
+  ASSERT (SELECT count(*) FROM public.admin_region_assignments
+           WHERE admin_id = (SELECT admin_granted FROM zz1355)) = 1,
+    '1355 fixture: admin_granted must carry a region footprint';
+END $$;
 
 INSERT INTO public.merchants(id, name, owner_user_id, type, status, is_open, latitude, longitude, delivery_fee) VALUES
   ((SELECT ph FROM zz1355), 'zz1355-pharmacy-candidate', (SELECT mowner1 FROM zz1355), 'grocery', 'active', true, 30.0, 31.0, 15),

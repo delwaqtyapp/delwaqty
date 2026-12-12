@@ -50,7 +50,10 @@
 -- Enforcement points (server first; the till mirrors):
 --   1. products trigger: is_medicine, or a name that declares medicine
 --      (the till's MedicineGate terms, same normalization), needs an
---      approved proof, else PHARMACY_LICENSE_REQUIRED.
+--      approved proof, else PHARMACY_LICENSE_REQUIRED. A medicine name
+--      flags the row on write, and rows written before 1355 (no server
+--      name gate existed) are backfilled to is_medicine=true before the
+--      trigger is created, so no unflagged medicine row survives.
 --   2. cashier_license_issue: a type='pharmacy' shop gets no cashier
 --      licence (trial or paid) without approved proof.
 --   3. cashier_sync_push sale op: a medicine line (flagged product,
@@ -64,9 +67,10 @@
 --      is_medicine per product, excludes medicine products while
 --      unapproved and reports them as removals.
 --   6. Customer surface: a restrictive SELECT policy hides medicine
---      products from anon/authenticated non-owners; orders and
---      order_items triggers refuse pharmacy merchants and medicine
---      products outright; nearby_merchants never lists a pharmacy.
+--      products (flag or medicine name) from anon/authenticated
+--      non-owners; orders and order_items triggers refuse pharmacy
+--      merchants and medicine products outright; nearby_merchants
+--      never lists a pharmacy.
 --
 -- The system does not verify a license with any government body; no
 -- such integration exists. Approval is a recorded human decision by
@@ -189,7 +193,12 @@ AS $function$
                           '', 'g'),
            'أإآٱةى', 'ااااهي');
 $function$;
-REVOKE ALL ON FUNCTION public._medicine_name_normalize(text) FROM PUBLIC, anon, authenticated;
+-- The two match functions are pure IMMUTABLE text functions (no table
+-- reads, search_path pinned) and the customer policies below call the
+-- match by name, so anon/authenticated hold EXECUTE: without it every
+-- customer product read would fail on the policy's own privilege.
+REVOKE ALL ON FUNCTION public._medicine_name_normalize(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._medicine_name_normalize(text) TO anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public._medicine_name_match(p_name text)
  RETURNS boolean LANGUAGE sql IMMUTABLE
@@ -210,7 +219,8 @@ AS $function$
                   WHERE w.word IN ('دوا', 'الدوا'))
   END;
 $function$;
-REVOKE ALL ON FUNCTION public._medicine_name_match(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._medicine_name_match(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._medicine_name_match(text) TO anon, authenticated;
 
 -- ── 4. the gate predicate: fail closed on every absence ──────────────
 CREATE OR REPLACE FUNCTION public._pharmacy_license_status(p_merchant_id uuid)
@@ -526,14 +536,49 @@ REVOKE ALL ON FUNCTION public.merchant_pharmacy_license_state(uuid) FROM PUBLIC,
 GRANT EXECUTE ON FUNCTION public.merchant_pharmacy_license_state(uuid) TO authenticated, service_role;
 
 -- ── 7. product writes: medicine needs approved proof ─────────────────
+-- Legacy rows first: before 1355 the server had no name gate (only the
+-- till did), so a shop can hold a medicine-named product whose new
+-- is_medicine column sits at its false default. Flag every
+-- name-matched row now, before the guard trigger exists to refuse the
+-- UPDATE for an unapproved shop; on a re-apply the trigger is disabled
+-- around the same UPDATE and re-enabled after. updated_at is bumped so
+-- the next incremental pull reports each flagged row as a removal to
+-- tills that already hold it.
+DO $m1355_backfill$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_trigger
+              WHERE tgrelid = 'public.products'::regclass
+                AND tgname = 'products_pharmacy_license_guard'
+                AND NOT tgisinternal) THEN
+    ALTER TABLE public.products DISABLE TRIGGER products_pharmacy_license_guard;
+  END IF;
+  UPDATE public.products
+     SET is_medicine = true, updated_at = now()
+   WHERE NOT is_medicine
+     AND (public._medicine_name_match(name)
+          OR public._medicine_name_match(name_ar));
+  IF EXISTS (SELECT 1 FROM pg_trigger
+              WHERE tgrelid = 'public.products'::regclass
+                AND tgname = 'products_pharmacy_license_guard'
+                AND NOT tgisinternal) THEN
+    ALTER TABLE public.products ENABLE TRIGGER products_pharmacy_license_guard;
+  END IF;
+END $m1355_backfill$;
+
 CREATE OR REPLACE FUNCTION public._products_pharmacy_license_guard()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
-  IF (NEW.is_medicine
-      OR public._medicine_name_match(NEW.name)
-      OR public._medicine_name_match(NEW.name_ar))
+  -- Flag-or-name is the definition of medicine everywhere in 1355, so
+  -- a medicine name flags the row on write: the flag-only readers
+  -- (pull, the till) can then never meet an unflagged medicine row
+  -- written after this migration.
+  IF public._medicine_name_match(NEW.name)
+     OR public._medicine_name_match(NEW.name_ar) THEN
+    NEW.is_medicine := true;
+  END IF;
+  IF NEW.is_medicine
      AND NOT public._pharmacy_license_approved(NEW.merchant_id) THEN
     RAISE EXCEPTION 'PHARMACY_LICENSE_REQUIRED' USING ERRCODE = '42501';
   END IF;
@@ -552,21 +597,28 @@ CREATE TRIGGER products_pharmacy_license_guard
 -- Restrictive, so it ANDs with whatever permissive policies exist;
 -- SECURITY DEFINER readers (pull, pricing) run as the owner and are
 -- not addressed by a policy written TO anon/authenticated.
--- Two restrictive policies, not one: the anon form names no function and
--- reads no other table, so an anonymous catalogue read can never fail on
--- a privilege the policy itself needs; the authenticated form asks the
+-- Two restrictive policies, not one: the anon form reads no other
+-- table and calls only the pure IMMUTABLE name match (EXECUTE granted
+-- in section 3), so an anonymous catalogue read can never fail on a
+-- privilege the policy itself needs; the authenticated form asks the
 -- definer helpers (_pharmacy_merchant_owner and friends), never a bare
 -- subquery on merchants, whose SELECT the querying role may not hold
 -- (that shape answered "permission denied for table merchants" to
--- every product read).
+-- every product read). Both forms exclude flag-or-name, the same
+-- definition the guard enforces, so a medicine row is hidden even if
+-- its flag were ever lost.
 DROP POLICY IF EXISTS products_no_medicine_to_customers ON public.products;
 DROP POLICY IF EXISTS products_no_medicine_to_anon ON public.products;
 CREATE POLICY products_no_medicine_to_anon ON public.products
   AS RESTRICTIVE FOR SELECT TO anon
-  USING (NOT is_medicine);
+  USING (NOT is_medicine
+         AND NOT public._medicine_name_match(name)
+         AND NOT public._medicine_name_match(name_ar));
 CREATE POLICY products_no_medicine_to_customers ON public.products
   AS RESTRICTIVE FOR SELECT TO authenticated
-  USING (NOT is_medicine
+  USING ((NOT is_medicine
+          AND NOT public._medicine_name_match(name)
+          AND NOT public._medicine_name_match(name_ar))
          OR public._is_owner_uid(auth.uid())
          OR public.is_admin()
          OR public._pharmacy_merchant_owner(products.merchant_id));
@@ -598,7 +650,10 @@ AS $function$
 BEGIN
   IF NEW.product_id IS NOT NULL AND EXISTS (
        SELECT 1 FROM public.products p
-        WHERE p.id = NEW.product_id AND p.is_medicine) THEN
+        WHERE p.id = NEW.product_id
+          AND (p.is_medicine
+               OR public._medicine_name_match(p.name)
+               OR public._medicine_name_match(p.name_ar))) THEN
     RAISE EXCEPTION 'MEDICINE_NOT_ORDERABLE' USING ERRCODE = '42501';
   END IF;
   RETURN NEW;
@@ -985,6 +1040,31 @@ BEGIN
                     AND NOT polpermissive) THEN
     RAISE EXCEPTION '1355 postcheck: a restrictive customer policy is missing';
   END IF;
+  -- Legacy rows: the backfill flagged every pre-1355 medicine-named
+  -- product, and the guard flags on write, so no unflagged
+  -- medicine-named row may remain - the customer exclusion keys on
+  -- the flag in the pull and must never meet one.
+  IF EXISTS (SELECT 1 FROM public.products
+              WHERE NOT is_medicine
+                AND (public._medicine_name_match(name)
+                     OR public._medicine_name_match(name_ar))) THEN
+    RAISE EXCEPTION '1355 postcheck: an unflagged medicine-named product remains after the backfill';
+  END IF;
+  IF position('is_medicine := true' in
+       pg_get_functiondef('public._products_pharmacy_license_guard()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1355 postcheck: the guard does not flag medicine-named rows on write';
+  END IF;
+  IF (SELECT count(*) FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'products'
+         AND policyname IN ('products_no_medicine_to_customers',
+                            'products_no_medicine_to_anon')
+         AND qual LIKE '%_medicine_name_match%') <> 2 THEN
+    RAISE EXCEPTION '1355 postcheck: a customer policy lost the flag-or-name exclusion';
+  END IF;
+  IF position('_medicine_name_match' in
+       pg_get_functiondef('public._order_items_medicine_guard()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1355 postcheck: the order_items guard lost the flag-or-name exclusion';
+  END IF;
   IF EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()) THEN
     RAISE EXCEPTION '1355 postcheck: 471 policy pin drift after the re-pin';
   END IF;
@@ -1002,8 +1082,10 @@ BEGIN
 END $m1355_post$;
 
 -- ACLs stated explicitly so a fresh apply and a re-apply agree.
-REVOKE ALL ON FUNCTION public._medicine_name_normalize(text) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public._medicine_name_match(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._medicine_name_normalize(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._medicine_name_normalize(text) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public._medicine_name_match(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public._medicine_name_match(text) TO anon, authenticated;
 REVOKE ALL ON FUNCTION public._pharmacy_license_status(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._pharmacy_license_approved(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._pharmacy_license_state_json(uuid) FROM PUBLIC, anon, authenticated;

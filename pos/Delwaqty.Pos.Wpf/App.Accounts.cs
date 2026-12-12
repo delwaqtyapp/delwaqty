@@ -301,19 +301,29 @@ namespace Delwaqty.Pos.Wpf
                 {
                     var waiting = LocalDataAdoption.UnpublishedProducts(cache).Count;
                     if (waiting == 0) return 0;
-                    // Medicine must not reach the customer app until the company is
-                    // registered (owner rule): a pharmacy shop's items stay on the
-                    // till, and the merchant is told so instead of wondering why
-                    // nothing appeared on the platform.
-                    if (string.Equals(shop.Type, "pharmacy", StringComparison.OrdinalIgnoreCase))
+                    // 1355: the sweep asks the stored license verdict, not
+                    // the shop type alone - approval itself sets
+                    // type='pharmacy', so a type-only block made licensed
+                    // publishing dead code. A licensed pharmacy publishes
+                    // (medicine flagged; the server keeps it out of every
+                    // customer read). An unlicensed pharmacy publishes
+                    // nothing until its proof is approved, and its
+                    // medicine does not sell at the till either, so the
+                    // sentence must not claim it does.
+                    var licensed = PharmacyPublishGate.LicensedFromFile(
+                        Path.Combine(scopeDir, "pos.db"), shop.Id);
+                    if (PharmacyPublishGate.SweepBlocked(shop.Type, licensed))
                     {
                         MessageBox.Show(
-                            "فيه " + waiting + " صنف على الكاشير بس ومش هيتنشر للمنصة: بيع الأدوية " +
-                            "لعملاء التطبيق موقوف لحد تسجيل الشركة. الأصناف شغالة على الكاشير زى ما هى.",
+                            "فيه " + waiting + " صنف على الكاشير بس ومش هيتنشر للمنصة: المتجر صيدلية " +
+                            "ومفيش إثبات ترخيص صيدلية معتمد على الخادم، وبيع الأدوية لعملاء التطبيق " +
+                            "موقوف لحد تسجيل الشركة. أصناف الأدوية مش هتتباع من الكاشير كمان لحد ما " +
+                            "الترخيص يتاعتمد، وبعد الاعتماد الأصناف هتتنشر مع التشغيل الجاى.",
                             "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Information);
                         return 0;
                     }
                     var creator = new ProductCreator(accounts.Rpc, shop.Id, localOnly: false);
+                    creator.PharmacyLicensedProvider = () => licensed;
                     // Wait for the sweep to actually finish, however many
                     // items are waiting: abandoning it at a fixed cap while
                     // it kept POSTing, then closing the cache under it, left

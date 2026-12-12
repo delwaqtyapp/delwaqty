@@ -216,6 +216,21 @@ namespace Delwaqty.Pos.Core.Sales
                     "موقوف لحد تسجيل الشركة، فالصنف ده مش هيتنشر للمنصة، ومش هيتباع من الكاشير كمان " +
                     "لحد ما يبقى فيه إثبات ترخيص صيدلية معتمد على الخادم. " +
                     "ولو تصنيفه غلط عدّل التصنيف وهيتنشر.");
+            // The flag alone refuses too: isMedicine above includes
+            // product.IsMedicine and is posted, so a flagged medicine
+            // with a plain name and category (a licensed publish that
+            // failed mid-flight, then the license was revoked) would
+            // otherwise be POSTed with is_medicine=true, refused by the
+            // server trigger, and retried silently on every launch -
+            // exactly what PublishRefusalException exists to prevent.
+            if (!licensed && product.IsMedicine)
+                throw new PublishRefusalException(
+                    "صنف أدوية (معلّم كدواء على الكاشير، اسمه «" +
+                    (string.IsNullOrWhiteSpace(product.NameAr)
+                        ? product.Name.Trim() : product.NameAr.Trim()) +
+                    "»): بيع الأدوية لعملاء التطبيق موقوف لحد تسجيل الشركة، " +
+                    "فالصنف ده مش هيتنشر للمنصة، ومش هيتباع من الكاشير كمان " +
+                    "لحد ما يبقى فيه إثبات ترخيص صيدلية معتمد على الخادم.");
             if (product.Stock.HasValue && product.Stock.Value < 0)
                 throw new PublishRefusalException(
                     "مخزون الصنف سالب (" + Num(product.Stock.Value) + ") — " +

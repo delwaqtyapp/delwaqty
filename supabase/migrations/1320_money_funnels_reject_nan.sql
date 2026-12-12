@@ -65,7 +65,16 @@
 -- ONE DEFECT PER FILE. This is the input-validation hole. The missing reconciliation steps for
 -- carried shortfalls are 1321 and 1322, and a rollback of this file must not restore those.
 --
--- UNEXECUTED. Nothing in this file has been run.
+-- WHAT HAS AND HAS NOT HAPPENED TO THIS FILE. Two claims, and both are true at
+-- once. It HAS been run: the job named "pgTAP RLS negative tests" applies the
+-- migration chain to a real database and then runs every .sql file under
+-- supabase/tests because it exists, and 1320_money_funnels_reject_nan_test.sql is
+-- one of them, green at the head this file ships on. It has NOT been applied to
+-- production, and nothing in this file has touched a database outside a CI run.
+-- The line that used to stand here said "UNEXECUTED. Nothing in this file has been
+-- run", which was true when it was written and stopped being true at the first
+-- green run: a sentence about the state of the work is only true at the moment it
+-- is written, and every head after that is a chance for it to be false.
 
 DO $pre_wc$
 DECLARE v_src text; v_md5 text; v_fdef text; v_len integer;

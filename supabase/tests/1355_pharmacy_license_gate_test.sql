@@ -361,6 +361,16 @@ BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT admin_granted FROM zz1355), 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', (SELECT admin_granted FROM zz1355)::text, true);
+  ASSERT public._is_active_admin_uid(auth.uid()), '1355 diag: granted admin must be active';
+  ASSERT EXISTS (SELECT 1 FROM public.admin_permission_grants g
+    WHERE g.admin_id = auth.uid() AND g.permission = 'PHARMACY_LICENSE_APPROVE' AND g.region_id IS NULL),
+    '1355 diag: unscoped grant row must exist';
+  ASSERT public.admin_has_row_permission('PHARMACY_LICENSE_APPROVE',
+      public._merchant_region_id((SELECT ph FROM zz1355))),
+    '1355 diag: row permission must pass (merchant region '
+      || coalesce(public._merchant_region_id((SELECT ph FROM zz1355))::text, 'NULL') || ')';
+  ASSERT public._pharmacy_license_decider((SELECT ph FROM zz1355)),
+    '1355 diag: decider must accept the granted admin';
   v_res := public.decide_pharmacy_license((SELECT ph FROM zz1355), true, NULL, CURRENT_DATE + 365);
   ASSERT (v_res->>'ok')::boolean IS TRUE, '1355: granted admin approve must succeed: ' || v_res::text;
   ASSERT v_res->>'status' = 'approved', '1355: approve must land in approved';

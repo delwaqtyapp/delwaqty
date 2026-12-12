@@ -872,14 +872,28 @@ BEGIN
   IF public._pharmacy_license_status('00000000-0000-0000-0000-000000000000'::uuid) <> 'none' THEN
     RAISE EXCEPTION '1355 postcheck: status of an unknown merchant is not none';
   END IF;
-  IF NOT public._medicine_name_match('دواء كحة')
-     OR NOT public._medicine_name_match('أدوية')
-     OR NOT public._medicine_name_match('مضاد حيوى')
-     OR NOT public._medicine_name_match('دوا كحة')
-     OR public._medicine_name_match('دوار الشمس')
-     OR public._medicine_name_match('عصير برتقال')
-     OR public._medicine_name_match(NULL) THEN
-    RAISE EXCEPTION '1355 postcheck: the medicine name match disagrees with the till gate';
+  -- Each case named, so a disagreement with the till gate says which
+  -- name drifted instead of failing as one opaque boolean.
+  IF NOT public._medicine_name_match('دواء كحة') THEN
+    RAISE EXCEPTION '1355 postcheck: name match misses دواء كحة';
+  END IF;
+  IF NOT public._medicine_name_match('أدوية') THEN
+    RAISE EXCEPTION '1355 postcheck: name match misses أدوية (hamza/teh spellings)';
+  END IF;
+  IF NOT public._medicine_name_match('مضاد حيوى') THEN
+    RAISE EXCEPTION '1355 postcheck: name match misses مضاد حيوى (alef maksura spelling)';
+  END IF;
+  IF NOT public._medicine_name_match('دوا كحة') THEN
+    RAISE EXCEPTION '1355 postcheck: name match misses whole-word دوا';
+  END IF;
+  IF public._medicine_name_match('دوار الشمس') THEN
+    RAISE EXCEPTION '1355 postcheck: name match refuses دوار الشمس (sunflower seeds)';
+  END IF;
+  IF public._medicine_name_match('عصير برتقال') THEN
+    RAISE EXCEPTION '1355 postcheck: name match refuses عصير برتقال (groceries)';
+  END IF;
+  IF public._medicine_name_match(NULL) THEN
+    RAISE EXCEPTION '1355 postcheck: name match accepts NULL';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgrelid = 'public.products'::regclass

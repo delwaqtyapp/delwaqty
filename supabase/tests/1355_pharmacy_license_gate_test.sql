@@ -398,10 +398,17 @@ BEGIN
   INSERT INTO public.order_items(order_id, product_id, quantity, unit_price, total_price)
     VALUES (v_order, v_groc, 1, 50, 50);
 
-  -- reads: anon and a customer see no medicine; the owner sees his own
+  -- reads: anon holds no products privilege at all (757 §3), so its
+  -- medicine exclusion is the privilege itself; a customer holds
+  -- SELECT(id) and the restrictive policy hides the medicine row from
+  -- it; the owner sees his own.
   PERFORM set_config('role', 'anon', true);
-  SELECT count(*) INTO v_n FROM public.products WHERE id = v_med;
-  ASSERT v_n = 0, '1355 H: anon can read a medicine product';
+  v_err := NULL;
+  BEGIN
+    SELECT count(*) INTO v_n FROM public.products WHERE id = v_med;
+  EXCEPTION WHEN insufficient_privilege THEN v_err := 'denied';
+  END;
+  ASSERT v_err = 'denied', '1355 H: anon read a medicine product instead of being refused';
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', v_customer, 'role', 'authenticated')::text, true);
   PERFORM set_config('role', 'authenticated', true);

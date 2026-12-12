@@ -323,10 +323,8 @@ DELETE FROM public.cashier_refusal_clearing
  WHERE entry = 'pos_create_sale'
    AND code IN ('PHARMACY_LICENSE_REQUIRED', 'PHARMACY_LICENSE_REVOKED');
 
--- Unpin the dropped license tables and re-pin products on its restored
--- surface, so the 471 drift check reads the rollback as deliberate.
-DELETE FROM public.cashier_policy_pins
- WHERE table_name IN ('merchant_pharmacy_licenses', 'merchant_pharmacy_license_events');
+-- Re-pin products on its restored surface, so the 471 drift check
+-- reads the rollback as deliberate.
 INSERT INTO public.cashier_policy_pins(table_name, pin)
 VALUES ('products', public._cashier_policy_set_md5('products'))
 ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();

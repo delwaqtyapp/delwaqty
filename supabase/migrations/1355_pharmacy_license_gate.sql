@@ -916,15 +916,15 @@ ON CONFLICT (code, entry) DO UPDATE
       clears_with_rpc = EXCLUDED.clears_with_rpc,
       note = EXCLUDED.note;
 
--- ── 12. re-pin the access surfaces this file changed (471) ───────────
--- products gained a column and two restrictive policies; the license
--- tables are new surfaces with RLS on and no policies. A pin update is
--- a deliberate, reviewed act (471), taken here after every grant above
--- is final, the same idiom as 1242.
+-- ── 12. re-pin the access surface this file changed (471) ────────────
+-- products gained a column and two restrictive policies, so its pin
+-- moves. A pin update is a deliberate, reviewed act (471), taken here
+-- after every grant above is final, the same idiom as 1242. The
+-- license tables are not pinned: the pin set is the cashier client
+-- surface (906 names it exactly), and the license tables have no
+-- client surface at all - RLS on, no policies, no client grants.
 INSERT INTO public.cashier_policy_pins(table_name, pin)
-SELECT tbl, public._cashier_policy_set_md5(tbl)
-FROM unnest(ARRAY['products', 'merchant_pharmacy_licenses',
-                  'merchant_pharmacy_license_events']) AS tbl
+VALUES ('products', public._cashier_policy_set_md5('products'))
 ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
 
 DO $m1355_post$

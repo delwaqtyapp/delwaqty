@@ -22,7 +22,7 @@ namespace Delwaqty.Pos.Core.Tests
         private static SaleBuilder MakeSale(string shiftId, decimal price)
         {
             var s = new SaleBuilder { ShiftId = shiftId };
-            s.AddLine(new SaleLine { Name = "بنادول", Qty = 1, UnitPrice = price });
+            s.AddLine(new SaleLine { Name = "سكر", Qty = 1, UnitPrice = price });
             s.AddPayment("cash", price);
             s.Close();
             return s;

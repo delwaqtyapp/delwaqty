@@ -2,7 +2,15 @@
 -- NOT executed here (no local Postgres / no production writes): run inside
 -- the 749 test harness, where _749_fx carries c, mu (merchant owner), m1,
 -- after applying the fix. Produced by: qa-testing-r21 lane.
-SELECT lives_ok($qa_batch_gaps_r21$
+BEGIN;
+SELECT plan(1);
+-- Standalone pgTAP run (ci.yml runs every supabase/tests/*.sql): the _749_fx
+-- fixtures exist only inside 749's transaction and this fix is not a numbered
+-- migration yet (DB keeper owns numbers), so skip by name instead of dying
+-- without a plan; inside the 749 harness the lives_ok below runs for real.
+SELECT CASE WHEN to_regclass('pg_temp._749_fx') IS NULL
+  THEN skip('qa r21: needs 749 harness fixtures + fix applied as migration', 1)
+  ELSE lives_ok($qa_batch_gaps_r21$
 DO $do$
 DECLARE
   c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
@@ -59,4 +67,6 @@ BEGIN
   END IF;
 END
 $do$;
-$qa_batch_gaps_r21$, 'qa r21: batch capped at 10, only ready orders linked');
+$qa_batch_gaps_r21$, 'qa r21: batch capped at 10, only ready orders linked') END;
+SELECT * FROM finish();
+ROLLBACK;

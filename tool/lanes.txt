@@ -74,6 +74,7 @@ code reviewer
 security reviewer
 production restore lane
 glass-home lane
+design lane
 
 # The strings verdicts and commits on this repository have actually used, kept as they were used.
 # A name that is a lane under one spelling and a different string under another is one lane: see

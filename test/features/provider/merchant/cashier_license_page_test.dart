@@ -34,10 +34,7 @@ void main() {
 
   group('canIssuePaidPlan', () {
     test('only an owner-confirmed admin gets the paid door', () {
-      expect(
-        canIssuePaidPlan(adminMode: true, paidIssueAllowed: true),
-        isTrue,
-      );
+      expect(canIssuePaidPlan(adminMode: true, paidIssueAllowed: true), isTrue);
       expect(
         canIssuePaidPlan(adminMode: true, paidIssueAllowed: false),
         isFalse,

@@ -270,6 +270,7 @@ DROP TRIGGER IF EXISTS products_pharmacy_license_guard ON public.products;
 DROP TRIGGER IF EXISTS orders_pharmacy_guard ON public.orders;
 DROP TRIGGER IF EXISTS order_items_medicine_guard ON public.order_items;
 DROP POLICY IF EXISTS products_no_medicine_to_customers ON public.products;
+DROP POLICY IF EXISTS products_no_medicine_to_anon ON public.products;
 
 DROP POLICY IF EXISTS pharmacy_licenses_insert_owner ON storage.objects;
 DROP POLICY IF EXISTS pharmacy_licenses_update_owner ON storage.objects;
@@ -282,7 +283,7 @@ DELETE FROM storage.buckets b
  WHERE b.id = 'pharmacy-licenses'
    AND NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id = b.id);
 
-DROP FUNCTION IF EXISTS public.pharmacy_license_state(uuid);
+DROP FUNCTION IF EXISTS public.merchant_pharmacy_license_state(uuid);
 DROP FUNCTION IF EXISTS public.revoke_pharmacy_license(uuid, text);
 DROP FUNCTION IF EXISTS public.decide_pharmacy_license(uuid, boolean, text, date);
 DROP FUNCTION IF EXISTS public.submit_pharmacy_license(uuid, text, text);
@@ -312,3 +313,17 @@ BEGIN
     RAISE EXCEPTION '1355 rollback postcheck: a created object survived';
   END IF;
 END $r1355_post$;
+
+-- The clearing rows name codes this rollback removes from pos_create_sale;
+-- a row for a code nobody can raise fails 1190 in the other direction.
+DELETE FROM public.cashier_refusal_clearing
+ WHERE entry = 'pos_create_sale'
+   AND code IN ('PHARMACY_LICENSE_REQUIRED', 'PHARMACY_LICENSE_REVOKED');
+
+-- Unpin the dropped license tables and re-pin products on its restored
+-- surface, so the 471 drift check reads the rollback as deliberate.
+DELETE FROM public.cashier_policy_pins
+ WHERE table_name IN ('merchant_pharmacy_licenses', 'merchant_pharmacy_license_events');
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('products', public._cashier_policy_set_md5('products'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();

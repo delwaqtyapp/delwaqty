@@ -107,6 +107,11 @@ final List<_AdminNavGroup> _adminGroups = [
         label: (l) => l.adminVerifications,
       ),
       _AdminNavItem(
+        path: '/admin/pharmacy-licenses',
+        icon: Icons.local_pharmacy_rounded,
+        label: (l) => l.pharmacyLicenseAdminTitle,
+      ),
+      _AdminNavItem(
         path: '/admin/work-requests',
         icon: Icons.work_outline_rounded,
         label: (l) => l.adminWorkRequests,

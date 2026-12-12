@@ -202,7 +202,11 @@ AS $function$
       OR EXISTS (SELECT 1
                    FROM unnest(regexp_split_to_array(
                           public._medicine_name_normalize(p_name),
-                          '[\s\-_/().,]+')) AS w(word)
+                          -- The till gate's exact split set (space, tab, CR,
+                          -- LF, - _ / ( ) . ,), spelled with chr() so no
+                          -- regex escape reading can drift from it.
+                          '[' || chr(32) || chr(9) || chr(13) || chr(10)
+                              || '\-_/().,]+')) AS w(word)
                   WHERE w.word IN ('دوا', 'الدوا'))
   END;
 $function$;

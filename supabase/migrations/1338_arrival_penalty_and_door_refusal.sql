@@ -84,11 +84,21 @@
 -- its own columns: the penalty is measured from where he was when he took the
 -- order, never from where he is when the merchant cancels (15:39:01: measuring
 -- at cancel time lets a captain walk away and collect).
+-- The distance types are sized for the worst case the haversine can return,
+-- not for a city: half the earth's circumference is ~20,015 km straight-line,
+-- ~28,021 km as the x1.4 road estimate, ~28,021,000 m. numeric(8,3) and
+-- numeric(10,1) hold both with room to spare. The narrower types this file
+-- first carried (numeric(6,3) / numeric(7,1)) overflowed past ~714 km and
+-- ~71.4 km straight-line respectively, and the overflow raised inside
+-- driver_arrive / accept_ride_request before the ride was updated - a bad
+-- GPS stopping the delivery, the exact failure the comment below forbids.
+-- An out-of-range distance now records unverified and the arrival and the
+-- acceptance still complete (code-review HOLD H3 on #1899).
 ALTER TABLE public.rides
   ADD COLUMN IF NOT EXISTS accepted_lat numeric(10,8),
   ADD COLUMN IF NOT EXISTS accepted_lon numeric(11,8),
-  ADD COLUMN IF NOT EXISTS accepted_distance_km numeric(6,3),
-  ADD COLUMN IF NOT EXISTS arrival_distance_m numeric(7,1),
+  ADD COLUMN IF NOT EXISTS accepted_distance_km numeric(8,3),
+  ADD COLUMN IF NOT EXISTS arrival_distance_m numeric(10,1),
   ADD COLUMN IF NOT EXISTS arrival_location_verified boolean NOT NULL DEFAULT false;
 
 COMMENT ON COLUMN public.rides.accepted_distance_km IS
@@ -163,8 +173,8 @@ BEGIN
   -- this file's own body and abort a correct second run. The guard answers the
   -- state this file created, before the pin asks about the state 614 left.
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.driver_arrive(uuid,uuid)'::regprocedure))
-       = '9aaeb45a5ddead6b65ce2ad7e65089c5'
-     AND length((SELECT prosrc FROM pg_proc WHERE oid = 'public.driver_arrive(uuid,uuid)'::regprocedure)) = 2203 THEN
+       = 'e9ba6d4b947bcc05db2eeac0505aa7a9'
+     AND length((SELECT prosrc FROM pg_proc WHERE oid = 'public.driver_arrive(uuid,uuid)'::regprocedure)) = 2282 THEN
     RETURN; -- already this file's driver_arrive
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.driver_arrive(uuid,uuid)'::regprocedure))
@@ -189,7 +199,7 @@ DECLARE
   v_lat numeric(10,8);
   v_lon numeric(11,8);
   v_fix_at timestamptz;
-  v_dist_m numeric(7,1);
+  v_dist_m numeric(10,1);  -- sized with the column: a far fix records unverified, never overflows (H3)
   v_verified boolean := false;
 BEGIN
   SELECT user_id INTO v_owner FROM drivers WHERE id = p_driver_id;
@@ -295,8 +305,8 @@ CREATE TABLE IF NOT EXISTS public.merchant_penalties (
   executed_at timestamptz,
   collected_from text,
   collected_at timestamptz,
-  accepted_distance_km numeric(6,3),
-  arrival_distance_m numeric(7,1),
+  accepted_distance_km numeric(8,3),
+  arrival_distance_m numeric(10,1),
   reason text,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT merchant_penalties_split_adds_up CHECK (captain_share + platform_share = amount),
@@ -492,6 +502,18 @@ BEGIN
   SELECT m.owner_user_id INTO v_owner FROM public.merchants m WHERE m.id = v_row.merchant_id;
   IF v_owner IS NULL OR v_owner IS DISTINCT FROM v_uid THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'penalty_id', v_row.id);
+  END IF;
+  -- The paid party cannot acknowledge his own claim (code-review HOLD H5 on
+  -- #1899). The acknowledgement is the independent check the 2026-12-12
+  -- decision puts between the captain's own evidence and his credit; when
+  -- the shop owner and the penalty's driver are the same auth user, that
+  -- check would be the claimant himself. Refuse here and leave that case
+  -- the route the decision names: objection to admin review, which the
+  -- objection door still allows him.
+  IF v_row.driver_id IS NOT NULL AND EXISTS (
+       SELECT 1 FROM public.drivers d
+        WHERE d.id = v_row.driver_id AND d.user_id = v_uid) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'SELF_ACK_FORBIDDEN', 'penalty_id', v_row.id);
   END IF;
   IF v_row.state IN ('rejected', 'waived') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_PENDING',
@@ -1328,6 +1350,14 @@ BEGIN
     RAISE EXCEPTION '1338 C: anchor not found exactly once in cancel_order';
   END IF;
   v_add := $c$    /* 1338 C */
+    -- The rides are locked before arrival is read: driver_arrive takes the
+    -- ride row FOR UPDATE, so locking here serialises this cancel against an
+    -- arrival in flight. A plain EXISTS read 'matched', the arrival then
+    -- committed, and the finalizer cancelled a ride that had arrived - with a
+    -- refund - because nothing made the two wait for each other.
+    perform 1 from public.rides r
+     where r.order_id = v_order.id
+     for update;
     if exists (select 1 from public.rides r
                 where r.order_id = v_order.id
                   and r.arrived_at is not null
@@ -1436,6 +1466,33 @@ BEGIN
   IF has_function_privilege('authenticated', 'public._execute_merchant_penalty(uuid,uuid,text,text)', 'EXECUTE')
      OR has_function_privilege('anon', 'public._execute_merchant_penalty(uuid,uuid,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION '1338 postcheck: a client role can execute _execute_merchant_penalty directly, around the acknowledgement doors';
+  END IF;
+  -- the acknowledgement refuses the penalty's own driver: the paid party
+  -- acknowledging his own claim is the conflict the pending-ack flow exists
+  -- to break, and it returns silently if the self-check is ever edited out
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = 'public.merchant_ack_merchant_penalty(uuid)'::regprocedure;
+  IF position('SELF_ACK_FORBIDDEN' in v_src) = 0 THEN
+    RAISE EXCEPTION '1338 postcheck: merchant_ack_merchant_penalty no longer refuses the penalty''s own driver, so an owner-captain can acknowledge his own claim';
+  END IF;
+  -- the customer-cancel guard locks the order's rides before reading
+  -- arrival, serialising it against driver_arrive's row lock; without the
+  -- lock a cancel that reads 'matched' cancels a ride that then arrives
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = 'public.cancel_order(uuid,text)'::regprocedure;
+  IF position('perform 1 from public.rides' in lower(v_src)) = 0 THEN
+    RAISE EXCEPTION '1338 postcheck: cancel_order no longer locks the order''s rides before the CAPTAIN_ARRIVED check, so the cancel/arrival race is open';
+  END IF;
+  -- the distance columns hold the worst case the haversine can return
+  -- (x1.4 road estimate), so a far fix records unverified instead of
+  -- overflowing inside driver_arrive or accept_ride_request
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public'
+                AND ((table_name = 'rides' AND column_name = 'accepted_distance_km' AND numeric_precision < 8)
+                  OR (table_name = 'rides' AND column_name = 'arrival_distance_m' AND numeric_precision < 10)
+                  OR (table_name = 'merchant_penalties' AND column_name = 'accepted_distance_km' AND numeric_precision < 8)
+                  OR (table_name = 'merchant_penalties' AND column_name = 'arrival_distance_m' AND numeric_precision < 10))) THEN
+    RAISE EXCEPTION '1338 postcheck: a distance column is narrower than the worst-case haversine estimate, so a far fix can overflow and block arrival or acceptance';
   END IF;
   IF has_table_privilege('authenticated', 'public.merchant_penalties', 'SELECT')
      OR has_table_privilege('authenticated', 'public.merchant_penalties', 'INSERT')

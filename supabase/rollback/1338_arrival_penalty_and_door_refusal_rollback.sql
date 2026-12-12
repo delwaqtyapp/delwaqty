@@ -107,11 +107,15 @@ BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.columns
               WHERE table_schema = 'public' AND table_name = 'rides'
                 AND column_name = 'accepted_distance_km') THEN
+    -- Only true evidence counts. arrival_location_verified is NOT NULL
+    -- DEFAULT false, so `IS NOT NULL` counted every ride in the system as
+    -- evidence and this rollback could never run on a system that has
+    -- rides (code-review HOLD H6 on #1899).
     SELECT count(*) INTO v_evidence
       FROM public.rides
      WHERE accepted_lat IS NOT NULL OR accepted_lon IS NOT NULL
         OR accepted_distance_km IS NOT NULL OR arrival_distance_m IS NOT NULL
-        OR arrival_location_verified IS NOT NULL;
+        OR arrival_location_verified = true;
   END IF;
   IF v_merchant_cancelled > 0 OR v_penalties > 0 OR v_collection > 0 OR v_evidence > 0 THEN
     RAISE EXCEPTION '1338 rollback: refusing before changing anything - ordinary use has written data this undo would destroy or strand: % ride(s) cancelled_by=''merchant'' (the restored constraint has no such value), % merchant_penalties row(s) (% outstanding, % still pending or disputed; dropping the table would erase the debt while the captain''s credit stays, and would strand claims no merchant or admin has decided), % delivery_incidents row(s) with a recorded refusal_fee_collection, % ride(s) with arrival/acceptance evidence. Archive/export and settle or write off these rows first, then re-run; nothing has been restored or dropped.',
@@ -124,7 +128,7 @@ DECLARE v_md5 text; v_len integer; v_def text;
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public.driver_arrive(uuid,uuid)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '9aaeb45a5ddead6b65ce2ad7e65089c5' OR v_len IS DISTINCT FROM 2203 THEN
+  IF v_md5 IS DISTINCT FROM 'e9ba6d4b947bcc05db2eeac0505aa7a9' OR v_len IS DISTINCT FROM 2282 THEN
     RAISE EXCEPTION '1338 rollback: the installed driver_arrive body is md5 % length %, not the one 1338 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
   END IF;
 END $drift$;
@@ -235,18 +239,26 @@ END $rbd$;
 -- 655 replaced them with admin_has_row_permission, which is the NULL-region
 -- unscoped-grant ruling; a rollback that wrote 503's body back would revert that
 -- ruling inside the cancel path. Same shape as the block above: remove 1338's
--- insert, then prove the result is the chain-left body (5ed11aba / 4818).
+-- insert, then prove the result is the chain-left body (b4e561ad / 4490).
 DO $rbc$
 DECLARE
   v_sig constant text := 'public.cancel_order(uuid,text)';
-  v_installed_md5 constant text := '5ed11abad1dab62414537f8f5601bfc2';
-  v_installed_len constant int := 4818;
+  v_installed_md5 constant text := 'c9bdd28cc06f7bf5e42940e51d061a5b';
+  v_installed_len constant int := 5277;
   v_restored_md5 constant text := 'b4e561ad9eb7b66bd6f9fabbaa81b6e0';
   v_restored_len constant int := 4490;
   v_anchor constant text := $q$    if v_order.status = 'delivering' then
       return jsonb_build_object('ok', false, 'code', 'OUT_FOR_DELIVERY', 'status', v_order.status);
     end if;$q$;
   v_add constant text := $w$    /* 1338 C */
+    -- The rides are locked before arrival is read: driver_arrive takes the
+    -- ride row FOR UPDATE, so locking here serialises this cancel against an
+    -- arrival in flight. A plain EXISTS read 'matched', the arrival then
+    -- committed, and the finalizer cancelled a ride that had arrived - with a
+    -- refund - because nothing made the two wait for each other.
+    perform 1 from public.rides r
+     where r.order_id = v_order.id
+     for update;
     if exists (select 1 from public.rides r
                 where r.order_id = v_order.id
                   and r.arrived_at is not null
@@ -534,8 +546,8 @@ BEGIN
 
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = to_regprocedure('public.merchant_ack_merchant_penalty(uuid)');
-  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM 'dfdbb07d441739bf2ae9fec31c5e0bb4' OR v_len IS DISTINCT FROM 960) THEN
-    RAISE EXCEPTION '1338 rollback: merchant_ack_merchant_penalty(uuid) is md5 % length %, not the body 1338 left (dfdbb07d / 960); refusing to drop a body this file did not write', v_md5, v_len;
+  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM '7e05a3be4f20b8436232e186ebadecb3' OR v_len IS DISTINCT FROM 1700) THEN
+    RAISE EXCEPTION '1338 rollback: merchant_ack_merchant_penalty(uuid) is md5 % length %, not the body 1338 left (7e05a3be / 1700); refusing to drop a body this file did not write', v_md5, v_len;
   END IF;
 
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len

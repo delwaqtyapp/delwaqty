@@ -170,6 +170,7 @@ AS $function$
 DECLARE
   v_uid uuid := auth.uid();
   v_row public.merchant_penalties%ROWTYPE;
+  v_region uuid;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
@@ -181,6 +182,17 @@ BEGIN
   SELECT * INTO v_row FROM public.merchant_penalties WHERE id = p_penalty_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'penalty_id', p_penalty_id);
+  END IF;
+  -- Authority (owner ruling 2026-12-05, recorded in 1174): is_admin() alone
+  -- is not authority to settle a shop's debt. Settling requires the
+  -- financial permission scoped to the shop's region, plus the write scope
+  -- every other admin money action uses; a scoped admin settles only
+  -- inside his region (code-review HOLD H2 on #1899).
+  v_region := public._merchant_region(v_row.merchant_id);
+  IF NOT (public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', v_region)
+          AND public._admin_write_scope(v_region)) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN',
+                              'permission', 'FINANCIAL_SETTLEMENT_APPROVE');
   END IF;
   IF v_row.state <> 'outstanding' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_OUTSTANDING',
@@ -292,6 +304,9 @@ BEGIN
   IF auth.uid() IS NULL OR NOT public.is_admin() THEN
     RETURN;
   END IF;
+  -- Visibility follows 1174's read: any active admin may read the queue,
+  -- but a scoped admin sees his own region only - the split and the
+  -- objection notes in these rows are not every region's to read (H2).
   RETURN QUERY
     SELECT p.id, p.merchant_id, m.name, p.order_id, p.driver_id, p.amount,
            p.captain_share, p.platform_share, p.currency, p.state, p.reason,
@@ -300,6 +315,7 @@ BEGIN
       FROM public.merchant_penalties p
       LEFT JOIN public.merchants m ON m.id = p.merchant_id
      WHERE p.state = p_state
+       AND public._region_in_scope(auth.uid(), public._merchant_region(p.merchant_id))
      ORDER BY COALESCE(p.objected_at, p.created_at)
      LIMIT greatest(least(coalesce(p_limit, 50), 200), 1);
 END;
@@ -322,6 +338,7 @@ DECLARE
   v_uid uuid := auth.uid();
   v_row public.merchant_penalties%ROWTYPE;
   v_short text;
+  v_region uuid;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
@@ -329,7 +346,11 @@ BEGIN
   IF NOT public.is_admin() THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
   END IF;
-  IF p_decision NOT IN ('accept', 'reject') THEN
+  -- NULL is named explicitly: `p_decision NOT IN (...)` is NULL for a NULL
+  -- decision, so the guard was bypassed and execution fell through to the
+  -- reject branch - a malformed call terminally rejected the claim
+  -- (code-review HOLD H1 on #1899).
+  IF p_decision IS NULL OR p_decision NOT IN ('accept', 'reject') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_DECISION',
                               'decision', p_decision);
   END IF;
@@ -337,6 +358,14 @@ BEGIN
   SELECT * INTO v_row FROM public.merchant_penalties WHERE id = p_penalty_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'penalty_id', p_penalty_id);
+  END IF;
+  -- Authority (owner ruling 2026-12-05, recorded in 1174): ruling on a
+  -- captain's debt requires the resolve permission scoped to the shop's
+  -- region, plus the write scope; is_admin() alone is not authority (H2).
+  v_region := public._merchant_region(v_row.merchant_id);
+  IF NOT (public.has_permission('ESCALATION_RESOLVE', v_region)
+          AND public._admin_write_scope(v_region)) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'permission', 'ESCALATION_RESOLVE');
   END IF;
   IF v_row.state IN ('outstanding', 'collected') THEN
     RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_EXECUTED',
@@ -669,6 +698,27 @@ BEGIN
   v_def := pg_get_functiondef('public.admin_settle_merchant_penalty(uuid,text)'::regprocedure);
   IF position('NOT_OUTSTANDING' in v_def) = 0 THEN
     RAISE EXCEPTION '1339 postcheck: admin_settle_merchant_penalty no longer refuses non-outstanding rows, so a pending penalty could be collected';
+  END IF;
+  -- the admin money doors carry the 1174 authority pair, not bare
+  -- is_admin(): a region-scoped admin settling or ruling outside his
+  -- region is the failure the 2026-12-05 ruling exists to prevent
+  IF position('FINANCIAL_SETTLEMENT_APPROVE' in v_def) = 0
+     OR position('_admin_write_scope' in v_def) = 0 THEN
+    RAISE EXCEPTION '1339 postcheck: admin_settle_merchant_penalty lost its permission-plus-write-scope authority, so any admin can settle any region''s penalty';
+  END IF;
+  v_def := pg_get_functiondef('public.admin_decide_merchant_penalty(uuid,text,text)'::regprocedure);
+  IF position('ESCALATION_RESOLVE' in v_def) = 0
+     OR position('_admin_write_scope' in v_def) = 0 THEN
+    RAISE EXCEPTION '1339 postcheck: admin_decide_merchant_penalty lost its permission-plus-write-scope authority, so any admin can rule on any region''s penalty';
+  END IF;
+  -- a NULL decision is refused by name: the bare NOT IN guard is NULL for
+  -- NULL and falls through to the reject branch
+  IF position('p_decision IS NULL' in v_def) = 0 THEN
+    RAISE EXCEPTION '1339 postcheck: admin_decide_merchant_penalty no longer refuses a NULL decision explicitly, so a malformed call can terminally reject a claim';
+  END IF;
+  v_def := pg_get_functiondef('public.admin_list_merchant_penalties(text,integer)'::regprocedure);
+  IF position('_region_in_scope' in v_def) = 0 THEN
+    RAISE EXCEPTION '1339 postcheck: admin_list_merchant_penalties no longer filters by region scope, so a scoped admin reads every region''s splits and objections';
   END IF;
 
   IF NOT EXISTS (

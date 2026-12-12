@@ -1,0 +1,36 @@
+# Invariant asserts the chain build calls after every migration from a given number onwards.
+#
+# Format, one entry per line:
+#
+#     <migration number> <function name>
+#
+# e.g.
+#
+#     1313 public._1313_default_acl_invariant
+#
+# The number is the migration that INSTALLS the assert, and it is not decoration: below that number
+# the function is not expected to exist, so the assert is not run and its absence is not a failure.
+# Without it, the first entry would fail the build after 000_baseline - asserting an invariant
+# against a database that predates its definition - and the hook would be unusable on the day it
+# landed. At and above the number, absence is a hard failure and so is a failing assert. That keeps
+# "never silently skips" inside the range where the invariant is supposed to hold.
+#
+# Why this file exists: a numbered migration can establish an invariant but cannot keep it. 1309
+# installs a function that asserts the default-ACL invariant and calls it once, at install, so the
+# next migration that re-issues default grants walks past it. Re-asserting from inside another
+# numbered migration is the wrong shape - one migration re-checking what another established - so
+# the check runs in the build, after every file, and a failure names the migration it broke after.
+#
+# An assert proves itself by RAISING on violation. Its return value is never read and never printed
+# by the build or by the daily job: a function that returns a string and raises nothing has
+# asserted nothing, and printing that string made the two indistinguishable.
+#
+# A name must be a plain identifier, optionally schema-qualified. The call cannot be quoted, so a
+# name carrying anything else is refused when the chain is built rather than at the point where a
+# migration is already failing.
+#
+# How to add one: the migration that installs the assert function adds its line here, in the same
+# change, using its final number and name. Nothing in the build hardcodes either.
+#
+# Empty today: the first entry is 1313's default-ACL assert, which is being renumbered and renamed
+# today, so the line lands with that migration rather than ahead of it.

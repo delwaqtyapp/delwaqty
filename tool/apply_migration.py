@@ -808,11 +808,26 @@ def refuse_shape_dump_onto_source(transport, migrations, database, server):
 
 
 def high_water(transport):
+    """The highest migration number the target has recorded. Zero only when the target says zero.
+
+    A NULL is refused rather than read as zero: the query coalesces to 0, so a NULL means the value
+    did not survive the response, and treating that as zero would skip every assert due at or below
+    the real high-water.
+    """
     rows = transport.rows(HIGH_WATER_SQL)
     try:
-        return int(rows[0][0])
-    except (IndexError, ValueError):
+        value = rows[0][0]
+    except (IndexError, TypeError):
         raise Refused("the registry high-water could not be read: %r" % (rows,))
+    if value is None:
+        raise Refused("the registry high-water came back NULL. The query coalesces it to 0, so a "
+                      "NULL means the column did not survive the response, and reading that as zero "
+                      "would skip every due assert.")
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise Refused("the registry high-water came back as %r, which is not a number: %r"
+                      % (value, rows))
 
 
 def read(transport, sql, read_only=False):
@@ -1984,6 +1999,184 @@ def self_test():
          refuse_shape_dump_onto_source(
              _ShapeTarget(), [_ShapeDump()], "other", "10.0.0.2") is None)
 
+    # The post-chain invariant step. A fake transport records the batch it was handed and answers
+    # with a state, so the step's own logic is tested without a database.
+    class _FakeTransport:
+        name = "fake"
+        def __init__(self, state, detail=""):
+            self.state = state
+            self.detail = detail
+            self.batches = []
+        def execute_batch(self, batch):
+            self.batches.append(batch)
+            return self.state, self.detail
+
+    with tempfile.TemporaryDirectory() as tmp:
+        good = Path(tmp) / "list.txt"
+        good.write_text("# comment\n\n1313 public._1313_default_acl_invariant\n", encoding="utf-8")
+        entries = read_invariants(good)
+        case("the invariant list parses with its migration number",
+             entries == [(1313, "public._1313_default_acl_invariant")])
+        bad = Path(tmp) / "bad.txt"
+        bad.write_text("public._no_number\n", encoding="utf-8")
+        case("an entry with no migration number is refused",
+             refused(lambda: read_invariants(bad)))
+        case("nothing is due below the migration that installs the assert",
+             invariants_due(entries, "1312") == [])
+        case("the assert is due at its own migration",
+             invariants_due(entries, "1313") == entries)
+        case("the assert is due above its migration",
+             invariants_due(entries, "1400") == entries)
+
+    ok_transport = _FakeTransport(COMMITTED)
+    ok, lines = assert_invariants(ok_transport, ["1313"], entries)
+    case("a holding assert passes and runs one batch",
+         ok and len(ok_transport.batches) == 1
+         and "SELECT public._1313_default_acl_invariant();" in ok_transport.batches[0])
+    case("the batch is a transaction around a SELECT",
+         ok_transport.batches[0].startswith("BEGIN;\n")
+         and ok_transport.batches[0].rstrip().endswith("COMMIT;"))
+    case("the assert batch is read-only at execution, not by convention",
+         "SET TRANSACTION READ ONLY;" in ok_transport.batches[0])
+
+    failing = _FakeTransport(ROLLED_BACK, "ERROR: default-ACL invariant broken")
+    ok, lines = assert_invariants(failing, ["1313"], entries)
+    case("a failing assert fails the run", not ok)
+    case("the failing assert's own message is carried through",
+         any("default-ACL invariant broken" in line for line in lines))
+
+    none_due = _FakeTransport(COMMITTED)
+    ok, lines = assert_invariants(none_due, ["1200"], entries)
+    case("below the list's first number, no batch runs",
+         ok and none_due.batches == [])
+
+    # The invariant list: absent, unreadable and empty are three states, and only the third means
+    # there is nothing to assert. Each of the first two used to read as [].
+    def refuses_list(path):
+        try:
+            read_invariants(path)
+            return False
+        except Refused:
+            return True
+
+    invdir = Path(tempfile.mkdtemp())
+    case("a missing invariant list is refused, not read as no invariants",
+         refuses_list(invdir / "absent.txt"))
+    empty_list = invdir / "empty.txt"
+    empty_list.write_text("# nothing is declared yet\n\n", encoding="utf-8")
+    case("an empty invariant list reads as no invariants", read_invariants(empty_list) == [])
+    unreadable = invdir / "unreadable.txt"
+    unreadable.write_text("1313 public._1313_default_acl_invariant\n", encoding="utf-8")
+    unreadable.chmod(0o000)
+    case("an unreadable invariant list is refused, not read as no invariants",
+         refuses_list(unreadable))
+    unreadable.chmod(0o600)
+    malformed = invdir / "malformed.txt"
+    malformed.write_text("1313 public._ok\nDROP TABLE platform_settings;\n", encoding="utf-8")
+    case("a malformed invariant line is refused", refuses_list(malformed))
+
+    # The workflow reads the list through --print-invariants, so the subcommand must print exactly
+    # what the reader returned and nothing else: an extra line here becomes a phantom assertion.
+    import contextlib, io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = main(["--print-invariants"])
+    printed = [line for line in buf.getvalue().splitlines() if line.strip()]
+    expected = ["%d %s" % (n, name) for n, name in read_invariants()]
+    case("--print-invariants exits 0 on the checked-in list", rc == 0)
+    case("--print-invariants prints exactly the declarations the reader parsed",
+         printed == expected)
+
+    # THE RETRY. A run that recorded its migrations and then died at the post-chain step leaves a
+    # database whose registry says "applied" and whose invariants nobody checked. A retry refuses
+    # every recorded version, so without a preflight it would finish on registry checks alone and
+    # report success over a known-broken invariant. The test is the whole shape: the assert fails,
+    # the run is retried, and the second run goes red rather than green.
+    class _RetryTransport:
+        """Two questions, two answers: where am I, and what is recorded.
+
+        Answering both with the same row is how a fake makes a test pass for the wrong reason - the
+        plan parses "postgres" as an integer and refuses for a reason that has nothing to do with
+        invariants. So the proof query gets a proof row and the registry query gets an empty
+        registry, told apart by the SQL the tool actually sent.
+        """
+        name = "fake"
+        target = "project:fake"
+        def __init__(self, state, detail="", high_water=1313):
+            self.state = state
+            self.detail = detail
+            self.hw = high_water
+            self.batches = []
+        def execute_batch(self, batch):
+            self.batches.append(batch)
+            return self.state, self.detail
+        def rows(self, sql):
+            if sql.strip() == PROOF_SQL:
+                return [["postgres", "fakehost", "fakeuser"]]
+            if sql.strip() == HIGH_WATER_SQL:
+                return [[self.hw]]
+            return []          # an empty registry: the high-water is the retry case's own premise
+        def read_only_rows(self, sql):
+            return []
+
+    case("the registry high-water is read from the target",
+         high_water(_RetryTransport(COMMITTED, high_water=1313)) == 1313)
+    case("a target with no recorded migrations reads as zero",
+         high_water(_RetryTransport(COMMITTED, high_water=0)) == 0)
+    case("a high-water that comes back NULL is refused, not read as zero",
+         refused(lambda: high_water(_RetryTransport(COMMITTED, high_water=None))))
+
+    saved_transport = globals()["transport_for"]
+    saved_reader = globals()["read_invariants"]
+    saved_dir = globals()["MIGRATIONS_DIR"]
+    retry_dir = Path(tempfile.mkdtemp())
+    try:
+        globals()["MIGRATIONS_DIR"] = retry_dir
+        globals()["read_invariants"] = lambda path=None: [(1313, "public._1313_default_acl_invariant")]
+        retry_path = retry_dir / "1313_retry.sql"
+        retry_path.write_text("SELECT 1;\n", encoding="utf-8")
+        argv = [str(retry_path), "--target", "project:abc", "--apply",
+                "--allow-uncommitted", "--confirm", "1313"]
+
+        import contextlib, io
+        broken = _RetryTransport(ROLLED_BACK, "ERROR: default-ACL invariant broken")
+        globals()["transport_for"] = lambda target: broken
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = main(list(argv))
+        case("a retry over a recorded batch re-runs the due assert and fails",
+             rc != 0 and any("_1313_default_acl_invariant()" in batch for batch in broken.batches))
+        case("the retry stops on the invariant, not on some other refusal",
+             "an invariant due at that point does not hold" in err.getvalue())
+        # The migration's own batch is the guard plus the registry row, so neither may appear.
+        # Asserting on the batch text rather than on a filename that exists only in this test's head
+        # is the difference between checking the artefact and checking the fixture.
+        case("the retry executes no migration batch, only the assert",
+             all("DO $migration_guard$" not in batch and "INSERT INTO %s" % LEDGER not in batch
+                 for batch in broken.batches)
+             and any("_1313_default_acl_invariant()" in batch for batch in broken.batches))
+
+        holding = _RetryTransport(COMMITTED)
+        globals()["transport_for"] = lambda target: holding
+        out2, err2 = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out2), contextlib.redirect_stderr(err2):
+            main(list(argv))
+        # The holding case has to reach the next phase, not merely avoid the refusal: the plan
+        # prints the high-water it read, and the migration's guard batch is what runs next.
+        case("when the recorded batch's assert holds, the run reaches the plan",
+             "registry high-water: 1313" in out2.getvalue())
+        # The plan then refuses 1313 as at-or-below the high-water it just read, which is the
+        # correct next phase for this fixture: what matters is that the preflight did not stop the
+        # run and did not report a broken invariant.
+        case("when the recorded batch's assert holds, the preflight does not refuse it",
+             "does not hold" not in err2.getvalue())
+        case("and the run goes on to the plan's own decision",
+             "would not be applied" in err2.getvalue())
+    finally:
+        globals()["transport_for"] = saved_transport
+        globals()["read_invariants"] = saved_reader
+        globals()["MIGRATIONS_DIR"] = saved_dir
+
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:
         print("self-test %s: %s" % ("ok" if ok else "FAIL", label))
@@ -1995,6 +2188,97 @@ def self_test():
 
 
 # ---------------------------------------------------------------------------
+# --- the post-chain invariant asserts ----------------------------------------------------------
+# A migration can establish an invariant but cannot keep it. 1309 installs a function that asserts
+# the default-ACL invariant and calls it once, at install, so the next migration that re-issues
+# default grants walks past it - and in production nothing re-checked it, because CI's pgTAP run is
+# the only thing that ever called the assertion. This is the production half.
+#
+# The list is the repository's own tool/chain_invariant_asserts.txt, the same file the chain build
+# reads, so the two cannot drift apart. A line is `<migration number> <function name>`: below that
+# number the function is not expected to exist, so it is not run and its absence is not a failure.
+# At and above it, absence is a failure and so is a failing assert.
+INVARIANT_LIST = Path(__file__).with_name("chain_invariant_asserts.txt")
+INVARIANT_LINE = re.compile(r"^(\d{3,4})\s+([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)$")
+
+
+def read_invariants(path=INVARIANT_LIST):
+    """The assert functions to call, each with the migration number that installs it.
+
+    Absent, unreadable and empty are three different states, and only the third one means there is
+    nothing to assert. A missing or unreadable list REFUSES: a build that cannot say what it checked
+    has not checked anything, and `return []` made those two states indistinguishable from a list
+    that legitimately declares no invariants.
+    """
+    path = Path(path)
+    if not path.exists():
+        raise Refused("%s does not exist. A missing invariant list is not a list with no invariants "
+                      "in it: nothing can say what was checked, so nothing passes." % path)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise Refused("%s exists but could not be read (%s)" % (path, exc))
+    entries = []
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = INVARIANT_LINE.match(line)
+        if not match:
+            raise Refused("%s:%d: %r is not `<migration number> <function name>`"
+                          % (path, number, line))
+        entries.append((int(match.group(1)), match.group(2)))
+    return entries
+
+
+def invariants_due(entries, version):
+    """The entries that are expected to hold after the migration numbered `version`."""
+    try:
+        number = int(re.match(r"^(\d+)", str(version)).group(1))
+    except (AttributeError, ValueError):
+        return []
+    return [entry for entry in entries if entry[0] <= number]
+
+
+def assert_invariants(transport, applied, entries=None):
+    """Run every due invariant assert against the target. Returns (ok, lines).
+
+    One transaction per assert, so a failing assert cannot take the others with it and the failure
+    carries its own message.
+
+    READ-ONLY AT EXECUTION, NOT BY CONVENTION. `SET TRANSACTION READ ONLY` is the first statement
+    in each batch, so an assert that tries to write raises instead of committing. "It is only a
+    SELECT" is not a guarantee: a SELECT calls a function, and a function can write. The applier
+    runs these under migration authority, so the guarantee has to be enforced by the transaction
+    rather than promised by the caller.
+    """
+    if not applied:
+        return True, []
+    if entries is None:
+        entries = read_invariants()
+    if not entries:
+        return True, ["no invariant asserts are listed in %s, so none ran"
+                      % INVARIANT_LIST.name]
+    highest = max(applied, key=lambda v: int(re.match(r"^(\d+)", str(v)).group(1))
+                  if re.match(r"^(\d+)", str(v)) else 0)
+    due = invariants_due(entries, highest)
+    if not due:
+        return True, ["no invariant assert is due at or below %s" % highest]
+    ok = True
+    lines = []
+    for number, name in due:
+        call = name + "()"
+        batch = "BEGIN;\nSET TRANSACTION READ ONLY;\nSELECT %s;\nCOMMIT;\n" % call
+        state, detail = transport.execute_batch(batch)
+        if state == COMMITTED:
+            lines.append("invariant holds: %s (declared by %d)" % (name, number))
+        else:
+            ok = False
+            lines.append("INVARIANT FAILED: %s (declared by %d) - state %s\n%s"
+                         % (name, number, state, (detail or "")[:800]))
+    return ok, lines
+
+
 def main(argv):
     parser = argparse.ArgumentParser(
         description="Apply migrations to a database, and record them, atomically.")
@@ -2019,10 +2303,28 @@ def main(argv):
                         help="the md5 of the file text the caller validated; refuse, before "
                              "connecting, if the file on disk hashes to anything else")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--print-invariants", action="store_true",
+                        help="print the parsed invariant declarations, one per line, and exit. "
+                             "Refuses a missing, unreadable or malformed list; prints nothing "
+                             "when the list is legitimately empty. The daily production workflow "
+                             "reads the list through this, so there is one grammar, not two.")
     args = parser.parse_args(argv)
 
     if args.self_test:
         return self_test()
+
+    if args.print_invariants:
+        # One grammar. A workflow that re-implements the parser in bash is a second grammar, and
+        # two grammars disagree: a declaration the tools accept must not be one the job refuses,
+        # and one the job cannot parse must not be skipped as though it were absent.
+        try:
+            entries = read_invariants()
+        except Refused as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        for number, name in entries:
+            print("%d %s" % (number, name))
+        return 0
 
     if not args.files:
         parser.error("name at least one migration file")
@@ -2053,6 +2355,29 @@ def main(argv):
         transport = transport_for(args.target)
         database, server, _user = prove_target(transport)
         refuse_shape_dump_onto_source(transport, migrations, database, server)
+
+        if args.apply:
+            # A RETRY MUST NOT WALK PAST AN ASSERTION THAT FAILED LAST TIME, and this runs before
+            # the plan rather than after it. The previous run may have recorded its migrations and
+            # then died at the post-chain step, or been killed between the two; a retry refuses
+            # every recorded version, so without this it would finish on registry checks alone and
+            # report success over a known-broken invariant. The due asserts for what this target has
+            # ALREADY recorded run first, before anything else, so a batch recorded as
+            # applied-but-unasserted cannot be walked past by any later step.
+            pending_entries = read_invariants()
+            if pending_entries:
+                recorded_hw = high_water(transport)
+                if recorded_hw:
+                    ok, lines = assert_invariants(transport, [str(recorded_hw)], pending_entries)
+                    for line in lines:
+                        print(line)
+                    if not ok:
+                        print("\nrefused: this target has already recorded migrations up to %d and "
+                              "an invariant due at that point does not hold. An earlier run "
+                              "recorded its batch and did not leave the invariants holding, and a "
+                              "retry must not finish over that. Nothing was written." % recorded_hw,
+                              file=sys.stderr)
+                        return 1
 
         if args.verify:
             return verify(transport, migrations, probe=not args.no_probe,
@@ -2115,6 +2440,17 @@ def main(argv):
                 break
         if worst == 0:
             print("all requested migrations applied and recorded.")
+            # The post-chain step. A guard that reports and continues is not a guard, so a failing
+            # assert makes this run fail - after the migrations are committed, which is stated in
+            # the line below rather than left to be inferred.
+            ok, lines = assert_invariants(transport, versions)
+            for line in lines:
+                print(line)
+            if not ok:
+                print("\nthe migrations above are applied and recorded, but an invariant assert "
+                      "failed against this database. That is the finding: the state the chain "
+                      "should have left behind is not the state it is in.", file=sys.stderr)
+                return 1
         return worst
 
     except Refused as exc:

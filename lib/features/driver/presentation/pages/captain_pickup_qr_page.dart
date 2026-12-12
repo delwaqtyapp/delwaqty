@@ -46,8 +46,7 @@ class _CaptainPickupQrPageState extends ConsumerState<CaptainPickupQrPage> {
           _token = map['token'] as String;
         } else {
           _error = switch (map['code']) {
-            'ORDER_NOT_READY' =>
-              AppLocalizations.of(context).pickupQrNotReady,
+            'ORDER_NOT_READY' => AppLocalizations.of(context).pickupQrNotReady,
             'NOT_YOUR_ORDER' => AppLocalizations.of(context).pickupQrNotYours,
             'NO_ACTIVE_RIDE' => AppLocalizations.of(context).pickupQrNoRide,
             _ => AppLocalizations.of(context).error,

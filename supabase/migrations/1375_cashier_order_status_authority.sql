@@ -42,6 +42,7 @@ BEGIN
      OR to_regclass('public.cashier_devices') IS NULL
      OR to_regprocedure('public.start_trip(uuid,uuid,text)') IS NULL
      OR to_regprocedure('public._749_trip_token_ok(uuid,text)') IS NULL
+     OR to_regprocedure('public._driver_operational(uuid)') IS NULL
      OR to_regclass('public.rides') IS NULL
      OR to_regclass('public.trip_events') IS NULL THEN
     RAISE EXCEPTION '1375 precondition failed: 217/471/630/749 objects missing';
@@ -187,6 +188,11 @@ BEGIN
   IF v_driver IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER');
   END IF;
+  -- 614's operational gate applies to this path too: a suspended or
+  -- deactivated captain cannot progress a trip, by QR any more than by OTP.
+  IF NOT public._driver_operational(v_driver) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'CAPTAIN_NOT_OPERATIONAL');
+  END IF;
   SELECT * INTO v_ride FROM public.rides WHERE id = p_ride_id;
   IF v_ride.id IS NULL OR v_ride.status NOT IN ('matched', 'arrived') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NO_ACTIVE_RIDE');
@@ -269,6 +275,12 @@ BEGIN
   END IF;
   IF v_order.status NOT IN ('preparing', 'ready') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'ORDER_NOT_READY', 'status', v_order.status);
+  END IF;
+  -- 614's operational gate, re-checked at the scan (the captain may have
+  -- been suspended between minting the QR and reaching the till). Refused
+  -- before the token is consumed, so a reinstated captain can scan again.
+  IF NOT public._driver_operational(tok.driver_id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'CAPTAIN_NOT_OPERATIONAL');
   END IF;
 
   UPDATE public.captain_pickup_tokens

@@ -13502,6 +13502,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'There is no active delivery to start right now.';
 
   @override
+  String get pickupQrSuspended =>
+      'Your account is suspended right now, so this delivery cannot start.';
+
+  @override
   String get pharmacyLicenseTitle => 'Pharmacy license';
 
   @override

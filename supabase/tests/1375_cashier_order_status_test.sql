@@ -53,7 +53,7 @@ DECLARE
   r8 uuid := gen_random_uuid();
   o11 uuid := gen_random_uuid(); r11 uuid := gen_random_uuid(); bt1 uuid := gen_random_uuid();
   v_salt bytea := decode('00112233445566778899aabbccddeeff', 'hex');
-  v_res jsonb; v_err text; v_tok text; v_tok4 text; v_tok7 text; v_tok9 text;
+  v_res jsonb; v_err text; v_tok text; v_tok4 text; v_tok7 text; v_tok9 text; v_tok10 text;
   v_n int; v_status text;
 BEGIN
   INSERT INTO auth.users(id, email)
@@ -290,6 +290,32 @@ BEGIN
     format('1375 B9: 749 batch token refused at a till shop (%s)', v_res);
   SELECT status INTO v_status FROM public.rides WHERE id = r11;
   ASSERT v_status = 'inTrip', format('1375 B9: batch ride not inTrip (%s)', v_status);
+
+  -- ─── B10. suspended captain: mint and scan both refused (614 gate) ────
+  UPDATE public.drivers SET is_active = false WHERE id = drv1;
+  PERFORM pg_temp.zz1375_as(d1_u);
+  v_res := public.captain_create_pickup_token(r10);
+  PERFORM pg_temp.zz1375_off();
+  ASSERT NOT (v_res->>'ok')::boolean AND v_res->>'code' = 'CAPTAIN_NOT_OPERATIONAL',
+    format('1375 B10: suspended captain minted a token (%s)', v_res);
+  UPDATE public.drivers SET is_active = true WHERE id = drv1;
+  PERFORM pg_temp.zz1375_as(d1_u);
+  v_res := public.captain_create_pickup_token(r10);
+  PERFORM pg_temp.zz1375_off();
+  ASSERT (v_res->>'ok')::boolean, format('1375 B10: reinstated captain could not mint (%s)', v_res);
+  v_tok10 := v_res->>'token';
+  UPDATE public.drivers SET is_active = false WHERE id = drv1;
+  PERFORM pg_temp.zz1375_as(own1);
+  v_res := public.cashier_start_delivery(m1, o10, v_tok10, dev1, 'zz1375-dev-secret-1-0123456789abcdef');
+  PERFORM pg_temp.zz1375_off();
+  ASSERT NOT (v_res->>'ok')::boolean AND v_res->>'code' = 'CAPTAIN_NOT_OPERATIONAL',
+    format('1375 B10: suspended captain started delivery by QR (%s)', v_res);
+  ASSERT EXISTS (SELECT 1 FROM public.captain_pickup_tokens
+                  WHERE order_id = o10 AND consumed_at IS NULL AND revoked_at IS NULL),
+    '1375 B10: refused scan consumed the token';
+  SELECT status INTO v_status FROM public.orders WHERE id = o10;
+  ASSERT v_status = 'ready', format('1375 B10: refused scan moved the order (%s)', v_status);
+  UPDATE public.drivers SET is_active = true WHERE id = drv1;
 
   -- ─── C. orders list is shop-scoped ────────────────────────────────────
   PERFORM pg_temp.zz1375_as(own1);

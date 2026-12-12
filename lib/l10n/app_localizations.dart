@@ -24774,6 +24774,12 @@ abstract class AppLocalizations {
   /// **'There is no active delivery to start right now.'**
   String get pickupQrNoRide;
 
+  /// No description provided for @pickupQrSuspended.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account is suspended right now, so this delivery cannot start.'**
+  String get pickupQrSuspended;
+
   /// No description provided for @pharmacyLicenseTitle.
   ///
   /// In en, this message translates to:

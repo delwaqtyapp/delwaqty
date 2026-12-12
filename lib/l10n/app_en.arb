@@ -5657,6 +5657,7 @@
   "pickupQrNotReady": "The order is not ready for pickup yet.",
   "pickupQrNotYours": "This delivery is not assigned to you.",
   "pickupQrNoRide": "There is no active delivery to start right now.",
+  "pickupQrSuspended": "Your account is suspended right now, so this delivery cannot start.",
   "pharmacyLicenseTitle": "Pharmacy license",
   "pharmacyLicenseOpen": "Pharmacy license",
   "pharmacyLicenseIntro": "Only a pharmacy with an approved license proof may sell medicine or use the cashier for it. Submit your license proof here; approval opens the gate, and a rejection tells you why.",

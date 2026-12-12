@@ -49,6 +49,8 @@ class _CaptainPickupQrPageState extends ConsumerState<CaptainPickupQrPage> {
             'ORDER_NOT_READY' => AppLocalizations.of(context).pickupQrNotReady,
             'NOT_YOUR_ORDER' => AppLocalizations.of(context).pickupQrNotYours,
             'NO_ACTIVE_RIDE' => AppLocalizations.of(context).pickupQrNoRide,
+            'CAPTAIN_NOT_OPERATIONAL' =>
+              AppLocalizations.of(context).pickupQrSuspended,
             _ => AppLocalizations.of(context).error,
           };
         }

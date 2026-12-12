@@ -1463,7 +1463,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get noDeliveryZones => 'Delivery not available';
+  String get deliveryRangeConfirmedAtCheckout =>
+      'Delivery availability and range are confirmed at checkout';
 
   @override
   String get chooseOptions => 'Choose options';

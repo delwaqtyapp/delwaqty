@@ -1455,7 +1455,8 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get noDeliveryZones => 'التوصيل غير متاح';
+  String get deliveryRangeConfirmedAtCheckout =>
+      'يتم تأكيد إمكانية التوصيل ونطاقه عند إتمام الطلب';
 
   @override
   String get chooseOptions => 'اختر الخيارات';

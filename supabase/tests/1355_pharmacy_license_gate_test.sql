@@ -601,14 +601,15 @@ BEGIN
     '1355: post-revoke push refusal must be PHARMACY_LICENSE_REQUIRED, got ' || (v_r->'results'->0->>'reason');
   -- a return line (negative qty) for medicine stays allowed after revoke;
   -- mixed with a grocery sale so the cart total stays positive (1252
-  -- refuses negative payment rows): -25 + 2*20 = 15
+  -- refuses negative payment rows). Push prices a negative line at 0
+  -- (its discount clamp), so the payable total is the grocery 2*20.
   v_r := public.cashier_sync_push((SELECT ph FROM zz1355), jsonb_build_array(jsonb_build_object(
     'type', 'sale', 'op_id', gen_random_uuid(), 'created_offline_at', now() - interval '5 minutes',
     'payload', jsonb_build_object(
       'items', jsonb_build_array(
         jsonb_build_object('product_id', (SELECT med FROM zz1355), 'qty', -1, 'unit_price', 25),
         jsonb_build_object('product_id', (SELECT g_ph FROM zz1355), 'qty', 2, 'unit_price', 20)),
-      'payments', jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 15))))));
+      'payments', jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 40))))));
   ASSERT (v_r->'results'->0->>'ok')::boolean IS TRUE,
     '1355: medicine return after revoke must stay allowed: ' || v_r::text;
   PERFORM set_config('request.jwt.claims',

@@ -12355,6 +12355,10 @@ class AppLocalizationsAr extends AppLocalizations {
       'الرفض متسجل قبل كده، ومفيش حاجة تانية اتعملت.';
 
   @override
+  String get customerRefusedFeeHeld =>
+      'اتسجل. رسوم التوصيل متحجّزة لحد ما يتخد قرار فيها، فمش بتتحسب لك دلوقتي.';
+
+  @override
   String get customerRefusedDeliveryProven =>
       'العميل مسح كود الاستلام، فالطلب اتسلم. مينفعش تسجل رفض.';
 

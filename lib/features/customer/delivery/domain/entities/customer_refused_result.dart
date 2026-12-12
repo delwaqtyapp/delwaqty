@@ -7,6 +7,12 @@
 ///
 /// No money is computed here: the fee, the refund and the compensation are the
 /// server's own numbers, carried through as they came back.
+///
+/// 1344 splits the captain's fee into paid and held. Held is not a smaller
+/// payment and not a failure: the report stands, the trip is his, and the fee
+/// waits for someone to decide whether the delivery was really refused at the
+/// door. The screen must not promise the money while it is held, so the two
+/// flags come through as states rather than as an amount.
 class CustomerRefusedResult {
   const CustomerRefusedResult({
     required this.code,
@@ -17,6 +23,8 @@ class CustomerRefusedResult {
     this.refunded = 0,
     this.deliveryFeeKept = 0,
     this.captainCompensation = 0,
+    this.captainFeePaid = false,
+    this.captainFeeHeld = false,
   });
 
   /// OK, ALREADY_REPORTED, DELIVERY_PROVEN, or one of the refusals the server
@@ -35,6 +43,13 @@ class CustomerRefusedResult {
   final double deliveryFeeKept;
   final double captainCompensation;
 
+  /// The fee was posted to the captain's ledger for this trip.
+  final bool captainFeePaid;
+
+  /// The fee is held: nothing was posted, and an admin decides later. The
+  /// server sends this instead of a paid amount, never alongside one.
+  final bool captainFeeHeld;
+
   static double _money(Object? value) {
     if (value is num) return value.toDouble();
     return double.tryParse('${value ?? ''}') ?? 0;
@@ -52,6 +67,8 @@ class CustomerRefusedResult {
       refunded: _money(row['refunded']),
       deliveryFeeKept: _money(row['delivery_fee_kept']),
       captainCompensation: _money(row['captain_compensation']),
+      captainFeePaid: row['captain_fee_paid'] == true,
+      captainFeeHeld: row['captain_fee_held'] == true,
     );
   }
 }

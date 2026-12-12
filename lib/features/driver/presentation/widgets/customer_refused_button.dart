@@ -13,6 +13,11 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 /// screen instead of passing by in a snackbar - recorded, already reported,
 /// and delivery proven, where the customer did scan and nothing can be
 /// reported at all. None of the three reads as his mistake.
+///
+/// A recorded report is not the same as a paid one. When the server says the
+/// fee is held, the answer says it is held and promises nothing: telling a
+/// captain the platform pays a fee that is waiting on a decision is a promise
+/// the platform may not keep, and he finds out at the end of the week.
 class CustomerRefusedButton extends StatefulWidget {
   const CustomerRefusedButton({
     super.key,
@@ -79,6 +84,15 @@ class _CustomerRefusedButtonState extends State<CustomerRefusedButton> {
           icon: Icons.verified_outlined,
           color: AppColors.warningTextLight,
           text: l10n.customerRefusedDeliveryProven,
+        );
+      }
+      if (answer.captainFeeHeld) {
+        // Recorded, and the fee is waiting on a decision. Same line, same
+        // surface; what changes is that it no longer says the money is his.
+        return _AnswerLine(
+          icon: Icons.hourglass_empty,
+          color: AppColors.warningTextLight,
+          text: l10n.customerRefusedFeeHeld,
         );
       }
       return _AnswerLine(

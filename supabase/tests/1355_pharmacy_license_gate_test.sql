@@ -131,6 +131,7 @@ DECLARE v_res jsonb;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner2 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner2 FROM zz1355)::text, true);
   v_res := public.pos_create_sale((SELECT gr FROM zz1355),
     jsonb_build_array(jsonb_build_object('product_id', (SELECT g_gr FROM zz1355), 'qty', 2)),
     0, 'cash', NULL, NULL, 'zz1355-gr-sale-1');
@@ -148,6 +149,7 @@ DO $$
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT staff_cashier FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT staff_cashier FROM zz1355)::text, true);
   PERFORM public.staff_shift_open(50, gen_random_uuid());
   PERFORM public.staff_create_walk_in_sale(
     format('[{"product_id":"%s","qty":1}]', (SELECT g_ph FROM zz1355))::jsonb,
@@ -177,6 +179,7 @@ DECLARE v_r jsonb;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   v_r := public.cashier_sync_push((SELECT ph FROM zz1355), jsonb_build_array(jsonb_build_object(
     'type', 'sale', 'op_id', gen_random_uuid(), 'created_offline_at', now() - interval '1 hour',
     'payload', jsonb_build_object(
@@ -198,6 +201,7 @@ DECLARE v_n int;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT customer FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT customer FROM zz1355)::text, true);
   SELECT count(*) INTO v_n FROM public.products_public
    WHERE merchant_id = (SELECT ph FROM zz1355) AND name_ar = 'دواء كحة';
   ASSERT v_n = 0, 'zz1355 sentinel C: customer sees a medicine product';
@@ -247,6 +251,7 @@ BEGIN
     '1355: owner grant of PHARMACY_LICENSE_APPROVE must land';
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT admin_granted FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_granted FROM zz1355)::text, true);
   BEGIN
     PERFORM public.grant_admin_permission((SELECT admin_plain FROM zz1355), 'PHARMACY_LICENSE_APPROVE', NULL);
     RAISE EXCEPTION 'zz1355 sentinel: a delegate granted an owner-only code';
@@ -271,6 +276,7 @@ DECLARE v_res jsonb;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT staff_cashier FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT staff_cashier FROM zz1355)::text, true);
   BEGIN
     PERFORM public.submit_pharmacy_license((SELECT ph FROM zz1355), 'LIC-1355-1',
       (SELECT ph FROM zz1355)::text || '/license.pdf');
@@ -281,6 +287,7 @@ BEGIN
   END;
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   v_res := public.submit_pharmacy_license((SELECT ph FROM zz1355), 'LIC-1355-1',
     (SELECT ph FROM zz1355)::text || '/license.pdf');
   ASSERT (v_res->>'ok')::boolean IS TRUE, '1355: owner submit must succeed: ' || v_res::text;
@@ -310,6 +317,7 @@ DECLARE v_res jsonb;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT admin_plain FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_plain FROM zz1355)::text, true);
   BEGIN
     PERFORM public.decide_pharmacy_license((SELECT ph FROM zz1355), true, NULL, NULL);
     RAISE EXCEPTION 'zz1355 sentinel: admin without an explicit grant decided a license';
@@ -319,6 +327,7 @@ BEGIN
   END;
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   BEGIN
     PERFORM public.decide_pharmacy_license((SELECT ph FROM zz1355), true, NULL, NULL);
     RAISE EXCEPTION 'zz1355 sentinel: merchant owner approved their own license';
@@ -329,6 +338,7 @@ BEGIN
   IF (SELECT region_leaf FROM zz1355) IS NOT NULL THEN
     PERFORM set_config('request.jwt.claims',
       jsonb_build_object('sub', (SELECT admin_scoped FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_scoped FROM zz1355)::text, true);
     BEGIN
       PERFORM public.decide_pharmacy_license((SELECT ph FROM zz1355), true, NULL, NULL);
       RAISE EXCEPTION 'zz1355 sentinel: region-scoped grant decided an unresolved-region merchant';
@@ -340,6 +350,7 @@ BEGIN
   -- the granted admin approves
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT admin_granted FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_granted FROM zz1355)::text, true);
   v_res := public.decide_pharmacy_license((SELECT ph FROM zz1355), true, NULL, CURRENT_DATE + 365);
   ASSERT (v_res->>'ok')::boolean IS TRUE, '1355: granted admin approve must succeed: ' || v_res::text;
   ASSERT v_res->>'status' = 'approved', '1355: approve must land in approved';
@@ -371,10 +382,12 @@ DECLARE v_res jsonb;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   PERFORM public.submit_pharmacy_license((SELECT ph2 FROM zz1355), 'LIC-1355-2',
     (SELECT ph2 FROM zz1355)::text || '/license.pdf');
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT platform_owner FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT platform_owner FROM zz1355)::text, true);
   BEGIN
     PERFORM public.decide_pharmacy_license((SELECT ph2 FROM zz1355), false, NULL, NULL);
     RAISE EXCEPTION 'zz1355 sentinel: rejection without a reason was accepted';
@@ -386,6 +399,7 @@ BEGIN
   ASSERT v_res->>'status' = 'none', '1355: rejection must return the state to none';
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   v_res := public.submit_pharmacy_license((SELECT ph2 FROM zz1355), 'LIC-1355-2B',
     (SELECT ph2 FROM zz1355)::text || '/license2.pdf');
   ASSERT v_res->>'status' = 'submitted', '1355: resubmission after rejection must work';
@@ -424,6 +438,7 @@ DECLARE v_pull jsonb;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   v_pull := public.cashier_sync_pull((SELECT ph FROM zz1355));
   ASSERT (v_pull->'pharmacy_license'->>'approved')::boolean IS TRUE,
     '1355: pull must report approved=true: ' || (v_pull->'pharmacy_license')::text;
@@ -442,6 +457,7 @@ DECLARE v_res jsonb; v_r jsonb;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   v_res := public.pos_create_sale((SELECT ph FROM zz1355),
     jsonb_build_array(jsonb_build_object('product_id', (SELECT med FROM zz1355), 'qty', 2)),
     0, 'cash', NULL, NULL, 'zz1355-med-sale-1');
@@ -455,12 +471,14 @@ BEGIN
     '1355: approved push medicine sale must succeed: ' || v_r::text;
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT staff_cashier FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT staff_cashier FROM zz1355)::text, true);
   PERFORM public.staff_create_walk_in_sale(
     format('[{"product_id":"%s","qty":1}]', (SELECT med_cat FROM zz1355))::jsonb,
     '[{"method":"cash","amount":60}]'::jsonb, gen_random_uuid());
   -- approved pharmacy still sells grocery
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   v_res := public.pos_create_sale((SELECT ph FROM zz1355),
     jsonb_build_array(jsonb_build_object('product_id', (SELECT g_ph FROM zz1355), 'qty', 1)),
     0, 'cash', NULL, NULL, 'zz1355-ph-grocery-1');
@@ -480,6 +498,7 @@ DECLARE v_res jsonb;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT admin_granted FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_granted FROM zz1355)::text, true);
   BEGIN
     PERFORM public.revoke_pharmacy_license((SELECT ph FROM zz1355), NULL);
     RAISE EXCEPTION 'zz1355 sentinel: revoke without a reason was accepted';
@@ -510,6 +529,7 @@ DECLARE v_r jsonb;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   BEGIN
     PERFORM public.pos_create_sale((SELECT ph FROM zz1355),
       jsonb_build_array(jsonb_build_object('product_id', (SELECT med FROM zz1355), 'qty', 1)),
@@ -559,6 +579,7 @@ BEGIN
     '1355: medicine return after revoke must stay allowed: ' || v_r::text;
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT staff_cashier FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT staff_cashier FROM zz1355)::text, true);
   BEGIN
     PERFORM public.staff_create_walk_in_sale(
       format('[{"product_id":"%s","qty":1}]', (SELECT med FROM zz1355))::jsonb,
@@ -607,6 +628,7 @@ DECLARE v_sale uuid; v_res jsonb; v_before int;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   SELECT id INTO v_sale FROM public.pos_sales
    WHERE merchant_id = (SELECT ph FROM zz1355) AND idempotency_key = 'zz1355-med-sale-1';
   SELECT stock_quantity INTO v_before FROM public.products WHERE id = (SELECT med FROM zz1355);
@@ -624,6 +646,7 @@ DECLARE v_pull jsonb;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   v_pull := public.cashier_sync_pull((SELECT ph FROM zz1355));
   ASSERT (v_pull->'pharmacy_license'->>'approved')::boolean IS FALSE,
     '1355: pull after revoke must report approved=false';
@@ -648,6 +671,7 @@ DO $$
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT platform_owner FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT platform_owner FROM zz1355)::text, true);
   PERFORM public.decide_pharmacy_license((SELECT ph2 FROM zz1355), true, NULL, CURRENT_DATE + 365);
 END $$;
 RESET ROLE;
@@ -658,6 +682,7 @@ DO $$
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   -- renewal resubmission closes the gate until a new decision
   PERFORM public.submit_pharmacy_license((SELECT ph2 FROM zz1355), 'LIC-1355-2C',
     (SELECT ph2 FROM zz1355)::text || '/license3.pdf');
@@ -690,6 +715,7 @@ DO $$
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT platform_owner FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT platform_owner FROM zz1355)::text, true);
   PERFORM public.decide_pharmacy_license((SELECT ph2 FROM zz1355), true, NULL, CURRENT_DATE - 1);
 END $$;
 RESET ROLE;
@@ -741,6 +767,7 @@ DO $$
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT platform_owner FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT platform_owner FROM zz1355)::text, true);
   PERFORM public.revoke_pharmacy_license((SELECT ph2 FROM zz1355), 'إلغاء للاختبار');
 END $$;
 RESET ROLE;
@@ -764,6 +791,7 @@ DO $$
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   BEGIN
     PERFORM public.pos_create_sale((SELECT ph2 FROM zz1355),
       jsonb_build_array(jsonb_build_object('product_id', (SELECT med2 FROM zz1355), 'qty', 1)),
@@ -783,10 +811,12 @@ DO $$
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   PERFORM public.submit_pharmacy_license((SELECT ph FROM zz1355), 'LIC-1355-1B',
     (SELECT ph FROM zz1355)::text || '/license-new.pdf');
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT platform_owner FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT platform_owner FROM zz1355)::text, true);
   PERFORM public.decide_pharmacy_license((SELECT ph FROM zz1355), true, NULL, CURRENT_DATE + 365);
 END $$;
 RESET ROLE;
@@ -802,6 +832,7 @@ DECLARE v_n int;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT customer FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT customer FROM zz1355)::text, true);
   SELECT count(*) INTO v_n FROM public.products WHERE id = (SELECT med FROM zz1355);
   ASSERT v_n = 0, '1355: customer must not read a medicine product of an approved pharmacy';
   SELECT count(*) INTO v_n FROM public.products WHERE id = (SELECT g_gr FROM zz1355);
@@ -885,6 +916,7 @@ DECLARE v_res jsonb; v_orders int;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT customer FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT customer FROM zz1355)::text, true);
   v_res := public.create_order((SELECT gr FROM zz1355),
     jsonb_build_array(jsonb_build_object('product_id', (SELECT g_gr FROM zz1355), 'quantity', 1)),
     'zz1355 address', 30.0, 31.0, 'cash', NULL, NULL, 'zz1355-order-gr-1', NULL, 'zz1355 customer', '+201012345678');
@@ -920,6 +952,7 @@ DECLARE v_n int; v_rows int;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
   UPDATE public.merchant_pharmacy_licenses SET status = 'revoked'
    WHERE merchant_id = (SELECT ph FROM zz1355);
   GET DIAGNOSTICS v_rows = ROW_COUNT;
@@ -929,16 +962,19 @@ BEGIN
   ASSERT v_n = 1, '1355: merchant owner reads their own license row';
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner2 FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT mowner2 FROM zz1355)::text, true);
   SELECT count(*) INTO v_n FROM public.merchant_pharmacy_licenses
    WHERE merchant_id = (SELECT ph FROM zz1355);
   ASSERT v_n = 0, '1355: another merchant must not read the license row';
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT admin_granted FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_granted FROM zz1355)::text, true);
   SELECT count(*) INTO v_n FROM public.merchant_pharmacy_licenses
    WHERE merchant_id = (SELECT ph FROM zz1355);
   ASSERT v_n = 1, '1355: a granted admin reads the license row';
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT admin_plain FROM zz1355), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_plain FROM zz1355)::text, true);
   SELECT count(*) INTO v_n FROM public.merchant_pharmacy_licenses
    WHERE merchant_id = (SELECT ph FROM zz1355);
   ASSERT v_n = 0, '1355: an ungranted admin must not read the license row';

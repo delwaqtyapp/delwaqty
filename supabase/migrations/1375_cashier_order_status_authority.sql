@@ -339,7 +339,7 @@ GRANT EXECUTE ON FUNCTION public.cashier_orders_list(uuid, uuid, text) TO authen
 DO $patch$
 DECLARE
   v_def text;
-  v_anchor text := 'IF NOT public._verify_delivery_handoff(p_ride_id,''pickup'',p_otp) THEN';
+  v_anchor_re text := 'IF NOT public\._verify_delivery_handoff\(\s*p_ride_id\s*,\s*''pickup''\s*,\s*p_otp\s*\) THEN';
   v_guard text := 'IF r.order_id IS NOT NULL AND EXISTS ('
     || 'SELECT 1 FROM public.orders o JOIN public.cashier_devices cd '
     || 'ON cd.merchant_id = o.merchant_id AND cd.status = ''active'' '
@@ -347,16 +347,22 @@ DECLARE
     || 'RETURN jsonb_build_object(''success'', false, ''reason'', ''USE_CASHIER_QR_SCAN''); '
     || 'END IF; ';
   v_n int;
+  v_pos int;
 BEGIN
   v_def := pg_get_functiondef('public.start_trip(uuid,uuid,text)'::regprocedure);
-  v_n := (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor);
+  SELECT count(*) INTO v_n FROM regexp_matches(v_def, v_anchor_re, 'g');
   IF v_n <> 1 THEN
-    RAISE EXCEPTION '1375: start_trip anchor appears % times, refusing to guess at a body it does not recognise', v_n;
+    v_pos := position('_verify_delivery_handoff' IN v_def);
+    RAISE EXCEPTION '1375: start_trip anchor appears % times, refusing to guess at a body it does not recognise; body near handoff: %',
+      v_n, CASE WHEN v_pos > 0 THEN substring(v_def FROM greatest(v_pos - 60, 1) FOR 200) ELSE '<no handoff call>' END;
   END IF;
   IF position('USE_CASHIER_QR_SCAN' IN v_def) > 0 THEN
     RAISE EXCEPTION '1375: start_trip already carries the cashier QR guard';
   END IF;
-  EXECUTE replace(v_def, v_anchor, v_guard || v_anchor);
+  IF position('r rides%ROWTYPE' IN v_def) = 0 AND position('r public.rides%ROWTYPE' IN v_def) = 0 THEN
+    RAISE EXCEPTION '1375: start_trip body does not declare r as the ride row; refusing';
+  END IF;
+  EXECUTE regexp_replace(v_def, v_anchor_re, v_guard || '\&');
 END
 $patch$;
 

@@ -183,9 +183,13 @@ BEGIN
   SELECT count(*) INTO v_n FROM public.products_public
    WHERE merchant_id = (SELECT ph FROM zz1355) AND name_ar = 'دواء كحة';
   ASSERT v_n = 0, 'zz1355 sentinel C: customer sees a medicine product';
-  SELECT count(*) INTO v_n FROM public.search_products_ar('دواء', 20) s
-   WHERE s.merchant_id = (SELECT ph FROM zz1355);
-  ASSERT v_n = 0, 'zz1355 sentinel C: customer search returns a medicine product';
+  BEGIN
+    SELECT count(*) INTO v_n FROM public.search_products_ar('دواء', 20) s
+     WHERE s.merchant_id = (SELECT ph FROM zz1355);
+    ASSERT v_n = 0, 'zz1355 sentinel C: customer search returns a medicine product';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL; -- 588 revoked the search RPCs from clients: a closed door
+  END;
 END $$;
 RESET ROLE;
 
@@ -785,9 +789,13 @@ BEGIN
   ASSERT v_n = 0, '1355: products_public must not carry a pharmacy grocery either';
   SELECT count(*) INTO v_n FROM public.products_public WHERE id = (SELECT g_gr FROM zz1355);
   ASSERT v_n = 1, '1355: products_public still carries grocery products';
-  SELECT count(*) INTO v_n FROM public.search_products_ar('برشام', 20) s
-   WHERE s.id = (SELECT med FROM zz1355);
-  ASSERT v_n = 0, '1355: customer product search must not return medicine';
+  BEGIN
+    SELECT count(*) INTO v_n FROM public.search_products_ar('برشام', 20) s
+     WHERE s.id = (SELECT med FROM zz1355);
+    ASSERT v_n = 0, '1355: customer product search must not return medicine';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL; -- 588: search RPCs are service_role-only today
+  END;
   SELECT count(*) INTO v_n FROM public.merchants WHERE id = (SELECT ph FROM zz1355);
   ASSERT v_n = 0, '1355: customer must not read a pharmacy merchant row';
   SELECT count(*) INTO v_n FROM public.merchants_public WHERE id = (SELECT ph FROM zz1355);
@@ -800,11 +808,35 @@ BEGIN
   SELECT count(*) INTO v_n FROM public.nearby_merchants(30.0, 31.0, 50) n
    WHERE n.id = (SELECT gr FROM zz1355);
   ASSERT v_n = 1, '1355: nearby_merchants still lists the grocery';
-  SELECT count(*) INTO v_n FROM public.search_merchants_ar('zz1355-pharmacy-candidate', 20) s
-   WHERE s.id = (SELECT ph FROM zz1355);
-  ASSERT v_n = 0, '1355: merchant search must not return a pharmacy';
+  BEGIN
+    SELECT count(*) INTO v_n FROM public.search_merchants_ar('zz1355-pharmacy-candidate', 20) s
+     WHERE s.id = (SELECT ph FROM zz1355);
+    ASSERT v_n = 0, '1355: merchant search must not return a pharmacy';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL; -- 588: search RPCs are service_role-only today
+  END;
 END $$;
 RESET ROLE;
+
+-- The search RPCs are service_role-only since 588, but their bodies must
+-- still exclude medicine/pharmacies if they are ever re-granted: assert
+-- the in-function exclusion directly.
+DO $$
+DECLARE v_n int;
+BEGIN
+  SELECT count(*) INTO v_n FROM public.search_products_ar('برشام', 20) s
+   WHERE s.id = (SELECT med FROM zz1355);
+  ASSERT v_n = 0, '1355: search_products_ar body must exclude medicine';
+  SELECT count(*) INTO v_n FROM public.search_products_ar('توت', 20) s
+   WHERE s.id = (SELECT g_gr FROM zz1355);
+  ASSERT v_n = 1, '1355: search_products_ar still finds grocery';
+  SELECT count(*) INTO v_n FROM public.search_merchants_ar('zz1355-pharmacy-candidate', 20) s
+   WHERE s.id = (SELECT ph FROM zz1355);
+  ASSERT v_n = 0, '1355: search_merchants_ar body must exclude pharmacies';
+  SELECT count(*) INTO v_n FROM public.search_merchants_ar('zz1355-grocery', 20) s
+   WHERE s.id = (SELECT gr FROM zz1355);
+  ASSERT v_n = 1, '1355: search_merchants_ar still finds the grocery';
+END $$;
 
 SET LOCAL ROLE anon;
 DO $$

@@ -42,10 +42,13 @@
 --     removed on every pull.
 --   * Customer surface stays closed in every state: restrictive SELECT
 --     policies hide medicine products and pharmacy merchants from
---     customer/anon reads, merchants_public and merchant_storefront drop
---     pharmacies, nearby_merchants and the Arabic searches exclude them,
---     and create_order refuses pharmacy merchants and medicine lines
---     with MEDICINE_NOT_AVAILABLE.
+--     customer/anon reads, merchants_public, merchant_storefront and
+--     products_public drop pharmacies/medicine (product_images_public
+--     inherits via products_public), nearby_merchants and the Arabic
+--     searches exclude them (the searches are service_role-only since
+--     588; their bodies exclude regardless), and create_order refuses
+--     pharmacy merchants and medicine lines with
+--     MEDICINE_NOT_AVAILABLE.
 --
 -- Sale paths enumerated (each gated, each tested): pos_create_sale,
 -- staff_create_walk_in_sale, cashier_sync_push 'sale' op, and the

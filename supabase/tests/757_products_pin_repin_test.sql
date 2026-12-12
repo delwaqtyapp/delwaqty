@@ -142,8 +142,8 @@ BEGIN
   END IF;
   IF (SELECT COALESCE(string_agg(policyname || ':' || cmd, ',' ORDER BY policyname, cmd), '<none>')
         FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products')
-     <> 'Merchant owners can manage products:ALL,Products are viewable by everyone:SELECT,products_delete_merchant:DELETE,products_insert_merchant:INSERT,products_update_merchant:UPDATE' THEN
-    RAISE EXCEPTION '§3: products policy set differs from the expected 5 policies';
+     <> 'Merchant owners can manage products:ALL,Products are viewable by everyone:SELECT,products_delete_merchant:DELETE,products_insert_merchant:INSERT,products_pharmacy_customer_guard:SELECT,products_update_merchant:UPDATE' THEN
+    RAISE EXCEPTION '§3: products policy set differs from the expected 6 policies (1355 adds the pharmacy customer guard)';
   END IF;
   -- Policy BODY assertion (DT-28; closes CodeRabbit NOTE 2 /
   -- CWE-863). Mirrors the A0 body assertion exactly: each
@@ -169,6 +169,14 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products'
                   AND cmd = 'UPDATE' AND qual LIKE '%_is_merchant_owner_only%' AND with_check LIKE '%_is_merchant_owner_only%') THEN
     RAISE EXCEPTION '§3: products UPDATE policy body weakened (missing _is_merchant_owner_only)';
+  END IF;
+  -- 1355: the restrictive pharmacy guard must stay restrictive and keep
+  -- its medicine predicate; a permissive rewrite would reopen medicine
+  -- reads to every customer.
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products'
+                  AND policyname = 'products_pharmacy_customer_guard' AND permissive = 'RESTRICTIVE'
+                  AND qual LIKE '%_pharmacy_product_is_medicine%') THEN
+    RAISE EXCEPTION '§3: products pharmacy guard weakened (missing RESTRICTIVE _pharmacy_product_is_medicine)';
   END IF;
   RAISE NOTICE '§3: products policies (name:cmd:permissive:roles:USING:WITH CHECK): %',
     (SELECT COALESCE(string_agg(policyname || ':' || cmd || ':permissive=' || permissive::text || ':roles=' || roles::text || ':USING=' || COALESCE(qual, '<null>') || ':WITH CHECK=' || COALESCE(with_check, '<null>'), E'\n  ' ORDER BY policyname, cmd), '<none>')

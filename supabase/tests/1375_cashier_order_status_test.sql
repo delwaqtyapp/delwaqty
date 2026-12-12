@@ -75,8 +75,8 @@ BEGIN
     (m1, k_u, 'zz1375kitchen', 'zz1375 kitchen', 'kitchen', b1, true, false),
     (m1, c_u, 'zz1375cashier', 'zz1375 cashier', 'cashier', b1, true, false);
   INSERT INTO public.cashier_devices(id, merchant_id, name, branch_id, secret_salt, secret_hash, status) VALUES
-    (dev1, m1, 'zz1375 till 1', b1, v_salt, public._cashier_device_secret_hash(v_salt, 'zz1375-dev-secret-1'), 'active'),
-    (dev2, m2, 'zz1375 till 2', NULL, v_salt, public._cashier_device_secret_hash(v_salt, 'zz1375-dev-secret-2'), 'active');
+    (dev1, m1, 'zz1375 till 1', b1, v_salt, public._cashier_device_secret_hash(v_salt, 'zz1375-dev-secret-1-0123456789abcdef'), 'active'),
+    (dev2, m2, 'zz1375 till 2', NULL, v_salt, public._cashier_device_secret_hash(v_salt, 'zz1375-dev-secret-2-0123456789abcdef'), 'active');
   INSERT INTO public.drivers(id, user_id, full_name) VALUES
     (drv1, d1_u, 'zz1375 captain one'), (drv2, d2_u, 'zz1375 captain two');
 
@@ -103,7 +103,7 @@ BEGIN
 
   -- ─── A1. owner cashier: pending -> preparing, both steps recorded ──────
   PERFORM pg_temp.zz1375_as(own1);
-  v_res := public.cashier_start_preparing(m1, o1, dev1, 'zz1375-dev-secret-1');
+  v_res := public.cashier_start_preparing(m1, o1, dev1, 'zz1375-dev-secret-1-0123456789abcdef');
   PERFORM pg_temp.zz1375_off();
   ASSERT (v_res->>'ok')::boolean AND v_res->>'status' = 'preparing',
     format('1375 A1: owner cashier could not start preparing (%s)', v_res);
@@ -117,7 +117,7 @@ BEGIN
 
   -- ─── A2. kitchen staff with can_manage_orders ──────────────────────────
   PERFORM pg_temp.zz1375_as(k_u);
-  v_res := public.cashier_start_preparing(m1, o1b, dev1, 'zz1375-dev-secret-1');
+  v_res := public.cashier_start_preparing(m1, o1b, dev1, 'zz1375-dev-secret-1-0123456789abcdef');
   PERFORM pg_temp.zz1375_off();
   ASSERT (v_res->>'ok')::boolean AND v_res->>'status' = 'preparing',
     format('1375 A2: kitchen staff could not start preparing (%s)', v_res);
@@ -126,7 +126,7 @@ BEGIN
   v_err := NULL;
   PERFORM pg_temp.zz1375_as(c_u);
   BEGIN
-    v_res := public.cashier_start_preparing(m1, o1c, dev1, 'zz1375-dev-secret-1');
+    v_res := public.cashier_start_preparing(m1, o1c, dev1, 'zz1375-dev-secret-1-0123456789abcdef');
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   PERFORM pg_temp.zz1375_off();
   ASSERT v_err = 'NOT_ALLOWED', format('1375 A3: staff without the flag was allowed (err=%s res=%s)', coalesce(v_err, '<none>'), coalesce(v_res::text, '<none>'));
@@ -135,24 +135,24 @@ BEGIN
 
   -- ─── A4. another shop's cashier: no oracle, no move ───────────────────
   PERFORM pg_temp.zz1375_as(own2);
-  v_res := public.cashier_start_preparing(m2, o1c, dev2, 'zz1375-dev-secret-2');
+  v_res := public.cashier_start_preparing(m2, o1c, dev2, 'zz1375-dev-secret-2-0123456789abcdef');
   PERFORM pg_temp.zz1375_off();
   ASSERT NOT (v_res->>'ok')::boolean AND v_res->>'code' = 'NOT_FOUND',
     format('1375 A4: cross-shop order leaked (%s)', v_res);
   v_err := NULL;
   PERFORM pg_temp.zz1375_as(own2);
   BEGIN
-    v_res := public.cashier_start_preparing(m1, o1c, dev2, 'zz1375-dev-secret-2');
+    v_res := public.cashier_start_preparing(m1, o1c, dev2, 'zz1375-dev-secret-2-0123456789abcdef');
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   PERFORM pg_temp.zz1375_off();
   ASSERT v_err = 'NOT_ALLOWED', format('1375 A4: foreign owner acted on shop one (err=%s)', coalesce(v_err, '<none>'));
 
   -- ─── A5. wrong-state orders refused by name ───────────────────────────
   PERFORM pg_temp.zz1375_as(own1);
-  v_res := public.cashier_start_preparing(m1, o5, dev1, 'zz1375-dev-secret-1');
+  v_res := public.cashier_start_preparing(m1, o5, dev1, 'zz1375-dev-secret-1-0123456789abcdef');
   ASSERT NOT (v_res->>'ok')::boolean AND v_res->>'code' = 'INVALID_TRANSITION',
     format('1375 A5: delivered order accepted a preparing move (%s)', v_res);
-  v_res := public.cashier_start_preparing(m1, o2, dev1, 'zz1375-dev-secret-1');
+  v_res := public.cashier_start_preparing(m1, o2, dev1, 'zz1375-dev-secret-1-0123456789abcdef');
   PERFORM pg_temp.zz1375_off();
   ASSERT NOT (v_res->>'ok')::boolean AND v_res->>'code' = 'INVALID_TRANSITION',
     format('1375 A5: ready order accepted a preparing move (%s)', v_res);
@@ -160,7 +160,7 @@ BEGIN
   -- ─── A6. repeat call is an idempotent no-op ───────────────────────────
   SELECT count(*) INTO v_n FROM public.order_status_events WHERE order_id = o1;
   PERFORM pg_temp.zz1375_as(own1);
-  v_res := public.cashier_start_preparing(m1, o1, dev1, 'zz1375-dev-secret-1');
+  v_res := public.cashier_start_preparing(m1, o1, dev1, 'zz1375-dev-secret-1-0123456789abcdef');
   PERFORM pg_temp.zz1375_off();
   ASSERT (v_res->>'ok')::boolean AND (v_res->>'already')::boolean,
     format('1375 A6: repeat preparing call was not an idempotent ok (%s)', v_res);
@@ -187,7 +187,7 @@ BEGIN
 
   -- ─── B2. cashier scan starts the delivery ─────────────────────────────
   PERFORM pg_temp.zz1375_as(own1);
-  v_res := public.cashier_start_delivery(m1, o2, v_tok, dev1, 'zz1375-dev-secret-1');
+  v_res := public.cashier_start_delivery(m1, o2, v_tok, dev1, 'zz1375-dev-secret-1-0123456789abcdef');
   PERFORM pg_temp.zz1375_off();
   ASSERT (v_res->>'ok')::boolean AND v_res->>'status' = 'delivering',
     format('1375 B2: cashier scan did not start delivery (%s)', v_res);
@@ -208,7 +208,7 @@ BEGIN
 
   -- ─── B3. replay of the same QR is refused ─────────────────────────────
   PERFORM pg_temp.zz1375_as(own1);
-  v_res := public.cashier_start_delivery(m1, o2, v_tok, dev1, 'zz1375-dev-secret-1');
+  v_res := public.cashier_start_delivery(m1, o2, v_tok, dev1, 'zz1375-dev-secret-1-0123456789abcdef');
   PERFORM pg_temp.zz1375_off();
   ASSERT NOT (v_res->>'ok')::boolean AND v_res->>'code' = 'TOKEN_USED',
     format('1375 B3: replayed token accepted (%s)', v_res);
@@ -220,14 +220,14 @@ BEGIN
   ASSERT (v_res->>'ok')::boolean, format('1375 B4: token for preparing order refused (%s)', v_res);
   v_tok4 := v_res->>'token';
   PERFORM pg_temp.zz1375_as(own1);
-  v_res := public.cashier_start_delivery(m1, o2, v_tok4, dev1, 'zz1375-dev-secret-1');
+  v_res := public.cashier_start_delivery(m1, o2, v_tok4, dev1, 'zz1375-dev-secret-1-0123456789abcdef');
   PERFORM pg_temp.zz1375_off();
   ASSERT NOT (v_res->>'ok')::boolean AND v_res->>'code' = 'TOKEN_ORDER_MISMATCH',
     format('1375 B4: foreign-order token accepted (%s)', v_res);
 
   -- ─── B7. preparing order: one scan goes ready -> delivering ───────────
   PERFORM pg_temp.zz1375_as(own1);
-  v_res := public.cashier_start_delivery(m1, o4, v_tok4, dev1, 'zz1375-dev-secret-1');
+  v_res := public.cashier_start_delivery(m1, o4, v_tok4, dev1, 'zz1375-dev-secret-1-0123456789abcdef');
   PERFORM pg_temp.zz1375_off();
   ASSERT (v_res->>'ok')::boolean AND v_res->>'status' = 'delivering',
     format('1375 B7: preparing order scan failed (%s)', v_res);
@@ -244,7 +244,7 @@ BEGIN
   v_tok7 := v_res->>'token';
   UPDATE public.captain_pickup_tokens SET expires_at = now() - interval '1 minute' WHERE order_id = o7;
   PERFORM pg_temp.zz1375_as(own1);
-  v_res := public.cashier_start_delivery(m1, o7, v_tok7, dev1, 'zz1375-dev-secret-1');
+  v_res := public.cashier_start_delivery(m1, o7, v_tok7, dev1, 'zz1375-dev-secret-1-0123456789abcdef');
   PERFORM pg_temp.zz1375_off();
   ASSERT NOT (v_res->>'ok')::boolean AND v_res->>'code' = 'TOKEN_EXPIRED',
     format('1375 B5: expired token accepted (%s)', v_res);
@@ -258,7 +258,7 @@ BEGIN
   v_tok9 := v_res->>'token';
   UPDATE public.orders SET status = 'cancelled' WHERE id = o9;
   PERFORM pg_temp.zz1375_as(own1);
-  v_res := public.cashier_start_delivery(m1, o9, v_tok9, dev1, 'zz1375-dev-secret-1');
+  v_res := public.cashier_start_delivery(m1, o9, v_tok9, dev1, 'zz1375-dev-secret-1-0123456789abcdef');
   PERFORM pg_temp.zz1375_off();
   ASSERT NOT (v_res->>'ok')::boolean AND v_res->>'code' = 'ORDER_NOT_READY',
     format('1375 B6: cancelled order started delivery (%s)', v_res);
@@ -293,7 +293,7 @@ BEGIN
 
   -- ─── C. orders list is shop-scoped ────────────────────────────────────
   PERFORM pg_temp.zz1375_as(own1);
-  v_res := public.cashier_orders_list(m1, dev1, 'zz1375-dev-secret-1');
+  v_res := public.cashier_orders_list(m1, dev1, 'zz1375-dev-secret-1-0123456789abcdef');
   PERFORM pg_temp.zz1375_off();
   ASSERT (v_res->>'ok')::boolean, format('1375 C: orders list refused (%s)', v_res);
   ASSERT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'orders') e WHERE e->>'id' = o1::text),

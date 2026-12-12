@@ -217,4 +217,93 @@ void main() {
     );
     expect((await store.load('a@b.com'))?.userId, 'u1');
   });
+
+  // 2026-12-11 staging walk: signup issued a session, then the profile
+  // upsert hit migration 797 (client INSERT into public.users revoked)
+  // and the whole signup reported failure; the session only surfaced
+  // after a reload. handle_new_user already creates the profile row.
+  Future<dynamic> signUpWithSession({bool withIdCard = false}) async {
+    const user = sb.User(
+      id: 'u1',
+      appMetadata: {},
+      userMetadata: {},
+      aud: 'authenticated',
+      createdAt: '2026-12-01T00:00:00Z',
+      email: 'a@b.com',
+    );
+    when(
+      () => auth.signUpWithEmail(
+        email: any(named: 'email'),
+        password: any(named: 'password'),
+        fullName: any(named: 'fullName'),
+        phone: any(named: 'phone'),
+        phoneVerificationChallenge: any(named: 'phoneVerificationChallenge'),
+        contactPhone: any(named: 'contactPhone'),
+        userType: any(named: 'userType'),
+        language: any(named: 'language'),
+      ),
+    ).thenAnswer(
+      (_) async => sb.AuthResponse(
+        user: user,
+        session: sb.Session(
+          accessToken: 'at-1',
+          refreshToken: 'rt-1',
+          tokenType: 'bearer',
+          user: user,
+        ),
+      ),
+    );
+    return repo.signUpWithEmail(
+      email: 'a@b.com',
+      password: 'pw12345678',
+      fullName: 'X',
+      contactPhone: '+201000000000',
+      idCardBytes: withIdCard ? Uint8List.fromList([1]) : null,
+      idCardFileName: withIdCard ? 'id.jpg' : null,
+    );
+  }
+
+  test('signup with session and no files writes no profile row', () async {
+    final result = await signUpWithSession();
+    expect(result.accessToken, 'at-1');
+    verifyNever(() => profile.upsertProfile(any()));
+    verifyNever(
+      () => profile.updateProfile(
+        userId: any(named: 'userId'),
+        data: any(named: 'data'),
+      ),
+    );
+  });
+
+  test('signup with session and a file updates only the url column', () async {
+    stubUpload();
+    when(
+      () => profile.updateProfile(
+        userId: any(named: 'userId'),
+        data: any(named: 'data'),
+      ),
+    ).thenAnswer((_) async => _FakeUser());
+    final result = await signUpWithSession(withIdCard: true);
+    expect(result.accessToken, 'at-1');
+    final cap =
+        verify(
+              () => profile.updateProfile(
+                userId: 'u1',
+                data: captureAny(named: 'data'),
+              ),
+            ).captured.single
+            as Map<String, dynamic>;
+    expect(cap.keys, ['id_card_url']);
+    verifyNever(() => profile.upsertProfile(any()));
+  });
+
+  test(
+    'document failure after session issued keeps signup, saves pending',
+    () async {
+      stubUpload(error: Exception('network'));
+      final result = await signUpWithSession(withIdCard: true);
+      expect(result.accessToken, 'at-1');
+      expect((await store.load('a@b.com'))?.userId, 'u1');
+    },
+  );
 }

@@ -111,20 +111,20 @@ DECLARE
   m2 uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='m2');
   v jsonb;
 BEGIN
-  -- balance exactly zero: no episode starts, state open (captain + merchant)
+  -- balance exactly zero: episode starts (owner rule, 1354), state grace
   PERFORM public._dwallet_post(d2,'topup',100,NULL,'gaps fixture',NULL);
   PERFORM public._dwallet_post(d2,'commission',-100,gen_random_uuid(),'gaps fixture to zero',NULL);
   IF (SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d2) <> 0 THEN
     RAISE EXCEPTION '1-14: fixture balance must be exactly zero';
   END IF;
-  IF (SELECT grace_started_at FROM public.driver_commission_accounts WHERE driver_id=d2) IS NOT NULL THEN
-    RAISE EXCEPTION '1-14: zero balance must not start the grace episode';
+  IF (SELECT grace_started_at FROM public.driver_commission_accounts WHERE driver_id=d2) IS NULL THEN
+    RAISE EXCEPTION '1-14: zero balance must start the grace episode (1354)';
   END IF;
   v := public._driver_lock_state(d2);
-  IF v->>'state' <> 'open' THEN
-    RAISE EXCEPTION '1-14: zero balance must stay open, state %', v->>'state';
+  IF v->>'state' <> 'grace' THEN
+    RAISE EXCEPTION '1-14: zero balance must be grace, state %', v->>'state';
   END IF;
-  -- one piastre under: grace starts; still grace before the warning lead
+  -- one piastre under: same episode; still grace before the warning lead
   PERFORM public._dwallet_post(d2,'commission',-0.01,gen_random_uuid(),'gaps fixture under',NULL);
   UPDATE public.driver_commission_accounts SET grace_started_at = now() - interval '9 hours 59 minutes' WHERE driver_id=d2;
   v := public._driver_lock_state(d2);
@@ -165,12 +165,12 @@ BEGIN
   IF public.driver_accepting_orders(d2) THEN
     RAISE EXCEPTION '1-14: locked captain must not accept orders';
   END IF;
-  -- merchant mirror: zero exact stays open, warning at the lead, 12:00 locks
+  -- merchant mirror: zero exact starts grace (1354), warning at lead, 12:00 locks
   PERFORM public._mwallet_post(m2,'topup',50,NULL,'gaps fixture',NULL);
   PERFORM public._mwallet_post(m2,'commission',-50,gen_random_uuid(),'gaps fixture to zero',NULL);
   v := public._merchant_lock_state(m2);
-  IF v->>'state' <> 'open' OR (SELECT grace_started_at FROM public.merchant_commission_accounts WHERE merchant_id=m2) IS NOT NULL THEN
-    RAISE EXCEPTION '1-14: merchant zero balance must stay open with no episode, state %', v->>'state';
+  IF v->>'state' <> 'grace' OR (SELECT grace_started_at FROM public.merchant_commission_accounts WHERE merchant_id=m2) IS NULL THEN
+    RAISE EXCEPTION '1-14: merchant zero balance must start grace (1354), state %', v->>'state';
   END IF;
   PERFORM public._mwallet_post(m2,'commission',-0.01,gen_random_uuid(),'gaps fixture under',NULL);
   UPDATE public.merchant_commission_accounts SET grace_started_at = now() - interval '10 hours' WHERE merchant_id=m2;
@@ -257,9 +257,9 @@ BEGIN
      OR (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id=m1) <> 0 THEN
     RAISE EXCEPTION '1-16: exact-balance commission must land both wallets on zero';
   END IF;
-  IF (public._driver_lock_state(d1)->>'state') <> 'open'
-     OR (public._merchant_lock_state(m1)->>'state') <> 'open' THEN
-    RAISE EXCEPTION '1-16: landing on exactly zero must not start grace';
+  IF (public._driver_lock_state(d1)->>'state') <> 'grace'
+     OR (public._merchant_lock_state(m1)->>'state') <> 'grace' THEN
+    RAISE EXCEPTION '1-16: landing on exactly zero must start grace (1354)';
   END IF;
   -- one piastre under on both sides: recorded debt, grace starts, no refusal
   o := gen_random_uuid();

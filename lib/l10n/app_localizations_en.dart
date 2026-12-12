@@ -2749,10 +2749,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bonus => 'Bonus';
 
   @override
-
-  @override
-
-  @override
   String get withdrawalType => 'Withdrawal';
 
   @override

@@ -60,10 +60,7 @@ void main() {
       // A tip is cash hand-to-hand outside the platform and is never
       // recorded (Founder correction 2026-12-12), so the wallet has
       // no tip line.
-      expect(
-        TransactionType.values.map((t) => t.name),
-        isNot(contains('tip')),
-      );
+      expect(TransactionType.values.map((t) => t.name), isNot(contains('tip')));
     });
 
     testWidgets('glass circle hit area is at least 44x44 at visual 36', (

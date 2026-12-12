@@ -49,8 +49,11 @@ void main() {
 
   testWidgets('english checkout renders no Tip element', (tester) async {
     await pumpCheckout(tester, const Locale('en'));
-    expect(find.text('110 EGP'), findsWidgets,
-        reason: 'positive control: checkout summary did not render');
+    expect(
+      find.text('110 EGP'),
+      findsWidgets,
+      reason: 'positive control: checkout summary did not render',
+    );
     expect(find.text('Tip'), findsNothing);
     expect(find.textContaining('tip'), findsNothing);
   });
@@ -59,8 +62,11 @@ void main() {
     await pumpCheckout(tester, const Locale('ar'));
     // Positive control: digits are Latin in both languages (money_format),
     // so the rendered total carries '110' whatever the currency suffix.
-    expect(find.textContaining('110'), findsWidgets,
-        reason: 'positive control: checkout summary did not render');
+    expect(
+      find.textContaining('110'),
+      findsWidgets,
+      reason: 'positive control: checkout summary did not render',
+    );
     expect(find.text('إكرامية'), findsNothing);
     expect(find.textContaining('إكرامية'), findsNothing);
   });

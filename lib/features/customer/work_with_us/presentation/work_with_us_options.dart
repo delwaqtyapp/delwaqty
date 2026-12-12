@@ -1,27 +1,42 @@
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Account types a customer can ask to become.
-enum WorkAccountType { driver, merchant, provider }
+///
+/// The order here is the order the doors are shown in, and `areaAdmin` is last
+/// on purpose: the founder asked for the admin option after merchant and
+/// captain, so it reads as the fourth door rather than the first.
+enum WorkAccountType { driver, merchant, provider, areaAdmin }
 
 extension WorkAccountTypeX on WorkAccountType {
   String get code => switch (this) {
     WorkAccountType.driver => 'driver',
     WorkAccountType.merchant => 'merchant',
     WorkAccountType.provider => 'provider',
+    WorkAccountType.areaAdmin => 'area_admin',
   };
 
-  /// National ID photo is mandatory for captains and merchants only.
-  bool get needsIdCard => this != WorkAccountType.provider;
+  /// National ID photo is mandatory for every door except services (525:183).
+  bool get needsIdCard => switch (this) {
+    WorkAccountType.provider => false,
+    WorkAccountType.driver => true,
+    WorkAccountType.merchant => true,
+    WorkAccountType.areaAdmin => true,
+  };
 
   String label(AppLocalizations l) => switch (this) {
     WorkAccountType.driver => l.workRequestTypeDriver,
     WorkAccountType.merchant => l.workRequestTypeMerchant,
     WorkAccountType.provider => l.workRequestTypeProvider,
+    WorkAccountType.areaAdmin => l.workRequestTypeAreaAdmin,
   };
 }
 
 /// Service codes accepted by submit_work_request (migration 474).
+///
+/// Area admin takes none: 525:213 fixes `service = 'area_admin'` server-side and
+/// submit_area_admin_request has no service argument.
 List<String> workServicesFor(WorkAccountType t) => switch (t) {
+  WorkAccountType.areaAdmin => const [],
   WorkAccountType.driver => const ['motorcycle', 'tuk_tuk', 'tricycle', 'car'],
   WorkAccountType.merchant => const [
     'restaurant',

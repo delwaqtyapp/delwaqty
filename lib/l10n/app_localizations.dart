@@ -18986,6 +18986,102 @@ abstract class AppLocalizations {
   /// **'Reason: {reason}'**
   String workWithUsRejectedReason(String reason);
 
+  /// No description provided for @workWithUsAreaAdminIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Area operations manager: you run one whole area - the shops, the captains and the services in it - and follow up quality and complaints. We contact you directly after the review.'**
+  String get workWithUsAreaAdminIntro;
+
+  /// No description provided for @workWithUsAreaAdminDuty1.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow up the shops and captains in your area'**
+  String get workWithUsAreaAdminDuty1;
+
+  /// No description provided for @workWithUsAreaAdminDuty2.
+  ///
+  /// In en, this message translates to:
+  /// **'Review customer complaints and solve problems'**
+  String get workWithUsAreaAdminDuty2;
+
+  /// No description provided for @workWithUsAreaAdminDuty3.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow up quality and prices inside the area'**
+  String get workWithUsAreaAdminDuty3;
+
+  /// No description provided for @workWithUsAreaAdminNeedsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'What we need from you'**
+  String get workWithUsAreaAdminNeedsTitle;
+
+  /// No description provided for @workWithUsAreaAdminNeeds.
+  ///
+  /// In en, this message translates to:
+  /// **'A valid national ID\nChoose the area you will work in\nAccept the role terms\nWrite why the role interests you'**
+  String get workWithUsAreaAdminNeeds;
+
+  /// No description provided for @workWithUsAreaAdminChooseRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the area'**
+  String get workWithUsAreaAdminChooseRegion;
+
+  /// No description provided for @workWithUsAreaAdminRegionRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the area you will work in.'**
+  String get workWithUsAreaAdminRegionRequired;
+
+  /// No description provided for @workWithUsAreaAdminRegionType.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a city, markaz or district - not a governorate.'**
+  String get workWithUsAreaAdminRegionType;
+
+  /// No description provided for @workWithUsAreaAdminTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'I accept the role terms - version {version}'**
+  String workWithUsAreaAdminTerms(String version);
+
+  /// No description provided for @workWithUsAreaAdminTermsRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept the role terms first.'**
+  String get workWithUsAreaAdminTermsRequired;
+
+  /// No description provided for @workWithUsAreaAdminTermsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The role terms are not published yet. We will send you a copy before activation.'**
+  String get workWithUsAreaAdminTermsUnavailable;
+
+  /// No description provided for @workWithUsAreaAdminWhy.
+  ///
+  /// In en, this message translates to:
+  /// **'Why do you want to work with us as an area manager?'**
+  String get workWithUsAreaAdminWhy;
+
+  /// No description provided for @workWithUsAreaAdminWhyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Write in your own words. There is no wrong answer.'**
+  String get workWithUsAreaAdminWhyHint;
+
+  /// No description provided for @workWithUsAreaAdminAlready.
+  ///
+  /// In en, this message translates to:
+  /// **'You are already an area manager.'**
+  String get workWithUsAreaAdminAlready;
+
+  /// No description provided for @workRequestWhy.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason for applying'**
+  String get workRequestWhy;
+
   /// No description provided for @workApprovedTitle.
   ///
   /// In en, this message translates to:

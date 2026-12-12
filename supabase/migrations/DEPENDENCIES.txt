@@ -294,3 +294,9 @@
 # pharmacy type 1207. On any earlier state an anchor is absent and the
 # file refuses.
 1355 requires 412 477 554 603 635 652 690 789 1000 1115 1207 1252 1264
+
+# 1372 closes the two server tip-recording paths 749 (driver_record_tip +
+# its authenticated EXECUTE grant) and 392 as re-emitted by 424b (rate_ride
+# p_tip) leave live. Its guards read those bodies and refuse on any other
+# state.
+1372 requires 392 749

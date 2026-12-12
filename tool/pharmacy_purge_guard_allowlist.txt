@@ -15,3 +15,6 @@ lib/data/datasources/remote/supabase_merchant_data_source.dart:177:e38d9aaf68366
 lib/data/datasources/remote/supabase_merchant_data_source.dart:197:e38d9aaf683669888d9c2b750afa5da82ac022bf
 lib/data/datasources/remote/supabase_merchant_data_source.dart:216:e38d9aaf683669888d9c2b750afa5da82ac022bf
 lib/data/datasources/remote/supabase_merchant_data_source.dart:231:e568a38dc54b9896b079cee23fe15d11162a49fc
+lib/core/auth/admin_permission_catalog.dart:51:fd887a57087611fe1a193419e822572468ce8737
+lib/core/auth/admin_permission_catalog.dart:52:be1c04621e13466532f0dd4d17379d633a00236f
+lib/core/auth/admin_permission_catalog.dart:147:42be79d3b02220e68fd8f6533c4c992b28d2dd66

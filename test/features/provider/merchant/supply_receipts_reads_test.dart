@@ -140,6 +140,10 @@ class _GatedReceipts {
           'topups': <dynamic>[],
         },
         'my_pending_handoffs' => {'ok': true, 'items': <dynamic>[]},
+        // The wallet page also reads open cash obligations (854); no
+        // captain owes this shop, so the extension section stays empty
+        // and no second Retry line appears under the receipts card.
+        'merchant_list_open_obligations' => const <dynamic>[],
         _ => {'ok': true},
       };
     },

@@ -994,10 +994,14 @@ BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT mowner1 FROM zz1355), 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', (SELECT mowner1 FROM zz1355)::text, true);
-  UPDATE public.merchant_pharmacy_licenses SET status = 'revoked'
-   WHERE merchant_id = (SELECT ph FROM zz1355);
-  GET DIAGNOSTICS v_rows = ROW_COUNT;
-  ASSERT v_rows = 0, '1355: direct UPDATE on licenses must affect no rows';
+  BEGIN
+    UPDATE public.merchant_pharmacy_licenses SET status = 'revoked'
+     WHERE merchant_id = (SELECT ph FROM zz1355);
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    ASSERT v_rows = 0, '1355: direct UPDATE on licenses must affect no rows';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL; -- no UPDATE grant at all is the stronger closed door
+  END;
   SELECT count(*) INTO v_n FROM public.merchant_pharmacy_licenses
    WHERE merchant_id = (SELECT ph FROM zz1355);
   ASSERT v_n = 1, '1355: merchant owner reads their own license row';

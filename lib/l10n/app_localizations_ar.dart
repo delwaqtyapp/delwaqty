@@ -9138,7 +9138,7 @@ class AppLocalizationsAr extends AppLocalizations {
       'تم استخدام التجربة المجانية لهذا المتجر من قبل.';
 
   @override
-  String get cashierLicenseAdminOnly => 'التراخيص المدفوعة يصدرها المشرف.';
+  String get cashierLicenseAdminOnly => 'التراخيص المدفوعة يصدرها مالك المنصة وحده.';
 
   @override
   String get cashierLicenseNotAllowed =>

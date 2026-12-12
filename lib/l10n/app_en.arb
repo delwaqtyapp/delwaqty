@@ -910,6 +910,7 @@
   "trip": "Trip",
   "bonus": "Bonus",
   "tip": "Tip",
+  "tipRecentTransactions": "Tips (last 20 transactions)",
   "withdrawalType": "Withdrawal",
   "adjustment": "Adjustment",
   "driverBusy": "You already have an active trip",

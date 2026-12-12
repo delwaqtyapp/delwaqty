@@ -221,15 +221,14 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
           MediaQuery.textScalerOf(context)
               .scale(labelLine * (chipTwoLines ? 2 : 1)),
     );
-    // Top row (8 + 36), gap 8, search circle 44, gap 8, location chip,
-    // bottom gap 12. The end column (bell 36 + gap 8 + search 44) is taller
-    // than the top row, so it drives the height.
+    // Top row (4 + 44 hit area around the 36 circle), gap 4, search
+    // circle 44, gap 8, location chip, bottom gap 12.
     final heroH = math.max(
       kHomeHeroHeight,
       topInset +
-          AppSpacing.d8 +
-          AppSpacing.d36 +
-          AppSpacing.d8 +
+          AppSpacing.d4 +
+          _iconButtonSize +
+          AppSpacing.d4 +
           _iconButtonSize +
           AppSpacing.d8 +
           controlHeight +
@@ -436,10 +435,14 @@ class _HeaderRow extends StatelessWidget {
     // glass-bg-v2: the buttons sit on the landmark photo, so they use
     // the theme-aware frosted glass (dark icons by day, white by night)
     // instead of the white-on-dark-hero treatment.
+    // The row is 44 tall so the menu/bell hit areas are a full 44x44
+    // around their 36 circles; the top padding and the gap below give
+    // back 4 each, so the circles, lockup and search stay exactly where
+    // they were drawn.
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(
         AppSpacing.d12,
-        topInset + AppSpacing.d8,
+        topInset + AppSpacing.d4,
         AppSpacing.d12,
         0,
       ),
@@ -447,7 +450,7 @@ class _HeaderRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            height: button,
+            height: _iconButtonSize,
             child: Row(
               children: [
                 FloatingMenuCircleButton(
@@ -467,7 +470,7 @@ class _HeaderRow extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.d8),
+          const SizedBox(height: AppSpacing.d4),
           Align(
             alignment: AlignmentDirectional.centerEnd,
             child: FloatingGlassCircleButton(

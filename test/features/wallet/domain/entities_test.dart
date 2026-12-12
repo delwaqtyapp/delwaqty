@@ -7,12 +7,13 @@ void main() {
 
   group('TransactionType', () {
     test('enum has all values', () {
-      expect(TransactionType.values.length, 5);
+      expect(TransactionType.values.length, 6);
       expect(TransactionType.topup.name, 'topup');
       expect(TransactionType.payment.name, 'payment');
       expect(TransactionType.refund.name, 'refund');
       expect(TransactionType.withdrawal.name, 'withdrawal');
       expect(TransactionType.transfer.name, 'transfer');
+      expect(TransactionType.tip.name, 'tip');
     });
   });
 

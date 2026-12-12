@@ -14,7 +14,7 @@
 -- Style follows 749_settlement_fix_test.sql: BEGIN / plan / one lives_ok
 -- DO block per section / finish / ROLLBACK. Money asserted from tables.
 BEGIN;
-SELECT plan(12);
+SELECT plan(13);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -487,6 +487,16 @@ BEGIN
   IF v->>'code' IS DISTINCT FROM 'INVALID_STATE' THEN
     RAISE EXCEPTION '1-18: request on closed obligation must refuse INVALID_STATE, got %', v::text;
   END IF;
+END $do$;
+$s6$, '1-18 extension: request on closed obligation refuses INVALID_STATE');
+SELECT lives_ok($s6d$
+DO $do$
+DECLARE
+  mu uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='mu');
+  d1 uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='d1');
+  ob uuid := (SELECT id FROM _gaps_ob);
+  v jsonb;
+BEGIN
   INSERT INTO public.driver_remittance_extensions(driver_id,obligation_id,requested_at)
   VALUES (d1,ob,now());
   PERFORM set_config('request.jwt.claim.sub',mu::text,true);
@@ -497,7 +507,7 @@ BEGIN
     RAISE EXCEPTION '1-18: grant on closed obligation must refuse INVALID_STATE, got %', v::text;
   END IF;
 END $do$;
-$s6$, '1-18 extension: closed obligation request and grant refuse INVALID_STATE');
+$s6d$, '1-18 extension: grant on closed obligation refuses INVALID_STATE');
 
 SELECT * FROM finish();
 ROLLBACK;

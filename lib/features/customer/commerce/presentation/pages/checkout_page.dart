@@ -251,13 +251,6 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       _pinSeen = _deliveryLocation;
       _pinText = _addressController.text;
     }
-    // A location that arrived (prefill, saved address, map pick) answers
-    // the refusal; the error must not outlive its cause. Same for the
-    // address: a saved-address chip or a late prefill fills the field
-    // programmatically without firing onChanged, so the "address
-    // required" error must clear here too, not only on typing.
-    if (_deliveryLocation != null) _locationError = false;
-    if (_addressController.text.trim().isNotEmpty) _addressError = false;
     final l10n = AppLocalizations.of(context);
     final colorScheme = context.colorScheme;
     final textTheme = context.textTheme;
@@ -295,6 +288,15 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       _deliveryLocation = userLoc;
       _addressPrefilled = true;
     }
+    // A location that arrived (prefill above, saved address, map pick)
+    // answers the refusal; the error must not outlive its cause. Same
+    // for the address: a chip or a late prefill fills the field
+    // programmatically without firing onChanged, so the "address
+    // required" error clears here too, not only on typing. This runs
+    // after the prefills so a same-frame late fill clears the error in
+    // the frame that fills the field, not a frame later.
+    if (_deliveryLocation != null) _locationError = false;
+    if (_addressController.text.trim().isNotEmpty) _addressError = false;
 
     // Totals are computed here, not inside the cart branch, because the
     // sticky action bar below needs them and it lives outside the branch.

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -268,6 +270,64 @@ void main() {
     ScaffoldMessenger.of(tester.element(find.byType(CheckoutPage)))
         .hideCurrentSnackBar();
     await tester.pumpAndSettle();
+    expect(find.text(l10n.addressRequired), findsNothing);
+    expect(find.text(l10n.exactLocationRequired), findsNothing);
+
+    await tester.tap(find.text(l10n.placeOrder));
+    await tester.pumpAndSettle();
+    expect(orderRepo.calls, 1);
+
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('a late prefill clears the address-required error in the '
+      'frame that fills the field', (tester) async {
+    final orderRepo = _CountingOrderRepository();
+    final addresses = Completer<List<Map<String, dynamic>>>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_FakeAuth.new),
+          userLocationProvider.overrideWith(_NoLocation.new),
+          cartProvider.overrideWith(_OneCart.new),
+          orderRepositoryProvider.overrideWithValue(orderRepo),
+          multiStoreCartEnabledProvider.overrideWith((_) async => false),
+          checkoutSavedAddressesProvider.overrideWith((_) => addresses.future),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('en'),
+          home: CheckoutPage(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final l10n = AppLocalizations.of(tester.element(find.byType(CheckoutPage)));
+
+    // Refuse first: empty field, addresses still loading.
+    await tester.tap(find.text(l10n.placeOrder));
+    await tester.pump();
+    expect(find.text(l10n.addressRequired), findsWidgets);
+
+    // The saved addresses land; prefill fills the field inside build.
+    addresses.complete([
+      {
+        'id': 'a1',
+        'label': 'Home',
+        'address': '12 Nile St',
+        'latitude': 30.0,
+        'longitude': 31.0,
+        'is_default': true,
+      },
+    ]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    ScaffoldMessenger.of(tester.element(find.byType(CheckoutPage)))
+        .hideCurrentSnackBar();
+    await tester.pumpAndSettle();
+
     expect(find.text(l10n.addressRequired), findsNothing);
     expect(find.text(l10n.exactLocationRequired), findsNothing);
 

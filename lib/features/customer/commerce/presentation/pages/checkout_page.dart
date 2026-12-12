@@ -221,7 +221,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         'is_default': false,
       });
       if (!mounted) return;
-      ref.invalidate(_savedAddressesProvider);
+      ref.invalidate(checkoutSavedAddressesProvider);
       final labelText = labelController.text.trim();
       setState(() {
         _addressLabel = labelText;
@@ -252,14 +252,18 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       _pinText = _addressController.text;
     }
     // A location that arrived (prefill, saved address, map pick) answers
-    // the refusal; the error must not outlive its cause.
+    // the refusal; the error must not outlive its cause. Same for the
+    // address: a saved-address chip or a late prefill fills the field
+    // programmatically without firing onChanged, so the "address
+    // required" error must clear here too, not only on typing.
     if (_deliveryLocation != null) _locationError = false;
+    if (_addressController.text.trim().isNotEmpty) _addressError = false;
     final l10n = AppLocalizations.of(context);
     final colorScheme = context.colorScheme;
     final textTheme = context.textTheme;
     final cartAsync = ref.watch(_cartFutureProvider);
     final userLoc = ref.watch(userLocationProvider).value;
-    final savedAddresses = ref.watch(_savedAddressesProvider).value;
+    final savedAddresses = ref.watch(checkoutSavedAddressesProvider).value;
     if (!_addressPrefilled &&
         _addressController.text.isEmpty &&
         savedAddresses != null &&
@@ -1157,20 +1161,19 @@ final _cartFutureProvider = Provider<AsyncValue<List<commerce.Cart>>>((ref) {
 });
 
 /// Saved delivery addresses (user_addresses) for the checkout picker.
-final _savedAddressesProvider = FutureProvider<List<Map<String, dynamic>>>((
-  ref,
-) async {
-  final client = Supabase.instance.client;
-  final uid = client.auth.currentUser?.id;
-  if (uid == null) return const <Map<String, dynamic>>[];
-  final rows = await client
-      .from('user_addresses')
-      .select('id,label,address,latitude,longitude,is_default')
-      .eq('user_id', uid)
-      .order('is_default', ascending: false)
-      .order('created_at');
-  return (rows as List<dynamic>).cast<Map<String, dynamic>>();
-});
+final checkoutSavedAddressesProvider =
+    FutureProvider<List<Map<String, dynamic>>>((ref) async {
+      final client = Supabase.instance.client;
+      final uid = client.auth.currentUser?.id;
+      if (uid == null) return const <Map<String, dynamic>>[];
+      final rows = await client
+          .from('user_addresses')
+          .select('id,label,address,latitude,longitude,is_default')
+          .eq('user_id', uid)
+          .order('is_default', ascending: false)
+          .order('created_at');
+      return (rows as List<dynamic>).cast<Map<String, dynamic>>();
+    });
 
 /// Spendable platform credit (migration 395): the delay-apology gift the
 /// server auto-applies as a discount inside create_order. Display-only

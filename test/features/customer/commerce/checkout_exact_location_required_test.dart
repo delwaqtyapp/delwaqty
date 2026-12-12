@@ -155,9 +155,7 @@ void main() {
     tester,
   ) async {
     final orderRepo = await pumpCheckout(tester, withLocation: false);
-    final l10n = AppLocalizations.of(
-      tester.element(find.byType(CheckoutPage)),
-    );
+    final l10n = AppLocalizations.of(tester.element(find.byType(CheckoutPage)));
 
     // Free-text address only - the exact walk v4 shape.
     await tester.enterText(find.byType(TextField).first, 'Nahia, Giza');
@@ -189,17 +187,13 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('the refusal speaks Arabic in the Arabic locale', (
-    tester,
-  ) async {
+  testWidgets('the refusal speaks Arabic in the Arabic locale', (tester) async {
     final orderRepo = await pumpCheckout(
       tester,
       withLocation: false,
       locale: const Locale('ar'),
     );
-    final l10n = AppLocalizations.of(
-      tester.element(find.byType(CheckoutPage)),
-    );
+    final l10n = AppLocalizations.of(tester.element(find.byType(CheckoutPage)));
 
     await tester.enterText(find.byType(TextField).first, 'ناهيا الجيزة');
     await tester.pump();
@@ -224,12 +218,70 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('a saved-address chip clears the address-required error '
+      'it answers (review HOLD 7657716565/7657703398)', (tester) async {
+    final orderRepo = _CountingOrderRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_FakeAuth.new),
+          userLocationProvider.overrideWith(_NoLocation.new),
+          cartProvider.overrideWith(_OneCart.new),
+          orderRepositoryProvider.overrideWithValue(orderRepo),
+          multiStoreCartEnabledProvider.overrideWith((_) async => false),
+          checkoutSavedAddressesProvider.overrideWith(
+            (_) async => [
+              {
+                'id': 'a1',
+                'label': 'Home',
+                'address': '12 Nile St',
+                'latitude': 30.0,
+                'longitude': 31.0,
+                'is_default': true,
+              },
+            ],
+          ),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('en'),
+          home: CheckoutPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final l10n = AppLocalizations.of(tester.element(find.byType(CheckoutPage)));
+
+    // Clear the prefilled address, then refuse: the error shows.
+    await tester.enterText(find.byType(TextField).first, '');
+    await tester.pump();
+    await tester.tap(find.text(l10n.placeOrder));
+    await tester.pump();
+    expect(find.text(l10n.addressRequired), findsWidgets);
+    expect(orderRepo.calls, 0);
+
+    // Picking the saved address fills the field and the pin without
+    // firing onChanged; the error must clear and the order must send.
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    ScaffoldMessenger.of(tester.element(find.byType(CheckoutPage)))
+        .hideCurrentSnackBar();
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.addressRequired), findsNothing);
+    expect(find.text(l10n.exactLocationRequired), findsNothing);
+
+    await tester.tap(find.text(l10n.placeOrder));
+    await tester.pumpAndSettle();
+    expect(orderRepo.calls, 1);
+
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('positive control: with an exact location the order is sent '
       'and no location error shows', (tester) async {
     final orderRepo = await pumpCheckout(tester, withLocation: true);
-    final l10n = AppLocalizations.of(
-      tester.element(find.byType(CheckoutPage)),
-    );
+    final l10n = AppLocalizations.of(tester.element(find.byType(CheckoutPage)));
 
     await tester.tap(find.text(l10n.placeOrder));
     await tester.pumpAndSettle();

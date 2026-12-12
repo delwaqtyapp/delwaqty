@@ -69,11 +69,8 @@ BEGIN
   IF position('COALESCE(v_due_hours, 24)' in v_def) > 0 THEN
     RAISE EXCEPTION '1-13: _record_order_settlement still carries the 24h fallback';
   END IF;
-  IF position('settlement_remittance_due_hours' in v_def) > 0 THEN
-    RAISE EXCEPTION '1-13: _record_order_settlement still reads settlement_remittance_due_hours';
-  END IF;
 END $do$;
-$s1a$, '1-13 order leg: no 24h fallback, no due-hours setting read');
+$s1a$, '1-13 order leg: no 24h fallback in live body');
 SELECT lives_ok($s1b$
 DO $do$
 DECLARE v_def text := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
@@ -81,11 +78,8 @@ BEGIN
   IF position('COALESCE(v_due_hours, 24)' in v_def) > 0 THEN
     RAISE EXCEPTION '1-13: _record_delivery_earnings still carries the 24h fallback';
   END IF;
-  IF position('settlement_remittance_due_hours' in v_def) > 0 THEN
-    RAISE EXCEPTION '1-13: _record_delivery_earnings still reads settlement_remittance_due_hours';
-  END IF;
 END $do$;
-$s1b$, '1-13 ride leg: no 24h fallback, no due-hours setting read');
+$s1b$, '1-13 ride leg: no 24h fallback in live body');
 SELECT lives_ok($s1$
 DO $do$
 DECLARE

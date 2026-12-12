@@ -37,7 +37,10 @@
 --    grant_admin_permission itself has no explicit level check (885's
 --    _assert_may_appoint guards only the appointment wrappers): a
 --    non-owner actor is now refused APPOINT_NOT_BELOW when the target's
---    level rank is not strictly below the actor's (885 vocabulary).
+--    level rank is above the actor's (885 vocabulary). Equal rank stays
+--    governed by the supervisor gate: a supervisor granting to their own
+--    subordinate at the same nominal level is the existing delegation
+--    shape (554 regression), and refusing it would break that road.
 --
 -- NOT in this file: the tip wallet backend row. Whether a wallet tip is
 -- wallet-funded or cash-recorded is a named owner decision; the draft
@@ -200,7 +203,7 @@ $A$;
   -- appointment wrappers. /* 1353 LEVEL */
   IF NOT v_owner
      AND public._admin_level_rank(public._admin_level_uid(p_admin_id))
-         >= public._admin_level_rank(public._admin_level_uid(v_actor)) THEN
+         > public._admin_level_rank(public._admin_level_uid(v_actor)) THEN
     RAISE EXCEPTION 'APPOINT_NOT_BELOW' USING ERRCODE = '42501';
   END IF;
 $I$;

@@ -37,6 +37,24 @@
 --      episode get grace_started_at = now() and the resolved snapshot,
 --      so the rule reaches wallets already empty today instead of only
 --      the next posting. They get the full 12 hours from application.
+--      Merchant rows update before driver rows: 894's global lock
+--      order ranks merchant_commission_accounts above
+--      driver_commission_accounts (894:48-54,155-159), and a
+--      settlement running during application takes the pair in that
+--      order; the reverse order here would deadlock against it.
+--   5. Cap comparisons require positive debt (HOLD fix, code
+--      7647667114 / security 7647667513): debt_cap = 0 is a permitted
+--      owner configuration (CHECK debt_cap BETWEEN 0 AND 100000,
+--      533:31 / 749:815; owner setters accept 0, 533:579 / 749:1079).
+--      With point 3 alone, a zero balance falls past a.balance > 0
+--      into v_debt >= v_cap with v_debt = GREATEST(-0, 0) = 0, so
+--      0 >= 0 would lock a zero wallet instantly -- no warning, no
+--      12 hours -- cancelling the owner rule this migration exists
+--      for. Before 1354 the v_debt <= 0 branch shielded zero from
+--      the cap check. So both cap comparisons (lock at v_cap,
+--      warning at 0.8 * v_cap) gain a v_debt > 0 condition: zero
+--      warns and locks by time only, and a real negative debt keeps
+--      instant cap enforcement, at cap 0 included.
 --
 -- Test: supabase/tests/1354_grace_starts_at_zero_test.sql, plus the 1-14
 -- section of sql_test_gaps_cash_window_test.sql flipped in the same PR
@@ -128,16 +146,28 @@ DECLARE
   v_def text;
 BEGIN
   v_def := pg_get_functiondef('public._driver_lock_state(uuid)'::regprocedure);
-  IF position('ELSIF a.balance > 0 THEN' in v_def) > 0 THEN
-    RAISE NOTICE '1354: _driver_lock_state already patched (zero can lock)';
+  IF position('ELSIF a.balance > 0 THEN' in v_def) > 0
+     AND position('(v_debt > 0 AND v_debt >= v_cap)' in v_def) > 0
+     AND position('(v_debt > 0 AND v_debt >= 0.8 * v_cap)' in v_def) > 0 THEN
+    RAISE NOTICE '1354: _driver_lock_state already patched (zero can lock, cap needs positive debt)';
     RETURN;
   END IF;
   IF (length(v_def) - length(replace(v_def, 'ELSIF v_debt <= 0 THEN', ''))) / length('ELSIF v_debt <= 0 THEN') <> 1 THEN
-    RAISE EXCEPTION '1354: lock-state anchor does not appear exactly once in live _driver_lock_state (body drifted); refusing to guess';
+    RAISE EXCEPTION '1354: lock-state anchor 1 does not appear exactly once in live _driver_lock_state (body drifted); refusing to guess';
   END IF;
   v_def := replace(v_def, 'ELSIF v_debt <= 0 THEN', 'ELSIF a.balance > 0 THEN');
+  IF (length(v_def) - length(replace(v_def, 'ELSIF now() >= v_end OR v_debt >= v_cap THEN', ''))) / length('ELSIF now() >= v_end OR v_debt >= v_cap THEN') <> 1 THEN
+    RAISE EXCEPTION '1354: lock-state anchor 2 does not appear exactly once in live _driver_lock_state (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'ELSIF now() >= v_end OR v_debt >= v_cap THEN', 'ELSIF now() >= v_end OR (v_debt > 0 AND v_debt >= v_cap) THEN');
+  IF (length(v_def) - length(replace(v_def, 'ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR v_debt >= 0.8 * v_cap THEN', ''))) / length('ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR v_debt >= 0.8 * v_cap THEN') <> 1 THEN
+    RAISE EXCEPTION '1354: lock-state anchor 3 does not appear exactly once in live _driver_lock_state (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR v_debt >= 0.8 * v_cap THEN', 'ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR (v_debt > 0 AND v_debt >= 0.8 * v_cap) THEN');
   EXECUTE v_def;
-  IF position('ELSIF a.balance > 0 THEN' in pg_get_functiondef('public._driver_lock_state(uuid)'::regprocedure)) = 0 THEN
+  IF position('ELSIF a.balance > 0 THEN' in pg_get_functiondef('public._driver_lock_state(uuid)'::regprocedure)) = 0
+     OR position('(v_debt > 0 AND v_debt >= v_cap)' in pg_get_functiondef('public._driver_lock_state(uuid)'::regprocedure)) = 0
+     OR position('(v_debt > 0 AND v_debt >= 0.8 * v_cap)' in pg_get_functiondef('public._driver_lock_state(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1354: lock-state patch did not land on _driver_lock_state';
   END IF;
 END
@@ -147,30 +177,47 @@ DECLARE
   v_def text;
 BEGIN
   v_def := pg_get_functiondef('public._merchant_lock_state(uuid)'::regprocedure);
-  IF position('ELSIF a.balance > 0 THEN' in v_def) > 0 THEN
-    RAISE NOTICE '1354: _merchant_lock_state already patched (zero can lock)';
+  IF position('ELSIF a.balance > 0 THEN' in v_def) > 0
+     AND position('(v_debt > 0 AND v_debt >= v_cap)' in v_def) > 0
+     AND position('(v_debt > 0 AND v_debt >= 0.8 * v_cap)' in v_def) > 0 THEN
+    RAISE NOTICE '1354: _merchant_lock_state already patched (zero can lock, cap needs positive debt)';
     RETURN;
   END IF;
   IF (length(v_def) - length(replace(v_def, 'ELSIF v_debt <= 0 THEN', ''))) / length('ELSIF v_debt <= 0 THEN') <> 1 THEN
-    RAISE EXCEPTION '1354: lock-state anchor does not appear exactly once in live _merchant_lock_state (body drifted); refusing to guess';
+    RAISE EXCEPTION '1354: lock-state anchor 1 does not appear exactly once in live _merchant_lock_state (body drifted); refusing to guess';
   END IF;
   v_def := replace(v_def, 'ELSIF v_debt <= 0 THEN', 'ELSIF a.balance > 0 THEN');
+  IF (length(v_def) - length(replace(v_def, 'ELSIF now() >= v_end OR v_debt >= v_cap THEN', ''))) / length('ELSIF now() >= v_end OR v_debt >= v_cap THEN') <> 1 THEN
+    RAISE EXCEPTION '1354: lock-state anchor 2 does not appear exactly once in live _merchant_lock_state (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'ELSIF now() >= v_end OR v_debt >= v_cap THEN', 'ELSIF now() >= v_end OR (v_debt > 0 AND v_debt >= v_cap) THEN');
+  IF (length(v_def) - length(replace(v_def, 'ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR v_debt >= 0.8 * v_cap THEN', ''))) / length('ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR v_debt >= 0.8 * v_cap THEN') <> 1 THEN
+    RAISE EXCEPTION '1354: lock-state anchor 3 does not appear exactly once in live _merchant_lock_state (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR v_debt >= 0.8 * v_cap THEN', 'ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR (v_debt > 0 AND v_debt >= 0.8 * v_cap) THEN');
   EXECUTE v_def;
-  IF position('ELSIF a.balance > 0 THEN' in pg_get_functiondef('public._merchant_lock_state(uuid)'::regprocedure)) = 0 THEN
+  IF position('ELSIF a.balance > 0 THEN' in pg_get_functiondef('public._merchant_lock_state(uuid)'::regprocedure)) = 0
+     OR position('(v_debt > 0 AND v_debt >= v_cap)' in pg_get_functiondef('public._merchant_lock_state(uuid)'::regprocedure)) = 0
+     OR position('(v_debt > 0 AND v_debt >= 0.8 * v_cap)' in pg_get_functiondef('public._merchant_lock_state(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1354: lock-state patch did not land on _merchant_lock_state';
   END IF;
 END
 $grace1354_mlock$;
 -- Backfill: wallets already empty (or below) with no running episode start
--- their 12 hours at application time, snapshot included.
-UPDATE public.driver_commission_accounts a
-   SET grace_started_at = now(),
-       grace_hours_at_start = public._resolve_grace_hours('driver', a.driver_id, public._driver_region(a.driver_id)),
-       updated_at = now()
- WHERE a.balance <= 0 AND a.grace_started_at IS NULL;
-
+-- their 12 hours at application time, snapshot included. Merchant rows
+-- first, driver rows second: 894's global lock order (894:48-54) ranks
+-- merchant_commission_accounts above driver_commission_accounts, and every
+-- settlement path takes the pair in that order (894:155-159); updating in
+-- the reverse order here would deadlock against a settlement running
+-- during application.
 UPDATE public.merchant_commission_accounts a
    SET grace_started_at = now(),
        grace_hours_at_start = public._resolve_grace_hours('merchant', a.merchant_id, public._merchant_region(a.merchant_id)),
+       updated_at = now()
+ WHERE a.balance <= 0 AND a.grace_started_at IS NULL;
+
+UPDATE public.driver_commission_accounts a
+   SET grace_started_at = now(),
+       grace_hours_at_start = public._resolve_grace_hours('driver', a.driver_id, public._driver_region(a.driver_id)),
        updated_at = now()
  WHERE a.balance <= 0 AND a.grace_started_at IS NULL;

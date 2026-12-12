@@ -1,6 +1,9 @@
 -- Rollback for 1354_grace_starts_at_zero.sql.
 --
--- Restores the below-zero episode start and the zero-debt 'grace' answer.
+-- Restores the below-zero episode start, the zero-debt 'grace' answer,
+-- and the unguarded cap comparisons (the restored v_debt <= 0 branch
+-- shields zero from them again, so debt_cap = 0 cannot lock a zero
+-- wallet under the restored bodies either).
 -- This REOPENS the defect 1354 closed: a wallet landing exactly on zero
 -- starts no clock, and an episode at exactly zero never warns or locks.
 -- Episodes 1354 backfilled at zero keep their grace_started_at; under the
@@ -93,9 +96,17 @@ BEGIN
     RETURN;
   END IF;
   IF (length(v_def) - length(replace(v_def, 'ELSIF a.balance > 0 THEN', ''))) / length('ELSIF a.balance > 0 THEN') <> 1 THEN
-    RAISE EXCEPTION '1354 rollback: lock-state anchor does not appear exactly once in live _driver_lock_state (body drifted); refusing to guess';
+    RAISE EXCEPTION '1354 rollback: lock-state anchor 1 does not appear exactly once in live _driver_lock_state (body drifted); refusing to guess';
   END IF;
   v_def := replace(v_def, 'ELSIF a.balance > 0 THEN', 'ELSIF v_debt <= 0 THEN');
+  IF (length(v_def) - length(replace(v_def, 'ELSIF now() >= v_end OR (v_debt > 0 AND v_debt >= v_cap) THEN', ''))) / length('ELSIF now() >= v_end OR (v_debt > 0 AND v_debt >= v_cap) THEN') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: lock-state anchor 2 does not appear exactly once in live _driver_lock_state (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'ELSIF now() >= v_end OR (v_debt > 0 AND v_debt >= v_cap) THEN', 'ELSIF now() >= v_end OR v_debt >= v_cap THEN');
+  IF (length(v_def) - length(replace(v_def, 'ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR (v_debt > 0 AND v_debt >= 0.8 * v_cap) THEN', ''))) / length('ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR (v_debt > 0 AND v_debt >= 0.8 * v_cap) THEN') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: lock-state anchor 3 does not appear exactly once in live _driver_lock_state (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR (v_debt > 0 AND v_debt >= 0.8 * v_cap) THEN', 'ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR v_debt >= 0.8 * v_cap THEN');
   EXECUTE v_def;
 END
 $grace1354rb_dlock$;
@@ -109,9 +120,17 @@ BEGIN
     RETURN;
   END IF;
   IF (length(v_def) - length(replace(v_def, 'ELSIF a.balance > 0 THEN', ''))) / length('ELSIF a.balance > 0 THEN') <> 1 THEN
-    RAISE EXCEPTION '1354 rollback: lock-state anchor does not appear exactly once in live _merchant_lock_state (body drifted); refusing to guess';
+    RAISE EXCEPTION '1354 rollback: lock-state anchor 1 does not appear exactly once in live _merchant_lock_state (body drifted); refusing to guess';
   END IF;
   v_def := replace(v_def, 'ELSIF a.balance > 0 THEN', 'ELSIF v_debt <= 0 THEN');
+  IF (length(v_def) - length(replace(v_def, 'ELSIF now() >= v_end OR (v_debt > 0 AND v_debt >= v_cap) THEN', ''))) / length('ELSIF now() >= v_end OR (v_debt > 0 AND v_debt >= v_cap) THEN') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: lock-state anchor 2 does not appear exactly once in live _merchant_lock_state (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'ELSIF now() >= v_end OR (v_debt > 0 AND v_debt >= v_cap) THEN', 'ELSIF now() >= v_end OR v_debt >= v_cap THEN');
+  IF (length(v_def) - length(replace(v_def, 'ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR (v_debt > 0 AND v_debt >= 0.8 * v_cap) THEN', ''))) / length('ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR (v_debt > 0 AND v_debt >= 0.8 * v_cap) THEN') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: lock-state anchor 3 does not appear exactly once in live _merchant_lock_state (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR (v_debt > 0 AND v_debt >= 0.8 * v_cap) THEN', 'ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR v_debt >= 0.8 * v_cap THEN');
   EXECUTE v_def;
 END
 $grace1354rb_mlock$;

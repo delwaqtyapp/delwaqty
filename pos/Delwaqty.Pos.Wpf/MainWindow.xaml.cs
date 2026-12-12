@@ -684,7 +684,12 @@ namespace Delwaqty.Pos.Wpf
             }
             _localDb.Outbox.Enqueue(OutboxPayloads.StockCount(row.ProductId, counted, "جرد يدوي"));
             var cached = _products.ById(row.ProductId);
-            if (cached != null) { cached.Stock = counted; _products.Upsert(cached); }
+            if (cached != null)
+            {
+                cached.Stock = counted;
+                cached.ImportOverride = ImportOverride.WithField(cached.ImportOverride, "stock", counted);
+                _products.Upsert(cached);
+            }
             StatusText.Text = "سُجل جرد: " + row.DisplayName;
             UpdateSyncBadge();
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
@@ -716,9 +721,18 @@ namespace Delwaqty.Pos.Wpf
             var dlg = new CatalogImportWindow(_products) { Owner = this };
             dlg.ShowDialog();
             if (!dlg.Imported) return;
-            StatusText.Text = "تم استيراد الأصناف من الملف";
+            StatusText.Text = "تم استيراد الأصناف — الجديدة هتتنشر للمنصة مع التشغيل الجاى، وتعديلات الموجودة محفوظة على الجهاز ده لحد الرفع";
             SearchResults.ItemsSource = DoSearch(SearchBox.Text);
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
+        }
+
+        /// <summary>
+        /// The reorder list: tracked products at or below the alert threshold, from the local
+        /// catalogue only. Read-only and offline; the supplier order is copied, never sent.
+        /// </summary>
+        private void LowStock_Click(object sender, RoutedEventArgs e)
+        {
+            new LowStockWindow(_products) { Owner = this }.ShowDialog();
         }
 
         private async void PriceChange_Click(object sender, RoutedEventArgs e)
@@ -730,7 +744,12 @@ namespace Delwaqty.Pos.Wpf
             if (!price.HasValue) return;
             _localDb.Outbox.Enqueue(OutboxPayloads.PriceChange(row.ProductId, price.Value, "manual"));
             var cached = _products.ById(row.ProductId);
-            if (cached != null) { cached.Price = price.Value; _products.Upsert(cached); }
+            if (cached != null)
+            {
+                cached.Price = price.Value;
+                cached.ImportOverride = ImportOverride.WithField(cached.ImportOverride, "price", price.Value);
+                _products.Upsert(cached);
+            }
             StatusText.Text = "سُجل تغيير سعر: " + row.DisplayName;
             UpdateSyncBadge();
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
@@ -777,8 +796,20 @@ namespace Delwaqty.Pos.Wpf
             var amount = InputDialog.AskAmount(this, "تحصيل دفعة",
                 "المبلغ المحصل من " + c.Name + " (دينه الحالي " + MoneyText.Money(c.Balance) + "):", "");
             if (!amount.HasValue || amount.Value <= 0) return;
-            _localDb.Outbox.Enqueue(OutboxPayloads.DebtPayment(c.Id, amount.Value, null));
-            StatusText.Text = "سُجلت دفعة " + MoneyText.Money(amount.Value) + " من " + c.Name;
+            var op = OutboxPayloads.DebtPayment(c.Id, amount.Value, null);
+            // The cash enters the drawer now, so expected cash at close must count it:
+            // journal it against the open shift in the same transaction as the op.
+            _localDb.Tx(() =>
+            {
+                _localDb.Outbox.Enqueue(op);
+                _localDb.CashMovements.Record(op.OpId, _currentShiftId,
+                    CashMovementsLog.DebtCash, amount.Value);
+            });
+            StatusText.Text = "سُجلت دفعة " + MoneyText.Money(amount.Value) + " من " + c.Name +
+                (_currentShiftId == null
+                    ? " — مفيش وردية مفتوحة، فالمبلغ ده يدخل فى عهدة الوردية الجاية"
+                    : "");
+            RefreshExpectedCash();
             UpdateSyncBadge();
         }
 
@@ -865,9 +896,35 @@ namespace Delwaqty.Pos.Wpf
 
         private void RefreshExpectedCash()
         {
-            if (_currentShiftId == null) { ExpectedCashText.Text = "-"; return; }
-            var result = DailyCloseCalculator.Compute(_currentFloat, _localDb.Sales.CloseRecordsFor(_currentShiftId), null);
+            if (_currentShiftId == null)
+            {
+                ExpectedCashText.Text = "-";
+                ExpectedCashNoteText.Text = "";
+                return;
+            }
+            var result = ExpectedCashNow(null, out var debtBackfilled);
             ExpectedCashText.Text = MoneyText.Money(result.ExpectedCash);
+            var note = "يشمل مرتجع كاش −" + MoneyText.Money(result.CashReturned) +
+                       " وتحصيل دين +" + MoneyText.Money(result.DebtCashCollected) +
+                       " من سجل الجهاز.";
+            if (!debtBackfilled)
+                note += " الوردية دى مفتوحة من جهاز تانى أو قبل التحديث، فتحصيل دين أو مرتجع" +
+                        " حصل قبل كده ممكن ما يكونش داخل — وعند التقفيل هيتقارن رقم المرتجع مع الخادم ويتقال لو اختلف.";
+            ExpectedCashNoteText.Text = note;
+        }
+
+        /// <summary>Expected drawer cash from every local source: float + cash sales
+        /// - return cash out + debt cash in. Debt collected before the movements
+        /// journal existed is backfilled from the outbox; debtBackfilled=false means
+        /// this device never queued the shift_open, so older collections on another
+        /// device cannot be ruled out and the caller must say so.</summary>
+        private DailyCloseCalculator.Result ExpectedCashNow(decimal? closing, out bool debtBackfilled)
+        {
+            debtBackfilled = _localDb.CashMovements.BackfillDebtFromOutbox(_currentShiftId);
+            var moves = _localDb.CashMovements.TotalsForShift(_currentShiftId);
+            return DailyCloseCalculator.Compute(_currentFloat,
+                _localDb.Sales.CloseRecordsFor(_currentShiftId), closing,
+                moves.CashReturned, moves.DebtCashCollected);
         }
 
         /// <summary>
@@ -967,8 +1024,11 @@ namespace Delwaqty.Pos.Wpf
             StatusText.Text = "فُتحت وردية بعهدة " + MoneyText.Money(floatAmount);
         }
 
-        private void CloseShift_Click(object sender, RoutedEventArgs e)
+        private bool _closeBusy;
+
+        private async void CloseShift_Click(object sender, RoutedEventArgs e)
         {
+            if (_closeBusy) return;
             if (_currentShiftId == null) { CloseResultText.Text = "لا توجد وردية مفتوحة"; return; }
             decimal closing;
             if (!MoneyText.TryParse(ClosingCashBox.Text, out closing) || closing < 0)
@@ -976,8 +1036,52 @@ namespace Delwaqty.Pos.Wpf
                 CloseResultText.Text = "أدخل النقدية الفعلية بالأرقام بنقطة عشرية (مثال: 500.50)";
                 return;
             }
-            var result = DailyCloseCalculator.Compute(_currentFloat,
-                _localDb.Sales.CloseRecordsFor(_currentShiftId), closing);
+            _closeBusy = true;
+            try
+            {
+            var closingShiftId = _currentShiftId;
+            var result = ExpectedCashNow(closing, out var debtBackfilled);
+            // Returns are online-only, but the server's open_shift_cash_returned
+            // sums every open shift of the merchant (984), and no constraint limits
+            // a merchant to one open shift (442 is per staff member; owner shifts
+            // carry no staff id). Replacing this shift's journal figure with that
+            // aggregate would subtract another shift's returns from this drawer.
+            // So the journal figure stands, and the server figure is a named
+            // cross-check warning only.
+            var returnsNote = "تنبيه: رقم المرتجع من سجل الجهاز ده بس، ما اتراجعش مع الخادم (مفيش اتصال أو الوردية لسه ما وصلتش) — مرتجع من جهاز تانى أو قبل التحديث ممكن يغيّر الفرق. ";
+            if (!_state.LocalOnly && _serverShiftId != null)
+            {
+                try
+                {
+                    if (await EnsureSession())
+                    {
+                        var list = Delwaqty.Pos.Core.Returns.ReturnsList.Parse(
+                            await _sync.ReturnsList(_state.MerchantId));
+                        if (list.Ok)
+                        {
+                            var check = DailyCloseCalculator.ReturnsCrossCheck(
+                                result.CashReturned, list.OpenShiftCashReturned);
+                            if (check == 0)
+                                returnsNote = "رقم المرتجع مراجَع مع الخادم ومتطابق. ";
+                            else if (check > 0)
+                                returnsNote = "تنبيه: الخادم شايف مرتجع كاش أكبر من سجل الجهاز ده بمقدار " +
+                                    MoneyText.Money(list.OpenShiftCashReturned - result.CashReturned) +
+                                    " — ممكن مرتجع من جهاز تانى فى نفس الوردية أو من وردية تانية مفتوحة، " +
+                                    "فما اتخصمش من متوقع الوردية دى. راجعه قبل ما تعتمد الفرق. ";
+                            else
+                                returnsNote = "تنبيه: مرتجع الخادم أقل من سجل الجهاز ده بمقدار " +
+                                    MoneyText.Money(result.CashReturned - list.OpenShiftCashReturned) +
+                                    " — الرقم المخصوم هو سجل الجهاز. ";
+                        }
+                    }
+                }
+                catch (Exception) { /* offline: journal figure + the note above */ }
+            }
+            if (_currentShiftId != closingShiftId)
+            {
+                CloseResultText.Text = "الوردية اتغيرت أثناء مراجعة الخادم — راجع النقدية وقفّل من جديد.";
+                return;
+            }
             // #117: always queue the close immediately, keyed by whichever
             // shift id we know. The sync engine resolves a local id through
             // the shift map after the shift_open op syncs — no scalar state,
@@ -985,8 +1089,14 @@ namespace Delwaqty.Pos.Wpf
             _localDb.Outbox.Enqueue(OutboxPayloads.DailyClose(_serverShiftId ?? _currentShiftId, closing, _currentFloat));
             CloseResultText.Text =
                 "مبيعات: " + MoneyText.Money(result.SalesTotal) + " (" + result.SaleCount + " فاتورة)\n" +
+                "مرتجع كاش: −" + MoneyText.Money(result.CashReturned) +
+                "  تحصيل دين كاش: +" + MoneyText.Money(result.DebtCashCollected) + "\n" +
                 "متوقع: " + MoneyText.Money(result.ExpectedCash) + "  فعلي: " + MoneyText.Money(closing) +
                 "  فرق: " + MoneyText.Money(result.Difference ?? 0) + "\n" +
+                returnsNote +
+                (debtBackfilled
+                    ? ""
+                    : "وتحصيل دين حصل على جهاز تانى أو قبل التحديث ممكن ما يكونش داخل. ") +
                 "سيُقفل على الخادم عند الاتصال." +
                 // 856: the end of the day is where the owner reads what happened, so a
                 // write the server answered for good is counted here too, not only in a
@@ -1004,6 +1114,8 @@ namespace Delwaqty.Pos.Wpf
             RefreshShiftUi();
             RefreshShiftSales();
             UpdateSyncBadge();
+            }
+            finally { _closeBusy = false; }
         }
 
         public sealed class ShiftSaleRow
@@ -1133,6 +1245,12 @@ namespace Delwaqty.Pos.Wpf
                     StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.Arabic(res.Code, res.RefundableQty);
                     return;
                 }
+                // Cash left the drawer: journal the server's refund_cash against the
+                // open shift so expected cash at close subtracts it even offline.
+                // Keyed by return id, so a duplicate answer never counts twice.
+                _localDb.CashMovements.Record(res.ReturnId, _currentShiftId,
+                    CashMovementsLog.ReturnCash, res.RefundCash);
+                RefreshExpectedCash();
                 var dataDir = _dataDir;
                 var profile = Delwaqty.Pos.Core.Sales.ReceiptProfile.Load(dataDir);
                 var text = Delwaqty.Pos.Core.Returns.ReturnReceiptBuilder.Build(
@@ -1164,7 +1282,8 @@ namespace Delwaqty.Pos.Wpf
         private void ReturnsHistory_Click(object sender, RoutedEventArgs e)
         {
             if (_state.LocalOnly) { StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.NotLinked; return; }
-            new ReturnsWindow(_sync, _state.MerchantId, EnsureSession) { Owner = this }.ShowDialog();
+            new ReturnsWindow(_sync, _state.MerchantId, EnsureSession, _localDb.CashMovements,
+                () => _currentShiftId, RefreshExpectedCash) { Owner = this }.ShowDialog();
         }
 
         // ==================== SYNC ====================
@@ -1296,6 +1415,7 @@ namespace Delwaqty.Pos.Wpf
                 foreach (var pair in flush.ResolvedShifts)
                 {
                     _localDb.Sales.RemapShift(pair.Key, pair.Value);
+                    _localDb.CashMovements.RemapShift(pair.Key, pair.Value);
                     if (_currentShiftId == pair.Key)
                     {
                         _currentShiftId = pair.Value;
@@ -1310,6 +1430,10 @@ namespace Delwaqty.Pos.Wpf
                 SyncDetailText.Text = "آخر مزامنة: " + DateTime.Now.ToString("HH:mm:ss") +
                     " — أصناف: " + summary.Products + "، عملاء: " + summary.Customers +
                     (summary.Warning != null ? "\n⚠ " + summary.Warning : "") +
+                    (summary.KeptLocalEdits.Count > 0
+                        ? "\n⚠ تعديلات استيراد محفوظة على الجهاز ده ولسه ما اترفعتش للمنصة: " +
+                          summary.KeptLocalEdits.Count + " صنف"
+                        : "") +
                     (flush.Failures.Count > 0 ? "\nعمليات فشلت: " + flush.Failures.Count + "\n" +
                         SyncFailureReport.Summarize(flush.Failures, 3) : "") +
                     (flush.Blocked > 0 ? "\nعمليات تنتظر اكتمال المزامنة: " + flush.Blocked : "") +

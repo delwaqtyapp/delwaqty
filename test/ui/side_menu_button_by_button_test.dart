@@ -39,6 +39,7 @@ import 'package:delwaqty/shared/widgets/glass_side_menu.dart';
 const _standaloneTargets = <String, String>{
   'wallet': '/wallet',
   'notifications': '/notifications',
+  'support_chat': '/support',
 };
 
 /// Targets that live INSIDE the shell (buildBranch): the real page builds, so
@@ -228,6 +229,10 @@ Widget _buildApp(SharedPreferencesService prefs) {
       discoveryEntriesProvider.overrideWith((_) async => <DiscoveryEntry>[]),
       activeCampaignsProvider.overrideWith((_) async => <Campaign>[]),
       unreadCountProvider.overrideWith((_) async => 0),
+      // The drawer panel now renders entry badges, which watch these
+      // streams; without overrides they would read Supabase.
+      unreadCountStreamProvider.overrideWith((_) => Stream.value(0)),
+      unreadSupportCountProvider.overrideWith((_) => Stream.value(0)),
       orderRepositoryProvider.overrideWithValue(_FakeOrderRepository()),
       complaintsRepositoryProvider.overrideWithValue(
         _FakeComplaintsRepository(),

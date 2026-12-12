@@ -16,6 +16,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/nav_pill_button.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
+import 'package:delwaqty/shared/widgets/count_badge.dart';
 
 /// Vertical space (in logical pixels) reserved below the shell's body so pages
 /// scrolled to their end never hide their last item behind the floating bottom
@@ -436,9 +437,8 @@ class GlassMenuPanel extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         ...bodyEntries.map(
-                          (entry) => GlassMenuItemTile(
-                            icon: entry.icon,
-                            label: entry.label(context),
+                          (entry) => _DrawerEntryTile(
+                            entry: entry,
                             onTap: () => _onEntryTap(context, ref, entry),
                             colorScheme: cs,
                           ),
@@ -446,9 +446,8 @@ class GlassMenuPanel extends StatelessWidget {
                         if (footerEntries.isNotEmpty) ...[
                           const SizedBox(height: 8),
                           ...footerEntries.map(
-                            (entry) => GlassMenuItemTile(
-                              icon: entry.icon,
-                              label: entry.label(context),
+                            (entry) => _DrawerEntryTile(
+                              entry: entry,
                               onTap: () => _onEntryTap(context, ref, entry),
                               colorScheme: cs,
                             ),
@@ -787,6 +786,52 @@ class GlassMenuPanel extends StatelessWidget {
       );
     }
     return null;
+  }
+}
+
+/// Resolves a drawer entry's [DrawerEntry.badgeStream] to a count.
+/// badgeStream takes a provider [Ref] (it watches the unread-count
+/// providers), so it is invoked inside this provider, never from a
+/// widget build. Any failure (e.g. Supabase not initialised in a test
+/// without overrides) yields 0: the tile still renders, just without
+/// a badge.
+final _drawerBadgeCountProvider = StreamProvider.autoDispose
+    .family<int, DrawerEntry>((ref, entry) {
+      try {
+        return entry.badgeStream?.call(ref) ?? Stream.value(0);
+      } catch (_) {
+        return Stream.value(0);
+      }
+    });
+
+/// One drawer entry tile, with its unread-count badge when the entry
+/// supplies a [DrawerEntry.badgeStream] (support chat, notifications).
+class _DrawerEntryTile extends ConsumerWidget {
+  const _DrawerEntryTile({
+    required this.entry,
+    required this.onTap,
+    required this.colorScheme,
+  });
+
+  final DrawerEntry entry;
+  final VoidCallback onTap;
+  final ColorScheme colorScheme;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final count = entry.badgeStream == null
+        ? 0
+        : ref
+                  .watch(_drawerBadgeCountProvider(entry))
+                  .whenOrNull(data: (value) => value) ??
+              0;
+    return GlassMenuItemTile(
+      icon: entry.icon,
+      label: entry.label(context),
+      onTap: onTap,
+      colorScheme: colorScheme,
+      trailing: count > 0 ? CountBadge(count: count) : null,
+    );
   }
 }
 

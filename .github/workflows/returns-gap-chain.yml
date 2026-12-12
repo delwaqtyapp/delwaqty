@@ -324,6 +324,12 @@ jobs:
               # file ran and the door it closes is still open.
               1311_admin_upsert_product_keeps_stock.sql)
                 echo "case when position('COALESCE(p_stock_quantity, stock_quantity)' in coalesce((select prosrc from pg_proc where proname = 'admin_upsert_product' and pronamespace = 'public'::regnamespace), '')) > 0 then 'admin_upsert_product keeps stock when the quantity is omitted' end" ;;
+              # 1355's claim is that medicine lines refuse without an approved
+              # pharmacy license, so it is certified by the guard it installs
+              # and the call it patches into pos_create_sale: if either is
+              # missing, the file ran and the sale door stayed open.
+              1355_pharmacy_license_gate.sql)
+                echo "case when to_regprocedure('public._pharmacy_license_approved(uuid)') is not null and position('_pharmacy_assert_lines_allowed' in coalesce((select prosrc from pg_proc where proname = 'pos_create_sale' and pronamespace = 'public'::regnamespace), '')) > 0 then 'the pharmacy license gate guards pos_create_sale' end" ;;
               *)
                 echo "" ;;
             esac

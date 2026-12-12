@@ -9223,7 +9223,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'The free trial was already used for this shop.';
 
   @override
-  String get cashierLicenseAdminOnly => 'Paid licenses are issued by the platform owner only.';
+  String get cashierLicenseAdminOnly =>
+      'Paid licenses are issued by the platform owner only.';
 
   @override
   String get cashierLicenseNotAllowed =>
@@ -9439,11 +9440,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminReturnHanded => 'Cash handover recorded';
-
-
-
-
-
 
   @override
   String get adminRefundRequests => 'Refund requests';
@@ -13431,29 +13427,171 @@ class AppLocalizationsEn extends AppLocalizations {
   String get remittanceExtRequestButton => 'Ask the shop for one more hour';
 
   @override
-  String get remittanceQrTitle => "Hand cash to the merchant";
+  String get remittanceQrTitle => 'Hand cash to the merchant';
+
   @override
-  String get remittanceScanHint => "Scan the QR the merchant shows after counting the cash, or type the code. This scan is what closes your obligation.";
+  String get remittanceScanHint =>
+      'Scan the QR the merchant shows after counting the cash, or type the code. This scan is what closes your obligation.';
+
   @override
-  String get remittanceEnterCode => "Remittance code";
+  String get remittanceEnterCode => 'Remittance code';
+
   @override
-  String get remittanceSuccess => "Cash handed over and the obligation is closed.";
+  String get remittanceSuccess =>
+      'Cash handed over and the obligation is closed.';
+
   @override
-  String get remittanceTokenInvalid => "That code is not valid. Ask the merchant to show a new QR.";
+  String get remittanceTokenInvalid =>
+      'That code is not valid. Ask the merchant to show a new QR.';
+
   @override
-  String get remittanceTokenExpired => "That QR expired. Ask the merchant to show a new one.";
+  String get remittanceTokenExpired =>
+      'That QR expired. Ask the merchant to show a new one.';
+
   @override
-  String get remittanceNoObligations => "There is no open cash obligation to settle right now.";
+  String get remittanceNoObligations =>
+      'There is no open cash obligation to settle right now.';
+
   @override
-  String get remittanceAmountTooHigh => "The amount is more than the open obligation. Recount with the merchant.";
+  String get remittanceAmountTooHigh =>
+      'The amount is more than the open obligation. Recount with the merchant.';
+
   @override
-  String get remittanceNotDriver => "This account is not a captain account.";
+  String get remittanceNotDriver => 'This account is not a captain account.';
+
   @override
-  String get remittanceMerchantTitle => "Receive cash from the captain";
+  String get remittanceMerchantTitle => 'Receive cash from the captain';
+
   @override
-  String get remittanceAmountHint => "Count the cash the captain handed over, enter the actual amount, then show the QR for him to scan.";
+  String get remittanceAmountHint =>
+      'Count the cash the captain handed over, enter the actual amount, then show the QR for him to scan.';
+
   @override
-  String get remittanceCreateQr => "Create remittance QR";
+  String get remittanceCreateQr => 'Create remittance QR';
+
   @override
-  String get remittanceQrValidHint => "The QR is valid for 10 minutes and single-use.";
+  String get remittanceQrValidHint =>
+      'The QR is valid for 10 minutes and single-use.';
+
+  @override
+  String get pharmacyLicenseTitle => 'Pharmacy license';
+
+  @override
+  String get pharmacyLicenseOpen => 'Pharmacy license';
+
+  @override
+  String get pharmacyLicenseIntro =>
+      'Only a pharmacy with an approved license proof may sell medicine or use the cashier for it. Submit your license proof here; approval opens the gate, and a rejection tells you why.';
+
+  @override
+  String get pharmacyLicenseStatusNone => 'No proof submitted yet';
+
+  @override
+  String get pharmacyLicenseStatusSubmitted => 'Under review';
+
+  @override
+  String get pharmacyLicenseStatusApproved => 'Approved';
+
+  @override
+  String get pharmacyLicenseStatusRevoked => 'Revoked';
+
+  @override
+  String get pharmacyLicenseNumber => 'License number';
+
+  @override
+  String pharmacyLicenseNumberValue(String number) {
+    return 'License number: $number';
+  }
+
+  @override
+  String pharmacyLicenseExpiresOn(String date) {
+    return 'Expires $date';
+  }
+
+  @override
+  String pharmacyLicenseReason(String reason) {
+    return 'Reason: $reason';
+  }
+
+  @override
+  String get pharmacyLicensePickProof => 'Choose the license proof file';
+
+  @override
+  String get pharmacyLicensePickProofFirst =>
+      'Enter the license number and choose the proof file first';
+
+  @override
+  String get pharmacyLicenseSubmit => 'Submit for review';
+
+  @override
+  String get pharmacyLicenseSubmitted => 'Proof submitted for review';
+
+  @override
+  String get pharmacyLicenseViewProof => 'View proof';
+
+  @override
+  String get pharmacyLicenseInvalidNumber => 'The license number is too short';
+
+  @override
+  String get pharmacyLicenseInvalidDocument =>
+      'The proof file could not be accepted';
+
+  @override
+  String get pharmacyLicenseNotAllowed =>
+      'Only the shop owner can submit the proof';
+
+  @override
+  String get pharmacyLicenseFailed => 'Something went wrong. Try again';
+
+  @override
+  String get pharmacyLicenseAdminTitle => 'Pharmacy licenses';
+
+  @override
+  String get pharmacyLicenseAdminNone => 'Nothing in this queue';
+
+  @override
+  String get pharmacyLicenseAdminApprove => 'Approve';
+
+  @override
+  String get pharmacyLicenseAdminReject => 'Reject';
+
+  @override
+  String get pharmacyLicenseAdminRevoke => 'Revoke';
+
+  @override
+  String get pharmacyLicenseAdminReason => 'Reason';
+
+  @override
+  String get pharmacyLicenseAdminReasonOptional => 'Reason (optional)';
+
+  @override
+  String get pharmacyLicenseAdminExpiryOptional => 'Expiry date (optional)';
+
+  @override
+  String get pharmacyLicenseAdminDone => 'Done';
+
+  @override
+  String get pharmacyLicenseAdminNotAllowed =>
+      'You cannot decide this shop\'s proof';
+
+  @override
+  String get pharmacyLicenseAdminReasonRequired => 'A reason is required';
+
+  @override
+  String get pharmacyLicenseAdminInvalidExpiry =>
+      'The expiry date is already past';
+
+  @override
+  String get pharmacyLicenseAdminAlreadyDecided =>
+      'This proof was already decided';
+
+  @override
+  String get pharmacyLicenseAdminNotSubmitted =>
+      'No proof is waiting for this shop';
+
+  @override
+  String get pharmacyLicenseAdminNotApproved => 'This license is not approved';
+
+  @override
+  String get pharmacyLicenseAdminFailed => 'Something went wrong. Try again';
 }

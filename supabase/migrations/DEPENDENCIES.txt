@@ -275,3 +275,7 @@
 # pharmacy type 1207. On any earlier state an anchor is absent and the
 # file refuses.
 1355 requires 412 477 554 603 635 652 690 789 1000 1115 1207 1252 1264
+
+# 1356 reads the decide predicate and the license table 1355 leaves
+# live; without 1355 the function it gates on does not exist.
+1356 requires 1355

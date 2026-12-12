@@ -9138,7 +9138,8 @@ class AppLocalizationsAr extends AppLocalizations {
       'تم استخدام التجربة المجانية لهذا المتجر من قبل.';
 
   @override
-  String get cashierLicenseAdminOnly => 'التراخيص المدفوعة يصدرها مالك المنصة وحده.';
+  String get cashierLicenseAdminOnly =>
+      'التراخيص المدفوعة يصدرها مالك المنصة وحده.';
 
   @override
   String get cashierLicenseNotAllowed =>
@@ -9349,11 +9350,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminReturnHanded => 'تم تسجيل تسليم المبلغ';
-
-
-
-
-
 
   @override
   String get adminRefundRequests => 'طلبات الاسترداد';
@@ -13269,29 +13265,163 @@ class AppLocalizationsAr extends AppLocalizations {
   String get remittanceExtRequestButton => 'طلب تمديد ساعة من المحل';
 
   @override
-  String get remittanceQrTitle => "تسليم الكاش للتاجر";
+  String get remittanceQrTitle => 'تسليم الكاش للتاجر';
+
   @override
-  String get remittanceScanHint => "امسح رمز QR اللي التاجر هيعرضه بعد ما يعدّ الكاش، أو اكتب الكود بإيدك. المسح ده هو اللي بيقفل التزامك.";
+  String get remittanceScanHint =>
+      'امسح رمز QR اللي التاجر هيعرضه بعد ما يعدّ الكاش، أو اكتب الكود بإيدك. المسح ده هو اللي بيقفل التزامك.';
+
   @override
-  String get remittanceEnterCode => "كود التسليم";
+  String get remittanceEnterCode => 'كود التسليم';
+
   @override
-  String get remittanceSuccess => "تم تسليم الكاش وقفل الالتزام.";
+  String get remittanceSuccess => 'تم تسليم الكاش وقفل الالتزام.';
+
   @override
-  String get remittanceTokenInvalid => "الكود ده مش صحيح. اطلب من التاجر يعرض رمز جديد.";
+  String get remittanceTokenInvalid =>
+      'الكود ده مش صحيح. اطلب من التاجر يعرض رمز جديد.';
+
   @override
-  String get remittanceTokenExpired => "الرمز انتهت صلاحيته. اطلب من التاجر يعرض رمز جديد.";
+  String get remittanceTokenExpired =>
+      'الرمز انتهت صلاحيته. اطلب من التاجر يعرض رمز جديد.';
+
   @override
-  String get remittanceNoObligations => "مفيش التزام كاش مفتوح للتسليم دلوقتي.";
+  String get remittanceNoObligations => 'مفيش التزام كاش مفتوح للتسليم دلوقتي.';
+
   @override
-  String get remittanceAmountTooHigh => "المبلغ أكبر من الالتزام المفتوح. راجع العدّ مع التاجر.";
+  String get remittanceAmountTooHigh =>
+      'المبلغ أكبر من الالتزام المفتوح. راجع العدّ مع التاجر.';
+
   @override
-  String get remittanceNotDriver => "الحساب ده مش حساب كابتن.";
+  String get remittanceNotDriver => 'الحساب ده مش حساب كابتن.';
+
   @override
-  String get remittanceMerchantTitle => "استلام كاش من الكابتن";
+  String get remittanceMerchantTitle => 'استلام كاش من الكابتن';
+
   @override
-  String get remittanceAmountHint => "عدّ الكاش اللي الكابتن سلّمه واكتب المبلغ الفعلي، وبعدين اعرض الرمز عشان الكابتن يمسحه.";
+  String get remittanceAmountHint =>
+      'عدّ الكاش اللي الكابتن سلّمه واكتب المبلغ الفعلي، وبعدين اعرض الرمز عشان الكابتن يمسحه.';
+
   @override
-  String get remittanceCreateQr => "إنشاء رمز التسليم";
+  String get remittanceCreateQr => 'إنشاء رمز التسليم';
+
   @override
-  String get remittanceQrValidHint => "الرمز صالح 10 دقايق وبيستخدم مرة واحدة.";
+  String get remittanceQrValidHint => 'الرمز صالح 10 دقايق وبيستخدم مرة واحدة.';
+
+  @override
+  String get pharmacyLicenseTitle => 'ترخيص الصيدلية';
+
+  @override
+  String get pharmacyLicenseOpen => 'ترخيص الصيدلية';
+
+  @override
+  String get pharmacyLicenseIntro =>
+      'الصيدلية المرخصة بس وبإثبات ترخيص معتمد هي اللي تقدر تبيع دوا وتستخدم الكاشير فيه. قدّم إثبات الترخيص هنا؛ الموافقة بتفتح الباب، والرفض بيقولك السبب.';
+
+  @override
+  String get pharmacyLicenseStatusNone => 'لسه ما اتقدّمش إثبات';
+
+  @override
+  String get pharmacyLicenseStatusSubmitted => 'قيد المراجعة';
+
+  @override
+  String get pharmacyLicenseStatusApproved => 'معتمد';
+
+  @override
+  String get pharmacyLicenseStatusRevoked => 'مسحوب';
+
+  @override
+  String get pharmacyLicenseNumber => 'رقم الترخيص';
+
+  @override
+  String pharmacyLicenseNumberValue(String number) {
+    return 'رقم الترخيص: $number';
+  }
+
+  @override
+  String pharmacyLicenseExpiresOn(String date) {
+    return 'ينتهي $date';
+  }
+
+  @override
+  String pharmacyLicenseReason(String reason) {
+    return 'السبب: $reason';
+  }
+
+  @override
+  String get pharmacyLicensePickProof => 'اختار ملف إثبات الترخيص';
+
+  @override
+  String get pharmacyLicensePickProofFirst =>
+      'اكتب رقم الترخيص واختار ملف الإثبات الأول';
+
+  @override
+  String get pharmacyLicenseSubmit => 'قدّم للمراجعة';
+
+  @override
+  String get pharmacyLicenseSubmitted => 'الإثبات اتقدّم للمراجعة';
+
+  @override
+  String get pharmacyLicenseViewProof => 'شوف الإثبات';
+
+  @override
+  String get pharmacyLicenseInvalidNumber => 'رقم الترخيص قصير قوي';
+
+  @override
+  String get pharmacyLicenseInvalidDocument => 'ملف الإثبات ما اتقبلش';
+
+  @override
+  String get pharmacyLicenseNotAllowed => 'صاحب المحل بس هو اللي يقدّم الإثبات';
+
+  @override
+  String get pharmacyLicenseFailed => 'حصلت مشكلة. جرّب تاني';
+
+  @override
+  String get pharmacyLicenseAdminTitle => 'تراخيص الصيدليات';
+
+  @override
+  String get pharmacyLicenseAdminNone => 'مفيش حاجة في القائمة دي';
+
+  @override
+  String get pharmacyLicenseAdminApprove => 'اعتماد';
+
+  @override
+  String get pharmacyLicenseAdminReject => 'رفض';
+
+  @override
+  String get pharmacyLicenseAdminRevoke => 'سحب';
+
+  @override
+  String get pharmacyLicenseAdminReason => 'السبب';
+
+  @override
+  String get pharmacyLicenseAdminReasonOptional => 'السبب (اختياري)';
+
+  @override
+  String get pharmacyLicenseAdminExpiryOptional => 'تاريخ الانتهاء (اختياري)';
+
+  @override
+  String get pharmacyLicenseAdminDone => 'تم';
+
+  @override
+  String get pharmacyLicenseAdminNotAllowed =>
+      'مش من حقك تقرر في إثبات المحل ده';
+
+  @override
+  String get pharmacyLicenseAdminReasonRequired => 'السبب مطلوب';
+
+  @override
+  String get pharmacyLicenseAdminInvalidExpiry => 'تاريخ الانتهاء عدى خلاص';
+
+  @override
+  String get pharmacyLicenseAdminAlreadyDecided => 'الإثبات ده اتقرر فيه خلاص';
+
+  @override
+  String get pharmacyLicenseAdminNotSubmitted => 'مفيش إثبات مستني للمحل ده';
+
+  @override
+  String get pharmacyLicenseAdminNotApproved => 'الترخيص ده مش معتمد';
+
+  @override
+  String get pharmacyLicenseAdminFailed => 'حصلت مشكلة. جرّب تاني';
 }

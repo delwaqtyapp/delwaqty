@@ -43,6 +43,52 @@ namespace Delwaqty.Pos.Core.Sales
         // substring it would also refuse دوار الشمس (sunflower seeds).
         private static readonly string[] WholeWordTerms = { "دوا", "الدوا" };
 
+        // Second layer: common Egyptian medicine brand / active-ingredient
+        // names, Arabic and Latin, stored normalized. A brand name alone
+        // ("Panadol Extra", "بنادول اكسترا") declares a medicine as plainly
+        // as the word دواء, and without this layer it walked past the gate
+        // at sale, creation, publish and import. Matched as a whole word
+        // (or word+strength digits, "Panadol500") only, never as a
+        // substring, so a grocery name that merely contains the letters
+        // is not refused. The list can never be complete - it lowers the
+        // risk, it does not close it; the licence decision and the
+        // declaration remain the real gate.
+        private static readonly string[] BrandTerms =
+        {
+            // pain / fever
+            "panadol", "بنادول", "بانادول", "abimol", "ابيمول", "paramol", "بارامول",
+            "cetamol", "سيتامول", "novaldol", "نوفالدول", "brufen", "بروفين",
+            "cataflam", "كتافلام", "catafast", "كتافاست", "voltaren", "فولتارين",
+            "ketofan", "كيتوفان", "paracetamol", "باراسيتامول", "ibuprofen", "ايبوبروفين",
+            "diclofenac", "ديكلوفيناك", "aspirin", "اسبرين", "rivo", "ريفو",
+            // cold / chest / allergy
+            "comtrex", "كومتركس", "congestal", "كونجستال", "coldrex", "كولدريكس",
+            "flurest", "فلورست", "bisolvon", "بيسولفون", "ventolin", "فنتولين", "فينتولين",
+            "telfast", "تلفاست", "claritine", "كلاريتين", "zyrtec", "زيرتك", "fenistil", "فينيستيل",
+            // antibiotics / gut infection
+            "augmentin", "اوجمنتين", "hibiotic", "هايبيوتك", "هايبيوتيك", "curam", "كيورام",
+            "flumox", "فلوموكس", "unasyn", "يوناسين", "suprax", "سوبراكس", "cefotax", "سيفوتاكس",
+            "zithromax", "زيثروماكس", "klacid", "كلاسيد", "tavanic", "تافانيك",
+            "ciprobay", "سيبروباي", "flagyl", "فلاجيل", "antinal", "انتينال",
+            "septrin", "سبترين", "amoxicillin", "اموكسيسيلين", "azithromycin", "ازيثروميسين",
+            // stomach / gut
+            "buscopan", "بوسكوبان", "zantac", "زانتاك", "nexium", "نكسيوم",
+            "omeprazole", "اوميبرازول", "controloc", "كونترولوك", "gaviscon", "جافيسكون",
+            "motilium", "موتيليوم", "primperan", "بريمبران", "imodium", "ايموديوم",
+            "streptoquin", "ستربتوكين", "nanazoxid", "نانازوكسيد",
+            // chronic: heart / pressure / sugar / blood
+            "concor", "كونكور", "bisoprolol", "بيسوبرولول", "atenolol", "اتينولول",
+            "norvasc", "نورفاسك", "capoten", "كابوتين", "losartan", "لوسارتان",
+            "valsartan", "فالسارتان", "lasix", "لازيكس", "aldactone", "الداكتون",
+            "glucophage", "جلوكوفاج", "janumet", "جانوميت", "amaryl", "اماريل",
+            "diamicron", "دياميكرون", "lipitor", "ليبيتور", "crestor", "كريستور",
+            "atorvastatin", "اتورفاستاتين", "plavix", "بلافيكس", "marevan", "ماريفان",
+            "clexane", "كليكسان", "daflon", "دافلون", "alphintern", "الفنترن", "reparil", "ريباريل",
+            // topical
+            "betadine", "بيتادين", "fucidin", "فيوسيدين", "kenacomb", "كيناكومب",
+            "dermovate", "ديرموفيت", "elocon", "الوكون", "pandermal", "باندرمال", "mebo", "ميبو",
+        };
+
         /// <summary>
         /// Fold the Arabic spellings a cashier actually types onto one form:
         /// أإآٱ → ا, ة → ه, ى → ي, and drop diacritics and tatweel, so a
@@ -82,6 +128,14 @@ namespace Delwaqty.Pos.Core.Sales
                 foreach (var term in WholeWordTerms)
                 {
                     if (word == term) return true;
+                }
+                foreach (var term in BrandTerms)
+                {
+                    if (word == term) return true;
+                    // "Panadol500" / "بنادول٥٠٠": brand glued to its strength.
+                    if (word.Length > term.Length
+                        && word.StartsWith(term, StringComparison.Ordinal)
+                        && char.IsDigit(word[term.Length])) return true;
                 }
             }
             return false;

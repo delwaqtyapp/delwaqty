@@ -206,6 +206,10 @@ namespace Delwaqty.Pos.Wpf
             if (_preview.NewWithoutStock > 0)
                 notes.Add(_preview.NewWithoutStock
                     + " صنف هيتحفظ من غير ما نتتبع مخزونه، لأن خانة المخزون فاضية. تقدر تظبطه بعدين من شاشة الأصناف.");
+            if (_preview.UnknownColumns.Count > 0)
+                notes.Add("أعمدة في الملف الكاشير مش بيخزنها ومش هتتستورد: "
+                    + string.Join("، ", _preview.UnknownColumns)
+                    + ". لو دي بيانات مهمة، صلّح اسم العمود أو كلّم الدعم قبل الاستيراد.");
             if (_preview.NewCategories.Count > 0)
                 notes.Add("تصنيفات جديدة: " + UpTo(_preview.NewCategories, 5));
             CountsText.Text = string.Join("\n", notes);

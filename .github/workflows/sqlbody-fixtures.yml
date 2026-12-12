@@ -48,7 +48,18 @@ jobs:
           persist-credentials: false
       - name: Fixtures
         run: python3 tool/test_sqlbody.py
-      - name: Every migration in the tree, read without a refusal
+      - name: Every migration and every rollback in the tree, read without a refusal
         # The count line is the evidence: it states the population it read, not just what
         # it found. A run that read fewer files than the directory holds has to be visible.
-        run: python3 tool/sqlbody.py sweep supabase/migrations
+        #
+        # Rollbacks were never swept: this step used to name supabase/migrations only, so a
+        # rollback that rewrote a body in a shape this module cannot read was never reported
+        # by anything. That is worse than a refusal, because a refusal is a signal and this
+        # was silence.
+        #
+        # --baseline names the files the sweep still cannot see, one per line, and it is a
+        # ratchet in both directions: a file that is unreadable and not listed fails, and an
+        # entry whose file has become readable fails too. The list can only shrink.
+        run: |
+          python3 tool/sqlbody.py sweep supabase/migrations --baseline tool/sqlbody_sweep_baseline.txt
+          python3 tool/sqlbody.py sweep supabase/rollback --baseline tool/sqlbody_sweep_baseline.txt

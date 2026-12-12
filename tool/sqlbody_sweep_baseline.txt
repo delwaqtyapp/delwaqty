@@ -1,0 +1,46 @@
+# Files tool/sqlbody.py cannot see into, as of 2026-12-11.
+#
+# A file listed here fetches a function body with pg_get_functiondef and rewrites it, but this
+# module can find neither an installed body nor a rewrite whose arguments it can evaluate, so it
+# can say nothing about what the file installs. That is not the same as a file with no effect: it
+# is a file whose effect is invisible to every later replay of the chain.
+#
+# These are not defects in the files. They are files this checker has never looked at, which is
+# worse than files it looked at and refused - a refusal is a signal, and this was silence.
+#
+# The list is a ratchet, not a permission:
+#   * a file not listed here that turns out to be unreadable FAILS the sweep, so a new one cannot
+#     arrive invisible;
+#   * an entry whose file has become readable FAILS the sweep, so the list can only shrink.
+# Read it as a to-do list for teaching the sweep the shapes these files use, not as exemptions.
+
+supabase/migrations/1237_obligation_reminder_sweep_scheduled.sql
+supabase/migrations/424b_prod_backports.sql
+supabase/migrations/550_definer_search_path_pg_temp.sql
+supabase/migrations/658_approval_exec_requires_grant.sql
+supabase/migrations/687_money_approvals_delegated.sql
+supabase/migrations/885_admin_appointment_hierarchy.sql
+supabase/migrations/971_user_region_write_path.sql
+supabase/rollback/1168_coupon_remittance_bases_rollback.sql
+supabase/rollback/1237_obligation_reminder_sweep_scheduled_rollback.sql
+supabase/rollback/1249_pos_stock_unbatched_sale_rollback.sql
+supabase/rollback/1250_pos_stock_records_incomplete_refusal_rollback.sql
+supabase/rollback/1251_pos_stock_till_records_incomplete_rollback.sql
+supabase/rollback/451_owner_surface_followups_rollback.sql
+supabase/rollback/570_driver_confirm_settlement_lockout_rollback.sql
+supabase/rollback/572_role_change_clears_extra_roles_rollback.sql
+supabase/rollback/573_role_change_row_lock_rollback.sql
+supabase/rollback/589_cashier_money_owner_only_and_rides_admin_select_rollback.sql
+supabase/rollback/623_wallet_order_payment_rollback.sql
+supabase/rollback/658_approval_exec_requires_grant_rollback.sql
+supabase/rollback/659_get_merchant_deliveries_safe_columns_rollback.sql
+supabase/rollback/687_money_approvals_delegated_rollback.sql
+supabase/rollback/861_driver_block_reason_rollback.sql
+supabase/rollback/872_id_card_approval_grants_badge_rollback.sql
+supabase/rollback/873_id_verification_customer_only_rollback.sql
+supabase/rollback/874_work_request_region_fail_closed_rollback.sql
+supabase/rollback/876_admin_multi_role_and_denials_rollback.sql
+supabase/rollback/885_admin_appointment_hierarchy_rollback.sql
+supabase/rollback/909_direct_handoff_follows_order_rollback.sql
+supabase/rollback/917_appointment_right_revoke_version_rollback.sql
+supabase/rollback/971_user_region_write_path_rollback.sql

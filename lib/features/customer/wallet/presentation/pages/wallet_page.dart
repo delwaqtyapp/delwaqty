@@ -139,7 +139,9 @@ class WalletPage extends ConsumerWidget {
             ),
             const SizedBox(height: AppSpacing.d20),
             // Tips are a separate line, not part of the spendable balance
-            // story: 100% to the captain, no commission.
+            // story: 100% to the captain, no commission. The sum covers
+            // the fetched recent transactions only (limit 20), and the
+            // label says so instead of posing as an all-time total.
             transactionsAsync.when(
               skipLoadingOnRefresh: true,
               data: (transactions) {
@@ -153,7 +155,7 @@ class WalletPage extends ConsumerWidget {
                     children: [
                       const Icon(Icons.volunteer_activism_rounded, size: 20),
                       const SizedBox(width: AppSpacing.d8),
-                      Expanded(child: Text(l10n.tip)),
+                      Expanded(child: Text(l10n.tipRecentTransactions)),
                       Text(
                         l10n.amountWithCurrency(
                           tips.toStringAsFixed(2),

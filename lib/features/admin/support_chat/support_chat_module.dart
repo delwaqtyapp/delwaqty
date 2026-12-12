@@ -6,6 +6,7 @@ import 'package:delwaqty/features/admin/support_chat/presentation/pages/chat_per
 import 'package:delwaqty/features/admin/support_chat/presentation/pages/support_chat_room_page.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/_shared/notifications/notifications_module.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class SupportChatModule extends FeatureModule {
@@ -33,6 +34,9 @@ class SupportChatModule extends FeatureModule {
       id: 'support_chat',
       label: (ctx) => AppLocalizations.of(ctx).supportChat,
       icon: Icons.chat_bubble_outline_rounded,
+      badgeStream: (ref) => ref
+          .watch(unreadSupportCountProvider)
+          .whenOrNull(data: (count) => Stream.value(count)),
       onTap: (ctx, ref) {
         final guest = ref.read(authStateProvider) is AuthGuest;
         ctx.push(guest ? '/login' : '/support');

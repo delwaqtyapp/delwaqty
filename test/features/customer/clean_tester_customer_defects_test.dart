@@ -50,6 +50,10 @@ void main() {
     test('support chat registers a side-menu entry', () {
       final entries = SupportChatModule().drawerEntries;
       expect(entries.map((entry) => entry.id), contains('support_chat'));
+      expect(
+        entries.singleWhere((entry) => entry.id == 'support_chat').badgeStream,
+        isNotNull,
+      );
     });
 
     test('tip is its own wallet transaction type', () {

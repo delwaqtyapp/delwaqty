@@ -56,7 +56,7 @@ Two of these exist only because of the gap between preview and apply: `adopted` 
 ## What this contract does not cover
 
 - **Two applies at once.** Two devices applying at the same instant can still interleave; the contract makes each apply atomic and re-reading, which narrows the window to the transaction, and says nothing about ordering between two applies. If that becomes real, it needs a per-shop apply lock, and that is its own change.
-- **The push to the platform.** Local first; the platform push is a later step with its own contract, and it will have the same gap to answer for.
+- **The push to the platform, for a created row.** Local first, then the publish sweep: a product the import creates carries a `local-` id, which is the mark the sweep (`LocalDataAdoption.UnpublishedProducts`, run on every merchant launch) creates on the platform under the shop with every field the till holds, and the mark a full pull leaves alone until then. What the sweep cannot carry exactly - a fractional stock, a unit this build does not know - it refuses, and the row stays local and retries; it never publishes a guess. An update to a product the platform already holds is still local-only: pushing it (price/stock through the outbox ops that already exist) is the remaining step, with the same gap to answer for.
 - **The merchant's undo.** There is none. A plan applied twice with a changed file is two changes to the catalogue, and the record of what happened is the apply result.
 
 ## Where this is implemented

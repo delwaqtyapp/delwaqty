@@ -26,7 +26,10 @@ name: Nightly prod dump (encrypted)
 #   CREATE EXTENSION entries, so the dump step derives prod's extension list (name and
 #   schema, from pg_extension) into an encrypted artefact beside the dump, and the proof
 #   installs from that list. A hardcoded list goes stale the night prod gains an extension
-#   its objects depend on - run 49007039096 died on public.gin_trgm_ops that way.
+#   its objects depend on - run 49007039096 died on public.gin_trgm_ops that way. Roles are
+#   likewise not carried: the dump step derives the roles its ACLs and policies name into
+#   an encrypted artefact, and the proof creates them NOLOGIN in the throwaway target -
+#   run 49022258024 died on role "backup" that way.
 #
 # ROW COUNTS ARE PART OF THE ARTEFACT
 #   Every table's exact count is captured AT DUMP TIME and encrypted beside the dump. The
@@ -359,6 +362,55 @@ jobs:
           fi
           echo "extensions derived from prod (name, schema):"
           sed 's/^/  /' "$EXTENSIONS"
+          # The roles the dump's ACLs and policies name, derived the same way. The dump
+          # keeps privileges (--no-owner, no --no-privileges), so its GRANTs and CREATE
+          # POLICY statements name prod's roles; a fresh target ships Supabase's standard
+          # roles but not prod's custom ones, and pg_restore dies on the first GRANT to a
+          # missing role (run 49022258024: role "backup" does not exist, after all 426
+          # indexes had been created - the trigram fix unmasked this one). Grantees come
+          # from every ACL the public schema carries - column ACLs included, since pg_dump
+          # emits column grants too - plus policy roles and the roles
+          # default privileges are set for. aclexplode on a NULL acl yields no rows, which
+          # is what an object with default privileges means here.
+          ROLES="${RUNNER_TEMP}/prod_${STAMP}.roles.tsv"
+          /usr/lib/postgresql/17/bin/psql -q -v ON_ERROR_STOP=1 -c "
+            copy (
+            select distinct r.rolname from (
+              select (aclexplode(c.relacl)).grantee as g
+                from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public'
+              union all
+              select (aclexplode(p.proacl)).grantee
+                from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
+              union all
+              select (aclexplode(n.nspacl)).grantee
+                from pg_namespace n where n.nspname = 'public'
+              union all
+              select (aclexplode(t.typacl)).grantee
+                from pg_type t join pg_namespace n on n.oid = t.typnamespace where n.nspname = 'public'
+              union all
+              select (aclexplode(a.attacl)).grantee
+                from pg_attribute a join pg_class c on c.oid = a.attrelid
+                join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public'
+              union all
+              select (aclexplode(d.defaclacl)).grantee from pg_default_acl d
+              union all
+              select d.defaclrole from pg_default_acl d
+              union all
+              select unnest(pol.polroles)
+                from pg_policy pol join pg_class c on c.oid = pol.polrelid
+                join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public'
+              union all
+              select (aclexplode(l.lomacl)).grantee from pg_largeobject_metadata l
+            ) s join pg_roles r on r.oid = s.g
+            where s.g <> 0
+            order by 1
+            ) to stdout with (format csv)" > "$ROLES"
+          if [ ! -s "$ROLES" ]; then
+            echo "refusing to publish: the role list derived from prod is empty; the restore proof would create no roles" >&2
+            exit 1
+          fi
+          echo "roles derived from prod:"
+          sed 's/^/  /' "$ROLES"
           # THE PER-RUN KEY. Generated here, held on tmpfs, used by the proof step in this job and
           # by nothing else. Classic X25519 only: age-keygen >= 1.4 emits a post-quantum hybrid
           # by default and this pipeline cannot use it, so -pq=false is tried first and the plain
@@ -384,17 +436,20 @@ jobs:
           age -r "$AGE_RECIPIENT" -r "$RUN_RECIPIENT" -o "prod_${STAMP}.dump.age" "$PLAIN"
           age -r "$AGE_RECIPIENT" -r "$RUN_RECIPIENT" -o "prod_${STAMP}.counts.age" "$COUNTS"
           age -r "$AGE_RECIPIENT" -r "$RUN_RECIPIENT" -o "prod_${STAMP}.extensions.age" "$EXTENSIONS"
-          shred -u "$PLAIN" "$COUNTS" "$EXTENSIONS" || rm -f "$PLAIN" "$COUNTS" "$EXTENSIONS"
-          sha256sum "prod_${STAMP}.dump.age" "prod_${STAMP}.counts.age" "prod_${STAMP}.extensions.age" | tee "prod_${STAMP}.sha256"
+          age -r "$AGE_RECIPIENT" -r "$RUN_RECIPIENT" -o "prod_${STAMP}.roles.age" "$ROLES"
+          shred -u "$PLAIN" "$COUNTS" "$EXTENSIONS" "$ROLES" || rm -f "$PLAIN" "$COUNTS" "$EXTENSIONS" "$ROLES"
+          sha256sum "prod_${STAMP}.dump.age" "prod_${STAMP}.counts.age" "prod_${STAMP}.extensions.age" "prod_${STAMP}.roles.age" | tee "prod_${STAMP}.sha256"
           # Hard stop: the plaintext must be gone and only ciphertext may sit
           # in the upload directory.
           test ! -e "$PLAIN"
           test ! -e "$COUNTS"
           test ! -e "$EXTENSIONS"
-          test "$(ls prod_*.dump prod_*.counts.tsv prod_*.extensions.tsv 2>/dev/null | wc -l)" = 0
+          test ! -e "$ROLES"
+          test "$(ls prod_*.dump prod_*.counts.tsv prod_*.extensions.tsv prod_*.roles.tsv 2>/dev/null | wc -l)" = 0
           head -c 22 "prod_${STAMP}.dump.age" | grep -q 'age-encryption.org'
           head -c 22 "prod_${STAMP}.counts.age" | grep -q 'age-encryption.org'
           head -c 22 "prod_${STAMP}.extensions.age" | grep -q 'age-encryption.org'
+          head -c 22 "prod_${STAMP}.roles.age" | grep -q 'age-encryption.org'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prod-dump-encrypted
@@ -402,6 +457,7 @@ jobs:
             prod_*.dump.age
             prod_*.counts.age
             prod_*.extensions.age
+            prod_*.roles.age
             prod_*.sha256
           retention-days: 30
           if-no-files-found: error
@@ -432,13 +488,13 @@ jobs:
           STAMP=${STAMP%.dump.age}
           DEST="s3://${R2_BUCKET}/db-backups/${STAMP}"
           echo "R2 destination ${DEST}"
-          for f in prod_*.dump.age prod_*.counts.age prod_*.extensions.age prod_*.sha256; do
+          for f in prod_*.dump.age prod_*.counts.age prod_*.extensions.age prod_*.roles.age prod_*.sha256; do
             aws --endpoint-url "$R2_ENDPOINT" s3 cp "$f" "${DEST}/$(basename "$f")" --only-show-errors
           done
           # Read back what was written. An upload that exits 0 and stored nothing is the exact
           # failure this step exists to catch, so the size on the far side is compared with the
           # size here rather than trusted.
-          for f in prod_*.dump.age prod_*.counts.age prod_*.extensions.age prod_*.sha256; do
+          for f in prod_*.dump.age prod_*.counts.age prod_*.extensions.age prod_*.roles.age prod_*.sha256; do
             local_size=$(wc -c < "$f" | tr -d ' ')
             remote_size=$(aws --endpoint-url "$R2_ENDPOINT" s3api head-object \
               --bucket "$R2_BUCKET" --key "db-backups/${STAMP}/$(basename "$f")" \
@@ -453,7 +509,7 @@ jobs:
 
       # THE RESTORE PROOF, AFTER BOTH COPIES ARE WRITTEN. A proof that fails turns the run red
       # without costing the backup.
-      - name: Install the extensions the dump's objects depend on
+      - name: Prepare the throwaway target (extensions and roles the dump references)
         env:
           PGHOST: 127.0.0.1
           PGPORT: "5432"
@@ -517,6 +573,45 @@ jobs:
             echo "::warning title=Restore proof::could not install ${failed[*]} in the throwaway target; the restore decides whether the dump needed them"
             echo "extensions that did not install: ${failed[*]}"
           fi
+          # Roles the dump's ACLs and policies name, derived from prod at dump time the
+          # same way. Creating the derived roles NOLOGIN mirrors what a real recovery
+          # into a fresh project must do before pg_restore can apply the ACL hardening
+          # the dump deliberately keeps.
+          ROLEAGE=$(ls prod_*.roles.age 2>/dev/null | head -1 || true)
+          if [ -z "${ROLEAGE:-}" ] || [ ! -s "$ROLEAGE" ]; then
+            echo "refusing: no prod_*.roles.age beside the dump; the role list derived from prod at dump time is part of the artefact" >&2
+            exit 1
+          fi
+          ROLES_TSV=$(mktemp)
+          trap 'rm -f "$EXT_TSV" "$ROLES_TSV"' EXIT
+          age -d -i "$RUN_KEY" -o "$ROLES_TSV" "$ROLEAGE"
+          if [ ! -s "$ROLES_TSV" ]; then
+            echo "refusing: the derived role list decrypted empty" >&2
+            exit 1
+          fi
+          echo "roles the dump references (derived at dump time):"
+          sed 's/^/  /' "$ROLES_TSV"
+          # Creation is generated server-side with format %I, so a role name is never
+          # shell- or SQL-injected text; a role that still cannot be created is fatal
+          # here, because the restore would only fail later with a worse message.
+          role_out=$($PSQL -v ON_ERROR_STOP=1 -qAt <<SQL
+          create temp table want_roles(rolname text);
+          \\copy want_roles from '${ROLES_TSV}' with (format csv)
+          select 'creating role: ' || rolname from want_roles
+           where rolname not in (select rolname from pg_roles) order by 1;
+          select format('create role %I nologin', rolname) from want_roles
+           where rolname not in (select rolname from pg_roles) \\gexec
+          select case when count(*) = 0 then 'all derived roles present'
+                      else 'MISSING ROLES: ' || string_agg(rolname, ',') end
+            from want_roles where rolname not in (select rolname from pg_roles);
+          SQL
+          )
+          printf '%s\n' "$role_out"
+          if ! printf '%s\n' "$role_out" | grep -q '^all derived roles present$'; then
+            echo "refusing: not every derived role exists in the throwaway target after creation" >&2
+            exit 1
+          fi
+          echo "roles ready: $(grep -c . "$ROLES_TSV") derived roles present"
       # TWO BUGS THAT WERE IN A PROOF THAT HAD NEVER EXECUTED, BOTH FOUND BY RUNNING IT, EITHER ONE
       # ENOUGH TO MAKE IT RED EVERY NIGHT: (1) `pg_restore --list` never names the table a foreign
       # key references, so matching "auth.users" in the list dropped zero keys; tool/prove_restore.sh

@@ -144,6 +144,25 @@ namespace Delwaqty.Pos.Core.Sales
             return false;
         }
 
+        /// <summary>
+        /// Whether these signals count as medicine at all — the one
+        /// definition AddLine, Close, the open-cart check and the import
+        /// door all read, so the surfaces cannot drift: declared by the
+        /// cashier, or any name that plainly says medicine.
+        /// </summary>
+        public static bool IsMedicine(bool declaredMedicine, params string[] names)
+        {
+            if (declaredMedicine) return true;
+            if (names != null)
+            {
+                foreach (var name in names)
+                {
+                    if (NameDeclaresMedicine(name)) return true;
+                }
+            }
+            return false;
+        }
+
         public static void RefuseIfMedicine(bool declaredMedicine, params string[] names)
         {
             RefuseIfMedicine(declaredMedicine, false, names);
@@ -162,14 +181,7 @@ namespace Delwaqty.Pos.Core.Sales
             params string[] names)
         {
             if (pharmacyLicensed) return;
-            if (declaredMedicine) throw new MedicineSaleRefusedException();
-            if (names != null)
-            {
-                foreach (var name in names)
-                {
-                    if (NameDeclaresMedicine(name)) throw new MedicineSaleRefusedException();
-                }
-            }
+            if (IsMedicine(declaredMedicine, names)) throw new MedicineSaleRefusedException();
         }
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Delwaqty.Pos.Core.Licensing;
 
 namespace Delwaqty.Pos.Core.Import
 {
@@ -14,11 +15,40 @@ namespace Delwaqty.Pos.Core.Import
     public sealed class CatalogImportDoor
     {
         private readonly ICatalogImportSink _sink;
+        private readonly Func<PharmacyLicenseState> _pharmacyLicenseProvider;
+        private readonly Func<DateTimeOffset> _clock;
 
         public CatalogImportDoor(ICatalogImportSink sink)
+            : this(sink, null, null)
+        {
+        }
+
+        /// <summary>
+        /// The door with the shop's license verdict behind it: the same
+        /// verdict judges the preview and is re-read at apply, so the
+        /// screen cannot preview under one approval and write under
+        /// another. A door with no provider stands for a till with no
+        /// approved proof — medicine refused, grocery untouched.
+        /// </summary>
+        public CatalogImportDoor(ICatalogImportSink sink,
+            Func<PharmacyLicenseState> pharmacyLicenseProvider, Func<DateTimeOffset> clock = null)
         {
             if (sink == null) throw new ArgumentNullException("sink");
             _sink = sink;
+            _pharmacyLicenseProvider = pharmacyLicenseProvider;
+            _clock = clock;
+        }
+
+        private PharmacyLicenseState LicenseNow()
+        {
+            try { return _pharmacyLicenseProvider != null ? _pharmacyLicenseProvider() : null; }
+            catch { return null; }
+        }
+
+        private DateTimeOffset Now()
+        {
+            try { return _clock != null ? _clock() : DateTimeOffset.UtcNow; }
+            catch { return DateTimeOffset.UtcNow; }
         }
 
         /// <summary>The one catalogue both surfaces read.</summary>
@@ -44,14 +74,18 @@ namespace Delwaqty.Pos.Core.Import
         /// <summary>What the file would do to this catalogue, asked of the catalogue itself.</summary>
         public ImportPreview Preview(string csvText, ImportOptions options)
         {
-            return CatalogImportRunner.PreviewWithSink(csvText, _sink, options);
+            var opts = options ?? new ImportOptions();
+            if (opts.PharmacyLicenseProvider == null)
+                opts.PharmacyLicenseProvider = _pharmacyLicenseProvider;
+            if (opts.Clock == null) opts.Clock = _clock;
+            return CatalogImportRunner.PreviewWithSink(csvText, _sink, opts);
         }
 
         /// <summary>Do it - through the same sink the preview asked.</summary>
         public ImportResult Apply(ImportPreview preview, bool acceptPartial)
         {
             if (preview == null) throw new ArgumentNullException("preview");
-            return CatalogImportRunner.Apply(preview, _sink, acceptPartial);
+            return CatalogImportRunner.Apply(preview, _sink, acceptPartial, LicenseNow(), Now());
         }
 
         /// <summary>

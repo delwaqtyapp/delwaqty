@@ -531,10 +531,28 @@ namespace Delwaqty.Pos.Wpf
         private bool EnsureCartSellable()
         {
             var blocked = CartAvailabilityCheck.BlockedLines(_sale.Lines, _products.ById);
-            if (blocked.Count == 0) return true;
-            MessageBox.Show(this, CartAvailabilityCheck.RefusalMessage(blocked),
-                "صنف لم يعد متاحاً", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return false;
+            if (blocked.Count > 0)
+            {
+                MessageBox.Show(this, CartAvailabilityCheck.RefusalMessage(blocked),
+                    "صنف لم يعد متاحاً", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+            // A license proof that stopped holding while this cart was
+            // open blocks its medicine lines here, by name, before the
+            // payment dialog — and again after it, since this check runs
+            // on both sides of the dialog. The availability re-read above
+            // cannot see a quick medicine line or a proof that expired
+            // with no pull in between. The rest of the cart is untouched;
+            // Close() re-checks as the last defence.
+            var medicineBlocked = MedicineCartCheck.BlockedLines(_sale.Lines, PharmacyLicensedNow);
+            if (medicineBlocked.Count > 0)
+            {
+                MessageBox.Show(this,
+                    MedicineCartCheck.RefusalMessage(medicineBlocked, PharmacyLicenseNow(), DateTimeOffset.UtcNow),
+                    "بيع الأدوية واقف", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+            return true;
         }
 
         private async System.Threading.Tasks.Task PayCoreAsync()
@@ -748,7 +766,7 @@ namespace Delwaqty.Pos.Wpf
         /// </summary>
         private void ImportCatalog_Click(object sender, RoutedEventArgs e)
         {
-            var dlg = new CatalogImportWindow(_products) { Owner = this };
+            var dlg = new CatalogImportWindow(_products, PharmacyLicenseNow) { Owner = this };
             dlg.ShowDialog();
             if (!dlg.Imported) return;
             StatusText.Text = "تم استيراد الأصناف — الجديدة هتتنشر للمنصة مع التشغيل الجاى، وتعديلات الموجودة محفوظة على الجهاز ده لحد الرفع";
@@ -1488,20 +1506,34 @@ namespace Delwaqty.Pos.Wpf
         /// One pull, with the cursor the last successful one left (857). Returns the
         /// summary so the caller can put it on screen.
         /// </summary>
+        /// <summary>1355: this shop's pharmacy-license verdict as this
+        /// till last verified it. One source: the pharmacy_license object
+        /// a pull carried. The store is the governing copy; the sealed
+        /// activation stamp is the same verdict copied at the same pull,
+        /// read only when the store holds no verdict for this shop (a
+        /// fresh pos.db under a restored seal). Anything unreadable is
+        /// no verdict: the gate fails closed and the server decides.</summary>
+        private Delwaqty.Pos.Core.Licensing.PharmacyLicenseState PharmacyLicenseNow()
+        {
+            try
+            {
+                var s = _localDb.PharmacyLicense.Read(_state.MerchantId);
+                if (s != null) return s;
+                return Delwaqty.Pos.Core.Licensing.PharmacyLicenseStamp.FromState(_state);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         /// <summary>1355: is this shop's pharmacy license proof currently
         /// approved, on the last verdict a pull carried? Anything unreadable
         /// is a no: the gate fails closed and the server decides for real.</summary>
         private bool PharmacyLicensedNow()
         {
-            try
-            {
-                var s = _localDb.PharmacyLicense.Read(_state.MerchantId);
-                return s != null && s.IsLicensed(DateTimeOffset.UtcNow);
-            }
-            catch
-            {
-                return false;
-            }
+            var s = PharmacyLicenseNow();
+            return s != null && s.IsLicensed(DateTimeOffset.UtcNow);
         }
 
         private async System.Threading.Tasks.Task<PullApplier.Summary> PullOnceAsync()
@@ -1535,7 +1567,16 @@ namespace Delwaqty.Pos.Wpf
                 // 1355: the license verdict moves only on ok:true too. A pull
                 // that failed leaves the previous verdict to age out.
                 if (summary.Ok && summary.PharmacyLicense != null)
+                {
                     _localDb.PharmacyLicense.Save(_state.MerchantId, summary.PharmacyLicense);
+                    // The same verdict stamps the sealed activation state,
+                    // so the activation record carries the license evidence
+                    // this till verified. A reseal that fails leaves the
+                    // store verdict governing; it must not fail the pull.
+                    Delwaqty.Pos.Core.Licensing.PharmacyLicenseStamp.StampInto(
+                        _state, summary.PharmacyLicense);
+                    try { _activation.Reseal(_state); } catch { }
+                }
                 return summary;
             }
             finally

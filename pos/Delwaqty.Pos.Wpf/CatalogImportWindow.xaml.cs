@@ -25,11 +25,15 @@ namespace Delwaqty.Pos.Wpf
         /// <summary>True when this window wrote something, so the caller refreshes its lists.</summary>
         public bool Imported { get; private set; }
 
-        public CatalogImportWindow(RetailCatalogCache cache)
+        public CatalogImportWindow(RetailCatalogCache cache,
+            Func<Delwaqty.Pos.Core.Licensing.PharmacyLicenseState> pharmacyLicenseProvider = null)
         {
             InitializeComponent();
             // The till's own catalogue, and the only one this door can write.
-            _door = new CatalogImportDoor(new LocalCatalogImportSink(cache));
+            // Medicine rows at this door follow the same license verdict as
+            // the till: the door re-reads it at apply, so a proof revoked
+            // while this window sat open refuses the write.
+            _door = new CatalogImportDoor(new LocalCatalogImportSink(cache), pharmacyLicenseProvider);
         }
 
         /// <summary>

@@ -170,4 +170,118 @@ namespace Delwaqty.Pos.Core.Licensing
             }
         }
     }
+
+    /// <summary>
+    /// Why medicine is refused right now, in the server's code vocabulary
+    /// plus the sentence the cashier reads. Presentation only: whether
+    /// medicine may sell is decided by PharmacyLicenseState.IsLicensed
+    /// alone, and this class never widens it — it only names the refusal
+    /// IsLicensed already reached, so a revoked proof, a proof still
+    /// waiting, an expired one and a stale verification each get their
+    /// own sentence instead of one generic line.
+    /// </summary>
+    public sealed class PharmacyLicenseRefusal
+    {
+        public const string CodeRequired = "PHARMACY_LICENSE_REQUIRED";
+        public const string CodePending = "PHARMACY_LICENSE_PENDING";
+        public const string CodeRevoked = "PHARMACY_LICENSE_REVOKED";
+        public const string CodeExpired = "PHARMACY_LICENSE_EXPIRED";
+        public const string CodeStale = "PHARMACY_LICENSE_STALE";
+
+        public string Code;
+        public string Message;
+
+        public PharmacyLicenseRefusal(string code, string message)
+        {
+            Code = code;
+            Message = message;
+        }
+
+        /// <summary>The refusal in force, or null when the state is licensed.</summary>
+        public static PharmacyLicenseRefusal For(PharmacyLicenseState state, DateTimeOffset nowUtc)
+        {
+            if (state != null && state.IsLicensed(nowUtc)) return null;
+            if (state != null)
+            {
+                var status = (state.Status ?? "").Trim().ToLowerInvariant();
+                if (status == "revoked")
+                    return new PharmacyLicenseRefusal(CodeRevoked,
+                        "اعتماد ترخيص الصيدلية اتلغى — بيع الأدوية من الكاشير واقف من دلوقتي. " +
+                        "الصنف ده مش هيتباع.");
+                if (status == "submitted")
+                    return new PharmacyLicenseRefusal(CodePending,
+                        "إثبات ترخيص الصيدلية قيد المراجعة لسه — بيع الأدوية هيتفتح بعد الاعتماد. " +
+                        "الصنف ده مش هيتباع دلوقتي.");
+                if (state.Approved && status == "approved")
+                {
+                    // Approved on the server, closed here by the calendar:
+                    // the proof expired, or its last verification aged out
+                    // of the offline window (or the till clock is wrong,
+                    // which IsLicensed also fails closed on).
+                    if (state.ExpiresOn.HasValue &&
+                        state.ExpiresOn.Value.Date < nowUtc.UtcDateTime.Date)
+                        return new PharmacyLicenseRefusal(CodeExpired,
+                            "ترخيص الصيدلية منتهي — بيع الأدوية واقف لحد تجديد الاعتماد. " +
+                            "الصنف ده مش هيتباع.");
+                    return new PharmacyLicenseRefusal(CodeStale,
+                        "آخر تحقق من ترخيص الصيدلية عدى عليه أكتر من 24 ساعة من غير اتصال — " +
+                        "وصّل الكاشير بالإنترنت عشان بيع الأدوية يكمل. باقي البيع شغال عادي.");
+                }
+            }
+            return new PharmacyLicenseRefusal(CodeRequired,
+                Delwaqty.Pos.Core.Sales.MedicineGate.RefusalText);
+        }
+    }
+
+    /// <summary>
+    /// The activation stamp: the pull verdict copied into the sealed
+    /// ActivationState beside MerchantType, so the activation record
+    /// itself carries the license evidence this till last verified.
+    ///
+    /// One stamp source: a verdict a sync pull returned (the
+    /// pharmacy_license object, read by PullApplier). Nothing else stamps
+    /// — not the merchant profile, not the device link, not a status a
+    /// screen happened to read. The stamp carries the server's approved
+    /// flag with it, and FromState hands back a PharmacyLicenseState
+    /// judged by the same IsLicensed: status and expiry alone never
+    /// license, here or anywhere else.
+    /// </summary>
+    public static class PharmacyLicenseStamp
+    {
+        /// <summary>Write a pull verdict into the sealed state. Null verdict: no stamp.</summary>
+        public static void StampInto(ActivationState state, PharmacyLicenseState verdict)
+        {
+            if (state == null || verdict == null) return;
+            state.PharmacyLicenseApproved = verdict.Approved;
+            state.PharmacyLicenseStatus = verdict.Status;
+            state.PharmacyLicenseExpiresAt = verdict.ExpiresOn.HasValue
+                ? new DateTimeOffset(DateTime.SpecifyKind(verdict.ExpiresOn.Value, DateTimeKind.Utc))
+                : (DateTimeOffset?)null;
+            state.PharmacyLicenseVerifiedAtUtc = verdict.LastVerifiedAt;
+        }
+
+        /// <summary>The stamped verdict, or null when the state carries no stamp.</summary>
+        public static PharmacyLicenseState FromState(ActivationState state)
+        {
+            if (state == null) return null;
+            // A seal written before the stamp existed carries none of
+            // these: no stamp, and the gate stays closed until a pull
+            // stamps one.
+            if (state.PharmacyLicenseStatus == null &&
+                !state.PharmacyLicenseApproved &&
+                !state.PharmacyLicenseVerifiedAtUtc.HasValue)
+                return null;
+            return new PharmacyLicenseState
+            {
+                Status = state.PharmacyLicenseStatus,
+                Approved = state.PharmacyLicenseApproved,
+                ExpiresOn = state.PharmacyLicenseExpiresAt.HasValue
+                    ? state.PharmacyLicenseExpiresAt.Value.UtcDateTime.Date
+                    : (DateTime?)null,
+                LastVerifiedAt = state.PharmacyLicenseVerifiedAtUtc.HasValue
+                    ? state.PharmacyLicenseVerifiedAtUtc.Value
+                    : default(DateTimeOffset),
+            };
+        }
+    }
 }

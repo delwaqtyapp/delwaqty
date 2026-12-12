@@ -24,6 +24,7 @@ namespace Delwaqty.Pos.Core.Sales
         private decimal _unitPrice;
         private decimal _discountAmount;
         private bool _isWeightBased;
+        private bool _declaredMedicine;
 
         // null for quick lines not in the store's products
         public string ProductId
@@ -90,6 +91,13 @@ namespace Delwaqty.Pos.Core.Sales
             set { if (_isWeightBased != value) { _isWeightBased = value; Raise("IsWeightBased"); } }
         }
 
+        /// <summary>Cashier declared this line a medicine/prescription item.</summary>
+        public bool DeclaredMedicine
+        {
+            get { return _declaredMedicine; }
+            set { if (_declaredMedicine != value) { _declaredMedicine = value; Raise("DeclaredMedicine"); } }
+        }
+
         public decimal Total
         {
             get { return Math.Round(Qty * UnitPrice - DiscountAmount, 2, MidpointRounding.AwayFromZero); }
@@ -150,6 +158,8 @@ namespace Delwaqty.Pos.Core.Sales
             if (line.Qty <= 0) throw new ArgumentOutOfRangeException("line.Qty");
             if (line.UnitPrice < 0) throw new ArgumentOutOfRangeException("line.UnitPrice");
             if (string.IsNullOrWhiteSpace(line.Name)) throw new ArgumentException("line.Name required");
+            // A medicine never rings as a generic/quick line (MedicineGate).
+            MedicineGate.RefuseIfMedicine(line.DeclaredMedicine, line.Name);
             line.PropertyChanged += OnLineChanged;
             _lines.Add(line);
             ClampDiscount();

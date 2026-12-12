@@ -10,8 +10,9 @@ import 'package:delwaqty/features/customer/search/search_module.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 void main() {
-  testWidgets('/market/search lands on a search page, not the cart',
-      (tester) async {
+  testWidgets('/market/search lands on a search page, not the cart', (
+    tester,
+  ) async {
     // Both modules are registered in the customer app
     // (lib/customer/module_registry.dart); /market/search is a legacy
     // nested route that used to build CartPage.

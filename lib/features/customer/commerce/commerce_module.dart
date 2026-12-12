@@ -154,7 +154,8 @@ class CommerceModule extends FeatureModule {
         GoRoute(
           path: 'search',
           redirect: (context, state) {
-            final q = state.uri.queryParameters['q'] ??
+            final q =
+                state.uri.queryParameters['q'] ??
                 (state.extra is String ? state.extra! as String : '');
             return Uri(
               path: '/search',

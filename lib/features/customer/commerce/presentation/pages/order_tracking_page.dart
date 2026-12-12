@@ -50,6 +50,22 @@ bool orderTrackingShowsDriver(OrderStatus status) => const {
   OrderStatus.inTransit,
 }.contains(status);
 
+/// When the out-for-delivery step happened. The orders row the customer
+/// reads carries no picked-up stamp; the server stamps the linked ride's
+/// started_at and picked_up_at in the same update when the captain takes
+/// the order, and started_at is already in the columns this page selects,
+/// so it is the pickup time shown on the timeline. Null before pickup (or
+/// with no linked ride) keeps the step unstamped rather than inventing one.
+DateTime? orderTrackingOutForDeliveryTimestamp(
+  OrderStatus status,
+  DateTime? rideStartedAt,
+) => switch (status) {
+  OrderStatus.pickedUp ||
+  OrderStatus.inTransit ||
+  OrderStatus.delivered => rideStartedAt,
+  _ => null,
+};
+
 /// Live refresh runs while the order can still change; delivered and
 /// cancelled are terminal, so polling them would only burn battery/data.
 bool orderTrackingNeedsLiveRefresh(OrderStatus? status) =>
@@ -210,19 +226,23 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
   }
 }
 
-class _TimelineSection extends StatelessWidget {
+class _TimelineSection extends ConsumerWidget {
   const _TimelineSection({required this.order, required this.pulseAnimation});
 
   final Order order;
   final Animation<double> pulseAnimation;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    final steps = _buildSteps(l10n, order);
+    final linked = ref.watch(orderDeliveryRideProvider(order.id)).value;
+    final ride = linked == null
+        ? null
+        : ref.watch(deliveryTripStreamProvider(linked.id)).value;
+    final steps = _buildSteps(l10n, order, ride?.startedAt);
     final currentStatusIndex = _getCurrentStepIndex(order.status);
 
     return AnimatedFadeIn(
@@ -301,7 +321,11 @@ class _TimelineSection extends StatelessWidget {
     );
   }
 
-  List<_TimelineStepData> _buildSteps(AppLocalizations l10n, Order order) {
+  List<_TimelineStepData> _buildSteps(
+    AppLocalizations l10n,
+    Order order,
+    DateTime? rideStartedAt,
+  ) {
     return [
       _TimelineStepData(
         title: l10n.orderConfirmed,
@@ -325,6 +349,10 @@ class _TimelineSection extends StatelessWidget {
         title: l10n.outForDelivery,
         icon: Icons.local_shipping_outlined,
         filledIcon: Icons.local_shipping,
+        timestamp: orderTrackingOutForDeliveryTimestamp(
+          order.status,
+          rideStartedAt,
+        ),
       ),
       _TimelineStepData(
         title: l10n.delivered,

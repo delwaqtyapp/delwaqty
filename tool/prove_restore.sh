@@ -111,9 +111,17 @@ awk '/^ALTER TABLE (ONLY )?public\./ {t=$NF; sub(/^public\./,"",t); gsub(/"/,"",
      /ADD CONSTRAINT .* FOREIGN KEY .* REFERENCES auth\.users[(]/ {for(i=1;i<=NF;i++) if($i=="CONSTRAINT") {c=$(i+1); gsub(/"/,"",c); print t "\t" c}}' \
   "$WORK/dump.sql" | sort -u > "$WORK/auth_fks.tsv"
 FK=$(wc -l < "$WORK/auth_fks.tsv" | tr -d ' ')
-awk -F'\t' 'NR==FNR {drop[$1 "\t" $2]=1; next}
-     / FK CONSTRAINT public / {n=split($0,a," "); for(i=1;i<=n;i++) if(a[i]=="public" && a[i-1]=="CONSTRAINT" && a[i-2]=="FK") {if ((a[i+1] "\t" a[i+2]) in drop) {next}}}
-     {print}' "$WORK/auth_fks.tsv" "$WORK/list.noschema" > "$WORK/list.filtered"
+# NR==FNR cannot tell an empty first file from the second file's records: with zero
+# auth FKs every list line is swallowed as a drop entry, GONE comes out as the whole
+# list, and the count check below refuses a sound dump. Zero FKs means zero filtering,
+# said out loud instead of left for awk to misread.
+if [ "$FK" -eq 0 ]; then
+  cp "$WORK/list.noschema" "$WORK/list.filtered"
+else
+  awk -F'\t' 'NR==FNR {drop[$1 "\t" $2]=1; next}
+       / FK CONSTRAINT public / {n=split($0,a," "); for(i=1;i<=n;i++) if(a[i]=="public" && a[i-1]=="CONSTRAINT" && a[i-2]=="FK") {if ((a[i+1] "\t" a[i+2]) in drop) {next}}}
+       {print}' "$WORK/auth_fks.tsv" "$WORK/list.noschema" > "$WORK/list.filtered"
+fi
 GONE=$(( $(wc -l < "$WORK/list.noschema") - $(wc -l < "$WORK/list.filtered") ))
 # THE MEASUREMENT IS PRINTED BEFORE ANY REFUSAL. EXPECTED_AUTH_FKS is a constant that was carried
 # over from a proof that had never run; if the real number differs, this run must hand over the

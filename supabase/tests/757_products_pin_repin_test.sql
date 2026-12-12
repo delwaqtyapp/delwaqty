@@ -3,8 +3,10 @@
 -- products pin + access surface only); nothing is written except a
 -- re-pin inside the rolled-back transaction (§4). Verifies: no 471 pin
 -- drifts, the products pin row equals the live md5, the security
--- invariants the A0 guards (RLS on, FORCE RLS off, the exact 5-policy
--- set + each policy body carrying its owner-restriction predicate
+-- invariants the A0 guards (RLS on, FORCE RLS off, the exact 7-policy
+-- set (the 5 marketplace policies plus 1355's two restrictive
+-- medicine policies) + each policy body carrying its
+-- owner-restriction predicate
 -- (DT-28 substring body assertion), anon nothing incl.
 -- TRUNCATE/REFERENCES/TRIGGER, authenticated SELECT(id) only;
 -- authenticated INSERT/UPDATE/DELETE are the intended
@@ -140,10 +142,24 @@ BEGIN
   IF has_table_privilege('authenticated', 'public.products', 'TRUNCATE') THEN
     RAISE EXCEPTION '§3: authenticated has a table TRUNCATE privilege on public.products';
   END IF;
+  -- 1355 added the two restrictive medicine policies to this set: a
+  -- medicine row is readable by no customer and by no anon caller,
+  -- whatever the permissive SELECT policy says. The set is named in
+  -- full here so a policy arriving or leaving still fails by name.
   IF (SELECT COALESCE(string_agg(policyname || ':' || cmd, ',' ORDER BY policyname, cmd), '<none>')
         FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products')
-     <> 'Merchant owners can manage products:ALL,Products are viewable by everyone:SELECT,products_delete_merchant:DELETE,products_insert_merchant:INSERT,products_update_merchant:UPDATE' THEN
-    RAISE EXCEPTION '§3: products policy set differs from the expected 5 policies';
+     <> 'Merchant owners can manage products:ALL,Products are viewable by everyone:SELECT,products_delete_merchant:DELETE,products_insert_merchant:INSERT,products_no_medicine_to_anon:SELECT,products_no_medicine_to_customers:SELECT,products_update_merchant:UPDATE' THEN
+    RAISE EXCEPTION '§3: products policy set differs from the expected 7 policies';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products'
+                  AND policyname = 'products_no_medicine_to_customers' AND permissive = 'RESTRICTIVE'
+                  AND qual LIKE '%_pharmacy_merchant_owner%' AND qual LIKE '%is_medicine%') THEN
+    RAISE EXCEPTION '§3: products medicine policy body weakened (missing _pharmacy_merchant_owner/is_medicine)';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'products'
+                  AND policyname = 'products_no_medicine_to_anon' AND permissive = 'RESTRICTIVE'
+                  AND qual LIKE '%is_medicine%') THEN
+    RAISE EXCEPTION '§3: products anon medicine policy body weakened (missing is_medicine)';
   END IF;
   -- Policy BODY assertion (DT-28; closes CodeRabbit NOTE 2 /
   -- CWE-863). Mirrors the A0 body assertion exactly: each

@@ -9,6 +9,15 @@ namespace Delwaqty.Pos.Core.Import
     /// The import's first real user: it writes applied rows into the till's own catalogue, in one
     /// transaction, and reads that catalogue back for the re-read apply does before it writes.
     ///
+    /// This sink writes THIS DEVICE first: a created product is published by the
+    /// launch sweep (#1848), an update to a platform product stays local until its
+    /// push lands, and the screens say which is which. What it writes must survive
+    /// the sync pull that runs on
+    /// every launch - a created product gets a "local-" id (the prefix a full pull never
+    /// removes, same as ProductCreator's offline items), and an update records the fields
+    /// it filled in as the row's ImportOverride, which a pull re-applies instead of
+    /// reverting and which keeps the row when the server does not return it.
+    ///
     /// This sink is the catalogue the cashier has today, which has nowhere to put the five
     /// pharmacy columns - so it is the sink for a shop whose import already refused a pharmacy
     /// file. It answers false to both capabilities, so a pharmacy row and a picture that lives in
@@ -23,7 +32,13 @@ namespace Delwaqty.Pos.Core.Import
 
         /// <summary>
         /// <paramref name="newId"/> supplies the id of a product the import creates. The default is
-        /// a new guid; a test passes its own so an id it asserts on is the id it chose.
+        /// a "local-" id: the import writes the till's catalogue first, and a local- id is the
+        /// mark the publish sweep (LocalDataAdoption.UnpublishedProducts) and the full pull
+        /// (PullApplier) both read - the sweep creates the product on the platform under the
+        /// shop, where the customer app reads it, and the pull leaves it alone until then.
+        /// A plain guid would read as a server id nobody issued: never published, and deleted
+        /// from the till by the first full pull. A test passes its own id so an id it asserts
+        /// on is the id it chose.
         /// </summary>
         public LocalCatalogImportSink(RetailCatalogCache cache, Func<string> newId) : this(cache, newId, null) { }
 
@@ -35,7 +50,7 @@ namespace Delwaqty.Pos.Core.Import
         {
             if (cache == null) throw new ArgumentNullException("cache");
             _cache = cache;
-            _newId = newId ?? (() => Guid.NewGuid().ToString());
+            _newId = newId ?? (() => "local-" + Guid.NewGuid().ToString("N"));
             _pictureStore = string.IsNullOrEmpty(pictureStore) ? PictureStore : pictureStore;
         }
 
@@ -116,9 +131,17 @@ namespace Delwaqty.Pos.Core.Import
         public string Create(ImportRow row)
         {
             var id = _newId();
+            // The prefix is the survival rule, not a naming taste: a full pull
+            // removes every cached id the server does not return except "local-"
+            // ones, and an imported product is by definition not on the server
+            // yet. Enforce it here so no id source can mint a product the first
+            // restart deletes.
+            if (string.IsNullOrEmpty(id) || !id.StartsWith("local-", StringComparison.Ordinal))
+                id = "local-" + (string.IsNullOrEmpty(id) ? Guid.NewGuid().ToString("N") : id);
             var product = ToProduct(id, row, null);
             var picture = StorePicture(row);
             if (picture != null) product.ImageUrl = picture;
+            product.ImportOverride = ImportOverride.Merge(null, CreatedFields(product));
             _cache.Upsert(product);
             return id;
         }
@@ -131,7 +154,50 @@ namespace Delwaqty.Pos.Core.Import
             var product = ToProduct(productId, row, existing);
             var picture = StorePicture(row);
             if (picture != null) product.ImageUrl = picture;
+            // Record exactly the fields this row filled in: a pull re-applies
+            // them over the server's older values instead of reverting the
+            // import silently, and a field the file left blank stays the
+            // server's to change.
+            product.ImportOverride = ImportOverride.Merge(existing.ImportOverride, FilledFields(row, product));
             _cache.Upsert(product);
+        }
+
+        /// <summary>Every value a created product carries, as its import override.</summary>
+        private static Dictionary<string, object> CreatedFields(RetailProduct p)
+        {
+            var fields = new Dictionary<string, object>
+            {
+                { "price", p.Price },
+                { "stock", p.Stock },
+                { "available", p.Available },
+            };
+            if (p.Name != null) fields["name"] = p.Name;
+            if (p.NameAr != null) fields["name_ar"] = p.NameAr;
+            if (p.Category != null) fields["category"] = p.Category;
+            if (p.Unit != null) fields["unit"] = p.Unit;
+            if (p.Barcode != null) fields["barcode"] = p.Barcode;
+            if (p.Sku != null) fields["sku"] = p.Sku;
+            if (p.ImageUrl != null) fields["image_url"] = p.ImageUrl;
+            if (p.CompareAtPrice != null) fields["compare_at_price"] = p.CompareAtPrice;
+            return fields;
+        }
+
+        /// <summary>The fields an update row actually filled in (blank = untouched).</summary>
+        private static Dictionary<string, object> FilledFields(ImportRow row, RetailProduct p)
+        {
+            var fields = new Dictionary<string, object>();
+            if (row.NameEn != null) fields["name"] = p.Name;
+            if (row.NameAr != null) fields["name_ar"] = p.NameAr;
+            if (row.Category != null) fields["category"] = p.Category;
+            if (row.Unit != null) fields["unit"] = p.Unit;
+            if (row.Barcode != null) fields["barcode"] = p.Barcode;
+            if (row.Sku != null) fields["sku"] = p.Sku;
+            if (row.ImageRef != null) fields["image_url"] = p.ImageUrl;
+            if (row.Price != null) fields["price"] = p.Price;
+            if (row.CompareAtPrice != null) fields["compare_at_price"] = p.CompareAtPrice;
+            if (row.Stock != null) fields["stock"] = p.Stock;
+            if (row.Available != null) fields["available"] = p.Available;
+            return fields;
         }
 
         private static CatalogProductRecord ToRecord(RetailProduct p)

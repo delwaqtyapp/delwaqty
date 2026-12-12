@@ -16,8 +16,16 @@ namespace Delwaqty.Pos.Core.Catalog
     {
         private readonly SqliteConnection _db;
 
+        /// <summary>The catalogue file. PosLocalDb ATTACHes it so a sale
+        /// commit decrements local stock in the SAME transaction as the
+        /// outbox op and the journal row (internal test 2026-12-11,
+        /// defect 6) instead of leaving the shown balance stale until a
+        /// pull overwrites it.</summary>
+        public string DbPath { get; private set; }
+
         public RetailCatalogCache(string path)
         {
+            DbPath = path;
             var cs = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
             // Pooling disabled: a pooled handle keeps the .db file locked after
             // Dispose on Windows, breaking migrations (File.Move), teardown and any
@@ -33,7 +41,7 @@ namespace Delwaqty.Pos.Core.Catalog
                     " id TEXT PRIMARY KEY, name TEXT, name_ar TEXT, price REAL NOT NULL DEFAULT 0," +
                     " stock REAL, barcode TEXT, search_norm TEXT, updated_at TEXT," +
                     " category TEXT, unit TEXT, compare_at_price REAL, image_url TEXT, sku TEXT," +
-                    " available INTEGER NOT NULL DEFAULT 1);" +
+                    " available INTEGER NOT NULL DEFAULT 1, import_override TEXT);" +
                     "CREATE INDEX IF NOT EXISTS products_norm ON products(search_norm);";
                 cmd.ExecuteNonQuery();
             }
@@ -53,12 +61,13 @@ namespace Delwaqty.Pos.Core.Catalog
         {
             { "category", "TEXT" }, { "unit", "TEXT" }, { "compare_at_price", "REAL" },
             { "image_url", "TEXT" }, { "sku", "TEXT" }, { "available", "INTEGER NOT NULL DEFAULT 1" },
+            { "import_override", "TEXT" },
         };
 
         /// <summary>The column list every product SELECT returns, in the order Read() expects.</summary>
         private const string Columns =
             "id, name, name_ar, price, stock, barcode, search_norm, updated_at," +
-            " category, unit, compare_at_price, image_url, sku, available";
+            " category, unit, compare_at_price, image_url, sku, available, import_override";
 
         /// <summary>
         /// A till that was already installed has a products table without these columns, and
@@ -94,9 +103,9 @@ namespace Delwaqty.Pos.Core.Catalog
                 cmd.CommandText =
                     "INSERT OR REPLACE INTO products" +
                     " (id, name, name_ar, price, stock, barcode, search_norm, updated_at," +
-                    "  category, unit, compare_at_price, image_url, sku, available)" +
+                    "  category, unit, compare_at_price, image_url, sku, available, import_override)" +
                     " VALUES ($id, $name, $ar, $price, $stock, $bc, $norm, $upd," +
-                    "  $cat, $unit, $cmp, $img, $sku, $avail);";
+                    "  $cat, $unit, $cmp, $img, $sku, $avail, $imp);";
                 cmd.Parameters.AddWithValue("$id", p.Id ?? "");
                 cmd.Parameters.AddWithValue("$name", (object)p.Name ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("$ar", (object)p.NameAr ?? DBNull.Value);
@@ -112,6 +121,7 @@ namespace Delwaqty.Pos.Core.Catalog
                 cmd.Parameters.AddWithValue("$img", (object)p.ImageUrl ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("$sku", (object)p.Sku ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("$avail", p.Available ? 1 : 0);
+                cmd.Parameters.AddWithValue("$imp", (object)p.ImportOverride ?? DBNull.Value);
                 cmd.ExecuteNonQuery();
             }
         }
@@ -292,6 +302,7 @@ namespace Delwaqty.Pos.Core.Catalog
                 ImageUrl = r.IsDBNull(11) ? null : r.GetString(11),
                 Sku = r.IsDBNull(12) ? null : r.GetString(12),
                 Available = r.IsDBNull(13) ? true : r.GetInt64(13) != 0,
+                ImportOverride = r.IsDBNull(14) ? null : r.GetString(14),
             };
         }
 

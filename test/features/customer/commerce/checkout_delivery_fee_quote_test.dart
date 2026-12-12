@@ -418,7 +418,11 @@ void main() {
     final couponField = find.byWidgetPredicate(
       (w) => w is TextField && w.decoration?.hintText == l10n.enterCouponCode,
     );
-    await tester.scrollUntilVisible(couponField, 200);
+    await tester.scrollUntilVisible(
+      couponField,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
 
     // Free delivery discounts the quoted fee (24), not the base (15).

@@ -343,6 +343,13 @@ String? _serverCodeErrorText(AppLocalizations l10n, Object? error) {
   if (raw.contains('IDEMPOTENCY_MISMATCH')) {
     return l10n.checkoutIdempotencyMismatch;
   }
+  // 1303: a promotion with no branch. The server's own text names the machine
+  // reason ("REGION_REQUIRED: promoting a member to admin needs the branch the
+  // admin will run"), which is written for the database; the screen owes the
+  // person a sentence they can act on.
+  if (raw.contains('REGION_REQUIRED')) {
+    return l10n.adminPromoteRegionRequired;
+  }
   return null;
 }
 

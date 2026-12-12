@@ -304,3 +304,11 @@
 # p_tip) leave live. Its guards read those bodies and refuse on any other
 # state.
 1372 requires 392 749
+
+# 1374 anchor-patches the create_order body 526 leaves live as patched by
+# 672 (platform fallback inside the reach guard), 788 (12-arg recipient
+# signature) and 941, whose A0 pins the pre-941 body by prosrc length+md5:
+# applying 1374 before 941 would move that body and brick the pin. On any
+# earlier state an anchor is absent and the file refuses.
+1374 requires 526 672 788 941
+

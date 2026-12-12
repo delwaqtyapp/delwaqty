@@ -294,3 +294,21 @@
 # pharmacy type 1207. On any earlier state an anchor is absent and the
 # file refuses.
 1355 requires 412 477 554 603 635 652 690 789 1000 1115 1207 1252 1264
+
+# 1356 reads the decide predicate and the license table 1355 leaves
+# live; without 1355 the function it gates on does not exist.
+1356 requires 1355
+
+# 1372 closes the two server tip-recording paths 749 (driver_record_tip +
+# its authenticated EXECUTE grant) and 392 as re-emitted by 424b (rate_ride
+# p_tip) leave live. Its guards read those bodies and refuse on any other
+# state.
+1372 requires 392 749
+
+# 1374 anchor-patches the create_order body 526 leaves live as patched by
+# 672 (platform fallback inside the reach guard), 788 (12-arg recipient
+# signature) and 941, whose A0 pins the pre-941 body by prosrc length+md5:
+# applying 1374 before 941 would move that body and brick the pin. On any
+# earlier state an anchor is absent and the file refuses.
+1374 requires 526 672 788 941
+

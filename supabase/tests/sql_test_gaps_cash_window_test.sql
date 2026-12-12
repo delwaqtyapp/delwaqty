@@ -186,53 +186,71 @@ BEGIN
 END $do$;
 $s2$, '1-14 empty wallet: zero exact, warning + notice, 12:00 boundary, offline sweep');
 
--- ══════════ 1-15: tip — 100% separate line, fractional, zero/negative refused ══════════
+-- ══════════ 1-15: tip — off-platform (Founder correction 2026-12-12;
+-- server closure 1372): every recording attempt is refused and
+-- writes nothing, whatever the amount ══════════
 SELECT lives_ok($s3$
 DO $do$
 DECLARE
   c uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='c');
   m1 uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='m1');
   d1 uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='d1');
-  o uuid; v jsonb; v_bal numeric;
+  o uuid; v jsonb; v_bal numeric; v_refused boolean;
 BEGIN
   o := gen_random_uuid();
   INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,payment_method,subtotal,delivery_fee,total_amount)
   VALUES (o,c,m1,d1,'delivered','pending','cash',220,15,235);
   SELECT COALESCE((SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1),0) INTO v_bal;
-  -- fractional tip rounds to piastres and lands 100% on the separate ledger
+  -- a fractional tip attempt is refused and lands nowhere
   PERFORM set_config('request.jwt.claim.sub',c::text,true);
   PERFORM set_config('role','authenticated',true);
-  v := public.driver_record_tip(o,7.777,'customer');
+  v_refused := false;
+  BEGIN
+    v := public.driver_record_tip(o,7.777,'customer');
+    v_refused := COALESCE((v->>'ok')::boolean,true) = false AND COALESCE(v->>'code','') = 'TIPS_OFF_PLATFORM';
+  EXCEPTION WHEN insufficient_privilege THEN v_refused := true;
+  END;
   PERFORM set_config('role','none',true);
-  IF NOT coalesce((v->>'ok')::boolean,false) THEN
-    RAISE EXCEPTION '1-15: fractional tip must post, got %', v::text;
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '1-15: tip recording must be refused, got %', COALESCE(v::text,'<no result>');
   END IF;
-  IF (SELECT amount FROM public.driver_tips_ledger WHERE driver_id=d1 AND order_id=o AND source='customer') <> 7.78 THEN
-    RAISE EXCEPTION '1-15: tip 7.777 must land as 7.78 on the tips ledger';
+  IF EXISTS (SELECT 1 FROM public.driver_tips_ledger WHERE order_id=o) THEN
+    RAISE EXCEPTION '1-15: a refused tip wrote a tips-ledger row';
   END IF;
   IF EXISTS (SELECT 1 FROM public.driver_commission_ledger WHERE driver_id=d1 AND order_id=o) THEN
-    RAISE EXCEPTION '1-15: a tip must write no commission-ledger row';
+    RAISE EXCEPTION '1-15: a tip attempt wrote a commission-ledger row';
   END IF;
   IF COALESCE((SELECT balance FROM public.driver_commission_accounts WHERE driver_id=d1),0) <> v_bal THEN
-    RAISE EXCEPTION '1-15: a tip must not move the commission balance';
+    RAISE EXCEPTION '1-15: a tip attempt moved the commission balance';
   END IF;
-  -- zero and negative are refused by name and write nothing
+  -- zero and negative attempts are refused the same way and write nothing
   PERFORM set_config('request.jwt.claim.sub',c::text,true);
   PERFORM set_config('role','authenticated',true);
-  v := public.driver_record_tip(o,0,'merchant');
-  IF v->>'code' IS DISTINCT FROM 'INVALID_AMOUNT' THEN
-    RAISE EXCEPTION '1-15: zero tip must refuse INVALID_AMOUNT, got %', v::text;
+  v_refused := false;
+  BEGIN
+    v := public.driver_record_tip(o,0,'merchant');
+    v_refused := COALESCE((v->>'ok')::boolean,true) = false AND COALESCE(v->>'code','') = 'TIPS_OFF_PLATFORM';
+  EXCEPTION WHEN insufficient_privilege THEN v_refused := true;
+  END;
+  IF NOT v_refused THEN
+    PERFORM set_config('role','none',true);
+    RAISE EXCEPTION '1-15: zero tip recording must be refused, got %', COALESCE(v::text,'<no result>');
   END IF;
-  v := public.driver_record_tip(o,-5,'merchant');
+  v_refused := false;
+  BEGIN
+    v := public.driver_record_tip(o,-5,'merchant');
+    v_refused := COALESCE((v->>'ok')::boolean,true) = false AND COALESCE(v->>'code','') = 'TIPS_OFF_PLATFORM';
+  EXCEPTION WHEN insufficient_privilege THEN v_refused := true;
+  END;
   PERFORM set_config('role','none',true);
-  IF v->>'code' IS DISTINCT FROM 'INVALID_AMOUNT' THEN
-    RAISE EXCEPTION '1-15: negative tip must refuse INVALID_AMOUNT, got %', v::text;
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '1-15: negative tip recording must be refused, got %', COALESCE(v::text,'<no result>');
   END IF;
-  IF EXISTS (SELECT 1 FROM public.driver_tips_ledger WHERE order_id=o AND source='merchant') THEN
-    RAISE EXCEPTION '1-15: refused tips must write no ledger row';
+  IF EXISTS (SELECT 1 FROM public.driver_tips_ledger WHERE order_id=o) THEN
+    RAISE EXCEPTION '1-15: refused tips wrote a ledger row';
   END IF;
 END $do$;
-$s3$, '1-15 tip: 100% separate line, fractional rounding, zero/negative refused');
+$s3$, '1-15 tip: off-platform — recording refused for every amount, nothing written');
 
 -- ══════════ 1-16: commission 7%/3% — exact balance, one piastre under,
 -- fractional rounding, missing rate row refuses loudly ══════════
@@ -514,3 +532,4 @@ $s6d$, '1-18 extension: grant on closed obligation refuses INVALID_STATE');
 
 SELECT * FROM finish();
 ROLLBACK;
+

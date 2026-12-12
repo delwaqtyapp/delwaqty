@@ -67,8 +67,8 @@ abstract class AppLocalizations {
 
   final String localeName;
 
-  static AppLocalizations of(BuildContext context) {
-    return Localizations.of<AppLocalizations>(context, AppLocalizations)!;
+  static AppLocalizations? of(BuildContext context) {
+    return Localizations.of<AppLocalizations>(context, AppLocalizations);
   }
 
   static const LocalizationsDelegate<AppLocalizations> delegate =
@@ -5275,18 +5275,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Bonus'**
   String get bonus;
-
-  /// No description provided for @tip.
-  ///
-  /// In en, this message translates to:
-  /// **'Tip'**
-  String get tip;
-
-  /// No description provided for @tipRecentTransactions.
-  ///
-  /// In en, this message translates to:
-  /// **'Tips (last 20 transactions)'**
-  String get tipRecentTransactions;
 
   /// No description provided for @withdrawalType.
   ///
@@ -10820,7 +10808,7 @@ abstract class AppLocalizations {
   /// **'Net earnings (recent trips)'**
   String get driverNetEarningsRecent;
 
-  /// Driver financial center: trip rows only, net of commission (excludes bonus, tips and adjustments); the total card is the honest net figure
+  /// Driver financial center: trip rows only, net of commission (excludes bonus and adjustments); the total card is the honest net figure
   ///
   /// In en, this message translates to:
   /// **'Trip earnings (net)'**
@@ -10832,7 +10820,7 @@ abstract class AppLocalizations {
   /// **'Adjustments (corrections)'**
   String get driverEarningsAdjustments;
 
-  /// Driver financial center: trip + bonus + tips + adjustments over all rows (migration 617)
+  /// Driver financial center: trip + bonus + adjustments over all rows (migration 617)
   ///
   /// In en, this message translates to:
   /// **'Total earnings'**
@@ -17333,7 +17321,7 @@ abstract class AppLocalizations {
   /// No description provided for @cashierLicenseAdminOnly.
   ///
   /// In en, this message translates to:
-  /// **'Paid licenses are issued by an admin.'**
+  /// **'Paid licenses are issued by the platform owner only.'**
   String get cashierLicenseAdminOnly;
 
   /// No description provided for @cashierLicenseNotAllowed.
@@ -17725,11 +17713,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cash handover recorded'**
   String get adminReturnHanded;
-
-
-
-
-
 
   /// No description provided for @adminRefundRequests.
   ///
@@ -24652,32 +24635,354 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ask the shop for one more hour'**
   String get remittanceExtRequestButton;
+
+  /// No description provided for @remittanceQrTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hand cash to the merchant'**
   String get remittanceQrTitle;
 
+  /// No description provided for @remittanceScanHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the QR the merchant shows after counting the cash, or type the code. This scan is what closes your obligation.'**
   String get remittanceScanHint;
 
+  /// No description provided for @remittanceEnterCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Remittance code'**
   String get remittanceEnterCode;
 
+  /// No description provided for @remittanceSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash handed over and the obligation is closed.'**
   String get remittanceSuccess;
 
+  /// No description provided for @remittanceTokenInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'That code is not valid. Ask the merchant to show a new QR.'**
   String get remittanceTokenInvalid;
 
+  /// No description provided for @remittanceTokenExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'That QR expired. Ask the merchant to show a new one.'**
   String get remittanceTokenExpired;
 
+  /// No description provided for @remittanceNoObligations.
+  ///
+  /// In en, this message translates to:
+  /// **'There is no open cash obligation to settle right now.'**
   String get remittanceNoObligations;
 
+  /// No description provided for @remittanceAmountTooHigh.
+  ///
+  /// In en, this message translates to:
+  /// **'The amount is more than the open obligation. Recount with the merchant.'**
   String get remittanceAmountTooHigh;
 
+  /// No description provided for @remittanceNotDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'This account is not a captain account.'**
   String get remittanceNotDriver;
 
+  /// No description provided for @remittanceMerchantTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Receive cash from the captain'**
   String get remittanceMerchantTitle;
 
+  /// No description provided for @remittanceAmountHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Count the cash the captain handed over, enter the actual amount, then show the QR for him to scan.'**
   String get remittanceAmountHint;
 
+  /// No description provided for @remittanceCreateQr.
+  ///
+  /// In en, this message translates to:
+  /// **'Create remittance QR'**
   String get remittanceCreateQr;
 
+  /// No description provided for @remittanceQrValidHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The QR is valid for 10 minutes and single-use.'**
   String get remittanceQrValidHint;
 
+  /// No description provided for @pharmacyLicenseTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pharmacy license'**
+  String get pharmacyLicenseTitle;
+
+  /// No description provided for @pharmacyLicenseOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Pharmacy license'**
+  String get pharmacyLicenseOpen;
+
+  /// No description provided for @pharmacyLicenseIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Only a pharmacy with an approved license proof may sell medicine or use the cashier for it. Submit your license proof here; approval opens the gate, and a rejection tells you why.'**
+  String get pharmacyLicenseIntro;
+
+  /// No description provided for @pharmacyLicenseStatusNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No proof submitted yet'**
+  String get pharmacyLicenseStatusNone;
+
+  /// No description provided for @pharmacyLicenseStatusSubmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Under review'**
+  String get pharmacyLicenseStatusSubmitted;
+
+  /// No description provided for @pharmacyLicenseStatusApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved'**
+  String get pharmacyLicenseStatusApproved;
+
+  /// No description provided for @pharmacyLicenseStatusRevoked.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoked'**
+  String get pharmacyLicenseStatusRevoked;
+
+  /// No description provided for @pharmacyLicenseStatusRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected — submit a new proof'**
+  String get pharmacyLicenseStatusRejected;
+
+  /// No description provided for @pharmacyLicenseStatusExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Expired — submit a new proof'**
+  String get pharmacyLicenseStatusExpired;
+
+  /// No description provided for @pharmacyLicenseStatusInactive.
+  ///
+  /// In en, this message translates to:
+  /// **'The approval is not in force right now — submit a new proof'**
+  String get pharmacyLicenseStatusInactive;
+
+  /// No description provided for @pharmacyLicenseNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'License number'**
+  String get pharmacyLicenseNumber;
+
+  /// No description provided for @pharmacyLicenseNumberValue.
+  ///
+  /// In en, this message translates to:
+  /// **'License number: {number}'**
+  String pharmacyLicenseNumberValue(String number);
+
+  /// No description provided for @pharmacyLicenseExpiresOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires {date}'**
+  String pharmacyLicenseExpiresOn(String date);
+
+  /// No description provided for @pharmacyLicenseReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason: {reason}'**
+  String pharmacyLicenseReason(String reason);
+
+  /// No description provided for @pharmacyLicensePickProof.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the license proof file'**
+  String get pharmacyLicensePickProof;
+
+  /// No description provided for @pharmacyLicensePickProofFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the license number and choose the proof file first'**
+  String get pharmacyLicensePickProofFirst;
+
+  /// No description provided for @pharmacyLicenseSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Submit for review'**
+  String get pharmacyLicenseSubmit;
+
+  /// No description provided for @pharmacyLicenseSubmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Proof submitted for review'**
+  String get pharmacyLicenseSubmitted;
+
+  /// No description provided for @pharmacyLicenseSubmitConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Review before you send'**
+  String get pharmacyLicenseSubmitConfirmTitle;
+
+  /// No description provided for @pharmacyLicenseSubmitConfirmFile.
+  ///
+  /// In en, this message translates to:
+  /// **'File: {file}'**
+  String pharmacyLicenseSubmitConfirmFile(String file);
+
+  /// No description provided for @pharmacyLicenseSubmitConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'They will be sent for review. Sure?'**
+  String get pharmacyLicenseSubmitConfirmBody;
+
+  /// No description provided for @pharmacyLicenseViewProof.
+  ///
+  /// In en, this message translates to:
+  /// **'View proof'**
+  String get pharmacyLicenseViewProof;
+
+  /// No description provided for @pharmacyLicenseInvalidNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'The license number is too short'**
+  String get pharmacyLicenseInvalidNumber;
+
+  /// No description provided for @pharmacyLicenseInvalidDocument.
+  ///
+  /// In en, this message translates to:
+  /// **'The proof file could not be accepted'**
+  String get pharmacyLicenseInvalidDocument;
+
+  /// No description provided for @pharmacyLicenseProofTypeNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'That file is not accepted — the proof must be a PDF or an image (JPG, PNG or WebP)'**
+  String get pharmacyLicenseProofTypeNotAllowed;
+
+  /// No description provided for @pharmacyLicenseProofTooBig.
+  ///
+  /// In en, this message translates to:
+  /// **'The file is larger than 10 MB — choose a smaller file'**
+  String get pharmacyLicenseProofTooBig;
+
+  /// No description provided for @pharmacyLicenseNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the shop owner can submit the proof'**
+  String get pharmacyLicenseNotAllowed;
+
+  /// No description provided for @pharmacyLicenseFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Try again'**
+  String get pharmacyLicenseFailed;
+
+  /// No description provided for @pharmacyLicenseAdminTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pharmacy licenses'**
+  String get pharmacyLicenseAdminTitle;
+
+  /// No description provided for @pharmacyLicenseAdminNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing in this queue'**
+  String get pharmacyLicenseAdminNone;
+
+  /// No description provided for @pharmacyLicenseAdminApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve'**
+  String get pharmacyLicenseAdminApprove;
+
+  /// No description provided for @pharmacyLicenseAdminReject.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject'**
+  String get pharmacyLicenseAdminReject;
+
+  /// No description provided for @pharmacyLicenseAdminRevoke.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke'**
+  String get pharmacyLicenseAdminRevoke;
+
+  /// No description provided for @pharmacyLicenseAdminReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason'**
+  String get pharmacyLicenseAdminReason;
+
+  /// No description provided for @pharmacyLicenseAdminReasonOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason (optional)'**
+  String get pharmacyLicenseAdminReasonOptional;
+
+  /// No description provided for @pharmacyLicenseAdminExpiryOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Expiry date (optional)'**
+  String get pharmacyLicenseAdminExpiryOptional;
+
+  /// No description provided for @pharmacyLicenseAdminDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get pharmacyLicenseAdminDone;
+
+  /// No description provided for @pharmacyLicenseAdminNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'You cannot decide this shop\'s proof'**
+  String get pharmacyLicenseAdminNotAllowed;
+
+  /// No description provided for @pharmacyLicenseAdminReasonRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'A reason is required'**
+  String get pharmacyLicenseAdminReasonRequired;
+
+  /// No description provided for @pharmacyLicenseAdminInvalidExpiry.
+  ///
+  /// In en, this message translates to:
+  /// **'The expiry date is already past'**
+  String get pharmacyLicenseAdminInvalidExpiry;
+
+  /// No description provided for @pharmacyLicenseAdminAlreadyDecided.
+  ///
+  /// In en, this message translates to:
+  /// **'This proof was already decided'**
+  String get pharmacyLicenseAdminAlreadyDecided;
+
+  /// No description provided for @pharmacyLicenseAdminNotSubmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'No proof is waiting for this shop'**
+  String get pharmacyLicenseAdminNotSubmitted;
+
+  /// No description provided for @pharmacyLicenseAdminNotApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'This license is not approved'**
+  String get pharmacyLicenseAdminNotApproved;
+
+  /// No description provided for @pharmacyLicenseAdminFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Try again'**
+  String get pharmacyLicenseAdminFailed;
+
+  /// No description provided for @pharmacyLicenseAdminVersionChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The proof changed after you saw it — review it again before deciding'**
+  String get pharmacyLicenseAdminVersionChanged;
 }
 
 class _AppLocalizationsDelegate

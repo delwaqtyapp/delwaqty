@@ -199,6 +199,12 @@ windows-cashier lane (r24)
 # refused here, and moving it into [section: lanes] is a separate decision.
 tip-removal lane
 
+# `pharmacy-1903-rebuild lane` produces #1906 (1355 rebuild: pharmacy import
+# gate, open-cart check, activation stamp over merged #1902). Producer-only,
+# not a signer: a GO naming it as APPROVED BY is refused here, and moving it
+# into [section: lanes] is a separate decision.
+pharmacy-1903-rebuild lane
+
 # Deleted, not moved, and refused if a verdict uses it again:
 #
 #   749 attribution fix          a commit subject, never an identity. A commit subject in a

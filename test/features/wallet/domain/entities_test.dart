@@ -7,13 +7,14 @@ void main() {
 
   group('TransactionType', () {
     test('enum has all values', () {
-      expect(TransactionType.values.length, 6);
+      // Five values and no tip: a tip is cash outside the platform and
+      // is never recorded (Founder correction 2026-12-12).
+      expect(TransactionType.values.length, 5);
       expect(TransactionType.topup.name, 'topup');
       expect(TransactionType.payment.name, 'payment');
       expect(TransactionType.refund.name, 'refund');
       expect(TransactionType.withdrawal.name, 'withdrawal');
       expect(TransactionType.transfer.name, 'transfer');
-      expect(TransactionType.tip.name, 'tip');
     });
   });
 

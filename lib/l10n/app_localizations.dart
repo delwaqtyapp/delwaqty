@@ -18980,6 +18980,108 @@ abstract class AppLocalizations {
   /// **'Only active customer accounts can send this request.'**
   String get workWithUsErrNotEligible;
 
+  /// No description provided for @workWithUsAreaAdminTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Area operations manager'**
+  String get workWithUsAreaAdminTitle;
+
+  /// No description provided for @workWithUsAreaAdminBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'The fourth and last option'**
+  String get workWithUsAreaAdminBadge;
+
+  /// No description provided for @workWithUsAreaAdminWhatTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'What is the job?'**
+  String get workWithUsAreaAdminWhatTitle;
+
+  /// No description provided for @workWithUsAreaAdminWhatBody.
+  ///
+  /// In en, this message translates to:
+  /// **'You follow up merchants, captains and orders in your area and help solve daily problems so the service runs well.'**
+  String get workWithUsAreaAdminWhatBody;
+
+  /// No description provided for @workWithUsAreaAdminNeedsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'What do you need?'**
+  String get workWithUsAreaAdminNeedsTitle;
+
+  /// No description provided for @workWithUsAreaAdminNeedsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'A valid national ID photo, and the area you will work in.'**
+  String get workWithUsAreaAdminNeedsBody;
+
+  /// No description provided for @workWithUsAreaAdminRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose your area'**
+  String get workWithUsAreaAdminRegion;
+
+  /// No description provided for @workWithUsAreaAdminRegionRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose your area first.'**
+  String get workWithUsAreaAdminRegionRequired;
+
+  /// No description provided for @workWithUsAreaAdminRegionInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a city, markaz or area.'**
+  String get workWithUsAreaAdminRegionInvalid;
+
+  /// No description provided for @workWithUsAreaAdminWhyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Why do you want to work with us?'**
+  String get workWithUsAreaAdminWhyTitle;
+
+  /// No description provided for @workWithUsAreaAdminWhyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Write in your own words. There is no wrong answer.'**
+  String get workWithUsAreaAdminWhyHint;
+
+  /// No description provided for @workWithUsAreaAdminWhyTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'Write 600 characters or less.'**
+  String get workWithUsAreaAdminWhyTooLong;
+
+  /// No description provided for @workWithUsAreaAdminTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'I agree to the area operations manager terms.'**
+  String get workWithUsAreaAdminTerms;
+
+  /// No description provided for @workWithUsAreaAdminTermsRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Please agree to the terms first.'**
+  String get workWithUsAreaAdminTermsRequired;
+
+  /// No description provided for @workWithUsAreaAdminReviewNote.
+  ///
+  /// In en, this message translates to:
+  /// **'We will review your request and call you on the same number.'**
+  String get workWithUsAreaAdminReviewNote;
+
+  /// No description provided for @workWithUsAreaAdminAlready.
+  ///
+  /// In en, this message translates to:
+  /// **'You are already an area manager.'**
+  String get workWithUsAreaAdminAlready;
+
+  /// No description provided for @workRequestFieldWhy.
+  ///
+  /// In en, this message translates to:
+  /// **'Why they want to work with us'**
+  String get workRequestFieldWhy;
+
   /// No description provided for @workWithUsRejectedReason.
   ///
   /// In en, this message translates to:

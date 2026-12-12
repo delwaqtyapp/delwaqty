@@ -193,6 +193,12 @@ platform-link lane (cashier as shop door)
 cashier/admin lane
 windows-cashier lane (r24)
 
+# `tip-removal lane` produces the tip-recording removal PR (Founder correction
+# 2026-12-12: a tip is cash hand-to-hand outside the platform and is never
+# recorded). Producer-only, not a signer: a GO naming it as APPROVED BY is
+# refused here, and moving it into [section: lanes] is a separate decision.
+tip-removal lane
+
 # Deleted, not moved, and refused if a verdict uses it again:
 #
 #   749 attribution fix          a commit subject, never an identity. A commit subject in a

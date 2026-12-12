@@ -15,6 +15,7 @@ class MerchantStockItem {
     required this.price,
     required this.isAvailable,
     required this.stockQuantity,
+    this.isUntracked = false,
     required this.reservedQuantity,
     required this.lowStockThreshold,
     required this.isInStock,
@@ -27,6 +28,13 @@ class MerchantStockItem {
   final String productName;
   final double price;
   final bool isAvailable;
+
+  /// True when the board sent no count for this product (`stock_state == 'untracked'`).
+  ///
+  /// An untracked product is sellable and is never decremented, so it is not "zero in stock".
+  /// The board sends `total: null` for it and 1362 labels the row 'untracked'; carrying that
+  /// fact here is what stops the last step turning "nobody counted this" into "there are none".
+  final bool isUntracked;
   final int stockQuantity;
   final int reservedQuantity;
   final int lowStockThreshold;
@@ -117,7 +125,11 @@ class MerchantStockBoard {
     return MerchantStockBoard(
       items: items.map((raw) {
         final item = Map<String, dynamic>.from(raw as Map);
-        final total = (item['total'] as num?)?.toInt() ?? 0;
+        // null is not zero: 1362's board sends total: null for a product nobody has counted,
+        // and the row's stock_state says 'untracked'. Defaulting to 0 here would show the
+        // merchant a sold-out product that the till sells.
+        final total = (item['total'] as num?)?.toInt();
+        final untracked = (item['stock_state'] as String?) == 'untracked';
         final available = (item['is_available'] as bool?) ?? true;
         return MerchantStockItem(
           productId: item['id'] as String,
@@ -125,7 +137,8 @@ class MerchantStockBoard {
           price: (item['price'] as num?)?.toDouble() ?? 0,
           isAvailable: available,
           imageUrl: item['image_url'] as String?,
-          stockQuantity: total,
+          stockQuantity: total ?? 0,
+          isUntracked: untracked,
           // Nothing ever wrote reserved_quantity; the board has no such concept, and the
           // page only subtracts it, so it stays zero until reservations are real.
           reservedQuantity: 0,
@@ -133,7 +146,8 @@ class MerchantStockBoard {
           // old copy's threshold, so a merchant who has not touched it sees the number
           // he already saw.
           lowStockThreshold: (item['reorder_level'] as num?)?.toInt() ?? 3,
-          isInStock: available && total > 0,
+          // Untracked means always sellable, never decremented - so it is in stock.
+          isInStock: available && (untracked || (total ?? 0) > 0),
           stockState: item['stock_state'] as String?,
           needsOrder: item['needs_order'] as bool?,
         );
@@ -165,6 +179,29 @@ final merchantStockProvider = FutureProvider.family<MerchantStockBoard, String>(
   return MerchantStockBoard.fromBoard(res);
 });
 
+/// A stock write the server refused, carrying the code it refused with.
+///
+/// The stock RPCs report a refusal as `{ok: false, code: ...}` and do not raise, so a caller
+/// that ignores the body turns a refusal into a silent success - the merchant types a count,
+/// nothing is written, and the screen looks like it worked. Every write in this file passes
+/// through [_requireOk], so no call site can forget to read the answer.
+class StockWriteRefused implements Exception {
+  StockWriteRefused(this.rpc, this.code);
+
+  final String rpc;
+  final String code;
+
+  @override
+  String toString() => 'StockWriteRefused($rpc: $code)';
+}
+
+void _requireOk(Object? result, String rpc) {
+  final body = result is Map ? result : const <String, dynamic>{};
+  if (body['ok'] != true) {
+    throw StockWriteRefused(rpc, '${body['code'] ?? 'no code'}');
+  }
+}
+
 /// Writes the stock level for one product.
 ///
 /// Both calls go through adjust_stock / set_stock_absolute, which after 981 are
@@ -186,7 +223,7 @@ class StockNotifier {
     final client = _ref.read(supabaseClientProvider);
     final clamped = quantity.clamp(0, 1 << 31);
 
-    await client.rpc(
+    final result = await client.rpc(
       'set_stock_absolute',
       params: {
         'p_product_id': productId,
@@ -194,6 +231,10 @@ class StockNotifier {
         'p_low_stock_threshold': lowStockThreshold,
       },
     );
+    // A first count on a product nobody has counted is the case this check exists for: the
+    // server establishes tracking in the same call (1362), and a refusal has to reach the
+    // merchant instead of leaving the field looking saved.
+    _requireOk(result, 'set_stock_absolute');
 
     _ref.invalidate(merchantStockProvider(merchantId));
   }
@@ -209,7 +250,7 @@ class StockNotifier {
     // deliberately NOT used: the server applies the delta to the live row
     // under lock, so a stale client read can no longer lose updates.
     final client = _ref.read(supabaseClientProvider);
-    await client.rpc(
+    final result = await client.rpc(
       'adjust_stock',
       params: {
         'p_product_id': productId,
@@ -217,6 +258,7 @@ class StockNotifier {
         'p_low_stock_threshold': lowStockThreshold,
       },
     );
+    _requireOk(result, 'adjust_stock');
 
     _ref.invalidate(merchantStockProvider(merchantId));
   }

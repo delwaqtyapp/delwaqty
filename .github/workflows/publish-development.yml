@@ -157,12 +157,14 @@ jobs:
             fi
             if [ -n "$refuse" ]; then
               echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "decision=refused" >> "$GITHUB_OUTPUT"
               echo "::notice::Not publishing. $refuse. Nothing published."
               echo "Refused: $refuse" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
           elif [ "$head" != "$master" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "decision=refused" >> "$GITHUB_OUTPUT"
             echo "::notice::Not publishing. Dispatched for run $CI_RUN at $head, but master is now $master. Nothing published."
             echo "Refused: dispatched head $head is not master ($master)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -171,13 +173,16 @@ jobs:
                         --jq '.body' 2>/dev/null | sed -n 's/.*Source commit: \([0-9a-f]*\).*/\1/p' || true)
           if [ -n "$published" ] && [ "$published" = "$head" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "decision=already" >> "$GITHUB_OUTPUT"
             echo "::notice::Build for $head is already published; nothing to do."
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "decision=publish" >> "$GITHUB_OUTPUT"
             echo "Publishing run $CI_RUN at $head (release currently names ${published:-nothing})."
           fi
 
       - name: Publish signed, verified APKs
+        id: publish
         if: steps.gate.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -190,7 +195,68 @@ jobs:
           CI_RUN_ID: ${{ needs.ci-wait.outputs.ci_run }}
         run: python3 tool/publish_development.py "$CI_RUN"
       - name: Prune older builds (only the latest generation stays)
+        id: prune
+        # Cleanup runs after the release exists. A failure here cannot un-publish anything,
+        # so it must not be able to decide what this run says it did - the state step below
+        # reports it as a note and the publication stands.
+        continue-on-error: true
         if: ${{ steps.gate.outputs.skip != 'true' && (inputs.prune || github.event_name == 'workflow_run') }}
         env:
           RELEASES_TOKEN: ${{ secrets.BUILDS_RELEASE_TOKEN }}
         run: python3 tool/prune_development.py
+
+      - name: Say what happened to the publication
+        # The one question this workflow exists to answer is "did a build reach anyone", and a
+        # skipped step cannot fail its job, so without this step a run that published nothing
+        # concludes success. It states the outcome explicitly and fails only where the answer
+        # is genuinely unknown: a publication that was attempted and did not report success.
+        # A refusal is not a failure - the normal state of a night with nothing authorised is
+        # "nothing published", and a red every night would make red meaningless.
+        #
+        # The publish outcome is read from the publish step itself, not from whether the job
+        # exited zero, so a later cleanup failure cannot be mistaken for a failed publication,
+        # and an already-published build is not reported as a refusal.
+        if: ${{ always() }}
+        env:
+          DECISION: ${{ steps.gate.outputs.decision }}
+          GATE_OUTCOME: ${{ steps.gate.outcome }}
+          PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
+          PRUNE_OUTCOME: ${{ steps.prune.outcome }}
+          HEAD: ${{ steps.gate.outputs.head }}
+        run: |
+          set -euo pipefail
+          short=$(printf '%s' "${HEAD:-}" | cut -c1-12)
+          if [ "${GATE_OUTCOME:-}" != "success" ]; then
+            state="FAILED before publishing - no publish decision was reached, so nothing was published"
+            rc=1
+          else
+            case "${DECISION:-}" in
+              publish)
+                if [ "${PUBLISH_OUTCOME:-}" = "success" ]; then
+                  state="PUBLISHED ${short:-the head}"
+                  rc=0
+                else
+                  state="PUBLICATION FAILED OR INCOMPLETE for ${short:-the head} - the publish step did not report success, so the release may be missing assets or may not exist. Check the release before saying anything shipped."
+                  rc=1
+                fi ;;
+              already)
+                state="NOTHING PUBLISHED - ${short:-the head} is already the published build"
+                rc=0 ;;
+              refused)
+                state="NOTHING PUBLISHED - refused before any upload; the gate step above names the condition that failed"
+                rc=0 ;;
+              *)
+                state="NOTHING PUBLISHED - no publish decision was recorded"
+                rc=1 ;;
+            esac
+          fi
+          if [ "${PRUNE_OUTCOME:-}" = "failure" ]; then
+            state="$state. The prune of older builds failed; the release itself is unaffected."
+          fi
+          {
+            echo "## $state"
+            echo
+            echo "decision: ${DECISION:-none} | gate: ${GATE_OUTCOME:-none} | publish: ${PUBLISH_OUTCOME:-none} | prune: ${PRUNE_OUTCOME:-none}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ]; then echo "::error::$state"; else echo "::notice::$state"; fi
+          exit "$rc"

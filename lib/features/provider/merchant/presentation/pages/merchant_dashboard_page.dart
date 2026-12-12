@@ -612,6 +612,13 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
         ),
       if (caps.contains(ProviderCapability.cashier))
         _QuickActionItem(
+          title: l10n.pharmacyLicenseOpen,
+          icon: Icons.local_pharmacy_rounded,
+          color: AppColors.brandViolet,
+          onTap: () => context.push('/merchant-dashboard/pharmacy-license'),
+        ),
+      if (caps.contains(ProviderCapability.cashier))
+        _QuickActionItem(
           title: l10n.posCustomersTitle,
           icon: Icons.people_alt_rounded,
           color: AppColors.brandGold,

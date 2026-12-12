@@ -340,7 +340,8 @@ namespace Delwaqty.Pos.Wpf
                 parts.Add(result.UpdatedOverChange + " تعديل فوق تغيير حصل بعد المعاينة");
             if (result.Skipped > 0)
                 parts.Add(result.Skipped + " صف اتساب");
-            return "تم: " + string.Join("، ", parts) + ".";
+            return "تم: " + string.Join("، ", parts) +
+                ". الأصناف الجديدة هتتنشر للمنصة مع التشغيل الجاى، والتعديلات على أصناف موجودة محفوظة على الجهاز ده بس لحد ما تترفع.";
         }
 
         private void Apply_Click(object sender, RoutedEventArgs e)
@@ -348,7 +349,7 @@ namespace Delwaqty.Pos.Wpf
             if (_preview == null) return;
             var toWrite = _preview.NewCount + _preview.UpdateCount;
             var acceptPartial = AcceptPartialCheck.IsChecked == true;
-            var question = "هيتحفظ " + toWrite + " صنف في الكاشير.";
+            var question = "هيتحفظ " + toWrite + " صنف في الكاشير. الأصناف الجديدة هتتنشر للمنصة مع التشغيل الجاى، وتعديلات الأصناف الموجودة هتفضل على الجهاز ده لحد الرفع.";
             if (acceptPartial && _preview.RejectedCount > 0)
                 question += " و" + _preview.RejectedCount + " صفوف مرفوضة مش هتتحفظ.";
             question += " تحب نكمل؟";

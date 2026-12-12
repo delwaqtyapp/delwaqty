@@ -49,6 +49,10 @@ namespace Delwaqty.Pos.Core.Sync
             public readonly List<string> Removed = new List<string>();
             /// <summary>Ids the server reported as hard-deleted and that left the cache (857).</summary>
             public readonly List<string> Tombstoned = new List<string>();
+            /// <summary>"id name" of each product whose import edits this pull would have
+            /// reverted, removed or tombstoned, and which were kept on this device instead
+            /// because the platform has not been told about them yet. Named, never silent.</summary>
+            public readonly List<string> KeptLocalEdits = new List<string>();
             /// <summary>True only when the response said ok:true. The pull cursor may be
             /// saved ONLY then: a pull that failed must be asked for again, not skipped.</summary>
             public bool Ok;
@@ -71,12 +75,17 @@ namespace Delwaqty.Pos.Core.Sync
         /// response says ok:true and carries a products array. An empty list over a
         /// non-empty cache removes nothing and raises Warning: a shop with a genuinely empty
         /// catalogue and a pull that broke must not look the same. Ids starting "local-"
-        /// (offline-created, not yet uploaded) are never removed. Callers must not call
+        /// (offline-created or import-created, not yet uploaded) are never removed, and
+        /// neither is a row carrying import edits (ImportOverride): its imported fields
+        /// are re-applied over the server row, and a tombstone for it is reported in
+        /// KeptLocalEdits instead of deleting goods the platform never received.
+        /// Callers must not call
         /// this at all on an error, a timeout or a retry after a failure.
         /// </summary>
         public static Summary Apply(string pullJson, RetailCatalogCache cache, bool fullPull)
         {
             var summary = new Summary();
+            var keptIds = new HashSet<string>();
             using (var doc = JsonDocument.Parse(pullJson))
             {
                 var root = doc.RootElement;
@@ -107,7 +116,7 @@ namespace Delwaqty.Pos.Core.Sync
                         var available = true;
                         if (el.TryGetProperty("available", out var availEl) && availEl.ValueKind == JsonValueKind.False)
                             available = false;
-                        cache.Upsert(new RetailProduct
+                        var product = new RetailProduct
                         {
                             Id = Str(el, "id"),
                             Name = Str(el, "name"),
@@ -122,7 +131,22 @@ namespace Delwaqty.Pos.Core.Sync
                             ImageUrl = Str(el, "image_url"),
                             Sku = Str(el, "sku"),
                             Available = available,
-                        });
+                        };
+                        // An import on this device edited this product and the
+                        // platform has not been told yet: the server row is the
+                        // older fact for the fields the import filled in, so they
+                        // are re-applied rather than reverted silently.
+                        if (!string.IsNullOrEmpty(product.Id))
+                        {
+                            var cachedRow = cache.ById(product.Id);
+                            if (cachedRow != null && ImportOverride.Has(cachedRow.ImportOverride))
+                            {
+                                if (ImportOverride.ApplyTo(product, cachedRow.ImportOverride))
+                                    AddKeptLocalEdit(summary, keptIds, product.Id, product.NameAr ?? product.Name);
+                                product.ImportOverride = cachedRow.ImportOverride;
+                            }
+                        }
+                        cache.Upsert(product);
                         summary.Products++;
                     }
                 }
@@ -147,6 +171,15 @@ namespace Delwaqty.Pos.Core.Sync
                         // tombstone is behind the cursor after this response, so nothing
                         // would ever put the product back.
                         if (returned.Contains(goneId)) continue;
+                        // Imported edits the platform never received outrank a
+                        // tombstone on this device: deleting the row would lose
+                        // the shop's goods with no record anywhere. Kept and named.
+                        var goneRow = cache.ById(goneId);
+                        if (goneRow != null && ImportOverride.Has(goneRow.ImportOverride))
+                        {
+                            AddKeptLocalEdit(summary, keptIds, goneId, goneRow.NameAr ?? goneRow.Name);
+                            continue;
+                        }
                         cache.Delete(goneId);
                         summary.Tombstoned.Add(goneId);
                     }
@@ -177,6 +210,14 @@ namespace Delwaqty.Pos.Core.Sync
                         {
                             if (string.IsNullOrEmpty(c.Id) || c.Id.StartsWith("local-", StringComparison.Ordinal)) continue;
                             if (returned.Contains(c.Id)) continue;
+                            // Not returned (unavailable on the server, or never
+                            // uploaded) but carrying import edits: removing it
+                            // would delete the shop's imported goods silently.
+                            if (ImportOverride.Has(c.ImportOverride))
+                            {
+                                AddKeptLocalEdit(summary, keptIds, c.Id, c.NameAr ?? c.Name);
+                                continue;
+                            }
                             cache.Delete(c.Id);
                             summary.Removed.Add(c.Id + " " + (c.NameAr ?? c.Name ?? ""));
                         }
@@ -212,6 +253,18 @@ namespace Delwaqty.Pos.Core.Sync
                 }
             }
             return summary;
+        }
+
+        /// <summary>One kept product is named once, however many of this
+        /// pull's lists tried to take it: a tombstoned import edit in a full
+        /// pull is also missing from the returned list, and counting it at
+        /// the tombstone and again in the removal sweep doubled the number
+        /// the screen reports (code HOLD on #1850, smaller note).</summary>
+        private static void AddKeptLocalEdit(Summary summary, HashSet<string> keptIds,
+            string id, string name)
+        {
+            if (id == null || !keptIds.Add(id)) return;
+            summary.KeptLocalEdits.Add(id + " " + (name ?? ""));
         }
 
         private static string Str(JsonElement el, string name)

@@ -1279,6 +1279,39 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Empty(preview.PharmacyColumns);
         }
 
+        // ---- columns the import does not know by name
+
+        [Fact]
+        public void A_Filled_Unknown_Column_Is_Named_In_The_Preview_Not_Dropped_In_Silence()
+        {
+            // dosage_unit is not one of the five pharmacy columns and not a known column:
+            // before this, its values vanished and the shop was told nothing. The row still
+            // imports (a warning, not a refusal), but the column is named.
+            var text = Header + ",dosage_unit\r\n"
+                + ",6221031234600,بانادول,,مسكنات,pack,45.00,,60,,,,,tablet\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(1, preview.NewCount);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Contains("dosage_unit", preview.UnknownColumns);
+        }
+
+        [Fact]
+        public void A_Typo_Column_Is_Named_So_The_Shop_Sees_What_Was_Lost()
+        {
+            var text = "name_ar,price,stockk\r\n" + "طماطم,12.50,40\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Contains("stockk", preview.UnknownColumns);
+        }
+
+        [Fact]
+        public void An_Empty_Unknown_Column_And_Known_Columns_Are_Not_Named()
+        {
+            var text = Header + ",supplier_note\r\n"
+                + ",6221031234567,طماطم,,خضروات,kg,12.50,,40,,,,,\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Empty(preview.UnknownColumns);
+        }
+
         [Fact]
         public void A_Grocery_File_Is_Not_Touched_By_The_Pharmacy_Refusal()
         {

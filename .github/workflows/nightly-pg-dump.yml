@@ -29,7 +29,11 @@ name: Nightly prod dump (encrypted)
 #   its objects depend on - run 49007039096 died on public.gin_trgm_ops that way. Roles are
 #   likewise not carried: the dump step derives the roles its ACLs and policies name into
 #   an encrypted artefact, and the proof creates them NOLOGIN in the throwaway target -
-#   run 49022258024 died on role "backup" that way.
+#   run 49022258024 died on role "backup" that way. Creating the roles is not enough:
+#   the dump's ALTER DEFAULT PRIVILEGES FOR ROLE statements need the restore user to be
+#   a member of each role whose defaults they change, so the proof also grants the
+#   restore user membership in every derived role (the defaclroles are derived by
+#   construction) - run 49032361133 died on supabase_admin that way.
 #
 # ROW COUNTS ARE PART OF THE ARTEFACT
 #   Every table's exact count is captured AT DUMP TIME and encrypted beside the dump. The
@@ -612,6 +616,37 @@ jobs:
             exit 1
           fi
           echo "roles ready: $(grep -c . "$ROLES_TSV") derived roles present"
+          # Memberships: ALTER DEFAULT PRIVILEGES FOR ROLE <r> in the dump requires the
+          # restore user to be a member of <r> (run 49032361133: permission denied to
+          # change default privileges, FOR ROLE supabase_admin - the ACLs had passed,
+          # so the roles fix unmasked this one). The defaclroles are inside the derived
+          # list by construction, so grant the restore user membership in every derived
+          # role. Grants run as the image's admin role; a missing membership afterwards
+          # is fatal here, not discovered by pg_restore.
+          membership_out=$(PGUSER=supabase_admin $PSQL -v ON_ERROR_STOP=1 -At -v restore_user="$PGUSER" <<SQL
+          create temp table want_roles(rolname text);
+          \\copy want_roles from '${ROLES_TSV}' with (format csv)
+          select format('grant %I to %I', rolname, :'restore_user') from want_roles
+           where rolname <> :'restore_user' and rolname not like 'pg\\_%'
+             and not exists (select 1 from pg_auth_members m
+                              join pg_roles r on r.oid = m.roleid
+                              join pg_roles u on u.oid = m.member
+                             where r.rolname = want_roles.rolname and u.rolname = :'restore_user') \\gexec
+          select case when count(*) = 0 then 'all memberships present' else 'MISSING MEMBERSHIPS' end
+            from want_roles w
+           where w.rolname <> :'restore_user' and w.rolname not like 'pg\\_%'
+             and not exists (select 1 from pg_auth_members m
+                              join pg_roles r on r.oid = m.roleid
+                              join pg_roles u on u.oid = m.member
+                             where r.rolname = w.rolname and u.rolname = :'restore_user');
+          SQL
+          )
+          printf '%s\n' "$membership_out"
+          if ! printf '%s\n' "$membership_out" | grep -q '^all memberships present$'; then
+            echo "refusing: the restore user is not a member of every derived role" >&2
+            exit 1
+          fi
+          echo "memberships ready: restore user $PGUSER is a member of every derived role"
       # TWO BUGS THAT WERE IN A PROOF THAT HAD NEVER EXECUTED, BOTH FOUND BY RUNNING IT, EITHER ONE
       # ENOUGH TO MAKE IT RED EVERY NIGHT: (1) `pg_restore --list` never names the table a foreign
       # key references, so matching "auth.users" in the list dropped zero keys; tool/prove_restore.sh

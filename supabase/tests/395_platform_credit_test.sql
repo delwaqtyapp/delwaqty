@@ -16,6 +16,10 @@
 begin;
 
 -- Deterministic commission rules (same pattern as settlement_system_regression).
+-- 1352 seeds defaults effective today on an empty table, so retire whatever
+-- default is live before inserting today's fixture (unique active-per-start).
+update public.commission_rules set is_active = false
+ where entity_type = 'account_type' and entity_key in ('merchant', 'driver');
 insert into public.commission_rules(entity_type,entity_key,rate,is_active,effective_from)
 values('account_type','driver',7,true,current_date),('account_type','merchant',3,true,current_date);
 

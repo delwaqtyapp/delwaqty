@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Delwaqty.Pos.Core.Catalog;
@@ -7,6 +8,19 @@ using Delwaqty.Pos.Core.Sync;
 
 namespace Delwaqty.Pos.Core.Sales
 {
+    /// <summary>
+    /// A publish refusal that retrying cannot fix: the item itself must change
+    /// (or, for medicine, must not be published at all). The message is the
+    /// merchant's sentence - Arabic, naming the problem and what to do - because
+    /// the publish sweep shows it to the merchant as-is. Anything that is NOT
+    /// this type (connection, timeout, server) is retryable and its technical
+    /// message never reaches the merchant.
+    /// </summary>
+    public sealed class PublishRefusalException : InvalidOperationException
+    {
+        public PublishRefusalException(string merchantMessage) : base(merchantMessage) { }
+    }
+
     /// <summary>
     /// Retail item entry (إضافة صنف). Products live in the shared products
     /// table; sync_push has no create-product op, so creating is an ONLINE
@@ -97,6 +111,142 @@ namespace Delwaqty.Pos.Core.Sales
                 });
             }
             return id;
+        }
+
+        /// <summary>
+        /// Publish a product the till already holds (imported, or created local-only) to the
+        /// platform under the shop, carrying every field the till's model holds - the fields
+        /// the customer app and the widened pull (1264) read back. The six-field create above
+        /// would publish a kg product as a piece at the kg price and force it available; this
+        /// one refuses what it cannot carry exactly instead of writing a wrong row:
+        /// a fractional stock (products.stock_quantity is an integer until a migration widens
+        /// it) and a unit this build does not know both throw, so the item keeps its local id
+        /// and the sweep retries it rather than publishing a guess. An untracked stock stays
+        /// untracked (null), never a tracked zero. A picture that is a path on this device is
+        /// not published - it names a file the platform cannot read; only an http(s) picture
+        /// travels. Returns the server id.
+        /// </summary>
+        public async Task<string> CreateAsync(RetailCatalogCache cache, RetailProduct product)
+        {
+            if (product == null) throw new ArgumentNullException("product");
+            if (_localOnly)
+                throw new PublishRefusalException(
+                    "الكاشير ده لسه من غير متجر على المنصة، فالصنف مش هيتنشر. " +
+                    "هو شغال على الكاشير، وهيتنشر بعد ما يبقى فيه متجر.");
+            if (string.IsNullOrWhiteSpace(product.Name) && string.IsNullOrWhiteSpace(product.NameAr))
+                throw new PublishRefusalException(
+                    "الصنف مالوش اسم — اكتب له اسم وعدّله، وبعدها هيتنشر للمنصة.");
+            if (product.Price < 0)
+                throw new PublishRefusalException(
+                    "سعر الصنف سالب (" + Num(product.Price) + " جنيه) — عدّل السعر لرقم صفر أو أكتر.");
+            // products.price / compare_at_price are numeric(10,2): a third decimal
+            // would be rounded by the column silently, and a bigger figure refused
+            // by the server with no word reaching the merchant. Refuse both here,
+            // by name, so the item stays local and the sweep can report it.
+            if (product.Price != decimal.Round(product.Price, 2) || product.Price > 99999999.99m)
+                throw new PublishRefusalException(
+                    "سعر الصنف (" + Num(product.Price) + " جنيه) مش صالح للنشر — " +
+                    "عدّله لسعر برقمين عشريين بالكتير وما يزيدش عن 99999999.99 جنيه.");
+            if (product.CompareAtPrice.HasValue &&
+                (product.CompareAtPrice.Value < 0 ||
+                 product.CompareAtPrice.Value != decimal.Round(product.CompareAtPrice.Value, 2) ||
+                 product.CompareAtPrice.Value > 99999999.99m))
+                throw new PublishRefusalException(
+                    "سعر قبل الخصم (" + Num(product.CompareAtPrice.Value) + " جنيه) مش صالح للنشر — " +
+                    "عدّله لسعر برقمين عشريين بالكتير وما يزيدش عن 99999999.99 جنيه، أو شيله.");
+            // Medicine must not reach the customer app until the company is
+            // registered (owner rule). A pharmacy-column import is already refused
+            // at the door; this closes the plain file whose category says medicine.
+            // The item stays on the till, sellable there, and the sweep reports it.
+            if (IsMedicineCategory(product.Category))
+                throw new PublishRefusalException(
+                    "صنف أدوية (تصنيفه «" + product.Category.Trim() + "»): بيع الأدوية لعملاء التطبيق " +
+                    "موقوف لحد تسجيل الشركة، فالصنف ده مش هيتنشر للمنصة. هو شغال على الكاشير زى ما هو، " +
+                    "ولو تصنيفه غلط عدّل التصنيف وهيتنشر.");
+            if (product.Stock.HasValue && product.Stock.Value < 0)
+                throw new PublishRefusalException(
+                    "مخزون الصنف سالب (" + Num(product.Stock.Value) + ") — " +
+                    "عدّل كمية المخزون لرقم صفر أو أكتر.");
+            if (product.Stock.HasValue && product.Stock.Value > int.MaxValue)
+                throw new PublishRefusalException(
+                    "مخزون الصنف (" + Num(product.Stock.Value) + ") أكبر من اللى المنصة تقدر تسجله — " +
+                    "قلّل الكمية أو قسّم الصنف على أكتر من صنف.");
+            if (product.Stock.HasValue && product.Stock.Value != decimal.Truncate(product.Stock.Value))
+                throw new PublishRefusalException(
+                    "مخزون الصنف فيه كسر (" + Num(product.Stock.Value) + ")، والمنصة بتسجل وحدات كاملة بس — " +
+                    "عدّل المخزون لعدد صحيح عشان الصنف يتنشر.");
+            var unit = string.IsNullOrWhiteSpace(product.Unit) ? null : product.Unit.Trim().ToLowerInvariant();
+            if (unit != null && Array.IndexOf(RetailProduct.KnownUnits, unit) < 0)
+                throw new PublishRefusalException(
+                    "وحدة بيع الصنف («" + product.Unit.Trim() + "») مش معروفة للمنصة — " +
+                    "عدّل الصنف واختار وحدة معروفة: قطعة أو كيلو أو جرام أو لتر أو عبوة.");
+            var image = product.ImageUrl != null &&
+                (product.ImageUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                 product.ImageUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                ? product.ImageUrl : null;
+            var body = JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                ["merchant_id"] = _merchantId,
+                ["name"] = string.IsNullOrWhiteSpace(product.Name) ? product.NameAr.Trim() : product.Name.Trim(),
+                ["name_ar"] = string.IsNullOrWhiteSpace(product.NameAr) ? null : product.NameAr.Trim(),
+                ["price"] = product.Price,
+                ["stock_quantity"] = product.Stock.HasValue ? (object)(int)product.Stock.Value : null,
+                ["barcode"] = CanonicalBarcode(product.Barcode),
+                ["sku"] = string.IsNullOrWhiteSpace(product.Sku) ? null : product.Sku.Trim(),
+                ["category"] = string.IsNullOrWhiteSpace(product.Category) ? null : product.Category.Trim(),
+                ["unit"] = unit ?? "piece",
+                ["compare_at_price"] = product.CompareAtPrice,
+                ["image_url"] = image,
+                ["is_available"] = product.Available,
+            });
+            var json = await _client.RestWriteAsync("POST", "products?select=id", body, "return=representation")
+                .ConfigureAwait(false);
+            string id = null;
+            using (var doc = JsonDocument.Parse(json))
+            {
+                if (doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.GetArrayLength() > 0)
+                {
+                    var el = doc.RootElement[0];
+                    id = el.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+                }
+            }
+            if (id != null && cache != null)
+            {
+                var published = new RetailProduct
+                {
+                    Id = id,
+                    Name = product.Name,
+                    NameAr = product.NameAr,
+                    Price = product.Price,
+                    Stock = product.Stock,
+                    Barcode = CanonicalBarcode(product.Barcode),
+                    Category = product.Category,
+                    Unit = unit,
+                    CompareAtPrice = product.CompareAtPrice,
+                    ImageUrl = product.ImageUrl,
+                    Sku = product.Sku,
+                    Available = product.Available,
+                };
+                cache.Upsert(published);
+            }
+            return id;
+        }
+
+        // Merchant-facing numbers: plain digits with a dot, whatever the till's locale.
+        private static string Num(decimal value)
+        {
+            return value.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Category text that names medicine, in either language the file may use.</summary>
+        public static bool IsMedicineCategory(string category)
+        {
+            if (string.IsNullOrWhiteSpace(category)) return false;
+            var c = category.Trim().ToLowerInvariant();
+            string[] words = { "صيدل", "أدوية", "ادوية", "دواء",
+                               "pharmacy", "medicine", "medicines", "drug", "drugs" };
+            foreach (var w in words) if (c.Contains(w)) return true;
+            return false;
         }
     }
 }

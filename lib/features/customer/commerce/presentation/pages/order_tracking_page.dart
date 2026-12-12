@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
@@ -37,6 +39,22 @@ final _orderFutureProvider = FutureProvider.family<Order?, String>((
   return repo.getOrderById(orderId);
 });
 
+/// The captain section shows from confirmation until delivery, including
+/// pickedUp: the captain has the order then, so hiding him at exactly that
+/// step left the customer with no captain while the food was on its way.
+bool orderTrackingShowsDriver(OrderStatus status) => const {
+  OrderStatus.confirmed,
+  OrderStatus.preparing,
+  OrderStatus.ready,
+  OrderStatus.pickedUp,
+  OrderStatus.inTransit,
+}.contains(status);
+
+/// Live refresh runs while the order can still change; delivered and
+/// cancelled are terminal, so polling them would only burn battery/data.
+bool orderTrackingNeedsLiveRefresh(OrderStatus? status) =>
+    status != OrderStatus.delivered && status != OrderStatus.cancelled;
+
 class OrderTrackingPage extends ConsumerStatefulWidget {
   const OrderTrackingPage({super.key, required this.orderId});
 
@@ -50,6 +68,8 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
     with SingleTickerProviderStateMixin {
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
+  Timer? _liveRefreshTimer;
+  OrderStatus? _lastStatus;
 
   @override
   void initState() {
@@ -61,10 +81,18 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
     _pulseAnimation = Tween<double>(begin: 0.6, end: 1.0).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+    // The order fetch is one-shot; without this the screen only changed on
+    // pull-to-refresh, so a status change by merchant/captain never showed
+    // while the customer watched. Poll while the order is non-terminal.
+    _liveRefreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (!mounted || !orderTrackingNeedsLiveRefresh(_lastStatus)) return;
+      ref.invalidate(_orderFutureProvider(widget.orderId));
+    });
   }
 
   @override
   void dispose() {
+    _liveRefreshTimer?.cancel();
     _pulseController.dispose();
     super.dispose();
   }
@@ -73,6 +101,7 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final orderAsync = ref.watch(_orderFutureProvider(widget.orderId));
+    _lastStatus = orderAsync.asData?.value?.status ?? _lastStatus;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.orderTracking)),
@@ -91,12 +120,7 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
                 // Glanceable first: big status + ETA, captain, code, map.
                 _EstimatedArrivalSection(order: order),
                 const SizedBox(height: AppSpacing.d16),
-                if (const {
-                  OrderStatus.confirmed,
-                  OrderStatus.preparing,
-                  OrderStatus.ready,
-                  OrderStatus.inTransit,
-                }.contains(order.status)) ...[
+                if (orderTrackingShowsDriver(order.status)) ...[
                   _DriverSection(orderId: order.id),
                   const SizedBox(height: AppSpacing.d16),
                 ],

@@ -5282,6 +5282,12 @@ abstract class AppLocalizations {
   /// **'Tip'**
   String get tip;
 
+  /// No description provided for @tipRecentTransactions.
+  ///
+  /// In en, this message translates to:
+  /// **'Tips (last 20 transactions)'**
+  String get tipRecentTransactions;
+
   /// No description provided for @withdrawalType.
   ///
   /// In en, this message translates to:

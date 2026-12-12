@@ -88,6 +88,26 @@ void main() {
       }
     });
 
+    test('a comma inside the fraction is refused, never thrown', () {
+      // The fraction is digits only. Length alone would hand
+      // num.parse a string it throws FormatException on, and no
+      // caller catches it - the daily-target dialog parses in build.
+      for (final s in ['1.,5', '1.5,', '1,000.,5', '12,5.']) {
+        expect(parseMoneyAmount(s), isNull, reason: s);
+      }
+    });
+
+    test('the Arabic thousands separator groups and only groups', () {
+      expect(parseMoneyAmount('1٬000'), 1000);
+      expect(parseMoneyAmount('1٬000٬000'), 1000000);
+      // A short tail after ٬ is a broken grouping, not a decimal:
+      // the Arabic decimal separator is ٫, so 12٬34 must not read
+      // as 12.34.
+      for (final s in ['12٬34', '1٬5', '1٬00']) {
+        expect(parseMoneyAmount(s), isNull, reason: s);
+      }
+    });
+
     test('zero reads as zero; refusing zero is the caller rule', () {
       expect(parseMoneyAmount('0'), 0);
       expect(parseMoneyAmount('0,00'), 0);

@@ -194,12 +194,12 @@ namespace Delwaqty.Pos.Core.Sales
                     (string.IsNullOrWhiteSpace(product.NameAr)
                         ? product.Name.Trim() : product.NameAr.Trim()) +
                     "»): بيع الأدوية لعملاء التطبيق موقوف لحد تسجيل الشركة، " +
-                    "فالصنف ده مش هيتنشر للمنصة، ومش هيتباع من الكاشير بالاسم ده كمان. " +
+                    "فالصنف ده مش هيتنشر للمنصة، ومش هيتباع من الكاشير إلا لو المتجر صيدلية مرخصة بإثبات ترخيص معتمد. " +
                     "لو الاسم غلط عدّله وهيتنشر.");
             if (IsMedicineCategory(product.Category))
                 throw new PublishRefusalException(
                     "صنف أدوية (تصنيفه «" + product.Category.Trim() + "»): بيع الأدوية لعملاء التطبيق " +
-                    "موقوف لحد تسجيل الشركة، فالصنف ده مش هيتنشر للمنصة. هو شغال على الكاشير زى ما هو، " +
+                    "موقوف لحد تسجيل الشركة، فالصنف ده مش هيتنشر للمنصة. بيتباع من الكاشير بس لو المتجر صيدلية مرخصة بإثبات ترخيص معتمد، " +
                     "ولو تصنيفه غلط عدّل التصنيف وهيتنشر.");
             if (product.IsMedicine)
                 throw new PublishRefusalException(

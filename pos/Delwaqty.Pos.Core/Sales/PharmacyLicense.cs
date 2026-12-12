@@ -99,9 +99,6 @@ namespace Delwaqty.Pos.Core.Sales
                     "إثبات ترخيص الصيدلية اترفض — بيع الأدوية واقف لحد ما يتقدم إثبات جديد ويتعتمد. " +
                     "الصنف ده مش هيتباع.");
             if (status != "approved") return RequiredRefusal();
-            // RED (tests-first commit): the approval path is not wired yet,
-            // so an approved stamp still refuses. The next commit wires it.
-            return RequiredRefusal();
 
             if (ExpiresAt.HasValue && ExpiresAt.Value < nowUtc)
                 return new PharmacyLicenseRefusal(CodeExpired,

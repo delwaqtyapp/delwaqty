@@ -14,7 +14,7 @@
 -- Style follows 749_settlement_fix_test.sql: BEGIN / plan / one lives_ok
 -- DO block per section / finish / ROLLBACK. Money asserted from tables.
 BEGIN;
-SELECT plan(9);
+SELECT plan(12);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -407,6 +407,7 @@ BEGIN
   VALUES (o,c,m1,d1,'delivered','pending','cash',220,15,235);
   INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
   VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '2 hours') RETURNING id INTO ob;
+  CREATE TEMP TABLE _gaps_ob AS SELECT ob AS id;
   -- captain asks while open and not overdue: pending recorded
   PERFORM set_config('request.jwt.claim.sub',du::text,true);
   PERFORM set_config('role','authenticated',true);
@@ -423,6 +424,16 @@ BEGIN
   IF v->>'code' IS DISTINCT FROM 'NOT_FOUND' THEN
     RAISE EXCEPTION '1-18: non-owning merchant grant must refuse NOT_FOUND, got %', v::text;
   END IF;
+END $do$;
+$s6a$, '1-18 extension: request records, non-owning merchant refused');
+SELECT lives_ok($s6b$
+DO $do$
+DECLARE
+  mu uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='mu');
+  d1 uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='d1');
+  ob uuid := (SELECT id FROM _gaps_ob);
+  v jsonb; v_due timestamptz;
+BEGIN
   -- the pending request is granted only after due: refused, due unmoved
   UPDATE public.driver_obligations SET due_at = now() - interval '1 minute' WHERE id=ob;
   SELECT due_at INTO v_due FROM public.driver_obligations WHERE id=ob;
@@ -436,6 +447,16 @@ BEGIN
   IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_due THEN
     RAISE EXCEPTION '1-18: a refused late grant must not move due_at';
   END IF;
+END $do$;
+$s6b$, '1-18 extension: pending granted after due refused, due unmoved');
+SELECT lives_ok($s6c$
+DO $do$
+DECLARE
+  du uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='du');
+  d1 uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='d1');
+  ob uuid := (SELECT id FROM _gaps_ob);
+  v jsonb;
+BEGIN
   -- due_at exactly now() is already overdue for a fresh request
   DELETE FROM public.driver_remittance_extensions WHERE driver_id=d1;
   UPDATE public.driver_obligations SET due_at = now() WHERE id=ob;
@@ -446,6 +467,17 @@ BEGIN
   IF v->>'code' IS DISTINCT FROM 'OBLIGATION_OVERDUE' THEN
     RAISE EXCEPTION '1-18: due_at = now() must refuse OBLIGATION_OVERDUE, got %', v::text;
   END IF;
+END $do$;
+$s6c$, '1-18 extension: due_at = now() boundary refused');
+SELECT lives_ok($s6$
+DO $do$
+DECLARE
+  mu uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='mu');
+  du uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='du');
+  d1 uuid := (SELECT f.v FROM _gaps_fx f WHERE f.k='d1');
+  ob uuid := (SELECT id FROM _gaps_ob);
+  v jsonb;
+BEGIN
   -- closed obligation: request and grant both refuse INVALID_STATE
   UPDATE public.driver_obligations SET status='settled', due_at = now() + interval '2 hours' WHERE id=ob;
   PERFORM set_config('request.jwt.claim.sub',du::text,true);
@@ -465,7 +497,7 @@ BEGIN
     RAISE EXCEPTION '1-18: grant on closed obligation must refuse INVALID_STATE, got %', v::text;
   END IF;
 END $do$;
-$s6$, '1-18 extension: late grant, closed obligation, wrong merchant, due=now boundary');
+$s6$, '1-18 extension: closed obligation request and grant refuse INVALID_STATE');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/utils/validators.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
@@ -28,8 +29,6 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
   Timer? _timer;
 
   static const int cooldownSeconds = 60;
-
-  static final _emailPattern = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
 
   @override
   void dispose() {
@@ -123,7 +122,11 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
                   textInputAction: TextInputAction.done,
                   autofillHints: const [AutofillHints.email],
                   onSubmitted: (_) => _send(),
-                  validator: (v) => _emailPattern.hasMatch((v ?? '').trim())
+                  // W-fix follow-up: this page had its own email regex (a
+                  // second copy beside AppValidators.email, so #505's
+                  // single-copy claim was inaccurate). The single copy
+                  // decides validity; the page keeps its own message.
+                  validator: (v) => AppValidators.email(v) == null
                       ? null
                       : l10n.forgotPasswordEmailInvalid,
                 ),

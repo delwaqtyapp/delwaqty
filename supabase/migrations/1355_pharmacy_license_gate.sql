@@ -242,6 +242,38 @@ $function$;
 REVOKE ALL ON FUNCTION public._medicine_name_match(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public._medicine_name_match(text) TO anon, authenticated;
 
+-- The proof document's fingerprint: the storage eTag when the object
+-- carries one, else a hash of the object's identity and last write -
+-- either way a value that changes when the object is replaced.
+-- NULL means no such object: a submission naming it is refused, and
+-- an approval bound to a vanished document closes. SECURITY DEFINER
+-- because storage.objects is not readable by the calling roles; the
+-- function answers only about the one path it is given.
+CREATE OR REPLACE FUNCTION public._pharmacy_license_document_etag(p_path text)
+ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT COALESCE(o.metadata->>'eTag',
+                  md5(o.id::text || '|' || COALESCE(o.updated_at::text, '')))
+    FROM storage.objects o
+   WHERE o.bucket_id = 'pharmacy-licenses' AND o.name = p_path;
+$function$;
+REVOKE ALL ON FUNCTION public._pharmacy_license_document_etag(text) FROM PUBLIC, anon, authenticated;
+
+-- Is this document the approved proof of some shop? The bucket UPDATE
+-- policy asks it so the owner cannot replace the evidence under an
+-- approval. Policy-facing like the path helpers below: definer,
+-- granted to authenticated, answers only about the path given.
+CREATE OR REPLACE FUNCTION public._pharmacy_license_document_locked(p_name text)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT EXISTS (SELECT 1 FROM public.merchant_pharmacy_licenses l
+                  WHERE l.document_path = p_name AND l.status = 'approved');
+$function$;
+REVOKE ALL ON FUNCTION public._pharmacy_license_document_locked(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._pharmacy_license_document_locked(text) TO authenticated;
+
 -- ── 4. the gate predicate: fail closed on every absence ──────────────
 CREATE OR REPLACE FUNCTION public._pharmacy_license_status(p_merchant_id uuid)
  RETURNS text LANGUAGE sql STABLE SECURITY DEFINER
@@ -311,38 +343,6 @@ AS $function$
   END;
 $function$;
 REVOKE ALL ON FUNCTION public._pharmacy_license_can_decide(uuid, uuid) FROM PUBLIC, anon, authenticated;
-
--- The proof document's fingerprint: the storage eTag when the object
--- carries one, else a hash of the object's identity and last write -
--- either way a value that changes when the object is replaced.
--- NULL means no such object: a submission naming it is refused, and
--- an approval bound to a vanished document closes. SECURITY DEFINER
--- because storage.objects is not readable by the calling roles; the
--- function answers only about the one path it is given.
-CREATE OR REPLACE FUNCTION public._pharmacy_license_document_etag(p_path text)
- RETURNS text LANGUAGE sql STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-  SELECT COALESCE(o.metadata->>'eTag',
-                  md5(o.id::text || '|' || COALESCE(o.updated_at::text, '')))
-    FROM storage.objects o
-   WHERE o.bucket_id = 'pharmacy-licenses' AND o.name = p_path;
-$function$;
-REVOKE ALL ON FUNCTION public._pharmacy_license_document_etag(text) FROM PUBLIC, anon, authenticated;
-
--- Is this document the approved proof of some shop? The bucket UPDATE
--- policy asks it so the owner cannot replace the evidence under an
--- approval. Policy-facing like the path helpers below: definer,
--- granted to authenticated, answers only about the path given.
-CREATE OR REPLACE FUNCTION public._pharmacy_license_document_locked(p_name text)
- RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-  SELECT EXISTS (SELECT 1 FROM public.merchant_pharmacy_licenses l
-                  WHERE l.document_path = p_name AND l.status = 'approved');
-$function$;
-REVOKE ALL ON FUNCTION public._pharmacy_license_document_locked(text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public._pharmacy_license_document_locked(text) TO authenticated;
 
 -- Policy-facing helpers. An RLS policy expression reads the tables it
 -- names with the querying role's privileges, and authenticated holds

@@ -255,7 +255,9 @@ BEGIN
   BEGIN
     PERFORM public.grant_admin_permission((SELECT admin_plain FROM zz1355), 'PHARMACY_LICENSE_APPROVE', NULL);
     RAISE EXCEPTION 'zz1355 sentinel: a delegate granted an owner-only code';
-  EXCEPTION WHEN raise_exception THEN
+  EXCEPTION WHEN insufficient_privilege THEN
+    ASSERT SQLERRM LIKE '%owner only%', '1355: delegate grant refusal must name owner-only: ' || SQLERRM;
+  WHEN raise_exception THEN
     IF SQLERRM LIKE 'zz1355 sentinel%' THEN RAISE; END IF;
     ASSERT SQLERRM LIKE '%owner only%', '1355: delegate grant refusal must name owner-only: ' || SQLERRM;
   END;

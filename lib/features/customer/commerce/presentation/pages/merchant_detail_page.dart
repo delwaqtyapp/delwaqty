@@ -842,7 +842,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                 art: GenieKind.trackSearching,
                 icon: Icons.search_off_rounded,
                 title: l10n.noResultsInMerchant,
-                message: '',
+                message: l10n.searchNoResultsMessage,
               ),
             );
           }
@@ -852,8 +852,12 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
               child: PremiumEmptyState(
                 art: GenieKind.merchantInventory,
                 icon: Icons.shopping_bag_outlined,
-                title: l10n.menu,
-                message: l10n.noData,
+                title: _selectedCategoryId != null
+                    ? l10n.noProductsInCategory
+                    : l10n.noProductsFound,
+                message: _selectedCategoryId != null
+                    ? l10n.viewFullMenuHint
+                    : l10n.browseMerchants,
               ),
             );
           }

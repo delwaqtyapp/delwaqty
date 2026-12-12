@@ -89,6 +89,12 @@ class _Merchants implements MerchantRepository {
 }
 
 class _Products implements ProductRepository {
+  _Products({List<Product>? products, this.categories})
+    : products = products ?? _products;
+
+  final List<Product> products;
+  final List<String>? categories;
+
   @override
   Future<List<Product>> getProducts({
     required String merchantId,
@@ -96,15 +102,18 @@ class _Products implements ProductRepository {
     bool? isAvailable,
     int limit = 20,
     int offset = 0,
-  }) async => _products;
+  }) async => categoryId == null
+      ? products
+      : products.where((p) => p.categoryId == categoryId).toList();
   @override
   Future<Product?> getProductById(String id) async => null;
   @override
   Future<List<Product>> getFeaturedProducts(String merchantId) async => [];
   @override
   Future<List<String>> getProductCategories(String merchantId) async {
+    if (categories != null) return categories!;
     final seen = <String>{};
-    for (final product in _products) {
+    for (final product in products) {
       if (product.categoryId.trim().isNotEmpty) {
         seen.add(product.categoryId.trim());
       }
@@ -162,13 +171,16 @@ void main() {
     required Widget home,
     required Locale locale,
     required bool dark,
+    ProductRepository? productRepository,
   }) async {
     setGoldenViewport(tester, size: const Size(390, 844));
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           merchantRepositoryProvider.overrideWithValue(_Merchants()),
-          productRepositoryProvider.overrideWithValue(_Products()),
+          productRepositoryProvider.overrideWithValue(
+            productRepository ?? _Products(),
+          ),
           catalogCategoryRepositoryProvider.overrideWithValue(_Categories()),
           reviewRepositoryProvider.overrideWithValue(_Reviews()),
           cartRepositoryProvider.overrideWithValue(_Cart()),
@@ -194,6 +206,23 @@ void main() {
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 500));
     }
+  }
+
+  Future<void> revealMenu(WidgetTester tester) async {
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -700));
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+  }
+
+  Future<void> scrollToText(WidgetTester tester, String text) async {
+    await tester.scrollUntilVisible(
+      find.text(text),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
   }
 
   final variants = <String, ({Locale locale, bool dark})>{
@@ -262,4 +291,64 @@ void main() {
       );
     });
   }
+
+  testWidgets('search empty state explains what to try next', (tester) async {
+    await pumpApp(
+      tester,
+      home: const MerchantDetailPage(merchantId: 'm1'),
+      locale: const Locale('ar'),
+      dark: false,
+    );
+    await tester.ensureVisible(find.byType(TextField));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'منتج-مش-موجود-xyz');
+    await tester.pump();
+    await scrollToText(tester, 'لا توجد نتائج');
+    expect(find.text('لا توجد نتائج'), findsOneWidget);
+    expect(
+      find.text('جرّب مصطلح بحث مختلف أو تصفح الفئات.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('empty category state names the category problem', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      home: const MerchantDetailPage(merchantId: 'm1'),
+      locale: const Locale('ar'),
+      dark: false,
+      productRepository: _Products(
+        categories: const ['تصنيف فاضي', 'علب', 'أكياس'],
+      ),
+    );
+    await revealMenu(tester);
+    await tester.tap(find.text('تصنيف فاضي'));
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    await scrollToText(tester, 'لا توجد منتجات في هذا التصنيف');
+    expect(find.text('لا توجد منتجات في هذا التصنيف'), findsOneWidget);
+    expect(find.text('تصفح القائمة الكاملة'), findsOneWidget);
+    expect(find.text('لا توجد بيانات'), findsNothing);
+  });
+
+  testWidgets('merchant with no products state is not generic', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      home: const MerchantDetailPage(merchantId: 'm1'),
+      locale: const Locale('ar'),
+      dark: false,
+      productRepository: _Products(products: const [], categories: const []),
+    );
+    await scrollToText(tester, 'لم يتم العثور على منتجات');
+    expect(find.text('لم يتم العثور على منتجات'), findsOneWidget);
+    expect(find.text('تصفح المتاجر'), findsOneWidget);
+    expect(find.text('لا توجد بيانات'), findsNothing);
+  });
+
 }

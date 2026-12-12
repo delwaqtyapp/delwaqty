@@ -7,7 +7,7 @@
 DO $unpatch$
 DECLARE
   v_def text;
-  v_guard text := 'IF r.order_id IS NOT NULL AND EXISTS ('
+  v_guard text := 'IF r.order_id IS NOT NULL AND NOT public._749_trip_token_ok(p_ride_id, p_otp) AND EXISTS ('
     || 'SELECT 1 FROM public.orders o JOIN public.cashier_devices cd '
     || 'ON cd.merchant_id = o.merchant_id AND cd.status = ''active'' '
     || 'WHERE o.id = r.order_id) THEN '

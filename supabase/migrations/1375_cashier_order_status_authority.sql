@@ -26,7 +26,11 @@
 --   5. start_trip guard — at a shop that runs an active cashier device,
 --      the captain's OTP start is refused with USE_CASHIER_QR_SCAN: the
 --      pickup happens at the till. Shops without a cashier keep the OTP
---      path unchanged.
+--      path unchanged. The 749 batch trip-token path (merchant QR ->
+--      captain_confirm_trip_start -> start_trip) is preserved: a live
+--      749 trip token still starts its batch at a till shop, because that
+--      flow is the merchant's own batch handover, not a single-order OTP
+--      pickup.
 --
 -- The client never decides a status: every transition is checked and
 -- written here, and refusals return a named code the till can show.
@@ -37,9 +41,10 @@ BEGIN
   IF to_regprocedure('public._cashier_actor(uuid,text,uuid,text,boolean)') IS NULL
      OR to_regclass('public.cashier_devices') IS NULL
      OR to_regprocedure('public.start_trip(uuid,uuid,text)') IS NULL
+     OR to_regprocedure('public._749_trip_token_ok(uuid,text)') IS NULL
      OR to_regclass('public.rides') IS NULL
      OR to_regclass('public.trip_events') IS NULL THEN
-    RAISE EXCEPTION '1375 precondition failed: 217/471/630 objects missing';
+    RAISE EXCEPTION '1375 precondition failed: 217/471/630/749 objects missing';
   END IF;
 END
 $pre$;
@@ -339,8 +344,8 @@ GRANT EXECUTE ON FUNCTION public.cashier_orders_list(uuid, uuid, text) TO authen
 DO $patch$
 DECLARE
   v_def text;
-  v_anchor_re text := 'IF NOT public\._verify_delivery_handoff\(\s*p_ride_id\s*,\s*''pickup''\s*,\s*p_otp\s*\) THEN';
-  v_guard text := 'IF r.order_id IS NOT NULL AND EXISTS ('
+  v_anchor_re text := 'IF NOT public\._749_trip_token_ok\(\s*p_ride_id\s*,\s*p_otp\s*\)\s*AND NOT public\._verify_delivery_handoff\(\s*p_ride_id\s*,\s*''pickup''\s*,\s*p_otp\s*\) THEN';
+  v_guard text := 'IF r.order_id IS NOT NULL AND NOT public._749_trip_token_ok(p_ride_id, p_otp) AND EXISTS ('
     || 'SELECT 1 FROM public.orders o JOIN public.cashier_devices cd '
     || 'ON cd.merchant_id = o.merchant_id AND cd.status = ''active'' '
     || 'WHERE o.id = r.order_id) THEN '

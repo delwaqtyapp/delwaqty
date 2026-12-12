@@ -16,7 +16,8 @@
 --      refused by name; a preparing order goes ready->delivering in the
 --      one scan; the captain OTP path (start_trip) is refused with
 --      USE_CASHIER_QR_SCAN at a shop that runs a cashier device and stays
---      reachable at a shop without one (positive control).
+--      reachable at a shop without one (positive control); a live 749
+--      batch trip token still starts its batch at a till shop.
 --   C. cashier_orders_list returns only the caller's shop orders.
 BEGIN;
 
@@ -50,6 +51,7 @@ DECLARE
   r2 uuid := gen_random_uuid(); r4 uuid := gen_random_uuid(); r6 uuid := gen_random_uuid();
   r7 uuid := gen_random_uuid(); r9 uuid := gen_random_uuid(); r10 uuid := gen_random_uuid();
   r8 uuid := gen_random_uuid();
+  o11 uuid := gen_random_uuid(); r11 uuid := gen_random_uuid(); bt1 uuid := gen_random_uuid();
   v_salt bytea := decode('00112233445566778899aabbccddeeff', 'hex');
   v_res jsonb; v_err text; v_tok text; v_tok4 text; v_tok7 text; v_tok9 text;
   v_n int; v_status text;
@@ -272,6 +274,22 @@ BEGIN
   PERFORM pg_temp.zz1375_off();
   ASSERT (v_res->>'success')::boolean IS NOT TRUE AND v_res->>'reason' = 'INVALID_OR_LOCKED_PICKUP_CODE',
     format('1375 B8: OTP path not reached at a no-till shop (%s)', v_res);
+
+  -- ─── B9. 749 batch trip token still starts at a till shop ─────────────
+  INSERT INTO public.delivery_batches(id, merchant_id, driver_id) VALUES (bt1, m1, drv1);
+  INSERT INTO public.merchant_trip_tokens(merchant_id, batch_id, token, expires_at, created_by)
+    VALUES (m1, bt1, 'zz1375-trip-token', now() + interval '10 minutes', own1);
+  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, dispatch_status, subtotal, total_amount, items, batch_id)
+    VALUES (o11, cust, m1, drv1, 'ready', 'ASSIGNED', 100, 115, '[]'::jsonb, bt1);
+  INSERT INTO public.rides(id, order_id, driver_id, status, pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude)
+    VALUES (r11, o11, drv1, 'arrived', 30.04440000, 31.23570000, 30.05300000, 31.23570000);
+  PERFORM pg_temp.zz1375_as(d1_u);
+  v_res := public.start_trip(r11, drv1, 'zz1375-trip-token');
+  PERFORM pg_temp.zz1375_off();
+  ASSERT (v_res->>'success')::boolean IS TRUE,
+    format('1375 B9: 749 batch token refused at a till shop (%s)', v_res);
+  SELECT status INTO v_status FROM public.rides WHERE id = r11;
+  ASSERT v_status = 'inTrip', format('1375 B9: batch ride not inTrip (%s)', v_status);
 
   -- ─── C. orders list is shop-scoped ────────────────────────────────────
   PERFORM pg_temp.zz1375_as(own1);

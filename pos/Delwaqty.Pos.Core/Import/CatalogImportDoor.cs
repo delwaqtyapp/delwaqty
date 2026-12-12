@@ -14,11 +14,20 @@ namespace Delwaqty.Pos.Core.Import
     public sealed class CatalogImportDoor
     {
         private readonly ICatalogImportSink _sink;
+        private readonly Func<bool> _applyAllowed;
 
-        public CatalogImportDoor(ICatalogImportSink sink)
+        /// <param name="applyAllowed">
+        /// Licence gate for the write, re-asked at Apply time (not at
+        /// preview, and not cached from when the window opened): a licence
+        /// that lapses while the shop reads the preview must still stop
+        /// the import. Null keeps the old ungated door for callers with no
+        /// licence context (tests, smoke); the till always passes its gate.
+        /// </param>
+        public CatalogImportDoor(ICatalogImportSink sink, Func<bool> applyAllowed = null)
         {
             if (sink == null) throw new ArgumentNullException("sink");
             _sink = sink;
+            _applyAllowed = applyAllowed;
         }
 
         /// <summary>The one catalogue both surfaces read.</summary>
@@ -51,6 +60,15 @@ namespace Delwaqty.Pos.Core.Import
         public ImportResult Apply(ImportPreview preview, bool acceptPartial)
         {
             if (preview == null) throw new ArgumentNullException("preview");
+            if (_applyAllowed != null && !_applyAllowed())
+            {
+                // Locked licence: write nothing, say why in the result the
+                // window already renders (Applied=false + SkippedReasons).
+                var refused = new ImportResult { Applied = false };
+                refused.SkippedReasons.Add(
+                    "LICENSE_LOCKED: الاشتراك موقوف أو منتهي — الاستيراد متوقف لحد التجديد، ومفيش حاجة اتحفظت");
+                return refused;
+            }
             return CatalogImportRunner.Apply(preview, _sink, acceptPartial);
         }
 

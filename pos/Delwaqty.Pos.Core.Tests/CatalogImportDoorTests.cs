@@ -197,5 +197,42 @@ namespace Delwaqty.Pos.Core.Tests
             }
             finally { Directory.Delete(dir, true); }
         }
+
+        [Fact]
+        public void A_Locked_Licence_Previews_But_Apply_Writes_Nothing()
+        {
+            var sink = new RecordingSink(new List<CatalogProductRecord>());
+            var door = new CatalogImportDoor(sink, () => false);
+            var text = Header + "\r\n6221031234567,طماطم,12.50,kg,40,\r\n";
+
+            var preview = door.Preview(text, null); // read: allowed while locked
+            Assert.Equal(1, preview.NewCount);
+
+            var result = door.Apply(preview, false);
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+            Assert.Empty(sink.Updated);
+            Assert.Contains(result.SkippedReasons, r => r.StartsWith("LICENSE_LOCKED"));
+        }
+
+        [Fact]
+        public void A_Licence_Lapsing_Between_Preview_And_Apply_Still_Stops_The_Write()
+        {
+            var allowed = true;
+            var sink = new RecordingSink(new List<CatalogProductRecord>());
+            var door = new CatalogImportDoor(sink, () => allowed);
+            var text = Header + "\r\n6221031234567,طماطم,12.50,kg,40,\r\n";
+            var preview = door.Preview(text, null);
+
+            allowed = false; // lapsed while the shop read the preview
+            var refused = door.Apply(preview, false);
+            Assert.False(refused.Applied);
+            Assert.Empty(sink.Created);
+
+            allowed = true; // renewed: the same preview now applies
+            var applied = door.Apply(preview, false);
+            Assert.True(applied.Applied);
+            Assert.Single(sink.Created);
+        }
     }
 }

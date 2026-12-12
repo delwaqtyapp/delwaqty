@@ -60,6 +60,12 @@ BEGIN
               WHERE order_id = p_order_id AND source = p_source) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_TIPPED');
   END IF;
+  -- QA r21 gap 4: balance_after is a sum snapshot; the order-row lock only
+  -- serializes tips on the SAME order. Two orders for one captain raced and
+  -- both wrote a stale balance_after (sum stayed true). Lock the captain's
+  -- row (always after the order row, so lock order is consistent) before
+  -- reading the sum, serializing every tip for this captain.
+  PERFORM 1 FROM public.drivers WHERE id = v_d FOR UPDATE;
   SELECT COALESCE(sum(amount), 0) INTO v_bal FROM public.driver_tips_ledger WHERE driver_id = v_d;
   BEGIN
     INSERT INTO public.driver_tips_ledger (driver_id, order_id, source, amount, balance_after, reason, actor_id)

@@ -3,7 +3,8 @@
 -- Puts back the four bodies 1339 patched and the day view it re-emitted,
 -- proves each restore by hash rather than
 -- by its own comment, then drops what 1339 added: the admin settlement door, the
--- debit stub behind it, the outstanding view, the outstanding index and the two
+-- debit stub behind it, the outstanding view, the outstanding index, the admin
+-- review doors (decide, list, pending-review view, disputed index) and the two
 -- columns on merchant_penalties. Last, it takes 'refusal_fee' back out of the
 -- driver_earnings type check - and refuses if any row still carries it, because a
 -- type dropped while rows use it is a table that will not take its own rows back.
@@ -42,7 +43,7 @@
 -- Agent: arrival-penalty lane
 
 DO $data_guard$
-DECLARE v_fee_rows bigint := 0; v_settled bigint := 0;
+DECLARE v_fee_rows bigint := 0; v_settled bigint := 0; v_disputed bigint := 0;
 BEGIN
   SELECT count(*) INTO v_fee_rows
     FROM public.driver_earnings WHERE type = 'refusal_fee';
@@ -54,9 +55,17 @@ BEGIN
       FROM public.merchant_penalties
      WHERE collected_by IS NOT NULL OR settle_note IS NOT NULL OR state = 'collected';
   END IF;
-  IF v_fee_rows > 0 OR v_settled > 0 THEN
-    RAISE EXCEPTION '1339 rollback: refusing before changing anything - % driver_earnings row(s) still carry refusal_fee and % merchant_penalties row(s) carry a recorded settlement (collected_by/settle_note/state=''collected''); removing the type or dropping the settlement columns would destroy money records. Archive/export and settle these rows first, then re-run; nothing has been restored or dropped.',
-      v_fee_rows, v_settled;
+  -- Dropping admin_decide_merchant_penalty while a penalty sits disputed
+  -- strands it: the merchant already objected, his acknowledgement door
+  -- answers IN_ADMIN_REVIEW, and the only door that could decide it would
+  -- be gone. Decide or export those rows first.
+  IF to_regclass('public.merchant_penalties') IS NOT NULL THEN
+    SELECT count(*) INTO v_disputed
+      FROM public.merchant_penalties WHERE state = 'disputed';
+  END IF;
+  IF v_fee_rows > 0 OR v_settled > 0 OR v_disputed > 0 THEN
+    RAISE EXCEPTION '1339 rollback: refusing before changing anything - % driver_earnings row(s) still carry refusal_fee, % merchant_penalties row(s) carry a recorded settlement (collected_by/settle_note/state=''collected''), and % penalty row(s) sit disputed awaiting the admin decision this file drops; removing the type, dropping the settlement columns, or dropping the decision door would destroy money records or strand undecided claims. Archive/export and settle or decide these rows first, then re-run; nothing has been restored or dropped.',
+      v_fee_rows, v_settled, v_disputed;
   END IF;
 END $data_guard$;
 
@@ -241,9 +250,13 @@ END $type$;
 
 -- Then the objects.
 DROP FUNCTION IF EXISTS public.admin_settle_merchant_penalty(uuid, text);
+DROP FUNCTION IF EXISTS public.admin_decide_merchant_penalty(uuid, text, text);
+DROP FUNCTION IF EXISTS public.admin_list_merchant_penalties(text, integer);
 DROP FUNCTION IF EXISTS public._merchant_penalty_debit(public.merchant_penalties);
 DROP VIEW IF EXISTS public.merchant_penalties_outstanding;
+DROP VIEW IF EXISTS public.merchant_penalties_pending_review;
 DROP INDEX IF EXISTS public.merchant_penalties_outstanding_idx;
+DROP INDEX IF EXISTS public.merchant_penalties_disputed_idx;
 ALTER TABLE public.merchant_penalties
   DROP COLUMN IF EXISTS collected_by,
   DROP COLUMN IF EXISTS settle_note;
@@ -253,6 +266,18 @@ DECLARE v_md5 text; v_len integer; v_def text;
 BEGIN
   IF to_regprocedure('public.admin_settle_merchant_penalty(uuid,text)') IS NOT NULL THEN
     RAISE EXCEPTION '1339 rollback postcheck: admin_settle_merchant_penalty is still present';
+  END IF;
+  IF to_regprocedure('public.admin_decide_merchant_penalty(uuid,text,text)') IS NOT NULL
+     OR to_regprocedure('public.admin_list_merchant_penalties(text,integer)') IS NOT NULL THEN
+    RAISE EXCEPTION '1339 rollback postcheck: an admin penalty review door is still present';
+  END IF;
+  IF to_regclass('public.merchant_penalties_pending_review') IS NOT NULL THEN
+    RAISE EXCEPTION '1339 rollback postcheck: the pending-review view is still present';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_indexes
+              WHERE schemaname = 'public'
+                AND indexname = 'merchant_penalties_disputed_idx') THEN
+    RAISE EXCEPTION '1339 rollback postcheck: the disputed index is still present';
   END IF;
   IF to_regprocedure('public._merchant_penalty_debit(public.merchant_penalties)') IS NOT NULL THEN
     RAISE EXCEPTION '1339 rollback postcheck: the penalty debit stub is still present';

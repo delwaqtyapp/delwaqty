@@ -23,6 +23,25 @@
 --      is never shorted" is a standing rule rather than a preference. Carrying
 --      the receivable is the cost of a rule that keeps captains working; do
 --      not optimise it into credit-on-collection without the owner's word.
+--
+--   1b. WHEN the 15 moves was re-decided by the owner on 2026-12-12 11:26
+--      EET: «معلقة لحد إقرار التاجر، واعتراضه لمراجعة أدمن» - the penalty
+--      stays pending until the merchant acknowledges it, and his objection
+--      goes to admin review. The security review of this file (#1613) had
+--      held on exactly this point: both halves of the evidence (the arrival
+--      fix and the accepted distance) are stamped from the captain's own
+--      submitted position, so the party paid supplied the only evidence
+--      against the party charged. The amounts, the threshold and the
+--      credit-before-collection rule above are untouched; what changes is
+--      the trigger. The penalty is now born 'pending_ack' and moves no
+--      money: no captain credit, no collectible debt. The shop owner's
+--      acknowledgement executes it exactly once - the captain's 15 is
+--      credited then (still before the merchant's 20 is collected, per
+--      point 1) and the 20 becomes the outstanding debt 1339 collects. His
+--      objection moves it to 'disputed' for an admin, who accepts (the same
+--      one-time execution) or rejects (no money ever moves). A merchant who
+--      does neither leaves it pending: the decision names no timeout, and
+--      none is invented here.
 --   2. Customer refuses at the door: pays the delivery fee only, the goods go
 --      back to the shop, no penalty on anyone (15:41:29, 15:46:59). The fee is
 --      the one recorded on the order, never a literal: the admin prices the fee
@@ -257,15 +276,40 @@ CREATE TABLE IF NOT EXISTS public.merchant_penalties (
   captain_share numeric(10,2) NOT NULL CHECK (captain_share >= 0),
   platform_share numeric(10,2) NOT NULL CHECK (platform_share >= 0),
   currency text NOT NULL DEFAULT 'EGP',
-  state text NOT NULL DEFAULT 'outstanding'
-    CHECK (state IN ('outstanding', 'collected', 'waived')),
+  -- The state machine of the 2026-12-12 11:26 decision. A penalty is born
+  -- 'pending_ack' (recorded, no money moved), the shop owner's acknowledgement
+  -- executes it to 'outstanding' (captain credited once, debt collectible),
+  -- his objection moves it to 'disputed' (admin review, still no money), an
+  -- admin accept executes it the same way, an admin reject ends it at
+  -- 'rejected' with no money ever moved. 'collected' is 1339's settlement of
+  -- an outstanding row; 'waived' predates this flow and is kept.
+  state text NOT NULL DEFAULT 'pending_ack'
+    CHECK (state IN ('pending_ack', 'disputed', 'outstanding', 'collected', 'waived', 'rejected')),
+  acknowledged_at timestamptz,
+  acknowledged_by uuid,
+  objected_at timestamptz,
+  objection_note text,
+  decided_at timestamptz,
+  decided_by uuid,
+  decision_note text,
+  executed_at timestamptz,
   collected_from text,
   collected_at timestamptz,
   accepted_distance_km numeric(6,3),
   arrival_distance_m numeric(7,1),
   reason text,
   created_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT merchant_penalties_split_adds_up CHECK (captain_share + platform_share = amount)
+  CONSTRAINT merchant_penalties_split_adds_up CHECK (captain_share + platform_share = amount),
+  -- Impossible states are unrepresentable, not merely unwritten: a disputed
+  -- row without an objection, an executed row without its stamp, or a
+  -- rejected row without the admin who rejected it cannot be inserted by
+  -- any path, including a future one that forgets the stamps.
+  CONSTRAINT merchant_penalties_disputed_has_objection
+    CHECK (state <> 'disputed' OR objected_at IS NOT NULL),
+  CONSTRAINT merchant_penalties_executed_has_stamp
+    CHECK (state NOT IN ('outstanding', 'collected') OR executed_at IS NOT NULL),
+  CONSTRAINT merchant_penalties_rejected_has_decision
+    CHECK (state <> 'rejected' OR (decided_at IS NOT NULL AND decided_by IS NOT NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS merchant_penalties_order_kind_uidx
   ON public.merchant_penalties (order_id, kind);
@@ -287,32 +331,286 @@ REVOKE ALL ON public.merchant_penalties FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.merchant_my_penalties(p_limit integer DEFAULT 50)
  RETURNS TABLE (id uuid, order_id uuid, kind text, amount numeric, currency text,
-                state text, reason text, created_at timestamptz)
+                state text, reason text, created_at timestamptz,
+                objected_at timestamptz, executed_at timestamptz, decided_at timestamptz)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
   v_uid uuid := auth.uid();
-  v_merchant uuid;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN;
   END IF;
-  SELECT m.id INTO v_merchant FROM public.merchants m WHERE m.owner_user_id = v_uid LIMIT 1;
-  IF v_merchant IS NULL THEN
-    RETURN;
-  END IF;
+  -- Every shop the caller owns, not one picked by LIMIT 1: this list is the
+  -- surface the merchant acknowledges or objects from, and a second shop's
+  -- pending penalty hidden by an arbitrary pick is a claim nobody can act on.
   RETURN QUERY
-    SELECT p.id, p.order_id, p.kind, p.amount, p.currency, p.state, p.reason, p.created_at
+    SELECT p.id, p.order_id, p.kind, p.amount, p.currency, p.state, p.reason, p.created_at,
+           p.objected_at, p.executed_at, p.decided_at
       FROM public.merchant_penalties p
-     WHERE p.merchant_id = v_merchant
+      JOIN public.merchants m ON m.id = p.merchant_id
+     WHERE m.owner_user_id = v_uid
      ORDER BY p.created_at DESC
      LIMIT greatest(least(coalesce(p_limit, 50), 200), 1);
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.merchant_my_penalties(integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.merchant_my_penalties(integer) TO authenticated, postgres, service_role;
+
+-- ─────────────── E2. execution: the one place money moves ───────────────────
+-- Both doors that can execute a penalty - the merchant's acknowledgement and
+-- an admin's accept - come through here, so "exactly once" is one code path
+-- with one row lock, not two paths that each hope the other did not run.
+-- The transition is guarded twice: the row is taken FOR UPDATE, and the
+-- UPDATE restates the state it read, so a second caller serialises behind
+-- the lock and then sees 'outstanding' and answers ALREADY_EXECUTED without
+-- writing anything. The captain's credit is an insert into the earnings
+-- ledger whose one-row-per-order unique index is the second lock: a credit
+-- that somehow raced past the state guard would raise and roll the whole
+-- execution back rather than pay twice.
+CREATE OR REPLACE FUNCTION public._execute_merchant_penalty(
+  p_penalty_id uuid, p_actor uuid, p_via text, p_note text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_row public.merchant_penalties%ROWTYPE;
+  v_captain_uid uuid;
+  v_short text;
+BEGIN
+  SELECT * INTO v_row FROM public.merchant_penalties WHERE id = p_penalty_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'penalty_id', p_penalty_id);
+  END IF;
+  IF v_row.state IN ('outstanding', 'collected') THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_EXECUTED',
+                              'penalty_id', v_row.id, 'state', v_row.state,
+                              'executed_at', v_row.executed_at);
+  END IF;
+  IF p_via = 'merchant_ack' AND v_row.state = 'disputed' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'IN_ADMIN_REVIEW',
+                              'penalty_id', v_row.id, 'state', v_row.state);
+  END IF;
+  IF p_via = 'admin_accept' AND v_row.state = 'pending_ack' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_DISPUTED',
+                              'penalty_id', v_row.id, 'state', v_row.state);
+  END IF;
+  IF v_row.state NOT IN ('pending_ack', 'disputed') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_EXECUTABLE',
+                              'penalty_id', v_row.id, 'state', v_row.state);
+  END IF;
+
+  UPDATE public.merchant_penalties
+     SET state = 'outstanding',
+         executed_at = now(),
+         acknowledged_at = CASE WHEN p_via = 'merchant_ack' THEN now() ELSE acknowledged_at END,
+         acknowledged_by = CASE WHEN p_via = 'merchant_ack' THEN p_actor ELSE acknowledged_by END,
+         decided_at = CASE WHEN p_via = 'admin_accept' THEN now() ELSE decided_at END,
+         decided_by = CASE WHEN p_via = 'admin_accept' THEN p_actor ELSE decided_by END,
+         decision_note = CASE WHEN p_via = 'admin_accept' THEN p_note ELSE decision_note END
+   WHERE id = v_row.id AND state = v_row.state;
+
+  v_short := right(v_row.order_id::text, 6);
+
+  -- The captain's share is credited now - at execution, not at collection of
+  -- the merchant's 20: the platform carries the receivable, per the
+  -- 2026-12-09 rule the 2026-12-12 decision left standing.
+  IF v_row.driver_id IS NOT NULL AND v_row.captain_share > 0 THEN
+    INSERT INTO public.driver_earnings
+      (driver_id, ride_id, order_id, type, amount, currency, description)
+    VALUES
+      (v_row.driver_id, v_row.ride_id, v_row.order_id, 'cancellation_compensation',
+       v_row.captain_share, v_row.currency,
+       'Merchant cancelled after the captain arrived (order ' || left(v_row.order_id::text, 8) || ')');
+
+    SELECT d.user_id INTO v_captain_uid FROM public.drivers d WHERE d.id = v_row.driver_id;
+    IF v_captain_uid IS NOT NULL THEN
+      INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+      VALUES (v_captain_uid,
+              'تعويض إلغاء بعد وصولك',
+              'الطلب ' || v_short || ' اتلغى بعد ما وصلت المحل، والغرامة اتنفذت. اتحسبلك ' ||
+                trim(to_char(v_row.captain_share, 'FM999990.##')) || ' جنيه تعويض في محفظتك.',
+              'order',
+              jsonb_build_object('order_id', v_row.order_id, 'event', 'cancel_after_arrival',
+                                 'penalty_id', v_row.id, 'amount', v_row.captain_share,
+                                 'state', 'outstanding'),
+              'normal', true);
+    END IF;
+  END IF;
+
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  SELECT m.owner_user_id,
+         'غرامة إلغاء بعد وصول الكابتن اتنفذت',
+         'الطلب ' || v_short || ': غرامة ' ||
+           trim(to_char(v_row.amount, 'FM999990.##')) ||
+           ' جنيه بقت مستحقة عليك، وهتتخصم من رصيد التأمين لما يتفعل.',
+         'order',
+         jsonb_build_object('order_id', v_row.order_id, 'event', 'cancel_after_arrival_executed',
+                            'penalty_id', v_row.id, 'penalty_amount', v_row.amount,
+                            'state', 'outstanding'),
+         'normal', true
+    FROM public.merchants m WHERE m.id = v_row.merchant_id;
+
+  PERFORM public.write_audit('MERCHANT_PENALTY_EXECUTED', 'merchant_penalties', v_row.id::text,
+    jsonb_build_object('order_id', v_row.order_id, 'merchant_id', v_row.merchant_id,
+                       'amount', v_row.amount, 'captain_share', v_row.captain_share,
+                       'via', p_via, 'actor', p_actor));
+
+  RETURN jsonb_build_object('ok', true, 'code', 'EXECUTED',
+                            'penalty_id', v_row.id, 'order_id', v_row.order_id,
+                            'amount', v_row.amount, 'currency', v_row.currency,
+                            'state', 'outstanding', 'via', p_via,
+                            'executed_at', now());
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._execute_merchant_penalty(uuid, uuid, text, text) FROM PUBLIC, anon, authenticated;
+
+-- The merchant's acknowledgement: the only merchant-side door that moves
+-- money, and only the shop's own owner holds it.
+CREATE OR REPLACE FUNCTION public.merchant_ack_merchant_penalty(p_penalty_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_row public.merchant_penalties%ROWTYPE;
+  v_owner uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
+  END IF;
+  SELECT * INTO v_row FROM public.merchant_penalties WHERE id = p_penalty_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'penalty_id', p_penalty_id);
+  END IF;
+  SELECT m.owner_user_id INTO v_owner FROM public.merchants m WHERE m.id = v_row.merchant_id;
+  IF v_owner IS NULL OR v_owner IS DISTINCT FROM v_uid THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'penalty_id', v_row.id);
+  END IF;
+  IF v_row.state IN ('rejected', 'waived') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_PENDING',
+                              'penalty_id', v_row.id, 'state', v_row.state);
+  END IF;
+  RETURN public._execute_merchant_penalty(v_row.id, v_uid, 'merchant_ack', NULL);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.merchant_ack_merchant_penalty(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.merchant_ack_merchant_penalty(uuid) TO authenticated, postgres, service_role;
+
+-- The merchant's objection: hands the penalty to an admin and moves nothing.
+-- Once objected, the merchant cannot execute it himself - the acknowledgement
+-- door answers IN_ADMIN_REVIEW - because an objection that the objector can
+-- silently withdraw by acknowledging is not a review, it is a delay.
+CREATE OR REPLACE FUNCTION public.merchant_object_merchant_penalty(
+  p_penalty_id uuid, p_note text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_row public.merchant_penalties%ROWTYPE;
+  v_owner uuid;
+  v_captain_uid uuid;
+  v_short text;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
+  END IF;
+  SELECT * INTO v_row FROM public.merchant_penalties WHERE id = p_penalty_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'penalty_id', p_penalty_id);
+  END IF;
+  SELECT m.owner_user_id INTO v_owner FROM public.merchants m WHERE m.id = v_row.merchant_id;
+  IF v_owner IS NULL OR v_owner IS DISTINCT FROM v_uid THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'penalty_id', v_row.id);
+  END IF;
+  IF v_row.state = 'disputed' THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_DISPUTED',
+                              'penalty_id', v_row.id, 'state', v_row.state,
+                              'objected_at', v_row.objected_at);
+  END IF;
+  IF v_row.state IN ('outstanding', 'collected') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_EXECUTED',
+                              'penalty_id', v_row.id, 'state', v_row.state);
+  END IF;
+  IF v_row.state <> 'pending_ack' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_PENDING',
+                              'penalty_id', v_row.id, 'state', v_row.state);
+  END IF;
+
+  UPDATE public.merchant_penalties
+     SET state = 'disputed', objected_at = now(), objection_note = p_note
+   WHERE id = v_row.id AND state = 'pending_ack';
+
+  v_short := right(v_row.order_id::text, 6);
+  IF v_row.driver_id IS NOT NULL THEN
+    SELECT d.user_id INTO v_captain_uid FROM public.drivers d WHERE d.id = v_row.driver_id;
+    IF v_captain_uid IS NOT NULL THEN
+      INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+      VALUES (v_captain_uid,
+              'تعويضك قيد مراجعة الإدارة',
+              'التاجر اعترض على غرامة الطلب ' || v_short ||
+                '، والموضوع عند الإدارة للمراجعة. لسه مفيش تعويض اتحسب، وهنبلغك بالقرار.',
+              'order',
+              jsonb_build_object('order_id', v_row.order_id, 'event', 'cancel_after_arrival_disputed',
+                                 'penalty_id', v_row.id, 'amount', v_row.captain_share,
+                                 'state', 'disputed'),
+              'normal', true);
+    END IF;
+  END IF;
+
+  PERFORM public.write_audit('MERCHANT_PENALTY_DISPUTED', 'merchant_penalties', v_row.id::text,
+    jsonb_build_object('order_id', v_row.order_id, 'merchant_id', v_row.merchant_id,
+                       'amount', v_row.amount, 'objection_note', p_note));
+
+  RETURN jsonb_build_object('ok', true, 'code', 'DISPUTED',
+                            'penalty_id', v_row.id, 'order_id', v_row.order_id,
+                            'state', 'disputed', 'objected_at', now());
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.merchant_object_merchant_penalty(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.merchant_object_merchant_penalty(uuid, text) TO authenticated, postgres, service_role;
+
+-- The captain's own view of his claims: his share and where it stands, never
+-- the merchant's split. A pending or disputed claim is a claim, not a credit,
+-- and this surface is where he can see the difference.
+CREATE OR REPLACE FUNCTION public.captain_my_penalty_claims(p_limit integer DEFAULT 50)
+ RETURNS TABLE (id uuid, order_id uuid, kind text, amount numeric, currency text,
+                state text, created_at timestamptz, executed_at timestamptz)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_driver uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT d.id INTO v_driver FROM public.drivers d WHERE d.user_id = v_uid;
+  IF v_driver IS NULL THEN
+    RETURN;
+  END IF;
+  RETURN QUERY
+    SELECT p.id, p.order_id, p.kind, p.captain_share, p.currency, p.state,
+           p.created_at, p.executed_at
+      FROM public.merchant_penalties p
+     WHERE p.driver_id = v_driver
+     ORDER BY p.created_at DESC
+     LIMIT greatest(least(coalesce(p_limit, 50), 200), 1);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.captain_my_penalty_claims(integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.captain_my_penalty_claims(integer) TO authenticated, postgres, service_role;
 
 -- The merchant's cancel, and the only path in this tree that charges him.
 CREATE OR REPLACE FUNCTION public.merchant_cancel_order_after_arrival(p_order_id uuid, p_reason text DEFAULT NULL::text)
@@ -332,6 +630,7 @@ DECLARE
   v_platform_share numeric(10,2) := 5;   -- owner decision 2026-12-09 15:31:18
   v_threshold_km numeric(6,3) := 1.000;  -- owner decision 2026-12-09 15:42:25
   v_penalised boolean := false;
+  v_penalty_id uuid;
   v_reason text;
   v_short text;
   v_captain_uid uuid;
@@ -390,6 +689,13 @@ BEGIN
   v_short := right(p_order_id::text, 6);
 
   IF v_penalised THEN
+    -- Born pending, by the owner's 2026-12-12 11:26 decision: the evidence
+    -- behind v_penalised is the captain's own submitted position, so this
+    -- insert records the claim and moves no money - no earning row for the
+    -- captain, no collectible debt for the merchant. Execution (the
+    -- merchant's acknowledgement, or an admin's accept after his objection)
+    -- is the only path that credits the captain, and it lives in
+    -- _execute_merchant_penalty above.
     INSERT INTO public.merchant_penalties
       (merchant_id, order_id, ride_id, driver_id, kind, amount,
        captain_share, platform_share, currency, state,
@@ -397,59 +703,49 @@ BEGIN
     VALUES
       (v_merchant_id, p_order_id, v_ride.id, v_ride.driver_id,
        'cancel_after_captain_arrival', v_penalty,
-       v_captain_share, v_platform_share, 'EGP', 'outstanding',
+       v_captain_share, v_platform_share, 'EGP', 'pending_ack',
        v_ride.accepted_distance_km, v_ride.arrival_distance_m, v_reason)
-    ON CONFLICT (order_id, kind) DO NOTHING;
+    ON CONFLICT (order_id, kind) DO NOTHING
+    RETURNING id INTO v_penalty_id;
 
-    -- The captain's share is his compensation and it is credited now, not when
-    -- the merchant's debt is collected: a captain who drove to a shop and was
-    -- turned away is not made to wait on a collection he cannot see. The
-    -- platform carries the receivable in merchant_penalties.
+    IF v_penalty_id IS NULL THEN
+      SELECT p.id INTO v_penalty_id FROM public.merchant_penalties p
+       WHERE p.order_id = p_order_id AND p.kind = 'cancel_after_captain_arrival';
+    END IF;
+
     IF v_ride.driver_id IS NOT NULL THEN
-      -- One row per order is the database's rule, not this function's guess:
-      -- driver_earnings_order_uidx is UNIQUE on order_id (000_baseline.sql:716,
-      -- and 560 and 851 both lean on it), so a second credit for the same order
-      -- raises 23505 instead of paying twice. No NOT EXISTS guard here: it would
-      -- test a state the index already makes impossible, and a guard that cannot
-      -- fire is the one that hides the day the index is gone. The test asserts
-      -- the index exists for the same reason. A duplicate is loud, not silent:
-      -- the raise rolls the whole cancel back, so the merchant sees an error
-      -- instead of an order that closed with nobody credited. If a future path
-      -- ever makes that reachable, the fix belongs in that path.
-      INSERT INTO public.driver_earnings
-        (driver_id, ride_id, order_id, type, amount, currency, description)
-      VALUES
-        (v_ride.driver_id, v_ride.id, p_order_id, 'cancellation_compensation',
-         v_captain_share, 'EGP',
-         'Merchant cancelled after the captain arrived (order ' || left(p_order_id::text, 8) || ')');
-
       SELECT d.user_id INTO v_captain_uid FROM public.drivers d WHERE d.id = v_ride.driver_id;
       IF v_captain_uid IS NOT NULL THEN
         INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
         VALUES (v_captain_uid,
-                'تعويض إلغاء بعد وصولك',
-                'التاجر ألغى الطلب ' || v_short || ' بعد ما وصلت المحل. اتحسبلك ' ||
-                  trim(to_char(v_captain_share, 'FM999990.##')) || ' جنيه تعويض في محفظتك.',
+                'تعويضك قيد إقرار التاجر',
+                'التاجر ألغى الطلب ' || v_short || ' بعد ما وصلت المحل. اتسجلت غرامة على التاجر، وتعويضك ' ||
+                  trim(to_char(v_captain_share, 'FM999990.##')) ||
+                  ' جنيه هيتحسب لما التاجر يقر بالغرامة أو الإدارة تقرر بعد اعتراضه.',
                 'order',
-                jsonb_build_object('order_id', p_order_id, 'event', 'cancel_after_arrival',
-                                   'amount', v_captain_share),
+                jsonb_build_object('order_id', p_order_id, 'event', 'cancel_after_arrival_pending',
+                                   'penalty_id', v_penalty_id, 'amount', v_captain_share,
+                                   'state', 'pending_ack'),
                 'normal', true);
       END IF;
     END IF;
 
     INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
     VALUES (v_uid,
-            'غرامة إلغاء بعد وصول الكابتن',
+            'غرامة إلغاء بعد وصول الكابتن بانتظار إقرارك',
             'الطلب ' || v_short || ' اتلغى بعد ما الكابتن وصل المحل، ومسافة قبوله كانت ' ||
-              trim(to_char(v_ride.accepted_distance_km, 'FM999990.##')) || ' كم. اتسجلت عليك غرامة ' ||
-              trim(to_char(v_penalty, 'FM999990.##')) || ' جنيه، هتتخصم من رصيد التأمين لما يتفعل.',
+              trim(to_char(v_ride.accepted_distance_km, 'FM999990.##')) || ' كم. اتسجلت غرامة ' ||
+              trim(to_char(v_penalty, 'FM999990.##')) ||
+              ' جنيه معلقة: اقر بيها فتتنفذ وتتخصم من رصيد التأمين لما يتفعل، أو اعترض عليها فتروح لمراجعة الإدارة.',
             'order',
             jsonb_build_object('order_id', p_order_id, 'event', 'cancel_after_arrival',
-                               'penalty_amount', v_penalty, 'state', 'outstanding'),
+                               'penalty_id', v_penalty_id,
+                               'penalty_amount', v_penalty, 'state', 'pending_ack'),
             'normal', true);
 
     PERFORM public.write_audit('MERCHANT_CANCEL_AFTER_ARRIVAL', 'orders', p_order_id::text,
       jsonb_build_object('merchant_id', v_merchant_id, 'ride_id', v_ride.id,
+                         'penalty_id', v_penalty_id, 'penalty_state', 'pending_ack',
                          'penalty_amount', v_penalty, 'captain_share', v_captain_share,
                          'platform_share', v_platform_share,
                          'accepted_distance_km', v_ride.accepted_distance_km,
@@ -458,8 +754,9 @@ BEGIN
 
   RETURN jsonb_build_object('ok', true, 'code', 'OK', 'cancelled', true,
                             'penalised', v_penalised,
+                            'penalty_id', v_penalty_id,
                             'penalty_amount', CASE WHEN v_penalised THEN v_penalty END,
-                            'penalty_state', CASE WHEN v_penalised THEN 'outstanding' END);
+                            'penalty_state', CASE WHEN v_penalised THEN 'pending_ack' END);
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.merchant_cancel_order_after_arrival(uuid, text) FROM PUBLIC, anon;
@@ -1070,6 +1367,81 @@ BEGIN
   EXCEPTION WHEN check_violation THEN
     NULL; -- expected
   END;
+
+  -- the pending state machine refuses impossible rows, not just unwritten ones:
+  -- an unknown state, a disputed row with no objection stamp, an executed row
+  -- with no execution stamp, and a rejected row with no deciding admin must
+  -- each be refused by the table itself, so no future path can write them.
+  BEGIN
+    INSERT INTO public.merchant_penalties
+      (merchant_id, order_id, kind, amount, captain_share, platform_share, state)
+    VALUES (gen_random_uuid(), gen_random_uuid(), 'cancel_after_captain_arrival', 20, 15, 5, 'executing');
+    RAISE EXCEPTION '1338 postcheck: merchant_penalties accepted an unknown state';
+  EXCEPTION WHEN check_violation THEN
+    NULL; -- expected
+  END;
+  BEGIN
+    INSERT INTO public.merchant_penalties
+      (merchant_id, order_id, kind, amount, captain_share, platform_share, state)
+    VALUES (gen_random_uuid(), gen_random_uuid(), 'cancel_after_captain_arrival', 20, 15, 5, 'disputed');
+    RAISE EXCEPTION '1338 postcheck: merchant_penalties accepted a disputed row with no objection stamp';
+  EXCEPTION WHEN check_violation THEN
+    NULL; -- expected
+  END;
+  BEGIN
+    INSERT INTO public.merchant_penalties
+      (merchant_id, order_id, kind, amount, captain_share, platform_share, state)
+    VALUES (gen_random_uuid(), gen_random_uuid(), 'cancel_after_captain_arrival', 20, 15, 5, 'outstanding');
+    RAISE EXCEPTION '1338 postcheck: merchant_penalties accepted an outstanding row with no execution stamp';
+  EXCEPTION WHEN check_violation THEN
+    NULL; -- expected
+  END;
+  BEGIN
+    INSERT INTO public.merchant_penalties
+      (merchant_id, order_id, kind, amount, captain_share, platform_share, state)
+    VALUES (gen_random_uuid(), gen_random_uuid(), 'cancel_after_captain_arrival', 20, 15, 5, 'rejected');
+    RAISE EXCEPTION '1338 postcheck: merchant_penalties accepted a rejected row with no deciding admin';
+  EXCEPTION WHEN check_violation THEN
+    NULL; -- expected
+  END;
+
+  -- the cancel path records the claim and credits nobody: the body it
+  -- installs must name the pending state and must not write an earning row.
+  -- A credit at creation is the exact shape the 2026-12-12 decision removed,
+  -- and it would return silently if a later edit re-added the insert.
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = 'public.merchant_cancel_order_after_arrival(uuid,text)'::regprocedure;
+  IF position('pending_ack' in v_src) = 0 THEN
+    RAISE EXCEPTION '1338 postcheck: merchant_cancel_order_after_arrival does not record the penalty as pending_ack';
+  END IF;
+  IF position('INSERT INTO public.driver_earnings' in v_src) > 0 THEN
+    RAISE EXCEPTION '1338 postcheck: merchant_cancel_order_after_arrival credits the captain at creation, before any acknowledgement';
+  END IF;
+
+  -- the acknowledgement doors exist, and execution is not a client door
+  IF to_regprocedure('public.merchant_ack_merchant_penalty(uuid)') IS NULL THEN
+    RAISE EXCEPTION '1338 postcheck: merchant_ack_merchant_penalty is missing';
+  END IF;
+  IF to_regprocedure('public.merchant_object_merchant_penalty(uuid,text)') IS NULL THEN
+    RAISE EXCEPTION '1338 postcheck: merchant_object_merchant_penalty is missing';
+  END IF;
+  IF to_regprocedure('public.captain_my_penalty_claims(integer)') IS NULL THEN
+    RAISE EXCEPTION '1338 postcheck: captain_my_penalty_claims is missing';
+  END IF;
+  IF has_function_privilege('anon', 'public.merchant_ack_merchant_penalty(uuid)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.merchant_object_merchant_penalty(uuid,text)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.captain_my_penalty_claims(integer)', 'EXECUTE') THEN
+    RAISE EXCEPTION '1338 postcheck: anon can execute a penalty acknowledgement door';
+  END IF;
+  IF has_function_privilege('authenticated', 'public._execute_merchant_penalty(uuid,uuid,text,text)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public._execute_merchant_penalty(uuid,uuid,text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION '1338 postcheck: a client role can execute _execute_merchant_penalty directly, around the acknowledgement doors';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.merchant_penalties', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.merchant_penalties', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.merchant_penalties', 'UPDATE') THEN
+    RAISE EXCEPTION '1338 postcheck: authenticated holds a direct grant on merchant_penalties';
+  END IF;
 
   -- the merchant cancel is not reachable without an authenticated caller
   IF has_function_privilege('anon', 'public.merchant_cancel_order_after_arrival(uuid,text)', 'EXECUTE') THEN

@@ -16,7 +16,9 @@
 --
 -- Then it drops what 1338 added: the fee-aware 3-arg refusal report, the fee
 -- collection column on delivery_incidents, the merchant
--- penalty table and its two functions, the five ride evidence columns, and the
+-- penalty table and its six functions (the cancel, the merchant's list, the
+-- acknowledgement and objection doors, the captain's claim list, and the
+-- execution helper behind them), the five ride evidence columns, and the
 -- merchant value on rides.cancelled_by.
 --
 -- It refuses when an installed body is not the one 1338 wrote, and it proves what
@@ -84,14 +86,16 @@ DECLARE
   v_merchant_cancelled bigint := 0;
   v_penalties bigint := 0;
   v_penalties_outstanding bigint := 0;
+  v_penalties_undecided bigint := 0;
   v_collection bigint := 0;
   v_evidence bigint := 0;
 BEGIN
   SELECT count(*) INTO v_merchant_cancelled
     FROM public.rides WHERE cancelled_by = 'merchant';
   IF to_regclass('public.merchant_penalties') IS NOT NULL THEN
-    SELECT count(*), count(*) FILTER (WHERE state = 'outstanding')
-      INTO v_penalties, v_penalties_outstanding
+    SELECT count(*), count(*) FILTER (WHERE state = 'outstanding'),
+           count(*) FILTER (WHERE state IN ('pending_ack', 'disputed'))
+      INTO v_penalties, v_penalties_outstanding, v_penalties_undecided
       FROM public.merchant_penalties;
   END IF;
   IF EXISTS (SELECT 1 FROM information_schema.columns
@@ -110,8 +114,8 @@ BEGIN
         OR arrival_location_verified IS NOT NULL;
   END IF;
   IF v_merchant_cancelled > 0 OR v_penalties > 0 OR v_collection > 0 OR v_evidence > 0 THEN
-    RAISE EXCEPTION '1338 rollback: refusing before changing anything - ordinary use has written data this undo would destroy or strand: % ride(s) cancelled_by=''merchant'' (the restored constraint has no such value), % merchant_penalties row(s) (% outstanding; dropping the table would erase the debt while the captain''s credit stays), % delivery_incidents row(s) with a recorded refusal_fee_collection, % ride(s) with arrival/acceptance evidence. Archive/export and settle or write off these rows first, then re-run; nothing has been restored or dropped.',
-      v_merchant_cancelled, v_penalties, v_penalties_outstanding, v_collection, v_evidence;
+    RAISE EXCEPTION '1338 rollback: refusing before changing anything - ordinary use has written data this undo would destroy or strand: % ride(s) cancelled_by=''merchant'' (the restored constraint has no such value), % merchant_penalties row(s) (% outstanding, % still pending or disputed; dropping the table would erase the debt while the captain''s credit stays, and would strand claims no merchant or admin has decided), % delivery_incidents row(s) with a recorded refusal_fee_collection, % ride(s) with arrival/acceptance evidence. Archive/export and settle or write off these rows first, then re-run; nothing has been restored or dropped.',
+      v_merchant_cancelled, v_penalties, v_penalties_outstanding, v_penalties_undecided, v_collection, v_evidence;
   END IF;
 END $data_guard$;
 
@@ -518,20 +522,48 @@ BEGIN
 
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = to_regprocedure('public.merchant_cancel_order_after_arrival(uuid,text)');
-  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM 'cdb436b717ed606706f1c70880f2d6e7' OR v_len IS DISTINCT FROM 6988) THEN
-    RAISE EXCEPTION '1338 rollback: merchant_cancel_order_after_arrival(uuid,text) is md5 % length %, not the body 1338 left (cdb436b7 / 6988); refusing to drop a body this file did not write', v_md5, v_len;
+  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM 'a72cc2408a3fd935178da5b59ca82aa7' OR v_len IS DISTINCT FROM 6759) THEN
+    RAISE EXCEPTION '1338 rollback: merchant_cancel_order_after_arrival(uuid,text) is md5 % length %, not the body 1338 left (a72cc240 / 6759); refusing to drop a body this file did not write', v_md5, v_len;
   END IF;
 
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = to_regprocedure('public.merchant_my_penalties(integer)');
-  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM 'd49c817a932d5ac4006f3d66bcdd61f9' OR v_len IS DISTINCT FROM 531) THEN
-    RAISE EXCEPTION '1338 rollback: merchant_my_penalties(integer) is md5 % length %, not the body 1338 left (d49c817a / 531); refusing to drop a body this file did not write', v_md5, v_len;
+  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM '8ff1c30bddb372d922588336ad12021a' OR v_len IS DISTINCT FROM 706) THEN
+    RAISE EXCEPTION '1338 rollback: merchant_my_penalties(integer) is md5 % length %, not the body 1338 left (8ff1c30b / 706); refusing to drop a body this file did not write', v_md5, v_len;
+  END IF;
+
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = to_regprocedure('public.merchant_ack_merchant_penalty(uuid)');
+  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM 'dfdbb07d441739bf2ae9fec31c5e0bb4' OR v_len IS DISTINCT FROM 960) THEN
+    RAISE EXCEPTION '1338 rollback: merchant_ack_merchant_penalty(uuid) is md5 % length %, not the body 1338 left (dfdbb07d / 960); refusing to drop a body this file did not write', v_md5, v_len;
+  END IF;
+
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = to_regprocedure('public.merchant_object_merchant_penalty(uuid,text)');
+  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM '212d0de072741de37058bc86c9379219' OR v_len IS DISTINCT FROM 2859) THEN
+    RAISE EXCEPTION '1338 rollback: merchant_object_merchant_penalty(uuid,text) is md5 % length %, not the body 1338 left (212d0de0 / 2859); refusing to drop a body this file did not write', v_md5, v_len;
+  END IF;
+
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = to_regprocedure('public.captain_my_penalty_claims(integer)');
+  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM '9fa6264d0cd1f380fe1200398b458892' OR v_len IS DISTINCT FROM 528) THEN
+    RAISE EXCEPTION '1338 rollback: captain_my_penalty_claims(integer) is md5 % length %, not the body 1338 left (9fa6264d / 528); refusing to drop a body this file did not write', v_md5, v_len;
+  END IF;
+
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = to_regprocedure('public._execute_merchant_penalty(uuid,uuid,text,text)');
+  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM '0c06a0f61254448efbc6e4cfdb57f7c1' OR v_len IS DISTINCT FROM 4665) THEN
+    RAISE EXCEPTION '1338 rollback: _execute_merchant_penalty(uuid,uuid,text,text) is md5 % length %, not the body 1338 left (0c06a0f6 / 4665); refusing to drop a body this file did not write', v_md5, v_len;
   END IF;
 END $drops$;
 
 DROP FUNCTION IF EXISTS public.captain_report_customer_refused(uuid, text, boolean);
 DROP FUNCTION IF EXISTS public.merchant_cancel_order_after_arrival(uuid, text);
 DROP FUNCTION IF EXISTS public.merchant_my_penalties(integer);
+DROP FUNCTION IF EXISTS public.merchant_ack_merchant_penalty(uuid);
+DROP FUNCTION IF EXISTS public.merchant_object_merchant_penalty(uuid, text);
+DROP FUNCTION IF EXISTS public.captain_my_penalty_claims(integer);
+DROP FUNCTION IF EXISTS public._execute_merchant_penalty(uuid, uuid, text, text);
 DROP TABLE IF EXISTS public.merchant_penalties;
 ALTER TABLE public.rides
   DROP COLUMN IF EXISTS arrival_location_verified,
@@ -556,6 +588,12 @@ BEGIN
   END IF;
   IF to_regprocedure('public.captain_report_customer_refused(uuid,text,boolean)') IS NOT NULL THEN
     RAISE EXCEPTION '1338 rollback postcheck: the 3-arg refusal report is still present';
+  END IF;
+  IF to_regprocedure('public.merchant_ack_merchant_penalty(uuid)') IS NOT NULL
+     OR to_regprocedure('public.merchant_object_merchant_penalty(uuid,text)') IS NOT NULL
+     OR to_regprocedure('public.captain_my_penalty_claims(integer)') IS NOT NULL
+     OR to_regprocedure('public._execute_merchant_penalty(uuid,uuid,text,text)') IS NOT NULL THEN
+    RAISE EXCEPTION '1338 rollback postcheck: a penalty acknowledgement door is still present';
   END IF;
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure;

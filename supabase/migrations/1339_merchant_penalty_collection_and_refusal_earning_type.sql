@@ -19,6 +19,15 @@
 --    silent no-op. Insurance must not be switched on before this path exists; that
 --    is the same condition, not a later one.
 --
+--    Since the owner's 2026-12-12 11:26 decision («معلقة لحد إقرار التاجر،
+--    واعتراضه لمراجعة أدمن»), 'outstanding' is reached only by execution - the
+--    merchant's acknowledgement or an admin's accept after his objection
+--    (1338). This file adds that review surface beside the collection door:
+--    a disputed queue, an admin list, and admin_decide_merchant_penalty. A
+--    pending or disputed row is refused by the settlement door
+--    (NOT_OUTSTANDING), so nothing here can collect a claim the merchant
+--    has not acknowledged and no admin has accepted.
+--
 -- 2. A REFUSAL IS NOT A TRIP.
 --    1338 booked the cash-collected door refusal as driver_earnings.type = 'trip',
 --    so a refusal reads as a trip everywhere earnings are counted by type: the
@@ -219,6 +228,187 @@ COMMENT ON FUNCTION public.admin_settle_merchant_penalty(uuid, text) IS
 
 REVOKE ALL ON FUNCTION public.admin_settle_merchant_penalty(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_settle_merchant_penalty(uuid, text) TO authenticated, postgres, service_role;
+
+-- ─────────── 1d. the admin review of a disputed penalty ───────────
+-- The owner's 2026-12-12 11:26 decision: «واعتراضه لمراجعة أدمن» - the
+-- merchant's objection goes to admin review. A disputed penalty is not in
+-- the outstanding queue above and the settlement door refuses it
+-- (NOT_OUTSTANDING): it becomes a collectible debt only if the admin
+-- accepts, through the same one-time execution the merchant's own
+-- acknowledgement uses (1338's _execute_merchant_penalty). A reject is
+-- terminal and moves no money. The admin decides only what was objected
+-- to: an un-objected penalty is the merchant's to acknowledge, and this
+-- door answers NOT_DISPUTED rather than executing it over his silence.
+CREATE INDEX IF NOT EXISTS merchant_penalties_disputed_idx
+  ON public.merchant_penalties (state, objected_at)
+  WHERE state = 'disputed';
+
+COMMENT ON INDEX public.merchant_penalties_disputed_idx IS
+  '1339: the admin review queue, oldest objection first.';
+
+CREATE OR REPLACE VIEW public.merchant_penalties_pending_review
+WITH (security_invoker = true) AS
+SELECT p.id,
+       p.merchant_id,
+       m.name AS merchant_name,
+       m.owner_user_id,
+       p.order_id,
+       p.ride_id,
+       p.driver_id,
+       p.kind,
+       p.amount,
+       p.captain_share,
+       p.platform_share,
+       p.currency,
+       p.reason,
+       p.accepted_distance_km,
+       p.arrival_distance_m,
+       p.objection_note,
+       p.objected_at,
+       p.created_at,
+       (now() - p.objected_at) AS waiting_for
+  FROM public.merchant_penalties p
+  LEFT JOIN public.merchants m ON m.id = p.merchant_id
+ WHERE p.state = 'disputed';
+
+COMMENT ON VIEW public.merchant_penalties_pending_review IS
+  '1339: every merchant penalty under admin review after the merchant objected, with his objection and how long it has waited. Oldest objection first is the queue order; order by objected_at.';
+
+REVOKE ALL ON public.merchant_penalties_pending_review FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.merchant_penalties_pending_review TO service_role;
+
+CREATE OR REPLACE FUNCTION public.admin_list_merchant_penalties(
+  p_state text DEFAULT 'disputed', p_limit integer DEFAULT 50)
+ RETURNS TABLE (id uuid, merchant_id uuid, merchant_name text, order_id uuid,
+                driver_id uuid, amount numeric, captain_share numeric,
+                platform_share numeric, currency text, state text, reason text,
+                accepted_distance_km numeric, arrival_distance_m numeric,
+                objection_note text, objected_at timestamptz, created_at timestamptz)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_admin() THEN
+    RETURN;
+  END IF;
+  RETURN QUERY
+    SELECT p.id, p.merchant_id, m.name, p.order_id, p.driver_id, p.amount,
+           p.captain_share, p.platform_share, p.currency, p.state, p.reason,
+           p.accepted_distance_km, p.arrival_distance_m, p.objection_note,
+           p.objected_at, p.created_at
+      FROM public.merchant_penalties p
+      LEFT JOIN public.merchants m ON m.id = p.merchant_id
+     WHERE p.state = p_state
+     ORDER BY COALESCE(p.objected_at, p.created_at)
+     LIMIT greatest(least(coalesce(p_limit, 50), 200), 1);
+END;
+$function$;
+
+COMMENT ON FUNCTION public.admin_list_merchant_penalties(text, integer) IS
+  '1339: the admin penalty queue by state (disputed by default), with the evidence and the merchant objection the decision rests on. Non-admins see an empty list.';
+
+REVOKE ALL ON FUNCTION public.admin_list_merchant_penalties(text, integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_list_merchant_penalties(text, integer) TO authenticated, postgres, service_role;
+
+CREATE OR REPLACE FUNCTION public.admin_decide_merchant_penalty(
+  p_penalty_id uuid, p_decision text, p_note text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_row public.merchant_penalties%ROWTYPE;
+  v_short text;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
+  END IF;
+  IF NOT public.is_admin() THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  IF p_decision NOT IN ('accept', 'reject') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_DECISION',
+                              'decision', p_decision);
+  END IF;
+
+  SELECT * INTO v_row FROM public.merchant_penalties WHERE id = p_penalty_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'penalty_id', p_penalty_id);
+  END IF;
+  IF v_row.state IN ('outstanding', 'collected') THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_EXECUTED',
+                              'penalty_id', v_row.id, 'state', v_row.state,
+                              'executed_at', v_row.executed_at);
+  END IF;
+  IF v_row.state = 'rejected' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_DECIDED',
+                              'penalty_id', v_row.id, 'state', v_row.state,
+                              'decided_by', v_row.decided_by, 'decided_at', v_row.decided_at);
+  END IF;
+  IF v_row.state = 'pending_ack' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_DISPUTED',
+                              'penalty_id', v_row.id, 'state', v_row.state);
+  END IF;
+  IF v_row.state <> 'disputed' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_DISPUTED',
+                              'penalty_id', v_row.id, 'state', v_row.state);
+  END IF;
+
+  IF p_decision = 'accept' THEN
+    RETURN public._execute_merchant_penalty(v_row.id, v_uid, 'admin_accept', p_note);
+  END IF;
+
+  UPDATE public.merchant_penalties
+     SET state = 'rejected', decided_at = now(), decided_by = v_uid,
+         decision_note = p_note
+   WHERE id = v_row.id AND state = 'disputed';
+
+  v_short := right(v_row.order_id::text, 6);
+  INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+  SELECT m.owner_user_id,
+         'اعتراضك على الغرامة اتقبل',
+         'الإدارة راجعت غرامة الطلب ' || v_short || ' وقررت رفضها. مفيش مبلغ مستحق عليك في الغرامة دي.',
+         'order',
+         jsonb_build_object('order_id', v_row.order_id, 'event', 'cancel_after_arrival_rejected',
+                            'penalty_id', v_row.id, 'penalty_amount', v_row.amount,
+                            'state', 'rejected'),
+         'normal', true
+    FROM public.merchants m WHERE m.id = v_row.merchant_id;
+
+  IF v_row.driver_id IS NOT NULL THEN
+    INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
+    SELECT d.user_id,
+           'قرار الإدارة في تعويض الطلب',
+           'الإدارة راجعت غرامة الطلب ' || v_short || ' وقررت رفضها، فمفيش تعويض هيتحسب على الطلب ده.',
+           'order',
+           jsonb_build_object('order_id', v_row.order_id, 'event', 'cancel_after_arrival_rejected',
+                              'penalty_id', v_row.id, 'amount', v_row.captain_share,
+                              'state', 'rejected'),
+           'normal', true
+      FROM public.drivers d WHERE d.id = v_row.driver_id;
+  END IF;
+
+  PERFORM public.write_audit('MERCHANT_PENALTY_REJECTED', 'merchant_penalties', v_row.id::text,
+    jsonb_build_object('order_id', v_row.order_id, 'merchant_id', v_row.merchant_id,
+                       'amount', v_row.amount, 'decided_by', v_uid,
+                       'decision_note', p_note));
+
+  RETURN jsonb_build_object('ok', true, 'code', 'REJECTED',
+                            'penalty_id', v_row.id, 'order_id', v_row.order_id,
+                            'amount', v_row.amount, 'currency', v_row.currency,
+                            'state', 'rejected', 'decided_by', v_uid,
+                            'decided_at', now());
+END;
+$function$;
+
+COMMENT ON FUNCTION public.admin_decide_merchant_penalty(uuid, text, text) IS
+  '1339: the admin decision on a disputed merchant penalty. Accept executes it exactly once (captain credited, debt outstanding); reject records the decision and moves no money. Refuses non-admins, un-objected penalties, and second decisions by name.';
+
+REVOKE ALL ON FUNCTION public.admin_decide_merchant_penalty(uuid, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_decide_merchant_penalty(uuid, text, text) TO authenticated, postgres, service_role;
 
 -- ─────────── 2a. the type ───────────
 -- The full 849 set plus one. 849 already widened this check once for
@@ -449,6 +639,36 @@ BEGIN
   END IF;
   IF position('INSURANCE_NOT_LIVE' in pg_get_functiondef('public._merchant_penalty_debit(public.merchant_penalties)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1339 postcheck: the penalty debit no longer refuses with INSURANCE_NOT_LIVE, so a settlement would mark a row collected without collecting it';
+  END IF;
+
+  -- the admin review surface of the 2026-12-12 decision: queue, list, decide
+  IF to_regclass('public.merchant_penalties_pending_review') IS NULL THEN
+    RAISE EXCEPTION '1339 postcheck: merchant_penalties_pending_review is missing, so a disputed penalty has no queue';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_indexes
+                  WHERE schemaname = 'public'
+                    AND indexname = 'merchant_penalties_disputed_idx') THEN
+    RAISE EXCEPTION '1339 postcheck: merchant_penalties_disputed_idx is missing';
+  END IF;
+  IF to_regprocedure('public.admin_decide_merchant_penalty(uuid,text,text)') IS NULL THEN
+    RAISE EXCEPTION '1339 postcheck: admin_decide_merchant_penalty is missing, so an objection has no decision door';
+  END IF;
+  IF to_regprocedure('public.admin_list_merchant_penalties(text,integer)') IS NULL THEN
+    RAISE EXCEPTION '1339 postcheck: admin_list_merchant_penalties is missing';
+  END IF;
+  IF has_function_privilege('anon', 'public.admin_decide_merchant_penalty(uuid,text,text)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.admin_list_merchant_penalties(text,integer)', 'EXECUTE') THEN
+    RAISE EXCEPTION '1339 postcheck: anon can execute an admin penalty door';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.merchant_penalties_pending_review', 'SELECT')
+     OR has_table_privilege('anon', 'public.merchant_penalties_pending_review', 'SELECT') THEN
+    RAISE EXCEPTION '1339 postcheck: a client role can select the pending-review view, split included';
+  END IF;
+  -- the settle door still refuses anything that is not outstanding, which is
+  -- what keeps a pending or disputed row uncollectible
+  v_def := pg_get_functiondef('public.admin_settle_merchant_penalty(uuid,text)'::regprocedure);
+  IF position('NOT_OUTSTANDING' in v_def) = 0 THEN
+    RAISE EXCEPTION '1339 postcheck: admin_settle_merchant_penalty no longer refuses non-outstanding rows, so a pending penalty could be collected';
   END IF;
 
   IF NOT EXISTS (

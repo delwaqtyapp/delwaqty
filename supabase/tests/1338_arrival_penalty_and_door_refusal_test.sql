@@ -25,9 +25,11 @@
 -- one order impossible is present; and the 2-arg report every build in the tree
 -- calls still works: it closes the order, records fee collection as unrecorded, and
 -- moves no money, because it cannot know whether the captain already holds the fee;
--- the collected fee's commission comes from 749's _resolve_commission_rate (a
--- per-captain override beats the legacy commission_rules rate), and with no
--- platform rate at all the collected path fails loud and moves nothing.
+-- the collected fee's commission comes from 1352's single source
+-- (_resolve_commission_rate over commission_rules: a per-captain account
+-- override beats the account_type default; the retired commission_rates
+-- table is read by nobody), and with no resolvable rate at all the
+-- collected path fails loud (COMMISSION_RATE_MISSING) and moves nothing.
 --
 -- Fixtures roll back.
 BEGIN;
@@ -384,13 +386,17 @@ BEGIN
    WHERE reference_id = o4 AND reference_type = 'order_driver';
   ASSERT amt = 1.58, '1338: the platform commission row must record the 1.58, got '||coalesce(amt::text,'null');
 
-  -- ── 6b. the commission source is 749's resolver, override included ────────
-  -- The fixture's legacy commission_rules driver rate is 7. A per-captain
-  -- commission_rates override of 10 must win, because settlement resolves
-  -- through _resolve_commission_rate; the legacy get_commission_rate would
-  -- have booked 7 (earning 18.60 on a 20 fee, not 18.00).
-  INSERT INTO public.commission_rates(scope, entity_type, entity_id, rate_pct, set_by, reason)
-    VALUES ('individual', 'driver', dr, 10, du, '1338 test override');
+  -- ── 6b. the commission source is 1352's single source, override included ──
+  -- The fixture's commission_rules driver default is 7. A per-captain account
+  -- override of 10 in commission_rules (keyed 'driver:<user id>', the key
+  -- 1352's get_commission_rate reads first) must win, because settlement
+  -- resolves through _resolve_commission_rate over that one table. Writing
+  -- the override into the retired commission_rates table instead would
+  -- change nothing and book 7 (earning 18.60 on a 20 fee, not 18.00) -
+  -- which is exactly the failure this section caught when it still wrote
+  -- there.
+  INSERT INTO public.commission_rules(entity_type, entity_key, rate, currency, effective_from, is_active)
+    VALUES ('account', 'driver:' || du::text, 10, 'EGP', CURRENT_DATE - 30, true);
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
   PERFORM set_config('role', 'authenticated', true);
   v := public.captain_report_customer_refused(o9, 'customer refused', true);
@@ -398,18 +404,22 @@ BEGIN
   ASSERT COALESCE((v->>'ok')::boolean, false), '1338: the override refusal must be accepted, got '||v::text;
   SELECT amount INTO amt FROM public.driver_earnings WHERE order_id = o9;
   ASSERT amt = 18, '1338: a 20 fee at the 10% per-captain override must earn 18, got '
-    ||coalesce(amt::text,'null')||' (18.60 would mean the legacy 7% source was read)';
+    ||coalesce(amt::text,'null')||' (18.60 would mean the account override was not read)';
   SELECT commission_rate INTO amt FROM public.platform_commissions WHERE reference_id = o9;
   ASSERT amt = 10, '1338: the platform commission row must record the resolved 10% rate, got '
     ||coalesce(amt::text,'null');
-  DELETE FROM public.commission_rates
-   WHERE scope = 'individual' AND entity_type = 'driver' AND entity_id = dr;
+  DELETE FROM public.commission_rules
+   WHERE entity_type = 'account' AND entity_key = 'driver:' || du::text;
 
-  -- ── 6c. no platform rate: fail loud, move nothing ─────────────────────────
-  -- _resolve_commission_rate raises when the platform seed is missing; the
-  -- collected path must surface that, never book a zero or guessed commission.
-  DELETE FROM public.commission_rates
-   WHERE scope = 'platform' AND entity_type = 'driver' AND entity_id IS NULL;
+  -- ── 6c. no resolvable rate: fail loud, move nothing ───────────────────────
+  -- _resolve_commission_rate raises COMMISSION_RATE_MISSING when no rule
+  -- resolves (1352); the collected path must surface that, never book a
+  -- zero or guessed commission. The fixture captain has no region (so no
+  -- governorate rule can resolve) and the resolver passes no service
+  -- category for a driver, so deactivating the account_type driver default
+  -- - the override above already deleted - leaves nothing to resolve.
+  UPDATE public.commission_rules SET is_active = false
+   WHERE entity_type = 'account_type' AND entity_key = 'driver' AND is_active;
   v_err := NULL;
   BEGIN
     PERFORM set_config('request.jwt.claim.sub', du::text, true);
@@ -420,16 +430,20 @@ BEGIN
     v_err := SQLERRM;
     PERFORM set_config('role', 'none', true);
   END;
-  ASSERT v_err LIKE '%no platform commission rate%',
-    '1338: a missing platform rate must fail loud, got '||coalesce(v_err,'no error at all');
+  ASSERT v_err LIKE '%COMMISSION_RATE_MISSING%',
+    '1338: a missing rate must fail loud by name, got '||coalesce(v_err,'no error at all');
   ASSERT (SELECT status FROM public.orders WHERE id = o10) = 'delivering',
     '1338: the rate-less refusal closed the order anyway';
   ASSERT NOT EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = o10),
     '1338: the rate-less refusal paid the captain';
   ASSERT NOT EXISTS (SELECT 1 FROM public.delivery_incidents WHERE order_id = o10),
     '1338: the rate-less refusal left an incident behind';
-  INSERT INTO public.commission_rates(scope, entity_type, entity_id, rate_pct, set_by, reason)
-    VALUES ('platform', 'driver', NULL, 7, du, '1338 test restore');
+  -- restore the fixture's own driver default (setup deactivated every
+  -- pre-existing account_type row, so the active one 6c switched off is
+  -- the fixture row: rate 7 from CURRENT_DATE - 30)
+  UPDATE public.commission_rules SET is_active = true
+   WHERE entity_type = 'account_type' AND entity_key = 'driver'
+     AND rate = 7 AND effective_from = CURRENT_DATE - 30;
 
   -- ── 7. door refusal, fee not collected: the platform guarantees the fee ────
   PERFORM set_config('role', 'authenticated', true);

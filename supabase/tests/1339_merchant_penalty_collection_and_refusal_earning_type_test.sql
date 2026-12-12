@@ -305,12 +305,17 @@ BEGIN
     '1339: account_day_totals shows a collected refusal_fee as not in hand';
 
   -- ── 5. the captain's dashboard counts the fee he was paid ─────────────────
+  -- Today's total is the 20.92 refusal fee PLUS the 15 cancellation
+  -- compensation section 3b credited him when the admin accepted p4: the
+  -- dashboard counts both types (1339 widened its filter to exactly
+  -- that), so 20.92 alone would be the number only if the accept had
+  -- paid nobody. 15 + 20.92 = 35.92.
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
   PERFORM set_config('role', 'authenticated', true);
   v := public.driver_dashboard_stats(dr);
   PERFORM set_config('role', 'none', true);
-  ASSERT COALESCE((v->>'today_earnings')::numeric, 0) = 20.92,
-    '1339: today''s earnings must include the refusal fee, got '||coalesce(v->>'today_earnings','null');
+  ASSERT COALESCE((v->>'today_earnings')::numeric, 0) = 35.92,
+    '1339: today''s earnings must include the refusal fee and the accepted penalty (20.92 + 15), got '||coalesce(v->>'today_earnings','null');
 
   -- ── 6. the summary separates it from trips ────────────────────────────────
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
@@ -341,18 +346,21 @@ BEGIN
   SELECT type INTO ty FROM public.driver_earnings WHERE order_id = o3;
   ASSERT ty = 'cancellation_compensation',
     '1339: the platform-borne refusal must still book cancellation_compensation, got '||coalesce(ty,'null');
-  ASSERT COALESCE((v2->>'today_earnings')::numeric, 0) = 38.92,
-    '1339: today''s earnings must include both refusal branches (20.92 + 18), got '
+  ASSERT COALESCE((v2->>'today_earnings')::numeric, 0) = 53.92,
+    '1339: today''s earnings must include both refusal branches and the accepted penalty (20.92 + 18 + 15), got '
     ||coalesce(v2->>'today_earnings','null');
   -- The platform-borne fee is the mirror image: he holds no cash for it, so
   -- it IS withdrawable (+18 exactly) and the day view must not mark it in hand.
+  -- The day view groups by kind, so its cancellation_compensation line is
+  -- the day's two credits together: the 15 from the accepted penalty (3b)
+  -- and this 18 - net 33, neither in hand.
   ASSERT public._driver_withdrawable_balance(dr) = wd_before + 18,
     '1339: the platform-borne fee must be withdrawable in full, balance is '
     ||public._driver_withdrawable_balance(dr)::text;
   ASSERT EXISTS (SELECT 1 FROM public.account_day_totals
                   WHERE account_type = 'captain' AND account_id = dr
-                    AND kind = 'cancellation_compensation' AND NOT in_hand AND net = 18),
-    '1339: account_day_totals must show the platform-borne fee as not in hand at 18';
+                    AND kind = 'cancellation_compensation' AND NOT in_hand AND net = 33),
+    '1339: account_day_totals must show the day''s cancellation compensation (15 + 18) as not in hand at 33';
 
   -- ── 8. the constraint still refuses a type nobody defined ─────────────────
   BEGIN

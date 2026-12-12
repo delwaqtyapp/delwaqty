@@ -2752,6 +2752,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tip => 'Tip';
 
   @override
+  String get tipRecentTransactions => 'Tips (last 20 transactions)';
+
+  @override
   String get withdrawalType => 'Withdrawal';
 
   @override
@@ -13436,4 +13439,31 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remittanceExtRequestButton => 'Ask the shop for one more hour';
+
+  @override
+  String get remittanceQrTitle => "Hand cash to the merchant";
+  @override
+  String get remittanceScanHint => "Scan the QR the merchant shows after counting the cash, or type the code. This scan is what closes your obligation.";
+  @override
+  String get remittanceEnterCode => "Remittance code";
+  @override
+  String get remittanceSuccess => "Cash handed over and the obligation is closed.";
+  @override
+  String get remittanceTokenInvalid => "That code is not valid. Ask the merchant to show a new QR.";
+  @override
+  String get remittanceTokenExpired => "That QR expired. Ask the merchant to show a new one.";
+  @override
+  String get remittanceNoObligations => "There is no open cash obligation to settle right now.";
+  @override
+  String get remittanceAmountTooHigh => "The amount is more than the open obligation. Recount with the merchant.";
+  @override
+  String get remittanceNotDriver => "This account is not a captain account.";
+  @override
+  String get remittanceMerchantTitle => "Receive cash from the captain";
+  @override
+  String get remittanceAmountHint => "Count the cash the captain handed over, enter the actual amount, then show the QR for him to scan.";
+  @override
+  String get remittanceCreateQr => "Create remittance QR";
+  @override
+  String get remittanceQrValidHint => "The QR is valid for 10 minutes and single-use.";
 }

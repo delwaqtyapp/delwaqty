@@ -5282,6 +5282,12 @@ abstract class AppLocalizations {
   /// **'Tip'**
   String get tip;
 
+  /// No description provided for @tipRecentTransactions.
+  ///
+  /// In en, this message translates to:
+  /// **'Tips (last 20 transactions)'**
+  String get tipRecentTransactions;
+
   /// No description provided for @withdrawalType.
   ///
   /// In en, this message translates to:
@@ -24671,6 +24677,32 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ask the shop for one more hour'**
   String get remittanceExtRequestButton;
+  String get remittanceQrTitle;
+
+  String get remittanceScanHint;
+
+  String get remittanceEnterCode;
+
+  String get remittanceSuccess;
+
+  String get remittanceTokenInvalid;
+
+  String get remittanceTokenExpired;
+
+  String get remittanceNoObligations;
+
+  String get remittanceAmountTooHigh;
+
+  String get remittanceNotDriver;
+
+  String get remittanceMerchantTitle;
+
+  String get remittanceAmountHint;
+
+  String get remittanceCreateQr;
+
+  String get remittanceQrValidHint;
+
 }
 
 class _AppLocalizationsDelegate

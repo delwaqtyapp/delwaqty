@@ -27,6 +27,15 @@ namespace Delwaqty.Pos.Core.Catalog
         public string Sku;
         public bool Available = true;
 
+        /// <summary>
+        /// JSON of the fields a catalogue import wrote on this device that the
+        /// platform has not been told about yet (ImportOverride), or null when
+        /// the row is purely the server's. A pull re-applies these fields and
+        /// never removes the row while this is set: imported goods must not
+        /// vanish or revert silently on the first sync after a restart.
+        /// </summary>
+        public string ImportOverride;
+
         /// <summary>Units this build knows how to price and sell.</summary>
         public static readonly string[] KnownUnits = { "piece", "kg", "g", "litre", "pack" };
 

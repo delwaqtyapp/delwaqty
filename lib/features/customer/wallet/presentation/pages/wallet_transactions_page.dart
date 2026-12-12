@@ -207,6 +207,8 @@ class _TransactionTile extends StatelessWidget {
         return Icons.money_off_rounded;
       case TransactionType.transfer:
         return Icons.swap_horiz_rounded;
+      case TransactionType.tip:
+        return Icons.volunteer_activism_rounded;
     }
   }
 

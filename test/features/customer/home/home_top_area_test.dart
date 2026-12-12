@@ -6,6 +6,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/home/presentation/providers/home_area_provider.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/home_top_area.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -67,6 +68,23 @@ Future<void> _settle(WidgetTester tester) async {
 /// `.last` when tapping the pill's name while the chip's is also up.
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('menu and bell hit areas are 44x44 inside the header row', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(doubtful: false));
+    await _settle(tester);
+    // Measured in situ: the header row must not clamp the 44dp hit area
+    // FloatingGlassCircleButton asks for around its 36dp circle.
+    expect(
+      tester.getSize(find.byType(FloatingMenuCircleButton)),
+      const Size(44, 44),
+    );
+    expect(
+      tester.getSize(find.byType(FloatingNotificationCircleButton)),
+      const Size(44, 44),
+    );
+  });
 
   testWidgets('first auto-detected fix opens the chip once, then it folds '
       'after 7 s and stays collapsed', (tester) async {

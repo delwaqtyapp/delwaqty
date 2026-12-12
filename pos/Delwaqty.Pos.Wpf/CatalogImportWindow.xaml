@@ -38,7 +38,7 @@
                 <StackPanel DockPanel.Dock="Top">
                     <TextBlock Text="استيراد الأصناف من ملف" FontSize="22" FontWeight="Bold" Margin="0,0,0,4"/>
                     <TextBlock x:Name="HintText" TextWrapping="Wrap" Foreground="{DynamicResource TextSub}" Margin="0,0,0,10"
-                               Text="اختار ملف الأصناف (CSV UTF-8). لو عندك صور في فولدر، اختار الفولدر كمان. هتشوف كل سطر قبل ما يتحفظ."/>
+                               Text="اختار ملف الأصناف (CSV UTF-8). لو عندك صور في فولدر، اختار الفولدر كمان. هتشوف كل سطر قبل ما يتحفظ. الأصناف الجديدة هتتنشر للمنصة مع التشغيل الجاى، وتعديلات الأصناف الموجودة هتفضل على الجهاز ده لحد ما تترفع."/>
 
                     <WrapPanel Margin="0,0,0,10">
                         <Button x:Name="PickFileButton" Content="📄 اختيار ملف الأصناف" Style="{StaticResource DoorButton}"

@@ -24677,6 +24677,32 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ask the shop for one more hour'**
   String get remittanceExtRequestButton;
+  String get remittanceQrTitle;
+
+  String get remittanceScanHint;
+
+  String get remittanceEnterCode;
+
+  String get remittanceSuccess;
+
+  String get remittanceTokenInvalid;
+
+  String get remittanceTokenExpired;
+
+  String get remittanceNoObligations;
+
+  String get remittanceAmountTooHigh;
+
+  String get remittanceNotDriver;
+
+  String get remittanceMerchantTitle;
+
+  String get remittanceAmountHint;
+
+  String get remittanceCreateQr;
+
+  String get remittanceQrValidHint;
+
 }
 
 class _AppLocalizationsDelegate

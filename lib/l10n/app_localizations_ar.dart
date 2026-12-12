@@ -13277,4 +13277,31 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get remittanceExtRequestButton => 'طلب تمديد ساعة من المحل';
+
+  @override
+  String get remittanceQrTitle => "تسليم الكاش للتاجر";
+  @override
+  String get remittanceScanHint => "امسح رمز QR اللي التاجر هيعرضه بعد ما يعدّ الكاش، أو اكتب الكود بإيدك. المسح ده هو اللي بيقفل التزامك.";
+  @override
+  String get remittanceEnterCode => "كود التسليم";
+  @override
+  String get remittanceSuccess => "تم تسليم الكاش وقفل الالتزام.";
+  @override
+  String get remittanceTokenInvalid => "الكود ده مش صحيح. اطلب من التاجر يعرض رمز جديد.";
+  @override
+  String get remittanceTokenExpired => "الرمز انتهت صلاحيته. اطلب من التاجر يعرض رمز جديد.";
+  @override
+  String get remittanceNoObligations => "مفيش التزام كاش مفتوح للتسليم دلوقتي.";
+  @override
+  String get remittanceAmountTooHigh => "المبلغ أكبر من الالتزام المفتوح. راجع العدّ مع التاجر.";
+  @override
+  String get remittanceNotDriver => "الحساب ده مش حساب كابتن.";
+  @override
+  String get remittanceMerchantTitle => "استلام كاش من الكابتن";
+  @override
+  String get remittanceAmountHint => "عدّ الكاش اللي الكابتن سلّمه واكتب المبلغ الفعلي، وبعدين اعرض الرمز عشان الكابتن يمسحه.";
+  @override
+  String get remittanceCreateQr => "إنشاء رمز التسليم";
+  @override
+  String get remittanceQrValidHint => "الرمز صالح 10 دقايق وبيستخدم مرة واحدة.";
 }

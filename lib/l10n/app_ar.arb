@@ -5343,5 +5343,18 @@
   "remittanceExtWaitingShop": "طلبت التمديد ومستنى موافقة المحل. الميعاد زى ما هو لحد ما يوافق.",
   "remittanceExtCaptainAsked": "الكابتن طلب ساعة زيادة على الميعاد ده.",
   "remittanceExtGrantButton": "الموافقة على تمديد ساعة",
-  "remittanceExtRequestButton": "طلب تمديد ساعة من المحل"
+  "remittanceExtRequestButton": "طلب تمديد ساعة من المحل",
+  "remittanceQrTitle": "تسليم الكاش للتاجر",
+  "remittanceScanHint": "امسح رمز QR اللي التاجر هيعرضه بعد ما يعدّ الكاش، أو اكتب الكود بإيدك. المسح ده هو اللي بيقفل التزامك.",
+  "remittanceEnterCode": "كود التسليم",
+  "remittanceSuccess": "تم تسليم الكاش وقفل الالتزام.",
+  "remittanceTokenInvalid": "الكود ده مش صحيح. اطلب من التاجر يعرض رمز جديد.",
+  "remittanceTokenExpired": "الرمز انتهت صلاحيته. اطلب من التاجر يعرض رمز جديد.",
+  "remittanceNoObligations": "مفيش التزام كاش مفتوح للتسليم دلوقتي.",
+  "remittanceAmountTooHigh": "المبلغ أكبر من الالتزام المفتوح. راجع العدّ مع التاجر.",
+  "remittanceNotDriver": "الحساب ده مش حساب كابتن.",
+  "remittanceMerchantTitle": "استلام كاش من الكابتن",
+  "remittanceAmountHint": "عدّ الكاش اللي الكابتن سلّمه واكتب المبلغ الفعلي، وبعدين اعرض الرمز عشان الكابتن يمسحه.",
+  "remittanceCreateQr": "إنشاء رمز التسليم",
+  "remittanceQrValidHint": "الرمز صالح 10 دقايق وبيستخدم مرة واحدة."
 }

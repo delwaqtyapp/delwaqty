@@ -1115,6 +1115,19 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
 
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[],\"reverts\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/revert.json"
   run_case "u2 PR restores the version master replaced" 2 "$tmp/revert.json" "CI lane" "" "$tmp/a.json" "" "restores the previous version"
+  # A carry across a force-push, both directions on the same verdicts. Before this rule both were a
+  # GATE PASS: the second is the shape that let a review cross a force-push on a commit that no
+  # longer exists, and the first is the carry doing what it is for.
+  jq '. + {carried_ok:[], carried_unreachable:[], carried_unreadable:[], carried_tree_differs:[]}' "$tmp/money.json" > "$tmp/carry_none.json"
+  jq '. + {carried_ok:["comment 5: 74595d59beace0d493d29a30f7072cd8ae03e887 tree 187c73560a5b17e20183f778b224aae80fe615cb"], carried_unreachable:[], carried_unreadable:[], carried_tree_differs:[]}' "$tmp/money.json" > "$tmp/carry_ok.json"
+  jq '. + {carried_ok:[], carried_unreachable:["comment 5: 74595d59beace0d493d29a30f7072cd8ae03e887"], carried_unreadable:[], carried_tree_differs:[]}' "$tmp/money.json" > "$tmp/carry_bad.json"
+  jq '. + {carried_ok:[], carried_unreachable:[], carried_unreadable:["comment 5: 74595d59beace0d493d29a30f7072cd8ae03e887"], carried_tree_differs:[]}' "$tmp/money.json" > "$tmp/carry_unread.json"
+  jq '. + {carried_ok:[], carried_unreachable:[], carried_unreadable:[], carried_tree_differs:["comment 5: 74595d59beace0d493d29a30f7072cd8ae03e887 tree 99f1d2d551928af682ecf71cfa68047dc97dbb5f, this head tree 187c73560a5b17e20183f778b224aae80fe615cb"]}' "$tmp/money.json" > "$tmp/carry_diff.json"
+  run_case "uc1 a carry on a reachable head with the same tree passes, and the carry is recorded" 0 "$tmp/carry_ok.json" "CI lane" "" "$tmp/b.json" "" "CARRY: a verdict here carries a prior review"
+  run_case "uc2 a carry citing a head nobody can fetch refuses" 2 "$tmp/carry_bad.json" "CI lane" "" "$tmp/b.json" "" "cannot be fetched"
+  run_case "uc3 a carry whose head could not be resolved refuses" 2 "$tmp/carry_unread.json" "CI lane" "" "$tmp/b.json" "" "could not resolve a head"
+  run_case "uc4 a carry on a reachable head with a different tree refuses" 2 "$tmp/carry_diff.json" "CI lane" "" "$tmp/b.json" "" "tree is not this head's tree"
+  run_case "uc5 no carry at all is a GATE PASS" 0 "$tmp/carry_none.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
 
   # detect_reverts() against a stub API: the two reads are what populate `reverts`, so a broken
   # detector has to turn a case red. The stub answers from files named for the request.
@@ -1702,6 +1715,7 @@ mutations() {
     done
     [ "$reds" = 0 ] && { echo "    BAD: nothing went red at all"; rc=1; }
   }
+  mutate no_carry_head_check uc2 uc3 uc4
   mutate no_security l
   mutate no_lane_registry z4
   mutate naive_lane_registry zdb
@@ -1944,6 +1958,47 @@ revert_refusal() {
   return $rc
 }
 
+# carry_refusal <dir> -> prints the refusal and returns 0 when a verdict here carries a prior review
+# of a head that cannot be resolved against this one. Like revert_refusal it depends on no GO: the
+# carry is the claim, and a claim about a commit nobody can fetch is not evidence for anything.
+#
+# The case this exists for: a lane re-signs a force-pushed head by blob equality, citing the head the
+# review was actually done at. The blobs can match perfectly and the cited head can be gone, because
+# the branch was re-cut. Then the carry says "unchanged since X" about a commit that no longer
+# exists, and the review it leans on cannot be checked by anyone - which is not the same as it not
+# having happened, and the gate cannot tell the two apart, so it refuses rather than assuming.
+carry_refusal() {
+  [ "$MUTANT" != "no_carry_head_check" ] || return 1
+  local ok bad unread_c differs rc=1
+  ok=$(jq -r '(.carried_ok // [])[]?' "$1/pr.json")
+  bad=$(jq -r '(.carried_unreachable // [])[]?' "$1/pr.json")
+  unread_c=$(jq -r '(.carried_unreadable // [])[]?' "$1/pr.json")
+  differs=$(jq -r '(.carried_tree_differs // [])[]?' "$1/pr.json")
+  if [ -n "$ok" ]; then
+    echo "CARRY: a verdict here carries a prior review, and the cited head and this one are the same tree:"
+    printf '%s\n' "$ok" | sed 's/^/  /'
+    echo "  this head's tree is that tree, so the carry stands on the content rather than on the signature."
+  fi
+  if [ -n "$bad" ]; then
+    echo "REFUSED: a verdict here carries a prior review of a head that cannot be fetched:"
+    printf '%s\n' "$bad" | sed 's/^/  /'
+    echo "  A carry across a force-push says the content is unchanged since that head, so the head is load-bearing: if it cannot be resolved against this one, nobody can check the review the carry leans on. Review the blobs at this head yourself and re-post without the carry."
+    rc=0
+  fi
+  if [ -n "$differs" ]; then
+    echo "REFUSED: a verdict here carries a prior review of a head whose tree is not this head's tree:"
+    printf '%s\n' "$differs" | sed 's/^/  /'
+    echo "  The cited head resolves, so the commit can be fetched, but the content is not unchanged: these are two different trees. A carry is a statement about content and this one is false. Review the blobs at this head yourself and re-post without the carry."
+    rc=0
+  fi
+  if [ -n "$unread_c" ]; then
+    echo "REFUSED: could not resolve a head that a verdict carries a review of. This is a read failure, not a missing commit; re-run the gate:"
+    printf '%s\n' "$unread_c" | sed 's/^/  /'
+    rc=0
+  fi
+  return $rc
+}
+
 judge_head() { # <dir> [approved] [produced_raw]
   local dir=$1 approved=${2:-} produced_raw=${3:-} head produced ngo
   head=$(jq -r .head "$dir/pr.json")
@@ -1966,6 +2021,7 @@ judge_head() { # <dir> [approved] [produced_raw]
     done < <(printf '%s\n' "$produced_raw" | tr '|' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
   fi
   if revert_refusal "$dir"; then echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
+  if carry_refusal "$dir"; then echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
   # Nothing to judge: no GO names this head. A required context is satisfied by neutral, so this
   # must publish nothing rather than a failure a later run cannot clear. A GO that names this head
   # and states no producer is not this case - gate() refuses it and the lane re-posts.
@@ -2041,6 +2097,53 @@ live() {
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), up:((.updated_at // .created_at)|fromdateiso8601), id:(.id // 0)} ]' \
     > "$dir/comments.json"
+
+  # A carry across a force-push may only cite a head that can be fetched, AND it stands only when the
+  # two heads are the same tree. The declaration is a line, because prose is not something the gate
+  # can read: `CARRIES REVIEW OF: <40-hex>`. For each cited head: it must resolve against this head
+  # (the compare endpoint, where a 404 means the commit is not in this branch's history), its tree
+  # must equal this head's tree, and the answer must be readable. Anything the gate cannot evaluate
+  # is a refusal, never a pass - the three failures this repository has hit today were all a control
+  # reporting on something other than the thing it was asked about. A carry that passes all three is
+  # RECORDED with all three shas, so the record shows what was carried rather than that something
+  # was. A verdict that cites a head in prose is not a carry this gate honours, and the AGENTS.md
+  # row says so.
+  local carry_out carried_ok carried_unreachable carried_unreadable carried_tree_differs body ct ht
+  carry_out=$(
+    jq -r '.[] | "\(.id)\t\(.body // "")"' "$dir/comments.json" |
+    while IFS=$(printf '\t') read -r cid cbody; do
+      printf '%s' "$cbody" |
+      grep -oiE '^CARRIES REVIEW OF:[[:space:]]*[0-9a-f]{40}[[:space:]]*$' |
+      sed -E 's/^[^:]*:[[:space:]]*//; s/[[:space:]]*$//' |
+      while IFS= read -r ch; do
+        [ -n "$ch" ] || continue
+        if ! body=$(rapi "$api/compare/$ch...$head" 2>/dev/null); then
+          printf 'unreadable\t%s\t%s\n' "$cid" "$ch"; continue
+        fi
+        if ! printf '%s' "$body" | jq -e '.status' >/dev/null 2>&1; then
+          printf 'unreachable\t%s\t%s\n' "$cid" "$ch"; continue
+        fi
+        ct=$(api "$api/commits/$ch" | jq -r '.commit.tree.sha // empty' 2>/dev/null)
+        ht=$(api "$api/commits/$head" | jq -r '.commit.tree.sha // empty' 2>/dev/null)
+        if [ -z "$ct" ] || [ -z "$ht" ]; then
+          printf 'unreadable\t%s\t%s\n' "$cid" "$ch"; continue
+        fi
+        if [ "$ct" = "$ht" ]; then
+          printf 'carried\t%s\t%s\t%s\n' "$cid" "$ch" "$ct"
+        else
+          printf 'tree_differs\t%s\t%s\t%s\t%s\n' "$cid" "$ch" "$ct" "$ht"
+        fi
+      done
+    done
+  )
+  carried_ok=$(printf '%s\n' "$carry_out" | awk -F'\t' '$1=="carried"{print "comment " $2 ": " $3 " tree " $4}' | jq -R . | jq -s 'map(select(length>0))')
+  carried_unreachable=$(printf '%s\n' "$carry_out" | awk -F'\t' '$1=="unreachable"{print "comment " $2 ": " $3}' | jq -R . | jq -s 'map(select(length>0))')
+  carried_unreadable=$(printf '%s\n' "$carry_out" | awk -F'\t' '$1=="unreadable"{print "comment " $2 ": " $3}' | jq -R . | jq -s 'map(select(length>0))')
+  carried_tree_differs=$(printf '%s\n' "$carry_out" | awk -F'\t' '$1=="tree_differs"{print "comment " $2 ": " $3 " tree " $4 ", this head tree " $5}' | jq -R . | jq -s 'map(select(length>0))')
+  jq --argjson cok "${carried_ok:-[]}" --argjson cu "${carried_unreachable:-[]}" \
+     --argjson cuu "${carried_unreadable:-[]}" --argjson ctd "${carried_tree_differs:-[]}" \
+     '. + {carried_ok:$cok, carried_unreachable:$cu, carried_unreadable:$cuu, carried_tree_differs:$ctd}' \
+     "$dir/pr.json" > "$dir/pr.json.carry" && mv "$dir/pr.json.carry" "$dir/pr.json"
 
   api "$api/commits/$head/check-runs?per_page=100" |
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"

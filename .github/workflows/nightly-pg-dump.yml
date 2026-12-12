@@ -118,6 +118,9 @@ on:
 
 permissions:
   contents: read
+  # The alarm below is the only thing that tells a person a night was lost. Read is not enough to
+  # open an issue, and a backup that fails silently is the failure this workflow exists to prevent.
+  issues: write
 
 jobs:
   taken-today:
@@ -157,17 +160,61 @@ jobs:
           # key would make this fire skip a dump that does not exist yet.
           keys=$(printf '%s' "$out" | tr '\t' '\n' | grep -v '^$' | grep -v '^None$' || true)
           if [ -n "$keys" ]; then
-            echo "taken=true" >> "$GITHUB_OUTPUT"
-            echo "already taken today: $keys"
-            {
-              echo "### today's dump already exists"
-              echo "A previous fire today wrote it, so this fire is done:"
-              echo '```'
-              printf '%s\n' "$keys"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+            # A DUMP IS ONLY "TAKEN" WHEN THIS DAY'S OBJECT ALSO HAS A PROOF RECORD. Run 48770898083 is
+            # the instance: it completed success with the dump job SKIPPED, because an object from
+            # 04:14Z existed and predated the restore proof entirely. A green run beside an unproved
+            # object reads as a working backup from the Actions tab, which is the failure this
+            # workflow exists to prevent, one layer further in. So the question here is not "is
+            # there an object today" but "is there an object today that a proof has passed on".
+            # The proof record is written by the dump job only after the proof step succeeds, so it
+            # cannot exist for a dump whose proof failed or never ran.
+            proven=""; proven_key=""
+            for k in $keys; do
+              stamp=$(basename "$k"); stamp=${stamp#prod_}; stamp=${stamp%.dump.age}
+              pk="db-backups/${TODAY}/prod_${stamp}.proof.json"
+              if aws --endpoint-url "$R2_ENDPOINT" s3api head-object --bucket "$R2_BUCKET" --key "$pk" >/dev/null 2>&1; then
+                proven="$pk"; proven_key="$k"; break
+              fi
+            done
+            if [ -n "$proven" ]; then
+              echo "taken=true" >> "$GITHUB_OUTPUT"
+              echo "already taken today: $proven_key, proof record $proven"
+              {
+                echo "### today's dump already exists, with a proof record"
+                echo "A previous fire today wrote it and a restore proof passed on it, so this fire is done:"
+                echo '```'
+                printf '%s\n' "$proven_key"
+                printf '%s\n' "$proven"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "taken=false" >> "$GITHUB_OUTPUT"
+              echo "::warning title=Backup::today's dump object exists but no proof record does, so this fire takes the dump again: a dump no restore proof has passed on is not a backup. Run 48770898083 is the case that produced this rule - it completed success with the dump job skipped."
+              echo "today's object(s) without a proof record: $keys"
+              echo "### today's dump exists but is unproved" >> "$GITHUB_STEP_SUMMARY"
+              echo "No proof record beside it, so this fire dumps again rather than reporting green on an object nothing has restored." >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
             echo "nothing under db-backups/${TODAY} yet; this fire takes the dump"
+          fi
+      # A fire that could not answer is already loud (the step above is red). This makes it an issue
+      # rather than a run nobody opens: the dump job is skipped when this job fails, so without this
+      # the night would be lost with a red run and no dump.
+      - name: Open or reopen the backup alarm
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ALARM_TITLE: 'Backup alarm: the nightly dump did not run'
+        run: |
+          set -uo pipefail
+          body="$(printf 'The nightly dump did not run.\n\nrun: %s/%s/actions/runs/%s\nhead: %s\nevent: %s\njob: %s\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_EVENT_NAME" "$GITHUB_JOB")"
+          n=$(gh issue list --state all --limit 200 --json number,title \
+                --jq "[.[] | select(.title == \"$ALARM_TITLE\")][0].number // empty" 2>/dev/null || true)
+          if [ -z "$n" ]; then
+            gh issue create --title "$ALARM_TITLE" --body "$body" || echo "::error title=Backup alarm::could not open the alarm issue"
+          else
+            gh issue reopen "$n" --comment "$body" 2>/dev/null || gh issue comment "$n" --body "$body" || echo "::error title=Backup alarm::could not reopen the alarm issue"
           fi
 
   dump:
@@ -413,6 +460,15 @@ jobs:
           set -euo pipefail
           PSQL=/usr/lib/postgresql/17/bin/psql
           echo "target: $($PSQL -At -c 'select version()')"
+          # MARK THE TARGET AS THROWAWAY, IN THE TARGET. tool/prove_restore.sh reads this value back
+          # out of the database and refuses unless it matches, so a production host is refused by
+          # default rather than by not matching a host pattern. It lives in its own schema because
+          # the proof counts every table in public and would refuse an extra one there.
+          NONCE=$(uuidgen 2>/dev/null || openssl rand -hex 16)
+          $PSQL -At -v ON_ERROR_STOP=1 -c "create schema if not exists proof_marker; drop table if exists proof_marker.nonce; create table proof_marker.nonce as select '$NONCE'::text as v;"
+          echo "::add-mask::$NONCE"
+          echo "THROWAWAY_NONCE=$NONCE" >> "$GITHUB_ENV"
+          echo "target marked throwaway for this run (proof_marker.nonce)"
           failed=()
           for e in $REQUIRED_EXTENSIONS; do
             if out=$($PSQL -At -v ON_ERROR_STOP=1 -c "create extension if not exists \"$e\" cascade;" 2>&1); then
@@ -445,8 +501,72 @@ jobs:
           set -euo pipefail
           bash tool/prove_restore.sh "$PWD" "$RUN_KEY" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "This proof covers this run's dump only. It cannot prove an earlier one." >> "$GITHUB_STEP_SUMMARY"
+      - name: Write the proof record beside the object
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          # THIS STEP IS THE ONLY THING THAT MAKES AN OBJECT COUNT AS TAKEN. It runs after the proof
+          # and only when the proof succeeded, so a dump whose proof failed, or a run that stopped
+          # before the proof, leaves no record and the next fire dumps again. Without it,
+          # taken-today answers "is there an object" and a proof-less dump silences the rest of the
+          # day - run 48770898083 completed success with the dump job skipped on an object from 04:14Z
+          # that predated the proof entirely.
+          DUMP_FILE=$(ls prod_*.dump.age)
+          STAMP=${DUMP_FILE#prod_}; STAMP=${STAMP%.dump.age}
+          SHA=$(grep "${DUMP_FILE}\$" prod_${STAMP}.sha256 | awk '{print $1}')
+          SIZE=$(wc -c < "$DUMP_FILE" | tr -d ' ')
+          [ -n "$SHA" ] || { echo "refusing: no sha256 for $DUMP_FILE in prod_${STAMP}.sha256, so the record would not name the object" >&2; exit 1; }
+          cat > prod_${STAMP}.proof.json <<JSON
+          {"dump_key":"db-backups/${STAMP}/${DUMP_FILE}","dump_sha256":"${SHA}","dump_bytes":${SIZE},"run_id":"${GITHUB_RUN_ID}","head_sha":"${GITHUB_SHA}","event":"${GITHUB_EVENT_NAME}","proved_at":"$(date -u +%Y-%m-%dT%H:%M:%SZ)","proof":"RESTORE PROOF PASSED for this run's dump only"}
+          JSON
+          DEST="s3://${R2_BUCKET}/db-backups/${STAMP}/prod_${STAMP}.proof.json"
+          aws --endpoint-url "$R2_ENDPOINT" s3 cp prod_${STAMP}.proof.json "$DEST" --only-show-errors
+          remote=$(aws --endpoint-url "$R2_ENDPOINT" s3api head-object --bucket "$R2_BUCKET" \
+            --key "db-backups/${STAMP}/prod_${STAMP}.proof.json" --query ContentLength --output text)
+          [ "$remote" = "$(wc -c < prod_${STAMP}.proof.json | tr -d ' ')" ] || {
+            echo "refusing to report success: the proof record is $(wc -c < prod_${STAMP}.proof.json | tr -d ' ') bytes here and $remote in R2" >&2; exit 1; }
+          echo "PROOF RECORD WRITTEN ${DEST} for ${DUMP_FILE} sha256 ${SHA}"
       - name: Shred the per-run key
         if: always()
         run: |
           [ -z "${RUN_KEY:-}" ] || shred -u "$RUN_KEY" 2>/dev/null || rm -f "${RUN_KEY:-/dev/null}"
           echo "per-run key removed from the runner"
+      # A failed dump OR a failed restore proof lands here. One issue, reopened rather than
+      # duplicated, because an issue per night is a list nobody reads: the point is a single object
+      # whose state means "the backup is currently broken".
+      - name: Open or reopen the backup alarm
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ALARM_TITLE: 'Backup alarm: the nightly dump or restore proof failed'
+        run: |
+          set -uo pipefail
+          body="$(printf 'The nightly dump or its restore proof failed.\n\nrun: %s/%s/actions/runs/%s\nhead: %s\nevent: %s\nThe dump and its R2 copy may already exist: this alarm is about the run, not about the object.\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_EVENT_NAME")"
+          n=$(gh issue list --state all --limit 200 --json number,title \
+                --jq "[.[] | select(.title == \"$ALARM_TITLE\")][0].number // empty" 2>/dev/null || true)
+          if [ -z "$n" ]; then
+            gh issue create --title "$ALARM_TITLE" --body "$body" || echo "::error title=Backup alarm::could not open the alarm issue"
+          else
+            gh issue reopen "$n" --comment "$body" 2>/dev/null || gh issue comment "$n" --body "$body" || echo "::error title=Backup alarm::could not reopen the alarm issue"
+          fi
+      # Closed by a green run, and only by the job that does the work: a green `taken-today` means an
+      # object exists today, not that tonight's dump and proof passed, so it must not close this.
+      - name: Close the backup alarm
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ALARM_TITLE: 'Backup alarm: the nightly dump or restore proof failed'
+        run: |
+          set -uo pipefail
+          n=$(gh issue list --state open --limit 200 --json number,title \
+                --jq "[.[] | select(.title == \"$ALARM_TITLE\")][0].number // empty" 2>/dev/null || true)
+          if [ -n "$n" ]; then
+            gh issue close "$n" --comment "A run went green: dump written, encrypted, uploaded, and this run's dump restored with its counts matching." \
+              || echo "::error title=Backup alarm::could not close the alarm issue"
+          fi

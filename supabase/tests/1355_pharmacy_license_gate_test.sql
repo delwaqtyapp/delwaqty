@@ -102,6 +102,18 @@ INSERT INTO public.merchants(id, name, owner_user_id, type, status, is_open, lat
   ((SELECT ph2 FROM zz1355), 'zz1355-pharmacy-two', (SELECT mowner1 FROM zz1355), 'grocery', 'active', true, 30.0, 31.0, 15),
   ((SELECT gr FROM zz1355), 'zz1355-grocery', (SELECT mowner2 FROM zz1355), 'grocery', 'active', true, 30.0, 31.0, 15);
 
+-- The merchant point resolves to a seeded geo region; the admins need
+-- that region in scope for has_permission to answer true. The scoped
+-- grant stays on the fixture region, so the scoped refusal still holds.
+INSERT INTO public.admin_region_assignments(admin_id, region_id, created_by, scope)
+SELECT a, public._merchant_region_id((SELECT ph FROM zz1355)),
+       (SELECT platform_owner FROM zz1355), 'descendants' FROM (VALUES
+  ((SELECT admin_granted FROM zz1355)),
+  ((SELECT admin_plain FROM zz1355)),
+  ((SELECT admin_scoped FROM zz1355))) AS x(a)
+WHERE public._merchant_region_id((SELECT ph FROM zz1355)) IS NOT NULL
+ON CONFLICT DO NOTHING;
+
 INSERT INTO public.branches(id, merchant_id, name, is_primary) VALUES
   ((SELECT branch1 FROM zz1355), (SELECT ph FROM zz1355), 'zz1355-b1', true),
   ((SELECT branch2 FROM zz1355), (SELECT ph2 FROM zz1355), 'zz1355-b2', true);

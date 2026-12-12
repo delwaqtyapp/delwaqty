@@ -23,7 +23,7 @@ enum SupplyReceiptsRange { today, month, all }
   return switch (r.method) {
     'cash' => (
       bg: const Color(0xFFDCF5E4),
-      fg: const Color(0xFF1B7F45),
+      fg: const Color(0xFF197741),
       letter: letter,
     ),
     'vodafone_cash' => (

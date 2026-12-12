@@ -86,6 +86,22 @@ abstract final class HomeGlass {
   static Color chipBorder(bool dark) =>
       dark ? _chipBorderNight : _chipBorderDay;
 
+  // Location chip edge (cleanliness 3-4): the chip had no border, so
+  // its glass tint edge measured 1.0-1.19:1 against the hero behind
+  // it. A dayInk edge by day / white edge by night at .55 composites
+  // to >=3.7:1 (day) and >=3.8:1 (night) against the measured hero
+  // backgrounds, without changing the chip's shape or place.
+  static const Color _locationChipBorderDay = Color.fromRGBO(26, 16, 53, 0.55);
+  static const Color _locationChipBorderNight = Color.fromRGBO(
+    255,
+    255,
+    255,
+    0.55,
+  );
+
+  static Color locationChipBorder(bool dark) =>
+      dark ? _locationChipBorderNight : _locationChipBorderDay;
+
   /// Chip / pill text: dark ink by day, white by night.
   static Color chipText(bool dark) => dark ? Colors.white : dayInk;
 

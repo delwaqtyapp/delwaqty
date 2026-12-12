@@ -353,6 +353,55 @@ namespace Delwaqty.Pos.Core.Tests
             }
         }
 
+        [Fact]
+        public void Publish_Wait_Scales_With_The_Waiting_Items()
+        {
+            // The old fixed 30-second cap for the whole sequential sweep is
+            // what a large import on a slow connection passes in normal
+            // operation; the budget must grow with the number waiting, at
+            // least one bounded POST (HttpClient's 100s) per item.
+            Assert.True(LocalDataAdoption.PublishWaitSeconds(1) > 30);
+            Assert.True(LocalDataAdoption.PublishWaitSeconds(300) >= 300 * 100);
+            Assert.True(LocalDataAdoption.PublishWaitSeconds(300) >
+                        LocalDataAdoption.PublishWaitSeconds(10));
+        }
+
+        [Fact]
+        public void A_Slow_Publish_Is_Waited_Out_And_Never_Created_Twice()
+        {
+            Seed(LocalScope, sales: 0, pending: 0, products: 3);
+            LocalDataAdoption.Adopt(Inspect());
+            using (var cache = new RetailCatalogCache(Path.Combine(ShopScope, "products.db")))
+            {
+                var creates = 0;
+                Func<RetailProduct, Task<string>> slowCreate = async p =>
+                {
+                    // Slow connection: each POST takes real time, so the
+                    // sweep as a whole outlasts any small fixed cap. It
+                    // must be waited out with the cache still open, not
+                    // abandoned to keep creating behind a closed cache.
+                    await Task.Delay(300).ConfigureAwait(false);
+                    System.Threading.Interlocked.Increment(ref creates);
+                    return "server-" + p.Name;
+                };
+
+                var report = LocalDataAdoption.PublishUnpublishedBlocking(cache, slowCreate);
+
+                Assert.Equal(3, report.Published);
+                Assert.Empty(report.Failures);
+                Assert.Equal(3, creates);
+                // Every created item was re-keyed in the same sweep: none
+                // is left local- for a later launch to create again.
+                Assert.Empty(LocalDataAdoption.UnpublishedProducts(cache));
+                Assert.Equal(3, cache.Count());
+
+                // The next launch's sweep creates nothing again.
+                var again = LocalDataAdoption.PublishUnpublishedBlocking(cache, slowCreate);
+                Assert.Equal(0, again.Published);
+                Assert.Equal(3, creates);
+            }
+        }
+
         public void Dispose()
         {
             SqliteConnection.ClearAllPools();

@@ -314,16 +314,15 @@ namespace Delwaqty.Pos.Wpf
                         return 0;
                     }
                     var creator = new ProductCreator(accounts.Rpc, shop.Id, localOnly: false);
-                    var report = RunBlocking(LocalDataAdoption.PublishUnpublishedWithReportAsync(cache,
-                        p => creator.CreateAsync(cache, p)), 30);
-                    if (report == null)
-                    {
-                        MessageBox.Show(
-                            "نشر الأصناف للمنصة ما كملش (مفيش اتصال أو الخادم بطىء). " +
-                            "الأصناف شغالة على الكاشير وهيتحاول نشرها تانى مع التشغيل الجاى.",
-                            "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
-                        return 0;
-                    }
+                    // Wait for the sweep to actually finish, however many
+                    // items are waiting: abandoning it at a fixed cap while
+                    // it kept POSTing, then closing the cache under it, left
+                    // created items local- to be created again next launch
+                    // (duplicate products). The creator gets no cache: the
+                    // sweep alone re-keys each created item, atomically, in
+                    // the same pass that created it.
+                    var report = LocalDataAdoption.PublishUnpublishedBlocking(cache,
+                        p => creator.CreateAsync(null, p));
                     if (report.Failures.Count > 0)
                     {
                         // Core words the whole warning: needs-an-edit separated from

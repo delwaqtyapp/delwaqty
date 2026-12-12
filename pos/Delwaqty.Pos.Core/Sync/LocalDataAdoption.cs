@@ -278,6 +278,49 @@ namespace Delwaqty.Pos.Core.Sync
             return PublishProductsWithReportAsync(cache, UnpublishedProducts(cache), createOnServer);
         }
 
+        /// <summary>
+        /// How long the startup publish sweep may legitimately take: a base
+        /// plus a per-item allowance covering one sequential POST bounded by
+        /// HttpClient's default 100-second timeout, plus the local re-key.
+        /// A fixed cap (the old 30 seconds for the whole sweep) is wrong for
+        /// a large import: hundreds of items on a slow connection pass it
+        /// in normal operation.
+        /// </summary>
+        public static int PublishWaitSeconds(int waiting)
+        {
+            if (waiting <= 0) return 30;
+            return (int)Math.Min(int.MaxValue, 30L + waiting * 105L);
+        }
+
+        /// <summary>
+        /// Run the publish sweep to completion and wait for it - never
+        /// abandon it while it is still creating products. Abandoning is
+        /// how duplicates are born: the caller closed the cache and told
+        /// the merchant "will retry next launch" while the sweep kept
+        /// POSTing in the background, every created item then failed its
+        /// cache write on the closed cache, stayed local-, and was created
+        /// again on the next launch. The scaled budget is only how long
+        /// one wait slice lasts; if it passes, we keep waiting, because
+        /// each POST is itself time-bounded so the sweep always ends, and
+        /// an item created on the platform is re-keyed in this same sweep
+        /// before any retry could ever see it as local- again.
+        /// </summary>
+        public static PublishResult PublishUnpublishedBlocking(RetailCatalogCache cache,
+            Func<RetailProduct, Task<string>> createOnServer)
+        {
+            if (cache == null || createOnServer == null) return new PublishResult();
+            var waiting = UnpublishedProducts(cache).Count;
+            // Off the caller's thread: the caller is the startup/UI thread,
+            // and no continuation may need it to make progress.
+            var task = Task.Run(() => PublishUnpublishedWithReportAsync(cache, createOnServer));
+            while (!task.Wait(TimeSpan.FromSeconds(PublishWaitSeconds(waiting))))
+            {
+                // Budget passed but the sweep is still creating products:
+                // keep waiting instead of abandoning it mid-flight.
+            }
+            return task.Result;
+        }
+
         /// <summary>The items created while local-only, ready to be created under the real shop.</summary>
         public static List<RetailProduct> ReadProducts(string scopeDir)
         {
@@ -369,13 +412,60 @@ namespace Delwaqty.Pos.Core.Sync
                     continue;
                 }
                 var localId = p.Id;
-                if (!string.IsNullOrEmpty(localId) && !string.Equals(localId, serverId, StringComparison.Ordinal))
-                    cache.Delete(localId);
-                p.Id = serverId;
-                cache.Upsert(p);
+                try
+                {
+                    RekeyPublished(cache, p, serverId);
+                }
+                catch (Exception)
+                {
+                    // The item now exists on the platform. It must never be
+                    // left carrying its local- id, or the next sweep creates
+                    // it again as a duplicate. Dropping the local row is
+                    // the safe side: the platform row comes back on the
+                    // next catalogue pull, and nothing is created twice.
+                    var dropped = false;
+                    try { cache.Delete(localId); dropped = true; } catch { }
+                    if (!dropped)
+                        result.Failures.Add(new PublishFailure
+                        {
+                            ItemName = p.NameAr ?? p.Name ?? localId,
+                            Reason = "الصنف اتنشر للمنصة لكن الكاشير ما قدرش يحدّث سجله المحلى — " +
+                                     "ما تستوردش الصنف تانى، وهيظهر مع مزامنة الكتالوج الجاية.",
+                            NeedsItemFix = true,
+                        });
+                }
                 result.Published++;
             }
             return result;
+        }
+
+        /// <summary>
+        /// Move a just-created item from its local- id to its server id in
+        /// one transaction: the local row and the server row never coexist
+        /// (a surviving local- row is what a later sweep would publish
+        /// again as a duplicate) and neither is lost halfway.
+        /// </summary>
+        private static void RekeyPublished(RetailCatalogCache cache, RetailProduct p, string serverId)
+        {
+            var localId = p.Id;
+            p.Id = serverId;
+            var ownTransaction = false;
+            try { cache.Begin(); ownTransaction = true; }
+            catch (InvalidOperationException) { /* caller's transaction: atomic with theirs */ }
+            try
+            {
+                if (!string.IsNullOrEmpty(localId) &&
+                    !string.Equals(localId, serverId, StringComparison.Ordinal))
+                    cache.Delete(localId);
+                cache.Upsert(p);
+                if (ownTransaction) cache.Commit();
+            }
+            catch
+            {
+                if (ownTransaction) cache.Rollback();
+                p.Id = localId;
+                throw;
+            }
         }
 
         // ---- internals -------------------------------------------------------

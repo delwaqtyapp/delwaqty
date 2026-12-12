@@ -65,10 +65,13 @@ namespace Delwaqty.Pos.Core.Import
 
             var header = records[0];
             var col = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var duplicateAt = new List<KeyValuePair<string, int>>();
             for (int i = 0; i < header.Cells.Length; i++)
             {
                 var name = (header.Cells[i] ?? "").Trim();
-                if (name.Length > 0 && !col.ContainsKey(name)) col[name] = i;
+                if (name.Length == 0) continue;
+                if (!col.ContainsKey(name)) col[name] = i;
+                else duplicateAt.Add(new KeyValuePair<string, int>(name, i));
             }
             var missing = new List<string>();
             if (!col.ContainsKey("name_ar")) missing.Add("name_ar");
@@ -93,6 +96,18 @@ namespace Delwaqty.Pos.Core.Import
             }
 
             var preview = new ImportPreview();
+            foreach (var dup in duplicateAt)
+            {
+                // Name a repeated header only when its later copy actually carries a
+                // value that would be lost; an empty repeat drops nothing.
+                var filled = false;
+                for (int r = 1; r < records.Count && !filled; r++)
+                    filled = dup.Value < records[r].Cells.Length
+                        && !string.IsNullOrWhiteSpace(records[r].Cells[dup.Value]);
+                if (filled && !preview.DuplicateColumns.Exists(
+                        n => string.Equals(n, dup.Key, StringComparison.OrdinalIgnoreCase)))
+                    preview.DuplicateColumns.Add(dup.Key);
+            }
             var barcodeLines = new Dictionary<string, List<int>>(StringComparer.Ordinal);
             var skuLines = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
             for (int r = 1; r < records.Count; r++)

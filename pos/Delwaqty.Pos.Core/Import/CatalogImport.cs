@@ -141,6 +141,13 @@ namespace Delwaqty.Pos.Core.Import
         /// </summary>
         public readonly List<string> PharmacyColumns = new List<string>();
 
+        /// <summary>
+        /// Header names that appear more than once with a filled later copy, by name. Only the
+        /// first copy is read; the later copy's values would be dropped silently, so the
+        /// preview names them and the screen warns before import.
+        /// </summary>
+        public readonly List<string> DuplicateColumns = new List<string>();
+
         /// <summary>Rows that are written but carry something the shop should see first.</summary>
         public int WarningCount;
         /// <summary>New products that land without a picture because no images folder was supplied.</summary>

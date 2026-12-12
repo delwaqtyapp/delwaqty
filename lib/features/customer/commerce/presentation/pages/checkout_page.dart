@@ -58,6 +58,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
 
   bool _isPlacing = false;
   bool _addressPrefilled = false;
+  // Persistent validation under the address field (walk defect D2): a
+  // Place Order tap that cannot proceed must leave a visible reason on
+  // screen until it is fixed, never a transient snackbar alone.
+  bool _addressError = false;
+  bool _locationError = false;
   // Idempotency key is 'checkout-<cart id>-<sha256 of the order content>':
   // the cart is persisted in SharedPreferences and its id survives a
   // page/app-process death, so a retry after a lost response replays the
@@ -116,6 +121,8 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         _addressController.text = picked.detailedAddress;
         _deliveryLocation = picked;
         _addressPrefilled = true;
+        _locationError = false;
+        _addressError = false;
       });
     }
   }
@@ -244,6 +251,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       _pinSeen = _deliveryLocation;
       _pinText = _addressController.text;
     }
+    // A location that arrived (prefill, saved address, map pick) answers
+    // the refusal; the error must not outlive its cause.
+    if (_deliveryLocation != null) _locationError = false;
     final l10n = AppLocalizations.of(context);
     final colorScheme = context.colorScheme;
     final textTheme = context.textTheme;
@@ -424,12 +434,23 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   child: TextField(
                     controller: _addressController,
                     onChanged: (v) {
+                      if (_addressError && v.trim().isNotEmpty) {
+                        setState(() => _addressError = false);
+                      }
                       if (_deliveryLocation != null &&
                           addressEditDropsPin(_pinText, v)) {
                         setState(() => _deliveryLocation = null);
                       }
                     },
                     decoration: InputDecoration(
+                      // Walk defect D2: the refusal lives here until the
+                      // customer fixes it, so a refused Place Order tap
+                      // is never silent.
+                      errorText: _addressError
+                          ? l10n.addressRequired
+                          : (_locationError
+                                ? l10n.exactLocationRequired
+                                : null),
                       hintText: l10n.selectDeliveryAddress,
                       prefixIcon: const Icon(Icons.location_on_outlined),
                       suffixIcon: IconButton(
@@ -925,17 +946,38 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final cs = context.colorScheme;
     final address = _addressController.text.trim();
     if (address.isEmpty) {
+      // Walk defect D2: the refusal stays under the address field until
+      // fixed; the snackbar alone could expire unseen and read as silence.
+      setState(() => _addressError = true);
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.addressRequired),
           backgroundColor: cs.error,
+          behavior: SnackBarBehavior.floating,
         ),
       );
       return;
     }
     if (_deliveryLocation == null) {
-      ScaffoldMessenger.of(context)
-          .showTrackedSnackBar(SnackBar(content: Text(l10n.pickLocationOnMap)));
+      // Walk defect D2: no exact location, no order - and no silence.
+      // The inline error persists under the address field and the
+      // snackbar's action takes the customer straight to the map picker.
+      setState(() => _locationError = true);
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(
+          content: Text(l10n.exactLocationRequired),
+          backgroundColor: cs.error,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 8),
+          action: SnackBarAction(
+            label: l10n.pickOnMap,
+            textColor: cs.onError,
+            onPressed: _pickAddressOnMap,
+          ),
+        ),
+      );
       return;
     }
     setState(() => _isPlacing = true);

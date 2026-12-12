@@ -22,7 +22,7 @@ Future<void> _loadCairo() async {
   final loader = FontLoader('Cairo');
   for (final w in [400, 700]) {
     loader.addFont(
-      File('assets/fonts/Cairo-$w.ttf')
+      File('fonts/Cairo-$w.ttf')
           .readAsBytes()
           .then((b) => ByteData.view(b.buffer)),
     );

@@ -35,8 +35,8 @@ Widget _app(Widget home, List<Override> overrides, String loc) => ProviderScope(
 Future<void> _fonts() async {
   final f = FontLoader('Cairo');
   for (final p in [
-    'assets/fonts/Cairo-400.ttf',
-    'assets/fonts/Cairo-700.ttf',
+    'fonts/Cairo-400.ttf',
+    'fonts/Cairo-700.ttf',
   ]) {
     f.addFont(Future.value(ByteData.sublistView(File(p).readAsBytesSync())));
   }

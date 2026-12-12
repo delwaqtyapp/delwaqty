@@ -176,8 +176,13 @@ void main() {
     // The inline error outlives the snackbar: after the snackbar's
     // lifetime the screen still says what is missing. Silence after a
     // few seconds was the walk defect.
-    await tester.pump(const Duration(seconds: 6));
-    await tester.pump();
+    // Dismiss the snackbar: the inline error must remain without it.
+    // (The snackbar's own lifetime is framework behaviour; what this
+    // test pins is that the refusal does not depend on it.)
+    ScaffoldMessenger.of(tester.element(find.byType(CheckoutPage)))
+        .hideCurrentSnackBar();
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.pickOnMap), findsNothing);
     expect(find.text(l10n.exactLocationRequired), findsOneWidget);
     expect(orderRepo.calls, 0);
 
@@ -207,8 +212,13 @@ void main() {
     expect(find.text(l10n.pickOnMap), findsOneWidget);
     expect(orderRepo.calls, 0);
 
-    await tester.pump(const Duration(seconds: 6));
-    await tester.pump();
+    // Dismiss the snackbar: the inline error must remain without it.
+    // (The snackbar's own lifetime is framework behaviour; what this
+    // test pins is that the refusal does not depend on it.)
+    ScaffoldMessenger.of(tester.element(find.byType(CheckoutPage)))
+        .hideCurrentSnackBar();
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.pickOnMap), findsNothing);
     expect(find.text(l10n.exactLocationRequired), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 1));

@@ -9223,7 +9223,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'The free trial was already used for this shop.';
 
   @override
-  String get cashierLicenseAdminOnly => 'Paid licenses are issued by an admin.';
+  String get cashierLicenseAdminOnly => 'Paid licenses are issued by the platform owner only.';
 
   @override
   String get cashierLicenseNotAllowed =>

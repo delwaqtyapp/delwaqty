@@ -18,6 +18,9 @@
 --   G. expiry and suspension close the gate without touching state.
 --   H. customer surface: orders refuse pharmacy merchants and
 --      medicine products; anon/authenticated reads hide medicine.
+--   I. legacy rows: a pre-1355 medicine-named product on a grocery
+--      shop (is_medicine=false, no server name gate existed) stays
+--      hidden and unorderable, and the 1355 backfill flags it.
 --
 -- On pre-1355 master this file fails at the first gate call (the
 -- functions do not exist): that is the red proof. Fixtures roll back.
@@ -37,6 +40,8 @@ DECLARE
   v_mer2 uuid := gen_random_uuid();       -- pharmacy-typed, no proof
   v_groc uuid := gen_random_uuid();
   v_med uuid := gen_random_uuid();
+  v_legacy uuid := gen_random_uuid();
+  v_legacy2 uuid := gen_random_uuid();
   v_shift uuid := gen_random_uuid();
   v_order uuid := gen_random_uuid();
   v_res jsonb;
@@ -420,6 +425,78 @@ BEGIN
     json_build_object('sub', v_shop, 'role', 'authenticated')::text, true);
   SELECT count(*) INTO v_n FROM public.products WHERE id = v_med;
   ASSERT v_n = 1, '1355 H: the owner cannot read his own medicine product';
+  PERFORM set_config('role', 'none', true);
+
+  -- ── I. legacy rows: pre-1355 medicine names stay closed ─────────────
+  -- Before 1355 the server had no name gate (only the till did), so a
+  -- grocery shop can hold a product named «دواء كحة» with the new
+  -- is_medicine column at its false default. Simulate that row exactly
+  -- (guard trigger disabled, as it was before 1355 existed), then prove
+  -- the customer surface refuses it anyway - flag-or-name, not flag
+  -- only - and that the backfill 1355 runs flags it.
+  ALTER TABLE public.products DISABLE TRIGGER products_pharmacy_license_guard;
+  INSERT INTO public.products(id, merchant_id, name, name_ar, price, stock_quantity, is_available, is_medicine)
+    VALUES (v_legacy, '13550000-0000-0000-0000-000000000001', '1355 legacy', 'دواء كحة', 30, 10, true, false);
+  ALTER TABLE public.products ENABLE TRIGGER products_pharmacy_license_guard;
+
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_customer, 'role', 'authenticated')::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  SELECT count(*) INTO v_n FROM public.products WHERE id = v_legacy;
+  ASSERT v_n = 0, '1355 I: a customer can read a legacy medicine-named product';
+  PERFORM set_config('role', 'none', true);
+
+  v_err := NULL;
+  BEGIN
+    INSERT INTO public.order_items(order_id, product_id, quantity, unit_price, total_price)
+      VALUES (v_order, v_legacy, 1, 30, 30);
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err LIKE '%MEDICINE_NOT_ORDERABLE%',
+    format('1355 I: a legacy medicine order item was accepted (err: %s)', v_err);
+
+  -- The backfill statement 1355 runs, with the guard disabled around it
+  -- exactly as the migration does (the guard would refuse the UPDATE
+  -- for an unapproved shop): the legacy row comes out flagged.
+  ALTER TABLE public.products DISABLE TRIGGER products_pharmacy_license_guard;
+  UPDATE public.products SET is_medicine = true, updated_at = now()
+   WHERE NOT is_medicine
+     AND (public._medicine_name_match(name) OR public._medicine_name_match(name_ar));
+  ALTER TABLE public.products ENABLE TRIGGER products_pharmacy_license_guard;
+  ASSERT (SELECT is_medicine FROM public.products WHERE id = v_legacy),
+    '1355 I: the backfill did not flag the legacy row';
+
+  -- A second legacy row written after the backfill is flagged by the
+  -- guard itself on its next write: name-matched means medicine.
+  ALTER TABLE public.products DISABLE TRIGGER products_pharmacy_license_guard;
+  INSERT INTO public.products(id, merchant_id, name, name_ar, price, stock_quantity, is_available, is_medicine)
+    VALUES (v_legacy2, '13550000-0000-0000-0000-000000000001', '1355 legacy 2', 'برشام صداع', 20, 5, true, false);
+  ALTER TABLE public.products ENABLE TRIGGER products_pharmacy_license_guard;
+  v_err := NULL;
+  BEGIN
+    UPDATE public.products SET name_ar = name_ar WHERE id = v_legacy2;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT (SELECT is_medicine FROM public.products WHERE id = v_legacy2),
+    format('1355 I: the guard did not flag a medicine-named row on write (err: %s)', v_err);
+
+  -- The postcheck invariant, on the fixtures: no unflagged
+  -- medicine-named row remains anywhere.
+  ASSERT NOT EXISTS (SELECT 1 FROM public.products
+                      WHERE NOT is_medicine
+                        AND (public._medicine_name_match(name)
+                             OR public._medicine_name_match(name_ar))),
+    '1355 I: an unflagged medicine-named product remains';
+
+  -- Pull for the grocery shop carries neither legacy row as a
+  -- sellable product.
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_stranger, 'role', 'authenticated')::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_res := public.cashier_sync_pull('13550000-0000-0000-0000-000000000001'::uuid);
+  ASSERT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'products') e
+                      WHERE e->>'id' IN (v_legacy::text, v_legacy2::text)),
+    '1355 I: pull carries a legacy medicine product as a row';
   PERFORM set_config('role', 'none', true);
 
   -- ── history: every transition was recorded ──────────────────────────

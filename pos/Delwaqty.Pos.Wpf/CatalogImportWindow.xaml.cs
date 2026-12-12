@@ -183,6 +183,11 @@ namespace Delwaqty.Pos.Wpf
                 WarningText.Text = "الملف فيه أعمدة صيدلية (" + string.Join("، ", _preview.PharmacyColumns)
                     + ") والكاشير مش بيخزنها، فالملف مش هيتستورد.";
             }
+            else if (_preview.DuplicateColumns.Count > 0)
+            {
+                WarningText.Text = "الملف فيه أعمدة مكررة في الهيدر (" + string.Join("، ", _preview.DuplicateColumns)
+                    + ") والنسخة التانية مش هتتقرا، قيمها هتضيع. صلّح الهيدر لو القيم دي مهمة.";
+            }
             else WarningText.Text = "";
 
             // One line per fact, because a single total cannot tell the shop which rows it means.

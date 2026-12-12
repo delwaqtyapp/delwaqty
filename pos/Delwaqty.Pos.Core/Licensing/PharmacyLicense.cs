@@ -1,0 +1,173 @@
+using System;
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+
+namespace Delwaqty.Pos.Core.Licensing
+{
+    /// <summary>
+    /// The till's copy of the server's pharmacy-license verdict for this shop
+    /// (migration 1355). The server is the authority: it refuses a medicine
+    /// sale, a medicine product and a cashier activation for any shop without
+    /// an approved license proof, whatever this till believed. This state
+    /// exists so the till can refuse early and in Arabic, and so a licensed
+    /// pharmacy can keep selling through a short outage.
+    ///
+    /// Fail-closed, like LicenseGuard: a state that is missing, not approved,
+    /// expired, or verified too long ago is not a license. The offline window
+    /// is 24 hours from the last pull that carried the verdict (server_time):
+    /// a revocation the till has not heard about yet can therefore keep
+    /// ringing locally for at most that long, and the server refuses the sale
+    /// when it arrives (PHARMACY_LICENSE_REVOKED, terminal). The window is a
+    /// named constant because the owner may narrow it; narrowing it is a
+    /// one-line change here and changes nothing on the server.
+    /// </summary>
+    public sealed class PharmacyLicenseState
+    {
+        public const int OfflineWindowHours = 24;
+
+        /// <summary>none, submitted, approved or revoked, as the server named it.</summary>
+        public string Status;
+        /// <summary>The server's own approved verdict (status, expiry and shop standing folded in).</summary>
+        public bool Approved;
+        /// <summary>The license expiry date the proof carries, or null when it carries none.</summary>
+        public DateTime? ExpiresOn;
+        /// <summary>server_time of the pull that carried this verdict.</summary>
+        public DateTimeOffset LastVerifiedAt;
+
+        public bool IsLicensed(DateTimeOffset nowUtc)
+        {
+            if (!Approved) return false;
+            if (!string.Equals(Status, "approved", StringComparison.OrdinalIgnoreCase)) return false;
+            if (LastVerifiedAt == default(DateTimeOffset)) return false;
+            if (ExpiresOn.HasValue && ExpiresOn.Value.Date < nowUtc.UtcDateTime.Date) return false;
+            var age = nowUtc - LastVerifiedAt;
+            // A till clock more than an hour behind the server's is not a
+            // verification either: a clock set backwards would otherwise keep
+            // a revoked license "fresh" forever. Both directions fail closed.
+            if (age < TimeSpan.FromHours(-1)) return false;
+            if (age > TimeSpan.FromHours(OfflineWindowHours)) return false;
+            return true;
+        }
+
+        public static DateTime? ParseExpiry(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            DateTime d;
+            if (DateTime.TryParse(text, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out d))
+                return d.Date;
+            return null;
+        }
+
+        public static DateTimeOffset ParseVerifiedAt(string serverTime, DateTimeOffset fallback)
+        {
+            DateTimeOffset t;
+            if (!string.IsNullOrWhiteSpace(serverTime) &&
+                DateTimeOffset.TryParse(serverTime, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal, out t))
+                return t;
+            return fallback;
+        }
+    }
+
+    /// <summary>
+    /// Where the last pharmacy-license verdict lives between pulls, keyed by
+    /// merchant like PullCursorStore: a shop switch must not inherit the
+    /// previous shop's license. Saved only from a pull that came back ok:true
+    /// and carried the verdict; a failed pull leaves the previous verdict in
+    /// place to age out on its own.
+    /// </summary>
+    public sealed class PharmacyLicenseStore
+    {
+        private readonly SqliteConnection _db;
+
+        public PharmacyLicenseStore(SqliteConnection db, bool createSchema = true)
+        {
+            _db = db;
+            if (!createSchema) return;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "CREATE TABLE IF NOT EXISTS pharmacy_license (" +
+                    " merchant_id TEXT PRIMARY KEY," +
+                    " status TEXT," +
+                    " approved INTEGER NOT NULL DEFAULT 0," +
+                    " expires_at TEXT," +
+                    " last_verified_at TEXT);";
+                cmd.ExecuteNonQuery();
+            }
+        }
+
+        private SqliteCommand Cmd()
+        {
+            return _db.CreateCommand();
+        }
+
+        public PharmacyLicenseState Read(string merchantId)
+        {
+            if (string.IsNullOrEmpty(merchantId)) return null;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT status, approved, expires_at, last_verified_at" +
+                    " FROM pharmacy_license WHERE merchant_id = $m;";
+                cmd.Parameters.AddWithValue("$m", merchantId);
+                using (var r = cmd.ExecuteReader())
+                {
+                    if (!r.Read()) return null;
+                    var s = new PharmacyLicenseState
+                    {
+                        Status = r.IsDBNull(0) ? null : r.GetString(0),
+                        Approved = !r.IsDBNull(1) && r.GetInt64(1) != 0,
+                        ExpiresOn = r.IsDBNull(2) ? (DateTime?)null
+                            : PharmacyLicenseState.ParseExpiry(r.GetString(2)),
+                    };
+                    DateTimeOffset t;
+                    if (!r.IsDBNull(3) && DateTimeOffset.TryParse(r.GetString(3),
+                            CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out t))
+                        s.LastVerifiedAt = t;
+                    return s;
+                }
+            }
+        }
+
+        /// <summary>Only call this with a verdict a pull returned on ok:true.</summary>
+        public void Save(string merchantId, PharmacyLicenseState s)
+        {
+            if (string.IsNullOrEmpty(merchantId) || s == null) return;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "INSERT INTO pharmacy_license" +
+                    " (merchant_id, status, approved, expires_at, last_verified_at)" +
+                    " VALUES ($m, $s, $a, $e, $v)" +
+                    " ON CONFLICT(merchant_id) DO UPDATE SET" +
+                    " status = excluded.status," +
+                    " approved = excluded.approved," +
+                    " expires_at = excluded.expires_at," +
+                    " last_verified_at = excluded.last_verified_at;";
+                cmd.Parameters.AddWithValue("$m", merchantId);
+                cmd.Parameters.AddWithValue("$s", (object)s.Status ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("$a", s.Approved ? 1 : 0);
+                cmd.Parameters.AddWithValue("$e", s.ExpiresOn.HasValue
+                    ? (object)s.ExpiresOn.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                    : DBNull.Value);
+                cmd.Parameters.AddWithValue("$v",
+                    s.LastVerifiedAt.ToString("o", CultureInfo.InvariantCulture));
+                cmd.ExecuteNonQuery();
+            }
+        }
+
+        /// <summary>Forget the verdict: the gate closes until the next pull (a shop switch).</summary>
+        public void Clear(string merchantId)
+        {
+            if (string.IsNullOrEmpty(merchantId)) return;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "DELETE FROM pharmacy_license WHERE merchant_id = $m;";
+                cmd.Parameters.AddWithValue("$m", merchantId);
+                cmd.ExecuteNonQuery();
+            }
+        }
+    }
+}

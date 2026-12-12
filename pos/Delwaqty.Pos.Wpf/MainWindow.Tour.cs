@@ -182,7 +182,9 @@ namespace Delwaqty.Pos.Wpf
             }
             else if (dialog == "addproduct")
             {
-                w = new AddProductDialog(new ProductCreator(_sync, _state.MerchantId), _products) { Owner = this };
+                var tourCreator = new ProductCreator(_sync, _state.MerchantId);
+                tourCreator.PharmacyLicensedProvider = PharmacyLicensedNow;
+                w = new AddProductDialog(tourCreator, _products) { Owner = this };
             }
             else if (dialog == "auth") { var a = AuthWindow.ForTour(false); a.Owner = this; w = a; }
             else if (dialog == "signup") { var su = AuthWindow.ForTour(true); su.Owner = this; w = su; }

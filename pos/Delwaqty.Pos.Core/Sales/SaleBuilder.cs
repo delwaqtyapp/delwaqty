@@ -149,6 +149,20 @@ namespace Delwaqty.Pos.Core.Sales
         public string Notes { get; set; }
         public string ShiftId { get; set; }
 
+        /// <summary>
+        /// Whether this shop's pharmacy license proof is currently approved
+        /// (1355), asked at AddLine and again at Close. Null, or a provider
+        /// that throws, means not licensed: the medicine gate fails closed
+        /// and the server has the last word either way.
+        /// </summary>
+        public Func<bool> PharmacyLicensedProvider { get; set; }
+
+        private bool PharmacyLicensed()
+        {
+            try { return PharmacyLicensedProvider != null && PharmacyLicensedProvider(); }
+            catch { return false; }
+        }
+
         public IReadOnlyList<SaleLine> Lines { get { return _lines; } }
         public IReadOnlyList<Payment> Payments { get { return _payments; } }
 
@@ -158,8 +172,10 @@ namespace Delwaqty.Pos.Core.Sales
             if (line.Qty <= 0) throw new ArgumentOutOfRangeException("line.Qty");
             if (line.UnitPrice < 0) throw new ArgumentOutOfRangeException("line.UnitPrice");
             if (string.IsNullOrWhiteSpace(line.Name)) throw new ArgumentException("line.Name required");
-            // A medicine never rings as a generic/quick line (MedicineGate).
-            MedicineGate.RefuseIfMedicine(line.DeclaredMedicine, line.Name);
+            // A medicine never rings as a generic/quick line (MedicineGate):
+            // without an approved pharmacy license proof it does not ring
+            // at all; with one it rings as medicine and the server re-checks.
+            MedicineGate.RefuseIfMedicine(line.DeclaredMedicine, PharmacyLicensed(), line.Name);
             line.PropertyChanged += OnLineChanged;
             _lines.Add(line);
             ClampDiscount();
@@ -296,7 +312,7 @@ namespace Delwaqty.Pos.Core.Sales
             // a medicine after it entered the cart must still be refused
             // before any payment is added or the receipt is built.
             foreach (var line in _lines)
-                MedicineGate.RefuseIfMedicine(line.DeclaredMedicine, line.Name);
+                MedicineGate.RefuseIfMedicine(line.DeclaredMedicine, PharmacyLicensed(), line.Name);
             // Last line of defence before the op and the receipt are built
             // from these numbers: whatever path mutated the cart, the
             // printed/synced discount fits the bill it is printed on.

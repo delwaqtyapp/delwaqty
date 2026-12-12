@@ -26,6 +26,11 @@ namespace Delwaqty.Pos.Core.Catalog
         public string ImageUrl;
         public string Sku;
         public bool Available = true;
+        /// <summary>1355: the server's medicine flag. A medicine row reaches this
+        /// till only while the shop's pharmacy license proof is approved; the
+        /// pull marks it unavailable the moment the proof stops holding, and
+        /// the sale line carries the flag as its medicine declaration.</summary>
+        public bool IsMedicine;
 
         /// <summary>
         /// JSON of the fields a catalogue import wrote on this device that the

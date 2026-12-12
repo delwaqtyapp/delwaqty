@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using Delwaqty.Pos.Core.Catalog;
+using Delwaqty.Pos.Core.Licensing;
 
 namespace Delwaqty.Pos.Core.Sync
 {
@@ -61,6 +62,10 @@ namespace Delwaqty.Pos.Core.Sync
             /// <summary>Arabic warning when a full pull came back empty and nothing was removed (858).</summary>
             public string Warning;
             public readonly List<PosCustomer> CustomerList = new List<PosCustomer>();
+            /// <summary>1355: the pharmacy-license verdict this pull carried, or null
+            /// when it carried none (an older server). The caller saves it only on
+            /// ok:true, next to the cursor, for the same reason.</summary>
+            public PharmacyLicenseState PharmacyLicense;
         }
 
         public static Summary Apply(string pullJson, RetailCatalogCache cache)
@@ -93,6 +98,26 @@ namespace Delwaqty.Pos.Core.Sync
                     summary.ServerTime = st.GetString();
 
                 var okFlag = root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.True;
+
+                // 1355: read the license verdict before the products, because it
+                // decides what a medicine row in this same pull may do. The
+                // verdict's own server_time is its verification moment, so it is
+                // fresh by construction here; the offline window runs from it.
+                var verifiedAt = PharmacyLicenseState.ParseVerifiedAt(summary.ServerTime, DateTimeOffset.UtcNow);
+                if (root.TryGetProperty("pharmacy_license", out var licEl) &&
+                    licEl.ValueKind == JsonValueKind.Object)
+                {
+                    summary.PharmacyLicense = new PharmacyLicenseState
+                    {
+                        Status = Str(licEl, "status"),
+                        Approved = licEl.TryGetProperty("approved", out var apprEl) &&
+                                   apprEl.ValueKind == JsonValueKind.True,
+                        ExpiresOn = PharmacyLicenseState.ParseExpiry(Str(licEl, "expires_at")),
+                        LastVerifiedAt = verifiedAt,
+                    };
+                }
+                var pharmacyLicensed = summary.PharmacyLicense != null &&
+                                       summary.PharmacyLicense.IsLicensed(verifiedAt);
                 var returned = new HashSet<string>();
                 var sawProducts = false;
                 if (root.TryGetProperty("products", out var products) &&
@@ -116,6 +141,13 @@ namespace Delwaqty.Pos.Core.Sync
                         var available = true;
                         if (el.TryGetProperty("available", out var availEl) && availEl.ValueKind == JsonValueKind.False)
                             available = false;
+                        // 1355: an older pull carries no is_medicine and the row
+                        // stays unflagged, the same default rule as 1264. The
+                        // server only sends a medicine row while the proof
+                        // holds; if one arrives without it, it lands flagged
+                        // and unavailable rather than sellable.
+                        var isMedicine = el.TryGetProperty("is_medicine", out var medEl) &&
+                                         medEl.ValueKind == JsonValueKind.True;
                         var product = new RetailProduct
                         {
                             Id = Str(el, "id"),
@@ -131,6 +163,7 @@ namespace Delwaqty.Pos.Core.Sync
                             ImageUrl = Str(el, "image_url"),
                             Sku = Str(el, "sku"),
                             Available = available,
+                            IsMedicine = isMedicine,
                         };
                         // An import on this device edited this product and the
                         // platform has not been told yet: the server row is the
@@ -146,6 +179,11 @@ namespace Delwaqty.Pos.Core.Sync
                                 product.ImportOverride = cachedRow.ImportOverride;
                             }
                         }
+                        // The license verdict outranks an import edit too: a
+                        // medicine row this shop may not sell today is cached
+                        // flagged and unavailable, whatever the import said.
+                        if (product.IsMedicine && !pharmacyLicensed)
+                            product.Available = false;
                         cache.Upsert(product);
                         summary.Products++;
                     }
@@ -178,6 +216,19 @@ namespace Delwaqty.Pos.Core.Sync
                         if (goneRow != null && ImportOverride.Has(goneRow.ImportOverride))
                         {
                             AddKeptLocalEdit(summary, keptIds, goneId, goneRow.NameAr ?? goneRow.Name);
+                            continue;
+                        }
+                        // 1355: the server reports a medicine row as gone the
+                        // moment the license proof stops holding. The row is
+                        // kept, flagged unavailable, so receipts and stock
+                        // history keep their product; it returns to sale by
+                        // itself when a later pull carries it again. Named in
+                        // Removed, never silent.
+                        if (goneRow != null && goneRow.IsMedicine && !pharmacyLicensed)
+                        {
+                            goneRow.Available = false;
+                            cache.Upsert(goneRow);
+                            summary.Removed.Add(goneId + " " + (goneRow.NameAr ?? goneRow.Name ?? ""));
                             continue;
                         }
                         cache.Delete(goneId);
@@ -216,6 +267,16 @@ namespace Delwaqty.Pos.Core.Sync
                             if (ImportOverride.Has(c.ImportOverride))
                             {
                                 AddKeptLocalEdit(summary, keptIds, c.Id, c.NameAr ?? c.Name);
+                                continue;
+                            }
+                            // 1355: a medicine row missing from a full pull
+                            // because the license proof stopped holding is
+                            // kept flagged, exactly as its tombstone is.
+                            if (c.IsMedicine && !pharmacyLicensed)
+                            {
+                                c.Available = false;
+                                cache.Upsert(c);
+                                summary.Removed.Add(c.Id + " " + (c.NameAr ?? c.Name ?? ""));
                                 continue;
                             }
                             cache.Delete(c.Id);

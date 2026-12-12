@@ -138,7 +138,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               child: Center(child: CircularProgressIndicator()),
             )
           else if (!signupOpen)
-            _SignupClosedCard(google: methods.asData?.value.google ?? true)
+            _SignupClosedCard(google: methods.asData?.value.google ?? false)
           else
             Form(
               key: _formKey,
@@ -261,6 +261,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
 
 /// Shown instead of the form while the server keeps email sign-up closed
 /// (auth_methods.email false, or the lookup failed).
+///
+/// `google` is the server's own answer and nothing else: a failed or unreadable lookup passes
+/// false, so the card says nothing about Google rather than pointing someone at an OAuth sign-up
+/// the server would refuse (1364).
 class _SignupClosedCard extends StatelessWidget {
   const _SignupClosedCard({required this.google});
 

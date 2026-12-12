@@ -999,6 +999,11 @@ BEGIN
        WHERE table_schema = 'public' AND table_name = 'merchant_storefront') <> 17 THEN
     RAISE EXCEPTION '1355 aborted: merchant_storefront column count drifted from the baseline 17; re-pin before replacing';
   END IF;
+  IF pg_get_viewdef('public.products_public'::regclass, true) NOT LIKE '%selling_units%'
+     OR (SELECT count(*) FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'products_public') <> 19 THEN
+    RAISE EXCEPTION '1355 aborted: products_public drifted from the 704 shape; re-pin before replacing';
+  END IF;
 END $m1355_views$;
 
 CREATE OR REPLACE VIEW public.merchants_public
@@ -1023,6 +1028,45 @@ SELECT id, name, type, status, description, logo_url, cover_url, address,
   FROM public.merchants
  WHERE status = 'active'
    AND type <> 'pharmacy'; /* 1355 */
+
+-- products_public is the customer product read (556 closed base-table
+-- reads to SELECT (id)); the view runs as its owner, so the exclusion
+-- must live in the view itself. product_images_public (641) selects
+-- from products_public and inherits the exclusion.
+CREATE OR REPLACE VIEW public.products_public
+WITH (security_barrier = true) AS
+SELECT p.id, p.merchant_id, p.category, p.name, p.name_ar, p.description,
+       p.description_ar, p.price, p.compare_at_price, p.image_url,
+       p.is_available, p.is_featured, p.sort_order, p.tags, p.created_at,
+       p.updated_at,
+       p.base_unit_kind,
+       p.min_money_amount,
+       coalesce(
+         (SELECT jsonb_agg(
+            jsonb_build_object(
+              'id', u.id,
+              'unit_kind', u.unit_kind,
+              'grams', u.grams,
+              'amount_egp', u.amount_egp,
+              'item_count', u.item_count,
+              'liters', u.liters,
+              'fixed_price_egp', u.fixed_price_egp,
+              'approx_weight_grams', u.approx_weight_grams,
+              'label_ar', u.label_ar,
+              'is_default', u.is_default,
+              'sort_order', u.sort_order)
+            ORDER BY u.sort_order, u.id)
+          FROM public.product_selling_units u
+          WHERE u.product_id = p.id AND u.is_active),
+         '[]'::jsonb) AS selling_units
+  FROM public.products p
+ WHERE p.merchant_id IN (SELECT m.id FROM public.merchants m
+                          WHERE m.status = 'active' AND m.type <> 'pharmacy')
+   AND NOT public._pharmacy_product_is_medicine(
+         p.merchant_id, p.is_medicine, p.name, p.name_ar, p.category); /* 1355 */
+GRANT SELECT ON public.products_public TO anon, authenticated;
+COMMENT ON VIEW public.products_public IS
+  '1355: 704 shape, plus pharmacies and medicine products excluded (customer apps never sell medicine).';
 
 DO $m1355_nearby$
 DECLARE
@@ -1126,6 +1170,17 @@ BEGIN
   END IF;
 END $m1355_order$;
 
+-- 471 policy pins: this file adds restrictive policies on products and
+-- merchants and a products column, so the pinned snapshots drift by
+-- design. Re-pin deliberately (704 §F pattern); merchants is re-pinned
+-- only if it carries a pin.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('products', public._cashier_policy_set_md5('products'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+UPDATE public.cashier_policy_pins
+   SET pin = public._cashier_policy_set_md5('merchants'), pinned_at = now()
+ WHERE table_name = 'merchants';
+
 -- ── 13. postchecks: behavior, not just presence ──────────────────────────
 DO $post1355$
 BEGIN
@@ -1160,8 +1215,12 @@ BEGIN
     RAISE EXCEPTION '1355 postcheck: RLS is not enabled on the license tables';
   END IF;
   IF pg_get_viewdef('public.merchants_public'::regclass, true) NOT LIKE '%pharmacy%'
-     OR pg_get_viewdef('public.merchant_storefront'::regclass, true) NOT LIKE '%pharmacy%' THEN
-    RAISE EXCEPTION '1355 postcheck: a customer view does not exclude pharmacies';
+     OR pg_get_viewdef('public.merchant_storefront'::regclass, true) NOT LIKE '%pharmacy%'
+     OR pg_get_viewdef('public.products_public'::regclass, true) NOT LIKE '%_pharmacy_product_is_medicine%' THEN
+    RAISE EXCEPTION '1355 postcheck: a customer view does not exclude pharmacies/medicine';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()) THEN
+    RAISE EXCEPTION '1355 postcheck: a 471 policy pin drifted (re-pin missing or incomplete)';
   END IF;
   IF EXISTS (SELECT 1 FROM public.products p
               WHERE p.is_medicine

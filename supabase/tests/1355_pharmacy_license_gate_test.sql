@@ -180,7 +180,7 @@ DECLARE v_n int;
 BEGIN
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT customer FROM zz1355), 'role', 'authenticated')::text, true);
-  SELECT count(*) INTO v_n FROM public.products
+  SELECT count(*) INTO v_n FROM public.products_public
    WHERE merchant_id = (SELECT ph FROM zz1355) AND name_ar = 'دواء كحة';
   ASSERT v_n = 0, 'zz1355 sentinel C: customer sees a medicine product';
   SELECT count(*) INTO v_n FROM public.search_products_ar('دواء', 20) s
@@ -779,6 +779,12 @@ BEGIN
   ASSERT v_n = 0, '1355: customer must not read a medicine product of an approved pharmacy';
   SELECT count(*) INTO v_n FROM public.products WHERE id = (SELECT g_gr FROM zz1355);
   ASSERT v_n = 1, '1355: customer still reads grocery products';
+  SELECT count(*) INTO v_n FROM public.products_public WHERE id = (SELECT med FROM zz1355);
+  ASSERT v_n = 0, '1355: products_public must not carry medicine of an approved pharmacy';
+  SELECT count(*) INTO v_n FROM public.products_public WHERE id = (SELECT g_ph FROM zz1355);
+  ASSERT v_n = 0, '1355: products_public must not carry a pharmacy grocery either';
+  SELECT count(*) INTO v_n FROM public.products_public WHERE id = (SELECT g_gr FROM zz1355);
+  ASSERT v_n = 1, '1355: products_public still carries grocery products';
   SELECT count(*) INTO v_n FROM public.search_products_ar('برشام', 20) s
    WHERE s.id = (SELECT med FROM zz1355);
   ASSERT v_n = 0, '1355: customer product search must not return medicine';
@@ -810,6 +816,8 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN
     NULL; -- no anon SELECT grant at all is also a closed door
   END;
+  SELECT count(*) INTO v_n FROM public.products_public WHERE id = (SELECT med FROM zz1355);
+  ASSERT v_n = 0, '1355: anon products_public must not carry medicine';
   SELECT count(*) INTO v_n FROM public.merchants_public WHERE id = (SELECT ph FROM zz1355);
   ASSERT v_n = 0, '1355: anon merchants_public must not carry a pharmacy';
 END $$;

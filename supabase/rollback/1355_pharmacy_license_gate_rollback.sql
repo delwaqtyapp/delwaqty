@@ -264,6 +264,38 @@ SELECT id, name, type, status, description, logo_url, cover_url, address,
   FROM public.merchants
  WHERE status = 'active';
 
+CREATE OR REPLACE VIEW public.products_public
+WITH (security_barrier = true) AS
+SELECT p.id, p.merchant_id, p.category, p.name, p.name_ar, p.description,
+       p.description_ar, p.price, p.compare_at_price, p.image_url,
+       p.is_available, p.is_featured, p.sort_order, p.tags, p.created_at,
+       p.updated_at,
+       p.base_unit_kind,
+       p.min_money_amount,
+       coalesce(
+         (SELECT jsonb_agg(
+            jsonb_build_object(
+              'id', u.id,
+              'unit_kind', u.unit_kind,
+              'grams', u.grams,
+              'amount_egp', u.amount_egp,
+              'item_count', u.item_count,
+              'liters', u.liters,
+              'fixed_price_egp', u.fixed_price_egp,
+              'approx_weight_grams', u.approx_weight_grams,
+              'label_ar', u.label_ar,
+              'is_default', u.is_default,
+              'sort_order', u.sort_order)
+            ORDER BY u.sort_order, u.id)
+          FROM public.product_selling_units u
+          WHERE u.product_id = p.id AND u.is_active),
+         '[]'::jsonb) AS selling_units
+  FROM public.products p
+ WHERE p.merchant_id IN (SELECT m.id FROM public.merchants m WHERE m.status = 'active');
+GRANT SELECT ON public.products_public TO anon, authenticated;
+COMMENT ON VIEW public.products_public IS
+  '704: + base_unit_kind, min_money_amount, selling_units (active rows only). Same active-merchants-only rule as 449.';
+
 -- ── drop policies, triggers, functions, tables, column ───────────────────
 DROP POLICY IF EXISTS products_pharmacy_customer_guard ON public.products;
 DROP POLICY IF EXISTS merchants_pharmacy_customer_guard ON public.merchants;
@@ -298,3 +330,12 @@ DROP TABLE IF EXISTS public.merchant_pharmacy_license_events;
 DROP TABLE IF EXISTS public.merchant_pharmacy_licenses;
 
 ALTER TABLE public.products DROP COLUMN IF EXISTS is_medicine;
+
+-- Re-pin the 471 snapshots the uninstall changed (policies and the
+-- is_medicine column are gone again).
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('products', public._cashier_policy_set_md5('products'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+UPDATE public.cashier_policy_pins
+   SET pin = public._cashier_policy_set_md5('merchants'), pinned_at = now()
+ WHERE table_name = 'merchants';

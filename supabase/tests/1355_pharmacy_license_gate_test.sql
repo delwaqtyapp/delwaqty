@@ -164,11 +164,15 @@ BEGIN
   ASSERT v_err LIKE '%FORBIDDEN%',
     format('1355 D: a grantless admin decided (err: %s)', v_err);
 
-  -- the code is owner-only to grant (603 inversion, proven live)
+  -- the code is owner-only to grant (603 inversion, proven live). The
+  -- vocabulary helpers are revoked from authenticated, so the proof
+  -- reads them as the migration role and hands the role back.
+  PERFORM set_config('role', 'none', true);
   ASSERT public._valid_permission('PHARMACY_LICENSE_APPROVE'),
     '1355 D: PHARMACY_LICENSE_APPROVE is not in the vocabulary';
   ASSERT public._owner_only_permission('PHARMACY_LICENSE_APPROVE'),
     '1355 D: PHARMACY_LICENSE_APPROVE must be owner-only to grant';
+  PERFORM set_config('role', 'authenticated', true);
   v_err := NULL;
   BEGIN
     PERFORM public.grant_admin_permission(v_admin, 'PHARMACY_LICENSE_APPROVE', NULL);
@@ -326,7 +330,7 @@ BEGIN
     format('1355 F: rejection failed: %s', v_res);
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', v_shop, 'role', 'authenticated')::text, true);
-  v_res := public.pharmacy_license_state(v_mer);
+  v_res := public.merchant_pharmacy_license_state(v_mer);
   ASSERT v_res->>'status' = 'none'
      AND v_res->>'decision_reason' = '1355 test rejection reason',
     format('1355 F: rejection reason not readable by the owner: %s', v_res);

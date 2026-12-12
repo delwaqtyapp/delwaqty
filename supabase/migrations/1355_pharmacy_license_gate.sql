@@ -456,7 +456,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.revoke_pharmacy_license(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.revoke_pharmacy_license(uuid, text) TO authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION public.pharmacy_license_state(p_merchant_id uuid)
+CREATE OR REPLACE FUNCTION public.merchant_pharmacy_license_state(p_merchant_id uuid)
  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
@@ -485,8 +485,8 @@ BEGIN
     'decided_at', v_row.decided_at);
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.pharmacy_license_state(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.pharmacy_license_state(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.merchant_pharmacy_license_state(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.merchant_pharmacy_license_state(uuid) TO authenticated, service_role;
 
 -- ── 7. product writes: medicine needs approved proof ─────────────────
 CREATE OR REPLACE FUNCTION public._products_pharmacy_license_guard()
@@ -515,15 +515,24 @@ CREATE TRIGGER products_pharmacy_license_guard
 -- Restrictive, so it ANDs with whatever permissive policies exist;
 -- SECURITY DEFINER readers (pull, pricing) run as the owner and are
 -- not addressed by a policy written TO anon/authenticated.
+-- Two restrictive policies, not one: the anon form names no function and
+-- reads no other table, so an anonymous catalogue read can never fail on
+-- a privilege the policy itself needs; the authenticated form asks the
+-- same definer helpers the orders policies ask (_is_merchant_owner_only),
+-- never a bare subquery on merchants, whose SELECT the querying role may
+-- not hold (that shape answered "permission denied for table merchants"
+-- to every product read).
 DROP POLICY IF EXISTS products_no_medicine_to_customers ON public.products;
+DROP POLICY IF EXISTS products_no_medicine_to_anon ON public.products;
+CREATE POLICY products_no_medicine_to_anon ON public.products
+  AS RESTRICTIVE FOR SELECT TO anon
+  USING (NOT is_medicine);
 CREATE POLICY products_no_medicine_to_customers ON public.products
-  AS RESTRICTIVE FOR SELECT TO anon, authenticated
+  AS RESTRICTIVE FOR SELECT TO authenticated
   USING (NOT is_medicine
          OR public._is_owner_uid(auth.uid())
          OR public.is_admin()
-         OR EXISTS (SELECT 1 FROM public.merchants m
-                     WHERE m.id = products.merchant_id
-                       AND m.owner_user_id = auth.uid()));
+         OR public._is_merchant_owner_only(products.merchant_id));
 
 -- ── 8. customer orders: never a pharmacy, never a medicine ───────────
 CREATE OR REPLACE FUNCTION public._orders_pharmacy_guard()
@@ -693,9 +702,12 @@ DECLARE
                           OR public._medicine_name_match(mp.name)
                           OR public._medicine_name_match(mp.name_ar))) THEN
       IF NOT public._pharmacy_license_approved(p_merchant_id) THEN
-        RAISE EXCEPTION '%', CASE WHEN public._pharmacy_license_status(p_merchant_id) = 'revoked'
-                                  THEN 'PHARMACY_LICENSE_REVOKED'
-                                  ELSE 'PHARMACY_LICENSE_REQUIRED' END;
+        -- Plain literals, one per code: 1190 reads the raised literals out
+        -- of this body and a '%', CASE form hides both codes from it.
+        IF public._pharmacy_license_status(p_merchant_id) = 'revoked' THEN
+          RAISE EXCEPTION 'PHARMACY_LICENSE_REVOKED';
+        END IF;
+        RAISE EXCEPTION 'PHARMACY_LICENSE_REQUIRED';
       END IF;
       EXIT;
     END IF;
@@ -858,6 +870,35 @@ CREATE POLICY pharmacy_licenses_select_decider ON storage.objects
   );
 
 -- ── 15. postchecks: the gate proves itself on the live bodies ────────
+-- ── 11. the refusals name what clears them (1190) ───────────────────
+-- pos_create_sale can now raise two codes it could not before; the
+-- clearing table is compared against that body in both directions, so
+-- the rows land in the same migration as the raises.
+INSERT INTO public.cashier_refusal_clearing (code, entry, clears_with, clears_with_rpc, note) VALUES
+  ('PHARMACY_LICENSE_REQUIRED', 'pos_create_sale',
+   'Remove the medicine lines from the sale, then retry; medicine sells again only after an approved pharmacy license proof is on record for the shop',
+   'pos_create_sale',
+   'Refused before pricing or stock writes, so the retry starts from nothing. The proof is decided by the owner or a PHARMACY_LICENSE_APPROVE holder, never at the till.'),
+  ('PHARMACY_LICENSE_REVOKED', 'pos_create_sale',
+   'Remove the medicine lines from the sale, then retry; the license approval was revoked or expired and must be restored before medicine sells again',
+   'pos_create_sale',
+   'The same door as PHARMACY_LICENSE_REQUIRED; the code differs so the till can say the approval was lost, not merely missing.')
+ON CONFLICT (code, entry) DO UPDATE
+  SET clears_with = EXCLUDED.clears_with,
+      clears_with_rpc = EXCLUDED.clears_with_rpc,
+      note = EXCLUDED.note;
+
+-- ── 12. re-pin the access surfaces this file changed (471) ───────────
+-- products gained a column and two restrictive policies; the license
+-- tables are new surfaces with RLS on and no policies. A pin update is
+-- a deliberate, reviewed act (471), taken here after every grant above
+-- is final, the same idiom as 1242.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+SELECT tbl, public._cashier_policy_set_md5(tbl)
+FROM unnest(ARRAY['products', 'merchant_pharmacy_licenses',
+                  'merchant_pharmacy_license_events']) AS tbl
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
 DO $m1355_post$
 BEGIN
   IF NOT public._valid_permission('PHARMACY_LICENSE_APPROVE') THEN
@@ -909,8 +950,15 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policy
                   WHERE polrelid = 'public.products'::regclass
                     AND polname = 'products_no_medicine_to_customers'
+                    AND NOT polpermissive)
+     OR NOT EXISTS (SELECT 1 FROM pg_policy
+                  WHERE polrelid = 'public.products'::regclass
+                    AND polname = 'products_no_medicine_to_anon'
                     AND NOT polpermissive) THEN
-    RAISE EXCEPTION '1355 postcheck: the restrictive customer policy is missing';
+    RAISE EXCEPTION '1355 postcheck: a restrictive customer policy is missing';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()) THEN
+    RAISE EXCEPTION '1355 postcheck: 471 policy pin drift after the re-pin';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM storage.buckets
                   WHERE id = 'pharmacy-licenses' AND public = false) THEN
@@ -931,5 +979,5 @@ REVOKE ALL ON FUNCTION public.decide_pharmacy_license(uuid, boolean, text, date)
 GRANT EXECUTE ON FUNCTION public.decide_pharmacy_license(uuid, boolean, text, date) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.revoke_pharmacy_license(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.revoke_pharmacy_license(uuid, text) TO authenticated, service_role;
-REVOKE ALL ON FUNCTION public.pharmacy_license_state(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.pharmacy_license_state(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.merchant_pharmacy_license_state(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.merchant_pharmacy_license_state(uuid) TO authenticated, service_role;

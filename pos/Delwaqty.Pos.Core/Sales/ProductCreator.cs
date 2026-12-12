@@ -158,8 +158,23 @@ namespace Delwaqty.Pos.Core.Sales
                     "عدّله لسعر برقمين عشريين بالكتير وما يزيدش عن 99999999.99 جنيه، أو شيله.");
             // Medicine must not reach the customer app until the company is
             // registered (owner rule). A pharmacy-column import is already refused
-            // at the door; this closes the plain file whose category says medicine.
+            // at the door; this closes the plain file whose category says medicine,
+            // and the imported/local item whose NAME says medicine under an empty
+            // or generic category («دواء كحة» in «عام»). The name refusal is a
+            // PublishRefusalException, not MedicineSaleRefusedException: the sweep
+            // treats only this type as final and named (NeedsItemFix) and anything
+            // else as retryable, so a plain refusal would be retried silently on
+            // every launch instead of reported to the merchant once, by name.
             // The item stays on the till, sellable there, and the sweep reports it.
+            if (MedicineGate.NameDeclaresMedicine(product.Name) ||
+                MedicineGate.NameDeclaresMedicine(product.NameAr))
+                throw new PublishRefusalException(
+                    "صنف أدوية (اسمه «" +
+                    (string.IsNullOrWhiteSpace(product.NameAr)
+                        ? product.Name.Trim() : product.NameAr.Trim()) +
+                    "»): بيع الأدوية لعملاء التطبيق موقوف لحد تسجيل الشركة، " +
+                    "فالصنف ده مش هيتنشر للمنصة. هو شغال على الكاشير زى ما هو، " +
+                    "ولو اسمه غلط عدّل الاسم وهيتنشر.");
             if (IsMedicineCategory(product.Category))
                 throw new PublishRefusalException(
                     "صنف أدوية (تصنيفه «" + product.Category.Trim() + "»): بيع الأدوية لعملاء التطبيق " +
@@ -244,8 +259,10 @@ namespace Delwaqty.Pos.Core.Sales
         public static bool IsMedicineCategory(string category)
         {
             if (string.IsNullOrWhiteSpace(category)) return false;
-            var c = category.Trim().ToLowerInvariant();
-            string[] words = { "صيدل", "أدوية", "ادوية", "دواء",
+            // Same normalization as the name gate, so «ادويه»/«صيدليه» as a
+            // category cannot walk past where «أدوية»/«صيدلية» is refused.
+            var c = MedicineGate.Normalize(category);
+            string[] words = { "صيدل", "ادويه", "دواء", "روشته",
                                "pharmacy", "medicine", "medicines", "drug", "drugs" };
             foreach (var w in words) if (c.Contains(w)) return true;
             return false;

@@ -447,6 +447,31 @@ namespace Delwaqty.Pos.Wpf
         private void RefreshTotal()
         {
             TotalText.Text = MoneyText.Money(_sale.Total);
+            // A cart shrink re-clamps the discount inside SaleBuilder
+            // (defect 4): show the clamped value back, or the box keeps
+            // displaying a discount the sale no longer has. Never while
+            // the cashier is typing in the box itself — Discount_Changed
+            // owns that path and must not eat a half-typed number.
+            if (!DiscountBox.IsFocused)
+            {
+                decimal shown;
+                if (!MoneyText.TryParse(DiscountBox.Text, out shown) || shown != _sale.DiscountAmount)
+                    DiscountBox.Text = MoneyText.Money(_sale.DiscountAmount);
+            }
+        }
+
+        /// <summary>Direct qty/price edits in the cart grid (defect 2: the
+        /// columns bind to SaleLine properties now, so the edit lands).
+        /// The binding writes on commit, after this event, so refresh on
+        /// the next dispatcher pass — the total and the re-clamped
+        /// discount then read the edited line, not the pre-edit one.</summary>
+        private void CartGrid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                CartGrid.Items.Refresh();
+                RefreshTotal();
+            }));
         }
 
         private async void Pay_Click(object sender, RoutedEventArgs e)
@@ -524,8 +549,30 @@ namespace Delwaqty.Pos.Wpf
 
             var op = OutboxPayloads.Sale(_sale);
             // #120: outbox op + journal row in ONE transaction — a crash
-            // cannot record a sale without its outbox op.
-            _localDb.CommitSale(op, _sale, _currentShiftId);
+            // cannot record a sale without its outbox op. The catalogue
+            // rides in the same transaction (defect 6): the local balance
+            // drops with the sale instead of waiting for a pull.
+            var oversold = _localDb.CommitSale(op, _sale, _currentShiftId, _products.DbPath);
+            if (oversold.Count > 0)
+            {
+                // Explicit warning, never a block: no owner decision says
+                // the till may refuse a sale past the local balance, so
+                // the sale above already recorded and the balance went
+                // negative until the next pull. The cashier is told by
+                // name so the shelf/count can be checked.
+                var lines = new List<string>();
+                foreach (var o in oversold)
+                    lines.Add(o.Name + ": اتباع " + o.Requested.ToString("0.##") +
+                        " والرصيد المحلي كان " + o.AvailableBefore.ToString("0.##"));
+                MessageBox.Show(this,
+                    "تنبيه مخزون: البيع اتسجل عادي، لكن الأصناف دي اتباعت فوق الرصيد المحلي:\n" +
+                    string.Join("\n", lines),
+                    "تنبيه مخزون", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            // The balances on screen just moved: re-read them.
+            SearchResults.ItemsSource = DoSearch(SearchBox.Text);
+            if (!string.IsNullOrWhiteSpace(StockSearchBox.Text))
+                StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
 
             var receiptCtx = new ReceiptBuilder.Context
             {
@@ -637,7 +684,12 @@ namespace Delwaqty.Pos.Wpf
             }
             _localDb.Outbox.Enqueue(OutboxPayloads.StockCount(row.ProductId, counted, "جرد يدوي"));
             var cached = _products.ById(row.ProductId);
-            if (cached != null) { cached.Stock = counted; _products.Upsert(cached); }
+            if (cached != null)
+            {
+                cached.Stock = counted;
+                cached.ImportOverride = ImportOverride.WithField(cached.ImportOverride, "stock", counted);
+                _products.Upsert(cached);
+            }
             StatusText.Text = "سُجل جرد: " + row.DisplayName;
             UpdateSyncBadge();
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
@@ -669,7 +721,7 @@ namespace Delwaqty.Pos.Wpf
             var dlg = new CatalogImportWindow(_products) { Owner = this };
             dlg.ShowDialog();
             if (!dlg.Imported) return;
-            StatusText.Text = "تم استيراد الأصناف من الملف";
+            StatusText.Text = "تم استيراد الأصناف — الجديدة هتتنشر للمنصة مع التشغيل الجاى، وتعديلات الموجودة محفوظة على الجهاز ده لحد الرفع";
             SearchResults.ItemsSource = DoSearch(SearchBox.Text);
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
         }
@@ -692,7 +744,12 @@ namespace Delwaqty.Pos.Wpf
             if (!price.HasValue) return;
             _localDb.Outbox.Enqueue(OutboxPayloads.PriceChange(row.ProductId, price.Value, "manual"));
             var cached = _products.ById(row.ProductId);
-            if (cached != null) { cached.Price = price.Value; _products.Upsert(cached); }
+            if (cached != null)
+            {
+                cached.Price = price.Value;
+                cached.ImportOverride = ImportOverride.WithField(cached.ImportOverride, "price", price.Value);
+                _products.Upsert(cached);
+            }
             StatusText.Text = "سُجل تغيير سعر: " + row.DisplayName;
             UpdateSyncBadge();
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
@@ -1272,6 +1329,10 @@ namespace Delwaqty.Pos.Wpf
                 SyncDetailText.Text = "آخر مزامنة: " + DateTime.Now.ToString("HH:mm:ss") +
                     " — أصناف: " + summary.Products + "، عملاء: " + summary.Customers +
                     (summary.Warning != null ? "\n⚠ " + summary.Warning : "") +
+                    (summary.KeptLocalEdits.Count > 0
+                        ? "\n⚠ تعديلات استيراد محفوظة على الجهاز ده ولسه ما اترفعتش للمنصة: " +
+                          summary.KeptLocalEdits.Count + " صنف"
+                        : "") +
                     (flush.Failures.Count > 0 ? "\nعمليات فشلت: " + flush.Failures.Count + "\n" +
                         SyncFailureReport.Summarize(flush.Failures, 3) : "") +
                     (flush.Blocked > 0 ? "\nعمليات تنتظر اكتمال المزامنة: " + flush.Blocked : "") +

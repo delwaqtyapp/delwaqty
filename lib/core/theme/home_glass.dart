@@ -136,6 +136,83 @@ abstract final class HomeGlass {
       dark ? _tabInactiveBorderNight : _tabInactiveBorderDay;
   static Color tabInactiveText(bool dark) => dark ? nightSecondary : dayBrand;
 
+  // -- premium discovery cards / tabs (approved image 2026-12-11) ---------
+  // White premium card by day, deep-purple card by night; lavender
+  // delivery bar; gold rating chip; red ribbon (rendered only from real
+  // featured/verified data -- never an invented discount).
+  static const Color _premiumCardDay = Color.fromRGBO(255, 255, 255, 0.94);
+  static const Color _premiumCardNight = Color.fromRGBO(42, 29, 82, 0.92);
+  static const Color _premiumBorderDay = Color.fromRGBO(124, 58, 237, 0.14);
+  static const Color _premiumBorderNight = Color.fromRGBO(255, 255, 255, 0.22);
+
+  static Color premiumCardSurface(bool dark) =>
+      dark ? _premiumCardNight : _premiumCardDay;
+  static Color premiumCardBorder(bool dark) =>
+      dark ? _premiumBorderNight : _premiumBorderDay;
+  static Color premiumCardText(bool dark) => dark ? Colors.white : dayInk;
+  static Color premiumCardMuted(bool dark) =>
+      dark ? nightSecondary : const Color(0xFF5B5470);
+
+  static const Color _deliveryBarDay = Color.fromRGBO(237, 233, 254, 0.9);
+  static const Color _deliveryBarNight = Color.fromRGBO(255, 255, 255, 0.12);
+  static Color deliveryBarTint(bool dark) =>
+      dark ? _deliveryBarNight : _deliveryBarDay;
+
+  static const Color ratingChipTint = Color(0xFFFFF3D6);
+  static const Color ribbonStart = Color(0xFFE11D48);
+  static const Color ribbonEnd = Color(0xFFBE123C);
+
+  // Selected discovery tab: solid purple pill, white label (approved
+  // image). White on the gradient stops measures 6.23:1 and 5.70:1.
+  static const Color tabSelectedStart = Color(0xFF5B3DF0);
+  static const Color tabSelectedEnd = Color(0xFF7C3AED);
+  static const Color _tabIdleDay = Color.fromRGBO(255, 255, 255, 0.68);
+  static const Color _tabIdleNight = Color.fromRGBO(255, 255, 255, 0.12);
+  static Color tabIdleTint(bool dark) => dark ? _tabIdleNight : _tabIdleDay;
+
+  // Home discovery over the hero melt (UI HOLD 7630343532): in dark mode
+  // the melt behind the discovery heading and idle tabs is light
+  // lavender (pill ~RGB 193,164,245 in home_body_ar_dark), so the white
+  // night ink measured 1.76:1 / 1.91:1 and the heading 2.47:1. The home
+  // surface therefore keeps a light lavender pill with dark ink in both
+  // themes -- dayInk on this tint over the melt measures ~14:1, and the
+  // near-opaque tint keeps that contrast when the section scrolls over
+  // the dark night background (~13:1). Restaurants keep tabIdleTint /
+  // tabInactiveText above (dark idle tabs there measure 10.10:1).
+  static const Color tabIdleMeltTint = Color.fromRGBO(237, 233, 254, 0.92);
+  static const Color tabIdleMeltBorder = Color.fromRGBO(124, 58, 237, 0.35);
+  static const Color tabIdleMeltText = dayInk;
+
+  /// Discovery heading ink on the home melt: dark ink in both themes,
+  /// because the melt band behind it is light lavender at night too
+  /// (the white premiumCardText measured 2.47:1). The flame icon takes
+  /// the same ink at night (brandViolet there is 1.85:1).
+  static const Color discoveryHeadingInk = dayInk;
+
+  /// Light lavender glass band behind the discovery heading, night
+  /// only (UI HOLD 7633529197): on the regenerated dark melt the ring
+  /// behind the heading measured RGB(133,111,209), so the dayInk
+  /// heading read 3.80:1 from the golden pixels -- and darkening the
+  /// ink cannot fix it (even pure black medians ~4.6:1 there). At
+  /// 0.40 this tint measured ring RGB(154,137,213) in the regenerated
+  /// golden, 4.98:1 under the ink median RGB(42,29,79); 0.45 keeps a
+  /// margin over the 4.5:1 bar. Light theme gets no band, so its
+  /// pixels do not move.
+  static const Color discoveryHeadingBand = Color.fromRGBO(237, 233, 254, 0.45);
+  static const double discoveryHeadingBandRadius = 18.0;
+
+  // -- bottom navigation glass (Founder direction 2026-12-11 17:01 EET) --
+  // Translucent lavender-white by day, translucent deep purple by night,
+  // blur 18 (HomeGlass.blur). Computed from the token alphas: dayInk
+  // on the day tint over a white page measures 17.96:1; white on the
+  // night tint over the dark scaffold (#160E2C) measures 17.03:1.
+  static const Color _navTintDay = Color.fromRGBO(255, 255, 255, 0.58);
+  static const Color _navTintNight = Color.fromRGBO(42, 29, 82, 0.46);
+  static const Color _navBorderDay = Color.fromRGBO(255, 255, 255, 0.72);
+  static const Color _navBorderNight = Color.fromRGBO(255, 255, 255, 0.30);
+  static Color navTint(bool dark) => dark ? _navTintNight : _navTintDay;
+  static Color navBorder(bool dark) => dark ? _navBorderNight : _navBorderDay;
+
   // -- brand wordmark -----------------------------------------------------
   // Over the light day photo the wordmark is deep purple; over the dark
   // night photo it is white (mockup). The soft shadow stays in both.

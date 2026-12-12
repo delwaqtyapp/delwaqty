@@ -37,7 +37,6 @@ import 'package:delwaqty/shared/widgets/glass_side_menu.dart';
 /// Targets whose route lives OUTSIDE the shell: a top-level stub proves the
 /// exact landing page and that no exit-app dialog is ever shown.
 const _standaloneTargets = <String, String>{
-  'services': '/services',
   'wallet': '/wallet',
   'notifications': '/notifications',
 };
@@ -317,7 +316,12 @@ void main() {
       matching: find.byType(SingleChildScrollView),
     );
     final scrollRect = tester.getRect(panelScroll);
-    final labelRect = tester.getRect(find.text(label));
+    final labelRect = tester.getRect(
+      find.descendant(
+        of: find.byType(GlassMenuPanel),
+        matching: find.text(label),
+      ),
+    );
     if (labelRect.bottom > scrollRect.bottom ||
         labelRect.top < scrollRect.top) {
       final deltaH = labelRect.center.dy - scrollRect.center.dy;
@@ -328,7 +332,12 @@ void main() {
 
   Future<void> tapTile(WidgetTester tester, String label) async {
     await scrollPanelIfNeeded(tester, label);
-    await tester.tap(find.text(label));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(GlassMenuPanel),
+        matching: find.text(label),
+      ),
+    );
     await settle(tester);
   }
 

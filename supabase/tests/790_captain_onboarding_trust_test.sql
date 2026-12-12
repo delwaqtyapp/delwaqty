@@ -20,6 +20,16 @@ BEGIN
   (u,u::text||'@example.invalid','delivery',NULL),(u2,u2::text||'@example.invalid','delivery',NULL),
   (admin_uid,admin_uid::text||'@example.invalid','owner','owner')
   ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
+ -- 1317: the blocks below that judge a captain on two documents are about the
+ -- switch being OFF, so the switch is set here rather than assumed. A case that
+ -- rides on the default is a snapshot of a default, not a test of a rule; the
+ -- blocks that need it ON set it ON in their own fixtures and set it back.
+ PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.set_require_captain_vehicle_documents(false);
+ ASSERT a->>'ok'='true','switch set OFF explicitly for the two-document scenarios: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT NOT public._captain_vehicle_documents_required(),'switch reads OFF';
  UPDATE public.users SET user_type='delivery',verification_status='pending',account_status='active',status='active' WHERE id IN (u,u2);
 
  -- register captain 1 as himself
@@ -34,18 +44,29 @@ BEGIN
  p:='driver_vehicles/'||d::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
  INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(d,'vehicle_registration',p,'pending');
 
- -- 1. licence + registration alone no longer approve
+ -- 1. licence + registration alone no longer approve, and no longer make the
+ -- captain ready to submit: 1317 makes the national ID a precondition of
+ -- submission, so readiness answers false for a captain without one.
  PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
  PERFORM set_config('role','authenticated',true);
  a:=public.review_driver_application(d,true,NULL);
  ASSERT a->>'reason'='IDENTITY_DOCUMENT_MISSING','approval without ID document: '||a::text;
- ASSERT NOT public.driver_approval_documents_ready(d),'approval docs not ready without ID';
  PERFORM set_config('role','none',true);
- ASSERT public.driver_application_documents_ready(d),'onboarding gate unchanged';
+ -- 1317: the wrapper is owner-only after this migration. 790:504-505 revoked it
+ -- from PUBLIC and anon and then granted EXECUTE to authenticated, and its body
+ -- carries no admin gate, so any logged-in account could ask whether any
+ -- captain's paperwork is complete. The revoke is the fix; the test reads the
+ -- wrapper as the owner rather than the grant being kept to suit the test.
+ ASSERT NOT public.driver_approval_documents_ready(d),'approval docs not ready without ID';
+ ASSERT NOT public.driver_application_documents_ready(d),'licences alone no longer make the captain ready to submit';
 
  -- 2. ID document present, number not recorded
  p:='driver_identity/'||d::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
  INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(d,'identity',p,'pending');
+ -- The other direction of the same boundary: readiness is reachable, not only
+ -- refusable. Without this the file would pass even if onboarding could never
+ -- complete at all.
+ ASSERT public.driver_application_documents_ready(d),'onboarding is ready once the ID is on file';
  PERFORM set_config('role','authenticated',true);
  a:=public.review_driver_application(d,true,NULL);
  ASSERT a->>'reason'='IDENTITY_NOT_REVIEWED','approval with an unreviewed ID is refused before the number: '||a::text;
@@ -448,7 +469,12 @@ BEGIN
  ASSERT (SELECT is_verified FROM public.drivers WHERE id=z),'11: verified after the granted approval';
 END $$;
 
--- 12. a captain verified under the two-document gate is not treated as passing the three-document rule
+-- 12. the rule follows the switch. G holds the two vehicle documents and no ID: he
+--     fails the one-document rule with the switch OFF and the three-document rule
+--     with it ON, so the old line here - a captain verified under the two-document
+--     gate is not treated as passing the three-document rule - held only while the
+--     switch was ON, and it is the assertion that went red on a head where the
+--     switch is OFF. H holds nothing, and is refused for all three only while ON.
 DO $$
 DECLARE
  ug uuid:=gen_random_uuid(); uh uuid:=gen_random_uuid(); uo uuid:=gen_random_uuid();
@@ -475,14 +501,47 @@ BEGIN
  INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(g,'vehicle_registration',p,'verified');
  -- verified before the ID rule existed: G has licence and registration, H has nothing
  UPDATE public.drivers SET is_verified=true,verification_status='verified' WHERE id IN (g,h);
- ASSERT public.driver_application_documents_ready(g),'12: G passes the two-document onboarding gate';
- ASSERT NOT public.driver_approval_documents_ready(g),'12: G does not pass the three-document gate';
+ ASSERT NOT public.driver_application_documents_ready(g),'12: G does not pass the onboarding gate without an ID';
+ ASSERT NOT public.driver_approval_documents_ready(g),'12: G does not pass the approval gate';
  ASSERT public.driver_missing_documents_790(g)=ARRAY['identity'],'12: G lacks only the ID';
- ASSERT public.driver_missing_documents_790(h)=ARRAY['driving_license','identity','vehicle_registration'],'12: H lacks all three';
+ -- The switch decides whether the licences are required at all, so both of its
+ -- states are pinned here, on the one captain they disagree about: H holds
+ -- nothing, and the answer differs between them.
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.set_require_captain_vehicle_documents(true);
+ ASSERT a->>'ok'='true','12: owner flips the vehicle-document switch ON: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT public._captain_vehicle_documents_required(),'12: switch reads ON';
+ ASSERT public.driver_missing_documents_790(h)=ARRAY['driving_license','identity','vehicle_registration'],'12: H lacks all three while the switch is ON';
+ ASSERT NOT public.driver_application_documents_ready(h),'12: H does not pass the onboarding gate while the switch is ON';
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.set_require_captain_vehicle_documents(false);
+ ASSERT a->>'ok'='true','12: owner flips the vehicle-document switch back OFF: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT NOT public._captain_vehicle_documents_required(),'12: switch reads OFF again';
+ ASSERT public.driver_missing_documents_790(h)=ARRAY['identity'],'12: H lacks only the ID while the switch is OFF';
  PERFORM set_config('request.jwt.claim.sub',uo::text,true);
  PERFORM set_config('role','authenticated',true);
  v:=public.admin_driver_application_view(g);
  ASSERT v->'missing_documents'='["identity"]'::jsonb,'12: application view lists the missing document: '||(v->'missing_documents')::text;
+ -- 12b. The same captain, re-approved after 1317: he was approved under the old
+ -- rule, holding a licence and a registration and no national ID. The
+ -- re-approval is refused with the code that names what is missing rather than
+ -- the generic document one, the admin's own view carries the same answer, and
+ -- the refused attempt leaves him verified - it changes nothing about a captain
+ -- who is already working except that this admin cannot re-approve him until
+ -- the ID is on file.
+ a:=public.review_driver_application(g,true,NULL);
+ ASSERT a->>'reason'='IDENTITY_DOCUMENT_MISSING','12b: re-approval of a captain approved without an ID is refused, naming the identity: '||a::text;
+ v:=public.admin_driver_application_view(g);
+ ASSERT v->'missing_documents'='["identity"]'::jsonb,'12b: the view still names the missing document after the refusal: '||(v->'missing_documents')::text;
+ ASSERT (v->>'ready_to_approve')::boolean IS FALSE,'12b: the admin view does not offer approval';
+ PERFORM set_config('role','none',true);
+ ASSERT (SELECT is_verified FROM public.drivers WHERE id=g),'12b: a refused re-approval leaves a working captain verified';
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
  a:=public.admin_driver_document_gaps_790();
  ASSERT a->>'success'='true','12: gaps report runs';
  ASSERT (a->'drivers') @> jsonb_build_array(jsonb_build_object('driver_id',g,'missing',jsonb_build_array('identity'))),'12: report lists G with the ID missing';
@@ -502,13 +561,23 @@ END $$;
 -- 13. grace and notice cover all three documents; offers return only when none is missing
 DO $$
 DECLARE
- um uuid:=gen_random_uuid(); uo uuid:=gen_random_uuid(); m uuid; a jsonb; p text; n int; b text;
+ um uuid:=gen_random_uuid(); uo uuid:=gen_random_uuid(); un uuid:=gen_random_uuid();
+ m uuid; k uuid; a jsonb; p text; n int; b text;
 BEGIN
  INSERT INTO auth.users(id,email) VALUES(um,um::text||'@example.invalid'),(uo,uo::text||'@example.invalid');
  INSERT INTO public.users(id,email,role,role_key) VALUES
   (um,um::text||'@example.invalid','delivery',NULL),(uo,uo::text||'@example.invalid','owner','owner')
   ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
  UPDATE public.users SET user_type='delivery',verification_status='pending',account_status='active',status='active' WHERE id=um;
+ -- 1317: this block tests the three-document rule - grace, the notice and offers -
+ -- so it runs with the vehicle-document switch ON, set here and set back at the
+ -- end of the block. The OFF answer for the same captain is pinned below it.
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.set_require_captain_vehicle_documents(true);
+ ASSERT a->>'ok'='true','13: owner flips the vehicle-document switch ON: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT public._captain_vehicle_documents_required(),'13: switch reads ON';
  PERFORM set_config('request.jwt.claim.sub',um::text,true);
  PERFORM set_config('role','authenticated',true);
  a:=public.driver_complete_registration('Captain M','01077770006','motorcycle','TM1',NULL);
@@ -538,10 +607,45 @@ BEGIN
  INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(m,'vehicle_registration',p,'pending');
  PERFORM set_config('request.jwt.claim.sub',uo::text,true);
  PERFORM set_config('role','authenticated',true);
+ -- 1317: an uploaded licence whose expiry no admin has confirmed is not on file,
+ -- so the dates are confirmed here exactly as they are in a real review. Without
+ -- this the captain is still missing both and the offers never come back.
+ IF to_regprocedure('public.admin_set_driver_document_expiry(uuid,text,date)') IS NOT NULL THEN
+  EXECUTE format('SELECT public.admin_set_driver_document_expiry(%L,%L,current_date+365)',m,'driving_license') INTO a;
+  EXECUTE format('SELECT public.admin_set_driver_document_expiry(%L,%L,current_date+365)',m,'vehicle_registration') INTO a;
+ END IF;
  a:=public.admin_review_driver_identity(m,true,'29001012345603',NULL);
  ASSERT a->>'success'='true','13: ID approved again: '||a::text;
  PERFORM set_config('role','none',true);
  ASSERT (SELECT identity_suspended_at IS NULL AND accepts_deliveries AND identity_grace_until IS NULL FROM public.drivers WHERE id=m),'13: nothing missing, offers restored';
+
+ -- 13b. The other state of the same rule, on a captain holding nothing: with the
+ -- switch OFF only the ID is required, so only the ID is missing, and the notice
+ -- names that one document and neither licence. This is the case the file was
+ -- missing: the same function, the same notice, the opposite answer.
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.set_require_captain_vehicle_documents(false);
+ ASSERT a->>'ok'='true','13b: owner flips the vehicle-document switch back OFF: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT NOT public._captain_vehicle_documents_required(),'13b: switch reads OFF again';
+ INSERT INTO auth.users(id,email) VALUES(un,un::text||'@example.invalid');
+ INSERT INTO public.users(id,email,role,role_key) VALUES
+  (un,un::text||'@example.invalid','delivery',NULL)
+  ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
+ UPDATE public.users SET user_type='delivery',verification_status='pending',account_status='active',status='active' WHERE id=un;
+ PERFORM set_config('request.jwt.claim.sub',un::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.driver_complete_registration('Captain K','01077770007','motorcycle','TK1',NULL);
+ PERFORM set_config('role','none',true);
+ k:=(a->>'driver_id')::uuid;
+ IF k IS NULL THEN RAISE EXCEPTION 'registration K failed: %',a; END IF;
+ UPDATE public.drivers SET is_verified=true,verification_status='verified',accepts_deliveries=true,identity_grace_until=now()-interval '1 day' WHERE id=k;
+ PERFORM public.enforce_driver_identity_grace();
+ ASSERT public.driver_missing_documents_790(k)=ARRAY['identity'],'13b: only the ID is missing while the switch is OFF';
+ ASSERT (SELECT identity_suspended_at IS NOT NULL AND NOT accepts_deliveries FROM public.drivers WHERE id=k),'13b: no ID is still a suspension with the switch OFF';
+ SELECT body INTO b FROM public.notifications WHERE idempotency_key='driver_identity_suspended_790:'||k;
+ ASSERT b LIKE '%صورة البطاقة الشخصية%' AND b NOT LIKE '%رخصة القيادة%' AND b NOT LIKE '%رخصة المركبة%','13b: the notice names the ID and neither licence while the switch is OFF: '||coalesce(b,'null');
 END $$;
 
 -- 14. a captain who had offers off before the grace deadline stays off after approval,
@@ -579,18 +683,37 @@ BEGIN
  ALTER TABLE public.drivers DISABLE TRIGGER drivers_duplicate_guard_790;
  UPDATE public.drivers SET phone='01077770008' WHERE id=x;
  ALTER TABLE public.drivers ENABLE TRIGGER drivers_duplicate_guard_790;
+ -- 1317: this block tests a captain suspended for a missing licence, which is
+ -- the three-document rule, so the switch is set ON here and set back at the end.
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.set_require_captain_vehicle_documents(true);
+ ASSERT a->>'ok'='true','14: owner flips the vehicle-document switch ON: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT public._captain_vehicle_documents_required(),'14: switch reads ON';
  -- N: ID and registration on file, licence missing, offers off by his own choice
  p:='driver_identity/'||n::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
  INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(n,'identity',p,'verified');
  p:='driver_vehicles/'||n::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
  INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(n,'vehicle_registration',p,'verified');
  UPDATE public.drivers SET is_verified=true,verification_status='verified',accepts_deliveries=false,identity_grace_until=now()-interval '1 day' WHERE id=n;
+ -- 1317: the registration he holds needs a confirmed date, or it counts as missing
+ -- alongside the licence and the block would be testing two gaps instead of one.
+ IF to_regprocedure('public.admin_set_driver_document_expiry(uuid,text,date)') IS NOT NULL THEN
+  EXECUTE format('SELECT public.admin_set_driver_document_expiry(%L,%L,current_date+365)',n,'vehicle_registration') INTO a;
+ END IF;
  PERFORM public.enforce_driver_identity_grace();
  ASSERT (SELECT identity_suspended_at IS NOT NULL AND NOT accepts_deliveries AND identity_suspension_offers_on IS FALSE FROM public.drivers WHERE id=n),'14: the job records that his offers were already off';
  p:='driver_licenses/'||n::text||'/a.jpg'; INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
  INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(n,'driving_license',p,'pending');
  PERFORM set_config('request.jwt.claim.sub',uo::text,true);
  PERFORM set_config('role','authenticated',true);
+ -- 1317: the uploaded licence counts only with a confirmed date; without one the
+ -- suspension would correctly stay and this block would be asserting the wrong
+ -- thing.
+ IF to_regprocedure('public.admin_set_driver_document_expiry(uuid,text,date)') IS NOT NULL THEN
+  EXECUTE format('SELECT public.admin_set_driver_document_expiry(%L,%L,current_date+365)',n,'driving_license') INTO a;
+ END IF;
  a:=public.admin_review_driver_identity(n,true,'29001012345605',NULL);
  ASSERT a->>'success'='true','14: N ID approved: '||a::text;
  PERFORM set_config('role','none',true);
@@ -606,6 +729,14 @@ BEGIN
  v:=public.admin_driver_application_view(n);
  ASSERT (v->'duplicates'->'phone') @> jsonb_build_array(to_jsonb(x::text)),'14: the owner sees the duplicate id: '||(v->'duplicates')::text;
  PERFORM set_config('role','none',true);
+ -- The switch goes back where it was found, in this block's own fixture, so the
+ -- next block cannot inherit an ON state and fail for a reason nobody wrote.
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.set_require_captain_vehicle_documents(false);
+ ASSERT a->>'ok'='true','14: owner flips the vehicle-document switch back OFF: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT NOT public._captain_vehicle_documents_required(),'14: switch reads OFF again';
 END $$;
 
 -- 15. CodeRabbit round 3: a reviewed identity is required, a rejection outlives the row,
@@ -632,6 +763,15 @@ BEGIN
  INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES(ua,reg,'self');
  INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES(ua,'DRIVER_VERIFY',uo);
  INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES(up,reg,'manual');
+ -- 1317: this block asserts nothing about the vehicle documents, so it pins the
+ -- switch OFF in its own fixture rather than inheriting whatever the block before
+ -- it left behind.
+ PERFORM set_config('request.jwt.claim.sub',uo::text,true);
+ PERFORM set_config('role','authenticated',true);
+ a:=public.set_require_captain_vehicle_documents(false);
+ ASSERT a->>'ok'='true','15: owner sets the vehicle-document switch OFF for this block: '||a::text;
+ PERFORM set_config('role','none',true);
+ ASSERT NOT public._captain_vehicle_documents_required(),'15: switch reads OFF';
  -- P: a normal captain whose ID is uploaded but not yet reviewed
  PERFORM set_config('request.jwt.claim.sub',up::text,true);
  PERFORM set_config('role','authenticated',true);

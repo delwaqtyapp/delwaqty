@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Core.Sales;
 using Microsoft.Data.Sqlite;
 
@@ -94,24 +95,202 @@ namespace Delwaqty.Pos.Core.Sync
         }
 
         /// <summary>
+        /// One line sold beyond the local balance. Selling past the balance
+        /// is NOT blocked: no owner decision says a shop may not sell what
+        /// the till thinks is gone (the shelf is often right and the count
+        /// wrong), so the sale records normally, the local balance goes
+        /// negative — the truthful local number until the next pull
+        /// overwrites it with the server's — and the cashier is warned
+        /// explicitly by name (internal test 2026-12-11, defect 6).
+        /// </summary>
+        public sealed class OversoldLine
+        {
+            public string ProductId;
+            public string Name;
+            public decimal Requested;
+            public decimal AvailableBefore;
+        }
+
+        /// <summary>
         /// The one way a sale lands locally (review #120): the outbox op and
         /// the sales journal row commit together — a crash cannot record one
         /// without the other.
         /// </summary>
         public void CommitSale(OutboxOp op, SaleBuilder sale, string localShiftId)
         {
-            Tx(() =>
+            CommitSale(op, sale, localShiftId, null);
+        }
+
+        /// <summary>
+        /// CommitSale plus the local stock decrement, in the SAME
+        /// transaction (defect 6): the catalogue file is ATTACHed to this
+        /// connection, so op + journal + stock land together or not at
+        /// all. Before this, the shown balance never moved on a sale and
+        /// only a later pull corrected it. Lines with no product id (quick
+        /// lines), products absent from the catalogue, and untracked stock
+        /// (NULL) are skipped — there is no local balance to move. Returns
+        /// the lines sold past their local balance, for the explicit
+        /// cashier warning; an empty list is the normal case.
+        /// </summary>
+        public List<OversoldLine> CommitSale(OutboxOp op, SaleBuilder sale,
+            string localShiftId, string catalogDbPath)
+        {
+            var oversold = new List<OversoldLine>();
+            var attached = false;
+            try
             {
-                Outbox.Enqueue(op);
-                Sales.Add(new LocalSalesLog.OutboxOpRef(op.OpId), sale, localShiftId);
-                // The reference and the picture ride after the sale (670): queued in the
-                // same transaction, uploaded on a later pass, never able to hold it back.
-                for (var i = 0; i < sale.Payments.Count; i++)
+                if (!string.IsNullOrEmpty(catalogDbPath))
                 {
-                    var p = sale.Payments[i];
-                    Outbox.PaymentMeta.Save(op.OpId, i, p.Method, p.Amount, p.TransferRef, p.ProofFile);
+                    // ATTACH cannot run inside a transaction: attach first,
+                    // then one transaction spans both files.
+                    using (var cmd = _db.CreateCommand())
+                    {
+                        cmd.CommandText = "ATTACH DATABASE $p AS catalog;";
+                        cmd.Parameters.AddWithValue("$p", catalogDbPath);
+                        cmd.ExecuteNonQuery();
+                    }
+                    attached = true;
                 }
-            });
+                Tx(() =>
+                {
+                    // The op and journal inserts are INSERT OR IGNORE, so a
+                    // retried commit of the same sale records nothing new;
+                    // the stock decrement must be idempotent the same way,
+                    // or a retry would take the goods off the shelf twice.
+                    var alreadyRecorded = false;
+                    using (var cmd = _db.CreateCommand())
+                    {
+                        cmd.Transaction = Outbox.Tx;
+                        cmd.CommandText = "SELECT COUNT(*) FROM outbox WHERE op_id = $id;";
+                        cmd.Parameters.AddWithValue("$id", op.OpId);
+                        alreadyRecorded = Convert.ToInt64(cmd.ExecuteScalar()) > 0;
+                    }
+                    // Stock first, inside the transaction: if the op or the
+                    // journal then fails, the decrement rolls back with it.
+                    if (attached && !alreadyRecorded) DecrementLocalStock(sale, oversold);
+                    Outbox.Enqueue(op);
+                    Sales.Add(new LocalSalesLog.OutboxOpRef(op.OpId), sale, localShiftId);
+                    // The reference and the picture ride after the sale (670): queued in the
+                    // same transaction, uploaded on a later pass, never able to hold it back.
+                    for (var i = 0; i < sale.Payments.Count; i++)
+                    {
+                        var p = sale.Payments[i];
+                        Outbox.PaymentMeta.Save(op.OpId, i, p.Method, p.Amount, p.TransferRef, p.ProofFile);
+                    }
+                });
+            }
+            finally
+            {
+                if (attached)
+                {
+                    using (var cmd = _db.CreateCommand())
+                    {
+                        cmd.CommandText = "DETACH DATABASE catalog;";
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+            }
+            return oversold;
+        }
+
+        /// <summary>Move the local balance for every tracked product on the
+        /// sale, aggregating duplicate lines of one product first so the
+        /// oversell check sees the whole quantity leaving the shelf. When
+        /// the row carries an import override that recorded a stock, the
+        /// recorded stock moves to the post-sale balance in this same
+        /// transaction: otherwise the next pull re-applies the imported
+        /// stock and the goods sold return to the shelf silently, on every
+        /// pull (code HOLD on #1850). A catalogue file from before the
+        /// override column existed has no override to move, and the plain
+        /// decrement it always got is still exactly right.</summary>
+        private void DecrementLocalStock(SaleBuilder sale, List<OversoldLine> oversold)
+        {
+            var wanted = new Dictionary<string, decimal>();
+            var names = new Dictionary<string, string>();
+            foreach (var line in sale.Lines)
+            {
+                if (string.IsNullOrEmpty(line.ProductId)) continue;
+                decimal soFar;
+                wanted.TryGetValue(line.ProductId, out soFar);
+                wanted[line.ProductId] = soFar + line.Qty;
+                names[line.ProductId] = line.Name;
+            }
+            var hasOverrideColumn = CatalogHasImportOverrideColumn();
+            foreach (var entry in wanted)
+            {
+                decimal? before = null;
+                string importOverride = null;
+                using (var cmd = _db.CreateCommand())
+                {
+                    cmd.Transaction = Outbox.Tx;
+                    cmd.CommandText = hasOverrideColumn
+                        ? "SELECT stock, import_override FROM catalog.products WHERE id = $id;"
+                        : "SELECT stock FROM catalog.products WHERE id = $id;";
+                    cmd.Parameters.AddWithValue("$id", entry.Key);
+                    using (var r = cmd.ExecuteReader())
+                    {
+                        if (r.Read())
+                        {
+                            if (!r.IsDBNull(0)) before = Convert.ToDecimal(r.GetValue(0));
+                            if (hasOverrideColumn && !r.IsDBNull(1))
+                                importOverride = r.GetString(1);
+                        }
+                    }
+                }
+                if (!before.HasValue) continue; // absent or untracked: no balance to move
+                if (entry.Value > before.Value)
+                    oversold.Add(new OversoldLine
+                    {
+                        ProductId = entry.Key,
+                        Name = names[entry.Key],
+                        Requested = entry.Value,
+                        AvailableBefore = before.Value,
+                    });
+                var after = before.Value - entry.Value;
+                var movedOverride = ImportOverride.WithStockAfterSale(importOverride, after);
+                using (var cmd = _db.CreateCommand())
+                {
+                    cmd.Transaction = Outbox.Tx;
+                    if (movedOverride != null &&
+                        !string.Equals(movedOverride, importOverride, StringComparison.Ordinal))
+                    {
+                        cmd.CommandText =
+                            "UPDATE catalog.products SET stock = stock - $qty, " +
+                            "import_override = $imp " +
+                            "WHERE id = $id AND stock IS NOT NULL;";
+                        cmd.Parameters.AddWithValue("$imp", movedOverride);
+                    }
+                    else
+                    {
+                        cmd.CommandText =
+                            "UPDATE catalog.products SET stock = stock - $qty " +
+                            "WHERE id = $id AND stock IS NOT NULL;";
+                    }
+                    cmd.Parameters.AddWithValue("$qty", Convert.ToDouble(entry.Value));
+                    cmd.Parameters.AddWithValue("$id", entry.Key);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+        }
+
+        /// <summary>True when the ATTACHed catalogue already carries the
+        /// import_override column. A till whose catalogue file predates it
+        /// (and has not opened the catalogue since the upgrade added the
+        /// column on open) must still sell: no column, no override, plain
+        /// decrement.</summary>
+        private bool CatalogHasImportOverrideColumn()
+        {
+            using (var cmd = _db.CreateCommand())
+            {
+                cmd.Transaction = Outbox.Tx;
+                cmd.CommandText = "PRAGMA catalog.table_info(products);";
+                using (var r = cmd.ExecuteReader())
+                    while (r.Read())
+                        if (string.Equals(r.GetString(1), "import_override",
+                                StringComparison.OrdinalIgnoreCase))
+                            return true;
+            }
+            return false;
         }
 
         /// <summary>

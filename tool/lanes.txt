@@ -187,6 +187,12 @@ cashier fix lane 2 (shift-close money)
 cashier-additions lane
 platform-link lane (cashier as shop door)
 
+# `cashier/admin lane` produces #1878 and `windows-cashier lane (r24)` produces #1893.
+# Producer-only, not signers: a GO naming either as APPROVED BY is refused here, and moving
+# either into [section: lanes] is a separate decision.
+cashier/admin lane
+windows-cashier lane (r24)
+
 # Deleted, not moved, and refused if a verdict uses it again:
 #
 #   749 attribution fix          a commit subject, never an identity. A commit subject in a

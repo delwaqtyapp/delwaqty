@@ -661,7 +661,13 @@ class _LocationChip extends StatelessWidget {
             ),
             child: Material(
               color: HomeGlass.chipTint(dark),
-              borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+                side: BorderSide(
+                  color: HomeGlass.locationChipBorder(dark),
+                  width: 1.5,
+                ),
+              ),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: onTap,

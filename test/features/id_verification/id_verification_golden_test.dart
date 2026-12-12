@@ -184,7 +184,10 @@ void main() {
       final mode = dark ? 'dark' : 'light';
 
       testWidgets('profile status item states $tag $mode', (tester) async {
-        setGoldenViewport(tester, size: const Size(320, 700));
+        // 320x700 cut the fourth card (the rejected state) at y699 in Arabic:
+        // the Arabic title wraps to two lines, so its card runs past the frame
+        // while the English one fits. 830 is the height that shows all four.
+        setGoldenViewport(tester, size: const Size(320, 830));
         await tester.pumpWidget(_wrap(_allStates(), locale, dark: dark));
         await tester.pumpAndSettle();
         await expectLater(

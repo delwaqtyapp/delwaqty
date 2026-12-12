@@ -1412,6 +1412,57 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Pharmacy_Category_Row_With_A_Generic_Name_Is_Refused_By_Name()
+        {
+            // The category declares the medicine the generic name hides:
+            // category=صيدلية must refuse like a medicine name does.
+            var preview = CatalogImportRunner.Preview(
+                File(",6221031234603,مسكن عام,,صيدلية,pack,45.00,,60,,,,1"), null, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+            Assert.Contains("صيدلية", preview.Rows[0].Reason);
+
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+        }
+
+        [Fact]
+        public void A_Pharmacy_Category_Row_Imports_When_The_Catalogue_Can_Hold_Pharmacy()
+        {
+            var preview = CatalogImportRunner.PreviewWithSink(
+                File(",6221031234603,مسكن عام,,صيدلية,pack,45.00,,60,,,,1"),
+                PharmacySink(), null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+        }
+
+        [Fact]
+        public void A_Pharmacy_Category_Row_Previewed_On_A_Pharmacy_Catalogue_Is_Refused_At_Apply_On_A_Non_Pharmacy_Sink()
+        {
+            // The category refusal rides the same write boundary as the name
+            // refusal: previewed where pharmacy columns fit, applied where
+            // they do not, the row is refused by its category instead of
+            // landing as generic grocery.
+            var shop = new List<CatalogProductRecord>();
+            var preview = CatalogImportRunner.PreviewWithSink(
+                File(",6221031234603,مسكن عام,,صيدلية,pack,45.00,,60,,,,1"),
+                PharmacySink(shop), null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+
+            var sink = new RecordingSink(shop);
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+            Assert.Empty(sink.Updated);
+            Assert.Contains(result.SkippedReasons, r => r.Contains("صيدلية"));
+            Assert.Contains(result.SkippedReasons, r => r.Contains("تصنيفه دوائي"));
+        }
+
+        [Fact]
         public void A_Grocery_File_Is_Not_Touched_By_The_Pharmacy_Refusal()
         {
             var preview = CatalogImportRunner.Preview(

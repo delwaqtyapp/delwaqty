@@ -57,10 +57,10 @@ FROM (VALUES
 ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, account_status = 'active',
   username = EXCLUDED.username;
 
-INSERT INTO public.admin_management(admin_id, is_active) VALUES
-  ((SELECT admin_granted FROM zz1355), true),
-  ((SELECT admin_plain FROM zz1355), true),
-  ((SELECT admin_scoped FROM zz1355), true)
+INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES
+  ((SELECT admin_granted FROM zz1355), (SELECT platform_owner FROM zz1355), true),
+  ((SELECT admin_plain FROM zz1355), (SELECT platform_owner FROM zz1355), true),
+  ((SELECT admin_scoped FROM zz1355), (SELECT platform_owner FROM zz1355), true)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO public.admin_region_assignments(admin_id, region_id)

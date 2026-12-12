@@ -16,8 +16,16 @@ namespace Delwaqty.Pos.Core.Catalog
     {
         private readonly SqliteConnection _db;
 
+        /// <summary>The catalogue file. PosLocalDb ATTACHes it so a sale
+        /// commit decrements local stock in the SAME transaction as the
+        /// outbox op and the journal row (internal test 2026-12-11,
+        /// defect 6) instead of leaving the shown balance stale until a
+        /// pull overwrites it.</summary>
+        public string DbPath { get; private set; }
+
         public RetailCatalogCache(string path)
         {
+            DbPath = path;
             var cs = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
             // Pooling disabled: a pooled handle keeps the .db file locked after
             // Dispose on Windows, breaking migrations (File.Move), teardown and any

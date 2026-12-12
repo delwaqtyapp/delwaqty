@@ -1,23 +1,112 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 
 namespace Delwaqty.Pos.Core.Sales
 {
-    public sealed class SaleLine
+    /// <summary>
+    /// One cart row. Name/Qty/UnitPrice are PROPERTIES, never fields: WPF
+    /// bindings only see properties, so field-backed columns rendered as
+    /// blank rows showing only the line total, and direct cell edits of
+    /// qty/price silently did nothing (internal test 2026-12-11, defect 2;
+    /// the same rule PullApplier already documents). PropertyChanged lets
+    /// the grid repaint Total and lets SaleBuilder re-clamp the bill
+    /// discount the moment a line shrinks under it (defect 4).
+    /// </summary>
+    public sealed class SaleLine : INotifyPropertyChanged
     {
-        public string ProductId;       // null for quick lines not in the store's products
-        public string Name;
-        public decimal Qty;
-        public decimal UnitPrice;
-        public decimal DiscountAmount;
-        public bool IsWeightBased;
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        private string _productId;
+        private string _name;
+        private decimal _qty;
+        private decimal _unitPrice;
+        private decimal _discountAmount;
+        private bool _isWeightBased;
+        private bool _declaredMedicine;
+
+        // null for quick lines not in the store's products
+        public string ProductId
+        {
+            get { return _productId; }
+            set { if (_productId != value) { _productId = value; Raise("ProductId"); } }
+        }
+
+        public string Name
+        {
+            get { return _name; }
+            set
+            {
+                // A blanked name cell keeps the old name: the receipt and the
+                // sync payload both require one (AddLine enforces it too).
+                if (string.IsNullOrWhiteSpace(value) || _name == value) { Raise("Name"); return; }
+                _name = value;
+                Raise("Name");
+            }
+        }
+
+        public decimal Qty
+        {
+            get { return _qty; }
+            set
+            {
+                // Direct grid edits land here. A zero/negative qty is not a
+                // sale line (removing the row is); keep the old value and
+                // repaint the cell instead of corrupting the totals.
+                if (value <= 0 || _qty == value) { Raise("Qty"); Raise("Total"); return; }
+                _qty = value;
+                Raise("Qty");
+                Raise("Total");
+            }
+        }
+
+        public decimal UnitPrice
+        {
+            get { return _unitPrice; }
+            set
+            {
+                if (value < 0 || _unitPrice == value) { Raise("UnitPrice"); Raise("Total"); return; }
+                _unitPrice = value;
+                Raise("UnitPrice");
+                Raise("Total");
+            }
+        }
+
+        public decimal DiscountAmount
+        {
+            get { return _discountAmount; }
+            set
+            {
+                if (_discountAmount == value) return;
+                _discountAmount = value;
+                Raise("DiscountAmount");
+                Raise("Total");
+            }
+        }
+
+        public bool IsWeightBased
+        {
+            get { return _isWeightBased; }
+            set { if (_isWeightBased != value) { _isWeightBased = value; Raise("IsWeightBased"); } }
+        }
+
         /// <summary>Cashier declared this line a medicine/prescription item.</summary>
-        public bool DeclaredMedicine;
+        public bool DeclaredMedicine
+        {
+            get { return _declaredMedicine; }
+            set { if (_declaredMedicine != value) { _declaredMedicine = value; Raise("DeclaredMedicine"); } }
+        }
 
         public decimal Total
         {
             get { return Math.Round(Qty * UnitPrice - DiscountAmount, 2, MidpointRounding.AwayFromZero); }
+        }
+
+        private void Raise(string property)
+        {
+            var handler = PropertyChanged;
+            if (handler != null) handler(this, new PropertyChangedEventArgs(property));
         }
     }
 
@@ -71,7 +160,30 @@ namespace Delwaqty.Pos.Core.Sales
             if (string.IsNullOrWhiteSpace(line.Name)) throw new ArgumentException("line.Name required");
             // A medicine never rings as a generic/quick line (MedicineGate).
             MedicineGate.RefuseIfMedicine(line.DeclaredMedicine, line.Name);
+            line.PropertyChanged += OnLineChanged;
             _lines.Add(line);
+            ClampDiscount();
+        }
+
+        /// <summary>Any cart change that can shrink the subtotal — qty or
+        /// price edited in the grid, BumpQty, a line discount — re-clamps
+        /// the bill discount at once (defect 4). Without this the discount
+        /// stayed larger than the bill after a removal/shrink, the receipt
+        /// printed it whole, and adding a line later revived it.</summary>
+        private void OnLineChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == "Qty" || e.PropertyName == "UnitPrice" ||
+                e.PropertyName == "DiscountAmount" || e.PropertyName == "Total")
+                ClampDiscount();
+        }
+
+        /// <summary>The discount never exceeds the current subtotal, at
+        /// every moment — not only when it was typed (SetDiscount).</summary>
+        private void ClampDiscount()
+        {
+            var cap = Subtotal < 0 ? 0 : Subtotal;
+            if (DiscountAmount > cap)
+                DiscountAmount = Math.Round(cap, 2, MidpointRounding.AwayFromZero);
         }
 
         /// <summary>A discount never exceeds the subtotal: the server clamps it
@@ -105,7 +217,12 @@ namespace Delwaqty.Pos.Core.Sales
             }
         }
 
-        public void RemoveLineAt(int index) { _lines.RemoveAt(index); }
+        public void RemoveLineAt(int index)
+        {
+            _lines[index].PropertyChanged -= OnLineChanged;
+            _lines.RemoveAt(index);
+            ClampDiscount();
+        }
 
         /// <summary>
         /// Attach the transfer reference and/or the customer's picture to the last payment
@@ -160,6 +277,7 @@ namespace Delwaqty.Pos.Core.Sales
         /// <summary>Reset to an empty sale (new transaction without losing settings).</summary>
         public void Reset()
         {
+            foreach (var line in _lines) line.PropertyChanged -= OnLineChanged;
             _lines.Clear();
             _payments.Clear();
             DiscountAmount = 0;
@@ -172,6 +290,10 @@ namespace Delwaqty.Pos.Core.Sales
         public void Close()
         {
             if (_lines.Count == 0) throw new InvalidOperationException("sale has no lines");
+            // Last line of defence before the op and the receipt are built
+            // from these numbers: whatever path mutated the cart, the
+            // printed/synced discount fits the bill it is printed on.
+            ClampDiscount();
             var remainder = DeferredAmount;
             var declaredDeferred = _payments.Where(p => p.Method == "deferred").Sum(p => p.Amount);
             if (declaredDeferred > remainder + 0.001m)

@@ -33,6 +33,11 @@ namespace Delwaqty.Pos.Core.Import
         private static readonly string[] WholeUnits = { "piece", "pack" };
         private static readonly string[] PharmacyColumns =
             { "scientific_name", "form", "concentration", "pack_size", "prescription" };
+        /// <summary>Every column name ReadRow reads. A filled header outside this set is named in the preview, never dropped in silence.</summary>
+        private static readonly string[] KnownColumns =
+            { "item_id", "barcode", "sku", "name_ar", "name_en", "category", "unit", "image",
+              "image_url", "price", "compare_at_price", "stock", "available",
+              "scientific_name", "form", "concentration", "pack_size", "prescription" };
         /// <summary>The columns that state a size. Two rows with one name and two sizes are two products.</summary>
         private static readonly string[] SizeColumns = { "form", "concentration", "pack_size" };
 
@@ -94,6 +99,19 @@ namespace Delwaqty.Pos.Core.Import
             }
 
             var preview = new ImportPreview();
+            foreach (var kv in col)
+            {
+                if (Array.IndexOf(KnownColumns, kv.Key.ToLowerInvariant()) >= 0) continue;
+                for (int r = 1; r < records.Count; r++)
+                {
+                    var cells = records[r].Cells;
+                    if (kv.Value < cells.Length && !string.IsNullOrWhiteSpace(cells[kv.Value]))
+                    {
+                        preview.UnknownColumns.Add(kv.Key);
+                        break;
+                    }
+                }
+            }
             var barcodeLines = new Dictionary<string, List<int>>(StringComparer.Ordinal);
             var skuLines = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
             for (int r = 1; r < records.Count; r++)

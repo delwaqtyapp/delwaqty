@@ -62,15 +62,6 @@ void main() {
           .thenAnswer((_) async => _FakeUser(created));
 
   void stubUpload({Object? error}) {
-    Future<String> answer(_) async {
-      if (error != null) throw error;
-      return 'u1/id_cards/id.jpg';
-    }
-
-    // flushPendingSignup passes allowExisting explicitly; the signup
-    // document persist omits it (default false). A mocktail stub naming
-    // allowExisting does not match a call that omits it, so stub both
-    // call shapes.
     when(
       () => profile.uploadFile(
         userId: any(named: 'userId'),
@@ -79,15 +70,10 @@ void main() {
         fileName: any(named: 'fileName'),
         allowExisting: any(named: 'allowExisting'),
       ),
-    ).thenAnswer(answer);
-    when(
-      () => profile.uploadFile(
-        userId: any(named: 'userId'),
-        folder: any(named: 'folder'),
-        bytes: any(named: 'bytes'),
-        fileName: any(named: 'fileName'),
-      ),
-    ).thenAnswer(answer);
+    ).thenAnswer((_) async {
+      if (error != null) throw error;
+      return 'u1/id_cards/id.jpg';
+    });
   }
 
   test('flush uploads, writes only the url column, then clears', () async {

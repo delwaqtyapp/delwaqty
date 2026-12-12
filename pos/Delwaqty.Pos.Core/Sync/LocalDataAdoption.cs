@@ -448,7 +448,13 @@ namespace Delwaqty.Pos.Core.Sync
         private static void RekeyPublished(RetailCatalogCache cache, RetailProduct p, string serverId)
         {
             var localId = p.Id;
+            var importOverride = p.ImportOverride;
             p.Id = serverId;
+            // Publishing is the push an import-created row's override waits
+            // for (#1850 over #1848): the platform now holds every field, so
+            // the override must not ride onto the server row, or every later
+            // pull would re-apply the imported values over the server's.
+            p.ImportOverride = null;
             var ownTransaction = false;
             try { cache.Begin(); ownTransaction = true; }
             catch (InvalidOperationException) { /* caller's transaction: atomic with theirs */ }
@@ -464,6 +470,7 @@ namespace Delwaqty.Pos.Core.Sync
             {
                 if (ownTransaction) cache.Rollback();
                 p.Id = localId;
+                p.ImportOverride = importOverride;
                 throw;
             }
         }

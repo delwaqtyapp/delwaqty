@@ -684,7 +684,12 @@ namespace Delwaqty.Pos.Wpf
             }
             _localDb.Outbox.Enqueue(OutboxPayloads.StockCount(row.ProductId, counted, "جرد يدوي"));
             var cached = _products.ById(row.ProductId);
-            if (cached != null) { cached.Stock = counted; _products.Upsert(cached); }
+            if (cached != null)
+            {
+                cached.Stock = counted;
+                cached.ImportOverride = ImportOverride.WithField(cached.ImportOverride, "stock", counted);
+                _products.Upsert(cached);
+            }
             StatusText.Text = "سُجل جرد: " + row.DisplayName;
             UpdateSyncBadge();
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
@@ -716,7 +721,7 @@ namespace Delwaqty.Pos.Wpf
             var dlg = new CatalogImportWindow(_products) { Owner = this };
             dlg.ShowDialog();
             if (!dlg.Imported) return;
-            StatusText.Text = "تم استيراد الأصناف من الملف";
+            StatusText.Text = "تم استيراد الأصناف — الجديدة هتتنشر للمنصة مع التشغيل الجاى، وتعديلات الموجودة محفوظة على الجهاز ده لحد الرفع";
             SearchResults.ItemsSource = DoSearch(SearchBox.Text);
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
         }
@@ -730,7 +735,12 @@ namespace Delwaqty.Pos.Wpf
             if (!price.HasValue) return;
             _localDb.Outbox.Enqueue(OutboxPayloads.PriceChange(row.ProductId, price.Value, "manual"));
             var cached = _products.ById(row.ProductId);
-            if (cached != null) { cached.Price = price.Value; _products.Upsert(cached); }
+            if (cached != null)
+            {
+                cached.Price = price.Value;
+                cached.ImportOverride = ImportOverride.WithField(cached.ImportOverride, "price", price.Value);
+                _products.Upsert(cached);
+            }
             StatusText.Text = "سُجل تغيير سعر: " + row.DisplayName;
             UpdateSyncBadge();
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
@@ -1310,6 +1320,10 @@ namespace Delwaqty.Pos.Wpf
                 SyncDetailText.Text = "آخر مزامنة: " + DateTime.Now.ToString("HH:mm:ss") +
                     " — أصناف: " + summary.Products + "، عملاء: " + summary.Customers +
                     (summary.Warning != null ? "\n⚠ " + summary.Warning : "") +
+                    (summary.KeptLocalEdits.Count > 0
+                        ? "\n⚠ تعديلات استيراد محفوظة على الجهاز ده ولسه ما اترفعتش للمنصة: " +
+                          summary.KeptLocalEdits.Count + " صنف"
+                        : "") +
                     (flush.Failures.Count > 0 ? "\nعمليات فشلت: " + flush.Failures.Count + "\n" +
                         SyncFailureReport.Summarize(flush.Failures, 3) : "") +
                     (flush.Blocked > 0 ? "\nعمليات تنتظر اكتمال المزامنة: " + flush.Blocked : "") +

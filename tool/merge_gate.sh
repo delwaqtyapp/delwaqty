@@ -1659,6 +1659,24 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
+  # zpub1: the summary and the exit code must come from ONE gate run. The old code called
+  # judge_head twice, so the two halves could describe different runs and each run paid the API cost
+  # twice. The counter is a file the stub appends to, not a text comparison: asserting that the text
+  # matches would pass on two calls that happened to agree, which is exactly the case that hides the
+  # bug. The stub also returns a distinctive status and body, so the rc and the summary are shown to
+  # have come from the same invocation.
+  pubdir=$(mktemp -d); pubcalls="$pubdir/calls"; pubsum="$pubdir/summary"
+  : > "$pubcalls"; : > "$pubsum"
+  pout=$( ( judge_head() { printf '%s\n' "STUB JUDGE OUTPUT"; printf '%s\n' "call" >> "$pubcalls"; return 2; }
+            GITHUB_STEP_SUMMARY="$pubsum" publish_run "$pubdir" 42 "deadbeef" ) 2>&1 )
+  prc=$?
+  pn=$(wc -l < "$pubcalls" | tr -d ' ')
+  if [ "$pn" = 1 ] && [ "$prc" = 2 ] && grep -q 'STUB JUDGE OUTPUT' "$pubsum" && grep -q 'deadbeef' "$pubsum" && ! grep -q 'command not found' "$pubsum"; then
+    pass=$((pass+1)); echo "PASS  zpub1 the summary and the exit code come from one gate run"
+  else
+    failn=$((failn+1)); echo "FAIL  zpub1 judge_head ran $pn time(s) with status $prc; the summary must come from the run that set the status"
+  fi
+  rm -rf "$pubdir"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -1697,6 +1715,9 @@ mutations() {
   # run that died, not a run with nothing to do. zc7 stays green, which is what separates "could not
   # decide" from "decided".
   mutate error_reads_as_skip zc5 zc6
+  # zpub1 alone: a second judge_head call is the defect, and the case counts calls rather than
+  # comparing text.
+  mutate double_judge_run zpub1
   mutate no_rpc_rule n
   mutate no_staleness u
   mutate no_master_revert u2 u3 u4 u5
@@ -2028,11 +2049,28 @@ live() {
 
   # The verdict decision - nothing to judge, who produced this head, whether the verdicts disagree
   # about it - is made by judge_head(), the same function the self-test's run_case() calls.
-  local rc; judge_head "$dir"; rc=$?
-  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at $head"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-  fi
+  local rc; publish_run "$dir" "$n" "$head"; rc=$?
   rm -rf "$dir"
+  return $rc
+}
+
+# publish_run <dir> <pr number> <head> -> prints the judgement, writes the step summary, returns the
+# judgement's status.
+# ONE call to judge_head, captured once, used for both halves. It used to be called twice - once for
+# rc, once inside the command substitution that filled GITHUB_STEP_SUMMARY - so the summary and the
+# exit code could describe two different runs of the gate, and every run paid the API cost twice on a
+# budget that has already refused a reviewer's comment. The summary line itself is master's: master
+# already dropped the backticks that made `$head` inside them a command (the head sha executed as a
+# program, "command not found", a summary naming no tree), so the head is interpolated here from a
+# variable into that same line, with no backticks put back.
+publish_run() {
+  local dir=$1 n=$2 head=$3 out rc
+  if [ "$MUTANT" = "double_judge_run" ]; then judge_head "$dir" >/dev/null 2>&1; fi
+  out=$(judge_head "$dir" 2>&1); rc=$?
+  printf '%s\n' "$out"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    { printf '## merge gate: #%s at %s\n' "$n" "$head"; echo '```'; printf '%s\n' "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+  fi
   return $rc
 }
 

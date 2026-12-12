@@ -330,7 +330,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Image.asset('assets/logo app/logo.webp', height: 24),
+            Image.asset('assets/branding/logo_icon.webp', height: 24),
             const SizedBox(width: 8),
             // Flexible, not a bare Text: at 320dp with a 2x text scale the
             // title is wider than the bar and used to push the mark out.

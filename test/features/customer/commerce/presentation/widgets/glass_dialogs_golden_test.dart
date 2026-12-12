@@ -129,10 +129,10 @@ void main() {
     await tester.runAsync(() async {
       final context = tester.element(find.byType(RepaintBoundary).first);
       for (final asset in [
-        'assets/egypt/genie/empty_cart.webp',
-        'assets/egypt/genie/gallery.webp',
-        'assets/egypt/genie/merchant_reviews.webp',
-        'assets/egypt/genie/error.webp',
+        'assets/egypt/genie/scene_cart.webp',
+        'assets/egypt/genie/scene_empty_state.webp',
+        'assets/egypt/genie/scene_rate.webp',
+        'assets/egypt/genie/scene_search_empty.webp',
       ]) {
         await precacheImage(AssetImage(asset), context);
       }

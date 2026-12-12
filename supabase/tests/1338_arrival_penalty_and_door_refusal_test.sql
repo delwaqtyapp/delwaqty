@@ -581,6 +581,14 @@ BEGIN
   v_def := pg_get_functiondef('public.cancel_order(uuid,text)'::regprocedure);
   ins := $t$
     /* 1338 C */
+    -- The rides are locked before arrival is read: driver_arrive takes the
+    -- ride row FOR UPDATE, so locking here serialises this cancel against an
+    -- arrival in flight. A plain EXISTS read 'matched', the arrival then
+    -- committed, and the finalizer cancelled a ride that had arrived - with a
+    -- refund - because nothing made the two wait for each other.
+    perform 1 from public.rides r
+     where r.order_id = v_order.id
+     for update;
     if exists (select 1 from public.rides r
                 where r.order_id = v_order.id
                   and r.arrived_at is not null

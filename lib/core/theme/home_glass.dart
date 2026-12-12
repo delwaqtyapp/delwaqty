@@ -91,12 +91,7 @@ abstract final class HomeGlass {
   // it. A dayInk edge by day / white edge by night at .55 composites
   // to >=3.7:1 (day) and >=3.8:1 (night) against the measured hero
   // backgrounds, without changing the chip's shape or place.
-  static const Color _locationChipBorderDay = Color.fromRGBO(
-    26,
-    16,
-    53,
-    0.55,
-  );
+  static const Color _locationChipBorderDay = Color.fromRGBO(26, 16, 53, 0.55);
   static const Color _locationChipBorderNight = Color.fromRGBO(
     255,
     255,

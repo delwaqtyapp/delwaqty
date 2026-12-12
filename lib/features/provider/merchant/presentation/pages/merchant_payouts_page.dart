@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -53,10 +55,15 @@ String payoutStatusLabel(AppLocalizations l10n, String status) =>
 
 /// Parses a typed amount; null when it is not a positive number with at most
 /// two decimals.
+///
+/// The reading itself is [parseMoneyAmount]'s: a thousands comma groups
+/// (`1,000` is 1000), a decimal comma decimals (`12,25` is 12.25), and
+/// anything ambiguous is refused. The hand-rolled `replaceAll(',', '.')`
+/// this replaces read `1,000` as 1.0 and the request went out for one
+/// pound with nothing on screen saying so (defect #3, 2026-12-12).
 num? parsePayoutAmount(String text) {
-  final v = num.tryParse(text.trim().replaceAll(',', '.'));
-  if (v == null || v <= 0 || v.isNaN || v.isInfinite) return null;
-  if ((v * 100).round() != v * 100) return null;
+  final v = parseMoneyAmount(text);
+  if (v == null || v <= 0) return null;
   return v;
 }
 
@@ -148,6 +155,31 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
       ),
     );
     if (amount == null || !mounted) return;
+    // The parsed amount is shown back before anything is sent. A typed
+    // amount is the one figure on this screen the server will act on
+    // exactly as read, so the merchant confirms the reading itself -
+    // the figure formatted the way the ledger rows print it - rather
+    // than the keystrokes that produced it.
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.payoutRequest),
+        content: Text(
+          l10n.amountWithCurrency(formatMoney(amount), l10n.currencySymbol),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.submit),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
     try {
       await _api.requestPayout(amount, idempotencyKey: key);

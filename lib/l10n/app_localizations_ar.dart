@@ -13335,7 +13335,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String get pickupQrNoRide => 'مفيش توصيل شغال يبدأ دلوقتي.';
 
   @override
-  String get pickupQrSuspended => 'حسابك موقوف حالياً، فالتوصيل ده ماينفعش يبدأ.';
+  String get pickupQrSuspended =>
+      'حسابك موقوف حالياً، فالتوصيل ده ماينفعش يبدأ.';
 
   @override
   String get pharmacyLicenseTitle => 'ترخيص الصيدلية';

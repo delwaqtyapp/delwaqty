@@ -80,6 +80,18 @@ name: Nightly prod dump (encrypted)
 # Actions tab. The schedule returns in the same commit that records a green run.
 on:
   workflow_dispatch:
+    inputs:
+      # THE WATCHDOG'S INPUT, AND ONLY THE WATCHDOG'S. The taken-today guard below stops a second
+      # dump on a day that already has one, which is right for a cron fire and right for a person:
+      # four fires a night cost one dump, and a stray click should not take another. It is wrong
+      # for the one caller whose entire purpose is to take a dump because the rule says the day's
+      # dump is missing or unverifiable. Without this input the Worker gets 204, records no alarm,
+      # and nothing is taken - a monitor reporting success for a recovery that never ran, which is
+      # worse than the gap it was closing. The guard yields to this input and to nothing else.
+      force:
+        description: 'Take a dump even if one already exists today. Set only by the backup watchdog.'
+        type: boolean
+        default: false
   # Restored on 2026-12-09 with the commit that records the first green run on the new role:
   # run 48314723702 on chore/nightly-r2-second-destination, which dumped, encrypted, uploaded
   # the artifact and wrote three objects to R2 with sizes verified on the far side. The header
@@ -173,7 +185,9 @@ jobs:
   dump:
     name: pg_dump prod public (encrypted)
     needs: taken-today
-    if: vars.BACKUP_ENABLED == 'true' && needs.taken-today.outputs.taken != 'true'
+    # `inputs.force` is set only by the watchdog's dispatch (see the workflow_dispatch block).
+    # A scheduled fire has no inputs, so the guard behaves exactly as it always did for cron.
+    if: vars.BACKUP_ENABLED == 'true' && (needs.taken-today.outputs.taken != 'true' || inputs.force == true)
     environment: backup
     runs-on: ubuntu-latest
     # SIZED TO THE JOB THIS CREATES, NOT THE ONE IT REPLACES. The dump alone ran 4.7 to 5.2 minutes

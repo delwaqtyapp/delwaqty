@@ -360,9 +360,14 @@ begin
   values (v_cust_d,t.store,'cancelled',0,0,'customer',now()),
          (v_cust_d,t.store,'cancelled',0,0,'customer',now());
   perform set_config('request.jwt.claim.sub', v_cust_d::text, true);
-  r := public.create_order(t.store, jsonb_build_array(jsonb_build_object('product_id',t.product,'quantity',1)),
-                           'zz-test-address',0.001,0.001,'cash',null,null,'zz-test-393-d');
-  v_new_order := (r->>'order_id')::uuid;
+  -- 1375: with the settings row gone, checkout pricing fails loud
+  -- (DELIVERY_FEE_MISSING) by design - a missing price never prices an
+  -- order silently. This section certifies cancel's fallback, not
+  -- checkout, so the live order is inserted directly at the seeded
+  -- product price plus the platform fee.
+  insert into public.orders(user_id,merchant_id,status,payment_method,payment_status,subtotal,delivery_fee,total_amount,delivery_address,delivery_latitude,delivery_longitude)
+  values (v_cust_d,t.store,'pending','cash','pending',25,15,40,'zz-test-address',0.001,0.001)
+  returning id into v_new_order;
   r := public.cancel_order(v_new_order, 'zz-test-393-d');
   assert r->>'suspended' = 'true' and r->>'suspension_days' = '5',
     'missing settings row falls back to 5 days';

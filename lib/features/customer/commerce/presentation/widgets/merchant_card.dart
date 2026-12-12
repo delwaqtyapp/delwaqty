@@ -371,7 +371,14 @@ class MerchantCard extends StatelessWidget {
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              '${formatMoney(merchant.deliveryFee)} ${l10n.currencySymbol}',
+                              // The card shows the shop's base price; the
+                              // fee charged is resolved for the delivery
+                              // destination at checkout (1375), so the
+                              // base is a starting price, never the final
+                              // one.
+                              l10n.deliveryFeeFrom(
+                                '${formatMoney(merchant.deliveryFee)} ${l10n.currencySymbol}',
+                              ),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: Theme.of(context).colorScheme.primary,
                               ),

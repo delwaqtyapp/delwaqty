@@ -3,8 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('blank fields are left out, valid ones typed', () {
-    final p = parseDeliveryPolicy(fee: '12.5', minOrder: '', minutes: '40');
-    expect(p, {'p_delivery_fee': 12.5, 'p_delivery_time_min': 40});
+    final p = parseDeliveryPolicy(minOrder: '12.5', minutes: '40');
+    expect(p, {'p_min_order': 12.5, 'p_delivery_time_min': 40});
+  });
+  test('no fee parameter is ever produced (1375: fixed platform price)', () {
+    final p = parseDeliveryPolicy(minOrder: '50', minutes: '30');
+    expect(p, isNotNull);
+    expect(p!.containsKey('p_delivery_fee'), isFalse);
   });
   test('type comes from the list row, a missing one hides the selector', () {
     expect(
@@ -25,21 +30,17 @@ void main() {
   test('a blanked field that had a value is a clear, not a no-op', () {
     expect(
       clearedDeliveryPolicyFields(
-        fee: '',
-        minOrder: '50',
+        minOrder: '',
         minutes: '30',
-        initialFee: '15',
         initialMinOrder: '50',
         initialMinutes: '30',
       ),
-      ['delivery_fee'],
+      ['min_order'],
     );
     expect(
       clearedDeliveryPolicyFields(
-        fee: '15',
-        minOrder: '',
+        minOrder: '50',
         minutes: '',
-        initialFee: '15',
         initialMinOrder: '',
         initialMinutes: '30',
       ),
@@ -47,22 +48,34 @@ void main() {
     );
     expect(
       clearedDeliveryPolicyFields(
-        fee: '15',
         minOrder: '50',
         minutes: '30',
-        initialFee: '15',
         initialMinOrder: '50',
         initialMinutes: '30',
       ),
       isEmpty,
     );
   });
+  test('bad fields flag only the two editable fields', () {
+    expect(deliveryPolicyBadFields(minOrder: '-1', minutes: '40'), (
+      minOrder: true,
+      minutes: false,
+    ));
+    expect(deliveryPolicyBadFields(minOrder: '', minutes: '999'), (
+      minOrder: false,
+      minutes: true,
+    ));
+    expect(deliveryPolicyBadFields(minOrder: '', minutes: ''), (
+      minOrder: false,
+      minutes: false,
+    ));
+  });
   test('out of range, non numeric or empty input is refused', () {
-    expect(parseDeliveryPolicy(fee: '501', minOrder: '', minutes: ''), isNull);
-    expect(parseDeliveryPolicy(fee: '', minOrder: '-1', minutes: ''), isNull);
-    expect(parseDeliveryPolicy(fee: '', minOrder: '', minutes: '4'), isNull);
-    expect(parseDeliveryPolicy(fee: '', minOrder: '', minutes: '241'), isNull);
-    expect(parseDeliveryPolicy(fee: 'abc', minOrder: '', minutes: ''), isNull);
-    expect(parseDeliveryPolicy(fee: '', minOrder: '', minutes: ''), isNull);
+    expect(parseDeliveryPolicy(minOrder: '-1', minutes: ''), isNull);
+    expect(parseDeliveryPolicy(minOrder: '10001', minutes: ''), isNull);
+    expect(parseDeliveryPolicy(minOrder: '', minutes: '4'), isNull);
+    expect(parseDeliveryPolicy(minOrder: '', minutes: '241'), isNull);
+    expect(parseDeliveryPolicy(minOrder: 'abc', minutes: ''), isNull);
+    expect(parseDeliveryPolicy(minOrder: '', minutes: ''), isNull);
   });
 }

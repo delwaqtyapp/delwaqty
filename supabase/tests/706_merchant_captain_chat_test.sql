@@ -66,36 +66,36 @@ BEGIN
            (du2, du2, 'Fixture Driver 2', 'online', true, true, true, 30.0, 31.0, now(), NULL);
   INSERT INTO public.vehicles(id, driver_id, category, plate_number, is_active)
     VALUES (vid, du, 'motorcycle', 'TEST-706', true);
-  -- Main order: preparing, merchant fee 20, no surcharge.
+  -- Main order: preparing, platform price 15, no surcharge (1375).
   INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, subtotal, delivery_fee, discount, total_amount, delivery_latitude, delivery_longitude)
-    VALUES (oid, cu, mid, du, 'preparing', 100, 20, 0, 120, 30.1, 31.1);
-  -- Grouped order: merchant fee 20 + 5 multi-store surcharge (673).
+    VALUES (oid, cu, mid, du, 'preparing', 100, 15, 0, 115, 30.1, 31.1);
+  -- Grouped order: platform price 15 + 5 multi-store surcharge (673).
   INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, subtotal, delivery_fee, discount, total_amount, delivery_latitude, delivery_longitude)
-    VALUES (oid2, cu, mid, du, 'preparing', 50, 25, 0, 75, 30.1, 31.1);
+    VALUES (oid2, cu, mid, du, 'preparing', 50, 20, 0, 70, 30.1, 31.1);
   -- No-driver order: propose must refuse it.
   INSERT INTO public.orders(id, user_id, merchant_id, status, subtotal, delivery_fee, discount, total_amount, delivery_latitude, delivery_longitude)
-    VALUES (oid3, cu, mid, 'preparing', 40, 20, 0, 60, 30.1, 31.1);
+    VALUES (oid3, cu, mid, 'preparing', 40, 15, 0, 55, 30.1, 31.1);
   -- Guard-test order (own arrived ride) and auto-price order (own matched ride).
   INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, subtotal, delivery_fee, discount, total_amount, delivery_latitude, delivery_longitude)
-    VALUES (oidG, cu, mid, du, 'preparing', 80, 20, 0, 100, 30.1, 31.1),
-           (oidA, cu, mid, du, 'preparing', 60, 20, 0, 80, 30.1, 31.1);
+    VALUES (oidG, cu, mid, du, 'preparing', 80, 15, 0, 95, 30.1, 31.1),
+           (oidA, cu, mid, du, 'preparing', 60, 15, 0, 75, 30.1, 31.1);
   -- Dispatch-test orders (card payment, so the cash settlement gate is off).
   INSERT INTO public.orders(id, user_id, merchant_id, status, subtotal, delivery_fee, discount, total_amount, payment_method, delivery_latitude, delivery_longitude)
-    VALUES (oid4, cu, mid2, 'preparing', 40, 20, 0, 60, 'card', 30.1, 31.1),
-           (oidB, cu, mid, 'preparing', 40, 20, 0, 60, 'card', 30.1, 31.1),
-           (oidB2, cu, mid, 'preparing', 40, 20, 0, 60, 'card', 30.1, 31.1),
-           (oidA2, cu, mid, 'preparing', 40, 20, 0, 60, 'card', 30.1, 31.1),
-           (oidA3, cu, mid, 'preparing', 40, 20, 0, 60, 'card', 30.1, 31.1);
+    VALUES (oid4, cu, mid2, 'preparing', 40, 15, 0, 55, 'card', 30.1, 31.1),
+           (oidB, cu, mid, 'preparing', 40, 15, 0, 55, 'card', 30.1, 31.1),
+           (oidB2, cu, mid, 'preparing', 40, 15, 0, 55, 'card', 30.1, 31.1),
+           (oidA2, cu, mid, 'preparing', 40, 15, 0, 55, 'card', 30.1, 31.1),
+           (oidA3, cu, mid, 'preparing', 40, 15, 0, 55, 'card', 30.1, 31.1);
 
   INSERT INTO public.rides(id, rider_id, driver_id, merchant_id, order_id, service_type, ride_type, status, payment_method, fare, pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude)
-    VALUES (rid, cu, du, mid, oid, 'food_delivery', 'motorcycle', 'arrived', 'card', 20, 30.0, 31.0, 30.1, 31.1),
-           (rid2, cu, du, mid, oid2, 'food_delivery', 'motorcycle', 'matched', 'card', 25, 30.0, 31.0, 30.1, 31.1),
-           (rid3, cu, NULL, mid, oid3, 'food_delivery', 'motorcycle', 'searching', 'card', 20, 30.0, 31.0, 30.1, 31.1),
-           (ridG, cu, du, mid, oidG, 'food_delivery', 'motorcycle', 'arrived', 'card', 20, 30.0, 31.0, 30.1, 31.1),
-           (ridA, cu, du, mid, oidA, 'food_delivery', 'motorcycle', 'matched', 'card', 20, 30.0, 31.0, 30.1, 31.1),
-           (ridB, cu, NULL, mid, oidB, 'food_delivery', 'motorcycle', 'searching', 'card', 20, 30.0, 31.0, 30.1, 31.1),
-           (ridC, cu, NULL, mid2, oid4, 'food_delivery', 'motorcycle', 'searching', 'card', 20, 30.0, 31.0, 30.1, 31.1),
-           (ridB2, cu, NULL, mid, oidB2, 'food_delivery', 'motorcycle', 'searching', 'card', 20, 30.0, 31.0, 30.1, 31.1);
+    VALUES (rid, cu, du, mid, oid, 'food_delivery', 'motorcycle', 'arrived', 'card', 15, 30.0, 31.0, 30.1, 31.1),
+           (rid2, cu, du, mid, oid2, 'food_delivery', 'motorcycle', 'matched', 'card', 20, 30.0, 31.0, 30.1, 31.1),
+           (rid3, cu, NULL, mid, oid3, 'food_delivery', 'motorcycle', 'searching', 'card', 15, 30.0, 31.0, 30.1, 31.1),
+           (ridG, cu, du, mid, oidG, 'food_delivery', 'motorcycle', 'arrived', 'card', 15, 30.0, 31.0, 30.1, 31.1),
+           (ridA, cu, du, mid, oidA, 'food_delivery', 'motorcycle', 'matched', 'card', 15, 30.0, 31.0, 30.1, 31.1),
+           (ridB, cu, NULL, mid, oidB, 'food_delivery', 'motorcycle', 'searching', 'card', 15, 30.0, 31.0, 30.1, 31.1),
+           (ridC, cu, NULL, mid2, oid4, 'food_delivery', 'motorcycle', 'searching', 'card', 15, 30.0, 31.0, 30.1, 31.1),
+           (ridB2, cu, NULL, mid, oidB2, 'food_delivery', 'motorcycle', 'searching', 'card', 15, 30.0, 31.0, 30.1, 31.1);
   -- food_delivery pricing row for the google_auto band check.
   INSERT INTO public.delivery_pricing(service_type, base_fee, per_km, per_kg, minimum_fee, priority_multiplier, express_multiplier, currency, is_active)
     VALUES ('food_delivery', 10, 1, 0, 15, 1, 1.5, 'EGP', true)
@@ -288,21 +288,27 @@ BEGIN
   ASSERT (v->>'delivery_pricing_mode') = 'google_auto'
      AND (v->>'manual_delivery_price_egp')::numeric = 15,
     format('706: the owner could not flip the mode (%s)', v::text);
-  -- auto propose: haversine(30,31 -> 30.1,31.1) ~14.7 km, fee 10 + 14.7 = 24.71;
-  -- 30 is inside [24.71, 74.13], 100 and 10 are outside.
+  -- auto propose (1375, Decision Team 2026-12-12): the server fetches
+  -- the road distance itself and the checkout fee is final. Simulate
+  -- a checkout priced on a 20 km server road distance (base 10 +
+  -- 1/km = 30): the stored fee is 30 and the total 90. Propose
+  -- ignores every client price and distance and confirms 30; accept
+  -- confirms it too, never raising the total above checkout.
+  PERFORM set_config('role','none',true);
+  UPDATE public.orders SET delivery_fee = 30, total_amount = 90 WHERE id = oidA;
+  PERFORM set_config('role','authenticated',true);
+  PERFORM set_config('app.test_road_km', '20', true);
   PERFORM set_config('request.jwt.claim.sub', mu::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',mu,'role','authenticated')::text, true);
-  v := public.delivery_price_propose(oidA, 30);
+  v := public.delivery_price_propose(oidA, 999, 999);
   ASSERT (v->>'ok')::boolean IS TRUE AND (v->>'price')::numeric = 30 AND v->>'mode' = 'google_auto',
-    format('706: auto propose inside the band failed (%s)', v::text);
-  v := public.delivery_price_propose(oidA, 100);
-  ASSERT (v->>'ok')::boolean IS FALSE AND v->>'reason' = 'PRICE_OUT_OF_RANGE',
-    format('706: an inflated Google price was accepted (%s)', v::text);
-  v := public.delivery_price_propose(oidA, 10);
-  ASSERT (v->>'ok')::boolean IS FALSE AND v->>'reason' = 'PRICE_OUT_OF_RANGE',
-    format('706: a below-estimate Google price was accepted (%s)', v::text);
+    format('706: auto propose did not confirm the stored final fee (client inputs must be ignored) (%s)', v::text);
+  v := public.delivery_price_propose(oidA, NULL, NULL);
+  ASSERT (v->>'ok')::boolean IS TRUE AND (v->>'price')::numeric = 30,
+    format('706: auto propose with no client distance did not confirm the stored final fee (%s)', v::text);
   ASSERT (SELECT delivery_price_proposed FROM public.orders WHERE id = oidA) = 30,
-    '706: a refused re-propose overwrote the good proposal';
+    '706: the proposal did not record the stored final fee';
+  PERFORM set_config('app.test_road_km', '', true);
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',du,'role','authenticated')::text, true);
   v := public.delivery_price_accept(oidA);
@@ -366,7 +372,7 @@ BEGIN
   -- cap: a third active same-merchant ride (ridA2) fills the cap; a fourth
   -- same-merchant ride (ridB2) is then refused.
   INSERT INTO public.rides(id, rider_id, driver_id, merchant_id, order_id, service_type, ride_type, status, payment_method, fare, pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude)
-    VALUES (ridA2, cu, du, mid, oidA2, 'food_delivery', 'motorcycle', 'matched', 'card', 20, 30.0, 31.0, 30.1, 31.1);
+    VALUES (ridA2, cu, du, mid, oidA2, 'food_delivery', 'motorcycle', 'matched', 'card', 15, 30.0, 31.0, 30.1, 31.1);
   v_disp := public._dispatch_delivery_internal(ridB2, 25.0, 5);
   ASSERT COALESCE((v_disp->>'success')::boolean, false) IS FALSE
      AND v_disp->>'reason' = 'no_drivers_available',
@@ -407,7 +413,7 @@ BEGIN
   -- ─── ACLs ───────────────────────────────────────────────────────────────
   ASSERT NOT has_function_privilege('anon', 'public.merchant_driver_chat_open(uuid)', 'EXECUTE'),
     '706: anon can open the price chat';
-  ASSERT NOT has_function_privilege('anon', 'public.delivery_price_propose(uuid,numeric)', 'EXECUTE'),
+  ASSERT NOT has_function_privilege('anon', 'public.delivery_price_propose(uuid,numeric,numeric)', 'EXECUTE'),
     '706: anon can propose a price';
   ASSERT NOT has_function_privilege('anon', 'public.delivery_price_accept(uuid)', 'EXECUTE'),
     '706: anon can accept a price';
@@ -415,7 +421,7 @@ BEGIN
     '706: anon can set the delivery price';
   ASSERT has_function_privilege('authenticated', 'public.merchant_driver_chat_open(uuid)', 'EXECUTE'),
     '706: authenticated lost the price chat RPC';
-  ASSERT has_function_privilege('authenticated', 'public.delivery_price_propose(uuid,numeric)', 'EXECUTE'),
+  ASSERT has_function_privilege('authenticated', 'public.delivery_price_propose(uuid,numeric,numeric)', 'EXECUTE'),
     '706: authenticated lost the propose RPC';
   ASSERT has_function_privilege('authenticated', 'public.delivery_price_accept(uuid)', 'EXECUTE'),
     '706: authenticated lost the accept RPC';

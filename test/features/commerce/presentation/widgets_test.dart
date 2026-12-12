@@ -144,7 +144,9 @@ void main() {
       );
 
       expect(find.text('30 min'), findsOneWidget);
-      expect(find.text('10 EGP'), findsOneWidget);
+      // 1375: the card shows the base price as a starting price
+      // ("From"), never as the final fee checkout will charge.
+      expect(find.text('From 10 EGP'), findsOneWidget);
     });
 
     testWidgets('hides delivery info when not available', (tester) async {

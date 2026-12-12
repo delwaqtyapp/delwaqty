@@ -1,6 +1,6 @@
 -- Run after 592, 673 and 969. Synthetic fixtures, rolled back.
 --   A. gates: a customer is refused, anon cannot execute, nothing-to-change refused.
---   B. combined save lands type + fee + min order + minutes together, one audit row each kind.
+--   B. combined save lands type + min order + minutes together, one audit row each kind. 1375: the delivery fee is the fixed platform price; setting one is refused (DELIVERY_FEE_FIXED).
 --   C. a bad value anywhere (type valid, fee out of range) leaves NOTHING applied.
 --   D. a failure AFTER the merchant row and the first audit row were written
 --      (forced by a trigger on audit_log) rolls the whole save back.
@@ -108,7 +108,7 @@ BEGIN
     PERFORM public.admin_save_merchant_delivery_policy(t.m_id, 'shipping', 501);
     RAISE EXCEPTION 'ZZ969 C: out-of-range fee was accepted';
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM <> 'Delivery fee must be between 0 and 500' THEN RAISE EXCEPTION 'C: wrong refusal: % (%)', SQLERRM, SQLSTATE; END IF;
+    IF SQLERRM NOT LIKE 'DELIVERY_FEE_FIXED%' THEN RAISE EXCEPTION 'C: wrong refusal: % (%)', SQLERRM, SQLSTATE; END IF;
   END;
   BEGIN
     PERFORM public.admin_save_merchant_delivery_policy(t.m_id, 'teleport', 20);
@@ -138,7 +138,7 @@ BEGIN
   PERFORM pg_temp.as_user(t.owner_id);
   PERFORM pg_temp.assert_ctx(t.owner_id, 'authenticated');
   BEGIN
-    PERFORM public.admin_save_merchant_delivery_policy(t.m_id, 'shipping', 20, 50, 45, 'zz969-force-fail');
+    PERFORM public.admin_save_merchant_delivery_policy(t.m_id, 'shipping', NULL, 50, 45, 'zz969-force-fail');
     RAISE EXCEPTION 'ZZ969 D: the forced failure did not happen';
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM NOT LIKE '%ZZ969 forced audit failure%' THEN RAISE EXCEPTION 'D: wrong error: % (%)', SQLERRM, SQLSTATE; END IF;
@@ -164,19 +164,19 @@ BEGIN
   SELECT * INTO t FROM t969;
   PERFORM pg_temp.as_user(t.owner_id);
   PERFORM pg_temp.assert_ctx(t.owner_id, 'authenticated');
-  r := public.admin_save_merchant_delivery_policy(t.m_id, 'shipping', 20, 50, 45, 'zz969 ok');
-  ASSERT r->>'fulfillment_type' = 'shipping' AND (r->>'delivery_fee')::numeric = 20
+  r := public.admin_save_merchant_delivery_policy(t.m_id, 'shipping', NULL, 50, 45, 'zz969 ok');
+  ASSERT r->>'fulfillment_type' = 'shipping' AND (r->>'delivery_fee')::numeric = 15
      AND (r->>'min_order')::numeric = 50 AND (r->>'delivery_time_min')::int = 45, 'B: returned values';
   -- type only, then a policy field only: a missing field keeps its value
   PERFORM public.admin_save_merchant_delivery_policy(t.m_id, 'delivery');
-  PERFORM public.admin_save_merchant_delivery_policy(t.m_id, NULL, 25);
+  PERFORM public.admin_save_merchant_delivery_policy(t.m_id, NULL, NULL, 60);
 END $t$;
 RESET ROLE;
 SELECT pg_temp.no_user();
 DO $t$
 BEGIN
   ASSERT EXISTS(SELECT 1 FROM public.merchants m, t969 t WHERE m.id=t.m_id
-    AND m.fulfillment_type='delivery' AND m.delivery_fee=25 AND m.min_order=50 AND m.delivery_time_min=45),
+    AND m.fulfillment_type='delivery' AND m.delivery_fee=15 AND m.min_order=60 AND m.delivery_time_min=45),
     'B: combined, type-only and policy-only saves did not land as expected';
   ASSERT (SELECT count(*) FROM public.audit_log a, t969 t WHERE a.resource_id=t.m_id::text
     AND a.action='MERCHANT_FULFILLMENT_TYPE_UPDATE') = 2, 'B: expected two type audit rows (combined, type-only)';
@@ -222,18 +222,18 @@ BEGIN
   ASSERT public.admin_has_row_permission('MERCHANT_EDIT', ra), 'F: harness: grant missing for A';
 
   BEGIN
-    PERFORM public.admin_save_merchant_delivery_policy(mb, 'shipping', 20);
+    PERFORM public.admin_save_merchant_delivery_policy(mb, 'shipping');
     RAISE EXCEPTION 'ZZ969 F: region-B save was allowed';
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM <> 'Outside authorized region' THEN RAISE EXCEPTION 'F: wrong refusal for B: % (%)', SQLERRM, SQLSTATE; END IF;
   END;
-  PERFORM public.admin_save_merchant_delivery_policy(ma, 'shipping', 20);
+  PERFORM public.admin_save_merchant_delivery_policy(ma, 'shipping');
 
   PERFORM set_config('role','none',true);
   PERFORM pg_temp.no_user();
   ASSERT EXISTS(SELECT 1 FROM public.merchants WHERE id=mb AND fulfillment_type='delivery' AND delivery_fee=15),
     'F: the refused region-B save changed the merchant';
-  ASSERT EXISTS(SELECT 1 FROM public.merchants WHERE id=ma AND fulfillment_type='shipping' AND delivery_fee=20),
+  ASSERT EXISTS(SELECT 1 FROM public.merchants WHERE id=ma AND fulfillment_type='shipping' AND delivery_fee=15),
     'F: the region-A save did not land';
   ASSERT (SELECT count(*) FROM public.audit_log WHERE resource_id=mb::text
     AND action IN ('MERCHANT_FULFILLMENT_TYPE_UPDATE','MERCHANT_DELIVERY_POLICY_UPDATE')) = 0,

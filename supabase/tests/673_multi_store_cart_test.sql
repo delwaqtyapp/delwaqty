@@ -63,7 +63,7 @@ begin
   -- 3. second store: flat +5 on its fee, and the group link is stored.
   r := public.create_order(t.mb, jsonb_build_array(jsonb_build_object('product_id',t.pb,'quantity',1)),
         'zz673-address', 0.001, 0.001, 'cash', null, null, 'zz673-k03', t.g);
-  assert r->>'ok' = 'true' and (r->>'delivery_fee')::numeric = 25, 'second store gets +5';
+  assert r->>'ok' = 'true' and (r->>'delivery_fee')::numeric = 20, 'second store pays the platform price + 5 (1375: the store fee column no longer prices)';
   select o.checkout_group_id into v_gid from public.orders o
    where o.id = (r->>'order_id')::uuid;
   assert v_gid = t.g, 'order carries the checkout group';

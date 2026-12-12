@@ -1,4 +1,4 @@
--- 592: admin_update_merchant_delivery_policy: permission, bounds, region scope, audit. Synthetic fixtures, rolled back.
+-- 592: admin_update_merchant_delivery_policy: permission, bounds, region scope, audit. Synthetic fixtures, rolled back. 1375: a per-merchant delivery fee is refused (DELIVERY_FEE_FIXED); min_order/minutes still land.
 BEGIN;
 CREATE TEMP TABLE t592 AS SELECT gen_random_uuid() owner_id, gen_random_uuid() admin_id, gen_random_uuid() plain_id, gen_random_uuid() m_id, gen_random_uuid() region_a;
 INSERT INTO auth.users(id,email,raw_user_meta_data)
@@ -38,13 +38,15 @@ DO $$ DECLARE t record; BEGIN
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'ZZ592%' THEN RAISE; END IF; END;
   BEGIN PERFORM public.admin_update_merchant_delivery_policy(t.m_id); RAISE EXCEPTION 'ZZ592f' USING ERRCODE='ZZ592';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'ZZ592%' THEN RAISE; END IF; END;
-  PERFORM public.admin_update_merchant_delivery_policy(t.m_id, 20, 50, 45, 'zz592 test');
+  BEGIN PERFORM public.admin_update_merchant_delivery_policy(t.m_id, 20, 50, 45, 'zz592 test'); RAISE EXCEPTION 'ZZ592g' USING ERRCODE='ZZ592';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'ZZ592%' THEN RAISE; END IF; END;
+  PERFORM public.admin_update_merchant_delivery_policy(t.m_id, NULL, 50, 45, 'zz592 test');
 END $$;
 RESET ROLE;
 DO $$ DECLARE t record; BEGIN
   SELECT * INTO t FROM t592;
-  ASSERT EXISTS (SELECT 1 FROM public.merchants WHERE id=t.m_id AND delivery_fee=20 AND min_order=50 AND delivery_time_min=45), '592: valid change not applied (or refused change leaked)';
-  ASSERT (SELECT count(*) FROM public.audit_log WHERE action='MERCHANT_DELIVERY_POLICY_UPDATE' AND resource_id=t.m_id::text AND actor=t.owner_id AND (before->>'delivery_fee')::numeric=15 AND (after->>'delivery_fee')::numeric=20)=1, '592: audit row missing';
+  ASSERT EXISTS (SELECT 1 FROM public.merchants WHERE id=t.m_id AND delivery_fee=15 AND min_order=50 AND delivery_time_min=45), '592: valid change not applied (or refused change leaked)';
+  ASSERT (SELECT count(*) FROM public.audit_log WHERE action='MERCHANT_DELIVERY_POLICY_UPDATE' AND resource_id=t.m_id::text AND actor=t.owner_id AND (before->>'delivery_fee')::numeric=15 AND (after->>'delivery_fee')::numeric=15)=1, '592: audit row missing';
   ASSERT NOT has_function_privilege('anon','public.admin_update_merchant_delivery_policy(uuid,numeric,numeric,integer,text)','execute'), '592: anon can execute';
 END $$;
 SELECT 'PASS592: delivery policy RPC gated, bounded, scoped, audited' result;

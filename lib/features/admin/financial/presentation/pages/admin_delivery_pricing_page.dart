@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:delwaqty/shared/widgets/genie_art.dart';
@@ -5,70 +7,136 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:delwaqty/core/errors/app_error_text.dart';
-import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/units/selling_units.dart' show roundEgp;
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 
-/// Rows of `delivery_pricing`, read by admins. RLS ("delivery_pricing admin
-/// manage") already limits writes to country admins, so no DB change is needed.
-final adminDeliveryPricingRowsProvider =
-    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
-      final rows = await ref
-          .watch(supabaseClientProvider)
-          .from('delivery_pricing')
-          .select()
-          .order('service_type');
-      return List<Map<String, dynamic>>.from(rows as List);
-    });
+/// Delivery-fee pricing is set by the platform admin only (1375). The page
+/// reads the current mode and automatic rate through
+/// `admin_get_delivery_pricing_config`; every write goes through the admin
+/// RPCs so the server stays the single source of truth for permission,
+/// bounds and the 15 EGP floor.
 
-/// True for the owner and country-level admins, the only roles RLS lets write
-/// `delivery_pricing`. Regional admins can read but not edit.
-final adminCanEditDeliveryPricingProvider = FutureProvider.autoDispose<bool>((
-  ref,
-) async {
-  final client = ref.watch(supabaseClientProvider);
-  final uid = client.auth.currentUser?.id;
-  if (uid == null) return false;
-  try {
-    final res = await client.rpc(
-      '_is_country_admin_uid',
-      params: {'p_uid': uid},
-    );
-    return res == true;
-  } catch (_) {
-    return false;
-  }
-});
+const String kPricingModeManual = 'manual';
+const String kPricingModeGoogleAuto = 'google_auto';
 
-/// Thrown when an update touched no row (RLS denied the write).
-class DeliveryPricingNotSavedException implements Exception {
-  const DeliveryPricingNotSavedException();
+/// The delivery fee never drops below this, in either mode.
+const double kDeliveryMinimumFee = 15;
+const double kMaxPricingFee = 500;
+const double kMaxPricingPerKm = 50;
+
+/// Current pricing configuration as read from the server.
+class DeliveryPricingConfig {
+  const DeliveryPricingConfig({
+    required this.mode,
+    required this.manualPrice,
+    required this.baseFee,
+    required this.perKm,
+    required this.minimumFee,
+  });
+
+  final String mode;
+  final double manualPrice;
+  final double baseFee;
+  final double perKm;
+  final double minimumFee;
+
+  bool get isManual => mode != kPricingModeGoogleAuto;
 }
 
-/// Writes one pricing row. Throws [DeliveryPricingNotSavedException] when no
-/// row was updated: RLS hides rows the caller may not write, so a denied
-/// write returns an empty list instead of an error.
-typedef DeliveryPricingSaver = Future<Map<String, dynamic>> Function(
-  String serviceType,
-  Map<String, dynamic> data,
-);
+/// One manual pricing rule: a fixed fee for one shop or one region.
+class DeliveryPricingRule {
+  const DeliveryPricingRule({
+    required this.id,
+    required this.scopeType,
+    required this.amount,
+    required this.isActive,
+    this.merchantId,
+    this.merchantName,
+    this.regionId,
+    this.regionNameAr,
+    this.regionType,
+  });
 
-final deliveryPricingSaverProvider = Provider<DeliveryPricingSaver>((ref) {
-  final client = ref.watch(supabaseClientProvider);
-  return (serviceType, data) async {
-    // updated_at is set by the database, not the device clock.
-    final updated = await client
-        .from('delivery_pricing')
-        .update(data)
-        .eq('service_type', serviceType)
-        .select();
-    final rows = updated as List;
-    if (rows.isEmpty) throw const DeliveryPricingNotSavedException();
-    return Map<String, dynamic>.from(rows.first as Map);
+  factory DeliveryPricingRule.fromJson(Map<String, dynamic> json) {
+    return DeliveryPricingRule(
+      id: '${json['id']}',
+      scopeType: '${json['scope_type']}',
+      amount: (json['amount'] as num?)?.toDouble() ?? 0,
+      isActive: json['is_active'] as bool? ?? true,
+      merchantId: json['merchant_id'] as String?,
+      merchantName: json['merchant_name'] as String?,
+      regionId: json['region_id'] as String?,
+      regionNameAr: json['region_name_ar'] as String?,
+      regionType: json['region_type'] as String?,
+    );
+  }
+
+  final String id;
+
+  /// 'shop' or 'region'.
+  final String scopeType;
+  final double amount;
+  final bool isActive;
+  final String? merchantId;
+  final String? merchantName;
+  final String? regionId;
+  final String? regionNameAr;
+
+  /// Region type code (governorate, markaz, city, village, ...).
+  final String? regionType;
+
+  bool get isShop => scopeType == 'shop';
+
+  String get displayName =>
+      isShop ? (merchantName ?? '') : (regionNameAr ?? '');
+}
+
+/// Display order mirrors server precedence: shop first, then the deepest
+/// region units, then the wider ones, then governorate. Lower sorts first.
+/// The depth bands follow the geo levels the resolver walks (513: village/
+/// area deepest, markaz/district/new_city above them, governorate last);
+/// ezba/nagaa rank with village — they are sub-village units and keep the
+/// right band if pricing search ever offers them.
+int rulePrecedenceRank(DeliveryPricingRule rule) {
+  if (rule.isShop) return 0;
+  return switch (rule.regionType) {
+    'village' || 'area' || 'ezba' || 'nagaa' => 1,
+    'city' || 'district' || 'new_city' || 'markaz' => 2,
+    'governorate' => 3,
+    _ => 4,
   };
-});
+}
+
+List<DeliveryPricingRule> sortRulesByPrecedence(
+  List<DeliveryPricingRule> rules,
+) {
+  final sorted = [...rules];
+  sorted.sort((a, b) {
+    final byRank = rulePrecedenceRank(a).compareTo(rulePrecedenceRank(b));
+    if (byRank != 0) return byRank;
+    return a.displayName.compareTo(b.displayName);
+  });
+  return sorted;
+}
+
+/// A search hit for the rule form: a shop or a region.
+class PricingTargetOption {
+  const PricingTargetOption({
+    required this.id,
+    required this.name,
+    this.regionType,
+    this.parentNameAr,
+  });
+
+  final String id;
+  final String name;
+  final String? regionType;
+  final String? parentNameAr;
+}
 
 /// Maps Arabic-Indic and Persian digits to ASCII and resolves the decimal
 /// separator. A comma or Arabic comma counts as a decimal point only when it
@@ -98,76 +166,214 @@ String? normalizePricingNumber(String v) {
   return t.replaceFirst(',', '.');
 }
 
-const double kMaxPricingFee = 500;
-const double kMaxPricingPerUnit = 50;
-const double kMaxPricingMultiplier = 3;
-
-/// Fare for [km] and [kg] at standard priority, same formula as the server.
-double sampleDeliveryFare(
-  Map<String, dynamic> p, {
-  double km = 5,
-  double kg = 1,
-}) {
-  final fee =
-      (p['base_fee'] as double) +
-      (p['per_km'] as double) * km +
-      (p['per_kg'] as double) * kg;
-  final min = p['minimum_fee'] as double;
-  // The server rounds `numeric` with round(x, 2), halves away from zero.
-  // `double.parse(...toStringAsFixed(2))` rounded the binary double instead and
-  // charged a piastre less on an exact half.
-  return roundMoney(fee < min ? min : fee);
+double? _parseNumber(String v) {
+  final n = normalizePricingNumber(v);
+  if (n == null) return null;
+  final parsed = double.tryParse(n);
+  return (parsed == null || !parsed.isFinite) ? null : parsed;
 }
 
-/// Validates and parses the edited values. Returns null when invalid.
-Map<String, dynamic>? parseDeliveryPricingInput({
+/// A manual fee (default price or rule amount). The 15 EGP floor is a hard
+/// minimum, so a lower entry is rejected here instead of being silently
+/// raised by the server.
+double? parseManualFee(String v) {
+  final parsed = _parseNumber(v);
+  if (parsed == null || parsed < kDeliveryMinimumFee) return null;
+  if (parsed > kMaxPricingFee) return null;
+  return parsed;
+}
+
+/// The automatic rate for the food_delivery row. Returns null when invalid.
+({double baseFee, double perKm})? parseAutoRate({
   required String baseFee,
   required String perKm,
-  required String perKg,
-  required String minimumFee,
-  required String priorityMultiplier,
-  required String expressMultiplier,
-  required bool isActive,
 }) {
-  double? p(String v) {
-    final n = normalizePricingNumber(v);
-    return n == null ? null : double.tryParse(n);
-  }
-
-  final b = p(baseFee);
-  final km = p(perKm);
-  final kg = p(perKg);
-  final mn = p(minimumFee);
-  final pr = p(priorityMultiplier);
-  final ex = p(expressMultiplier);
-  if ([b, km, kg, mn, pr, ex].any((v) => v == null || !v.isFinite)) {
-    return null;
-  }
-  if (b! < 0 || b > kMaxPricingFee || mn! < 0 || mn > kMaxPricingFee) {
-    return null;
-  }
-  if (km! < 0 ||
-      km > kMaxPricingPerUnit ||
-      kg! < 0 ||
-      kg > kMaxPricingPerUnit) {
-    return null;
-  }
-  if (pr! < 1 ||
-      pr > kMaxPricingMultiplier ||
-      ex! < 1 ||
-      ex > kMaxPricingMultiplier) {
-    return null;
-  }
-  return {
-    'base_fee': b,
-    'per_km': km,
-    'per_kg': kg,
-    'minimum_fee': mn,
-    'priority_multiplier': pr,
-    'express_multiplier': ex,
-    'is_active': isActive,
-  };
+  final base = _parseNumber(baseFee);
+  final km = _parseNumber(perKm);
+  if (base == null || km == null) return null;
+  if (base < 0 || base > kMaxPricingFee) return null;
+  if (km < 0 || km > kMaxPricingPerKm) return null;
+  return (baseFee: base, perKm: km);
 }
+
+/// Automatic fare for a road distance, same formula as the server:
+/// max(15, base + per_km x km).
+double autoDeliveryFare({
+  required double baseFee,
+  required double perKm,
+  required double km,
+}) {
+  final fee = baseFee + perKm * km;
+  final floored = fee < kDeliveryMinimumFee ? kDeliveryMinimumFee : fee;
+  return roundEgp(floored);
+}
+
+/// Writes, as injectable functions so tests can drive the page without a
+/// server. Each maps 1:1 to an admin RPC.
+class DeliveryPricingActions {
+  const DeliveryPricingActions({
+    required this.setMode,
+    required this.upsertRule,
+    required this.deleteRule,
+    required this.searchMerchants,
+    required this.searchRegions,
+    required this.setAutoRate,
+  });
+
+  /// admin_set_delivery_pricing(p_mode, p_price).
+  final Future<void> Function(String mode, double price) setMode;
+
+  /// admin_upsert_delivery_pricing_rule(p_scope_type, p_merchant_id,
+  /// p_region_id, p_amount). Shop scope passes merchantId only, region
+  /// scope passes regionId only.
+  final Future<void> Function({
+    required String scopeType,
+    String? merchantId,
+    String? regionId,
+    required double amount,
+  })
+  upsertRule;
+
+  /// admin_delete_delivery_pricing_rule(p_id).
+  final Future<void> Function(String id) deleteRule;
+
+  /// admin_search_pricing_merchants(p_query), at most 20 rows.
+  final Future<List<PricingTargetOption>> Function(String query)
+  searchMerchants;
+
+  /// admin_search_pricing_regions(p_query), at most 20 rows.
+  final Future<List<PricingTargetOption>> Function(String query) searchRegions;
+
+  /// admin_set_delivery_auto_rate(p_base_fee, p_per_km).
+  final Future<void> Function(double baseFee, double perKm) setAutoRate;
+}
+
+final deliveryPricingActionsProvider = Provider<DeliveryPricingActions>((ref) {
+  final client = ref.watch(supabaseClientProvider);
+  return DeliveryPricingActions(
+    setMode: (mode, price) async {
+      await client.rpc(
+        'admin_set_delivery_pricing',
+        params: {'p_mode': mode, 'p_price': price},
+      );
+    },
+    upsertRule:
+        ({required scopeType, merchantId, regionId, required amount}) async {
+          await client.rpc(
+            'admin_upsert_delivery_pricing_rule',
+            params: {
+              'p_scope_type': scopeType,
+              'p_merchant_id': merchantId,
+              'p_region_id': regionId,
+              'p_amount': amount,
+            },
+          );
+        },
+    deleteRule: (id) async {
+      await client.rpc(
+        'admin_delete_delivery_pricing_rule',
+        params: {'p_id': id},
+      );
+    },
+    searchMerchants: (query) async {
+      final res = await client.rpc(
+        'admin_search_pricing_merchants',
+        params: {'p_query': query},
+      );
+      return [
+        for (final row in (res as List? ?? const []))
+          PricingTargetOption(
+            id: '${(row as Map)['id']}',
+            name: '${row['name'] ?? ''}',
+          ),
+      ];
+    },
+    searchRegions: (query) async {
+      final res = await client.rpc(
+        'admin_search_pricing_regions',
+        params: {'p_query': query},
+      );
+      return [
+        for (final row in (res as List? ?? const []))
+          PricingTargetOption(
+            id: '${(row as Map)['id']}',
+            name: '${row['name_ar'] ?? ''}',
+            regionType: row['type'] as String?,
+            parentNameAr: row['parent_name_ar'] as String?,
+          ),
+      ];
+    },
+    setAutoRate: (baseFee, perKm) async {
+      await client.rpc(
+        'admin_set_delivery_auto_rate',
+        params: {'p_base_fee': baseFee, 'p_per_km': perKm},
+      );
+    },
+  );
+});
+
+final adminDeliveryPricingConfigProvider =
+    FutureProvider.autoDispose<DeliveryPricingConfig>((ref) async {
+      final client = ref.watch(supabaseClientProvider);
+      // Read through the RPC: the delivery_pricing table policy admits
+      // only country admins, so a direct select silently fell back to
+      // defaults for other admins. The RPC returns the real config to
+      // any admin; writes stay behind the server gate.
+      final res = await client.rpc('admin_get_delivery_pricing_config');
+      final row = res is Map ? Map<String, dynamic>.from(res) : null;
+      double numOf(String key, double fallback) =>
+          (row?[key] as num?)?.toDouble() ?? fallback;
+      return DeliveryPricingConfig(
+        mode: row?['mode'] as String? ?? kPricingModeManual,
+        manualPrice: numOf('manual_price', kDeliveryMinimumFee),
+        baseFee: numOf('base_fee', 0),
+        perKm: numOf('per_km', 0),
+        minimumFee: numOf('minimum_fee', kDeliveryMinimumFee),
+      );
+    });
+
+final adminDeliveryPricingRulesProvider =
+    FutureProvider.autoDispose<List<DeliveryPricingRule>>((ref) async {
+      final res = await ref
+          .watch(supabaseClientProvider)
+          .rpc('admin_list_delivery_pricing_rules');
+      final rules = [
+        for (final row in (res as List? ?? const []))
+          DeliveryPricingRule.fromJson(Map<String, dynamic>.from(row as Map)),
+      ];
+      return sortRulesByPrecedence(rules);
+    });
+
+/// True exactly when the server gate (SETTINGS_EDIT at platform scope)
+/// lets this admin write pricing. The predicate lives on the server
+/// (admin_can_edit_delivery_pricing) so the page and the RPCs can never
+/// disagree about who may edit.
+final adminCanEditDeliveryPricingProvider = FutureProvider.autoDispose<bool>((
+  ref,
+) async {
+  final client = ref.watch(supabaseClientProvider);
+  if (client.auth.currentUser == null) return false;
+  try {
+    final res = await client.rpc('admin_can_edit_delivery_pricing');
+    return res == true;
+  } catch (_) {
+    return false;
+  }
+});
+
+String regionTypeLabel(AppLocalizations l10n, String? code) => switch (code) {
+  'country' => l10n.regionCountry,
+  'governorate' => l10n.regionGovernorate,
+  'markaz' => l10n.regionCenter,
+  'district' => l10n.regionDistrict,
+  'city' => l10n.regionCity,
+  'new_city' => l10n.regionNewCity,
+  'village' => l10n.regionVillage,
+  'area' => l10n.regionArea,
+  'ezba' => l10n.regionEzba,
+  'nagaa' => l10n.regionNagaa,
+  _ => code ?? '',
+};
 
 class AdminDeliveryPricingPage extends ConsumerWidget {
   const AdminDeliveryPricingPage({super.key});
@@ -175,7 +381,7 @@ class AdminDeliveryPricingPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final rows = ref.watch(adminDeliveryPricingRowsProvider);
+    final config = ref.watch(adminDeliveryPricingConfigProvider);
     final canEdit =
         ref.watch(adminCanEditDeliveryPricingProvider).value ?? false;
     return Scaffold(
@@ -185,11 +391,14 @@ class AdminDeliveryPricingPage extends ConsumerWidget {
           IconButton(
             tooltip: l10n.refresh,
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: () => ref.invalidate(adminDeliveryPricingRowsProvider),
+            onPressed: () {
+              ref.invalidate(adminDeliveryPricingConfigProvider);
+              ref.invalidate(adminDeliveryPricingRulesProvider);
+            },
           ),
         ],
       ),
-      body: rows.when(
+      body: config.when(
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => PremiumEmptyState(
           art: GenieKind.error,
@@ -197,7 +406,7 @@ class AdminDeliveryPricingPage extends ConsumerWidget {
           title: l10n.error,
           message: appErrorText(context, e),
         ),
-        data: (list) => ListView(
+        data: (cfg) => ListView(
           padding: const EdgeInsets.all(12),
           children: [
             Padding(
@@ -216,12 +425,11 @@ class AdminDeliveryPricingPage extends ConsumerWidget {
                       ?.copyWith(color: Theme.of(context).colorScheme.error),
                 ),
               ),
-            for (final row in list)
-              _PricingCard(
-                key: ValueKey(row['service_type']),
-                row: row,
-                canEdit: canEdit,
-              ),
+            _ModeCard(config: cfg, canEdit: canEdit),
+            const SizedBox(height: 12),
+            _ManualRulesCard(isActiveMode: cfg.isManual, canEdit: canEdit),
+            const SizedBox(height: 12),
+            _AutoRateCard(config: cfg, canEdit: canEdit),
           ],
         ),
       ),
@@ -229,91 +437,670 @@ class AdminDeliveryPricingPage extends ConsumerWidget {
   }
 }
 
-class _PricingCard extends ConsumerStatefulWidget {
-  const _PricingCard({super.key, required this.row, required this.canEdit});
-  final Map<String, dynamic> row;
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title, this.isActiveMode = false});
+
+  final String title;
+  final bool isActiveMode;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        Expanded(child: Text(title, style: theme.textTheme.titleMedium)),
+        if (isActiveMode)
+          Chip(
+            avatar: const Icon(Icons.check_circle_rounded, size: 16),
+            label: Text(l10n.adminPricingActiveSection),
+            visualDensity: VisualDensity.compact,
+          ),
+      ],
+    );
+  }
+}
+
+class _ModeCard extends ConsumerStatefulWidget {
+  const _ModeCard({required this.config, required this.canEdit});
+
+  final DeliveryPricingConfig config;
   final bool canEdit;
 
   @override
-  ConsumerState<_PricingCard> createState() => _PricingCardState();
+  ConsumerState<_ModeCard> createState() => _ModeCardState();
 }
 
-class _PricingCardState extends ConsumerState<_PricingCard> {
-  late final Map<String, TextEditingController> _c;
-  late bool _active;
+class _ModeCardState extends ConsumerState<_ModeCard> {
+  late String _mode;
+  late final TextEditingController _price;
   bool _saving = false;
-
-  static const _fields = [
-    'base_fee',
-    'per_km',
-    'per_kg',
-    'minimum_fee',
-    'priority_multiplier',
-    'express_multiplier',
-  ];
 
   @override
   void initState() {
     super.initState();
-    _c = {
-      for (final f in _fields)
-        f: TextEditingController(text: '${widget.row[f] ?? 0}'),
-    };
-    _active = widget.row['is_active'] as bool? ?? true;
+    _mode = widget.config.mode;
+    _price = TextEditingController(
+      text: _formatAmount(widget.config.manualPrice),
+    );
+  }
+
+  @override
+  void didUpdateWidget(_ModeCard old) {
+    super.didUpdateWidget(old);
+    if (!_saving) {
+      _mode = widget.config.mode;
+      _price.text = _formatAmount(widget.config.manualPrice);
+    }
   }
 
   @override
   void dispose() {
-    for (final c in _c.values) {
+    _price.dispose();
+    super.dispose();
+  }
+
+  void _revertToSaved() {
+    setState(() {
+      _mode = widget.config.mode;
+      _price.text = _formatAmount(widget.config.manualPrice);
+    });
+  }
+
+  Future<void> _apply(String mode) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final price = parseManualFee(_price.text);
+    if (price == null) {
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.adminPricingAmountInvalid)),
+      );
+      _revertToSaved();
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.adminPricingConfirmModeTitle),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              mode == kPricingModeGoogleAuto
+                  ? l10n.adminPricingConfirmModeAuto
+                  : l10n.adminPricingConfirmModeManual,
+            ),
+            const SizedBox(height: 8),
+            Text(l10n.adminPricingConfirmNewOnly),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.save),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) {
+      _revertToSaved();
+      return;
+    }
+    setState(() {
+      _mode = mode;
+      _saving = true;
+    });
+    try {
+      await ref.read(deliveryPricingActionsProvider).setMode(mode, price);
+      ref.invalidate(adminDeliveryPricingConfigProvider);
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.adminPricingSaved)),
+      );
+    } catch (e) {
+      _revertToSaved();
+      if (mounted) {
+        messenger.showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final editable = widget.canEdit && !_saving;
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SectionHeader(title: l10n.adminPricingModeTitle),
+          const SizedBox(height: 8),
+          Text(
+            l10n.adminPricingModeCurrent(
+              _mode == kPricingModeGoogleAuto
+                  ? l10n.adminPricingModeAuto
+                  : l10n.adminPricingModeManual,
+            ),
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<String>(
+              segments: [
+                ButtonSegment(
+                  value: kPricingModeManual,
+                  icon: const Icon(Icons.tune_rounded),
+                  label: Text(l10n.adminPricingModeManual),
+                ),
+                ButtonSegment(
+                  value: kPricingModeGoogleAuto,
+                  icon: const Icon(Icons.route_rounded),
+                  label: Text(l10n.adminPricingModeAuto),
+                ),
+              ],
+              selected: {_mode},
+              onSelectionChanged: editable
+                  ? (selection) => _apply(selection.first)
+                  : null,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _mode == kPricingModeGoogleAuto
+                ? l10n.adminPricingModeAutoHint
+                : l10n.adminPricingModeManualHint,
+            style: theme.textTheme.bodySmall,
+          ),
+          if (_mode == kPricingModeManual) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: _price,
+              enabled: editable,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: l10n.adminPricingDefaultPrice,
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: editable ? () => _apply(_mode) : null,
+                child: _saving
+                    ? const SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(l10n.save),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ManualRulesCard extends ConsumerStatefulWidget {
+  const _ManualRulesCard({required this.isActiveMode, required this.canEdit});
+
+  final bool isActiveMode;
+  final bool canEdit;
+
+  @override
+  ConsumerState<_ManualRulesCard> createState() => _ManualRulesCardState();
+}
+
+class _ManualRulesCardState extends ConsumerState<_ManualRulesCard> {
+  String _scope = 'shop';
+  final _search = TextEditingController();
+  final _amount = TextEditingController();
+  PricingTargetOption? _selected;
+  List<PricingTargetOption> _results = const [];
+
+  /// The hits the current selection was picked from. Deleting the chip
+  /// restores them at once and re-runs the same query, so the admin lands
+  /// back on their search instead of a false "no results".
+  List<PricingTargetOption> _resultsBeforeSelect = const [];
+  bool _searching = false;
+  bool _saving = false;
+  Timer? _debounce;
+  int _searchToken = 0;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
+    _amount.dispose();
+    super.dispose();
+  }
+
+  void _onQueryChanged(String query) {
+    _debounce?.cancel();
+    final token = ++_searchToken;
+    if (query.trim().length < 2) {
+      setState(() => _results = const []);
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 300), () async {
+      setState(() => _searching = true);
+      try {
+        final actions = ref.read(deliveryPricingActionsProvider);
+        final results = _scope == 'shop'
+            ? await actions.searchMerchants(query.trim())
+            : await actions.searchRegions(query.trim());
+        if (mounted && token == _searchToken) {
+          setState(() => _results = results);
+        }
+      } catch (_) {
+        if (mounted && token == _searchToken) {
+          setState(() => _results = const []);
+        }
+      } finally {
+        if (mounted && token == _searchToken) {
+          setState(() => _searching = false);
+        }
+      }
+    });
+  }
+
+  Future<void> _addRule() async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final selected = _selected;
+    if (selected == null) {
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.adminPricingSelectTarget)),
+      );
+      return;
+    }
+    final amount = parseManualFee(_amount.text);
+    if (amount == null) {
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.adminPricingAmountInvalid)),
+      );
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await ref
+          .read(deliveryPricingActionsProvider)
+          .upsertRule(
+            scopeType: _scope,
+            merchantId: _scope == 'shop' ? selected.id : null,
+            regionId: _scope == 'region' ? selected.id : null,
+            amount: amount,
+          );
+      ref.invalidate(adminDeliveryPricingRulesProvider);
+      if (mounted) {
+        setState(() {
+          _selected = null;
+          _results = const [];
+          _resultsBeforeSelect = const [];
+          _search.clear();
+          _amount.clear();
+        });
+      }
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.adminPricingRuleSaved)),
+      );
+    } catch (e) {
+      if (mounted) {
+        messenger.showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _deleteRule(DeliveryPricingRule rule) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.adminPricingDeleteRuleTitle),
+        content: Text(l10n.adminPricingDeleteRuleBody(rule.displayName)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.delete),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await ref.read(deliveryPricingActionsProvider).deleteRule(rule.id);
+      ref.invalidate(adminDeliveryPricingRulesProvider);
+      messenger.showTrackedSnackBar(
+        SnackBar(content: Text(l10n.adminPricingRuleDeleted)),
+      );
+    } catch (e) {
+      if (mounted) {
+        messenger.showTrackedSnackBar(
+          SnackBar(content: Text(appErrorText(context, e))),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final rules = ref.watch(adminDeliveryPricingRulesProvider);
+    final editable = widget.canEdit && !_saving;
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SectionHeader(
+            title: l10n.adminPricingRulesTitle,
+            isActiveMode: widget.isActiveMode,
+          ),
+          const SizedBox(height: 8),
+          Text(l10n.adminPricingPrecedence, style: theme.textTheme.bodySmall),
+          const SizedBox(height: 12),
+          rules.when(
+            loading: () => const Center(child: AppLoaderCircular()),
+            error: (e, _) => Text(
+              appErrorText(context, e),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+            data: (list) => list.isEmpty
+                ? Text(
+                    l10n.adminPricingNoRules,
+                    style: theme.textTheme.bodyMedium,
+                  )
+                : Column(
+                    children: [
+                      for (final rule in list)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            rule.isShop
+                                ? Icons.storefront_rounded
+                                : Icons.place_rounded,
+                          ),
+                          title: Text(rule.displayName),
+                          subtitle: Text(
+                            [
+                              if (rule.isShop)
+                                l10n.adminPricingScopeShop
+                              else
+                                regionTypeLabel(l10n, rule.regionType),
+                              if (!rule.isActive) l10n.adminPricingRuleInactive,
+                            ].join(' · '),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                l10n.adminPricingAmountEgp(
+                                  _formatAmount(rule.amount),
+                                ),
+                                style: theme.textTheme.titleSmall,
+                              ),
+                              if (widget.canEdit)
+                                IconButton(
+                                  tooltip: l10n.delete,
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: _saving
+                                      ? null
+                                      : () => _deleteRule(rule),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+          if (widget.canEdit) ...[
+            const Divider(height: 24),
+            SegmentedButton<String>(
+              segments: [
+                ButtonSegment(
+                  value: 'shop',
+                  icon: const Icon(Icons.storefront_rounded),
+                  label: Text(l10n.adminPricingScopeShop),
+                ),
+                ButtonSegment(
+                  value: 'region',
+                  icon: const Icon(Icons.place_rounded),
+                  label: Text(l10n.adminPricingScopeRegion),
+                ),
+              ],
+              selected: {_scope},
+              onSelectionChanged: editable
+                  ? (selection) => setState(() {
+                      _scope = selection.first;
+                      _selected = null;
+                      _results = const [];
+                      _resultsBeforeSelect = const [];
+                      _search.clear();
+                    })
+                  : null,
+            ),
+            const SizedBox(height: 12),
+            if (_selected == null) ...[
+              TextField(
+                controller: _search,
+                enabled: editable,
+                onChanged: _onQueryChanged,
+                decoration: InputDecoration(
+                  labelText: _scope == 'shop'
+                      ? l10n.adminPricingSearchShopHint
+                      : l10n.adminPricingSearchRegionHint,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                  suffixIcon: _searching
+                      ? const SizedBox(
+                          height: 18,
+                          width: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.search_rounded),
+                ),
+              ),
+              if (_results.isNotEmpty)
+                for (final option in _results)
+                  Material(
+                    type: MaterialType.transparency,
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        _scope == 'shop'
+                            ? Icons.storefront_rounded
+                            : Icons.place_rounded,
+                      ),
+                      title: Text(option.name),
+                      subtitle: _scope == 'region'
+                          ? Text(
+                              [
+                                regionTypeLabel(l10n, option.regionType),
+                                if ((option.parentNameAr ?? '').isNotEmpty)
+                                  option.parentNameAr!,
+                              ].join(' · '),
+                            )
+                          : null,
+                      onTap: () => setState(() {
+                        _resultsBeforeSelect = _results;
+                        _selected = option;
+                        _results = const [];
+                      }),
+                    ),
+                  )
+              else if (!_searching && _search.text.trim().length >= 2)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    l10n.adminPricingSearchEmpty,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+            ] else
+              InputChip(
+                avatar: Icon(
+                  _scope == 'shop'
+                      ? Icons.storefront_rounded
+                      : Icons.place_rounded,
+                  size: 18,
+                ),
+                label: Text(
+                  _scope == 'region'
+                      ? '${_selected!.name} · ${regionTypeLabel(l10n, _selected!.regionType)}'
+                      : _selected!.name,
+                ),
+                onDeleted: editable
+                    ? () {
+                        setState(() {
+                          _selected = null;
+                          _results = _resultsBeforeSelect;
+                        });
+                        // Refresh the restored hits with the same query;
+                        // the debounce leaves them on screen meanwhile.
+                        _onQueryChanged(_search.text);
+                      }
+                    : null,
+              ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _amount,
+              enabled: editable,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: l10n.adminPricingRuleAmount,
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: editable ? _addRule : null,
+                child: _saving
+                    ? const SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(l10n.adminPricingAddRule),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AutoRateCard extends ConsumerStatefulWidget {
+  const _AutoRateCard({required this.config, required this.canEdit});
+
+  final DeliveryPricingConfig config;
+  final bool canEdit;
+
+  @override
+  ConsumerState<_AutoRateCard> createState() => _AutoRateCardState();
+}
+
+class _AutoRateCardState extends ConsumerState<_AutoRateCard> {
+  late final TextEditingController _base;
+  late final TextEditingController _perKm;
+  final _exampleKm = TextEditingController(text: '5');
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _base = TextEditingController(text: _formatAmount(widget.config.baseFee));
+    _perKm = TextEditingController(text: _formatAmount(widget.config.perKm));
+    for (final c in [_base, _perKm, _exampleKm]) {
+      c.addListener(_refreshPreview);
+    }
+  }
+
+  @override
+  void didUpdateWidget(_AutoRateCard old) {
+    super.didUpdateWidget(old);
+    if (!_saving) {
+      _base.text = _formatAmount(widget.config.baseFee);
+      _perKm.text = _formatAmount(widget.config.perKm);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_base, _perKm, _exampleKm]) {
+      c.removeListener(_refreshPreview);
       c.dispose();
     }
     super.dispose();
   }
 
-  String _label(AppLocalizations l10n, String f) => switch (f) {
-    'base_fee' => l10n.adminPricingBaseFee,
-    'per_km' => l10n.adminPricingPerKm,
-    'per_kg' => l10n.adminPricingPerKg,
-    'minimum_fee' => l10n.adminPricingMinFee,
-    'priority_multiplier' => l10n.adminPricingPriorityX,
-    _ => l10n.adminPricingExpressX,
-  };
+  void _refreshPreview() => setState(() {});
+
+  void _revertToSaved() {
+    setState(() {
+      _base.text = _formatAmount(widget.config.baseFee);
+      _perKm.text = _formatAmount(widget.config.perKm);
+    });
+  }
 
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final data = parseDeliveryPricingInput(
-      baseFee: _c['base_fee']!.text,
-      perKm: _c['per_km']!.text,
-      perKg: _c['per_kg']!.text,
-      minimumFee: _c['minimum_fee']!.text,
-      priorityMultiplier: _c['priority_multiplier']!.text,
-      expressMultiplier: _c['express_multiplier']!.text,
-      isActive: _active,
-    );
-    if (data == null) {
+    final rate = parseAutoRate(baseFee: _base.text, perKm: _perKm.text);
+    if (rate == null) {
       messenger.showTrackedSnackBar(
-        SnackBar(content: Text(l10n.adminPricingInvalid)),
+        SnackBar(content: Text(l10n.adminPricingAutoInvalid)),
       );
+      _revertToSaved();
       return;
     }
-    final service = widget.row['service_type'] as String;
-    final fare = sampleDeliveryFare(data).toStringAsFixed(2);
+    final fare = autoDeliveryFare(
+      baseFee: rate.baseFee,
+      perKm: rate.perKm,
+      km: 5,
+    ).toStringAsFixed(2);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(l10n.adminPricingConfirmTitle(service)),
+        title: Text(l10n.adminPricingConfirmTitle('food_delivery')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(l10n.adminPricingConfirmSample(fare)),
+            Text(l10n.adminPricingPreviewFare('5', fare)),
             const SizedBox(height: 8),
             Text(l10n.adminPricingConfirmNewOnly),
-            if (!_active) ...[
-              const SizedBox(height: 8),
-              Text(l10n.adminPricingConfirmOff),
-            ],
           ],
         ),
         actions: [
@@ -331,22 +1118,15 @@ class _PricingCardState extends ConsumerState<_PricingCard> {
     if (ok != true || !mounted) return;
     setState(() => _saving = true);
     try {
-      final saved = await ref.read(deliveryPricingSaverProvider)(service, data);
-      if (mounted) {
-        for (final f in _fields) {
-          _c[f]!.text = '${saved[f] ?? 0}';
-        }
-        setState(() => _active = saved['is_active'] as bool? ?? _active);
-      }
-      ref.invalidate(adminDeliveryPricingRowsProvider);
+      await ref
+          .read(deliveryPricingActionsProvider)
+          .setAutoRate(rate.baseFee, rate.perKm);
+      ref.invalidate(adminDeliveryPricingConfigProvider);
       messenger.showTrackedSnackBar(
         SnackBar(content: Text(l10n.adminPricingSaved)),
       );
-    } on DeliveryPricingNotSavedException {
-      messenger.showTrackedSnackBar(
-        SnackBar(content: Text(l10n.adminPricingNotSaved)),
-      );
     } catch (e) {
+      _revertToSaved();
       if (mounted) {
         messenger.showTrackedSnackBar(
           SnackBar(content: Text(appErrorText(context, e))),
@@ -361,70 +1141,85 @@ class _PricingCardState extends ConsumerState<_PricingCard> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '${widget.row['service_type']} (${widget.row['currency'] ?? 'EGP'})',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ),
-                Text(l10n.adminPricingActive, style: theme.textTheme.bodySmall),
-                Switch(
-                  value: _active,
-                  onChanged: _saving
-                      ? null
-                      : (v) => setState(() => _active = v),
-                ),
-              ],
+    final editable = widget.canEdit && !_saving;
+    final rate = parseAutoRate(baseFee: _base.text, perKm: _perKm.text);
+    final km = _parseNumber(_exampleKm.text);
+    final preview = (rate != null && km != null && km >= 0)
+        ? autoDeliveryFare(baseFee: rate.baseFee, perKm: rate.perKm, km: km)
+        : null;
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SectionHeader(
+            title: l10n.adminPricingAutoTitle,
+            isActiveMode: !widget.config.isManual,
+          ),
+          const SizedBox(height: 8),
+          Text(l10n.adminPricingAutoFormula, style: theme.textTheme.bodySmall),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _base,
+            enabled: editable,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: l10n.adminPricingBaseFee,
+              border: const OutlineInputBorder(),
+              isDense: true,
             ),
-            if (!_active)
-              Text(
-                l10n.adminPricingDisableWarning,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            for (final f in _fields)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: TextField(
-                  controller: _c[f],
-                  enabled: widget.canEdit && !_saving,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: _label(l10n, f),
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: (widget.canEdit && !_saving) ? _save : null,
-                child: _saving
-                    ? const SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(l10n.save),
-              ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _perKm,
+            enabled: editable,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: l10n.adminPricingPerKm,
+              border: const OutlineInputBorder(),
+              isDense: true,
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _exampleKm,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: l10n.adminPricingExampleDistance,
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            preview == null
+                ? l10n.adminPricingAutoInvalid
+                : l10n.adminPricingPreviewFare(
+                    _exampleKm.text.trim(),
+                    preview.toStringAsFixed(2),
+                  ),
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: preview == null ? theme.colorScheme.error : null,
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: editable ? _save : null,
+              child: _saving
+                  ? const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(l10n.save),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
+
+String _formatAmount(double v) =>
+    v == v.roundToDouble() ? '${v.toInt()}' : '$v';

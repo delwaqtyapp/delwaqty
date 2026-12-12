@@ -57,7 +57,7 @@ BEGIN
   PERFORM set_config('role','none',true);
   IF (SELECT direct_payment_live FROM public.platform_settings LIMIT 1) THEN RAISE EXCEPTION 'client wrote settings'; END IF;
   PERFORM public._is_owner_uid(ow);
-  UPDATE public.platform_settings SET direct_fee_min = 10, direct_fee_max = 30;
+  UPDATE public.platform_settings SET direct_fee_min = 15, direct_fee_max = 15;
   PERFORM set_config('request.jwt.claim.sub', mo::text, true); PERFORM set_config('role','authenticated',true);
   BEGIN PERFORM public.owner_set_direct_payment_live(true); RAISE EXCEPTION 'merchant set live';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'FORBIDDEN' THEN RAISE; END IF; END;
@@ -140,12 +140,12 @@ BEGIN
   BEGIN PERFORM public.owner_set_direct_payment_limits(10, 30); RAISE EXCEPTION 'merchant set limits';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'FORBIDDEN' THEN RAISE; END IF; END;
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
-  IF NOT (public.owner_set_direct_payment_limits(10, 30)->>'ok')::boolean THEN RAISE EXCEPTION 'owner limits'; END IF;
+  IF NOT (public.owner_set_direct_payment_limits(15, 15)->>'ok')::boolean THEN RAISE EXCEPTION 'owner limits'; END IF;
   IF public.owner_set_direct_payment_limits(30, 10)->>'code' <> 'INVALID_LIMITS' THEN RAISE EXCEPTION 'limits order'; END IF;
   PERFORM set_config('request.jwt.claim.sub', mo::text, true);
   IF public.merchant_propose_delivery_fee(o1, 31)->>'code' <> 'FEE_OUT_OF_RANGE' THEN RAISE EXCEPTION 'high fee'; END IF;
   IF public.merchant_propose_delivery_fee(o1, 9)->>'code' <> 'FEE_OUT_OF_RANGE' THEN RAISE EXCEPTION 'low fee'; END IF;
-  IF NOT (public.merchant_propose_delivery_fee(o1, 25)->>'ok')::boolean THEN RAISE EXCEPTION 'propose'; END IF;
+  IF NOT (public.merchant_propose_delivery_fee(o1, 15)->>'ok')::boolean THEN RAISE EXCEPTION 'propose'; END IF;
   -- the customer cannot accept before the driver does
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   IF public.customer_respond_delivery_total(o1, true)->>'code' <> 'NO_ACCEPTED_QUOTE' THEN RAISE EXCEPTION 'customer before driver'; END IF;
@@ -153,12 +153,12 @@ BEGIN
   IF public.driver_respond_delivery_fee(o1, true)->>'code' <> 'NOT_FOUND' THEN RAISE EXCEPTION 'other driver'; END IF;
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
   v := public.direct_payment_context(o1);
-  IF public.respond_direct_quote(o1,'driver',true,(v->>'quote_id')::uuid,26,NULL)->>'code' IS DISTINCT FROM 'TOTAL_CHANGED' THEN RAISE EXCEPTION 'driver stale fee'; END IF;
-  IF public.respond_direct_quote(o1,'driver',true,gen_random_uuid(),25,NULL)->>'code' IS DISTINCT FROM 'TOTAL_CHANGED' THEN RAISE EXCEPTION 'driver stale quote'; END IF;
-  IF NOT (public.respond_direct_quote(o1,'driver',true,(v->>'quote_id')::uuid,25,NULL)->>'ok')::boolean THEN RAISE EXCEPTION 'driver wrapper accept'; END IF;
+  IF public.respond_direct_quote(o1,'driver',true,(v->>'quote_id')::uuid,16,NULL)->>'code' IS DISTINCT FROM 'TOTAL_CHANGED' THEN RAISE EXCEPTION 'driver stale fee'; END IF;
+  IF public.respond_direct_quote(o1,'driver',true,gen_random_uuid(),15,NULL)->>'code' IS DISTINCT FROM 'TOTAL_CHANGED' THEN RAISE EXCEPTION 'driver stale quote'; END IF;
+  IF NOT (public.respond_direct_quote(o1,'driver',true,(v->>'quote_id')::uuid,15,NULL)->>'ok')::boolean THEN RAISE EXCEPTION 'driver wrapper accept'; END IF;
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   v := public.direct_payment_context(o1);
-  IF (v->>'quote_total')::numeric IS DISTINCT FROM 120 THEN RAISE EXCEPTION 'quote total'; END IF;
+  IF (v->>'quote_total')::numeric IS DISTINCT FROM 110 THEN RAISE EXCEPTION 'quote total'; END IF;
   IF position(payee in v::text)>0 THEN RAISE EXCEPTION 'context leaks payee'; END IF;
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
   v := public.driver_direct_orders();
@@ -167,17 +167,17 @@ BEGIN
   IF jsonb_array_length(public.driver_direct_orders()->'orders')<>0 THEN RAISE EXCEPTION 'foreign driver queue'; END IF;
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   v := public.direct_payment_context(o1);
-  IF public.respond_direct_quote(o1,'customer',true,(v->>'quote_id')::uuid,25,121)->>'code' IS DISTINCT FROM 'TOTAL_CHANGED' THEN RAISE EXCEPTION 'stale total accepted'; END IF;
-  IF public.respond_direct_quote(o1,'customer',true,gen_random_uuid(),25,120)->>'code' IS DISTINCT FROM 'TOTAL_CHANGED' THEN RAISE EXCEPTION 'stale quote accepted'; END IF;
-  IF public.respond_direct_quote(o1,'customer',true,(v->>'quote_id')::uuid,26,120)->>'code' IS DISTINCT FROM 'TOTAL_CHANGED' THEN RAISE EXCEPTION 'stale fee accepted'; END IF;
-  v := public.respond_direct_quote(o1,'customer',true,(v->>'quote_id')::uuid,25,120);
-  -- 110 - 15 + 25
-  IF NOT (v->>'ok')::boolean OR (v->>'total')::numeric <> 120 OR (v->>'delivery_fee')::numeric <> 25 THEN RAISE EXCEPTION 'accept: %', v; END IF;
+  IF public.respond_direct_quote(o1,'customer',true,(v->>'quote_id')::uuid,15,111)->>'code' IS DISTINCT FROM 'TOTAL_CHANGED' THEN RAISE EXCEPTION 'stale total accepted'; END IF;
+  IF public.respond_direct_quote(o1,'customer',true,gen_random_uuid(),15,110)->>'code' IS DISTINCT FROM 'TOTAL_CHANGED' THEN RAISE EXCEPTION 'stale quote accepted'; END IF;
+  IF public.respond_direct_quote(o1,'customer',true,(v->>'quote_id')::uuid,16,110)->>'code' IS DISTINCT FROM 'TOTAL_CHANGED' THEN RAISE EXCEPTION 'stale fee accepted'; END IF;
+  v := public.respond_direct_quote(o1,'customer',true,(v->>'quote_id')::uuid,15,110);
+  -- the quote is the resolved fee (1375), so the total stays 110
+  IF NOT (v->>'ok')::boolean OR (v->>'total')::numeric <> 110 OR (v->>'delivery_fee')::numeric <> 15 THEN RAISE EXCEPTION 'accept: %', v; END IF;
   IF public.customer_respond_delivery_total(o1, true)->>'code' <> 'INVALID_STATE' THEN RAISE EXCEPTION 'double accept'; END IF;
 
   -- payee: only the customer, and the total shown equals the stored order
   v := public.direct_payment_payee(o1);
-  IF v->>'payee' <> payee OR (v->>'total')::numeric <> 120 THEN RAISE EXCEPTION 'payee: %', v; END IF;
+  IF v->>'payee' <> payee OR (v->>'total')::numeric <> 110 THEN RAISE EXCEPTION 'payee: %', v; END IF;
   PERFORM set_config('request.jwt.claim.sub', c2::text, true);
   IF public.direct_payment_payee(o1)->>'code' <> 'NOT_FOUND' THEN RAISE EXCEPTION 'payee to other'; END IF;
   FOREACH v_err IN ARRAY ARRAY[mo::text, du::text, ow::text] LOOP
@@ -187,12 +187,12 @@ BEGIN
   END LOOP;
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   PERFORM set_config('role','none',true);
-  UPDATE public.orders SET total_amount = 121 WHERE id = o1;
+  UPDATE public.orders SET total_amount = 111 WHERE id = o1;
   PERFORM set_config('role','authenticated',true);
   IF public.direct_payment_payee(o1)->>'code' <> 'TOTAL_CHANGED' THEN RAISE EXCEPTION 'tamper not caught'; END IF;
   IF public.customer_mark_paid(o1)->>'code' <> 'TOTAL_CHANGED' THEN RAISE EXCEPTION 'tamper mark'; END IF;
   PERFORM set_config('role','none',true);
-  UPDATE public.orders SET total_amount = 120 WHERE id = o1;
+  UPDATE public.orders SET total_amount = 110 WHERE id = o1;
   PERFORM set_config('role','authenticated',true);
 
   -- paid -> merchant confirms (replay safe, others refused)
@@ -211,7 +211,7 @@ BEGIN
   -- dispute path on a second order: not received -> owner resolves, nobody else can
   IF NOT (public.start_direct_payment(o2, m1)->>'ok')::boolean THEN RAISE EXCEPTION 'start 2'; END IF;
   PERFORM set_config('request.jwt.claim.sub', mo::text, true);
-  PERFORM public.merchant_propose_delivery_fee(o2, 12);
+  PERFORM public.merchant_propose_delivery_fee(o2, 15);
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
   PERFORM public.driver_respond_delivery_fee(o2, true);
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
@@ -281,7 +281,7 @@ BEGIN
     PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
     PERFORM public.start_direct_payment(o7, m1);
     PERFORM set_config('request.jwt.claim.sub', mo::text, true);
-    PERFORM public.merchant_propose_delivery_fee(o7, 20);
+    PERFORM public.merchant_propose_delivery_fee(o7, 15);
     PERFORM set_config('request.jwt.claim.sub', du::text, true);
     PERFORM public.driver_respond_delivery_fee(o7, true);
     PERFORM set_config('role','none',true);

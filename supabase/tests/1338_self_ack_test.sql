@@ -11,9 +11,16 @@
 -- case's route is the one the decision names: objection to admin review.
 --
 -- Proves: owner == driver cannot acknowledge (refused, still pending, no
--- credit); his objection still opens admin review; an admin accept after
--- the objection executes exactly once; and a later self-acknowledgement
--- attempt still moves nothing.
+-- credit); his objection still opens admin review; and then - security
+-- HOLD F1-b on #1899 - a third admin's accept is refused CIRCULAR_CLAIM
+-- with no credit and the state unchanged, because when both sides are one
+-- person there is no arm's-length dispute to execute: the arrival
+-- evidence, the cancel and the objection are all self-supplied, and
+-- execution would credit 15 of real earnings against a 20 debt the debit
+-- still refuses to collect (INSURANCE_NOT_LIVE). Reject is the only admin
+-- decision left for such a row, and it still records. The admin surfaces
+-- expose the circularity (driver_user_id beside owner_user_id) so the
+-- reviewing admin can see claimant and charged party are the same user.
 --
 -- Fixtures roll back.
 BEGIN;
@@ -92,29 +99,52 @@ BEGIN
   ASSERT NOT EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = o1),
     '1338 H5: an acknowledgement attempt during review credited the captain';
 
-  -- ── the admin accept executes exactly once ────────────────────────────────
+  -- ── the circularity is visible to the reviewing admin (F1-b) ─────────────
+  PERFORM set_config('request.jwt.claim.sub', au::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  SELECT count(*) INTO n FROM public.admin_list_merchant_penalties('disputed') a
+   WHERE a.id = pen AND a.owner_user_id = sd AND a.driver_user_id = sd;
+  ASSERT n = 1,
+    '1338 F1-b: the admin list must expose owner and driver user ids so a circular claim is visible, found '||n;
+  PERFORM set_config('role', 'none', true);
+  ASSERT (SELECT driver_user_id FROM public.merchant_penalties_pending_review WHERE id = pen) = sd,
+    '1338 F1-b: the pending-review queue must expose the driver user id beside the owner';
+
+  -- ── a third admin's accept is refused: the claim is circular (F1-b) ──────
   PERFORM set_config('request.jwt.claim.sub', au::text, true);
   PERFORM set_config('role', 'authenticated', true);
   v := public.admin_decide_merchant_penalty(pen, 'accept', 'evidence checked by admin');
-  ASSERT COALESCE((v->>'ok')::boolean, false) AND (v->>'code') = 'EXECUTED',
-    '1338 H5: an admin accept after the objection must execute, got '||v::text;
+  ASSERT NOT COALESCE((v->>'ok')::boolean, false) AND (v->>'code') = 'CIRCULAR_CLAIM',
+    '1338 F1-b: an admin accept on a circular claim must be refused, got '||v::text;
   v := public.admin_decide_merchant_penalty(pen, 'accept', 'again');
-  ASSERT COALESCE((v->>'ok')::boolean, false) AND (v->>'code') = 'ALREADY_EXECUTED',
-    '1338 H5: a repeat accept must answer ALREADY_EXECUTED, got '||v::text;
+  ASSERT (v->>'code') = 'CIRCULAR_CLAIM',
+    '1338 F1-b: a repeat accept on a circular claim must stay refused, got '||v::text;
+  PERFORM set_config('role', 'none', true);
+  ASSERT (SELECT state FROM public.merchant_penalties WHERE id = pen) = 'disputed',
+    '1338 F1-b: a refused circular accept moved the penalty state';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = o1),
+    '1338 F1-b: a refused circular accept credited the captain';
+
+  -- ── reject is the one decision left, and it still records ────────────────
+  PERFORM set_config('request.jwt.claim.sub', au::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_decide_merchant_penalty(pen, 'reject', 'claimant and charged party are one user');
+  ASSERT COALESCE((v->>'ok')::boolean, false) AND (v->>'code') = 'REJECTED',
+    '1338 F1-b: an admin reject on a circular claim must record, got '||v::text;
+  v := public.admin_decide_merchant_penalty(pen, 'accept', 'reconsider');
+  ASSERT (v->>'code') = 'ALREADY_DECIDED',
+    '1338 F1-b: a decided circular claim must refuse a late accept, got '||v::text;
   PERFORM set_config('request.jwt.claim.sub', sd::text, true);
   v := public.merchant_ack_merchant_penalty(pen);
   PERFORM set_config('role', 'none', true);
   ASSERT (v->>'code') = 'SELF_ACK_FORBIDDEN',
     '1338 H5: a late self-acknowledgement must stay refused, got '||v::text;
-  SELECT amount INTO amt FROM public.driver_earnings
-   WHERE order_id = o1 AND type = 'cancellation_compensation';
-  ASSERT amt = 15, '1338 H5: the admin accept must credit the captain 15, got '||coalesce(amt::text,'null');
   SELECT count(*) INTO n FROM public.driver_earnings WHERE order_id = o1;
-  ASSERT n = 1, '1338 H5: the captain must hold exactly one credit, found '||n;
-  ASSERT (SELECT state FROM public.merchant_penalties WHERE id = pen) = 'outstanding',
-    '1338 H5: the executed penalty must be outstanding';
+  ASSERT n = 0, '1338 F1-b: a circular claim must never credit the captain, found '||n;
+  ASSERT (SELECT state FROM public.merchant_penalties WHERE id = pen) = 'rejected',
+    '1338 F1-b: the rejected circular penalty must be rejected';
   ASSERT (SELECT decided_by FROM public.merchant_penalties WHERE id = pen) = au,
-    '1338 H5: the execution must record the deciding admin, not the claimant';
+    '1338 F1-b: the rejection must record the deciding admin, not the claimant';
 
   PERFORM set_config('role', 'none', true);
   RAISE NOTICE '1338 H5 self-ack test: all assertions passed';

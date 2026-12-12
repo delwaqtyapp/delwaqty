@@ -5276,18 +5276,6 @@ abstract class AppLocalizations {
   /// **'Bonus'**
   String get bonus;
 
-  /// No description provided for @tip.
-  ///
-  /// In en, this message translates to:
-  /// **'Tip'**
-  String get tip;
-
-  /// No description provided for @tipRecentTransactions.
-  ///
-  /// In en, this message translates to:
-  /// **'Tips (last 20 transactions)'**
-  String get tipRecentTransactions;
-
   /// No description provided for @withdrawalType.
   ///
   /// In en, this message translates to:
@@ -10820,7 +10808,7 @@ abstract class AppLocalizations {
   /// **'Net earnings (recent trips)'**
   String get driverNetEarningsRecent;
 
-  /// Driver financial center: trip rows only, net of commission (excludes bonus, tips and adjustments); the total card is the honest net figure
+  /// Driver financial center: trip rows only, net of commission (excludes bonus and adjustments); the total card is the honest net figure
   ///
   /// In en, this message translates to:
   /// **'Trip earnings (net)'**
@@ -10832,7 +10820,7 @@ abstract class AppLocalizations {
   /// **'Adjustments (corrections)'**
   String get driverEarningsAdjustments;
 
-  /// Driver financial center: trip + bonus + tips + adjustments over all rows (migration 617)
+  /// Driver financial center: trip + bonus + adjustments over all rows (migration 617)
   ///
   /// In en, this message translates to:
   /// **'Total earnings'**

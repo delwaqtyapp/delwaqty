@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Delwaqty.Pos.Core.Catalog;
+using Delwaqty.Pos.Core.Close;
 using Delwaqty.Pos.Core.Sales;
 using Microsoft.Data.Sqlite;
 
@@ -23,6 +24,9 @@ namespace Delwaqty.Pos.Core.Sync
 
         public readonly OutboxStore Outbox;
         public readonly LocalSalesLog Sales;
+        /// <summary>Drawer movements that are not sales (return cash out, debt cash
+        /// in), tagged by shift, for expected cash at close.</summary>
+        public readonly CashMovementsLog CashMovements;
         /// <summary>Unacknowledged commission-less sales (698): the only copy
         /// once the server has pushed them, since it never re-reports them.</summary>
         public readonly CommissionMissingStore CommissionMissing;
@@ -51,6 +55,7 @@ namespace Delwaqty.Pos.Core.Sync
             {
                 Outbox = new OutboxStore(_db, false);
                 Sales = new LocalSalesLog(_db, false);
+                CashMovements = new CashMovementsLog(_db, false);
                 CommissionMissing = new CommissionMissingStore(_db);
                 PullCursor = new PullCursorStore(_db);
                 if (importLegacy)
@@ -81,7 +86,7 @@ namespace Delwaqty.Pos.Core.Sync
         {
             using (var tx = _db.BeginTransaction())
             {
-                Outbox.Tx = tx; Sales.Tx = tx; Outbox.PaymentMeta.Tx = tx; CommissionMissing.Tx = tx;
+                Outbox.Tx = tx; Sales.Tx = tx; Outbox.PaymentMeta.Tx = tx; CommissionMissing.Tx = tx; CashMovements.Tx = tx;
                 try
                 {
                     body();
@@ -89,7 +94,7 @@ namespace Delwaqty.Pos.Core.Sync
                 }
                 finally
                 {
-                    Outbox.Tx = null; Sales.Tx = null; Outbox.PaymentMeta.Tx = null; CommissionMissing.Tx = null;
+                    Outbox.Tx = null; Sales.Tx = null; Outbox.PaymentMeta.Tx = null; CommissionMissing.Tx = null; CashMovements.Tx = null;
                 }
             }
         }

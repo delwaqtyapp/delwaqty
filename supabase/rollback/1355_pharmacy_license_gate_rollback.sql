@@ -265,6 +265,56 @@ BEGIN
   END IF;
 END $r1355_nearby$;
 
+-- ── restore the public views to their pre-1355 bodies ────────────────
+-- 1355 recreated both views with the medicine/pharmacy exclusion;
+-- the rollback puts back the 910 products_public and the 726
+-- merchants_public, byte-for-byte, before the match function the
+-- 1355 bodies call is dropped below.
+CREATE OR REPLACE VIEW public.products_public
+WITH (security_barrier = true) AS
+SELECT p.id, p.merchant_id, p.category, p.name, p.name_ar, p.description,
+       p.description_ar, p.price, p.compare_at_price, p.image_url,
+       p.is_available, p.is_featured, p.sort_order, p.tags, p.created_at,
+       p.updated_at,
+       p.base_unit_kind,
+       p.min_money_amount,
+       coalesce(
+         (SELECT jsonb_agg(
+            jsonb_build_object(
+              'id', u.id,
+              'unit_kind', u.unit_kind,
+              'grams', u.grams,
+              'amount_egp', u.amount_egp,
+              'item_count', u.item_count,
+              'liters', u.liters,
+              'fixed_price_egp', u.fixed_price_egp,
+              'approx_weight_grams', u.approx_weight_grams,
+              'label_ar', u.label_ar,
+              'is_default', u.is_default,
+              'sort_order', u.sort_order)
+            ORDER BY u.sort_order, u.id)
+          FROM public.product_selling_units u
+          WHERE u.product_id = p.id AND u.is_active),
+         '[]'::jsonb) AS selling_units
+  FROM public.products p
+ WHERE p.merchant_id IN (SELECT m.id FROM public.merchants m WHERE m.status = 'active');
+
+CREATE OR REPLACE VIEW public.merchants_public
+WITH (security_barrier = true) AS
+SELECT id, name, type, status, description, logo_url, cover_url, phone,
+       address, latitude, longitude, rating, total_reviews, total_orders,
+       delivery_fee, min_order, delivery_time_min, is_featured, is_open,
+       created_at, updated_at,
+       CASE WHEN busy_until > now() THEN busy_until ELSE NULL::timestamp with time zone END AS busy_until,
+       fulfillment_type
+  FROM public.merchants
+ WHERE status = 'active'
+   AND NOT (COALESCE(is_demo, false) AND COALESCE(is_demo_hidden, false));
+
+GRANT SELECT ON public.products_public TO anon, authenticated;
+GRANT SELECT ON public.merchants_public TO anon, authenticated;
+GRANT ALL ON public.merchants_public TO service_role;
+
 -- ── drop the created objects ─────────────────────────────────────────
 DROP TRIGGER IF EXISTS products_pharmacy_license_guard ON public.products;
 DROP TRIGGER IF EXISTS orders_pharmacy_guard ON public.orders;
@@ -285,7 +335,10 @@ DELETE FROM storage.buckets b
 
 DROP FUNCTION IF EXISTS public.merchant_pharmacy_license_state(uuid);
 DROP FUNCTION IF EXISTS public.revoke_pharmacy_license(uuid, text);
+DROP FUNCTION IF EXISTS public.decide_pharmacy_license(uuid, boolean, text, date, timestamptz, text, text);
 DROP FUNCTION IF EXISTS public.decide_pharmacy_license(uuid, boolean, text, date);
+DROP FUNCTION IF EXISTS public._pharmacy_license_document_locked(text);
+DROP FUNCTION IF EXISTS public._pharmacy_license_document_etag(text);
 DROP FUNCTION IF EXISTS public.submit_pharmacy_license(uuid, text, text);
 DROP FUNCTION IF EXISTS public._order_items_medicine_guard();
 DROP FUNCTION IF EXISTS public._orders_pharmacy_guard();
@@ -307,6 +360,10 @@ ALTER TABLE public.products DROP COLUMN IF EXISTS is_medicine;
 
 DO $r1355_post$
 BEGIN
+  IF position('is_medicine' in pg_get_viewdef('public.products_public'::regclass, true)) > 0
+     OR position('pharmacy' in pg_get_viewdef('public.merchants_public'::regclass, true)) > 0 THEN
+    RAISE EXCEPTION '1355 rollback postcheck: a public view still carries the 1355 exclusion';
+  END IF;
   IF to_regclass('public.merchant_pharmacy_licenses') IS NOT NULL
      OR to_regclass('public.merchant_pharmacy_license_events') IS NOT NULL
      OR to_regprocedure('public._pharmacy_license_approved(uuid)') IS NOT NULL

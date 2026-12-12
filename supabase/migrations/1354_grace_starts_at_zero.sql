@@ -45,7 +45,7 @@
 -- (restores below-zero start; episodes started at zero keep their clock
 -- until a posting clears them -- stated there, not hidden).
 
-DO $1354$
+DO $grace1354$
 DECLARE
   v_def text; v_new text; v_fn text;
   v_pairs text[][] := ARRAY[
@@ -106,7 +106,7 @@ BEGIN
     END IF;
   END LOOP;
 END
-$1354$;
+$grace1354$;
 
 -- Backfill: wallets already empty (or below) with no running episode start
 -- their 12 hours at application time, snapshot included.

@@ -11,7 +11,7 @@
 -- balance = 0 AND grace_started_at IS NOT NULL.
 -- Anchor patches with exactly-once guards, reverse of the migration.
 
-DO $1354rb$
+DO $grace1354rb$
 DECLARE
   v_def text; v_new text; v_fn text;
   v_pairs text[][] := ARRAY[
@@ -64,4 +64,4 @@ BEGIN
     EXECUTE replace(v_def, 'ELSIF a.balance > 0 THEN', 'ELSIF v_debt <= 0 THEN');
   END LOOP;
 END
-$1354rb$;
+$grace1354rb$;

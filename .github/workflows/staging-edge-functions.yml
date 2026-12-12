@@ -168,12 +168,20 @@ jobs:
               continue
             fi
             echo "::group::deploy $slug (verify_jwt=$verify_jwt) to staging $STAGING_PROJECT_REF"
+            # --yes: CLI 3.2.0 asks for confirmation before deploying and
+            # refuses in a non-TTY run ("Confirmation required... Re-run
+            # with --yes"), which failed run 49035631055 on the first
+            # function. The guards above (staging ref, current master
+            # head, operator-disable list) are the authority check; this
+            # flag only answers the CLI's own prompt. --remote replaces
+            # --project-ref, which the same CLI run warned is deprecated
+            # and removed in v4.
             if [ "$verify_jwt" = "false" ]; then
               supabase functions deploy "$slug" \
-                --project-ref "$STAGING_PROJECT_REF" --no-verify-jwt
+                --remote="$STAGING_PROJECT_REF" --no-verify-jwt --yes
             else
               supabase functions deploy "$slug" \
-                --project-ref "$STAGING_PROJECT_REF"
+                --remote="$STAGING_PROJECT_REF" --yes
             fi
             echo "::endgroup::"
           done < /tmp/functions.txt

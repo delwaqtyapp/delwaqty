@@ -13475,6 +13475,37 @@ class AppLocalizationsEn extends AppLocalizations {
       'The QR is valid for 10 minutes and single-use.';
 
   @override
+  String get pickupQrTitle => 'Pickup QR for the cashier';
+
+  @override
+  String get pickupQrShow => 'Show pickup QR to the cashier';
+
+  @override
+  String get pickupQrCreate => 'Create pickup QR';
+
+  @override
+  String get pickupQrHint =>
+      'Show this QR to the shop cashier. He scans it and the delivery starts.';
+
+  @override
+  String get pickupQrValidHint =>
+      'The QR is valid for 5 minutes and single-use.';
+
+  @override
+  String get pickupQrNotReady => 'The order is not ready for pickup yet.';
+
+  @override
+  String get pickupQrNotYours => 'This delivery is not assigned to you.';
+
+  @override
+  String get pickupQrNoRide =>
+      'There is no active delivery to start right now.';
+
+  @override
+  String get pickupQrSuspended =>
+      'Your account is suspended right now, so this delivery cannot start.';
+
+  @override
   String get pharmacyLicenseTitle => 'Pharmacy license';
 
   @override

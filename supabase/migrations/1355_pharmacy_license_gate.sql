@@ -275,6 +275,43 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION public._pharmacy_license_can_decide(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
+-- Policy-facing helpers. An RLS policy expression reads the tables it
+-- names with the querying role's privileges, and authenticated holds
+-- no SELECT on merchants: a bare EXISTS there answered "permission
+-- denied for table merchants" to unrelated product reads and storage
+-- writes (the 593/669/478 class). These three are SECURITY DEFINER,
+-- granted to authenticated - the only role the policies below serve -
+-- so a policy can ask its question without needing the table. They
+-- answer only about the caller (auth.uid()), never about anyone else.
+CREATE OR REPLACE FUNCTION public._pharmacy_merchant_owner(p_merchant_id uuid)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT EXISTS (SELECT 1 FROM public.merchants m
+                  WHERE m.id = p_merchant_id AND m.owner_user_id = auth.uid());
+$function$;
+REVOKE ALL ON FUNCTION public._pharmacy_merchant_owner(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._pharmacy_merchant_owner(uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public._pharmacy_license_path_owner(p_name text)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT public._pharmacy_merchant_owner(public._storage_uuid_segment(p_name, 2));
+$function$;
+REVOKE ALL ON FUNCTION public._pharmacy_license_path_owner(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._pharmacy_license_path_owner(text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public._pharmacy_license_path_decider(p_name text)
+ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT public._pharmacy_license_can_decide(
+           auth.uid(), public._storage_uuid_segment(p_name, 2));
+$function$;
+REVOKE ALL ON FUNCTION public._pharmacy_license_path_decider(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._pharmacy_license_path_decider(text) TO authenticated;
+
 -- ── 5. the permission code joins the vocabulary ──────────────────────
 -- _owner_only_permission is NOT _delegable_permission (603), so the
 -- new code is owner-only to grant the moment it is valid; no second
@@ -518,10 +555,10 @@ CREATE TRIGGER products_pharmacy_license_guard
 -- Two restrictive policies, not one: the anon form names no function and
 -- reads no other table, so an anonymous catalogue read can never fail on
 -- a privilege the policy itself needs; the authenticated form asks the
--- same definer helpers the orders policies ask (_is_merchant_owner_only),
--- never a bare subquery on merchants, whose SELECT the querying role may
--- not hold (that shape answered "permission denied for table merchants"
--- to every product read).
+-- definer helpers (_pharmacy_merchant_owner and friends), never a bare
+-- subquery on merchants, whose SELECT the querying role may not hold
+-- (that shape answered "permission denied for table merchants" to
+-- every product read).
 DROP POLICY IF EXISTS products_no_medicine_to_customers ON public.products;
 DROP POLICY IF EXISTS products_no_medicine_to_anon ON public.products;
 CREATE POLICY products_no_medicine_to_anon ON public.products
@@ -532,7 +569,7 @@ CREATE POLICY products_no_medicine_to_customers ON public.products
   USING (NOT is_medicine
          OR public._is_owner_uid(auth.uid())
          OR public.is_admin()
-         OR public._is_merchant_owner_only(products.merchant_id));
+         OR public._pharmacy_merchant_owner(products.merchant_id));
 
 -- ── 8. customer orders: never a pharmacy, never a medicine ───────────
 CREATE OR REPLACE FUNCTION public._orders_pharmacy_guard()
@@ -829,9 +866,7 @@ CREATE POLICY pharmacy_licenses_insert_owner ON storage.objects
   AS PERMISSIVE FOR INSERT TO authenticated
   WITH CHECK (
     bucket_id = 'pharmacy-licenses'::text
-    AND EXISTS (SELECT 1 FROM public.merchants m
-                 WHERE m.id = public._storage_uuid_segment(name, 2)
-                   AND m.owner_user_id = auth.uid())
+    AND public._pharmacy_license_path_owner(name)
   );
 
 DROP POLICY IF EXISTS pharmacy_licenses_update_owner ON storage.objects;
@@ -839,15 +874,11 @@ CREATE POLICY pharmacy_licenses_update_owner ON storage.objects
   AS PERMISSIVE FOR UPDATE TO authenticated
   USING (
     bucket_id = 'pharmacy-licenses'::text
-    AND EXISTS (SELECT 1 FROM public.merchants m
-                 WHERE m.id = public._storage_uuid_segment(name, 2)
-                   AND m.owner_user_id = auth.uid())
+    AND public._pharmacy_license_path_owner(name)
   )
   WITH CHECK (
     bucket_id = 'pharmacy-licenses'::text
-    AND EXISTS (SELECT 1 FROM public.merchants m
-                 WHERE m.id = public._storage_uuid_segment(name, 2)
-                   AND m.owner_user_id = auth.uid())
+    AND public._pharmacy_license_path_owner(name)
   );
 
 DROP POLICY IF EXISTS pharmacy_licenses_select_owner ON storage.objects;
@@ -855,9 +886,7 @@ CREATE POLICY pharmacy_licenses_select_owner ON storage.objects
   AS PERMISSIVE FOR SELECT TO authenticated
   USING (
     bucket_id = 'pharmacy-licenses'::text
-    AND EXISTS (SELECT 1 FROM public.merchants m
-                 WHERE m.id = public._storage_uuid_segment(name, 2)
-                   AND m.owner_user_id = auth.uid())
+    AND public._pharmacy_license_path_owner(name)
   );
 
 DROP POLICY IF EXISTS pharmacy_licenses_select_decider ON storage.objects;
@@ -865,8 +894,7 @@ CREATE POLICY pharmacy_licenses_select_decider ON storage.objects
   AS PERMISSIVE FOR SELECT TO authenticated
   USING (
     bucket_id = 'pharmacy-licenses'::text
-    AND public._pharmacy_license_can_decide(auth.uid(),
-          public._storage_uuid_segment(name, 2))
+    AND public._pharmacy_license_path_decider(name)
   );
 
 -- ── 15. postchecks: the gate proves itself on the live bodies ────────
@@ -960,6 +988,13 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()) THEN
     RAISE EXCEPTION '1355 postcheck: 471 policy pin drift after the re-pin';
   END IF;
+  IF (SELECT count(*) FROM pg_proc
+       WHERE pronamespace = 'public'::regnamespace AND prosecdef
+         AND proname IN ('_pharmacy_merchant_owner',
+                         '_pharmacy_license_path_owner',
+                         '_pharmacy_license_path_decider')) <> 3 THEN
+    RAISE EXCEPTION '1355 postcheck: a policy helper is missing or not SECURITY DEFINER';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM storage.buckets
                   WHERE id = 'pharmacy-licenses' AND public = false) THEN
     RAISE EXCEPTION '1355 postcheck: the pharmacy-licenses bucket is missing or public';
@@ -973,6 +1008,12 @@ REVOKE ALL ON FUNCTION public._pharmacy_license_status(uuid) FROM PUBLIC, anon, 
 REVOKE ALL ON FUNCTION public._pharmacy_license_approved(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._pharmacy_license_state_json(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._pharmacy_license_can_decide(uuid, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._pharmacy_merchant_owner(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._pharmacy_merchant_owner(uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public._pharmacy_license_path_owner(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._pharmacy_license_path_owner(text) TO authenticated;
+REVOKE ALL ON FUNCTION public._pharmacy_license_path_decider(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public._pharmacy_license_path_decider(text) TO authenticated;
 REVOKE ALL ON FUNCTION public.submit_pharmacy_license(uuid, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.submit_pharmacy_license(uuid, text, text) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.decide_pharmacy_license(uuid, boolean, text, date) FROM PUBLIC, anon;

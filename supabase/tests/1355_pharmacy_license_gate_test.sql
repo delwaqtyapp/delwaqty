@@ -31,6 +31,7 @@ DECLARE
   v_shop uuid := gen_random_uuid();       -- shop owner
   v_stranger uuid := gen_random_uuid();   -- another shop owner
   v_admin uuid := gen_random_uuid();      -- delegate candidate
+  v_admin2 uuid := gen_random_uuid();     -- grant target (never the actor)
   v_customer uuid := gen_random_uuid();
   v_mer uuid := gen_random_uuid();        -- the shop under test
   v_mer2 uuid := gen_random_uuid();       -- pharmacy-typed, no proof
@@ -49,16 +50,17 @@ BEGIN
     (v_shop, v_shop::text || '@example.invalid'),
     (v_stranger, v_stranger::text || '@example.invalid'),
     (v_admin, v_admin::text || '@example.invalid'),
+    (v_admin2, v_admin2::text || '@example.invalid'),
     (v_customer, v_customer::text || '@example.invalid');
   INSERT INTO public.users(id, email, role, account_status)
     SELECT id, email, 'customer', 'active' FROM auth.users
-     WHERE id IN (v_owner, v_shop, v_stranger, v_admin, v_customer)
+     WHERE id IN (v_owner, v_shop, v_stranger, v_admin, v_admin2, v_customer)
     ON CONFLICT (id) DO UPDATE SET account_status = 'active';
   UPDATE public.users SET role = 'owner' WHERE id = v_owner;
-  UPDATE public.users SET role = 'admin' WHERE id = v_admin;
+  UPDATE public.users SET role = 'admin' WHERE id IN (v_admin, v_admin2);
   UPDATE public.users SET role = 'merchant' WHERE id IN (v_shop, v_stranger);
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
-    VALUES (v_admin, v_owner, true, v_owner);
+    VALUES (v_admin, v_owner, true, v_owner), (v_admin2, v_owner, true, v_owner);
 
   INSERT INTO public.merchants(id, owner_user_id, name, type, status)
     VALUES (v_mer, v_shop, '1355 test shop', 'grocery', 'active'),
@@ -173,9 +175,11 @@ BEGIN
   ASSERT public._owner_only_permission('PHARMACY_LICENSE_APPROVE'),
     '1355 D: PHARMACY_LICENSE_APPROVE must be owner-only to grant';
   PERFORM set_config('role', 'authenticated', true);
+  -- The grantee is a second admin: granting to oneself is refused for
+  -- a different reason, and that refusal must not answer for this one.
   v_err := NULL;
   BEGIN
-    PERFORM public.grant_admin_permission(v_admin, 'PHARMACY_LICENSE_APPROVE', NULL);
+    PERFORM public.grant_admin_permission(v_admin2, 'PHARMACY_LICENSE_APPROVE', NULL);
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err LIKE '%owner only permission%',

@@ -290,6 +290,13 @@ namespace Delwaqty.Pos.Core.Sales
         public void Close()
         {
             if (_lines.Count == 0) throw new InvalidOperationException("sale has no lines");
+            // The medicine gate holds at Close too, not only at AddLine:
+            // SaleLine is a live mutable row (DeclaredMedicine/Name setters
+            // stay open after AddLine), so a line declared or renamed into
+            // a medicine after it entered the cart must still be refused
+            // before any payment is added or the receipt is built.
+            foreach (var line in _lines)
+                MedicineGate.RefuseIfMedicine(line.DeclaredMedicine, line.Name);
             // Last line of defence before the op and the receipt are built
             // from these numbers: whatever path mutated the cart, the
             // printed/synced discount fits the bill it is printed on.

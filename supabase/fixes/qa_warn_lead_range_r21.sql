@@ -1,6 +1,7 @@
 -- QA r21 fix (prepared, NOT merged, no migration number chosen -- DB keeper
 -- owns numbers): owner_update_wallet_settings range guards for
--- warn_lead_hours, override_hours and unlock_buffer.
+-- warn_lead_hours, override_hours, unlock_buffer, both commission pcts
+-- and lock_enabled.
 -- Read on master 6fab14d1 / 533_merchant_commission_wallet.sql:17,20,548-572;
 -- body unchanged except the OUT_OF_RANGE guards. Produced by: qa-testing-r21 lane.
 CREATE OR REPLACE FUNCTION public.owner_update_wallet_settings(p_settings jsonb)
@@ -37,6 +38,28 @@ BEGIN
        (p_settings->>'unlock_buffer') !~ '^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]{1,3})?$'
        OR (p_settings->>'unlock_buffer')::numeric NOT BETWEEN 0 AND 99999999.99) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'OUT_OF_RANGE', 'field', 'unlock_buffer');
+  END IF;
+  -- QA r21: commission pcts outside 0..50 (533:15-16 CHECK, numeric(5,2))
+  -- used to die raw (CHECK/overflow) or round silently across the bound
+  -- (50.004 -> 50.00, -0.001 -> 0.00); refuse on the raw value, cleanly.
+  IF p_settings ? 'merchant_commission_pct' AND (
+       (p_settings->>'merchant_commission_pct') !~ '^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]{1,3})?$'
+       OR (p_settings->>'merchant_commission_pct')::numeric NOT BETWEEN 0 AND 50) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'OUT_OF_RANGE', 'field', 'merchant_commission_pct');
+  END IF;
+  IF p_settings ? 'delivery_commission_pct' AND (
+       (p_settings->>'delivery_commission_pct') !~ '^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]{1,3})?$'
+       OR (p_settings->>'delivery_commission_pct')::numeric NOT BETWEEN 0 AND 50) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'OUT_OF_RANGE', 'field', 'delivery_commission_pct');
+  END IF;
+  -- QA r21: lock_enabled non-boolean ('maybe') used to die as a raw cast
+  -- error; refuse INVALID. Spellings the old cast accepted (yes/1/on...)
+  -- stay accepted; JSON null still falls through to the COALESCE no-op.
+  IF p_settings ? 'lock_enabled'
+     AND (p_settings->>'lock_enabled') IS NOT NULL
+     AND lower(p_settings->>'lock_enabled') NOT IN
+         ('true','false','t','f','yes','no','y','n','on','off','1','0') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID', 'field', 'lock_enabled');
   END IF;
   UPDATE public.merchant_wallet_settings SET
     merchant_commission_pct = COALESCE((p_settings->>'merchant_commission_pct')::numeric, merchant_commission_pct),

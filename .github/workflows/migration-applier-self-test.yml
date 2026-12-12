@@ -18,6 +18,17 @@ on:
     branches: [master]
   workflow_dispatch:
 
+concurrency:
+  # Safe to cancel here specifically: this workflow publishes no required context. The six required
+  # ones are Analyze & Format, Test, Secret scan and pgTAP RLS negative tests (ci.yml),
+  # adr-convention, and verdict-lanes (merge-gate.yml) - none of them runs here, so a cancelled run
+  # of this workflow can never leave a cancelled required check on a pull request.
+  # The group is per workflow and per ref, so one branch's push can never cancel another branch's
+  # run. tool/check_cancellable_workflows.py enforces that last part: it fails if a required
+  # context's job is ever moved into a workflow that cancels in progress.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

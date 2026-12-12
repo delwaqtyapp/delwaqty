@@ -744,7 +744,9 @@ namespace Delwaqty.Pos.Core.Import
             // of brand-name medicines landed as generic grocery. Same gate
             // as sale/creation/publish, same explicit refusal; a catalogue
             // that can hold the pharmacy columns is a pharmacy catalogue
-            // and is not refused here.
+            // and is not refused here. The category declares it too: a
+            // generic name under category=صيدلية / pharmacy is a medicine
+            // row the name check alone never sees.
             if (!pharmacySupported)
             {
                 var medicineName = MedicineNameRefusal(row);
@@ -980,17 +982,21 @@ namespace Delwaqty.Pos.Core.Import
         }
 
         /// <summary>
-        /// The refusal for a row whose name declares a medicine, naming the row the way the
-        /// shop wrote it, or null when neither name declares one. One text for the preview
-        /// (Judge) and for the write boundary (CannotKeep), so the two surfaces cannot drift:
-        /// a catalogue that cannot hold pharmacy columns refuses the row by name at both.
+        /// The refusal for a row whose name or category declares a medicine, naming the row
+        /// the way the shop wrote it, or null when none of them declares one. One text for
+        /// the preview (Judge) and for the write boundary (CannotKeep), so the two surfaces
+        /// cannot drift: a catalogue that cannot hold pharmacy columns refuses the row by
+        /// name at both. The category is read with the same gate as the names: a generic
+        /// name under category=صيدلية / pharmacy is a medicine row the name check alone
+        /// never sees, and it landed as generic grocery.
         /// </summary>
         private static string MedicineNameRefusal(ImportRow row)
         {
             var ar = MedicineGate.NameDeclaresMedicine(row.NameAr);
-            if (!ar && !MedicineGate.NameDeclaresMedicine(row.NameEn)) return null;
-            return "الصنف \"" + (ar ? row.NameAr : row.NameEn)
-                + "\" اسمه دوائي، واستيراده لكتالوج مش صيدلية مرفوض. "
+            var en = MedicineGate.NameDeclaresMedicine(row.NameEn);
+            if (!ar && !en && !MedicineGate.NameDeclaresMedicine(row.Category)) return null;
+            return "الصنف \"" + (ar ? row.NameAr : en ? row.NameEn : row.Category)
+                + "\" اسمه دوائي أو تصنيفه دوائي، واستيراده لكتالوج مش صيدلية مرفوض. "
                 + MedicineGate.RefusalText;
         }
 

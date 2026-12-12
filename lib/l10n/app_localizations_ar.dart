@@ -7641,6 +7641,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get pickLocationOnMap => 'تحديد الموقع الدقيق على الخريطة';
 
   @override
+  String get exactLocationRequired =>
+      'حدّد موقعك الدقيق على الخريطة عشان الكابتن يقدر يوصلك.';
+
+  @override
+  String get pickOnMap => 'حدّد على الخريطة';
+
+  @override
   String get smartGpsHighPrecision => 'تحديد ذكي فائق الدقة (GPS)';
 
   @override

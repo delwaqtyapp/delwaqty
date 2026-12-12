@@ -116,7 +116,7 @@ jobs:
           set -euo pipefail
           echo "families declared in pubspec.yaml:"
           awk '/^  fonts:/{f=1} f&&/^[a-zA-Z]/{f=0} f' pubspec.yaml || true
-          for f in assets/fonts/Cairo-400.ttf assets/fonts/Cairo-700.ttf; do
+          for f in fonts/Cairo-400.ttf fonts/Cairo-700.ttf; do
             if [ ! -s "$f" ]; then
               echo "::error::file=$f::$f is missing or empty. Goldens generated without it would render tofu boxes and the failure would look like a layout regression."
               exit 1

@@ -2509,6 +2509,8 @@
   "whatsappVerifiedSuccess": "تم التحقق من رقم الهاتف عبر واتساب بنجاح!",
   "invalidOtpCode": "كود التفعيل غير صحيح أو منتهي الصلاحية.",
   "pickLocationOnMap": "تحديد الموقع الدقيق على الخريطة",
+  "exactLocationRequired": "حدّد موقعك الدقيق على الخريطة عشان الكابتن يقدر يوصلك.",
+  "pickOnMap": "حدّد على الخريطة",
   "smartGpsHighPrecision": "تحديد ذكي فائق الدقة (GPS)",
   "acquiringHighAccuracyGps": "جاري قفل إشارة الأقمار الصناعية بأعلى دقة…",
   "gpsLockedWithinMeters": "تم قفل الموقع بدقة فائقة (±{meters} متر)",

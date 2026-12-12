@@ -59,8 +59,8 @@ class _FakeTab extends FeatureModule {
 void main() {
   setUpAll(() async {
     final font = FontLoader('Cairo')
-      ..addFont(rootBundle.load('assets/fonts/Cairo-400.ttf'))
-      ..addFont(rootBundle.load('assets/fonts/Cairo-700.ttf'));
+      ..addFont(rootBundle.load('fonts/Cairo-400.ttf'))
+      ..addFont(rootBundle.load('fonts/Cairo-700.ttf'));
     await font.load();
     final icons = FontLoader('MaterialIcons')
       ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));

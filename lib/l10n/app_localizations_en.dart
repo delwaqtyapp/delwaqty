@@ -7702,6 +7702,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pickLocationOnMap => 'Pick Exact Location on Map';
 
   @override
+  String get exactLocationRequired =>
+      'Pick your exact location on the map so the courier can find you.';
+
+  @override
+  String get pickOnMap => 'Pick on map';
+
+  @override
   String get smartGpsHighPrecision => 'Ultra-Precise Smart GPS';
 
   @override

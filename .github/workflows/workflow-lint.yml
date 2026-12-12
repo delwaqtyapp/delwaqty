@@ -24,7 +24,7 @@ jobs:
     name: Every workflow parses, with no duplicate keys
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: The base-branch guard must be the base branch's copy
         # pr-base-guard.yml runs on `pull_request`, so GitHub reads it from this
         # pull request's merge commit: an edited copy would decide its own verdict.

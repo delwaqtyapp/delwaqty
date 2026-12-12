@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # pglast is not optional here. The tool refuses to run without it, on
       # purpose: the transaction-control check is a parse of the file, not a scan
       # of its text, so a missing parser is not a degraded mode, it is no check at

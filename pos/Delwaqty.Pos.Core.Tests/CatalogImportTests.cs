@@ -1280,6 +1280,138 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Brand_Medicine_Row_Without_Pharmacy_Columns_Is_Refused_By_Name()
+        {
+            // No pharmacy columns to refuse: the name alone must refuse the
+            // row, or a supplier file of brand-name medicines lands as
+            // generic grocery.
+            var preview = CatalogImportRunner.Preview(
+                File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"), null, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+            Assert.Contains("بنادول اكسترا", preview.Rows[0].Reason);
+            Assert.Contains("اسمه دوائي", preview.Rows[0].Reason);
+
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+        }
+
+        [Fact]
+        public void A_Brand_Medicine_In_Name_En_Is_Refused_By_Name()
+        {
+            var preview = CatalogImportRunner.Preview(
+                File(",6221031234602,مسكن,Panadol Extra 500,مسكنات,pack,45.00,,60,,,,1"), null, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+            Assert.Contains("Panadol Extra 500", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void A_Brand_Medicine_Row_Imports_When_The_Catalogue_Can_Hold_Pharmacy()
+        {
+            var preview = CatalogImportRunner.PreviewWithSink(
+                File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"),
+                PharmacySink(), null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+        }
+
+        [Fact]
+        public void A_Brand_Medicine_Previewed_On_A_Pharmacy_Catalogue_Is_Refused_At_Apply_On_A_Non_Pharmacy_Sink()
+        {
+            // The preview ran against a catalogue that can hold pharmacy, so the brand-name
+            // row previewed as new. Apply runs against the catalogue that will actually take
+            // the row, and that one is not a pharmacy catalogue: the sink has the last word,
+            // so the write is refused by name instead of landing as generic grocery.
+            var shop = new List<CatalogProductRecord>();
+            var preview = CatalogImportRunner.PreviewWithSink(
+                File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"),
+                PharmacySink(shop), null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+
+            var sink = new RecordingSink(shop);
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+            Assert.Empty(sink.Updated);
+            Assert.Equal(0, result.Created);
+            Assert.Equal(1, result.Skipped);
+            Assert.Contains(result.SkippedReasons, r => r.Contains("بنادول اكسترا"));
+            Assert.Contains(result.SkippedReasons, r => r.Contains("اسمه دوائي"));
+            Assert.Contains(result.Outcomes, o => o.Outcome == ImportOutcome.SkippedRejected);
+        }
+
+        [Fact]
+        public void A_Brand_Medicine_In_Name_En_Previewed_On_A_Pharmacy_Catalogue_Is_Refused_At_Apply_On_A_Non_Pharmacy_Sink()
+        {
+            var shop = new List<CatalogProductRecord>();
+            var preview = CatalogImportRunner.PreviewWithSink(
+                File(",6221031234602,مسكن,Panadol Extra 500,مسكنات,pack,45.00,,60,,,,1"),
+                PharmacySink(shop), null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+
+            var sink = new RecordingSink(shop);
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+            Assert.Empty(sink.Updated);
+            Assert.Equal(0, result.Created);
+            Assert.Contains(result.SkippedReasons, r => r.Contains("Panadol Extra 500"));
+            Assert.Contains(result.SkippedReasons, r => r.Contains("اسمه دوائي"));
+        }
+
+        [Fact]
+        public void A_Rename_To_A_Brand_Medicine_Previewed_On_A_Pharmacy_Catalogue_Is_Refused_At_Apply_On_A_Non_Pharmacy_Sink()
+        {
+            // The write boundary covers updates too: renaming a grocery product to a
+            // brand-name medicine must not land on a catalogue that is not a pharmacy.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "سكر", 10m, barcode: "6221031234601", unit: "pack"),
+            };
+            var preview = CatalogImportRunner.PreviewWithSink(
+                File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"),
+                PharmacySink(shop), null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.UpdateCount);
+
+            var sink = new RecordingSink(shop);
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+            Assert.Empty(sink.Updated);
+            Assert.Equal(0, result.Updated);
+            Assert.Contains(result.SkippedReasons, r => r.Contains("بنادول اكسترا"));
+            Assert.Contains(result.SkippedReasons, r => r.Contains("اسمه دوائي"));
+        }
+
+        [Fact]
+        public void A_Brand_Medicine_Row_Still_Applies_On_A_Pharmacy_Sink()
+        {
+            var shop = new List<CatalogProductRecord>();
+            var preview = CatalogImportRunner.PreviewWithSink(
+                File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"),
+                PharmacySink(shop), null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+
+            var sink = PharmacySink(shop);
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+
+            Assert.True(result.Applied);
+            Assert.Equal(1, result.Created);
+            Assert.Single(sink.Created);
+            Assert.Empty(result.SkippedReasons);
+        }
+
+        [Fact]
         public void A_Grocery_File_Is_Not_Touched_By_The_Pharmacy_Refusal()
         {
             var preview = CatalogImportRunner.Preview(

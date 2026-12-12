@@ -1280,6 +1280,45 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Brand_Medicine_Row_Without_Pharmacy_Columns_Is_Refused_By_Name()
+        {
+            // No pharmacy columns to refuse: the name alone must refuse the
+            // row, or a supplier file of brand-name medicines lands as
+            // generic grocery.
+            var preview = CatalogImportRunner.Preview(
+                File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"), null, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+            Assert.Contains("بنادول اكسترا", preview.Rows[0].Reason);
+            Assert.Contains("اسمه دوائي", preview.Rows[0].Reason);
+
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+        }
+
+        [Fact]
+        public void A_Brand_Medicine_In_Name_En_Is_Refused_By_Name()
+        {
+            var preview = CatalogImportRunner.Preview(
+                File(",6221031234602,مسكن,Panadol Extra 500,مسكنات,pack,45.00,,60,,,,1"), null, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+            Assert.Contains("Panadol Extra 500", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void A_Brand_Medicine_Row_Imports_When_The_Catalogue_Can_Hold_Pharmacy()
+        {
+            var preview = CatalogImportRunner.PreviewWithSink(
+                File(",6221031234601,بنادول اكسترا,,مسكنات,pack,45.00,,60,,,,1"),
+                PharmacySink(), null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+        }
+
+        [Fact]
         public void A_Grocery_File_Is_Not_Touched_By_The_Pharmacy_Refusal()
         {
             var preview = CatalogImportRunner.Preview(

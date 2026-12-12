@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Delwaqty.Pos.Core.Sales;
 using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Core.Import
@@ -728,6 +729,19 @@ namespace Delwaqty.Pos.Core.Import
 
             if (row.Extras.Count > 0 && !pharmacySupported)
                 Reject(row, PharmacyNotSupported(row.Extras));
+
+            // A medicine by name, with no pharmacy columns to declare it: the
+            // columns refusal above never sees this row, so a supplier file
+            // of brand-name medicines landed as generic grocery. Same gate
+            // as sale/creation/publish, same explicit refusal; a catalogue
+            // that can hold the pharmacy columns is a pharmacy catalogue
+            // and is not refused here.
+            if (!pharmacySupported
+                && (MedicineGate.NameDeclaresMedicine(row.NameAr)
+                    || MedicineGate.NameDeclaresMedicine(row.NameEn)))
+                Reject(row, "الصنف \"" + (MedicineGate.NameDeclaresMedicine(row.NameAr) ? row.NameAr : row.NameEn)
+                    + "\" اسمه دوائي، واستيراده لكتالوج مش صيدلية مرفوض. "
+                    + MedicineGate.RefusalText);
 
             if (row.Barcode != null && barcodeLines.ContainsKey(row.Barcode) && barcodeLines[row.Barcode].Count > 1)
             {

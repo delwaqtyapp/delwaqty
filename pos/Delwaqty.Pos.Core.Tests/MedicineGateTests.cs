@@ -48,11 +48,39 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Empty(sale.Lines);
         }
 
+        // Brand names declare a medicine as plainly as the word دواء:
+        // without the brand layer these sold, were created, published and
+        // imported as generic grocery.
+        [Theory]
+        [InlineData("Panadol Extra 500")]
+        [InlineData("Panadol500")]
+        [InlineData("بنادول اكسترا")]
+        [InlineData("بانادول أدفانس")]
+        [InlineData("Augmentin 1g")]
+        [InlineData("أوجمنتين")]
+        [InlineData("Voltaren 50")]
+        [InlineData("فولتارين")]
+        [InlineData("Concor 5")]
+        [InlineData("كونكور")]
+        [InlineData("Cataflam")]
+        [InlineData("Paracetamol 500mg")]
+        public void Brand_Medicine_Names_Are_Refused(string name)
+        {
+            Assert.True(MedicineGate.NameDeclaresMedicine(name));
+            var sale = new SaleBuilder();
+            Assert.Throws<MedicineSaleRefusedException>(() => sale.AddLine(
+                new SaleLine { Name = name, Qty = 1, UnitPrice = 10m }));
+            Assert.Empty(sale.Lines);
+        }
+
         [Theory]
         [InlineData("عصير برتقال")]
         [InlineData("شراب توت")]
         [InlineData("بذور دوار الشمس")]
         [InlineData("Rice 5kg")]
+        [InlineData("شاي ليبتون")]
+        [InlineData("قهوة نسكافيه")]
+        [InlineData("سكر ابيض 1kg")]
         public void Grocery_Names_Still_Sell(string name)
         {
             Assert.False(MedicineGate.NameDeclaresMedicine(name));

@@ -11,57 +11,107 @@
 -- balance = 0 AND grace_started_at IS NOT NULL.
 -- Anchor patches with exactly-once guards, reverse of the migration.
 
-DO $grace1354rb$
+DO $grace1354rb_dpost$
 DECLARE
-  v_def text; v_new text; v_fn text;
-  v_pairs text[][] := ARRAY[
-    ['grace_started_at = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN now()',
-     'grace_started_at = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN now()'],
-    ['grace_hours_at_start = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN',
-     'grace_hours_at_start = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN'],
-    ['WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END',
-     'WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END'],
-    ['WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END',
-     'WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END'],
-    ['WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END',
-     'WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END'],
-    ['WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END',
-     'WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END']
-  ];
-  i integer;
+  v_def text;
 BEGIN
-  FOREACH v_fn IN ARRAY ARRAY[
-    'public._dwallet_post(uuid, text, numeric, uuid, text, uuid)',
-    'public._mwallet_post(uuid, text, numeric, uuid, text, uuid)']
-  LOOP
-    v_def := pg_get_functiondef(v_fn::regprocedure);
-    IF position('v_new <= 0 AND grace_started_at IS NULL' in v_def) = 0 THEN
-      RAISE NOTICE '1354 rollback: % not patched, nothing to restore', v_fn;
-      CONTINUE;
-    END IF;
-    v_new := v_def;
-    FOR i IN 1 .. array_length(v_pairs, 1) LOOP
-      IF (length(v_new) - length(replace(v_new, v_pairs[i][1], ''))) / length(v_pairs[i][1]) <> 1 THEN
-        RAISE EXCEPTION '1354 rollback: anchor % does not appear exactly once in live % (body drifted); refusing to guess', i, v_fn;
-      END IF;
-      v_new := replace(v_new, v_pairs[i][1], v_pairs[i][2]);
-    END LOOP;
-    EXECUTE v_new;
-  END LOOP;
-
-  FOREACH v_fn IN ARRAY ARRAY[
-    'public._driver_lock_state(uuid)',
-    'public._merchant_lock_state(uuid)']
-  LOOP
-    v_def := pg_get_functiondef(v_fn::regprocedure);
-    IF position('ELSIF a.balance > 0 THEN' in v_def) = 0 THEN
-      RAISE NOTICE '1354 rollback: % not patched, nothing to restore', v_fn;
-      CONTINUE;
-    END IF;
-    IF (length(v_def) - length(replace(v_def, 'ELSIF a.balance > 0 THEN', ''))) / length('ELSIF a.balance > 0 THEN') <> 1 THEN
-      RAISE EXCEPTION '1354 rollback: lock-state anchor does not appear exactly once in live % (body drifted); refusing to guess', v_fn;
-    END IF;
-    EXECUTE replace(v_def, 'ELSIF a.balance > 0 THEN', 'ELSIF v_debt <= 0 THEN');
-  END LOOP;
+  v_def := pg_get_functiondef('public._dwallet_post(uuid, text, numeric, uuid, text, uuid)'::regprocedure);
+  IF position('v_new <= 0 AND grace_started_at IS NULL' in v_def) = 0 THEN
+    RAISE NOTICE '1354 rollback: _dwallet_post not patched, nothing to restore';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, 'grace_started_at = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN now()', ''))) / length('grace_started_at = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN now()') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: anchor 1 does not appear exactly once in live _dwallet_post (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'grace_started_at = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN now()', 'grace_started_at = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN now()');
+  IF (length(v_def) - length(replace(v_def, 'grace_hours_at_start = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN', ''))) / length('grace_hours_at_start = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: anchor 2 does not appear exactly once in live _dwallet_post (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'grace_hours_at_start = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN', 'grace_hours_at_start = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN');
+  IF (length(v_def) - length(replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END', ''))) / length('WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: anchor 3 does not appear exactly once in live _dwallet_post (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END', 'WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END');
+  IF (length(v_def) - length(replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END', ''))) / length('WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: anchor 4 does not appear exactly once in live _dwallet_post (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END', 'WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END');
+  IF (length(v_def) - length(replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END', ''))) / length('WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: anchor 5 does not appear exactly once in live _dwallet_post (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END', 'WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END');
+  IF (length(v_def) - length(replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END', ''))) / length('WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: anchor 6 does not appear exactly once in live _dwallet_post (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END', 'WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END');
+  EXECUTE v_def;
 END
-$grace1354rb$;
+$grace1354rb_dpost$;
+DO $grace1354rb_mpost$
+DECLARE
+  v_def text;
+BEGIN
+  v_def := pg_get_functiondef('public._mwallet_post(uuid, text, numeric, uuid, text, uuid)'::regprocedure);
+  IF position('v_new <= 0 AND grace_started_at IS NULL' in v_def) = 0 THEN
+    RAISE NOTICE '1354 rollback: _mwallet_post not patched, nothing to restore';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, 'grace_started_at = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN now()', ''))) / length('grace_started_at = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN now()') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: anchor 1 does not appear exactly once in live _mwallet_post (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'grace_started_at = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN now()', 'grace_started_at = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN now()');
+  IF (length(v_def) - length(replace(v_def, 'grace_hours_at_start = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN', ''))) / length('grace_hours_at_start = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: anchor 2 does not appear exactly once in live _mwallet_post (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'grace_hours_at_start = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN', 'grace_hours_at_start = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN');
+  IF (length(v_def) - length(replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END', ''))) / length('WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: anchor 3 does not appear exactly once in live _mwallet_post (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END', 'WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END');
+  IF (length(v_def) - length(replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END', ''))) / length('WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: anchor 4 does not appear exactly once in live _mwallet_post (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END', 'WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END');
+  IF (length(v_def) - length(replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END', ''))) / length('WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: anchor 5 does not appear exactly once in live _mwallet_post (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END', 'WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END');
+  IF (length(v_def) - length(replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END', ''))) / length('WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: anchor 6 does not appear exactly once in live _mwallet_post (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END', 'WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END');
+  EXECUTE v_def;
+END
+$grace1354rb_mpost$;
+DO $grace1354rb_dlock$
+DECLARE
+  v_def text;
+BEGIN
+  v_def := pg_get_functiondef('public._driver_lock_state(uuid)'::regprocedure);
+  IF position('ELSIF a.balance > 0 THEN' in v_def) = 0 THEN
+    RAISE NOTICE '1354 rollback: _driver_lock_state not patched, nothing to restore';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, 'ELSIF a.balance > 0 THEN', ''))) / length('ELSIF a.balance > 0 THEN') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: lock-state anchor does not appear exactly once in live _driver_lock_state (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'ELSIF a.balance > 0 THEN', 'ELSIF v_debt <= 0 THEN');
+  EXECUTE v_def;
+END
+$grace1354rb_dlock$;
+DO $grace1354rb_mlock$
+DECLARE
+  v_def text;
+BEGIN
+  v_def := pg_get_functiondef('public._merchant_lock_state(uuid)'::regprocedure);
+  IF position('ELSIF a.balance > 0 THEN' in v_def) = 0 THEN
+    RAISE NOTICE '1354 rollback: _merchant_lock_state not patched, nothing to restore';
+    RETURN;
+  END IF;
+  IF (length(v_def) - length(replace(v_def, 'ELSIF a.balance > 0 THEN', ''))) / length('ELSIF a.balance > 0 THEN') <> 1 THEN
+    RAISE EXCEPTION '1354 rollback: lock-state anchor does not appear exactly once in live _merchant_lock_state (body drifted); refusing to guess';
+  END IF;
+  v_def := replace(v_def, 'ELSIF a.balance > 0 THEN', 'ELSIF v_debt <= 0 THEN');
+  EXECUTE v_def;
+END
+$grace1354rb_mlock$;

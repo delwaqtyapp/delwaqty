@@ -5,7 +5,7 @@
 -- Style follows 749_settlement_fix_test.sql / sql_test_gaps: BEGIN / plan /
 -- lives_ok DO blocks / finish / ROLLBACK. Money asserted from tables.
 BEGIN;
-SELECT plan(6);
+SELECT plan(7);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE

@@ -701,13 +701,14 @@ namespace Delwaqty.Pos.Core.Tests
                         category: "مسكنات", nameEn: "Panadol"),
                 };
                 shop[0].Extras = new Dictionary<string, string>();
+                shop[0].IsMedicine = true;
                 var line = "p1,6220001,بنادول,Panadol,مسكنات,pack,45.00,,60,,,,";
                 foreach (var other in values)
                 {
                     if (other[0] == v[0]) line += "," + v[1];
                     else { line += "," + other[1]; shop[0].Extras[other[0]] = other[1]; }
                 }
-                var preview = CatalogImportRunner.PreviewWithSink(header + "\r\n" + line + "\r\n", PharmacySink(shop), null);
+                var preview = CatalogImportRunner.PreviewWithSink(header + "\r\n" + line + "\r\n", PharmacySink(shop), Licensed());
                 var row = preview.Rows[0];
                 Assert.True(row.State == ImportRowState.Update, "changing " + v[0] + " did not make the row an update: " + row.State + " / " + row.Reason);
                 Assert.True(row.Changes.Count == 1, "changing " + v[0] + " produced " + row.Changes.Count + " changes");
@@ -876,7 +877,7 @@ namespace Delwaqty.Pos.Core.Tests
             var text = header + "\r\n"
                 + ",,باراسيتامول,,دواء,pack,15.00,,20,,,,,Paracetamol,tablet,500 mg,24 tablets,0\r\n"
                 + ",,باراسيتامول,,دواء,pack,25.00,,20,,,,,Paracetamol,tablet,500 mg,48 tablets,0\r\n";
-            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), null);
+            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), Licensed());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(2, preview.NewCount);
         }
@@ -1002,12 +1003,14 @@ namespace Delwaqty.Pos.Core.Tests
             large.Extras = new Dictionary<string, string>
                 { { "scientific_name", "Paracetamol" }, { "form", "tablet" }, { "concentration", "500 mg" },
                   { "pack_size", "48 tablets" }, { "prescription", "0" } };
+            small.IsMedicine = true;
+            large.IsMedicine = true;
             var shop = new List<CatalogProductRecord> { small, large };
 
             var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
             var text = header + "\r\n"
                 + ",,باراسيتامول,,دواء,pack,25.00,,20,,,,,Paracetamol,tablet,500 mg,48 tablets,0\r\n";
-            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(shop), null);
+            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(shop), Licensed());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(1, preview.UnchangedCount);
             Assert.Equal("p2", preview.Rows[0].ProductId);

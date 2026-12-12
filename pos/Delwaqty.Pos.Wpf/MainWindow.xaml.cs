@@ -38,6 +38,11 @@ namespace Delwaqty.Pos.Wpf
             public string DisplayStock { get; set; }
             public string Barcode { get; set; }
             public decimal Price;
+            /// <summary>1355: this row is medicine — the server flag, or a
+            /// medicine category on a plain-named row. The sale line carries
+            /// it as its declaration, so the category-only item the name gate
+            /// cannot see is refused at the till too.</summary>
+            public bool IsMedicine;
         }
 
         private readonly ActivationService _activation;
@@ -119,6 +124,9 @@ namespace Delwaqty.Pos.Wpf
             _auth = new AuthClient(PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, _http.Client);
             _products = new RetailCatalogCache(Path.Combine(_dataDir, "products.db"));
             _localDb = new PosLocalDb(Path.Combine(_dataDir, "pos.db"));
+            // 1355: the medicine gate asks the stored license verdict at
+            // AddLine and at Close; no verdict, or one too old, refuses.
+            _sale.PharmacyLicensedProvider = PharmacyLicensedNow;
             // 698: unacknowledged commission alerts survive a restart — the
             // server never re-reports a pushed sale (631), so the local
             // record is the only copy until the cashier acknowledges it.
@@ -342,6 +350,8 @@ namespace Delwaqty.Pos.Wpf
                     DisplayStock = h.Product.Stock.HasValue ? h.Product.Stock.Value.ToString("0.##") : "-",
                     Barcode = h.Product.Barcode,
                     Price = h.Product.Price,
+                    IsMedicine = h.Product.IsMedicine ||
+                        ProductCreator.IsMedicineCategory(h.Product.Category),
                 });
             }
             return rows;
@@ -377,6 +387,7 @@ namespace Delwaqty.Pos.Wpf
                 Name = row.DisplayName,
                 Qty = 1,
                 UnitPrice = row.Price,
+                DeclaredMedicine = row.IsMedicine,
             };
             try
             {
@@ -716,6 +727,7 @@ namespace Delwaqty.Pos.Wpf
         private void AddProduct_Click(object sender, RoutedEventArgs e)
         {
             var creator = new ProductCreator(_sync, _state.MerchantId, _state.LocalOnly);
+            creator.PharmacyLicensedProvider = PharmacyLicensedNow;
             // Local-only selling has no server to authenticate against, so the
             // dialog must not demand a session before adding an item.
             System.Func<System.Threading.Tasks.Task<bool>> sessionCheck =
@@ -1476,6 +1488,22 @@ namespace Delwaqty.Pos.Wpf
         /// One pull, with the cursor the last successful one left (857). Returns the
         /// summary so the caller can put it on screen.
         /// </summary>
+        /// <summary>1355: is this shop's pharmacy license proof currently
+        /// approved, on the last verdict a pull carried? Anything unreadable
+        /// is a no: the gate fails closed and the server decides for real.</summary>
+        private bool PharmacyLicensedNow()
+        {
+            try
+            {
+                var s = _localDb.PharmacyLicense.Read(_state.MerchantId);
+                return s != null && s.IsLicensed(DateTimeOffset.UtcNow);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private async System.Threading.Tasks.Task<PullApplier.Summary> PullOnceAsync()
         {
             await _pullGate.WaitAsync().ConfigureAwait(true);
@@ -1504,6 +1532,10 @@ namespace Delwaqty.Pos.Wpf
                     _ledgerFromStart = false;
                     _productsFromStart = false;
                 }
+                // 1355: the license verdict moves only on ok:true too. A pull
+                // that failed leaves the previous verdict to age out.
+                if (summary.Ok && summary.PharmacyLicense != null)
+                    _localDb.PharmacyLicense.Save(_state.MerchantId, summary.PharmacyLicense);
                 return summary;
             }
             finally

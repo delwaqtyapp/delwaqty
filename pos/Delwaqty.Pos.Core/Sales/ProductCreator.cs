@@ -43,6 +43,22 @@ namespace Delwaqty.Pos.Core.Sales
             _localOnly = localOnly;
         }
 
+        /// <summary>
+        /// Whether this shop's pharmacy license proof is currently approved
+        /// (1355). Null, a throwing provider, or a local-only till (no shop
+        /// on the platform, so no proof can exist) all mean not licensed.
+        /// The server trigger is the authority; this only refuses early, in
+        /// Arabic, instead of after a round trip.
+        /// </summary>
+        public Func<bool> PharmacyLicensedProvider { get; set; }
+
+        private bool PharmacyLicensed()
+        {
+            if (_localOnly) return false;
+            try { return PharmacyLicensedProvider != null && PharmacyLicensedProvider(); }
+            catch { return false; }
+        }
+
         public static string CanonicalBarcode(string barcode)
         {
             var b = (barcode ?? "").Trim(' ', '\t', '\r', '\n');
@@ -54,7 +70,13 @@ namespace Delwaqty.Pos.Core.Sales
             decimal price, int stock, string barcode, bool declaredMedicine = false)
         {
             // A medicine never enters the catalogue as a generic product.
-            MedicineGate.RefuseIfMedicine(declaredMedicine, name, nameAr);
+            // A licensed pharmacy enters it as medicine, flagged, and the
+            // server trigger holds the same line.
+            var licensed = PharmacyLicensed();
+            MedicineGate.RefuseIfMedicine(declaredMedicine, licensed, name, nameAr);
+            var isMedicine = declaredMedicine ||
+                MedicineGate.NameDeclaresMedicine(name) ||
+                MedicineGate.NameDeclaresMedicine(nameAr);
             if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(nameAr))
                 throw new ArgumentException("name required");
             if (price < 0) throw new ArgumentOutOfRangeException("price");
@@ -67,6 +89,7 @@ namespace Delwaqty.Pos.Core.Sales
                 ["stock_quantity"] = stock,
                 ["barcode"] = CanonicalBarcode(barcode),
                 ["is_available"] = true,
+                ["is_medicine"] = isMedicine,
             });
             if (_localOnly)
             {
@@ -85,6 +108,7 @@ namespace Delwaqty.Pos.Core.Sales
                         Price = price,
                         Stock = stock,
                         Barcode = CanonicalBarcode(barcode),
+                        IsMedicine = isMedicine,
                     });
                 }
                 return localId;
@@ -110,6 +134,7 @@ namespace Delwaqty.Pos.Core.Sales
                     Price = price,
                     Stock = stock,
                     Barcode = CanonicalBarcode(barcode),
+                    IsMedicine = isMedicine,
                 });
             }
             return id;
@@ -157,32 +182,55 @@ namespace Delwaqty.Pos.Core.Sales
                     "سعر قبل الخصم (" + Num(product.CompareAtPrice.Value) + " جنيه) مش صالح للنشر — " +
                     "عدّله لسعر برقمين عشريين بالكتير وما يزيدش عن 99999999.99 جنيه، أو شيله.");
             // Medicine must not reach the customer app until the company is
-            // registered (owner rule). A pharmacy-column import is already refused
-            // at the door; this closes the plain file whose category says medicine,
-            // and the imported/local item whose NAME says medicine under an empty
-            // or generic category («دواء كحة» in «عام»). The name refusal is a
-            // PublishRefusalException, not MedicineSaleRefusedException: the sweep
-            // treats only this type as final and named (NeedsItemFix) and anything
-            // else as retryable, so a plain refusal would be retried silently on
+            // registered (owner rule), and since 2026-12-12 it may sit in a
+            // licensed pharmacy's own catalogue: the server keeps medicine
+            // rows out of every customer read and refuses them on orders
+            // (1355), so publishing one for a licensed shop puts it on the
+            // till and nowhere else. Without the license proof the publish
+            // refusal stands, and the till refuses the same item too — by
+            // name at AddLine, and by category through the declaration the
+            // search row carries — so no sentence here may claim it still
+            // sells at the till. The refusal is a PublishRefusalException,
+            // not MedicineSaleRefusedException: the sweep treats only this
+            // type as final and named (NeedsItemFix) and anything else as
+            // retryable, so a plain refusal would be retried silently on
             // every launch instead of reported to the merchant once, by name.
-            // The sweep reports it by name. A medicine-NAMED item is also
-            // refused at the till (AddLine), so its sentence must not claim
-            // it still sells there; a category-only item with a plain name
-            // does stay sellable at the till, and its sentence says so.
-            if (MedicineGate.NameDeclaresMedicine(product.Name) ||
-                MedicineGate.NameDeclaresMedicine(product.NameAr))
+            var licensed = PharmacyLicensed();
+            var isMedicine = product.IsMedicine ||
+                MedicineGate.NameDeclaresMedicine(product.Name) ||
+                MedicineGate.NameDeclaresMedicine(product.NameAr) ||
+                IsMedicineCategory(product.Category);
+            if (!licensed && (MedicineGate.NameDeclaresMedicine(product.Name) ||
+                MedicineGate.NameDeclaresMedicine(product.NameAr)))
                 throw new PublishRefusalException(
                     "صنف أدوية (اسمه «" +
                     (string.IsNullOrWhiteSpace(product.NameAr)
                         ? product.Name.Trim() : product.NameAr.Trim()) +
                     "»): بيع الأدوية لعملاء التطبيق موقوف لحد تسجيل الشركة، " +
-                    "فالصنف ده مش هيتنشر للمنصة، ومش هيتباع من الكاشير بالاسم ده كمان. " +
+                    "فالصنف ده مش هيتنشر للمنصة، ومش هيتباع من الكاشير بالاسم ده كمان " +
+                    "لحد ما يبقى فيه إثبات ترخيص صيدلية معتمد على الخادم. " +
                     "لو الاسم غلط عدّله وهيتنشر.");
-            if (IsMedicineCategory(product.Category))
+            if (!licensed && IsMedicineCategory(product.Category))
                 throw new PublishRefusalException(
                     "صنف أدوية (تصنيفه «" + product.Category.Trim() + "»): بيع الأدوية لعملاء التطبيق " +
-                    "موقوف لحد تسجيل الشركة، فالصنف ده مش هيتنشر للمنصة. هو شغال على الكاشير زى ما هو، " +
+                    "موقوف لحد تسجيل الشركة، فالصنف ده مش هيتنشر للمنصة، ومش هيتباع من الكاشير كمان " +
+                    "لحد ما يبقى فيه إثبات ترخيص صيدلية معتمد على الخادم. " +
                     "ولو تصنيفه غلط عدّل التصنيف وهيتنشر.");
+            // The flag alone refuses too: isMedicine above includes
+            // product.IsMedicine and is posted, so a flagged medicine
+            // with a plain name and category (a licensed publish that
+            // failed mid-flight, then the license was revoked) would
+            // otherwise be POSTed with is_medicine=true, refused by the
+            // server trigger, and retried silently on every launch -
+            // exactly what PublishRefusalException exists to prevent.
+            if (!licensed && product.IsMedicine)
+                throw new PublishRefusalException(
+                    "صنف أدوية (معلّم كدواء على الكاشير، اسمه «" +
+                    (string.IsNullOrWhiteSpace(product.NameAr)
+                        ? product.Name.Trim() : product.NameAr.Trim()) +
+                    "»): بيع الأدوية لعملاء التطبيق موقوف لحد تسجيل الشركة، " +
+                    "فالصنف ده مش هيتنشر للمنصة، ومش هيتباع من الكاشير كمان " +
+                    "لحد ما يبقى فيه إثبات ترخيص صيدلية معتمد على الخادم.");
             if (product.Stock.HasValue && product.Stock.Value < 0)
                 throw new PublishRefusalException(
                     "مخزون الصنف سالب (" + Num(product.Stock.Value) + ") — " +
@@ -218,6 +266,7 @@ namespace Delwaqty.Pos.Core.Sales
                 ["compare_at_price"] = product.CompareAtPrice,
                 ["image_url"] = image,
                 ["is_available"] = product.Available,
+                ["is_medicine"] = isMedicine,
             });
             var json = await _client.RestWriteAsync("POST", "products?select=id", body, "return=representation")
                 .ConfigureAwait(false);
@@ -246,6 +295,7 @@ namespace Delwaqty.Pos.Core.Sales
                     ImageUrl = product.ImageUrl,
                     Sku = product.Sku,
                     Available = product.Available,
+                    IsMedicine = isMedicine,
                 };
                 cache.Upsert(published);
             }

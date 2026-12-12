@@ -97,6 +97,7 @@ DECLARE
   m2 uuid := (SELECT m2 FROM _t1190);
   o1 uuid := (SELECT o1 FROM _t1190);
   pid uuid;
+  med_pid uuid;
   c_active uuid;
   c_inactive uuid;
   v_body text;
@@ -435,6 +436,53 @@ BEGIN
     '1190 COMMISSION_RATE_MISSING: this refusal fires after pos_sales and pos_sale_payments '
     || 'are written, so a leak here is a sale that was recorded and then refused. before '
     || v_before::text || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
+  v_exercised := v_exercised + 1;
+
+  -- 14/15. PHARMACY_LICENSE_REQUIRED / PHARMACY_LICENSE_REVOKED (1355): a medicine
+  -- line on a shop with no approved pharmacy license proof. The medicine product can
+  -- only be fixtured while a proof stands approved (the 1355 guard trigger refuses
+  -- the insert otherwise), so the proof is approved for the insert and withdrawn for
+  -- the sale - which is also the shape a real revocation takes.
+  INSERT INTO public.merchant_pharmacy_licenses
+    (merchant_id, status, license_number, document_path, submitted_by, decided_by, decided_at)
+  VALUES (m1, 'approved', 'ZZ-1190', 'pharmacy_licenses/' || m1 || '/proof.pdf', o1, o1, now());
+  INSERT INTO public.products(merchant_id, name, price, stock_quantity, is_medicine)
+    VALUES (m1, 'zz-1190 medicine', 10, 100, true) RETURNING id INTO med_pid;
+  DELETE FROM public.merchant_pharmacy_licenses WHERE merchant_id = m1;
+  v_before := pg_temp.refusal_counts(m1, o1);
+  BEGIN
+    PERFORM public.pos_create_sale(m1,
+      jsonb_build_array(jsonb_build_object('product_id', med_pid, 'qty', 1)),
+      0, 'cash', 'zz', NULL, 'k-1190-14', 100, NULL, NULL);
+    v_err := 'NO_ERROR';
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err = 'PHARMACY_LICENSE_REQUIRED',
+    '1190 PHARMACY_LICENSE_REQUIRED: expected that code, got ' || v_err;
+  ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
+    '1190 PHARMACY_LICENSE_REQUIRED: left rows behind, before ' || v_before::text
+    || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
+  v_exercised := v_exercised + 1;
+
+  INSERT INTO public.merchant_pharmacy_licenses
+    (merchant_id, status, license_number, document_path, submitted_by, decided_by, decided_at,
+     decision_reason)
+  VALUES (m1, 'revoked', 'ZZ-1190', 'pharmacy_licenses/' || m1 || '/proof.pdf', o1, o1, now(),
+          'zz-1190 revocation');
+  v_before := pg_temp.refusal_counts(m1, o1);
+  BEGIN
+    PERFORM public.pos_create_sale(m1,
+      jsonb_build_array(jsonb_build_object('product_id', med_pid, 'qty', 1)),
+      0, 'cash', 'zz', NULL, 'k-1190-15', 100, NULL, NULL);
+    v_err := 'NO_ERROR';
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  DELETE FROM public.merchant_pharmacy_licenses WHERE merchant_id = m1;
+  ASSERT v_err = 'PHARMACY_LICENSE_REVOKED',
+    '1190 PHARMACY_LICENSE_REVOKED: expected that code, got ' || v_err;
+  ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
+    '1190 PHARMACY_LICENSE_REVOKED: left rows behind, before ' || v_before::text
+    || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
   v_exercised := v_exercised + 1;
 
   ---------------------------------------------------------------------------

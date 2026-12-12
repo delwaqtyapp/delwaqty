@@ -8,8 +8,10 @@ using Xunit;
 
 namespace Delwaqty.Pos.Core.Tests
 {
-    /// <summary>A medicine must not be created or sold as a generic item
-    /// while the pharmacy licence decision is open.</summary>
+    /// <summary>A medicine must not be created or sold as a generic item.
+    /// Since the 2026-12-12 owner decision a pharmacy with an approved
+    /// license proof may sell it as medicine (1355); every other shop, and
+    /// every stale or revoked proof, refuses exactly as before.</summary>
     public class MedicineGateTests
     {
         [Theory]
@@ -118,8 +120,10 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.DoesNotContain("شغال على الكاشير", ex.Message);
         }
 
-        // Category-only refusal (plain name): AddLine does not refuse it, so
-        // «هو شغال على الكاشير زى ما هو» is true here and stays.
+        // Category-only refusal (plain name): since 1355 the till refuses
+        // it too — the search row carries the category as the line's
+        // medicine declaration — so the sentence must say it will not sell
+        // at the cashier either until a license proof is approved.
         [Fact]
         public async System.Threading.Tasks.Task Medicine_Category_Only_Product_Keeps_Cashier_Sentence()
         {
@@ -133,8 +137,60 @@ namespace Delwaqty.Pos.Core.Tests
                     Price = 10m,
                 }));
             Assert.Contains("تصنيفه", ex.Message);
-            Assert.Contains("هو شغال على الكاشير زى ما هو", ex.Message);
-            Assert.DoesNotContain("مش هيتباع من الكاشير", ex.Message);
+            Assert.Contains("مش هيتباع من الكاشير كمان", ex.Message);
+            Assert.Contains("إثبات ترخيص صيدلية معتمد", ex.Message);
+            Assert.DoesNotContain("شغال على الكاشير", ex.Message);
+        }
+
+        [Fact]
+        public void Licensed_Pharmacy_May_Ring_Declared_And_Named_Medicine()
+        {
+            var sale = new SaleBuilder { PharmacyLicensedProvider = () => true };
+            sale.AddLine(new SaleLine
+            {
+                Name = "صنف", Qty = 1, UnitPrice = 10m, DeclaredMedicine = true,
+            });
+            sale.AddLine(new SaleLine { Name = "دواء كحة", Qty = 1, UnitPrice = 25m });
+            sale.Close();
+            Assert.Equal(2, sale.Lines.Count);
+        }
+
+        [Fact]
+        public void License_Lost_Between_Add_And_Close_Refuses_At_Close()
+        {
+            var licensed = true;
+            var sale = new SaleBuilder { PharmacyLicensedProvider = () => licensed };
+            sale.AddLine(new SaleLine
+            {
+                Name = "صنف", Qty = 1, UnitPrice = 10m, DeclaredMedicine = true,
+            });
+            licensed = false;
+            Assert.Throws<MedicineSaleRefusedException>(() => sale.Close());
+        }
+
+        [Fact]
+        public void A_Throwing_License_Provider_Fails_Closed()
+        {
+            var sale = new SaleBuilder
+            {
+                PharmacyLicensedProvider = () => { throw new InvalidOperationException("db gone"); },
+            };
+            Assert.Throws<MedicineSaleRefusedException>(() => sale.AddLine(
+                new SaleLine
+                {
+                    Name = "صنف", Qty = 1, UnitPrice = 10m, DeclaredMedicine = true,
+                }));
+            Assert.Empty(sale.Lines);
+        }
+
+        [Fact]
+        public void The_Licensed_Gate_Overload_Refuses_Only_Without_The_License()
+        {
+            MedicineGate.RefuseIfMedicine(true, true, "دواء كحة");
+            Assert.Throws<MedicineSaleRefusedException>(
+                () => MedicineGate.RefuseIfMedicine(true, false, "صنف"));
+            Assert.Throws<MedicineSaleRefusedException>(
+                () => MedicineGate.RefuseIfMedicine(false, false, "دواء كحة"));
         }
 
         [Fact]

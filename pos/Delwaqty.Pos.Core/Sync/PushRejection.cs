@@ -32,6 +32,18 @@ namespace Delwaqty.Pos.Core.Sync
         /// </summary>
         public const string ShiftNotOpen = "SHIFT_NOT_OPEN";
 
+        /// <summary>
+        /// 1355: the sale carries medicine and the shop has no approved
+        /// pharmacy license proof on the server. Retrying cannot change it:
+        /// the proof is a document decision, not a network state. The sale
+        /// leaves the queue and the owner is told to remove the medicine
+        /// lines or finish the proof first.
+        /// </summary>
+        public const string PharmacyLicenseRequired = "PHARMACY_LICENSE_REQUIRED";
+
+        /// <summary>1355: the proof was approved and has since been revoked or expired.</summary>
+        public const string PharmacyLicenseRevoked = "PHARMACY_LICENSE_REVOKED";
+
         /// <summary>The server refused, and it will refuse the same way on every retry.</summary>
         public const string KindRefused = "refused";
 
@@ -66,6 +78,13 @@ namespace Delwaqty.Pos.Core.Sync
             // close, and no retry will change that.
             if (string.Equals(opType, "rpc:daily_close", StringComparison.Ordinal) &&
                 string.Equals(r, ShiftNotOpen, StringComparison.Ordinal))
+                return true;
+            // A medicine sale the pharmacy-license gate refused (1355): the
+            // server will refuse the same sale on every attempt until the
+            // license proof changes, which no retry can do.
+            if (string.Equals(opType, "sale", StringComparison.Ordinal) &&
+                (string.Equals(r, PharmacyLicenseRequired, StringComparison.Ordinal) ||
+                 string.Equals(r, PharmacyLicenseRevoked, StringComparison.Ordinal)))
                 return true;
             return false;
         }
@@ -118,6 +137,16 @@ namespace Delwaqty.Pos.Core.Sync
                        "وقد أُزيل من طابور المزامنة. قد يكون إغلاقك وصل إليه قبل أن تنقطع الإجابة، " +
                        "فيكون الإغلاق قد تم؛ وقد تكون الوردية أُغلقت من جهاز آخر. راجع الوردية في " +
                        "سجل الورديات على الخادم قبل أن تحسب النقدية فاشلة، ولو فيه فرق سجّله.";
+            if (IsTerminal(opType, reason) &&
+                string.Equals((reason ?? "").Trim(), PharmacyLicenseRequired, StringComparison.Ordinal))
+                return "البيع ده فيه دواء، والصيدلية لسه ما عندهاش إثبات ترخيص معتمد على الخادم، " +
+                       "فالبيع اترفض ومش هيتبعت تاني. شيل أسطر الدواء واعمل بيع جديد، " +
+                       "أو كمّل إثبات الترخيص الأول.";
+            if (IsTerminal(opType, reason) &&
+                string.Equals((reason ?? "").Trim(), PharmacyLicenseRevoked, StringComparison.Ordinal))
+                return "البيع ده فيه دواء، واعتماد ترخيص الصيدلية اتلغى على الخادم، " +
+                       "فالبيع اترفض ومش هيتبعت تاني. شيل أسطر الدواء واعمل بيع جديد، " +
+                       "أو راجع حالة الترخيص الأول.";
             if (IsTerminal(opType, reason))
                 return "الفاتورة عليها مرتجع، فلم يقبل الخادم إلغاءها. الأصناف والمبالغ المرتجعة في سجل المرتجعات: " +
                        "ألغِ المرتجع من هناك أولاً، وبعدها ينفع تلغي الفاتورة. الفاتورة نفسها لم تتغير على الخادم.";

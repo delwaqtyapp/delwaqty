@@ -79,8 +79,11 @@ namespace Delwaqty.Pos.Core.Tests
         [Fact]
         public void A_Pharmacy_File_Cannot_Reach_The_Till_Catalogue_Through_The_Door()
         {
-            // The door the shop sees is built on the till's own catalogue, which cannot hold the five
-            // pharmacy columns. The preview refuses, and apply - handed the same sink - writes nothing.
+            // An unlicensed shop (no licence stamp in the options): the
+            // medicine gate refuses the pharmacy file at the door, and
+            // apply - handed the same sink - writes nothing. A licensed
+            // pharmacy's file lands as declared medicine instead
+            // (PharmacyLicenseGateTests C-09).
             var shop = new List<CatalogProductRecord>();
             var sink = new RecordingSink(shop);
             var door = new CatalogImportDoor(sink);

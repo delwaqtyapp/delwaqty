@@ -18,7 +18,8 @@ namespace Delwaqty.Pos.Wpf
 
         private readonly Func<Task<bool>> _ensureSession;
 
-        public AddProductDialog(ProductCreator creator, RetailCatalogCache cache, Func<Task<bool>> ensureSession = null)
+        public AddProductDialog(ProductCreator creator, RetailCatalogCache cache, Func<Task<bool>> ensureSession = null,
+            bool medicineAllowed = false)
         {
             _ensureSession = ensureSession;
             InitializeComponent();
@@ -26,6 +27,11 @@ namespace Delwaqty.Pos.Wpf
             ThemeManager.InitForStartup();
             _creator = creator;
             _cache = cache;
+            // «هذا دواء» exists only under an approved pharmacy licence
+            // stamp. Without one the checkbox is not offered at all, and a
+            // medicine typed by name still meets the gate's sentence.
+            MedicineCheck.Visibility = medicineAllowed ? Visibility.Visible : Visibility.Collapsed;
+            MedicineNote.Visibility = medicineAllowed ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private async void Save_Click(object sender, RoutedEventArgs e)

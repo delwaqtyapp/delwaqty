@@ -98,6 +98,10 @@
                           Content="هذا دواء / يحتاج روشتة"
                           Foreground="{DynamicResource TextMain}"/>
 
+                <TextBlock x:Name="MedicineNote" Text="صنف الدواء بيتباع من الكاشير بس ومش بيظهر لعملاء التطبيق."
+                           FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap" Margin="2,6,2,0"
+                           Foreground="{DynamicResource NoteText}"/>
+
                 <TextBlock Text="يُحفظ الصنف على منصة دلوقتي ويظهر لعملائك، ويلزم اتصال بالإنترنت لحفظه. البيع السريع من غير تسجيل صنف متاح دايماً."
                            FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap" Margin="2,12,2,0"
                            Foreground="{DynamicResource NoteText}"/>

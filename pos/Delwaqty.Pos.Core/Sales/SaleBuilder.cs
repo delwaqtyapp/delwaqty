@@ -91,7 +91,9 @@ namespace Delwaqty.Pos.Core.Sales
             set { if (_isWeightBased != value) { _isWeightBased = value; Raise("IsWeightBased"); } }
         }
 
-        /// <summary>Cashier declared this line a medicine/prescription item.</summary>
+        /// <summary>This line is a medicine: declared by the cashier, or
+        /// rung from a catalogue product the gate counts as medicine
+        /// (is_medicine flag or medicine category).</summary>
         public bool DeclaredMedicine
         {
             get { return _declaredMedicine; }
@@ -152,14 +154,23 @@ namespace Delwaqty.Pos.Core.Sales
         public IReadOnlyList<SaleLine> Lines { get { return _lines; } }
         public IReadOnlyList<Payment> Payments { get { return _payments; } }
 
+        /// <summary>
+        /// The shop's sealed pharmacy-licence stamp, read live at AddLine
+        /// and again at Close: a revoke that lands while a cart is open
+        /// blocks its medicine lines at completion and leaves the rest of
+        /// the cart intact. Null is no stamp — medicine refused (#1868).
+        /// </summary>
+        public PharmacyLicenseContext LicenseContext { get; set; }
+
         public void AddLine(SaleLine line)
         {
             if (line == null) throw new ArgumentNullException("line");
             if (line.Qty <= 0) throw new ArgumentOutOfRangeException("line.Qty");
             if (line.UnitPrice < 0) throw new ArgumentOutOfRangeException("line.UnitPrice");
             if (string.IsNullOrWhiteSpace(line.Name)) throw new ArgumentException("line.Name required");
-            // A medicine never rings as a generic/quick line (MedicineGate).
-            MedicineGate.RefuseIfMedicine(line.DeclaredMedicine, line.Name);
+            // A medicine rings only under an approved pharmacy licence
+            // stamp (MedicineGate); never as a generic/quick line otherwise.
+            MedicineGate.RefuseIfMedicine(LicenseContext, line.DeclaredMedicine, line.Name);
             line.PropertyChanged += OnLineChanged;
             _lines.Add(line);
             ClampDiscount();
@@ -290,6 +301,15 @@ namespace Delwaqty.Pos.Core.Sales
         public void Close()
         {
             if (_lines.Count == 0) throw new InvalidOperationException("sale has no lines");
+            // The medicine gate holds at Close too, not only at AddLine
+            // (#1898's re-check, licence-aware): SaleLine is a live mutable
+            // row (DeclaredMedicine/Name setters stay open after AddLine),
+            // and the licence stamp itself can be revoked while the cart
+            // sits open. A refused Close happens before any payment is
+            // added, so the cart survives exactly as it was — the cashier
+            // takes the medicine lines off and completes the rest.
+            foreach (var line in _lines)
+                MedicineGate.RefuseIfMedicine(LicenseContext, line.DeclaredMedicine, line.Name);
             // Last line of defence before the op and the receipt are built
             // from these numbers: whatever path mutated the cart, the
             // printed/synced discount fits the bill it is printed on.

@@ -109,6 +109,10 @@ namespace Delwaqty.Pos.Core.Catalog
                         if (kv.Value is bool && product.Available != (bool)kv.Value)
                         { product.Available = (bool)kv.Value; changed = true; }
                         break;
+                    case "is_medicine":
+                        if (kv.Value is bool && product.IsMedicine != (bool)kv.Value)
+                        { product.IsMedicine = (bool)kv.Value; changed = true; }
+                        break;
                 }
             }
             return changed;

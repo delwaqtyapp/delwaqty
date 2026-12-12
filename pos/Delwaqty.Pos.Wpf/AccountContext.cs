@@ -310,6 +310,10 @@ namespace Delwaqty.Pos.Wpf
             public string Type;
             public string Phone;
             public string Address;
+            /// <summary>Pharmacy-licence status from get_my_merchant_profile
+            /// (PR-1 keys); null when the server sent none — fail-closed.</summary>
+            public string PharmacyLicenseStatus;
+            public DateTimeOffset? PharmacyLicenseExpiresAt;
         }
 
         /// <summary>
@@ -391,6 +395,10 @@ namespace Delwaqty.Pos.Wpf
                         // resolve_my_merchant named a shop this account cannot read back.
                         return new ShopResolution { Error = "PROFILE_NOT_READABLE" };
                     var el = doc.RootElement;
+                    string licenseStatus;
+                    DateTimeOffset? licenseExpiresAt;
+                    Delwaqty.Pos.Core.Sales.PharmacyLicenseStamp.TryParse(
+                        el, out licenseStatus, out licenseExpiresAt);
                     return new ShopResolution
                     {
                         Shop = new ShopProfile
@@ -400,6 +408,8 @@ namespace Delwaqty.Pos.Wpf
                             Type = Str(el, "type"),
                             Phone = Str(el, "phone"),
                             Address = Str(el, "address"),
+                            PharmacyLicenseStatus = licenseStatus,
+                            PharmacyLicenseExpiresAt = licenseExpiresAt,
                         },
                     };
                 }

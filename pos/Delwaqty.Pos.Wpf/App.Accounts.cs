@@ -440,6 +440,13 @@ namespace Delwaqty.Pos.Wpf
                 MerchantId = shop != null ? shop.Id : "local-" + (accounts.Session == null ? "account" : accounts.Session.UserId),
                 MerchantName = shop != null ? shop.Name : "كاشيري",
                 MerchantType = shop != null ? shop.Type : null,
+                // The licence stamp seals beside MerchantType: this state is
+                // built from a fresh get_my_merchant_profile answer, so the
+                // verification time is now. No shop = no stamp (standalone
+                // keeps the #1868 refusal).
+                PharmacyLicenseStatus = shop != null ? shop.PharmacyLicenseStatus : null,
+                PharmacyLicenseExpiresAt = shop != null ? shop.PharmacyLicenseExpiresAt : null,
+                PharmacyLicenseVerifiedAtUtc = shop != null ? (DateTimeOffset?)DateTimeOffset.UtcNow : null,
                 MerchantPhone = shop != null ? shop.Phone : null,
                 MerchantAddress = shop != null ? shop.Address : null,
                 DeviceId = activation.LocalDeviceId,

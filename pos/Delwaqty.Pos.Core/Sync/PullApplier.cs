@@ -116,6 +116,10 @@ namespace Delwaqty.Pos.Core.Sync
                         var available = true;
                         if (el.TryGetProperty("available", out var availEl) && availEl.ValueKind == JsonValueKind.False)
                             available = false;
+                        // PR-1's declared-medicine flag; absent on older pulls,
+                        // where the name/category gate still applies.
+                        var isMedicine = el.TryGetProperty("is_medicine", out var medEl) &&
+                            medEl.ValueKind == JsonValueKind.True;
                         var product = new RetailProduct
                         {
                             Id = Str(el, "id"),
@@ -131,6 +135,7 @@ namespace Delwaqty.Pos.Core.Sync
                             ImageUrl = Str(el, "image_url"),
                             Sku = Str(el, "sku"),
                             Available = available,
+                            IsMedicine = isMedicine,
                         };
                         // An import on this device edited this product and the
                         // platform has not been told yet: the server row is the

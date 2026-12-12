@@ -121,13 +121,24 @@ namespace Delwaqty.Pos.Core.Import
                 }
             }
 
+            // Medicine rows follow the licence stamp exactly as AddLine
+            // does (C-09): the preview judges them once, here, and Apply
+            // honours that judgment through preview.MedicineAllowed.
+            preview.MedicineAllowed = opts.License != null && opts.License.MedicineSellingAllowed;
+            preview.PharmacyColumnsHeld = pharmacySupported;
+            var licenseRefusal = opts.License != null ? opts.License.Refusal : null;
+            var licenseRefusalText = licenseRefusal != null
+                ? licenseRefusal.Message
+                : Sales.PharmacyLicenseContext.NoStampRefusal().Message;
+
             var seenCategories = new HashSet<string>(categories, StringComparer.Ordinal);
             var sameProductTwice = SameProductTwice(preview.Rows);
             foreach (var row in preview.Rows)
             {
                 List<int> alsoOn;
                 if (sameProductTwice.TryGetValue(row.Line, out alsoOn)) Reject(row, SameProductReason(alsoOn));
-                Judge(row, byId, byBarcode, bySku, byName, barcodeLines, skuLines, opts, pharmacySupported);
+                Judge(row, byId, byBarcode, bySku, byName, barcodeLines, skuLines, opts, pharmacySupported,
+                    preview.MedicineAllowed, licenseRefusalText);
                 if (!pictureFilesSupported && row.ImageSource == "file")
                     row.Warnings.Add(PictureFileNotCopied(row.ImageRef));
                 if (row.Warnings.Count > 0)
@@ -253,7 +264,15 @@ namespace Delwaqty.Pos.Core.Import
             foreach (var row in preview.Rows)
             {
                 if (row.State == ImportRowState.Rejected || row.State == ImportRowState.Unchanged) continue;
-                if (!sink.SupportsPharmacyColumns && row.Extras.Count > 0) cannot[row] = PharmacyNotSupported(row.Extras);
+                // The sink keeps the last word on a capability downgrade:
+                // previewed against a catalogue that holds the columns,
+                // applied against one that cannot — refused. But when the
+                // preview itself ran against this same non-holding sink
+                // under an approved licence, the columns were already
+                // named in a warning and the row lands as medicine.
+                if (!sink.SupportsPharmacyColumns && row.Extras.Count > 0 &&
+                    (preview.PharmacyColumnsHeld || !preview.MedicineAllowed))
+                    cannot[row] = PharmacyNotSupported(row.Extras);
             }
             return cannot;
         }
@@ -277,7 +296,8 @@ namespace Delwaqty.Pos.Core.Import
                     var id = sink.Create(row);
                     shop.Add(row, id);
                     result.Created++;
-                    result.Outcomes.Add(Outcome(row, ImportOutcome.Created, null, id));
+                    result.Outcomes.Add(Outcome(row, ImportOutcome.Created,
+                        row.Warnings.Count > 0 ? row.Warning : null, id));
                     return;
                 }
                 // A product matches the row now, though the preview said it was new: nothing is
@@ -704,7 +724,7 @@ namespace Delwaqty.Pos.Core.Import
             Dictionary<string, List<CatalogProductRecord>> bySku,
             Dictionary<string, List<CatalogProductRecord>> byName,
             Dictionary<string, List<int>> barcodeLines, Dictionary<string, List<int>> skuLines,
-            ImportOptions opts, bool pharmacySupported)
+            ImportOptions opts, bool pharmacySupported, bool medicineAllowed, string licenseRefusalText)
         {
             // ---- the values the row fills in
             if (row.PriceCell != null && row.Price == null) Reject(row, "السعر \"" + row.PriceCell + "\" مش رقم");
@@ -726,8 +746,31 @@ namespace Delwaqty.Pos.Core.Import
                 else Reject(row, "available لازم تكون 1 أو 0");
             }
 
-            if (row.Extras.Count > 0 && !pharmacySupported)
-                Reject(row, PharmacyNotSupported(row.Extras));
+            // The medicine gate at the import door (C-09): one definition
+            // (name, category, or pharmacy columns) and the licence stamp
+            // decides. Not approved: refused here, with the state's own
+            // sentence. Approved: the row lands as declared medicine; the
+            // pharmacy columns themselves still have no storage in this
+            // catalogue, so they are named in a warning on the row that
+            // lands — never dropped silently, never a reason to refuse a
+            // licensed pharmacy its catalogue.
+            var medicineRow = row.Extras.Count > 0 ||
+                Sales.MedicineGate.NameDeclaresMedicine(row.NameAr) ||
+                Sales.MedicineGate.NameDeclaresMedicine(row.NameEn) ||
+                Sales.MedicineGate.IsMedicineCategory(row.Category);
+            if (medicineRow && !medicineAllowed)
+                // Both facts, in the shop's words: the licence refusal, and
+                // — when the row fills pharmacy columns — the columns this
+                // catalogue has nowhere to put, named.
+                Reject(row, row.Extras.Count > 0
+                    ? licenseRefusalText + " " + PharmacyNotSupported(row.Extras)
+                    : licenseRefusalText);
+            else if (medicineRow)
+            {
+                row.IsMedicine = true;
+                if (row.Extras.Count > 0 && !pharmacySupported)
+                    row.Warnings.Add(PharmacyColumnsNotStored(row.Extras));
+            }
 
             if (row.Barcode != null && barcodeLines.ContainsKey(row.Barcode) && barcodeLines[row.Barcode].Count > 1)
             {
@@ -969,6 +1012,21 @@ namespace Delwaqty.Pos.Core.Import
                 if (filled.ContainsKey(PharmacyColumns[i])) names.Add(PharmacyColumns[i]);
             return "الكاشير مش بياخد كتالوج صيدلية لسه، والأعمدة دي ملهاش مكان فيه: "
                 + string.Join(", ", names) + "، فمحصلش استيراد";
+        }
+
+        /// <summary>
+        /// A licensed pharmacy's row that fills pharmacy columns this
+        /// catalogue cannot store yet. The row lands as declared medicine;
+        /// the columns are named, not silently dropped (the
+        /// PictureFileNotCopied pattern).
+        /// </summary>
+        private static string PharmacyColumnsNotStored(Dictionary<string, string> filled)
+        {
+            var names = new List<string>();
+            for (int i = 0; i < PharmacyColumns.Length; i++)
+                if (filled.ContainsKey(PharmacyColumns[i])) names.Add(PharmacyColumns[i]);
+            return "الصنف هيتحفظ كدواء، لكن أعمدة الصيدلية دي لسه ملهاش مكان في الكاشير ومش هتتحفظ: "
+                + string.Join(", ", names);
         }
 
         /// <summary>

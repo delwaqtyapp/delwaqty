@@ -18,6 +18,7 @@ namespace Delwaqty.Pos.Wpf
     public partial class CatalogImportWindow : Window
     {
         private readonly CatalogImportDoor _door;
+        private readonly Delwaqty.Pos.Core.Sales.PharmacyLicenseContext _license;
         private string _filePath;
         private string _folderPath;
         private ImportPreview _preview;
@@ -25,11 +26,13 @@ namespace Delwaqty.Pos.Wpf
         /// <summary>True when this window wrote something, so the caller refreshes its lists.</summary>
         public bool Imported { get; private set; }
 
-        public CatalogImportWindow(RetailCatalogCache cache)
+        public CatalogImportWindow(RetailCatalogCache cache,
+            Delwaqty.Pos.Core.Sales.PharmacyLicenseContext license = null)
         {
             InitializeComponent();
             // The till's own catalogue, and the only one this door can write.
             _door = new CatalogImportDoor(new LocalCatalogImportSink(cache));
+            _license = license;
         }
 
         /// <summary>
@@ -110,12 +113,15 @@ namespace Delwaqty.Pos.Wpf
                 return;
             }
 
-            ImportOptions options = null;
+            // Medicine rows at this door follow the same licence stamp as
+            // the till: refused under any state but approved, landed as
+            // declared medicine under approved.
+            var options = new ImportOptions { License = _license };
             _door.PicturesFolder = _folderPath;
             if (_folderPath != null)
             {
                 var pictures = CatalogImportDoor.PicturesIn(_folderPath);
-                if (pictures != null && pictures.Count > 0) options = new ImportOptions { ImageFiles = pictures };
+                if (pictures != null && pictures.Count > 0) options.ImageFiles = pictures;
             }
 
             try

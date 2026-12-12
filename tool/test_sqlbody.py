@@ -36,6 +36,8 @@ Each group is one real thing that happened, not a hypothetical:
                                                    was not there
   I. byte exactness                                CRLF, trailing space, no final newline
   J. calibration against the chain                 the five digests above, stage by stage
+  K. two overloads of one name                     749 and 907's merchant_stop_remittance,
+                                                   where a name-keyed answer is a wrong one
 
 Run: python3 tool/test_sqlbody.py
 """
@@ -60,6 +62,8 @@ FILES = {
     "1243": "1243_pos_stock_availability_expiry_and_scope.sql",
     "1245": "1245_pos_void_core_stock_and_deferred.sql",
     "1246": "1246_pos_void_restore_ledger.sql",
+    "749": "749_settlement_fix.sql",
+    "907": "907_insurance_reassign_ledger_and_release.sql",
 }
 
 _READ = {}
@@ -427,6 +431,88 @@ class GroupJ(unittest.TestCase):
         body = body_of("985", "_pos_void_core")
         self.assertEqual(4959, body.length)
         self.assertEqual(4982, len(body.text.encode("utf-8")))
+
+
+class GroupK(unittest.TestCase):
+    """Two overloads of one name: merchant_stop_remittance in 749 and 907.
+
+    749 installs the four-argument form. 907's $msr$ block reads that definition with
+    pg_get_functiondef, rewrites its signature to five arguments, EXECUTEs the result and
+    then leaves a four-argument wrapper that delegates to it. Asked for the name alone,
+    the answer this module used to give was 749's body - 37fcccda / 6475 - which is the
+    body the five-argument function does not have and the four-argument function no longer
+    has either. Both of those are now refusals, and the refusal names the arities.
+    """
+
+    def test_749_installs_one_overload_and_it_is_the_pre_image(self):
+        body = sb.installed_body(source("749"), "merchant_stop_remittance")
+        self.assertEqual(("37fcccda48a4ae2c2c38fcaa853457ae", 6475), (body.md5, body.length))
+        self.assertEqual(4, body.arity)
+
+    def test_the_name_alone_is_ambiguous_and_the_refusal_names_both_arities(self):
+        with self.assertRaises(sb.AmbiguousOverload) as caught:
+            sb.installed_body(source("907"), "merchant_stop_remittance")
+        self.assertEqual((4, 5), caught.exception.arities)
+        self.assertIn("arities 4, 5", str(caught.exception))
+
+    def test_the_four_argument_body_is_installed_inside_a_do_block(self):
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.installed_body(source("907"), "merchant_stop_remittance", arity=4)
+        self.assertIn("inside the DO block", str(caught.exception))
+        self.assertIn("53793", str(caught.exception))
+
+    def test_the_five_argument_body_is_a_rewrite_of_the_four_argument_one(self):
+        # The block reads the four-argument definition and installs a five-argument one, so
+        # neither arity names a single overload inside this file. That is a refusal, and it
+        # says why: the two arities are the evidence.
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.installed_body(source("907"), "merchant_stop_remittance", arity=5)
+        self.assertIn("more than one overload", str(caught.exception))
+        self.assertIn("arities 4, 5", str(caught.exception))
+
+    def test_the_chain_refuses_before_it_replays_anything(self):
+        paths = [str(MIGRATIONS / FILES[key]) for key in ("749", "907")]
+        with self.assertRaises(sb.AmbiguousOverload):
+            sb.replay_chain(paths, "merchant_stop_remittance")
+        for arity in (4, 5):
+            with self.assertRaises(sb.SqlBodyError) as caught:
+                sb.replay_chain(paths, "merchant_stop_remittance", arity=arity)
+            self.assertIn("more than one overload", str(caught.exception))
+
+    def test_a_file_that_only_rewrites_the_body_installs_nothing_of_its_own(self):
+        # 1245 rewrites _pos_void_core and never creates it: the body it starts from comes
+        # from 985. "Nothing installed here" is the answer, and it is not a body.
+        self.assertIsNone(sb.installed_body(source("1245"), "_pos_void_core"))
+
+    def test_an_arity_that_is_not_there_is_named_rather_than_answered(self):
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.installed_body(source("749"), "merchant_stop_remittance", arity=5)
+        self.assertIn("never touched at arity 5", str(caught.exception))
+        self.assertIn("appears at arity 4", str(caught.exception))
+
+    def test_two_plain_overloads_are_answered_one_by_one(self):
+        text = ("CREATE OR REPLACE FUNCTION public.f(p_one integer)\n"
+                " RETURNS integer LANGUAGE sql AS $f$ SELECT 1 $f$;\n"
+                "CREATE OR REPLACE FUNCTION public.f(p_one integer, p_two text)\n"
+                " RETURNS integer LANGUAGE sql AS $f$ SELECT 2 $f$;\n")
+        with self.assertRaises(sb.AmbiguousOverload):
+            sb.installed_body(text, "f")
+        self.assertEqual(" SELECT 1 ", sb.installed_body(text, "f", arity=1).text)
+        self.assertEqual(" SELECT 2 ", sb.installed_body(text, "f", arity=2).text)
+
+    def test_the_cli_refuses_with_two_rather_than_answering_or_crashing(self):
+        # Exit 2 is the module saying "this is not a question I can answer", which is a
+        # different word from the 1 that means "no" and from the 0 that means "yes". A
+        # traceback would read as a crash of the caller's own and be retried as one.
+        import contextlib
+        import io
+
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = sb._main(["body", str(MIGRATIONS / FILES["907"]),
+                             "merchant_stop_remittance"])
+        self.assertEqual(2, code)
+        self.assertIn("2 overloads", stderr.getvalue())
 
 
 def main():

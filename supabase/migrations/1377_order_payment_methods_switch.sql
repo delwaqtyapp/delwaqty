@@ -27,7 +27,7 @@
 ALTER TABLE public.platform_settings
   ADD COLUMN IF NOT EXISTS order_payment_methods text[]
     CHECK (order_payment_methods IS NULL
-           OR order_payment_methods <@ ARRAY['cash','card','wallet','instapay','vodafone_cash']::text[]);
+           OR (cardinality(order_payment_methods) > 0 AND order_payment_methods <@ ARRAY['cash','card','wallet','instapay','vodafone_cash']::text[]));
 
 COMMENT ON COLUMN public.platform_settings.order_payment_methods IS
   'Payment methods a customer order (public.orders) may use. NULL = no restriction. Launch value: {cash}. '

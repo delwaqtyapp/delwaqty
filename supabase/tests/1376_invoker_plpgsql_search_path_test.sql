@@ -2,7 +2,7 @@
 -- search_path pinned to public, pg_temp, and still has no SECURITY DEFINER flag
 -- (1376 changes configuration only). Asserts catalog configuration, not source text.
 BEGIN;
-SELECT plan(2);
+SELECT plan(3);
 
 CREATE TEMP TABLE t1376(sig text) ON COMMIT DROP;
 INSERT INTO t1376(sig) VALUES
@@ -31,6 +31,12 @@ INSERT INTO t1376(sig) VALUES
   ('public.update_payment_transactions_updated_at()'),
   ('public.update_updated_at_column()'),
   ('public.validate_promo(text, uuid, double precision)');
+
+SELECT is(
+  (SELECT count(*)::int FROM t1376 t WHERE to_regprocedure(t.sig) IS NOT NULL),
+  25,
+  '1376: all 25 listed functions exist, so the checks below are not empty'
+);
 
 SELECT is(
   (SELECT count(*)::int FROM t1376 t

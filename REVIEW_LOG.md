@@ -548,3 +548,9 @@ this file — R5).
 - `supabase/migrations/1377_order_payment_methods_switch.sql` — **fixed**: 1376 pins search_path on invoker plpgsql functions; 1377 cash-only switch for customer orders, scope test added
 - `supabase/rollback/1377_order_payment_methods_switch_rollback.sql` — **fixed**: 1376 pins search_path on invoker plpgsql functions; 1377 cash-only switch for customer orders, scope test added
 - `supabase/tests/1377_order_payment_methods_switch_test.sql` — **fixed**: 1376 pins search_path on invoker plpgsql functions; 1377 cash-only switch for customer orders, scope test added
+
+### 2026-12-13 @ 4cb95c0 — PR #1926 review fixes
+
+- `supabase/migrations/1377_order_payment_methods_switch.sql` — **fixed**: code+security review GO; added trigger behaviour tests, empty-list CHECK, 25-resolve assertion
+- `supabase/tests/1377_order_payment_methods_switch_test.sql` — **fixed**: code+security review GO; added trigger behaviour tests, empty-list CHECK, 25-resolve assertion
+- `supabase/tests/1376_invoker_plpgsql_search_path_test.sql` — **fixed**: code+security review GO; added trigger behaviour tests, empty-list CHECK, 25-resolve assertion

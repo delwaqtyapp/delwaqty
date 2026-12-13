@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T00:34:24Z",
+ "updated_at": "2026-12-13T00:44:16Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -1746,11 +1746,11 @@
    "note": "1376 pins search_path on invoker plpgsql functions; 1377 cash-only switch for customer orders, scope test added"
   },
   "supabase/migrations/1377_order_payment_methods_switch.sql": {
-   "blob": "5309b0500beba4ddd4aab73a2e47c2b0cd8a0cc0",
+   "blob": "913ef24d0d718708db35c3a777f7e236487b5c8f",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "b2208b2",
-   "note": "1376 pins search_path on invoker plpgsql functions; 1377 cash-only switch for customer orders, scope test added"
+   "head": "4cb95c0",
+   "note": "code+security review GO; added trigger behaviour tests, empty-list CHECK, 25-resolve assertion"
   },
   "supabase/rollback/1376_invoker_plpgsql_search_path_rollback.sql": {
    "blob": "d7a21dc65071c271d8e8ad83e3ae733a5dda2bbb",
@@ -1767,18 +1767,18 @@
    "note": "1376 pins search_path on invoker plpgsql functions; 1377 cash-only switch for customer orders, scope test added"
   },
   "supabase/tests/1376_invoker_plpgsql_search_path_test.sql": {
-   "blob": "307649646639a48343a82ca9acef252e28ffa904",
+   "blob": "472d55fc839e80f0d1d247633ddfad0eab849fbc",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "b2208b2",
-   "note": "1376 pins search_path on invoker plpgsql functions; 1377 cash-only switch for customer orders, scope test added"
+   "head": "4cb95c0",
+   "note": "code+security review GO; added trigger behaviour tests, empty-list CHECK, 25-resolve assertion"
   },
   "supabase/tests/1377_order_payment_methods_switch_test.sql": {
-   "blob": "57648027f2232dc6cd81e16aade64933034d001f",
+   "blob": "a35d3682018989219d3afc65f28f45295ee29288",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "b2208b2",
-   "note": "1376 pins search_path on invoker plpgsql functions; 1377 cash-only switch for customer orders, scope test added"
+   "head": "4cb95c0",
+   "note": "code+security review GO; added trigger behaviour tests, empty-list CHECK, 25-resolve assertion"
   },
   "test/features/admin/member_management/goldens/member_capability_editor_ar_dark.png": {
    "blob": "c1867aa307ef604a64d64f3f47c5041c9060ed30",

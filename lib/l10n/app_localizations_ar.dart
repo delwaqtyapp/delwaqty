@@ -13313,17 +13313,17 @@ class AppLocalizationsAr extends AppLocalizations {
   String get remittanceQrValidHint => 'الرمز صالح 10 دقايق وبيستخدم مرة واحدة.';
 
   @override
-  String get pickupQrTitle => 'QR الاستلام للكاشير';
+  String get pickupQrTitle => 'QR الاستلام للمحل';
 
   @override
-  String get pickupQrShow => 'اعرض QR الاستلام للكاشير';
+  String get pickupQrShow => 'اعرض QR الاستلام للمحل';
 
   @override
   String get pickupQrCreate => 'إنشاء QR الاستلام';
 
   @override
   String get pickupQrHint =>
-      'اعرض الـQR ده لكاشير المحل. هو بيمسحه والتوصيل بيبدأ.';
+      'اعرض الـQR ده للمحل. الكاشير أو التاجر من برنامج التاجر بيمسحه والتوصيل بيبدأ.';
 
   @override
   String get pickupQrValidHint => 'الرمز صالح 5 دقايق وبيستخدم مرة واحدة.';
@@ -13343,7 +13343,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get pickupQrUseCashierScan =>
-      'المحل ده التوصيل فيه بيبدأ من الكاشير. اعرض QR الاستلام للكاشير يمسحه.';
+      'التوصيل في المحل ده بيبدأ لما المحل يمسح QR الاستلام بتاعك، من الكاشير أو من برنامج التاجر. اعرض الـQR للمحل.';
 
   @override
   String get pickupQrOrderNotFound => 'مش لاقيين الأوردر بتاع التوصيل ده.';
@@ -13355,10 +13355,74 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get pickupQrExpired =>
-      'الرمز ده انتهت صلاحيته. اعمل رمز جديد واعرضه للكاشير.';
+      'الرمز ده انتهت صلاحيته. اعمل رمز جديد واعرضه للمحل.';
 
   @override
   String get pickupQrStarted => 'التوصيل بدأ.';
+
+  @override
+  String get merchantScanCaptainQr => 'امسح QR الكابتن';
+
+  @override
+  String get merchantScanCaptainQrTitle => 'امسح QR الاستلام من الكابتن';
+
+  @override
+  String get merchantScanCaptainQrAim =>
+      'وجّه الكاميرا على الـQR اللي على موبايل الكابتن';
+
+  @override
+  String get merchantScanCaptainQrManual => 'الكود اللي تحت QR الكابتن';
+
+  @override
+  String get merchantPickupStarted => 'التوصيل بدأ والأوردر خرج للتوصيل.';
+
+  @override
+  String get merchantPickupNotFound =>
+      'الأوردر ده مش من أوردرات محلك. حدّث القائمة وحاول تاني.';
+
+  @override
+  String get merchantPickupNotAllowed =>
+      'الحساب ده مالوش صلاحية يسلّم أوردرات للكباتن في المحل ده.';
+
+  @override
+  String get merchantPickupTokenInvalid =>
+      'الـQR ده مش صحيح. خلي الكابتن يعرض QR جديد وامسحه تاني.';
+
+  @override
+  String get merchantPickupTokenUsed =>
+      'الـQR ده اتستخدم قبل كده. حدّث القائمة وشوف حالة الأوردر.';
+
+  @override
+  String get merchantPickupTokenExpired =>
+      'الـQR ده انتهت صلاحيته. خلي الكابتن يعرض QR جديد وامسحه على طول.';
+
+  @override
+  String get merchantPickupTokenOrderMismatch =>
+      'الـQR ده بتاع أوردر تاني. افتح الأوردر الصح وامسح QR الكابتن بتاعه.';
+
+  @override
+  String get merchantPickupCaptainMismatch =>
+      'الكابتن اللي معاه الـQR ده مش الكابتن المعيّن للأوردر ده.';
+
+  @override
+  String get merchantPickupRideNotReady =>
+      'رحلة الكابتن مش جاهزة تبدأ دلوقتي. استنى لحد ما الكابتن يوصل وبعدين امسح تاني.';
+
+  @override
+  String get merchantPickupOrderNotReady =>
+      'الأوردر لسه مش جاهز يخرج. ابدأ تجهيزه الأول وبعدين امسح QR الكابتن.';
+
+  @override
+  String get merchantPickupPriceNotAgreed =>
+      'الكابتن لسه ماوافقش على سعر التوصيل. استنى موافقته وبعدين امسح.';
+
+  @override
+  String get merchantPickupCaptainSuspended =>
+      'حساب الكابتن ده موقوف، فالتوصيل ماينفعش يبدأ. الأوردر لسه عندك.';
+
+  @override
+  String get merchantPickupUseCashier =>
+      'المحل ده بيبدأ التوصيل من الكاشير. امسح QR الكابتن من برنامج الكاشير بدل هنا.';
 
   @override
   String get pharmacyLicenseTitle => 'ترخيص الصيدلية';

@@ -68,7 +68,7 @@ namespace Delwaqty.Pos.Core.Tests
         public void Every_Server_Code_Has_A_Readable_Arabic_Message_And_Unknown_Codes_Still_Say_Nothing_Was_Written()
         {
             var codes = new[] { "NOT_FOUND", "INVALID_TRANSITION", "ORDER_NOT_READY", "TOKEN_INVALID",
-                "TOKEN_USED", "TOKEN_EXPIRED", "TOKEN_ORDER_MISMATCH", "CAPTAIN_MISMATCH", "CAPTAIN_NOT_OPERATIONAL", "RIDE_NOT_READY", "NOT_ALLOWED" };
+                "TOKEN_USED", "TOKEN_EXPIRED", "TOKEN_ORDER_MISMATCH", "CAPTAIN_MISMATCH", "CAPTAIN_NOT_OPERATIONAL", "RIDE_NOT_READY", "PRICE_NOT_AGREED", "NOT_ALLOWED" };
             foreach (var c in codes)
             {
                 var m = OrderStatusMessages.Arabic(c);

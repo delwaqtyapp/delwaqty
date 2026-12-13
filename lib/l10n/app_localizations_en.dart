@@ -13478,17 +13478,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'The QR is valid for 10 minutes and single-use.';
 
   @override
-  String get pickupQrTitle => 'Pickup QR for the cashier';
+  String get pickupQrTitle => 'Pickup QR for the shop';
 
   @override
-  String get pickupQrShow => 'Show pickup QR to the cashier';
+  String get pickupQrShow => 'Show pickup QR to the shop';
 
   @override
   String get pickupQrCreate => 'Create pickup QR';
 
   @override
   String get pickupQrHint =>
-      'Show this QR to the shop cashier. He scans it and the delivery starts.';
+      'Show this QR to the shop. The cashier, or the merchant from the merchant app, scans it and the delivery starts.';
 
   @override
   String get pickupQrValidHint =>
@@ -13510,7 +13510,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pickupQrUseCashierScan =>
-      'This shop starts the delivery from its cashier. Show the pickup QR to the cashier to scan.';
+      'At this shop the delivery starts when the shop scans your pickup QR, at the cashier or from the merchant app. Show the QR to the shop.';
 
   @override
   String get pickupQrOrderNotFound =>
@@ -13523,10 +13523,75 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pickupQrExpired =>
-      'This QR expired. Create a new one and show it to the cashier.';
+      'This QR expired. Create a new one and show it to the shop.';
 
   @override
   String get pickupQrStarted => 'The delivery started.';
+
+  @override
+  String get merchantScanCaptainQr => 'Scan captain QR';
+
+  @override
+  String get merchantScanCaptainQrTitle => 'Scan the captain\'s pickup QR';
+
+  @override
+  String get merchantScanCaptainQrAim =>
+      'Point the camera at the QR on the captain\'s phone';
+
+  @override
+  String get merchantScanCaptainQrManual => 'Code under the captain\'s QR';
+
+  @override
+  String get merchantPickupStarted =>
+      'The delivery started. The order is out for delivery.';
+
+  @override
+  String get merchantPickupNotFound =>
+      'This order is not one of your shop\'s orders. Refresh the list and try again.';
+
+  @override
+  String get merchantPickupNotAllowed =>
+      'This account cannot hand orders to captains at this shop.';
+
+  @override
+  String get merchantPickupTokenInvalid =>
+      'This QR is not valid. Ask the captain to show a new QR and scan it again.';
+
+  @override
+  String get merchantPickupTokenUsed =>
+      'This QR was already used. Refresh the list to see the order\'s status.';
+
+  @override
+  String get merchantPickupTokenExpired =>
+      'This QR expired. Ask the captain to show a new one and scan it straight away.';
+
+  @override
+  String get merchantPickupTokenOrderMismatch =>
+      'This QR is for another order. Open the right order and scan its captain\'s QR.';
+
+  @override
+  String get merchantPickupCaptainMismatch =>
+      'The captain showing this QR is not the captain assigned to this order.';
+
+  @override
+  String get merchantPickupRideNotReady =>
+      'The captain\'s trip cannot start right now. Wait until the captain has arrived, then scan again.';
+
+  @override
+  String get merchantPickupOrderNotReady =>
+      'The order is not ready to leave yet. Start preparing it first, then scan the captain\'s QR.';
+
+  @override
+  String get merchantPickupPriceNotAgreed =>
+      'The captain has not accepted the delivery price yet. Wait for the acceptance, then scan.';
+
+  @override
+  String get merchantPickupCaptainSuspended =>
+      'This captain\'s account is suspended, so the delivery cannot start. The order stays with you.';
+
+  @override
+  String get merchantPickupUseCashier =>
+      'This shop starts deliveries at the cashier. Scan the captain\'s QR on the cashier program instead.';
 
   @override
   String get pharmacyLicenseTitle => 'Pharmacy license';

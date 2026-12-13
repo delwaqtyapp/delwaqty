@@ -24735,13 +24735,13 @@ abstract class AppLocalizations {
   /// No description provided for @pickupQrTitle.
   ///
   /// In en, this message translates to:
-  /// **'Pickup QR for the cashier'**
+  /// **'Pickup QR for the shop'**
   String get pickupQrTitle;
 
   /// No description provided for @pickupQrShow.
   ///
   /// In en, this message translates to:
-  /// **'Show pickup QR to the cashier'**
+  /// **'Show pickup QR to the shop'**
   String get pickupQrShow;
 
   /// No description provided for @pickupQrCreate.
@@ -24753,7 +24753,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickupQrHint.
   ///
   /// In en, this message translates to:
-  /// **'Show this QR to the shop cashier. He scans it and the delivery starts.'**
+  /// **'Show this QR to the shop. The cashier, or the merchant from the merchant app, scans it and the delivery starts.'**
   String get pickupQrHint;
 
   /// No description provided for @pickupQrValidHint.
@@ -24789,7 +24789,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickupQrUseCashierScan.
   ///
   /// In en, this message translates to:
-  /// **'This shop starts the delivery from its cashier. Show the pickup QR to the cashier to scan.'**
+  /// **'At this shop the delivery starts when the shop scans your pickup QR, at the cashier or from the merchant app. Show the QR to the shop.'**
   String get pickupQrUseCashierScan;
 
   /// No description provided for @pickupQrOrderNotFound.
@@ -24807,7 +24807,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickupQrExpired.
   ///
   /// In en, this message translates to:
-  /// **'This QR expired. Create a new one and show it to the cashier.'**
+  /// **'This QR expired. Create a new one and show it to the shop.'**
   String get pickupQrExpired;
 
   /// No description provided for @pickupQrStarted.
@@ -24815,6 +24815,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The delivery started.'**
   String get pickupQrStarted;
+
+  /// No description provided for @merchantScanCaptainQr.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan captain QR'**
+  String get merchantScanCaptainQr;
+
+  /// No description provided for @merchantScanCaptainQrTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the captain\'s pickup QR'**
+  String get merchantScanCaptainQrTitle;
+
+  /// No description provided for @merchantScanCaptainQrAim.
+  ///
+  /// In en, this message translates to:
+  /// **'Point the camera at the QR on the captain\'s phone'**
+  String get merchantScanCaptainQrAim;
+
+  /// No description provided for @merchantScanCaptainQrManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Code under the captain\'s QR'**
+  String get merchantScanCaptainQrManual;
+
+  /// No description provided for @merchantPickupStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'The delivery started. The order is out for delivery.'**
+  String get merchantPickupStarted;
+
+  /// No description provided for @merchantPickupNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'This order is not one of your shop\'s orders. Refresh the list and try again.'**
+  String get merchantPickupNotFound;
+
+  /// No description provided for @merchantPickupNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'This account cannot hand orders to captains at this shop.'**
+  String get merchantPickupNotAllowed;
+
+  /// No description provided for @merchantPickupTokenInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR is not valid. Ask the captain to show a new QR and scan it again.'**
+  String get merchantPickupTokenInvalid;
+
+  /// No description provided for @merchantPickupTokenUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR was already used. Refresh the list to see the order\'s status.'**
+  String get merchantPickupTokenUsed;
+
+  /// No description provided for @merchantPickupTokenExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR expired. Ask the captain to show a new one and scan it straight away.'**
+  String get merchantPickupTokenExpired;
+
+  /// No description provided for @merchantPickupTokenOrderMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR is for another order. Open the right order and scan its captain\'s QR.'**
+  String get merchantPickupTokenOrderMismatch;
+
+  /// No description provided for @merchantPickupCaptainMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain showing this QR is not the captain assigned to this order.'**
+  String get merchantPickupCaptainMismatch;
+
+  /// No description provided for @merchantPickupRideNotReady.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain\'s trip cannot start right now. Wait until the captain has arrived, then scan again.'**
+  String get merchantPickupRideNotReady;
+
+  /// No description provided for @merchantPickupOrderNotReady.
+  ///
+  /// In en, this message translates to:
+  /// **'The order is not ready to leave yet. Start preparing it first, then scan the captain\'s QR.'**
+  String get merchantPickupOrderNotReady;
+
+  /// No description provided for @merchantPickupPriceNotAgreed.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain has not accepted the delivery price yet. Wait for the acceptance, then scan.'**
+  String get merchantPickupPriceNotAgreed;
+
+  /// No description provided for @merchantPickupCaptainSuspended.
+  ///
+  /// In en, this message translates to:
+  /// **'This captain\'s account is suspended, so the delivery cannot start. The order stays with you.'**
+  String get merchantPickupCaptainSuspended;
+
+  /// No description provided for @merchantPickupUseCashier.
+  ///
+  /// In en, this message translates to:
+  /// **'This shop starts deliveries at the cashier. Scan the captain\'s QR on the cashier program instead.'**
+  String get merchantPickupUseCashier;
 
   /// No description provided for @pharmacyLicenseTitle.
   ///

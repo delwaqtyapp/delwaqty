@@ -576,3 +576,18 @@ this file — R5).
 ### 2026-12-13 @ 79610fe — captain-qr
 
 - `lib/features/driver/presentation/pages/driver_delivery_detail_page.dart` — **fixed**: dart format: single-line forms for the OTP start and snackbars
+
+### 2026-12-13 @ 1422f04 — followup-1926
+
+- `supabase/migrations/1378_order_payment_methods_owner_only.sql` — **fixed**: 1378: order_payment_methods added to the owner-only fields of guard_platform_settings_owner_fields (1317 body otherwise verbatim); rollback restores the 1317 body; pgTAP: non-owner country admin refused, owner allowed
+- `supabase/rollback/1378_order_payment_methods_owner_only_rollback.sql` — **fixed**: 1378: order_payment_methods added to the owner-only fields of guard_platform_settings_owner_fields (1317 body otherwise verbatim); rollback restores the 1317 body; pgTAP: non-owner country admin refused, owner allowed
+- `supabase/tests/1378_order_payment_methods_owner_only_test.sql` — **fixed**: 1378: order_payment_methods added to the owner-only fields of guard_platform_settings_owner_fields (1317 body otherwise verbatim); rollback restores the 1317 body; pgTAP: non-owner country admin refused, owner allowed
+
+### 2026-12-13 @ 1422f04 — followup-1926
+
+- `tool/review_guard.py` — **fixed**: mark holds an exclusive lock across load, state write and REVIEW_LOG append; files hashed from working-tree content (assume-unchanged/skip-worktree no longer hide edits); show and mark normalise paths to repo-relative POSIX and refuse paths outside the repo; tests against a scratch repo
+- `tool/test_review_guard.py` — **fixed**: mark holds an exclusive lock across load, state write and REVIEW_LOG append; files hashed from working-tree content (assume-unchanged/skip-worktree no longer hide edits); show and mark normalise paths to repo-relative POSIX and refuse paths outside the repo; tests against a scratch repo
+
+### 2026-12-13 @ 1422f04 — followup-1926
+
+- `docs/triage/2026-12-13-open-prs.md` — **fixed**: rebased or updated PRs need fresh verdicts at the new head; removed the nonexistent --carry-from option

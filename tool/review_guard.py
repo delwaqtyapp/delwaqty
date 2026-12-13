@@ -23,16 +23,34 @@ STATUS is one of:
     issue    read, a defect found and NOT fixed yet (note must say what)
     skipped  deliberately not reviewed (generated, binary, vendored); note says why
 
+PATH arguments to `mark` and `show` are read relative to the current directory,
+the way git reads them: `./CLAUDE.md`, `CLAUDE.md` and an absolute path to the
+same file all name one record, stored as a repo-relative POSIX path. A path
+outside the repository is refused.
+
+A file's identity is the git blob of its working-tree content (`git hash-object`,
+which applies the same clean filters and line-ending rules as `git add`), never
+the index entry, so a file flagged assume-unchanged or skip-worktree is still
+judged by what is on disk. Only a skip-worktree file that is absent from the
+working tree (a sparse checkout) falls back to its index blob.
+
+`mark` holds an exclusive lock (in the git directory, never committed) from the
+moment it reads state.json until state.json and REVIEW_LOG.md are both written,
+so two concurrent `mark` runs cannot drop each other's records.
+
 Exit codes: 0 success, 1 usage or refusal (sentence on stderr).
 """
 import argparse
+import contextlib
 import datetime
 import json
 import os
 import subprocess
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT_REAL = os.path.realpath(ROOT)
 STATE = os.path.join(ROOT, '.review', 'state.json')
 LOG = os.path.join(ROOT, 'REVIEW_LOG.md')
 STATUSES = ('ok', 'fixed', 'issue', 'skipped')
@@ -49,6 +67,56 @@ def git(*args):
     return subprocess.run(
         ['git', *args], cwd=ROOT, check=True, capture_output=True, text=True,
     ).stdout
+
+
+@contextlib.contextmanager
+def state_lock():
+    """Exclusive lock around a read-modify-write of the review memory.
+
+    The lock file lives in the git directory of this worktree, so it is never
+    tracked and never committed. Blocks until the lock is free."""
+    path = git('rev-parse', '--git-path', 'review_guard.lock').strip()
+    path = path if os.path.isabs(path) else os.path.join(ROOT, path)
+    with open(path, 'a+b') as fh:
+        try:
+            import fcntl
+        except ImportError:  # Windows
+            import msvcrt
+            fh.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            try:
+                yield
+            finally:
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def repo_path(arg):
+    """Normalise a PATH argument to the repo-relative POSIX key state.json uses.
+
+    Relative paths are read from the current directory. The directory part is
+    resolved through symlinks (so a symlinked checkout still matches ROOT); the
+    last component is kept as given, because a tracked symlink is its own file."""
+    full = os.path.abspath(arg)
+    full = os.path.join(os.path.realpath(os.path.dirname(full)), os.path.basename(full))
+    try:
+        rel = os.path.relpath(full, ROOT_REAL)
+    except ValueError:  # another drive on Windows
+        die(f'{arg} is outside the repository {ROOT}')
+    if rel == os.curdir or rel == os.pardir or rel.startswith(os.pardir + os.sep) or os.path.isabs(rel):
+        die(f'{arg} is outside the repository {ROOT}')
+    return rel.replace(os.sep, '/')
 
 
 def load():
@@ -85,26 +153,80 @@ def blobs():
     return out
 
 
-def work_blob(path):
+def skip_worktree():
+    """Tracked paths carrying the skip-worktree bit (`git ls-files -t` tag S)."""
+    out = set()
+    for entry in git('ls-files', '-t', '-z').split('\0'):
+        if entry.startswith('S '):
+            out.add(entry[2:])
+    return out
+
+
+def on_disk(path):
     full = os.path.join(ROOT, path)
-    if not os.path.isfile(full):
+    return os.path.isfile(full) or os.path.islink(full)
+
+
+def work_blob(path):
+    """Blob of the working-tree content of one file; None when it is not on disk."""
+    if not on_disk(path):
         return None
+    full = os.path.join(ROOT, path)
+    if os.path.islink(full):
+        return subprocess.run(
+            ['git', 'hash-object', '--stdin'], cwd=ROOT, check=True, capture_output=True,
+            input=os.fsencode(os.readlink(full)),
+        ).stdout.decode().strip()
     return git('hash-object', '--', path).strip()
+
+
+def work_blobs(paths):
+    """work_blob for many paths in one `git hash-object --stdin-paths` run."""
+    out = {}
+    batch = []
+    for p in paths:
+        if not on_disk(p):
+            out[p] = None
+        elif '\n' in p or os.path.islink(os.path.join(ROOT, p)):
+            out[p] = work_blob(p)
+        else:
+            batch.append(p)
+    if batch:
+        res = subprocess.run(
+            ['git', 'hash-object', '--stdin-paths'], cwd=ROOT, check=True, capture_output=True,
+            input=''.join(p + '\n' for p in batch).encode('utf-8'),
+        ).stdout.decode().split()
+        if len(res) != len(batch):
+            die(f'git hash-object returned {len(res)} hashes for {len(batch)} paths')
+        out.update(zip(batch, res))
+    return out
+
+
+def current_blobs(paths):
+    """Blob each path is judged by: its working-tree content, or, for a
+    skip-worktree file absent from the working tree, its index blob."""
+    cur = work_blobs(paths)
+    missing = [p for p, b in cur.items() if b is None]
+    if missing:
+        sparse = skip_worktree()
+        index = blobs()
+        for p in missing:
+            if p in sparse:
+                cur[p] = index.get(p)
+    return cur
 
 
 def classify(data):
     """Return dict path -> one of done/stale/pending/gone using working-tree content."""
     files = tracked()
-    index = blobs()
-    modified = set(p for p in git('diff', '--name-only', '-z').split('\0') if p)
+    cur = current_blobs([p for p in files if p in data['files']])
     result = {}
     for p in files:
         rec = data['files'].get(p)
         if rec is None:
             result[p] = 'pending'
             continue
-        cur = work_blob(p) if p in modified else index.get(p)
-        result[p] = 'done' if cur == rec.get('blob') else 'stale'
+        result[p] = 'done' if cur[p] == rec.get('blob') else 'stale'
     for p in data['files']:
         if p not in result:
             result[p] = 'gone'
@@ -159,32 +281,39 @@ def cmd_mark(data, args):
         die('mark needs at least one path')
     today = datetime.date.today().isoformat()
     head = git('rev-parse', '--short', 'HEAD').strip()
-    lines = []
-    for p in args.paths:
-        p = os.path.relpath(os.path.abspath(p), ROOT)
-        b = work_blob(p)
-        if b is None:
+    paths = []
+    for a in args.paths:
+        p = repo_path(a)
+        if p not in paths:
+            paths.append(p)
+    cur = work_blobs(paths)
+    for p in paths:
+        if cur[p] is None:
             die(f'{p} is not a file in the working tree')
+    lines = []
+    for p in paths:
+        b = cur[p]
         rec = {'blob': b, 'status': args.status, 'at': today, 'head': head}
         if args.note:
             rec['note'] = args.note
         data['files'][p] = rec
         lines.append(f'- `{p}` — **{args.status}**' + (f': {args.note}' if args.note else ''))
     save(data)
-    title = args.batch or f'{args.status} ({len(args.paths)} file(s))'
+    title = args.batch or f'{args.status} ({len(paths)} file(s))'
     with open(LOG, 'a', encoding='utf-8') as f:
         f.write(f'\n### {today} @ {head} — {title}\n\n' + '\n'.join(lines) + '\n')
-    print(f'recorded {len(args.paths)} file(s) as {args.status}')
+    print(f'recorded {len(paths)} file(s) as {args.status}')
 
 
 def cmd_show(data, args):
-    for p in args.paths:
+    paths = [repo_path(a) for a in args.paths]
+    cur = current_blobs([p for p in paths if p in data['files']])
+    for p in paths:
         rec = data['files'].get(p)
         if rec is None:
             print(f'{p}: never reviewed')
             continue
-        cur = work_blob(p)
-        state = 'done' if cur == rec['blob'] else ('gone' if cur is None else 'stale')
+        state = 'done' if cur[p] == rec['blob'] else ('gone' if cur[p] is None else 'stale')
         print(f"{p}: {state}; {rec['status']} on {rec['at']} at {rec.get('head', '?')}"
               + (f"; {rec['note']}" if rec.get('note') else ''))
 
@@ -215,8 +344,13 @@ def main():
     sh.add_argument('paths', nargs='+')
     sub.add_parser('stale')
     args = ap.parse_args()
+    if args.cmd == 'mark':
+        # The whole read-modify-write: load, update, save state.json, append the log.
+        with state_lock():
+            cmd_mark(load(), args)
+        return
     data = load()
-    {'status': cmd_status, 'next': cmd_next, 'mark': cmd_mark,
+    {'status': cmd_status, 'next': cmd_next,
      'show': cmd_show, 'stale': cmd_stale}[args.cmd](data, args)
 
 

@@ -323,7 +323,11 @@ String defaultUnitLabelAr(SellingUnitConfig unit) {
       return 'كرتونة';
     case SellingUnitKind.liter:
       final double l = unit.liters ?? 1;
-      return l == 1 ? 'لتر' : '$l لتر';
+      if (l == 1) return 'لتر';
+      final String amount = l == l.roundToDouble()
+          ? l.toInt().toString()
+          : l.toString();
+      return '$amount لتر';
   }
 }
 

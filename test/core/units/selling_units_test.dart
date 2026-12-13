@@ -240,6 +240,28 @@ void main() {
         'بـ 10 جنيه',
       );
     });
+    test('liters print without a trailing .0', () {
+      expect(
+        defaultUnitLabelAr(
+          const SellingUnitConfig(
+            id: 'u',
+            kind: SellingUnitKind.liter,
+            liters: 2,
+          ),
+        ),
+        '2 لتر',
+      );
+      expect(
+        defaultUnitLabelAr(
+          const SellingUnitConfig(
+            id: 'u',
+            kind: SellingUnitKind.liter,
+            liters: 1.5,
+          ),
+        ),
+        '1.5 لتر',
+      );
+    });
     test('custom label wins', () {
       expect(
         defaultUnitLabelAr(

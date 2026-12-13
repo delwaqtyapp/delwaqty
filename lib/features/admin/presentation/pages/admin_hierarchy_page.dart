@@ -8,7 +8,6 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
-import 'package:delwaqty/core/constants/app_constants.dart';
 import 'package:delwaqty/features/admin/domain/entities/admin_models.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 
@@ -36,7 +35,7 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
     try {
       final client = Supabase.instance.client;
       final email = client.auth.currentUser?.email ?? '';
-      final isOwner = ref.watch(adminIsOwnerProvider).value ?? false;
+      final isOwner = ref.read(adminIsOwnerProvider).value ?? false;
 
       final profileResult = await client.rpc(
         'get_admin_profile',
@@ -128,8 +127,7 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
     final regionName = admin['region_name'] as String?;
     final isActive = admin['is_active'] as bool? ?? true;
     final adminRole = AdminRole.fromDb(role);
-    final isOwner =
-        adminRole == AdminRole.owner || email == AppConstants.ownerEmail;
+    final isOwner = adminRole == AdminRole.owner;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),

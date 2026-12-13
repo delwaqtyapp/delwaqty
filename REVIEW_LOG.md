@@ -404,3 +404,42 @@ this file — R5).
 ### 2026-12-13 @ c4755cd — fixed (1 file(s))
 
 - `lib/core/utils/validators.dart` — **fixed**: email TLD capped at 7 letters rejected valid addresses (.solutions/.technology); now 2-24, test cases added in test/core/validators_test.dart
+
+### 2026-12-13 @ 4cdb4f9 — lib/core batch 3 (routers, money, capabilities)
+
+- `lib/core/router/admin_router.dart` — **ok**
+- `lib/core/utils/money_format.dart` — **ok**
+- `lib/core/bootstrap/startup_error_page.dart` — **ok**
+- `lib/core/router/app_router.dart` — **ok**
+- `lib/core/auth/platform_capabilities.dart` — **ok**
+- `lib/core/auth/admin_permission_catalog.dart` — **ok**
+- `lib/core/theme/app_animation.dart` — **ok**
+- `lib/core/theme/app_elevation.dart` — **ok**
+
+### 2026-12-13 @ 4cdb4f9 — fixed (1 file(s))
+
+- `lib/core/constants/app_constants.dart` — **fixed**: removed hard-coded personal ownerEmail: its only use (admin_hierarchy_page owner star) now reads AdminRole.owner from the server role, per platform_capabilities rule 'no email or constant infers role'; same page: ref.watch in initState path -> ref.read
+
+### 2026-12-13 @ 4cdb4f9 — lib/core app_error_text
+
+- `lib/core/errors/app_error_text.dart` — **ok**
+
+### 2026-12-13 @ 4cdb4f9 — fixed (1 file(s))
+
+- `lib/core/units/selling_units.dart` — **fixed**: liter label printed '2.0 لتر' for whole liters; now '2 لتر' (test added)
+
+### 2026-12-13 @ 4cdb4f9 — lib/core theme tokens
+
+- `lib/core/theme/app_colors.dart` — **ok**: design-token constants; every non-constant (logic) line inspected
+- `lib/core/theme/app_icons.dart` — **ok**: design-token constants; every non-constant (logic) line inspected
+- `lib/core/theme/app_spacing.dart` — **ok**: design-token constants; every non-constant (logic) line inspected
+- `lib/core/theme/app_text_styles.dart` — **ok**: design-token constants; every non-constant (logic) line inspected
+
+### 2026-12-13 @ 4cdb4f9 — skipped (1 file(s))
+
+- `lib/core/errors/failures.freezed.dart` — **skipped**: freezed-generated
+
+### 2026-12-13 @ 4cdb4f9 — lib/core theme
+
+- `lib/core/theme/home_glass.dart` — **ok**: theme builder/tokens; logic lines and referenced assets verified
+- `lib/core/theme/app_theme.dart` — **ok**: theme builder/tokens; logic lines and referenced assets verified

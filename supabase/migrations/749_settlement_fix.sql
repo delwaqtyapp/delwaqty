@@ -1852,7 +1852,7 @@ BEGIN
   SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
   IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
   SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
-  IF NOT FOUND OR ob.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF NOT FOUND OR ob.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
   IF ob.due_at <= now() THEN RETURN jsonb_build_object('ok', false, 'code', 'OBLIGATION_OVERDUE'); END IF;
   IF EXISTS (SELECT 1 FROM public.driver_remittance_extensions
@@ -2158,7 +2158,7 @@ BEGIN
 
   FOR ob IN SELECT * FROM public.driver_obligations
              WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
-             ORDER BY due_at ASC, created_at ASC FOR UPDATE LOOP
+             ORDER BY due_at ASC, created_at ASC, id ASC FOR UPDATE LOOP
     v_cash := LEAST(v_cash_left, ob.amount);
     v_short := ob.amount - v_cash;
     v_cash_left := v_cash_left - v_cash;
@@ -2246,6 +2246,7 @@ AS $function$
 DECLARE
   ob public.driver_obligations%ROWTYPE; v_m uuid; v_short numeric;
   v_consumed numeric; v_excess numeric; v_d_user uuid; v_m_user uuid;
+  v_order_id uuid;
 BEGIN
   IF auth.uid() IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
   SELECT id INTO v_m FROM public.merchants WHERE owner_user_id = auth.uid();
@@ -2253,6 +2254,20 @@ BEGIN
   IF p_mode NOT IN ('insurance', 'cash') THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_MODE'); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
   IF p_actual_amount IS NULL OR p_actual_amount <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT'); END IF;
+  -- The order row, then the obligation (round 27). admin_settle_customer_refusal
+  -- takes the orders row first and the captain's account after it; a settle
+  -- that locked the obligation first and asked for the order afterwards would
+  -- hold one row the other path locks second and wait for the row it locks
+  -- first - one pair of rows in two orders, which is a deadlock, not a wait.
+  --
+  -- The order id is read unlocked because the obligation lock has to come after
+  -- the order lock, and the row that names the order is the row this call is
+  -- about. It cannot move under the read: an obligation's order_id is set at
+  -- insert and never updated.
+  SELECT o.order_id INTO v_order_id FROM public.driver_obligations o WHERE o.id = p_obligation_id;
+  IF v_order_id IS NOT NULL THEN
+    PERFORM 1 FROM public.orders WHERE id = v_order_id FOR UPDATE;
+  END IF;
   SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
   IF NOT FOUND OR ob.merchant_id <> v_m THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF ob.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
@@ -2338,7 +2353,7 @@ CREATE OR REPLACE FUNCTION public.admin_settle_from_insurance(p_obligation_id uu
 AS $function$
 DECLARE
   ob public.driver_obligations%ROWTYPE; v_consumed numeric; v_excess numeric;
-  v_d_user uuid; v_m_user uuid;
+  v_d_user uuid; v_m_user uuid; v_order_id uuid;
 BEGIN
   -- 557/601 rule: a money decision needs the financial-settlement approve
   -- permission, inside the admin's own region. The owner passes both checks:
@@ -2352,6 +2367,14 @@ BEGIN
   IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', public._749_obligation_region(p_obligation_id)) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
+  -- The order row, then the obligation (round 27), for the reason spelled out in
+  -- merchant_stop_remittance: admin_settle_customer_refusal takes the orders row
+  -- before the captain's account, and a path that took the obligation first
+  -- would meet it with the pair in the other order.
+  SELECT o.order_id INTO v_order_id FROM public.driver_obligations o WHERE o.id = p_obligation_id;
+  IF v_order_id IS NOT NULL THEN
+    PERFORM 1 FROM public.orders WHERE id = v_order_id FOR UPDATE;
+  END IF;
   SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF ob.status = 'settled' THEN RETURN jsonb_build_object('ok', true, 'already', true, 'settled_via', ob.settled_via); END IF;
@@ -3088,7 +3111,7 @@ BEGIN
   SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
   IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
   SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
-  IF NOT FOUND OR o.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF NOT FOUND OR o.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF NOT public._insurance_enabled() THEN
     RETURN jsonb_build_object('ok', true, 'insurance_disabled', true);
   END IF;
@@ -3130,7 +3153,7 @@ BEGIN
   SELECT id INTO v_d FROM public.drivers WHERE user_id = auth.uid();
   IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
   SELECT * INTO b FROM public.delivery_batches WHERE id = p_batch_id FOR UPDATE;
-  IF NOT FOUND OR b.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF NOT FOUND OR b.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF b.status <> 'assigned' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
   IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;
   SELECT COALESCE(sum(subtotal), 0) INTO v_total FROM public.orders
@@ -3286,7 +3309,7 @@ BEGIN
   END IF;
   IF tok.expires_at < now() THEN RETURN jsonb_build_object('ok', false, 'code', 'TOKEN_EXPIRED'); END IF;
   SELECT * INTO b FROM public.delivery_batches WHERE id = tok.batch_id FOR UPDATE;
-  IF NOT FOUND OR b.merchant_id <> tok.merchant_id OR b.driver_id <> v_d THEN
+  IF NOT FOUND OR b.merchant_id IS DISTINCT FROM tok.merchant_id OR b.driver_id IS DISTINCT FROM v_d THEN
     RETURN jsonb_build_object('ok', false, 'code', 'TOKEN_INVALID');
   END IF;
   -- 749 review fix (PR 636 claim 1): a start_trip that does not start the ride
@@ -3478,7 +3501,7 @@ BEGIN
   SELECT id, user_id INTO v_d, v_d_user FROM public.drivers WHERE user_id = auth.uid();
   IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
   SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
-  IF NOT FOUND OR o.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  IF NOT FOUND OR o.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
   IF o.delivery_code IS NULL OR o.delivery_code <> btrim(COALESCE(p_code, '')) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_CODE');
   END IF;
@@ -4939,3 +4962,57 @@ $cash_fare$;
 -- NULL) nor the in-function check.
 COMMENT ON INDEX public.wallet_transactions_user_type_ref_uniq IS
   'Kept for debit rows, where user_id and reference_id are both set. Credit rows carry user_id (610) and are made idempotent by wallet_transactions_credit_ref_uniq on (wallet_id, type, reference_type, reference_id) plus the reference-aware check inside _wallet_credit, not by leaving user_id NULL. A credit with reference_id NULL is covered by neither.';
+
+-- ── postcheck: no assignment guard compares with <> ────────────────────────
+-- `driver_id <> v_d` is NULL, not true, when the row's driver_id is NULL, so the
+-- refusal branch never fires for an unassigned order. driver_id is set to NULL
+-- on reassignment and on cancellation, so this is a reachable state: a captain
+-- holding an order id could act on an order that no longer has a captain. Every
+-- guard below is IS DISTINCT FROM now, and this check keeps a later whole-body
+-- rewrite from putting `<>` back.
+DO $check_null_guards$
+DECLARE
+  v_bad text[] := ARRAY[]::text[];
+  v_f text;
+  v_def text;
+BEGIN
+  FOREACH v_f IN ARRAY ARRAY[
+    'public.driver_request_remittance_extension(uuid)',
+    'public.driver_reserve_for_order(uuid)',
+    'public.driver_accept_batch(uuid)',
+    'public.captain_confirm_trip_start(text,uuid[])',
+    'public.captain_confirm_delivery_code(uuid,text)'
+  ] LOOP
+    v_def := pg_get_functiondef(v_f::regprocedure);
+    IF position('IS DISTINCT FROM v_d' in v_def) = 0 THEN
+      v_bad := array_append(v_bad, v_f || ' does not compare the assignment with IS DISTINCT FROM');
+    END IF;
+    IF position('<> v_d' in v_def) > 0 THEN
+      v_bad := array_append(v_bad, v_f || ' still compares the assignment with <> and cannot refuse an unassigned order');
+    END IF;
+  END LOOP;
+  IF position('b.merchant_id IS DISTINCT FROM tok.merchant_id' in
+              pg_get_functiondef('public.captain_confirm_trip_start(text,uuid[])'::regprocedure)) = 0 THEN
+    v_bad := array_append(v_bad, 'captain_confirm_trip_start compares the token merchant with <>');
+  END IF;
+  IF array_length(v_bad, 1) > 0 THEN
+    RAISE EXCEPTION '749 postcheck: %', array_to_string(v_bad, '; ');
+  END IF;
+END
+$check_null_guards$;
+
+-- ── postcheck: the remittance scan's obligation order is a total order ─────
+-- due_at and created_at are not unique - two obligations can share both - and a
+-- sort is not stable, so on those keys alone the scan locks tied rows in an
+-- order nothing pins and two scans can disagree. The id is what makes the order
+-- total; 896's pre-lock takes the same set on the same three keys.
+DO $check_loop_order$
+DECLARE
+  v_def text;
+BEGIN
+  v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
+  IF position('ORDER BY due_at ASC, created_at ASC, id ASC FOR UPDATE LOOP' in v_def) = 0 THEN
+    RAISE EXCEPTION '749 postcheck: the remittance scan locks its obligation set on keys that are not unique';
+  END IF;
+END
+$check_loop_order$;

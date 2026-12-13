@@ -10,6 +10,12 @@
 --
 --   * 119 relations in public carried REFERENCES or TRIGGER for anon or
 --     authenticated: 116 owned by postgres, 3 owned by supabase_admin.
+--     Measured again on production, 2026-12-07: 100 owned by postgres, 3 owned by
+--     supabase_admin. Nothing below counts them. The revoke reads whatever is
+--     there and records its own delta, and the postcheck asserts the residue set,
+--     not its size, so the difference changes no behaviour. Production is simply
+--     not the database this file was measured on, and the numbers in this comment
+--     are a date, not a gate.
 --   * supabase_functions.hooks and supabase_functions.migrations carried both
 --     privileges for anon and authenticated. Their owner is
 --     supabase_functions_admin, and postgres IS a member of that role

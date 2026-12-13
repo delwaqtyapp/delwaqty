@@ -14,6 +14,13 @@ name: Migration applier self-test
 
 on:
   pull_request:
+    # The self-test exercises tool/apply_migration.py's refusals and the batch it
+    # builds; the chain runner calls it, so both are here. No other change can move
+    # this job's verdict, and a filter can only stop it running, not make it pass.
+    paths:
+      - 'tool/apply_migration.py'
+      - 'tool/apply_migration_chain.py'
+      - '.github/workflows/migration-applier-self-test.yml'
   push:
     branches: [master]
   workflow_dispatch:

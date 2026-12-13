@@ -299,6 +299,17 @@
 # live; without 1355 the function it gates on does not exist.
 1356 requires 1355
 
+# 1366 anchor-patches the bodies 1355 leaves live (pos_create_sale,
+# cashier_sync_push, cashier_sync_pull, the products guard and
+# policies), the 448 staff_create_walk_in_sale items anchor, the
+# 651 admin vocabularies and the 477 _valid_permission body as
+# 1355 patched it; it reads the 721 category fill. Its storefront
+# replace also carries the demo-hidden predicate of the storefront
+# migration numbered just below it, which is why this number sits
+# above that one: apply order, not a requires edge. On any earlier
+# state an anchor is absent and the file refuses.
+1366 requires 448 477 651 721 1355
+
 # 1372 closes the two server tip-recording paths 749 (driver_record_tip +
 # its authenticated EXECUTE grant) and 392 as re-emitted by 424b (rate_ride
 # p_tip) leave live. Its guards read those bodies and refuse on any other
@@ -319,3 +330,23 @@
 # refuses on any other shape) and reads _749_trip_token_ok. On any
 # earlier state a precondition is absent and the file refuses.
 1375 requires 217 471 503 614 630 749
+
+# Why 1378 requires 1317 1377: it re-issues guard_platform_settings_owner_fields()
+# from the body 1317 leaves live, adding a block that reads
+# platform_settings.order_payment_methods, the column 1377 creates. On a target
+# without 1377 the body would fail at the first INSERT or UPDATE of the row, and
+# the file's own precondition refuses before that.
+1378 requires 1317 1377
+
+# 1379 swaps the start_trip guard text 1375 inserted (exact text, refuses
+# unless it is present once), re-issues 1375's cashier_start_delivery over a
+# shared handover function that reads the 1375 token table and the 614
+# operational gate and 706's delivery_price_status (the PRICE_NOT_AGREED
+# guard), and reads 471's staff flags and 359's owner check. The handover
+# records a matched ride's arrival with 1338's columns and haversine_km,
+# and the staff branch re-issues 835's resolve_my_merchant body. On any
+# earlier state a precondition is absent and the file refuses. The number
+# 1379 is the next after the 1378 high-water mark; DB keeper confirmation
+# of the number is still required before this migration is applied
+# anywhere.
+1379 requires 359 471 614 706 749 835 1338 1375

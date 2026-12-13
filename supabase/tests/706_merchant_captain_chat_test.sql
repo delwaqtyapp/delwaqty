@@ -246,14 +246,15 @@ BEGIN
   -- ─── F. pickup guard ────────────────────────────────────────────────────
   -- Backward compatibility (UI review NO-GO on #516): an order with NO
   -- proposal yet (pending) picks up exactly as before 706 — the guard only
-  -- bites once the merchant has proposed a price. The OTP here is wrong
-  -- ('0000'), so the handoff check is what refuses: that proves the price
-  -- guard let the pickup through.
+  -- bites once the merchant has proposed a price. Since 1379 the OTP pickup
+  -- of a merchant order is refused with USE_CASHIER_QR_SCAN by the guard
+  -- that sits after the price guard, so reaching that refusal proves the
+  -- price guard let the pickup through.
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',du,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   v := public.start_trip(ridG, du, '0000');
-  ASSERT (v->>'success')::boolean IS FALSE AND v->>'reason' = 'INVALID_OR_LOCKED_PICKUP_CODE',
+  ASSERT (v->>'success')::boolean IS FALSE AND v->>'reason' = 'USE_CASHIER_QR_SCAN',
     format('706: pickup of a pending order did not pass the price guard (%s)', v::text);
   -- the merchant proposes: now pickup waits for the captain to accept.
   PERFORM set_config('request.jwt.claim.sub', mu::text, true);
@@ -265,11 +266,12 @@ BEGIN
   v := public.start_trip(ridG, du, '0000');
   ASSERT (v->>'success')::boolean IS FALSE AND v->>'reason' = 'PRICE_NOT_AGREED',
     format('706: pickup with a proposal outstanding did not refuse (%s)', v::text);
-  -- the captain accepts: the guard releases (the wrong OTP refuses instead).
+  -- the captain accepts: the guard releases (1379's QR-scan refusal answers
+  -- instead).
   v := public.delivery_price_accept(oidG);
   ASSERT (v->>'ok')::boolean IS TRUE, format('706: guard-order accept failed (%s)', v::text);
   v := public.start_trip(ridG, du, '0000');
-  ASSERT (v->>'success')::boolean IS FALSE AND v->>'reason' = 'INVALID_OR_LOCKED_PICKUP_CODE',
+  ASSERT (v->>'success')::boolean IS FALSE AND v->>'reason' = 'USE_CASHIER_QR_SCAN',
     format('706: the price guard still blocks after agreement (%s)', v::text);
   PERFORM set_config('role','none',true);
 

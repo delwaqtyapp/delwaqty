@@ -337,6 +337,11 @@ class SupabaseDeliveryDataSource {
     );
   }
 
+  /// Starts the trip with the pickup OTP. At a shop with an active cashier
+  /// device (1375) the server refuses this path with
+  /// [DeliveryException.useCashierQrScan]: there the cashier scans the
+  /// captain's pickup QR instead, and the reason reaches the caller unchanged
+  /// so the page can send the captain to that QR.
   Future<void> startDelivery(String rideId, String driverId, String otp) async {
     _checkRpc(
       await _client.rpc(
@@ -703,7 +708,16 @@ class SupabaseDeliveryDataSource {
 
 class DeliveryException implements Exception {
   DeliveryException(this.reason);
+
+  /// start_trip's refusal at a shop whose cashier starts deliveries (1375).
+  static const useCashierQrScan = 'USE_CASHIER_QR_SCAN';
+
   final String reason;
+
+  /// True when the OTP start was refused because the shop's cashier has to
+  /// scan the captain's pickup QR.
+  bool get isUseCashierQrScan => reason == useCashierQrScan;
+
   @override
   String toString() => 'DeliveryException($reason)';
 }

@@ -74,6 +74,31 @@ class _RideRepo extends Fake implements DeliveryRepository {
   }
 }
 
+/// Answers with the status it held when the read started, and can hold a
+/// read open until [hold] completes.
+class _SlowRideRepo extends Fake implements DeliveryRepository {
+  String status = 'arrived';
+  Completer<void>? hold;
+  int reads = 0;
+
+  @override
+  Future<DeliveryOrder?> getDeliveryOrderById(String id) async {
+    reads++;
+    final seen = status;
+    final held = hold;
+    if (held != null) await held.future;
+    return DeliveryOrder(
+      id: id,
+      serviceType: 'food_delivery',
+      pickupLatitude: 0,
+      pickupLongitude: 0,
+      dropoffLatitude: 0,
+      dropoffLongitude: 0,
+      status: seen,
+    );
+  }
+}
+
 Map<String, dynamic> _issued() {
   final expires = DateTime.now().add(CaptainPickupQrPage.tokenLifetime);
   return {
@@ -85,7 +110,7 @@ Map<String, dynamic> _issued() {
 
 Widget _host(
   _PickupClient client,
-  _RideRepo repo,
+  DeliveryRepository repo,
   void Function(bool? result) onResult,
 ) {
   return ProviderScope(
@@ -178,12 +203,18 @@ void main() {
     await tester.pump();
     expect(find.byType(QrImageView), findsNothing);
     expect(find.text(en.pickupQrExpired), findsOneWidget);
+    final readsAtExpiry = repo.reads;
 
     // A few last reads catch a scan that landed at the end, then they stop.
     await tester.pump(
       CaptainPickupQrPage.pollInterval * (CaptainPickupQrPage.finalChecks + 1),
     );
     final readsAfterFinal = repo.reads;
+    expect(
+      readsAfterFinal - readsAtExpiry,
+      CaptainPickupQrPage.finalChecks,
+      reason: 'each last check is a real read',
+    );
     await tester.pump(CaptainPickupQrPage.pollInterval * 3);
     expect(repo.reads, readsAfterFinal, reason: 'no checks without a QR');
 
@@ -196,6 +227,51 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'a read still open at expiry does not use up the last checks, so a scan '
+    'that landed at the end still closes the page',
+    (tester) async {
+      final client = _PickupClient(_issued());
+      final repo = _SlowRideRepo()..hold = Completer<void>();
+      var returned = false;
+      bool? result;
+      await tester.pumpWidget(
+        _host(client, repo, (r) {
+          returned = true;
+          result = r;
+        }),
+      );
+      await _open(tester);
+
+      // The first poll hangs past expiry; the cashier scans at the end.
+      await tester.pump(
+        CaptainPickupQrPage.tokenLifetime + const Duration(seconds: 2),
+      );
+      await tester.pump();
+      expect(find.text(en.pickupQrExpired), findsOneWidget);
+      repo.status = 'inTrip';
+      await tester.pump(
+        CaptainPickupQrPage.pollInterval *
+            (CaptainPickupQrPage.finalChecks + 1),
+      );
+      expect(repo.reads, 1, reason: 'no read starts while one is open');
+
+      // The hung read answers with what it saw before the scan.
+      final held = repo.hold!;
+      repo.hold = null;
+      held.complete();
+      await tester.pump();
+      expect(returned, isFalse);
+
+      await tester.pump(CaptainPickupQrPage.pollInterval);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(returned, isTrue);
+      expect(result, isTrue);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   test('every pickup QR refusal code has human text', () {
     for (final locale in AppLocalizations.supportedLocales) {

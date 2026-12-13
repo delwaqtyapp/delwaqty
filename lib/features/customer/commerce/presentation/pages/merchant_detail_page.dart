@@ -567,7 +567,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
           controller: _searchController,
           onChanged: (value) => setState(() => _searchQuery = value),
           decoration: InputDecoration(
-            hintText: l10n.searchInMerchant(merchant.name),
+            hintText: l10n.searchProducts,
             prefixIcon: const Icon(Icons.search, size: 20),
             suffixIcon: _searchQuery.isNotEmpty
                 ? IconButton(

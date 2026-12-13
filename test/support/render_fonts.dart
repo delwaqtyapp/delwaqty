@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 /// The fonts a render harness has to load before it can produce a picture worth
 /// looking at.
@@ -21,6 +22,45 @@ const _fonts = <String, List<String>>{
   ],
 };
 
+/// The families this harness has actually loaded, in this test file's process.
+///
+/// A harness that loads fonts by name and a theme that asks for a family by
+/// name can silently disagree, and the failure mode is not an error: the text
+/// renders in a fallback face with different metrics and every measurement
+/// comes back plausible and wrong. That is how a store page was reported as
+/// overflowing at four sizes on 9 Dec when the page, measured in the face it
+/// is actually themed with, does not overflow at all.
+final Set<String> _loadedFamilies = <String>{};
+
+/// The Cairo faces the app ships, loaded from the asset bundle.
+///
+/// Use this in any harness that renders a page themed with
+/// `AppTheme.lightTheme(fontFamily: 'Cairo')`. `loadRenderFonts` alone does not
+/// load Cairo, and a page themed for Cairo rendered without it silently falls
+/// back.
+Future<void> loadCairoFonts() async {
+  const weights = <String>['400', '500', '600', '700', '800', '900'];
+  final loader = FontLoader('Cairo');
+  for (final weight in weights) {
+    loader.addFont(rootBundle.load('assets/fonts/Cairo-$weight.ttf'));
+  }
+  await loader.load();
+  _loadedFamilies.add('Cairo');
+}
+
+/// Fails the test when [family] was never loaded, naming it.
+///
+/// Call this with the family the theme asks for before measuring or capturing
+/// anything. A missing face has to be a red test, not a wider string.
+void requireLoadedFamily(String family) {
+  if (_loadedFamilies.contains(family) || _fonts.containsKey(family)) return;
+  throw StateError(
+    'render fonts: the theme asks for "$family" but this harness never loaded '
+    'it, so every width measured here belongs to a fallback face. Load it '
+    'with loadCairoFonts() (or the matching loader) before measuring.',
+  );
+}
+
 /// Loads every family above, or throws naming the file that is missing.
 Future<void> loadRenderFonts() async {
   for (final entry in _fonts.entries) {
@@ -40,5 +80,6 @@ Future<void> loadRenderFonts() async {
       );
     }
     await loader.load();
+    _loadedFamilies.add(entry.key);
   }
 }

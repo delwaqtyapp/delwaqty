@@ -50,13 +50,13 @@ class RealtimeService {
     final client = Supabase.instance.client;
     final channel = client.channel(channelName);
 
-    if (opts != null && opts.isNotEmpty) {
+    for (final opt in opts ?? const <RealtimeChannelFilter>[]) {
       channel.onPostgresChanges(
-        event: opts.first.event,
-        schema: opts.first.schema,
-        table: opts.first.table,
-        filter: opts.first.filter,
-        callback: opts.first.callback,
+        event: opt.event,
+        schema: opt.schema,
+        table: opt.table,
+        filter: opt.filter,
+        callback: opt.callback,
       );
     }
 

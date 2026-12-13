@@ -443,3 +443,31 @@ this file — R5).
 
 - `lib/core/theme/home_glass.dart` — **ok**: theme builder/tokens; logic lines and referenced assets verified
 - `lib/core/theme/app_theme.dart` — **ok**: theme builder/tokens; logic lines and referenced assets verified
+
+### 2026-12-13 @ a223ed9 — lib/services batch 1
+
+- `lib/services/supabase/supabase_service.dart` — **ok**
+- `lib/services/logger/app_logger.dart` — **ok**
+- `lib/services/realtime/realtime_channel_constants.dart` — **ok**
+- `lib/services/supabase/logout_guard_client.dart` — **ok**
+- `lib/services/maps/android_cert_headers.dart` — **ok**
+- `lib/services/push_notification/device_identity.dart` — **ok**
+- `lib/services/supabase/supabase_initializer.dart` — **ok**
+- `lib/services/connectivity/connectivity_service.dart` — **ok**
+- `lib/services/admin/provider_pricing_pager.dart` — **ok**
+- `lib/services/deep_link/deep_link_service.dart` — **ok**
+- `lib/services/push_notification/new_order_alert.dart` — **ok**
+
+### 2026-12-13 @ a223ed9 — lib/services batch 2
+
+- `lib/services/maps/maps_service.dart` — **ok**
+- `lib/services/supabase/auth_link_guard.dart` — **ok**
+- `lib/services/ota/min_version_gate.dart` — **ok**
+
+### 2026-12-13 @ a223ed9 — fixed (1 file(s))
+
+- `lib/services/realtime/realtime_service.dart` — **fixed**: subscribe() registered only opts.first and silently dropped every other filter; now registers all
+
+### 2026-12-13 @ a223ed9 — fixed (1 file(s))
+
+- `lib/services/push_notification/push_notification_service.dart` — **fixed**: (1) _activeFlavor was set only when push permission was granted, so with permission denied the driver/merchant/provider apps dropped every realtime in-app notification addressed to them; now set first. (2) realtime notifications channel now filtered server-side by user_id. (3) logout teardown (heartbeat, realtime, bound user) moved to finally so a failed deactivate RPC cannot leave them running

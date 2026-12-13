@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T00:24:05Z",
+ "updated_at": "2026-12-13T00:25:36Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -1357,6 +1357,104 @@
    "at": "2026-12-13",
    "head": "c4755cd",
    "note": "dispose() used ref (Riverpod: ref is already disposed there) to clear typing; now a closure captured when typing is sent clears it. Only dispose/_notifyTyping read in full."
+  },
+  "lib/services/admin/provider_pricing_pager.dart": {
+   "blob": "b8fafda65c25515fa0f4dfd936aa14050a7da092",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "a223ed9"
+  },
+  "lib/services/connectivity/connectivity_service.dart": {
+   "blob": "e7b0f25297a35a3b1d29d3058cab9b27899a9fcf",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "a223ed9"
+  },
+  "lib/services/deep_link/deep_link_service.dart": {
+   "blob": "fb71debf004339546b13ca1249e853757e52638d",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "a223ed9"
+  },
+  "lib/services/logger/app_logger.dart": {
+   "blob": "c40e65c551893a14fe08b51af50a9dffd9717fed",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "a223ed9"
+  },
+  "lib/services/maps/android_cert_headers.dart": {
+   "blob": "4e6e8c71d038cc42fbc4e8274e22c23f0e91ce08",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "a223ed9"
+  },
+  "lib/services/maps/maps_service.dart": {
+   "blob": "f5d98edb830377995749d6f09a954607e0cbf0e9",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "a223ed9"
+  },
+  "lib/services/ota/min_version_gate.dart": {
+   "blob": "ac674c3a41ce3f2bf2214ca77d097eb930ed50fd",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "a223ed9"
+  },
+  "lib/services/push_notification/device_identity.dart": {
+   "blob": "0781f918f91ecf7fe4bc3b2ca8e57d5210cb6a31",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "a223ed9"
+  },
+  "lib/services/push_notification/new_order_alert.dart": {
+   "blob": "f53e18989d6ea235fe19f8476b5cedaad92dc2fb",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "a223ed9"
+  },
+  "lib/services/push_notification/push_notification_service.dart": {
+   "blob": "c563934d74d3d0f17cf5893036cd9e4c12e4ed52",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "a223ed9",
+   "note": "(1) _activeFlavor was set only when push permission was granted, so with permission denied the driver/merchant/provider apps dropped every realtime in-app notification addressed to them; now set first. (2) realtime notifications channel now filtered server-side by user_id. (3) logout teardown (heartbeat, realtime, bound user) moved to finally so a failed deactivate RPC cannot leave them running"
+  },
+  "lib/services/realtime/realtime_channel_constants.dart": {
+   "blob": "8b69ab8d4d2a47463b105157bc532b5ae180950a",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "a223ed9"
+  },
+  "lib/services/realtime/realtime_service.dart": {
+   "blob": "a0d3460160ca7b9ed6b7bb52ccb3e902b6e0b7ed",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "a223ed9",
+   "note": "subscribe() registered only opts.first and silently dropped every other filter; now registers all"
+  },
+  "lib/services/supabase/auth_link_guard.dart": {
+   "blob": "a376700e6c364e009d15786f17dab1fcffd23870",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "a223ed9"
+  },
+  "lib/services/supabase/logout_guard_client.dart": {
+   "blob": "85ec526430e588e91b49dac3d501c7280059198b",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "a223ed9"
+  },
+  "lib/services/supabase/supabase_initializer.dart": {
+   "blob": "630888e890059aa35d1b35bc23d212bf9c8e9a05",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "a223ed9"
+  },
+  "lib/services/supabase/supabase_service.dart": {
+   "blob": "5729a60c1759b3bcd6e21b0b86fb978f2c6e3367",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "a223ed9"
   },
   "macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": {
    "blob": "172aa69dc09df0ac0569c61ac87a1343b3c12330",

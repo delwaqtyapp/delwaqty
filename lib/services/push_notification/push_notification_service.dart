@@ -358,6 +358,13 @@ class PushNotificationService {
 
   Future<void> initialize() async {
     try {
+      // Set the flavor first, independent of the push permission: the
+      // realtime in-app path gates on it too, and a denied permission used
+      // to leave the customer default here, so a driver/merchant/provider
+      // app silently dropped every notification addressed to it. On a
+      // cold-start tap there may be no navigator context yet either, so
+      // _resolveFlavor() falls back to this value.
+      _activeFlavor = _ref.read(appFlavorProvider);
       if (!_localAndFcmReady) {
         await _initLocalNotifications();
         _deviceId ??= await DeviceIdentity.getOrCreate();
@@ -374,14 +381,6 @@ class PushNotificationService {
           FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
           FirebaseMessaging.onMessageOpenedApp.listen(_handleBackgroundMessage);
 
-          // Set the flavor BEFORE handling the initial message: on a
-          // cold-start tap there may be no navigator context yet, so
-          // _resolveFlavor() falls back to _activeFlavor — and until this
-          // line it was still the customer default, which would wrongly
-          // drop a driver/merchant/provider-audience tap. Reading the
-          // provider from the injected Ref has no dependency on messaging
-          // state, so moving it above getInitialMessage() is safe.
-          _activeFlavor = _ref.read(appFlavorProvider);
           final initialMessage = await _messaging.getInitialMessage();
           if (initialMessage != null) {
             _handleBackgroundMessage(initialMessage);
@@ -426,6 +425,11 @@ class PushNotificationService {
             event: PostgresChangeEvent.insert,
             schema: 'public',
             table: 'notifications',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'user_id',
+              value: userId,
+            ),
             callback: (payload) async {
               final record = payload.newRecord;
               final title = record['title'] as String?;
@@ -600,16 +604,22 @@ class PushNotificationService {
           },
         );
       }
-
-      _heartbeat?.cancel();
-      _heartbeat = null;
-      await _realtime.unsubscribeAll();
-      _lastToken = null;
-      _boundUserId = null;
-
       _logger.i('Tokens deactivated on logout');
     } catch (e) {
       _logger.e('Failed to deactivate tokens on logout', e);
+    } finally {
+      // Local teardown must not depend on the server call: a failed RPC used
+      // to keep the heartbeat and the realtime channel of the signed-out
+      // user running.
+      _heartbeat?.cancel();
+      _heartbeat = null;
+      _lastToken = null;
+      _boundUserId = null;
+      try {
+        await _realtime.unsubscribeAll();
+      } catch (e) {
+        _logger.e('Failed to close realtime channels on logout', e);
+      }
     }
   }
 

@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/provider/financial/presentation/providers/financial_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_input.dart';
 
 class DriverTopupRequestPage extends ConsumerStatefulWidget {
   const DriverTopupRequestPage({super.key});
@@ -76,12 +77,14 @@ class _DriverTopupRequestPageState
 
   Future<void> _submit() async {
     final l10n = AppLocalizations.of(context);
-    final amount = double.tryParse(_amountController.text);
-    if (amount == null || amount <= 0) {
-      ScaffoldMessenger.of(context)
-          .showTrackedSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));
+    final problem = moneyInputProblem(_amountController.text);
+    if (problem != null) {
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(moneyInputProblemText(l10n, problem))),
+      );
       return;
     }
+    final amount = double.parse(_amountController.text.trim());
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

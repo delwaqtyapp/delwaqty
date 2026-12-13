@@ -60,9 +60,11 @@ enum _Open { none, search, location }
 
 /// Top of the customer home: the logo lockup, the menu at the start edge,
 /// the bell with the search button stacked under it at the end edge, and
-/// the location chip along the bottom of the hero band. The band itself is
-/// transparent (glass-bg-v2): the landmark photo behind the whole home
-/// screen shows through. Tapping search opens a full-width search, tapping
+/// the location chip along the bottom of the hero band. The band shows
+/// the approved seamless hero full-bleed from the very top
+/// edge, melting into the page background (Founder approval
+/// 2026-12-11, correction 15:00 EET: not a cropped strip) over the blurred glass background of the whole
+/// home screen. Tapping search opens a full-width search, tapping
 /// the chip opens the location bubble below the hero; opening one closes
 /// the other. A one-line confirm card appears under the row only when the
 /// location match is doubtful (APPROX). Chat lives inside the side menu,
@@ -219,15 +221,14 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
           MediaQuery.textScalerOf(context)
               .scale(labelLine * (chipTwoLines ? 2 : 1)),
     );
-    // Top row (8 + 36), gap 8, search circle 44, gap 8, location chip,
-    // bottom gap 12. The end column (bell 36 + gap 8 + search 44) is taller
-    // than the top row, so it drives the height.
+    // Top row (4 + 44 hit area around the 36 circle), gap 4, search
+    // circle 44, gap 8, location chip, bottom gap 12.
     final heroH = math.max(
       kHomeHeroHeight,
       topInset +
-          AppSpacing.d8 +
-          AppSpacing.d36 +
-          AppSpacing.d8 +
+          AppSpacing.d4 +
+          _iconButtonSize +
+          AppSpacing.d4 +
           _iconButtonSize +
           AppSpacing.d8 +
           controlHeight +
@@ -248,6 +249,17 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
     return Stack(
       clipBehavior: Clip.none,
       children: [
+        // Full-bleed hero anchored at the very top edge: full width,
+        // natural aspect, feathered into the page background on every
+        // edge -- no band, no border, no crop (Founder correction
+        // 2026-12-11 15:00 EET). It paints behind the header, the
+        // location chip and the content below, and never takes taps.
+        const Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: IgnorePointer(child: _HeroImage()),
+        ),
         Positioned(
           top: 0,
           left: 0,
@@ -256,10 +268,6 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // glass-bg-v2: no panorama here any more. The band is
-              // transparent so the landmark photo behind the whole home
-              // screen (HomePage) shows through.
-              SizedBox(height: heroH),
               _HeaderRow(
                 topInset: topInset,
                 l10n: l10n,
@@ -351,6 +359,30 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
   }
 }
 
+/// The seamless hero: the approved feathered scene (Cairo Tower and
+/// felucca left, pyramids right; light and dark variants, Founder
+/// approval 2026-12-11 14:47 EET, correction 15:00 EET) full-bleed
+/// from the very top edge at natural aspect -- not a cropped strip,
+/// no band and no border. The asset is alpha-feathered on every
+/// edge, so it melts into the page background at the top, the sides
+/// and the bottom. If the asset is missing, the blurred page
+/// background shows through instead of a broken image.
+class _HeroImage extends StatelessWidget {
+  const _HeroImage();
+
+  @override
+  Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
+    return Image.asset(
+      HomeGlass.heroAsset(brightness),
+      fit: BoxFit.fitWidth,
+      alignment: HomeGlass.heroAlignment(brightness),
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Header: menu at the start, logo lockup centred, bell at the end — then
 // the search button stacked under the bell. The Row follows the ambient
@@ -403,10 +435,14 @@ class _HeaderRow extends StatelessWidget {
     // glass-bg-v2: the buttons sit on the landmark photo, so they use
     // the theme-aware frosted glass (dark icons by day, white by night)
     // instead of the white-on-dark-hero treatment.
+    // The row is 44 tall so the menu/bell hit areas are a full 44x44
+    // around their 36 circles; the top padding and the gap below give
+    // back 4 each, so the circles, lockup and search stay exactly where
+    // they were drawn.
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(
         AppSpacing.d12,
-        topInset + AppSpacing.d8,
+        topInset + AppSpacing.d4,
         AppSpacing.d12,
         0,
       ),
@@ -414,7 +450,7 @@ class _HeaderRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            height: button,
+            height: _iconButtonSize,
             child: Row(
               children: [
                 FloatingMenuCircleButton(
@@ -434,7 +470,7 @@ class _HeaderRow extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.d8),
+          const SizedBox(height: AppSpacing.d4),
           Align(
             alignment: AlignmentDirectional.centerEnd,
             child: FloatingGlassCircleButton(
@@ -452,10 +488,10 @@ class _HeaderRow extends StatelessWidget {
   }
 }
 
-/// The Delwaqty logo mark beside the wordmark (D-1206-04: never lose the
-/// app's identity). The wordmark is deep purple over the light day photo
-/// and white over the dark night photo (glass-bg-v2), with a soft shadow
-/// in both so it reads over the landmark.
+/// The approved V2 horizontal logo (genie + «دلوقتي», founder approval
+/// 2026-12-11). The light variant rides the dark night photo; the regular
+/// one rides the light day photo. Height stays at the 36dp header row,
+/// above the 32px minimum the wordmark needs to stay readable.
 class _Lockup extends StatelessWidget {
   const _Lockup({required this.l10n});
 
@@ -465,41 +501,22 @@ class _Lockup extends StatelessWidget {
   Widget build(BuildContext context) {
     final ar = Directionality.of(context) == TextDirection.rtl;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ClipOval(
-          child: Image.asset(
-            'assets/egypt/delwaqty_logo_mark.webp',
-            width: AppSpacing.d32,
-            height: AppSpacing.d32,
-            fit: BoxFit.cover,
-            excludeFromSemantics: true,
-            errorBuilder: (_, _, _) =>
-                const SizedBox(width: AppSpacing.d32, height: AppSpacing.d32),
-          ),
+    return Image.asset(
+      dark
+          ? 'assets/branding/logo_horizontal_light.webp'
+          : 'assets/branding/logo_horizontal.webp',
+      height: AppSpacing.d36,
+      fit: BoxFit.contain,
+      semanticLabel: ar ? l10n.appNameAr : l10n.appName,
+      errorBuilder: (_, _, _) => Text(
+        ar ? l10n.appNameAr : l10n.appName,
+        maxLines: 1,
+        style: AppTextStyles.titleLarge.copyWith(
+          color: HomeGlass.lockupText(dark),
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0,
         ),
-        const SizedBox(width: AppSpacing.d4),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              ar ? l10n.appNameAr : l10n.appName,
-              maxLines: 1,
-              style: AppTextStyles.titleLarge.copyWith(
-                color: HomeGlass.lockupText(dark),
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0,
-                shadows: const [
-                  Shadow(color: Colors.black54, blurRadius: 6),
-                  Shadow(color: Colors.black26, blurRadius: 14),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -644,7 +661,13 @@ class _LocationChip extends StatelessWidget {
             ),
             child: Material(
               color: HomeGlass.chipTint(dark),
-              borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+                side: BorderSide(
+                  color: HomeGlass.locationChipBorder(dark),
+                  width: 1.5,
+                ),
+              ),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: onTap,
@@ -836,16 +859,14 @@ class _ConfirmCard extends StatelessWidget {
     // right where the user must tap Yes.
     final large = MediaQuery.textScalerOf(context).scale(14) > 18;
 
-    final logo = ClipOval(
-      child: Image.asset(
-        'assets/egypt/delwaqty_logo_mark.webp',
-        width: AppSpacing.d32,
-        height: AppSpacing.d32,
-        fit: BoxFit.cover,
-        excludeFromSemantics: true,
-        errorBuilder: (_, _, _) =>
-            const SizedBox(width: AppSpacing.d32, height: AppSpacing.d32),
-      ),
+    final logo = Image.asset(
+      'assets/branding/logo_icon.webp',
+      width: AppSpacing.d32,
+      height: AppSpacing.d32,
+      fit: BoxFit.contain,
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) =>
+          const SizedBox(width: AppSpacing.d32, height: AppSpacing.d32),
     );
     final question = Text(
       l10n.homeAreYouIn(village),

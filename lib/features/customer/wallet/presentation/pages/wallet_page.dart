@@ -144,6 +144,9 @@ class WalletPage extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: AppSpacing.d20),
+            // No tips summary: a tip is cash hand-to-hand outside the
+            // platform and is never recorded (Founder correction
+            // 2026-12-12), so there is no tip line to total.
             AnimatedFadeIn(
               delay: const Duration(milliseconds: 100),
               child: Row(

@@ -7,6 +7,8 @@ void main() {
 
   group('TransactionType', () {
     test('enum has all values', () {
+      // Five values and no tip: a tip is cash outside the platform and
+      // is never recorded (Founder correction 2026-12-12).
       expect(TransactionType.values.length, 5);
       expect(TransactionType.topup.name, 'topup');
       expect(TransactionType.payment.name, 'payment');

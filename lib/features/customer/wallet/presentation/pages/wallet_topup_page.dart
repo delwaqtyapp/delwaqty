@@ -18,6 +18,7 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/utils/money_input.dart';
 
 class WalletTopUpPage extends ConsumerStatefulWidget {
   const WalletTopUpPage({super.key});
@@ -98,11 +99,12 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
       return;
     }
 
-    final amount = double.tryParse(_amountController.text);
-    if (amount == null || amount <= 0) {
-      AppSnackbar.info(context, message: l10n.enterValidAmount);
+    final problem = moneyInputProblem(_amountController.text);
+    if (problem != null) {
+      AppSnackbar.info(context, message: moneyInputProblemText(l10n, problem));
       return;
     }
+    final amount = double.parse(_amountController.text.trim());
 
     final amountStr = formatMoney(amount);
     final confirmed = await showDialog<bool>(

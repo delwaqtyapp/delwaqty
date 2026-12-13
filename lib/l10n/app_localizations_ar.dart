@@ -525,6 +525,15 @@ class AppLocalizationsAr extends AppLocalizations {
   String get discoverNearby => 'اكتشف بالقرب منك';
 
   @override
+  String get homeHeadline => 'دلوقتي .. كل اللي محتاجه';
+
+  @override
+  String get homeHeadlineSub => 'مطاعم • متاجر • خدمات .. وأكثر';
+
+  @override
+  String get discoverBest => 'اكتشف الأفضل';
+
+  @override
   String get nearbySubtitle => 'أفضل الخيارات حول موقعك الحالي';
 
   @override
@@ -2725,9 +2734,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get bonus => 'مكافأة';
-
-  @override
-  String get tip => 'إكرامية';
 
   @override
   String get withdrawalType => 'سحب';
@@ -6614,6 +6620,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get adminCategoriesEmptyHint => 'أضف أول تصنيف للبدء';
 
   @override
+  String get adminHomeServiceCategories => 'تصنيفات خدمات المنزل';
+
+  @override
+  String get adminHomeServiceCategoriesEmpty =>
+      'لا توجد تصنيفات خدمات منزل بعد';
+
+  @override
   String get adminVerificationsSubtitle =>
       'مراجعة الموافقة على تسجيلات التجار والمناديب أو رفضها';
 
@@ -7631,6 +7644,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get pickLocationOnMap => 'تحديد الموقع الدقيق على الخريطة';
 
   @override
+  String get exactLocationRequired =>
+      'حدّد موقعك الدقيق على الخريطة عشان الكابتن يقدر يوصلك.';
+
+  @override
+  String get pickOnMap => 'حدّد على الخريطة';
+
+  @override
   String get smartGpsHighPrecision => 'تحديد ذكي فائق الدقة (GPS)';
 
   @override
@@ -8196,14 +8216,75 @@ class AppLocalizationsAr extends AppLocalizations {
   String get reviewDriverDocuments => 'مراجعة مستندات السائق';
 
   @override
-  String get driverDocumentsReviewed => 'راجعت الرخصة ومستند ترخيص المركبة';
+  String get driverDocumentsReviewedIdOnly => 'راجعت بطاقة الرقم القومي';
+
+  @override
+  String get driverDocumentsReviewedAll =>
+      'راجعت بطاقة الرقم القومي ورخصة القيادة واستمارة المركبة';
 
   @override
   String get driverRequiredDocuments =>
-      'ارفع رخصة القيادة وترخيص المركبة قبل إرسال الطلب. لازم تبدل أي مستند مرفوض أو منتهي.';
+      'ارفع صورة بطاقة الرقم القومي قبل إرسال الطلب. رخصة القيادة واستمارة المركبة اختياريتان.';
 
   @override
   String get driverActiveVehicleRequired => 'أضف مركبة نشطة قبل إرسال طلبك.';
+
+  @override
+  String get identityDocumentSubtitle => 'بطاقة الرقم القومي';
+
+  @override
+  String get documentRequiredLabel => 'مطلوب';
+
+  @override
+  String get documentOptionalLabel => 'اختياري';
+
+  @override
+  String get documentOptionalHint => 'غير مطلوبة لتفعيل حسابك';
+
+  @override
+  String get documentRequiredHint => 'مطلوبة لتفعيل حسابك';
+
+  @override
+  String get documentUploadedShort => 'تم الرفع';
+
+  @override
+  String get documentNotUploadedLabel => 'غير مرفوع';
+
+  @override
+  String get documentsCompleteTitle => 'جاهز للتفعيل';
+
+  @override
+  String get onboardingMissingRequiredDocument =>
+      'لسه ناقص مستند مطلوب. ارفعه عشان تقدر تكمل.';
+
+  @override
+  String get onboardingDocumentsRuleUnconfirmed =>
+      'مش قادرين نتأكد من المستندات المطلوبة دلوقتي. هنأكدلك وقت الإرسال.';
+
+  @override
+  String get nationalIdRejectedSentence =>
+      'بطاقة الرقم القومي مرفوضة. ارفع صورة جديدة عشان نراجعها تاني.';
+
+  @override
+  String get documentsCompleteBody =>
+      'بطاقة الرقم القومي مطلوبة. رخصة القيادة واستمارة المركبة اختياريتان، وأي مستند آخر في الشاشة اختياري.';
+
+  @override
+  String get nationalIdUploadedShort => 'تم رفع بطاقة الرقم القومي.';
+
+  @override
+  String get onboardingDocumentsLead =>
+      'بطاقة الرقم القومي هي المستند الوحيد المطلوب لتفعيل حسابك.';
+
+  @override
+  String get onboardingDocumentsLeadAll =>
+      'بطاقة الرقم القومي ورخصة القيادة واستمارة المركبة مطلوبة لتفعيل حسابك.';
+
+  @override
+  String get onboardingNoOtherDocuments => 'مفيش أي مستندات تانية مطلوبة';
+
+  @override
+  String get driverDocumentsMissingForReview => 'ناقص مستند مطلوب للكابتن ده.';
 
   @override
   String get pickupHandoffCode => 'كود استلام المندوب';
@@ -9061,7 +9142,8 @@ class AppLocalizationsAr extends AppLocalizations {
       'تم استخدام التجربة المجانية لهذا المتجر من قبل.';
 
   @override
-  String get cashierLicenseAdminOnly => 'التراخيص المدفوعة يصدرها المشرف.';
+  String get cashierLicenseAdminOnly =>
+      'التراخيص المدفوعة يصدرها مالك المنصة وحده.';
 
   @override
   String get cashierLicenseNotAllowed =>
@@ -9272,21 +9354,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminReturnHanded => 'تم تسجيل تسليم المبلغ';
-
-  @override
-  String get referralTitle => 'ادعُ أصدقاءك';
-
-  @override
-  String get referralInviteCodeHint => 'كود الدعوة (اختياري)';
-
-  @override
-  String get referralCopyCode => 'نسخ الكود';
-
-  @override
-  String get referralCodeCopied => 'تم نسخ الكود';
-
-  @override
-  String get referralFreeDeliveryActive => 'توصيل مجاني هذا الأسبوع';
 
   @override
   String get adminRefundRequests => 'طلبات الاسترداد';
@@ -11650,6 +11717,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get permMerchantSuspend => 'أوقف التجار';
 
   @override
+  String get permPharmacyLicenseApprove => 'وافق على تراخيص الصيدليات';
+
+  @override
   String get permDriverView => 'شوف السواقين';
 
   @override
@@ -13076,4 +13146,434 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get reversalReasonHint =>
       'ما الذي تغيّر منذ الرفض؟ يُسجَّل هذا في سجل التدقيق.';
+
+  @override
+  String get remittanceExtNoPendingRequest =>
+      'مفيش طلب تمديد مستنى على الالتزام ده. بنعرض آخر حالة.';
+
+  @override
+  String get remittanceExtOverdueRefusal =>
+      'الميعاد عدى خلاص، فالتمديد ما ينفعش. سلّم الكاش للمحل فى أسرع وقت.';
+
+  @override
+  String get remittanceExtAlreadyRequestedToday =>
+      'طلبت تمديد النهاردة خلاص. الطلب مرة واحدة فى اليوم.';
+
+  @override
+  String get remittanceExtNotFound =>
+      'الالتزام ده مش موجود أو مش بتاعك. بنعرض آخر حالة.';
+
+  @override
+  String get remittanceExtInvalidState =>
+      'الالتزام ده اتقفل أو اتغيّر. بنعرض آخر حالة.';
+
+  @override
+  String get remittanceExtNotMerchant =>
+      'الموافقة على التمديد من حساب صاحب المحل بس.';
+
+  @override
+  String get remittanceExtNotDriver => 'طلب التمديد من حساب الكابتن بس.';
+
+  @override
+  String get remittanceExtUnauthenticated => 'سجّل دخولك تانى وحاول مرة أخرى.';
+
+  @override
+  String get remittanceExtFailed =>
+      'حصلت مشكلة وما اتنفذش الطلب. حاول مرة أخرى.';
+
+  @override
+  String remittanceDueOverdue(String due) {
+    return 'الميعاد كان $due وعدى';
+  }
+
+  @override
+  String remittanceDueBy(String due) {
+    return 'التسليم قبل $due';
+  }
+
+  @override
+  String remittanceDueByMinutes(String due, int minutes) {
+    return 'التسليم قبل $due · باقى $minutes دقيقة';
+  }
+
+  @override
+  String get remittanceExtGrantConfirmTitle => 'الموافقة على تمديد ساعة؟';
+
+  @override
+  String get remittanceExtRequestConfirmTitle => 'طلب تمديد ساعة من المحل؟';
+
+  @override
+  String get remittanceExtGrantConfirmBody =>
+      'الكابتن هياخد ساعة زيادة على ميعاد تسليم الكاش. الميعاد الجديد هيظهر هنا بعد الموافقة.';
+
+  @override
+  String get remittanceExtRequestConfirmBody =>
+      'المحل هو اللى يوافق أو لا، والميعاد ما بيتحركش غير بموافقته. الطلب مرة واحدة فى اليوم ولازم قبل ما الميعاد يعدى.';
+
+  @override
+  String get remittanceExtGranted => 'اتمددت المهلة ساعة. الميعاد الجديد تحت.';
+
+  @override
+  String get remittanceExtRequestSent =>
+      'اتبعت الطلب للمحل. الميعاد زى ما هو لحد ما يوافق.';
+
+  @override
+  String get remittanceObligationsLoadFailed =>
+      'معرفناش نحمّل التزامات تسليم الكاش.';
+
+  @override
+  String get remittanceCashWithCaptain => 'كاش لسه مع الكابتن';
+
+  @override
+  String get remittanceCashToHandShop => 'كاش لازم تسلّمه للمحل';
+
+  @override
+  String get remittanceCashMerchantHint =>
+      'الكابتن يسلّم الكاش فى ساعتين. لو طلب ساعة زيادة، الموافقة منك هنا قبل ما الميعاد يعدى.';
+
+  @override
+  String get remittanceCashDriverHint =>
+      'سلّم كاش المحل فى ساعتين. لو محتاج ساعة زيادة، اطلبها من المحل قبل ما الميعاد يعدى.';
+
+  @override
+  String remittanceCaptainName(String name) {
+    return 'الكابتن: $name';
+  }
+
+  @override
+  String remittanceShopName(String name) {
+    return 'المحل: $name';
+  }
+
+  @override
+  String get remittanceOverdueMerchant =>
+      'الميعاد عدى، فمفيش تمديد. الكابتن مش هياخد شغل جديد لحد ما يسلّم.';
+
+  @override
+  String get remittanceOverdueDriver =>
+      'الميعاد عدى، فمفيش تمديد. سلّم الكاش للمحل عشان ترجع تاخد شغل.';
+
+  @override
+  String get remittanceExtNotRequested =>
+      'الكابتن ما طلبش تمديد على الالتزام ده.';
+
+  @override
+  String get remittanceExtWaitingShop =>
+      'طلبت التمديد ومستنى موافقة المحل. الميعاد زى ما هو لحد ما يوافق.';
+
+  @override
+  String get remittanceExtCaptainAsked =>
+      'الكابتن طلب ساعة زيادة على الميعاد ده.';
+
+  @override
+  String get remittanceExtGrantButton => 'الموافقة على تمديد ساعة';
+
+  @override
+  String get remittanceExtRequestButton => 'طلب تمديد ساعة من المحل';
+
+  @override
+  String get remittanceQrTitle => 'تسليم الكاش للتاجر';
+
+  @override
+  String get remittanceScanHint =>
+      'امسح رمز QR اللي التاجر هيعرضه بعد ما يعدّ الكاش، أو اكتب الكود بإيدك. المسح ده هو اللي بيقفل التزامك.';
+
+  @override
+  String get remittanceEnterCode => 'كود التسليم';
+
+  @override
+  String get remittanceSuccess => 'تم تسليم الكاش وقفل الالتزام.';
+
+  @override
+  String get remittanceTokenInvalid =>
+      'الكود ده مش صحيح. اطلب من التاجر يعرض رمز جديد.';
+
+  @override
+  String get remittanceTokenExpired =>
+      'الرمز انتهت صلاحيته. اطلب من التاجر يعرض رمز جديد.';
+
+  @override
+  String get remittanceNoObligations => 'مفيش التزام كاش مفتوح للتسليم دلوقتي.';
+
+  @override
+  String get remittanceAmountTooHigh =>
+      'المبلغ أكبر من الالتزام المفتوح. راجع العدّ مع التاجر.';
+
+  @override
+  String get remittanceNotDriver => 'الحساب ده مش حساب كابتن.';
+
+  @override
+  String get remittanceMerchantTitle => 'استلام كاش من الكابتن';
+
+  @override
+  String get remittanceAmountHint =>
+      'عدّ الكاش اللي الكابتن سلّمه واكتب المبلغ الفعلي، وبعدين اعرض الرمز عشان الكابتن يمسحه.';
+
+  @override
+  String get remittanceCreateQr => 'إنشاء رمز التسليم';
+
+  @override
+  String get remittanceQrValidHint => 'الرمز صالح 10 دقايق وبيستخدم مرة واحدة.';
+
+  @override
+  String get pickupQrTitle => 'QR الاستلام للمحل';
+
+  @override
+  String get pickupQrShow => 'اعرض QR الاستلام للمحل';
+
+  @override
+  String get pickupQrCreate => 'إنشاء QR الاستلام';
+
+  @override
+  String get pickupQrHint =>
+      'اعرض الـQR ده للمحل. الكاشير أو التاجر من برنامج التاجر بيمسحه والتوصيل بيبدأ.';
+
+  @override
+  String get pickupQrValidHint => 'الرمز صالح 5 دقايق وبيستخدم مرة واحدة.';
+
+  @override
+  String get pickupQrNotReady => 'الأوردر لسه مش جاهز للاستلام.';
+
+  @override
+  String get pickupQrNotYours => 'التوصيل ده مش معيّن ليك.';
+
+  @override
+  String get pickupQrNoRide => 'مفيش توصيل شغال يبدأ دلوقتي.';
+
+  @override
+  String get pickupQrSuspended =>
+      'حسابك موقوف حالياً، فالتوصيل ده ماينفعش يبدأ.';
+
+  @override
+  String get pickupQrUseCashierScan =>
+      'التوصيل في المحل ده بيبدأ لما المحل يمسح QR الاستلام بتاعك، من الكاشير أو من برنامج التاجر. اعرض الـQR للمحل.';
+
+  @override
+  String get pickupQrOrderNotFound => 'مش لاقيين الأوردر بتاع التوصيل ده.';
+
+  @override
+  String pickupQrExpiresIn(String time) {
+    return 'الرمز هينتهي بعد $time';
+  }
+
+  @override
+  String get pickupQrExpired =>
+      'الرمز ده انتهت صلاحيته. اعمل رمز جديد واعرضه للمحل.';
+
+  @override
+  String get pickupQrStarted => 'التوصيل بدأ.';
+
+  @override
+  String get merchantScanCaptainQr => 'امسح QR الكابتن';
+
+  @override
+  String get merchantScanCaptainQrTitle => 'امسح QR الاستلام من الكابتن';
+
+  @override
+  String get merchantScanCaptainQrAim =>
+      'وجّه الكاميرا على الـQR اللي على موبايل الكابتن';
+
+  @override
+  String get merchantScanCaptainQrManual => 'الكود اللي تحت QR الكابتن';
+
+  @override
+  String get merchantPickupStarted => 'التوصيل بدأ والأوردر خرج للتوصيل.';
+
+  @override
+  String get merchantPickupNotFound =>
+      'الأوردر ده مش من أوردرات محلك. حدّث القائمة وحاول تاني.';
+
+  @override
+  String get merchantPickupNotAllowed =>
+      'الحساب ده مالوش صلاحية يسلّم أوردرات للكباتن في المحل ده.';
+
+  @override
+  String get merchantPickupTokenInvalid =>
+      'الـQR ده مش صحيح. خلي الكابتن يعرض QR جديد وامسحه تاني.';
+
+  @override
+  String get merchantPickupTokenUsed =>
+      'الـQR ده اتستخدم قبل كده. حدّث القائمة وشوف حالة الأوردر.';
+
+  @override
+  String get merchantPickupTokenExpired =>
+      'الـQR ده انتهت صلاحيته. خلي الكابتن يعرض QR جديد وامسحه على طول.';
+
+  @override
+  String get merchantPickupTokenOrderMismatch =>
+      'الـQR ده بتاع أوردر تاني. افتح الأوردر الصح وامسح QR الكابتن بتاعه.';
+
+  @override
+  String get merchantPickupCaptainMismatch =>
+      'الكابتن اللي معاه الـQR ده مش الكابتن المعيّن للأوردر ده.';
+
+  @override
+  String get merchantPickupRideNotReady =>
+      'رحلة الكابتن مش جاهزة تبدأ دلوقتي. استنى لحد ما الكابتن يوصل وبعدين امسح تاني.';
+
+  @override
+  String get merchantPickupOrderNotReady =>
+      'الأوردر لسه مش جاهز يخرج. ابدأ تجهيزه الأول وبعدين امسح QR الكابتن.';
+
+  @override
+  String get merchantPickupPriceNotAgreed =>
+      'الكابتن لسه ماوافقش على سعر التوصيل. استنى موافقته وبعدين امسح.';
+
+  @override
+  String get merchantPickupCaptainSuspended =>
+      'حساب الكابتن ده موقوف، فالتوصيل ماينفعش يبدأ. الأوردر لسه عندك.';
+
+  @override
+  String get merchantPickupUseCashier =>
+      'المحل ده بيبدأ التوصيل من الكاشير. امسح QR الكابتن من برنامج الكاشير بدل هنا.';
+
+  @override
+  String get pharmacyLicenseTitle => 'ترخيص الصيدلية';
+
+  @override
+  String get pharmacyLicenseOpen => 'ترخيص الصيدلية';
+
+  @override
+  String get pharmacyLicenseIntro =>
+      'الصيدلية المرخصة بس وبإثبات ترخيص معتمد هي اللي تقدر تبيع دوا وتستخدم الكاشير فيه. قدّم إثبات الترخيص هنا؛ الموافقة بتفتح الباب، والرفض بيقولك السبب.';
+
+  @override
+  String get pharmacyLicenseStatusNone => 'لسه ما اتقدّمش إثبات';
+
+  @override
+  String get pharmacyLicenseStatusSubmitted => 'قيد المراجعة';
+
+  @override
+  String get pharmacyLicenseStatusApproved => 'معتمد';
+
+  @override
+  String get pharmacyLicenseStatusRevoked => 'مسحوب';
+
+  @override
+  String get pharmacyLicenseStatusRejected => 'اترفض — قدّم إثبات جديد';
+
+  @override
+  String get pharmacyLicenseStatusExpired => 'منتهي — قدّم إثبات جديد';
+
+  @override
+  String get pharmacyLicenseStatusInactive =>
+      'الاعتماد مش ساري دلوقتي — قدّم إثبات جديد';
+
+  @override
+  String get pharmacyLicenseNumber => 'رقم الترخيص';
+
+  @override
+  String pharmacyLicenseNumberValue(String number) {
+    return 'رقم الترخيص: $number';
+  }
+
+  @override
+  String pharmacyLicenseExpiresOn(String date) {
+    return 'ينتهي $date';
+  }
+
+  @override
+  String pharmacyLicenseReason(String reason) {
+    return 'السبب: $reason';
+  }
+
+  @override
+  String get pharmacyLicensePickProof => 'اختار ملف إثبات الترخيص';
+
+  @override
+  String get pharmacyLicensePickProofFirst =>
+      'اكتب رقم الترخيص واختار ملف الإثبات الأول';
+
+  @override
+  String get pharmacyLicenseSubmit => 'قدّم للمراجعة';
+
+  @override
+  String get pharmacyLicenseSubmitted => 'الإثبات اتقدّم للمراجعة';
+
+  @override
+  String get pharmacyLicenseSubmitConfirmTitle => 'راجع قبل ما تبعت';
+
+  @override
+  String pharmacyLicenseSubmitConfirmFile(String file) {
+    return 'الملف: $file';
+  }
+
+  @override
+  String get pharmacyLicenseSubmitConfirmBody => 'هيتبعتوا للمراجعة. متأكد؟';
+
+  @override
+  String get pharmacyLicenseViewProof => 'شوف الإثبات';
+
+  @override
+  String get pharmacyLicenseInvalidNumber => 'رقم الترخيص قصير قوي';
+
+  @override
+  String get pharmacyLicenseInvalidDocument => 'ملف الإثبات ما اتقبلش';
+
+  @override
+  String get pharmacyLicenseProofTypeNotAllowed =>
+      'الملف ده مش مقبول — الإثبات لازم يكون PDF أو صورة (JPG أو PNG أو WebP)';
+
+  @override
+  String get pharmacyLicenseProofTooBig =>
+      'الملف أكبر من 10 ميجا — اختار ملف أصغر';
+
+  @override
+  String get pharmacyLicenseNotAllowed => 'صاحب المحل بس هو اللي يقدّم الإثبات';
+
+  @override
+  String get pharmacyLicenseFailed => 'حصلت مشكلة. جرّب تاني';
+
+  @override
+  String get pharmacyLicenseAdminTitle => 'تراخيص الصيدليات';
+
+  @override
+  String get pharmacyLicenseAdminNone => 'مفيش حاجة في القائمة دي';
+
+  @override
+  String get pharmacyLicenseAdminApprove => 'اعتماد';
+
+  @override
+  String get pharmacyLicenseAdminReject => 'رفض';
+
+  @override
+  String get pharmacyLicenseAdminRevoke => 'سحب';
+
+  @override
+  String get pharmacyLicenseAdminReason => 'السبب';
+
+  @override
+  String get pharmacyLicenseAdminReasonOptional => 'السبب (اختياري)';
+
+  @override
+  String get pharmacyLicenseAdminExpiryOptional => 'تاريخ الانتهاء (اختياري)';
+
+  @override
+  String get pharmacyLicenseAdminDone => 'تم';
+
+  @override
+  String get pharmacyLicenseAdminNotAllowed =>
+      'مش من حقك تقرر في إثبات المحل ده';
+
+  @override
+  String get pharmacyLicenseAdminReasonRequired => 'السبب مطلوب';
+
+  @override
+  String get pharmacyLicenseAdminInvalidExpiry => 'تاريخ الانتهاء عدى خلاص';
+
+  @override
+  String get pharmacyLicenseAdminAlreadyDecided => 'الإثبات ده اتقرر فيه خلاص';
+
+  @override
+  String get pharmacyLicenseAdminNotSubmitted => 'مفيش إثبات مستني للمحل ده';
+
+  @override
+  String get pharmacyLicenseAdminNotApproved => 'الترخيص ده مش معتمد';
+
+  @override
+  String get pharmacyLicenseAdminFailed => 'حصلت مشكلة. جرّب تاني';
+
+  @override
+  String get pharmacyLicenseAdminVersionChanged =>
+      'الإثبات اتغيّر بعد ما شفته — راجعه من جديد قبل ما تقرر';
 }

@@ -25,6 +25,14 @@ void main() {
       HomeGlass.backgroundAsset(Brightness.dark),
       HomeGlass.nightBackgroundAsset,
     );
+    // Approved seamless hero (Founder approval 2026-12-11): feathered
+    // light/dark WebP, 41.5 KB total shipped.
+    expect(HomeGlass.heroLightAsset, 'assets/egypt/hero-home-light.webp');
+    expect(HomeGlass.heroDarkAsset, 'assets/egypt/hero-home-dark.webp');
+    expect(HomeGlass.heroAsset(Brightness.light), HomeGlass.heroLightAsset);
+    expect(HomeGlass.heroAsset(Brightness.dark), HomeGlass.heroDarkAsset);
+    expect(HomeGlass.heroAlignment(Brightness.light), Alignment.topCenter);
+    expect(HomeGlass.heroAlignment(Brightness.dark), Alignment.topCenter);
 
     // Card glass: white .22 by day, deep purple .38 by night.
     expect(
@@ -54,6 +62,16 @@ void main() {
     expect(HomeGlass.chipTint(true), const Color.fromRGBO(59, 29, 176, 0.40));
     expect(HomeGlass.chipText(false), const Color(0xFF1A1035));
     expect(HomeGlass.chipText(true), Colors.white);
+    // Location chip edge (cleanliness 3-4): not part of the approved
+    // mockup tokens above; pinned so the contrast fix cannot drift.
+    expect(
+      HomeGlass.locationChipBorder(false),
+      const Color.fromRGBO(26, 16, 53, 0.55),
+    );
+    expect(
+      HomeGlass.locationChipBorder(true),
+      const Color.fromRGBO(255, 255, 255, 0.55),
+    );
 
     // Active tab: purple .60 + dark ink by day, deep purple .70 + white
     // by night.
@@ -84,5 +102,35 @@ void main() {
     // Brand wordmark: deep purple by day, white by night.
     expect(HomeGlass.lockupText(false), const Color(0xFF3B1DB0));
     expect(HomeGlass.lockupText(true), Colors.white);
+  });
+
+  test('location chip border clears 3:1 on measured hero backgrounds', () {
+    double ratio(Color a, Color b) {
+      final la = a.computeLuminance();
+      final lb = b.computeLuminance();
+      final hi = la > lb ? la : lb;
+      final lo = la > lb ? lb : la;
+      return (hi + 0.05) / (lo + 0.05);
+    }
+
+    // Hero backgrounds measured from render pixels beside the chip.
+    const dayBackgrounds = [
+      Color.fromRGBO(237, 217, 253, 1),
+      Color.fromRGBO(254, 234, 230, 1),
+      Colors.white,
+      Color(0xFFEDE9FE),
+    ];
+    const nightBackgrounds = [
+      Color.fromRGBO(81, 57, 149, 1),
+      Color(0xFF160E2C),
+    ];
+    for (final bg in dayBackgrounds) {
+      final edge = Color.alphaBlend(HomeGlass.locationChipBorder(false), bg);
+      expect(ratio(edge, bg), greaterThanOrEqualTo(3.0), reason: 'day $bg');
+    }
+    for (final bg in nightBackgrounds) {
+      final edge = Color.alphaBlend(HomeGlass.locationChipBorder(true), bg);
+      expect(ratio(edge, bg), greaterThanOrEqualTo(3.0), reason: 'night $bg');
+    }
   });
 }

@@ -136,6 +136,19 @@ and the tool has to close both before this section can stop saying there is no r
    one at a time. `supabase/migrations/` never contains a superseded
    version; archived superseded files live in `supabase/superseded/`
    (see `SUPERSEDED.txt`).
+   **Skip every version listed under "Deliberately deferred" below.** That
+   list is part of this procedure, not a note about it: as of 2026-12-06 it
+   holds `851_wallet_accounting.sql`, which stays unapplied until its second
+   half exists. Do not apply it because it is present in the directory, and do
+   not apply it because it is the next number in order.
+   Under `supabase db push` the skip is the default and needs no flag: 851 sits
+   below prod's highest applied version (877, read 2026-12-06), and `push` only
+   reaches versions missing from `schema_migrations` when `--include-all` is
+   passed - which nothing in this repository passes, and which must not be
+   passed while a deferred version sits below the high-water mark. A hand-run
+   apply skips it by not typing its filename. Either way, record the deferral
+   in the deployment log, so the next operator can tell "skipped on purpose"
+   from "forgotten".
 2. Every migration is self-guarding: preconditions (pinned md5s of the
    live functions it replaces, column-absence checks) abort BEFORE any
    mutation when the live state drifted. An abort means stop and
@@ -218,6 +231,45 @@ Not in the chain:
   release chain either way.
 - `434_whatsapp_otp_number.sql`: SUPERSEDED, archived at
   `supabase/superseded/`. Never apply; apply 443 instead.
+
+## Deliberately deferred (2026-12-06)
+
+`851_wallet_accounting.sql` is deferred on purpose. This is the decision, not an
+omission: it is unapplied on prod and it stays unapplied until its second half
+exists.
+
+- It is the first half of the wallet screen: bucket tags on the five ledgers, and
+  the read views and RPCs `my_wallet_summary`, `my_day_movement`,
+  `_wallet_resolve_account` and `_pay_shop_cancel_compensation`. Its own header
+  names the second half as waiting for 881 and the cancel-path seam: the
+  compensation writers, and any change to `_record_order_settlement`,
+  `_direct_commission_post`, `_749_post_remittance_commissions` and
+  `_cashier_cancel_delivery_core`.
+- **It is not views only, and the difference is money.** 851 also replaces
+  `_cashier_cancel_delivery_core` with a body that calls
+  `_pay_shop_cancel_compensation` (851:622-644; the call is inserted exactly
+  once, guarded by a count assertion), and that function writes a
+  `driver_earnings` row of type `cancellation_compensation`. It pays when the
+  order is `cancelled` with a positive `delivery_fee`, the latest ride for the
+  order exists and its `started_at IS NULL` (accepted, not started), and a
+  driver is known from `ride.driver_id` or `delivery_batches.driver_id`
+  (851:582-613), inserting `ON CONFLICT DO NOTHING`. Applying 851 therefore
+  changes live cancel behaviour on the cashier path; the read objects being
+  unread is not evidence that 851 is inert.
+- **A rollback keeps that money.** 851's rollback header states it: rows of
+  type `cancellation_compensation` "are real money movements and are NOT
+  deleted". A rollback un-hooks the cancel path and leaves every compensation
+  already paid, so it is not a refund and must not be described as one.
+- Apart from that hook, nothing live calls the four read objects: they appear
+  only in 851 itself, its rollback and its pgTAP test; no other migration and
+  no app code in this repository references them. Applying the read side alone
+  would add views nothing reads - which is why the hook and the read side ship
+  together or not at all.
+- It is self-contained: no other migration references the objects it creates, so
+  leaving it unapplied holds nothing else back.
+
+What reopens the decision: 881 landing, or the cancel-path seam being cut, which
+is when the read side starts answering a screen a person can open.
 
 ## Staging
 

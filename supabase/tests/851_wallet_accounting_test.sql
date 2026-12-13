@@ -116,9 +116,14 @@ SELECT is((SELECT bucket FROM public.merchant_cash_ledger WHERE kind = 'gift_cov
   'compensations', 'gift_cover is bucketed compensations');
 
 -- 749's merchant payout path must still work with 851's constraints in place
+-- 749's payout path writes the ledger row and debits merchant_cash_balances in the
+-- same block, so the fixture does both: a ledger row alone is a memo, and 928 made
+-- compensations read the balance.
 SELECT lives_ok($t$ INSERT INTO public.merchant_cash_ledger(merchant_id, kind, order_id, amount, balance_after)
-                    VALUES ((SELECT m1 FROM _t851), 'payout', NULL, -5, 25) $t$,
-  'a kind=payout row (749 merchant_request_cash_payout) inserts with the bucket column in place');
+                    VALUES ((SELECT m1 FROM _t851), 'payout', NULL, -5, 25);
+                  UPDATE public.merchant_cash_balances SET balance = 25
+                   WHERE merchant_id = (SELECT m1 FROM _t851) $t$,
+  'a kind=payout row (749 merchant_request_cash_payout) inserts with the bucket column in place, and debits the balance it copies');
 SELECT is((SELECT bucket FROM public.merchant_cash_ledger WHERE kind = 'payout' AND merchant_id = (SELECT m1 FROM _t851)),
   'compensations', 'a payout row is bucketed (the cash ledger has one bucket)');
 SELECT ok((SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'merchant_cash_ledger_kind_check') LIKE '%''payout''%',
@@ -166,11 +171,13 @@ GRANT SELECT ON _mer TO authenticated;
 SELECT set_config('role', 'postgres', true);
 SELECT is((SELECT j->>'code' FROM _mer), 'OK', 'merchant: own summary answers OK');
 SELECT is((SELECT (j->>'earnings')::numeric FROM _mer), 170.00, 'merchant: earnings 170');
--- Cash ledger rows of Shop One: customer_refusal +30, then the payout test above wrote
--- payout -5 (cash paid out). Compensations = 30 - 5 = 25, and must equal the ledger sum.
+-- Cash of Shop One: a customer_refusal credit of 30, then the payout test above debited
+-- 5 from the balance and wrote the matching payout row. Compensations reads the balance
+-- the money path keeps (928), which here is the same 25 - the ledger agrees because both
+-- writers maintain it, not because the view sums it.
 SELECT is((SELECT (j->>'compensations')::numeric FROM _mer),
-  (SELECT sum(amount) FROM public.merchant_cash_ledger WHERE merchant_id = (SELECT m1 FROM _t851)),
-  'merchant: compensations equal the cash-ledger sum row by row');
+  (SELECT balance FROM public.merchant_cash_balances WHERE merchant_id = (SELECT m1 FROM _t851)),
+  'merchant: compensations equal the cash balance the money path keeps');
 SELECT is((SELECT (j->>'payouts')::numeric FROM _mer), 5.00,
   'merchant: the 5.00 payout is shown on its own line, from the same ledger rows');
 SELECT is((SELECT (j->>'compensations')::numeric FROM _mer), 25.00, 'merchant: compensations 30 refusal - 5 payout = 25');

@@ -41,6 +41,8 @@ Run: python3 tool/test_sqlbody.py
 """
 
 import sys
+import os
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -427,6 +429,71 @@ class GroupJ(unittest.TestCase):
         body = body_of("985", "_pos_void_core")
         self.assertEqual(4959, body.length)
         self.assertEqual(4982, len(body.text.encode("utf-8")))
+
+
+class GroupElevenVisibility(unittest.TestCase):
+    """A file the sweep cannot see into is named, not skipped, and the list only shrinks.
+
+    1344's array-indexed rewrite was refused outright and that refusal was the signal. The
+    eighteen files this group exists for were not refused: they fetched a body, rewrote it
+    through variables the module could not evaluate, and counted as zero rewrites. A count of
+    zero is indistinguishable from a file with nothing in it, which is why silence was the one
+    outcome that told nobody anything.
+    """
+
+    def test_execute_replace_with_declared_constants_is_a_pair(self):
+        # 1256's shape: the anchors are constants at the top of the block, installed by
+        # EXECUTE replace(...) rather than by an assignment.
+        block = """DO $m$
+DECLARE
+  v_def text;
+  v_a1 constant text := $q$  IF a <> b THEN$q$;
+  v_b1 constant text := $q$  IF a IS DISTINCT FROM b THEN$q$;
+BEGIN
+  v_def := pg_get_functiondef('public.f(uuid)'::regprocedure);
+  EXECUTE replace(v_def, v_a1, v_b1);
+END
+$m$;
+"""
+        region = [r for r in sb.lex(block) if r.kind == sb.DOLLAR][0]
+        pairs = sb.replace_pairs(region.content)
+        self.assertEqual(1, len(pairs))
+        self.assertEqual("  IF a <> b THEN", pairs[0].anchor)
+        self.assertEqual("  IF a IS DISTINCT FROM b THEN", pairs[0].replacement)
+
+    def test_a_file_that_fetches_a_body_and_shows_nothing_is_unreadable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "999_invisible.sql")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("DO $x$\nBEGIN\n  PERFORM pg_get_functiondef("
+                             "'public.f(uuid)'::regprocedure);\nEND\n$x$;\n")
+            result = sb.sweep(directory)
+        self.assertEqual(1, result.files)
+        self.assertEqual([path], [found for found, _ in result.unreadable])
+        self.assertEqual([], result.refusals)
+
+    def test_an_unbaselined_file_fails_and_a_stale_entry_fails(self):
+        new, stale = sb.compare_unreadable(["a.sql", "b.sql"], ["b.sql"])
+        self.assertEqual(["a.sql"], new)
+        self.assertEqual([], stale)
+        new, stale = sb.compare_unreadable(["b.sql"], ["a.sql", "b.sql"])
+        self.assertEqual([], new)
+        self.assertEqual(["a.sql"], stale)
+
+    def test_the_tree_sweeps_green_against_its_own_baseline(self):
+        # The committed baseline has to describe the tree it ships with, or the CI step is
+        # measuring a list nobody updated.
+        root = MIGRATIONS.parent.parent
+        baseline = sb.read_baseline(str(root / "tool" / "sqlbody_sweep_baseline.txt"))
+        for directory in ("migrations", "rollback"):
+            result = sb.sweep(str(MIGRATIONS.parent / directory))
+            found = [os.path.relpath(path, root) for path, _ in result.unreadable]
+            prefix = "supabase/%s/" % directory
+            known = [entry for entry in baseline if entry.startswith(prefix)]
+            new, stale = sb.compare_unreadable(found, known)
+            self.assertEqual([], new, "%s has unreadable files not in the baseline" % directory)
+            self.assertEqual([], stale, "%s has stale baseline entries" % directory)
+            self.assertEqual([], result.refusals, "%s has refusals" % directory)
 
 
 def main():

@@ -1,0 +1,38 @@
+name: Extension qualification
+
+# A DDL file that calls an extension-schema function without qualifying it fails at apply time on a
+# search_path that does not happen to include that schema, which is a failure the database reports
+# long after the code review that could have caught it. This job reads the DDL and names every such
+# call, and it is a separate workflow so its context can be required on its own.
+#
+# The checker is red on supabase/migrations/340_cashier_core.sql:156 today. 340 is applied on
+# production and an applied file is never edited, so the call cannot be fixed where it is written;
+# tool/extension_qualification_accepted.txt accepts that one reference by name with a written
+# reason, and tool/check_extension_qualification_ci.py fails in every other direction - a new
+# finding, an accepted entry the checker no longer finds, a reasonless entry, or a checker that
+# cannot read the tree.
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'tool/check_extension_function_qualification.py'
+      - 'tool/check_extension_qualification_ci.py'
+      - 'tool/extension_qualification_accepted.txt'
+      - '.github/workflows/extension-qualification.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  qualification:
+    name: No unqualified extension function in DDL
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Self-test the extension qualification check
+        run: python3 tool/check_extension_function_qualification.py --self-test
+      - name: No unqualified extension function in DDL
+        run: python3 tool/check_extension_qualification_ci.py --root .

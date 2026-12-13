@@ -272,7 +272,8 @@ class _StockTileState extends ConsumerState<_StockTile> {
   Future<void> _editExact() async {
     final l10n = AppLocalizations.of(context);
     final controller = TextEditingController(
-      text: '${widget.item.stockQuantity}',
+      // An untracked product has no count to edit; the field opens empty rather than at 0.
+      text: widget.item.isUntracked ? '' : '${widget.item.stockQuantity}',
     );
     final threshold = TextEditingController(
       text: '${widget.item.lowStockThreshold}',
@@ -431,13 +432,14 @@ class _StockTileState extends ConsumerState<_StockTile> {
             children: [
               _StepButton(
                 icon: Icons.remove,
-                enabled: !_busy && item.stockQuantity > 0,
+                // Untracked is sellable, so the minus button must not be disabled for it.
+                enabled: !_busy && (item.isUntracked || item.stockQuantity > 0),
                 onTap: () => _apply(-1),
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Text(
-                  '${item.stockQuantity}',
+                  item.isUntracked ? '—' : '${item.stockQuantity}',
                   style: AppTextStyles.titleMedium.copyWith(
                     fontWeight: FontWeight.w800,
                   ),

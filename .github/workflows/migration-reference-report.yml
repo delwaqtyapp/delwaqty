@@ -1,0 +1,45 @@
+name: Migration reference report
+
+# A nightly read of comments and docs that cite a migration number with no file behind it. It is a
+# REPORT: the step passes whatever the script finds, and it fails only if the script itself errors.
+#
+# Why it is not a gate. tool/check_migration_references.py cannot tell a defect from prose - it does
+# not catch the reference that prompted it (749 line 2049 says "after 800", with no path and no word
+# "migration"), and a pattern wide enough to catch that one flags every bare three-digit number in
+# the tree. Measured at 05c08da3: 26 hits over 11 distinct numbers, roughly half of them ranges or
+# narrative, with 434, 600, 752 and 805 real. A number like that must never refuse a merge.
+
+on:
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: Migration reference report
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: List candidate references
+        run: |
+          set +e
+          python3 tool/check_migration_references.py . | tee /tmp/refs.txt
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" != 0 ]; then
+            echo "::error::the report script itself failed (exit $rc); the list above is incomplete"
+            exit "$rc"
+          fi
+          {
+            echo "### Migration references with no file behind them"
+            echo
+            echo 'This is a candidate list, not a defect count. Read the lines and pick the real ones.'
+            echo
+            echo '```'
+            tail -n 40 /tmp/refs.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

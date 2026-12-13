@@ -259,9 +259,9 @@ def ci_run_for(sha, run_id=None, wait_seconds=None, poll_seconds=20):
     the same commit was still going. A newer run that has not finished is not
     evidence yet, and the refusal says which state it is in.
 
-    `run_id` skips the search: the workflow's own wait job has already made the
-    selection, and this run re-reads that exact run, so the publisher still checks
-    what it publishes instead of trusting a previous step's output.
+    `run_id` reads one run by id and skips the search. Only the wait job uses it,
+    to report which run it settled on; the publish path never does, because a
+    selection made minutes ago is not the newest evidence at publish time.
 
     The wait belongs to that unlocked job. Waiting here would hold the shared
     release lock for up to half an hour and delay every dispatch queued behind it,
@@ -330,7 +330,13 @@ def main():
     executable = apksigner_path()
     run = json.loads(gh('run', 'view', args.run, '-R', REPO, '--json',
                         'headSha,status,conclusion,jobs,workflowName'))
-    validate_build_run(run, ci_run_for(run['headSha'], run_id=os.environ.get('CI_RUN_ID')))
+    # Selected fresh, at the moment of publishing. The wait job made its choice
+    # earlier, and between that choice and this call a newer CI run of the same
+    # commit can appear - a rerun that fails, or one still going. Publishing on
+    # the earlier green would then be publishing on evidence the server has
+    # already superseded, so the newest run is the only one read here and a
+    # newer failure or a newer pending run refuses the publish.
+    validate_build_run(run, ci_run_for(run['headSha']))
     publisher_sha = os.environ['GITHUB_SHA']
     require_current_master(publisher_sha)
     reuse = run['headSha'] != publisher_sha

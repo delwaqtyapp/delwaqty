@@ -236,6 +236,45 @@ class PublisherSafetyTest(unittest.TestCase):
             publisher.validate_build_run(self.build_run(), evidence)
         self.assertIn('not finished', str(ctx.exception))
 
+    @patch.object(publisher, 'gh')
+    def test_a_newer_failure_supersedes_an_older_green_at_publish_time(self, gh):
+        # The publish path asks for the newest run, not for the run the wait job
+        # pinned: between those two moments a rerun can fail, and publishing on
+        # the earlier green would be publishing on evidence the server has
+        # already superseded.
+        sha = 'a' * 40
+        listing = {'workflow_runs': [
+            {'id': 21, 'run_number': 1, 'head_sha': sha, 'event': 'push',
+             'head_branch': 'master', 'status': 'completed', 'conclusion': 'success'},
+            {'id': 22, 'run_number': 2, 'head_sha': sha, 'event': 'push',
+             'head_branch': 'master', 'status': 'completed', 'conclusion': 'failure'},
+        ]}
+
+        def fake(*args, releases=False):
+            if args[0] == 'api' and 'workflows/ci.yml/runs' in args[1]:
+                return json.dumps(listing)
+            if args[0] == 'run' and args[1] == 'view':
+                run_id = int(args[2])
+                conclusion = 'success' if run_id == 21 else 'failure'
+                return json.dumps({
+                    'workflowName': 'CI/CD', 'headSha': sha, 'headBranch': 'master',
+                    'event': 'push', 'status': 'completed', 'conclusion': conclusion,
+                    'jobs': [],
+                })
+            raise AssertionError(f'unexpected gh call: {args}')
+
+        gh.side_effect = fake
+        evidence = publisher.ci_run_for(sha)
+        self.assertEqual(evidence['runId'], 22)
+        self.assertEqual(evidence['conclusion'], 'failure')
+        with self.assertRaises(SystemExit):
+            publisher.validate_build_run(self.build_run(), evidence)
+
+    def test_the_publish_path_does_not_use_a_pinned_run_id(self):
+        source = Path(publisher.__file__).read_text()
+        self.assertNotIn("run_id=os.environ", source)
+        self.assertIn("validate_build_run(run, ci_run_for(run['headSha']))", source)
+
     def test_the_release_lock_is_held_by_the_job_that_writes(self):
         workflow = Path('.github/workflows/publish-development.yml').read_text()
         self.assertNotIn('\nconcurrency:\n', workflow)          # not the whole run

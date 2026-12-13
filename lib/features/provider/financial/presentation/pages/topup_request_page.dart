@@ -141,15 +141,17 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
       loading: () => const SizedBox.shrink(),
       error: (_, _) => const SizedBox.shrink(),
       data: (data) {
+        final receiver = _resolveReceivingAccount(data);
         final accountNumber =
-            (data['wallet_number'] ?? data['account_number'] ?? '')
+            (receiver['wallet_number'] ?? receiver['account_number'] ?? '')
                 .toString()
                 .trim();
-        final accountName = (data['account_name'] ?? data['display_name'] ?? '')
-            .toString()
-            .trim();
-        final providerLabel = (data['provider'] ?? '').toString().trim();
-        final instructions = (data['instructions'] ?? '').toString().trim();
+        final accountName =
+            (receiver['account_name'] ?? receiver['display_name'] ?? '')
+                .toString()
+                .trim();
+        final providerLabel = (receiver['provider'] ?? '').toString().trim();
+        final instructions = (receiver['instructions'] ?? '').toString().trim();
         if (accountNumber.isEmpty && accountName.isEmpty) {
           return const SizedBox.shrink();
         }
@@ -314,4 +316,25 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
       ),
     );
   }
+}
+
+Map<String, dynamic> _resolveReceivingAccount(Map<String, dynamic> data) {
+  final receiver = data['receiver'];
+  if (receiver is Map<String, dynamic>) {
+    return receiver;
+  }
+  if (receiver is Map) {
+    return Map<String, dynamic>.from(receiver);
+  }
+  final receivers = data['receivers'];
+  if (receivers is List && receivers.isNotEmpty) {
+    final first = receivers.first;
+    if (first is Map<String, dynamic>) {
+      return first;
+    }
+    if (first is Map) {
+      return Map<String, dynamic>.from(first);
+    }
+  }
+  return data;
 }

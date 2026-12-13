@@ -1,6 +1,17 @@
 -- Rollback for 875: put the live bodies back to the flat default set and drop
 -- the level helpers. The flat list is what 651 shipped, so after this a village
 -- admin holds all 22 codes again.
+--
+-- ORDER: undo 884 first, then 876, then this. 884 drops
+-- public._default_admin_permissions(); every restore below puts a caller of it
+-- back, so running this first would leave a live body calling a function that is
+-- not there, and the file would print success.
+--
+-- Each block that restores or drops carries that check itself, inside the same
+-- statement as its own change. A guard in a block of its own is not enough: under
+-- plain psql without ON_ERROR_STOP a raise ends the statement it is in and psql
+-- moves on to the next one, so a refusal printed by a separate block would be
+-- followed by the restores it refused.
 
 DO $r875_has_permission$
 DECLARE
@@ -18,6 +29,15 @@ BEGIN
   END IF;
   IF position('/* 875 */' in v_def) = 0 THEN
     RETURN; -- nothing to undo
+  END IF;
+  -- This block has decided it has something to undo, so the body it is about to
+  -- restore will call public._default_admin_permissions(). If that function is
+  -- gone, 884 is applied and this restore would leave a live body calling
+  -- nothing. The check is unconditional here rather than keyed on the ladder:
+  -- once 876 is rolled back the ladder is gone too, so "ladder present" would
+  -- stop catching the very case this guard exists for.
+  IF to_regprocedure('public._default_admin_permissions()') IS NULL THEN
+    RAISE EXCEPTION '875 rollback refused: 884 is still applied, the flat default list is missing, so this restore would leave a body calling a function that is not here. Undo 884 first, then 876, then this.';
   END IF;
   EXECUTE replace(v_def, v_insert, v_anchor);
   -- A restore that did not match leaves the 875 body in place while this file
@@ -50,6 +70,15 @@ BEGIN
   IF position('/* 875 */' in v_def) = 0 THEN
     RETURN;
   END IF;
+  -- This block has decided it has something to undo, so the body it is about to
+  -- restore will call public._default_admin_permissions(). If that function is
+  -- gone, 884 is applied and this restore would leave a live body calling
+  -- nothing. The check is unconditional here rather than keyed on the ladder:
+  -- once 876 is rolled back the ladder is gone too, so "ladder present" would
+  -- stop catching the very case this guard exists for.
+  IF to_regprocedure('public._default_admin_permissions()') IS NULL THEN
+    RAISE EXCEPTION '875 rollback refused: 884 is still applied, the flat default list is missing, so this restore would leave a body calling a function that is not here. Undo 884 first, then 876, then this.';
+  END IF;
   EXECUTE replace(v_def, v_insert, v_anchor);
   v_def := pg_get_functiondef(to_regprocedure('public.get_admin_permissions(uuid)'));
   IF v_def IS NULL THEN
@@ -62,8 +91,17 @@ BEGIN
 END $r875_get_admin_permissions$;
 
 -- get_permission_matrix: the 651 body verbatim (a whole-body restore, so the
--- rollback does not depend on matching the inserted text).
-CREATE OR REPLACE FUNCTION public.get_permission_matrix()
+-- rollback does not depend on matching the inserted text). Its body calls
+-- public._default_admin_permissions(), so the restore runs inside a block that
+-- carries the same order check: as a top-level statement it would still execute
+-- after the guards above had refused, and would leave this function calling a
+-- helper that 884 removed.
+DO $r875_matrix$
+BEGIN
+  IF to_regprocedure('public._default_admin_permissions()') IS NULL THEN
+    RAISE EXCEPTION '875 rollback refused: 884 is still applied, the flat default list is missing, so restoring get_permission_matrix would leave it calling a function that is not here. Undo 884 first, then 876, then this.';
+  END IF;
+  EXECUTE $ddl$CREATE OR REPLACE FUNCTION public.get_permission_matrix()
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
@@ -103,9 +141,10 @@ BEGIN
       SELECT c FROM unnest(v_all) c WHERE NOT public._delegable_permission(c) ORDER BY c))
   );
 END;
-$function$;
-REVOKE ALL ON FUNCTION public.get_permission_matrix() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.get_permission_matrix() TO authenticated, service_role;
+$function$;$ddl$;
+  EXECUTE $ddl2$REVOKE ALL ON FUNCTION public.get_permission_matrix() FROM PUBLIC, anon;$ddl2$;
+  EXECUTE $ddl3$GRANT EXECUTE ON FUNCTION public.get_permission_matrix() TO authenticated, service_role;$ddl3$;
+END $r875_matrix$;
 
 -- Before the helpers go, prove nothing in the schema still calls them. The two
 -- restore blocks above check the functions this migration patched; this checks
@@ -129,6 +168,12 @@ BEGIN
      AND pg_get_functiondef(p.oid) ~ '(_default_admin_permissions_for|_admin_level_uid)[[:space:]]*\(';
   IF v_left IS NOT NULL THEN
     RAISE EXCEPTION '875 rollback refused: these functions still call the level helpers, so nothing was dropped: %', v_left;
+  END IF;
+  -- This block removes the ladder that 884's own rollback needs as its
+  -- prerequisite. If the flat list is already gone, that is 884 applied, and
+  -- dropping the ladder now would leave 884 with no way back.
+  IF to_regprocedure('public._default_admin_permissions()') IS NULL THEN
+    RAISE EXCEPTION '875 rollback refused: 884 is still applied, the flat default list is missing, and dropping the level helpers now would leave 884 impossible to undo. Undo 884 first, then 876, then this.';
   END IF;
   EXECUTE 'DROP FUNCTION IF EXISTS public._default_admin_permissions_for(uuid)';
   EXECUTE 'DROP FUNCTION IF EXISTS public._admin_level_uid(uuid)';

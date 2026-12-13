@@ -15,6 +15,7 @@ import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart'
 import 'package:delwaqty/core/platform/secure_screen.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/widgets/confirmation_address_text.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/widgets/saved_account_card.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/widgets/set_password_sheet.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
@@ -227,7 +228,13 @@ class _LoginPageState extends ConsumerState<LoginPage>
       await ref
           .read(authStateProvider.notifier)
           .resendEmailConfirmation(email: email);
-      if (mounted) context.showAppSnackBar(l10n.emailConfirmationSent(email));
+      if (mounted) {
+        final sent = l10n.emailConfirmationSent(email);
+        context.showAppSnackBarSpan(
+          confirmationAddressSpan(sentence: sent, address: email),
+          semanticsLabel: sent,
+        );
+      }
     } catch (_) {
       if (mounted) context.showAppSnackBar(l10n.tryAgain);
     }

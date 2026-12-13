@@ -262,10 +262,26 @@ void main() {
         tester.element(find.byType(LoginPage)),
       ).read(authStateProvider.notifier) as _ConfirmResendAuthNotifier;
       expect(notifier.lastResendEmail, 'a@b.com');
+      final rendered = tester
+          .widget<RichText>(
+            find
+                .descendant(
+                  of: find.byType(SnackBar),
+                  matching: find.byType(RichText),
+                )
+                .first,
+          )
+          .text
+          .toPlainText();
+      // The snackbar is a transient surface, so the address has to read as an
+      // address there too: on its own line, whole, with no blank line above it.
+      final clean = rendered.replaceAll(RegExp('[\u200B\u2066\u2069]'), '');
+      expect(clean, contains('\na@b.com\n'));
       expect(
-        find.textContaining('We sent a confirmation link to a@b.com'),
-        findsOneWidget,
+        clean.replaceAll(RegExp(r'\s+'), ' '),
+        contains('We sent a confirmation link to a@b.com'),
       );
+      expect(rendered.split('\n').first.trim(), isNotEmpty);
     },
   );
 

@@ -591,3 +591,13 @@ this file — R5).
 ### 2026-12-13 @ 1422f04 — followup-1926
 
 - `docs/triage/2026-12-13-open-prs.md` — **fixed**: rebased or updated PRs need fresh verdicts at the new head; removed the nonexistent --carry-from option
+
+### 2026-12-13 @ 2e086fb — qr-followup
+
+- `lib/features/driver/presentation/pages/captain_pickup_qr_page.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+- `test/features/driver/captain_pickup_qr_test.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+- `lib/l10n/app_en.arb` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+- `lib/l10n/app_ar.arb` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+- `lib/l10n/app_localizations.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+- `lib/l10n/app_localizations_en.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+- `lib/l10n/app_localizations_ar.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text

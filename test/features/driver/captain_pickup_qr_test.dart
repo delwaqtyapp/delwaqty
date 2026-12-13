@@ -179,9 +179,13 @@ void main() {
     expect(find.byType(QrImageView), findsNothing);
     expect(find.text(en.pickupQrExpired), findsOneWidget);
 
-    final readsAtExpiry = repo.reads;
-    await tester.pump(CaptainPickupQrPage.pollInterval * 2);
-    expect(repo.reads, readsAtExpiry, reason: 'no checks without a QR');
+    // A few last reads catch a scan that landed at the end, then they stop.
+    await tester.pump(
+      CaptainPickupQrPage.pollInterval * (CaptainPickupQrPage.finalChecks + 1),
+    );
+    final readsAfterFinal = repo.reads;
+    await tester.pump(CaptainPickupQrPage.pollInterval * 3);
+    expect(repo.reads, readsAfterFinal, reason: 'no checks without a QR');
 
     await tester.tap(find.text(en.pickupQrCreate));
     await tester.pump();

@@ -24813,7 +24813,7 @@ abstract class AppLocalizations {
   /// No description provided for @pickupQrStarted.
   ///
   /// In en, this message translates to:
-  /// **'The cashier scanned the QR and the delivery started.'**
+  /// **'The delivery started.'**
   String get pickupQrStarted;
 
   /// No description provided for @pharmacyLicenseTitle.

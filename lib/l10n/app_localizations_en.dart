@@ -13526,8 +13526,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'This QR expired. Create a new one and show it to the cashier.';
 
   @override
-  String get pickupQrStarted =>
-      'The cashier scanned the QR and the delivery started.';
+  String get pickupQrStarted => 'The delivery started.';
 
   @override
   String get pharmacyLicenseTitle => 'Pharmacy license';

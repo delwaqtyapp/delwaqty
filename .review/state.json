@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T10:30:13Z",
+ "updated_at": "2026-12-13T10:55:32Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -1525,11 +1525,11 @@
    "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
   },
   "lib/features/driver/presentation/pages/captain_pickup_qr_page.dart": {
-   "blob": "32ebfc664467bcb85c7e444efdcc28a044e8f94e",
-   "status": "fixed",
+   "blob": "dbe21d606281097df54fc36ac158597ac4cecb06",
+   "status": "ok",
    "at": "2026-12-13",
-   "head": "f586446",
-   "note": "review: test format (tall style), no pop when the QR route is not current"
+   "head": "2e086fb",
+   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
   },
   "lib/features/driver/presentation/pages/driver_delivery_detail_page.dart": {
    "blob": "028334ec0e058848e3840cc445f2c16819c1b602",
@@ -1539,39 +1539,39 @@
    "note": "dart format: single-line forms for the OTP start and snackbars"
   },
   "lib/l10n/app_ar.arb": {
-   "blob": "f928f3b20afcd0edebd6c194ebafdbd67672c8af",
-   "status": "fixed",
+   "blob": "71dc61bb50d440e085826387db23614e9310f4c7",
+   "status": "ok",
    "at": "2026-12-13",
-   "head": "1422f04",
-   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+   "head": "2e086fb",
+   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
   },
   "lib/l10n/app_en.arb": {
-   "blob": "9d72aeb9cdccee36618af68dce2854ca37ff7691",
-   "status": "fixed",
+   "blob": "3983c6e6071829d57101395714edba87d18dfa92",
+   "status": "ok",
    "at": "2026-12-13",
-   "head": "1422f04",
-   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+   "head": "2e086fb",
+   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
   },
   "lib/l10n/app_localizations.dart": {
-   "blob": "d5eeb63866b7db811e0618cbfb5752778fffd0c1",
-   "status": "fixed",
+   "blob": "1229eec632b2a84d91831589df49c25da1db7cd7",
+   "status": "ok",
    "at": "2026-12-13",
-   "head": "1422f04",
-   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+   "head": "2e086fb",
+   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
   },
   "lib/l10n/app_localizations_ar.dart": {
-   "blob": "70a613c04e10018392760ab838c1b030c4c96768",
-   "status": "fixed",
+   "blob": "352e0ae2f95bc8bb862f0bbc6efd9181e4d2fb09",
+   "status": "ok",
    "at": "2026-12-13",
-   "head": "1422f04",
-   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+   "head": "2e086fb",
+   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
   },
   "lib/l10n/app_localizations_en.dart": {
-   "blob": "1e6d53b81d9995b28559967b872aef696142bf9a",
-   "status": "fixed",
+   "blob": "100bc7d80fca8823a4ded619c28d7dfa1f779916",
+   "status": "ok",
    "at": "2026-12-13",
-   "head": "1422f04",
-   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+   "head": "2e086fb",
+   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
   },
   "lib/services/admin/admin_providers.dart": {
    "blob": "20c59c3a6da5a941cc04dfc812d28333a934b090",
@@ -2636,11 +2636,11 @@
    "note": "binary asset (image/font/media); not reviewable as text"
   },
   "test/features/driver/captain_pickup_qr_test.dart": {
-   "blob": "1159d504e84be74004e173868bb7d0c8f38ac4e2",
-   "status": "fixed",
+   "blob": "8946ed287c393cbc92da5932c78b575a340f2730",
+   "status": "ok",
    "at": "2026-12-13",
-   "head": "f586446",
-   "note": "review: test format (tall style), no pop when the QR route is not current"
+   "head": "2e086fb",
+   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
   },
   "test/features/driver/goldens/cash_collected_done_ar.png": {
    "blob": "b637fa9fca190665fad7490753800acc3ebb50e3",

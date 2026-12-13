@@ -13358,7 +13358,7 @@ class AppLocalizationsAr extends AppLocalizations {
       'الرمز ده انتهت صلاحيته. اعمل رمز جديد واعرضه للكاشير.';
 
   @override
-  String get pickupQrStarted => 'الكاشير مسح الرمز والتوصيل بدأ.';
+  String get pickupQrStarted => 'التوصيل بدأ.';
 
   @override
   String get pharmacyLicenseTitle => 'ترخيص الصيدلية';

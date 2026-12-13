@@ -26,6 +26,11 @@ class CaptainPickupQrPage extends ConsumerStatefulWidget {
   /// How often the page checks whether the cashier has scanned.
   static const pollInterval = Duration(seconds: 3);
 
+  /// Reads of the ride after the QR expires, [pollInterval] apart: a scan
+  /// in the last seconds can land after the last check, and one of those
+  /// reads can fail, so the page looks a few more times before it stops.
+  static const finalChecks = 3;
+
   final String rideId;
 
   @override
@@ -44,6 +49,7 @@ class _CaptainPickupQrPageState extends ConsumerState<CaptainPickupQrPage> {
   bool _closed = false;
   Timer? _tickTimer;
   Timer? _pollTimer;
+  int _finalChecksLeft = 0;
 
   @override
   void initState() {
@@ -99,6 +105,9 @@ class _CaptainPickupQrPageState extends ConsumerState<CaptainPickupQrPage> {
       } else {
         final l10n = AppLocalizations.of(context);
         setState(() => _error = pickupQrErrorText(l10n, map['code']));
+        // The ride has no pickup to hand over any more: a scan may already
+        // have started it, so look once before leaving the refusal up.
+        if (map['code'] == 'NO_ACTIVE_RIDE') unawaited(_checkStarted());
       }
     } catch (_) {
       if (!mounted) return;
@@ -129,9 +138,21 @@ class _CaptainPickupQrPageState extends ConsumerState<CaptainPickupQrPage> {
     });
     // A scan in the last seconds may have landed after the last check.
     unawaited(_checkStarted());
+    _finalChecksLeft = CaptainPickupQrPage.finalChecks;
+    _pollTimer = Timer.periodic(CaptainPickupQrPage.pollInterval, _finalPoll);
   }
 
   void _poll(Timer _) => unawaited(_checkStarted());
+
+  void _finalPoll(Timer timer) {
+    if (_finalChecksLeft <= 0) {
+      timer.cancel();
+      if (identical(_pollTimer, timer)) _pollTimer = null;
+      return;
+    }
+    _finalChecksLeft--;
+    unawaited(_checkStarted());
+  }
 
   Future<void> _checkStarted() async {
     if (!mounted || _checking || _closed) return;

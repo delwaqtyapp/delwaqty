@@ -5671,7 +5671,7 @@
     }
   },
   "pickupQrExpired": "This QR expired. Create a new one and show it to the cashier.",
-  "pickupQrStarted": "The cashier scanned the QR and the delivery started.",
+  "pickupQrStarted": "The delivery started.",
   "pharmacyLicenseTitle": "Pharmacy license",
   "pharmacyLicenseOpen": "Pharmacy license",
   "pharmacyLicenseIntro": "Only a pharmacy with an approved license proof may sell medicine or use the cashier for it. Submit your license proof here; approval opens the gate, and a rejection tells you why.",

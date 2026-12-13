@@ -162,11 +162,16 @@ class HiveCacheService {
   }
 
   Future<void> clearAll() async {
-    await Future.wait([
-      _merchants.clear(),
-      _products.clear(),
-      _categories.clear(),
-      _metadata.clear(),
-    ]);
+    try {
+      await Future.wait([
+        _merchants.clear(),
+        _products.clear(),
+        _categories.clear(),
+        _metadata.clear(),
+      ]);
+    } catch (e) {
+      // The boxes are not open when initialize() failed; nothing to clear.
+      _logger.e('Clear cache failed', e);
+    }
   }
 }

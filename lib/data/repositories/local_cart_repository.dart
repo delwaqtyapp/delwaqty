@@ -207,7 +207,7 @@ class LocalCartRepository implements CartRepository {
     next[index] = cart.copyWith(
       couponCode: couponCode,
       discount: effectiveDiscount,
-      total: cart.subtotal + cart.deliveryFee - effectiveDiscount,
+      total: _nonNegative(cart.subtotal + cart.deliveryFee - effectiveDiscount),
       updatedAt: DateTime.now(),
     );
     _carts = next;
@@ -277,6 +277,11 @@ class LocalCartRepository implements CartRepository {
     );
   }
 
+  /// A fixed coupon discount stays on the cart while lines are removed, so
+  /// it can exceed what is left; the cart must never show a negative total.
+  /// Display only: the server prices the order on its own.
+  static double _nonNegative(double total) => total < 0 ? 0 : total;
+
   Cart _rebuildCart(Cart cart, List<CartItem> items) {
     // Reprice every line: the stored totalPrice is what the cart page
     // shows beside the quantity stepper, so it must track
@@ -294,7 +299,7 @@ class LocalCartRepository implements CartRepository {
     return cart.copyWith(
       items: priced,
       subtotal: subtotal,
-      total: subtotal + cart.deliveryFee - cart.discount,
+      total: _nonNegative(subtotal + cart.deliveryFee - cart.discount),
       updatedAt: DateTime.now(),
     );
   }

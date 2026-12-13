@@ -527,3 +527,15 @@ this file — R5).
 - `lib/data/repositories/mock/mock_notification_repository.dart` — **skipped**: test double (no lib/ caller) / generated code
 - `lib/data/models/user_model.g.dart` — **skipped**: test double (no lib/ caller) / generated code
 - `lib/data/models/user_model.freezed.dart` — **skipped**: test double (no lib/ caller) / generated code
+
+### 2026-12-13 @ 902a653 — fixed (1 file(s))
+
+- `lib/data/datasources/remote/supabase_product_data_source.dart` — **fixed**: featured products ignored is_featured (now ordered first, newest fill the rest); search skipped name_ar (Arabic names); name_ar/is_featured are in products_public column list
+
+### 2026-12-13 @ 902a653 — fixed (1 file(s))
+
+- `lib/data/datasources/local/hive_cache_service.dart` — **fixed**: clearAll threw HiveError when initialize() had failed (boxes not open); now caught like every other method
+
+### 2026-12-13 @ 902a653 — fixed (1 file(s))
+
+- `lib/data/repositories/local_cart_repository.dart` — **fixed**: cart total could go negative when a fixed coupon discount outlived removed lines; clamped at 0 (display only)

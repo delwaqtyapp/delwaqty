@@ -153,6 +153,10 @@ class SupabaseProductDataSource {
           .select(_publicColumns.join(', '))
           .eq('merchant_id', merchantId)
           .eq('is_available', true)
+          // The merchant's own "featured" picks come first; the newest
+          // available products fill the rest so the strip is never empty
+          // for a store that has not picked any.
+          .order('is_featured', ascending: false)
           .order('created_at', ascending: false)
           .limit(10);
       return (data as List)
@@ -173,7 +177,10 @@ class SupabaseProductDataSource {
       var q = _client
           .from(_tableName)
           .select(_publicColumns.join(', '))
-          .or('name.ilike.%$safe%,description.ilike.%$safe%');
+          .or(
+            'name.ilike.%$safe%,name_ar.ilike.%$safe%,'
+            'description.ilike.%$safe%',
+          );
 
       if (merchantId != null) {
         q = q.eq('merchant_id', merchantId);

@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T00:28:07Z",
+ "updated_at": "2026-12-13T00:29:44Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -1351,6 +1351,13 @@
    "head": "c4755cd",
    "note": "email TLD capped at 7 letters rejected valid addresses (.solutions/.technology); now 2-24, test cases added in test/core/validators_test.dart"
   },
+  "lib/data/datasources/local/hive_cache_service.dart": {
+   "blob": "f8891512e9fd89d3efbfd1f8ef075bd8cae9b785",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "902a653",
+   "note": "clearAll threw HiveError when initialize() had failed (boxes not open); now caught like every other method"
+  },
   "lib/data/datasources/local/saved_accounts_store.dart": {
    "blob": "45a72af3ebea20c3c7ad793931655cb051c9a572",
    "status": "ok",
@@ -1386,6 +1393,13 @@
    "status": "ok",
    "at": "2026-12-13",
    "head": "93fdd79"
+  },
+  "lib/data/datasources/remote/supabase_product_data_source.dart": {
+   "blob": "8b1db15b405216dd74745f5197e083411539ca92",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "902a653",
+   "note": "featured products ignored is_featured (now ordered first, newest fill the rest); search skipped name_ar (Arabic names); name_ar/is_featured are in products_public column list"
   },
   "lib/data/datasources/remote/supabase_product_images_data_source.dart": {
    "blob": "6840b1203b7fa95e8143d1abeb141c0e64d64d65",
@@ -1436,6 +1450,13 @@
    "status": "ok",
    "at": "2026-12-13",
    "head": "93fdd79"
+  },
+  "lib/data/repositories/local_cart_repository.dart": {
+   "blob": "39da4535598b05ab3a91f45a683d595b1808c37a",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "902a653",
+   "note": "cart total could go negative when a fixed coupon discount outlived removed lines; clamped at 0 (display only)"
   },
   "lib/data/repositories/merchant_repository_impl.dart": {
    "blob": "bb64ef6ded555273c80139e4f7c3c6afd20a4c3b",

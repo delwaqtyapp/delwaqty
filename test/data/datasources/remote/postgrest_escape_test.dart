@@ -74,11 +74,12 @@ void main() {
       ).searchProducts('a,b');
       expect(captured, hasLength(1));
       // PostgREST wraps the or value in its own parens; inside them the
-      // whole filter is exactly two ilike conditions joined by one
-      // structural comma, and the value carries no structural characters.
+      // whole filter is exactly three ilike conditions (name, Arabic name,
+      // description) joined by structural commas, and the value carries no
+      // structural characters.
       expect(
         orParam(captured.single),
-        '(name.ilike.%a b%,description.ilike.%a b%)',
+        '(name.ilike.%a b%,name_ar.ilike.%a b%,description.ilike.%a b%)',
       );
     });
 
@@ -89,7 +90,7 @@ void main() {
       ).searchProducts('a)b');
       expect(
         orParam(captured.single),
-        '(name.ilike.%a b%,description.ilike.%a b%)',
+        '(name.ilike.%a b%,name_ar.ilike.%a b%,description.ilike.%a b%)',
       );
     });
 
@@ -102,7 +103,7 @@ void main() {
         ).searchProducts('50%');
         expect(
           orParam(captured.single),
-          r'(name.ilike.%50\%%,description.ilike.%50\%%)',
+          r'(name.ilike.%50\%%,name_ar.ilike.%50\%%,description.ilike.%50\%%)',
         );
       },
     );

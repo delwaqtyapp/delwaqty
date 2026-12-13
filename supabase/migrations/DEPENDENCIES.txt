@@ -337,3 +337,11 @@
 # without 1377 the body would fail at the first INSERT or UPDATE of the row, and
 # the file's own precondition refuses before that.
 1378 requires 1317 1377
+
+# 1379 swaps the start_trip guard text 1375 inserted (exact text, refuses
+# unless it is present once), re-issues 1375's cashier_start_delivery over a
+# shared handover function that reads the 1375 token table and the 614
+# operational gate and 706's delivery_price_status (the PRICE_NOT_AGREED
+# guard), and reads 471's staff flags and 359's owner check. On any earlier
+# state a precondition is absent and the file refuses.
+1379 requires 359 471 614 706 749 1375

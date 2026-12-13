@@ -21,6 +21,7 @@ import 'package:delwaqty/features/provider/merchant/presentation/providers/my_co
 import 'package:delwaqty/features/provider/merchant/merchant_module.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/open_order_chat.dart';
 import 'package:delwaqty/features/provider/merchant/domain/entities/merchant_order.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/merchant_pickup_scan_button.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
@@ -171,6 +172,8 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
                         child: _OrderCard(
                           order: order,
                           dispatching: _dispatchingIds.contains(order.id),
+                          onPickupStarted: () =>
+                              ref.invalidate(_ordersProvider),
                           onDispatchDriver: () async {
                             if (_dispatchingIds.contains(order.id)) return;
                             final messenger = ScaffoldMessenger.of(context);
@@ -295,12 +298,14 @@ class _OrderCard extends StatelessWidget {
     required this.order,
     required this.onStatusChanged,
     required this.onDispatchDriver,
+    this.onPickupStarted,
     this.dispatching = false,
   });
 
   final MerchantOrder order;
   final Function(String) onStatusChanged;
   final VoidCallback onDispatchDriver;
+  final VoidCallback? onPickupStarted;
   final bool dispatching;
 
   Future<void> _callCustomer(String phone) async {
@@ -525,6 +530,22 @@ class _OrderCard extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+              ],
+              // 1379: the captain's pickup QR is scanned here, on the
+              // merchant's phone, at a shop with no cashier program; the
+              // server starts the delivery. Shown while the order waits for
+              // its captain to take it.
+              if (order.hasLinkedDelivery &&
+                  order.driverId != null &&
+                  merchantPickupScanStatuses.contains(order.status)) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: MerchantPickupScanButton(
+                    orderId: order.id,
+                    onStarted: onPickupStarted,
+                  ),
                 ),
               ],
               if (order.hasLinkedDelivery &&

@@ -601,3 +601,54 @@ this file — R5).
 - `lib/l10n/app_localizations.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
 - `lib/l10n/app_localizations_en.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
 - `lib/l10n/app_localizations_ar.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+
+### 2026-12-13 @ 570c5b6 — merchant-app-pickup-scan
+
+- `supabase/migrations/1379_merchant_app_pickup_scan.sql` — **fixed**: 1379: merchant_start_delivery RPC, shared handover, start_trip guard for all merchant orders
+- `supabase/rollback/1379_merchant_app_pickup_scan_rollback.sql` — **fixed**: 1379: merchant_start_delivery RPC, shared handover, start_trip guard for all merchant orders
+- `supabase/tests/1379_merchant_app_pickup_scan_test.sql` — **fixed**: 1379: merchant_start_delivery RPC, shared handover, start_trip guard for all merchant orders
+- `supabase/migrations/DEPENDENCIES.txt` — **fixed**: 1379: merchant_start_delivery RPC, shared handover, start_trip guard for all merchant orders
+
+### 2026-12-13 @ 570c5b6 — merchant-app-pickup-scan
+
+- `supabase/tests/1375_cashier_order_status_test.sql` — **fixed**: merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)
+- `supabase/tests/706_merchant_captain_chat_test.sql` — **fixed**: merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)
+- `supabase/tests/delivery_earnings_regression.sql` — **fixed**: merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)
+- `supabase/tests/incident_redispatch_regression.sql` — **fixed**: merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)
+- `supabase/tests/settlement_system_regression.sql` — **fixed**: merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)
+- `supabase/tests/driver_lifecycle_regression.sql` — **fixed**: merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)
+- `supabase/tests/395_platform_credit_test.sql` — **fixed**: merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)
+
+### 2026-12-13 @ 570c5b6 — merchant-app-pickup-scan
+
+- `pos/Delwaqty.Pos.Core/Orders/OrderStatusModels.cs` — **fixed**: till text for PRICE_NOT_AGREED from the shared handover
+- `pos/Delwaqty.Pos.Core.Tests/OrderStatusTests.cs` — **fixed**: till text for PRICE_NOT_AGREED from the shared handover
+
+### 2026-12-13 @ 570c5b6 — merchant-app-pickup-scan
+
+- `lib/l10n/app_en.arb` — **fixed**: merchant app scan-captain-QR action + captain QR hint names the merchant app
+- `lib/l10n/app_ar.arb` — **fixed**: merchant app scan-captain-QR action + captain QR hint names the merchant app
+- `lib/l10n/app_localizations.dart` — **fixed**: merchant app scan-captain-QR action + captain QR hint names the merchant app
+- `lib/l10n/app_localizations_ar.dart` — **fixed**: merchant app scan-captain-QR action + captain QR hint names the merchant app
+- `lib/l10n/app_localizations_en.dart` — **fixed**: merchant app scan-captain-QR action + captain QR hint names the merchant app
+- `lib/features/provider/merchant/presentation/pages/barcode_scanner_page.dart` — **fixed**: merchant app scan-captain-QR action + captain QR hint names the merchant app
+- `lib/features/provider/merchant/presentation/pages/merchant_orders_page.dart` — **fixed**: merchant app scan-captain-QR action + captain QR hint names the merchant app
+- `lib/features/provider/merchant/presentation/widgets/merchant_pickup_scan_button.dart` — **fixed**: merchant app scan-captain-QR action + captain QR hint names the merchant app
+- `test/features/provider/merchant/merchant_pickup_scan_test.dart` — **fixed**: merchant app scan-captain-QR action + captain QR hint names the merchant app
+
+### 2026-12-13 @ 570c5b6 — merchant-app-pickup-scan
+
+- `lib/features/driver/presentation/pages/captain_pickup_qr_page.dart` — **ok**: read for the merchant scan; no change needed
+- `test/features/driver/captain_pickup_qr_test.dart` — **ok**: read for the merchant scan; no change needed
+- `lib/shared/widgets/delivery_handoff_button.dart` — **ok**: read for the merchant scan; no change needed
+- `.github/workflows/ci.yml` — **ok**: read for the merchant scan; no change needed
+
+### 2026-12-13 @ 570c5b6 — merchant-app-pickup-scan
+
+- `supabase/migrations/1375_cashier_order_status_authority.sql` — **ok**: read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)
+- `supabase/migrations/471_cashier_actor_foundation.sql` — **ok**: read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)
+- `supabase/migrations/614_driver_operational_gates.sql` — **ok**: read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)
+- `supabase/migrations/706_merchant_captain_chat.sql` — **ok**: read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)
+- `supabase/migrations/749_settlement_fix.sql` — **ok**: read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)
+- `supabase/migrations/359_close_admin_passthroughs.sql` — **ok**: read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)
+- `supabase/migrations/835_resolve_merchant_shop_lock.sql` — **ok**: read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)

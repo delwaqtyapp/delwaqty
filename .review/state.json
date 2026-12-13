@@ -1,8 +1,15 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T10:55:32Z",
+ "updated_at": "2026-12-13T15:28:56Z",
  "files": {
+  ".github/workflows/ci.yml": {
+   "blob": "9f39e3e323e1a0e8304f7860a0ea5ebab4bc3d6c",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "read for the merchant scan; no change needed"
+  },
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
    "status": "skipped",
@@ -1528,8 +1535,8 @@
    "blob": "dbe21d606281097df54fc36ac158597ac4cecb06",
    "status": "ok",
    "at": "2026-12-13",
-   "head": "2e086fb",
-   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
+   "head": "570c5b6",
+   "note": "read for the merchant scan; no change needed"
   },
   "lib/features/driver/presentation/pages/driver_delivery_detail_page.dart": {
    "blob": "028334ec0e058848e3840cc445f2c16819c1b602",
@@ -1538,40 +1545,61 @@
    "head": "79610fe",
    "note": "dart format: single-line forms for the OTP start and snackbars"
   },
-  "lib/l10n/app_ar.arb": {
-   "blob": "71dc61bb50d440e085826387db23614e9310f4c7",
-   "status": "ok",
+  "lib/features/provider/merchant/presentation/pages/barcode_scanner_page.dart": {
+   "blob": "d974237a348c26debb74e628f622c4823b573bf8",
+   "status": "fixed",
    "at": "2026-12-13",
-   "head": "2e086fb",
-   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
+   "head": "570c5b6",
+   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
+  },
+  "lib/features/provider/merchant/presentation/pages/merchant_orders_page.dart": {
+   "blob": "bdd0b6ce329c5a8f2958f4fa694572fa13062f6a",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
+  },
+  "lib/features/provider/merchant/presentation/widgets/merchant_pickup_scan_button.dart": {
+   "blob": "7be9654940f3612addeefd5db7140f7baa96de50",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
+  },
+  "lib/l10n/app_ar.arb": {
+   "blob": "891a69f2d81fea93b55bb037bcbea4db7794bd05",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
   },
   "lib/l10n/app_en.arb": {
-   "blob": "3983c6e6071829d57101395714edba87d18dfa92",
-   "status": "ok",
+   "blob": "8c73ea406d939988ed5c41b9e5a871f9702bb566",
+   "status": "fixed",
    "at": "2026-12-13",
-   "head": "2e086fb",
-   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
+   "head": "570c5b6",
+   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
   },
   "lib/l10n/app_localizations.dart": {
-   "blob": "1229eec632b2a84d91831589df49c25da1db7cd7",
-   "status": "ok",
+   "blob": "4d5b2bd5e200542218673e9dbf9beae93a4f293a",
+   "status": "fixed",
    "at": "2026-12-13",
-   "head": "2e086fb",
-   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
+   "head": "570c5b6",
+   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
   },
   "lib/l10n/app_localizations_ar.dart": {
-   "blob": "352e0ae2f95bc8bb862f0bbc6efd9181e4d2fb09",
-   "status": "ok",
+   "blob": "40ff8abad60b69decb486f62aa5d1cf63f755720",
+   "status": "fixed",
    "at": "2026-12-13",
-   "head": "2e086fb",
-   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
+   "head": "570c5b6",
+   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
   },
   "lib/l10n/app_localizations_en.dart": {
-   "blob": "100bc7d80fca8823a4ded619c28d7dfa1f779916",
-   "status": "ok",
+   "blob": "c2b8dbf7d4d42d9b3bbdc482992405aa31999828",
+   "status": "fixed",
    "at": "2026-12-13",
-   "head": "2e086fb",
-   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
+   "head": "570c5b6",
+   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
   },
   "lib/services/admin/admin_providers.dart": {
    "blob": "20c59c3a6da5a941cc04dfc812d28333a934b090",
@@ -1704,6 +1732,13 @@
    "at": "2026-12-13",
    "head": "a223ed9"
   },
+  "lib/shared/widgets/delivery_handoff_button.dart": {
+   "blob": "c728449017f14714270825e9f2e05c21b3320ce4",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "read for the merchant scan; no change needed"
+  },
   "macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": {
    "blob": "172aa69dc09df0ac0569c61ac87a1343b3c12330",
    "status": "skipped",
@@ -1752,6 +1787,20 @@
    "at": "2026-12-13",
    "head": "c4755cd",
    "note": "binary asset (image/font/media); not reviewable as text"
+  },
+  "pos/Delwaqty.Pos.Core.Tests/OrderStatusTests.cs": {
+   "blob": "4e2051042f3717f9fb3d11260c72383a5b2805f5",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "till text for PRICE_NOT_AGREED from the shared handover"
+  },
+  "pos/Delwaqty.Pos.Core/Orders/OrderStatusModels.cs": {
+   "blob": "d17a21e6ebbd2d849c5097a1e051f8bfded924d7",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "till text for PRICE_NOT_AGREED from the shared handover"
   },
   "pos/Delwaqty.Pos.Wpf/Assets/delwaqty-logo.png": {
    "blob": "2967f7c781b1c642cee474e2ea77c8072efb88e0",
@@ -1802,6 +1851,13 @@
    "head": "c4755cd",
    "note": "binary asset (image/font/media); not reviewable as text"
   },
+  "supabase/migrations/1375_cashier_order_status_authority.sql": {
+   "blob": "341fdcd1d1dabd2bc0c7c0bac8a03c12bf982ac0",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)"
+  },
   "supabase/migrations/1376_invoker_plpgsql_search_path.sql": {
    "blob": "7faa1e9aa30ea2f3f87209a95937040e556511c0",
    "status": "fixed",
@@ -1822,6 +1878,62 @@
    "at": "2026-12-13",
    "head": "1422f04",
    "note": "1378: order_payment_methods added to the owner-only fields of guard_platform_settings_owner_fields (1317 body otherwise verbatim); rollback restores the 1317 body; pgTAP: non-owner country admin refused, owner allowed"
+  },
+  "supabase/migrations/1379_merchant_app_pickup_scan.sql": {
+   "blob": "86381bff9ef13666f6b1487f85c5d957dac4bd28",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "1379: merchant_start_delivery RPC, shared handover, start_trip guard for all merchant orders"
+  },
+  "supabase/migrations/359_close_admin_passthroughs.sql": {
+   "blob": "023758f4b48f47605936223f0daa023c6b49e2c0",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)"
+  },
+  "supabase/migrations/471_cashier_actor_foundation.sql": {
+   "blob": "b24980e3894c23682c7631da2e5c95e618df85cd",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)"
+  },
+  "supabase/migrations/614_driver_operational_gates.sql": {
+   "blob": "cd86038b8396d3eadae13d20475b3831c63b2c17",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)"
+  },
+  "supabase/migrations/706_merchant_captain_chat.sql": {
+   "blob": "48f9cfcf48e55759976cb8c5b6ff1ab14f2d6bfd",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)"
+  },
+  "supabase/migrations/749_settlement_fix.sql": {
+   "blob": "634ac3397ffaf20b53acfaaf8c9a3ff0fe626b96",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)"
+  },
+  "supabase/migrations/835_resolve_merchant_shop_lock.sql": {
+   "blob": "681423bb3ab879bf87eaabede14c8366228b7e4e",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)"
+  },
+  "supabase/migrations/DEPENDENCIES.txt": {
+   "blob": "55a071e02c0a85bef32b627cc679ae1717716451",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "1379: merchant_start_delivery RPC, shared handover, start_trip guard for all merchant orders"
   },
   "supabase/rollback/1376_invoker_plpgsql_search_path_rollback.sql": {
    "blob": "d7a21dc65071c271d8e8ad83e3ae733a5dda2bbb",
@@ -1844,6 +1956,20 @@
    "head": "1422f04",
    "note": "1378: order_payment_methods added to the owner-only fields of guard_platform_settings_owner_fields (1317 body otherwise verbatim); rollback restores the 1317 body; pgTAP: non-owner country admin refused, owner allowed"
   },
+  "supabase/rollback/1379_merchant_app_pickup_scan_rollback.sql": {
+   "blob": "9ea01e903d77ebd5802fc63886d2a097895c245e",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "1379: merchant_start_delivery RPC, shared handover, start_trip guard for all merchant orders"
+  },
+  "supabase/tests/1375_cashier_order_status_test.sql": {
+   "blob": "db305fedd305780d093e6b3100eb712d91bd502d",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)"
+  },
   "supabase/tests/1376_invoker_plpgsql_search_path_test.sql": {
    "blob": "472d55fc839e80f0d1d247633ddfad0eab849fbc",
    "status": "fixed",
@@ -1864,6 +1990,55 @@
    "at": "2026-12-13",
    "head": "1422f04",
    "note": "1378: order_payment_methods added to the owner-only fields of guard_platform_settings_owner_fields (1317 body otherwise verbatim); rollback restores the 1317 body; pgTAP: non-owner country admin refused, owner allowed"
+  },
+  "supabase/tests/1379_merchant_app_pickup_scan_test.sql": {
+   "blob": "b42eda4c5980116a32dd6da8d21917b39cb2ddad",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "1379: merchant_start_delivery RPC, shared handover, start_trip guard for all merchant orders"
+  },
+  "supabase/tests/395_platform_credit_test.sql": {
+   "blob": "35999c0e2a395902ba7cce4db1ce48dc5a40942f",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)"
+  },
+  "supabase/tests/706_merchant_captain_chat_test.sql": {
+   "blob": "63e9e64f4ea636e9258fb102faefd5df5783b839",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)"
+  },
+  "supabase/tests/delivery_earnings_regression.sql": {
+   "blob": "1016220d6c53d81c123ddf626a26bb58ffbc31a9",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)"
+  },
+  "supabase/tests/driver_lifecycle_regression.sql": {
+   "blob": "3aac8833e28b8560ed6bb2dfa021c198084334fc",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)"
+  },
+  "supabase/tests/incident_redispatch_regression.sql": {
+   "blob": "fc9fb781d924ec53eefec414cb02f284b7784162",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)"
+  },
+  "supabase/tests/settlement_system_regression.sql": {
+   "blob": "8fa0a94f8949c3ec9d4fc58c16df076c0117c837",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)"
   },
   "test/features/admin/member_management/goldens/member_capability_editor_ar_dark.png": {
    "blob": "c1867aa307ef604a64d64f3f47c5041c9060ed30",
@@ -2639,8 +2814,8 @@
    "blob": "8946ed287c393cbc92da5932c78b575a340f2730",
    "status": "ok",
    "at": "2026-12-13",
-   "head": "2e086fb",
-   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
+   "head": "570c5b6",
+   "note": "read for the merchant scan; no change needed"
   },
   "test/features/driver/goldens/cash_collected_done_ar.png": {
    "blob": "b637fa9fca190665fad7490753800acc3ebb50e3",
@@ -2907,6 +3082,13 @@
    "at": "2026-12-13",
    "head": "c4755cd",
    "note": "binary asset (image/font/media); not reviewable as text"
+  },
+  "test/features/provider/merchant/merchant_pickup_scan_test.dart": {
+   "blob": "e69066e538db48bfc9c20caf0c6be7b08a9b2828",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "570c5b6",
+   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
   },
   "test/features/provider/profile/goldens/services_plumbing_ar.png": {
    "blob": "a2cdd1db94d206ded932c0b9941553a9a2ca021e",

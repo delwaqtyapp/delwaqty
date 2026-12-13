@@ -223,6 +223,4 @@ void main() {
     );
     expect(find.text('Something went wrong. Please try again.'), findsNothing);
   });
-
-
 }

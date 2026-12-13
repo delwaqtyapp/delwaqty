@@ -93,7 +93,6 @@ class _EmptyPlaces extends _FailingPlaces {
   }
 }
 
-
 /// Places whose autocomplete calls stay in flight until the test completes
 /// them, so a search can be caught mid-flight while the customer clears or
 /// edits the query (the stale-completion hole behind the D6 HOLD).

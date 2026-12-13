@@ -110,6 +110,12 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
   /// result can say "no results" instead of staying silent.
   bool _searchFailed = false;
   bool _searchSettled = false;
+
+  /// Staleness guard for in-flight searches: bumped whenever the query
+  /// changes, is cleared, a hit is selected, or a new search starts, so a
+  /// search that completes after any of those cannot resurrect the
+  /// failure/no-results state or overwrite a newer search's hits.
+  int _searchGeneration = 0;
   String _resolvedAddress = '';
   double? _accuracyMeters;
   int _geocodeToken = 0;
@@ -144,6 +150,7 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
   }
 
   void _onSearchChanged(String query) {
+    _searchGeneration++;
     _searchDebounce?.cancel();
     final q = query.trim();
     if (q.length < 2) {
@@ -166,6 +173,7 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
   }
 
   Future<void> _performSearch(String query) async {
+    final generation = ++_searchGeneration;
     final lang = Localizations.localeOf(context).languageCode;
     final hits = <_MapSearchHit>[];
     var placesFailed = false;
@@ -234,7 +242,7 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
       }
     }
 
-    if (!mounted) return;
+    if (!mounted || generation != _searchGeneration) return;
     setState(() {
       _searchHits = hits;
       _isSearching = false;
@@ -247,6 +255,7 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
 
   Future<void> _selectSearchHit(_MapSearchHit hit) async {
     final lang = Localizations.localeOf(context).languageCode;
+    _searchGeneration++;
     FocusScope.of(context).unfocus();
     setState(() {
       _searchHits = const [];
@@ -495,6 +504,7 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                             tooltip: l10n.clear,
                             icon: const Icon(Icons.clear_rounded, size: 18),
                             onPressed: () {
+                              _searchGeneration++;
                               _searchController.clear();
                               setState(() {
                                 _searchHits = const [];

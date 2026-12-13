@@ -24,6 +24,22 @@
 --      token still starts its batch at a merchant shop.
 --   D. cashier_start_delivery (re-issued over the shared handover) refuses
 --      PRICE_NOT_AGREED at a till shop, and still starts a delivery there.
+--   E. a scan on a ride still 'matched' records the captain's arrival
+--      first (1338's evidence shape: arrived_at, driver_arrived_confirmed,
+--      the road-distance estimate from a fix at most 5 minutes old,
+--      verified within 300 m, a 'driver_arrived' trip event by the
+--      scanning actor) and only then starts the trip. A missing or stale
+--      fix records an unverified arrival and never blocks the handover.
+--   F. the merchant-app scan at a shop that runs an active cashier device
+--      is refused USE_CASHIER_QR_SCAN and consumes nothing; the same QR
+--      still starts the delivery at the till.
+--   G. staff reach their shop's orders in the app: resolve_my_merchant
+--      returns the staff member's shop (and creates none for staff who
+--      must still change their password); an active staff member with
+--      can_manage_orders reads the shop's orders and their items; a
+--      cashier-role member, one who must change the password, an inactive
+--      one and another shop's owner read neither. The owner's reads are
+--      unchanged.
 BEGIN;
 
 CREATE FUNCTION pg_temp.zz1379_as(p_uid uuid) RETURNS void LANGUAGE plpgsql AS $$
@@ -84,11 +100,17 @@ DECLARE
   oE uuid := gen_random_uuid(); oW uuid := gen_random_uuid(); oP uuid := gen_random_uuid();
   oZ uuid := gen_random_uuid(); oG uuid := gen_random_uuid(); oNoM uuid := gen_random_uuid();
   oB uuid := gen_random_uuid(); oT uuid := gen_random_uuid(); oT2 uuid := gen_random_uuid();
+  oM uuid := gen_random_uuid(); oM2 uuid := gen_random_uuid(); oM3 uuid := gen_random_uuid();
+  oT3 uuid := gen_random_uuid(); oV uuid := gen_random_uuid();
   rA uuid := gen_random_uuid(); rS uuid := gen_random_uuid(); rX uuid := gen_random_uuid();
   rE uuid := gen_random_uuid(); rW uuid := gen_random_uuid(); rP uuid := gen_random_uuid();
   rZ uuid := gen_random_uuid(); rG uuid := gen_random_uuid(); rNoM uuid := gen_random_uuid();
   rC uuid := gen_random_uuid(); rB uuid := gen_random_uuid(); rT uuid := gen_random_uuid();
   rT2 uuid := gen_random_uuid();
+  rM uuid := gen_random_uuid(); rM2 uuid := gen_random_uuid(); rM3 uuid := gen_random_uuid();
+  rT3 uuid := gen_random_uuid();
+  v_prod uuid := gen_random_uuid();
+  v_id uuid;
   bt1 uuid := gen_random_uuid();
   v_salt bytea := decode('00112233445566778899aabbccddeeff', 'hex');
   v_secret text := 'zz1379-dev-secret-4-0123456789abcdef';
@@ -341,6 +363,161 @@ BEGIN
     '1379 D: till scan did not stamp the device on the token';
   ASSERT EXISTS (SELECT 1 FROM public.trip_events WHERE ride_id = rT2 AND event_type = 'picked_up' AND actor = 'cashier'),
     '1379 D: till scan trip event is no longer the cashier''s';
+
+  -- ─── E1. scan on a 'matched' ride records the arrival, then starts ────
+  UPDATE public.drivers SET current_latitude = 30.04440000, current_longitude = 31.23570000,
+         location_updated_at = now() WHERE id = drv1;
+  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, dispatch_status, subtotal, total_amount, items)
+    VALUES (oM, cust, m1, drv1, 'ready', 'ASSIGNED', 100, 115, '[]'::jsonb);
+  INSERT INTO public.rides(id, order_id, driver_id, status, pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude)
+    VALUES (rM, oM, drv1, 'matched', 30.04440000, 31.23570000, 30.05300000, 31.23570000);
+  v_tok := pg_temp.zz1379_qr(d1_u, rM);
+  v_res := pg_temp.zz1379_scan(own1, oM, v_tok);
+  ASSERT (v_res->>'ok')::boolean AND v_res->>'status' = 'delivering',
+    format('1379 E1: scan on a matched ride did not start the delivery (%s)', v_res);
+  ASSERT EXISTS (SELECT 1 FROM public.rides
+                  WHERE id = rM AND status = 'inTrip' AND arrived_at IS NOT NULL
+                    AND driver_arrived_confirmed AND arrival_distance_m = 0
+                    AND arrival_location_verified AND arrived_at <= picked_up_at),
+    '1379 E1: matched scan started the trip without recording a verified arrival at the shop';
+  ASSERT EXISTS (SELECT 1 FROM public.trip_events WHERE ride_id = rM AND event_type = 'driver_arrived' AND actor = 'merchant'),
+    '1379 E1: no driver_arrived trip event by the scanning merchant';
+  ASSERT EXISTS (SELECT 1 FROM public.trip_events WHERE ride_id = rM AND event_type = 'picked_up' AND actor = 'merchant'),
+    '1379 E1: picked_up trip event missing after the recorded arrival';
+
+  -- ─── E2. matched with no fix at all: arrival recorded, unverified ─────
+  UPDATE public.drivers SET current_latitude = NULL, current_longitude = NULL,
+         location_updated_at = NULL WHERE id = drv2;
+  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, dispatch_status, subtotal, total_amount, items)
+    VALUES (oM2, cust, m1, drv2, 'ready', 'ASSIGNED', 100, 115, '[]'::jsonb);
+  INSERT INTO public.rides(id, order_id, driver_id, status, pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude)
+    VALUES (rM2, oM2, drv2, 'matched', 30.04440000, 31.23570000, 30.05300000, 31.23570000);
+  v_tok := pg_temp.zz1379_qr(d2_u, rM2);
+  v_res := pg_temp.zz1379_scan(own1, oM2, v_tok);
+  ASSERT (v_res->>'ok')::boolean AND v_res->>'status' = 'delivering',
+    format('1379 E2: scan with no captain fix was blocked (%s)', v_res);
+  ASSERT EXISTS (SELECT 1 FROM public.rides
+                  WHERE id = rM2 AND status = 'inTrip' AND arrived_at IS NOT NULL
+                    AND driver_arrived_confirmed AND arrival_distance_m IS NULL
+                    AND NOT arrival_location_verified),
+    '1379 E2: arrival without a fix was not recorded as unverified';
+
+  -- ─── E3. matched with a stale fix (>5 min): unverified, not blocked ──
+  UPDATE public.drivers SET location_updated_at = now() - interval '10 minutes' WHERE id = drv1;
+  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, dispatch_status, subtotal, total_amount, items)
+    VALUES (oM3, cust, m1, drv1, 'ready', 'ASSIGNED', 100, 115, '[]'::jsonb);
+  INSERT INTO public.rides(id, order_id, driver_id, status, pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude)
+    VALUES (rM3, oM3, drv1, 'matched', 30.04440000, 31.23570000, 30.05300000, 31.23570000);
+  v_tok := pg_temp.zz1379_qr(d1_u, rM3);
+  v_res := pg_temp.zz1379_scan(own1, oM3, v_tok);
+  ASSERT (v_res->>'ok')::boolean AND v_res->>'status' = 'delivering',
+    format('1379 E3: scan with a stale captain fix was blocked (%s)', v_res);
+  ASSERT EXISTS (SELECT 1 FROM public.rides
+                  WHERE id = rM3 AND arrived_at IS NOT NULL AND driver_arrived_confirmed
+                    AND arrival_distance_m IS NULL AND NOT arrival_location_verified),
+    '1379 E3: a stale fix was treated as arrival evidence';
+
+  -- ─── F. a shop with an active till: the app scan is refused ───────────
+  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, dispatch_status, subtotal, total_amount, items)
+    VALUES (oT3, cust, m4, drv2, 'ready', 'ASSIGNED', 100, 115, '[]'::jsonb);
+  INSERT INTO public.rides(id, order_id, driver_id, status, pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude)
+    VALUES (rT3, oT3, drv2, 'arrived', 30.04440000, 31.23570000, 30.05300000, 31.23570000);
+  v_tok := pg_temp.zz1379_qr(d2_u, rT3);
+  v_res := pg_temp.zz1379_scan(own4, oT3, v_tok);
+  ASSERT NOT (v_res->>'ok')::boolean AND v_res->>'code' = 'USE_CASHIER_QR_SCAN',
+    format('1379 F: merchant-app scan bypassed the shop''s active till (%s)', v_res);
+  ASSERT EXISTS (SELECT 1 FROM public.captain_pickup_tokens WHERE order_id = oT3 AND consumed_at IS NULL),
+    '1379 F: refused app scan consumed the token';
+  SELECT status INTO v_status FROM public.orders WHERE id = oT3;
+  ASSERT v_status = 'ready', format('1379 F: refused app scan moved the order (%s)', v_status);
+  SELECT status INTO v_status FROM public.rides WHERE id = rT3;
+  ASSERT v_status = 'arrived', format('1379 F: refused app scan moved the ride (%s)', v_status);
+  -- the same QR still works where it belongs: at the till
+  PERFORM pg_temp.zz1379_as(own4);
+  v_res := public.cashier_start_delivery(m4, oT3, v_tok, dev4, v_secret);
+  PERFORM pg_temp.zz1379_off();
+  ASSERT (v_res->>'ok')::boolean AND v_res->>'status' = 'delivering',
+    format('1379 F: till scan after the refused app scan did not start (%s)', v_res);
+
+  -- ─── G1. resolve_my_merchant: staff resolve to their shop ─────────────
+  -- A merchant-role account is exactly what the resolver's self-create
+  -- branch would provision a shop for; staff must resolve to their
+  -- employer's shop instead, and staff who must still change their
+  -- password must get neither a shop nor a new one of their own.
+  UPDATE public.users SET role = 'merchant' WHERE id IN (k_u, p_u);
+  PERFORM pg_temp.zz1379_as(k_u);
+  v_id := public.resolve_my_merchant();
+  PERFORM pg_temp.zz1379_off();
+  ASSERT v_id = m1, format('1379 G1: kitchen staff resolved to %s, not their shop', v_id);
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = k_u),
+    '1379 G1: resolving created a shop for a staff member';
+  PERFORM pg_temp.zz1379_as(p_u);
+  v_id := public.resolve_my_merchant();
+  PERFORM pg_temp.zz1379_off();
+  ASSERT v_id IS NULL, format('1379 G1: staff with a pending password change resolved to %s', v_id);
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchants WHERE owner_user_id = p_u),
+    '1379 G1: resolving created a shop for staff with a pending password change';
+  PERFORM pg_temp.zz1379_as(own1);
+  v_id := public.resolve_my_merchant();
+  PERFORM pg_temp.zz1379_off();
+  ASSERT v_id = m1, format('1379 G1: the owner no longer resolves to their own shop (%s)', v_id);
+
+  -- ─── G2. who can read the shop's orders (and their items) ─────────────
+  INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
+    VALUES (v_prod, m1, 'zz1379 item', 20, true, 10);
+  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, dispatch_status, subtotal, total_amount, items)
+    VALUES (oV, cust, m1, drv1, 'ready', 'ASSIGNED', 100, 115, '[]'::jsonb);
+  INSERT INTO public.order_items(order_id, product_id, quantity, unit_price, total_price)
+    VALUES (oV, v_prod, 2, 20, 40);
+
+  PERFORM pg_temp.zz1379_as(k_u);
+  SELECT count(*) INTO v_n FROM public.orders WHERE id = oV;
+  ASSERT v_n = 1, format('1379 G2: kitchen staff cannot read their shop''s order (%s rows)', v_n);
+  SELECT count(*) INTO v_n FROM public.order_items WHERE order_id = oV;
+  ASSERT v_n = 1, format('1379 G2: kitchen staff cannot read their shop''s order items (%s rows)', v_n);
+  PERFORM pg_temp.zz1379_off();
+
+  PERFORM pg_temp.zz1379_as(c_u);
+  SELECT count(*) INTO v_n FROM public.orders WHERE id = oV;
+  ASSERT v_n = 0, format('1379 G2: cashier-role staff read the shop''s order (%s rows)', v_n);
+  SELECT count(*) INTO v_n FROM public.order_items WHERE order_id = oV;
+  ASSERT v_n = 0, format('1379 G2: cashier-role staff read the shop''s order items (%s rows)', v_n);
+  PERFORM pg_temp.zz1379_off();
+
+  PERFORM pg_temp.zz1379_as(p_u);
+  SELECT count(*) INTO v_n FROM public.orders WHERE id = oV;
+  ASSERT v_n = 0, format('1379 G2: staff with a pending password change read the order (%s rows)', v_n);
+  SELECT count(*) INTO v_n FROM public.order_items WHERE order_id = oV;
+  ASSERT v_n = 0, format('1379 G2: staff with a pending password change read the order items (%s rows)', v_n);
+  PERFORM pg_temp.zz1379_off();
+
+  PERFORM pg_temp.zz1379_as(i_u);
+  SELECT count(*) INTO v_n FROM public.orders WHERE id = oV;
+  ASSERT v_n = 0, format('1379 G2: inactive staff read the order (%s rows)', v_n);
+  PERFORM pg_temp.zz1379_off();
+
+  PERFORM pg_temp.zz1379_as(own2);
+  SELECT count(*) INTO v_n FROM public.orders WHERE id = oV;
+  ASSERT v_n = 0, format('1379 G2: another shop''s owner read the order (%s rows)', v_n);
+  SELECT count(*) INTO v_n FROM public.order_items WHERE order_id = oV;
+  ASSERT v_n = 0, format('1379 G2: another shop''s owner read the order items (%s rows)', v_n);
+  PERFORM pg_temp.zz1379_off();
+
+  PERFORM pg_temp.zz1379_as(own1);
+  SELECT count(*) INTO v_n FROM public.orders WHERE id = oV;
+  ASSERT v_n = 1, format('1379 G2: the owner lost read access to their order (%s rows)', v_n);
+  SELECT count(*) INTO v_n FROM public.order_items WHERE order_id = oV;
+  ASSERT v_n = 1, format('1379 G2: the owner lost read access to their order items (%s rows)', v_n);
+  PERFORM pg_temp.zz1379_off();
+
+  ASSERT EXISTS (SELECT 1 FROM pg_policies
+                  WHERE schemaname = 'public' AND tablename = 'orders'
+                    AND policyname = 'orders_select_merchant_staff' AND cmd = 'SELECT'),
+    '1379 G2: the staff SELECT policy on orders is missing';
+  ASSERT EXISTS (SELECT 1 FROM pg_policies
+                  WHERE schemaname = 'public' AND tablename = 'order_items'
+                    AND policyname = 'order_items_select_merchant_staff' AND cmd = 'SELECT'),
+    '1379 G2: the staff SELECT policy on order_items is missing';
 
   PERFORM pg_temp.zz1379_off();
 END $$;

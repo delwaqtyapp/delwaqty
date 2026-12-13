@@ -662,3 +662,8 @@ this file — R5).
 
 - `lib/features/provider/merchant/presentation/pages/merchant_orders_page.dart` — **fixed**: CodeRabbit #1931: key order rows by id; pin the scanned order id at the tap
 - `lib/features/provider/merchant/presentation/widgets/merchant_pickup_scan_button.dart` — **fixed**: CodeRabbit #1931: key order rows by id; pin the scanned order id at the tap
+
+### 2026-12-13 @ 2e54779 — merchant-app-pickup-scan
+
+- `supabase/tests/1379_merchant_app_pickup_scan_test.sql` — **fixed**: 1379 fixes, tests first: matched-arrival record, till bypass refusal, staff order reads (red)
+- `test/features/provider/merchant/merchant_pickup_scan_test.dart` — **fixed**: 1379 fixes, tests first: matched-arrival record, till bypass refusal, staff order reads (red)

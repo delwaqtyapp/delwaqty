@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T15:43:35Z",
+ "updated_at": "2026-12-13T16:07:36Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -3294,11 +3294,11 @@
    "note": "merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)"
   },
   "supabase/tests/1379_merchant_app_pickup_scan_test.sql": {
-   "blob": "b42eda4c5980116a32dd6da8d21917b39cb2ddad",
+   "blob": "68069d128b1788d8bf6a12bf9079791c6f5bdce7",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "570c5b6",
-   "note": "1379: merchant_start_delivery RPC, shared handover, start_trip guard for all merchant orders"
+   "head": "2e54779",
+   "note": "1379 fixes, tests first: matched-arrival record, till bypass refusal, staff order reads (red)"
   },
   "supabase/tests/395_platform_credit_test.sql": {
    "blob": "35999c0e2a395902ba7cce4db1ce48dc5a40942f",
@@ -3343,11 +3343,11 @@
    "note": "merchant-order OTP pickups now expect USE_CASHIER_QR_SCAN / go through the QR scan (1379)"
   },
   "test/features/provider/merchant/merchant_pickup_scan_test.dart": {
-   "blob": "e69066e538db48bfc9c20caf0c6be7b08a9b2828",
+   "blob": "fe2f97edfab5c2cb146dd3c32bd82ac49b4f9b5a",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "570c5b6",
-   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
+   "head": "2e54779",
+   "note": "1379 fixes, tests first: matched-arrival record, till bypass refusal, staff order reads (red)"
   }
  }
 }

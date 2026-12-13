@@ -159,6 +159,7 @@ void main() {
         'PRICE_NOT_AGREED',
         'CAPTAIN_NOT_OPERATIONAL',
         'UNAUTHENTICATED',
+        'USE_CASHIER_QR_SCAN',
       ]) {
         final text = merchantPickupScanErrorText(l10n, code);
         expect(text, isNotEmpty, reason: code);
@@ -167,7 +168,7 @@ void main() {
         seen.add(text);
       }
       // Each refusal says something different, so the merchant knows which.
-      expect(seen, hasLength(12), reason: locale.toString());
+      expect(seen, hasLength(13), reason: locale.toString());
       expect(merchantPickupScanErrorText(l10n, 'SOMETHING_NEW'), l10n.error);
     }
   });

@@ -1,0 +1,15 @@
+# The audited pharmacy-purge allowlist, pinned.
+#
+# tool/pharmacy_purge_guard.sh --self-test recomputes the digest below from
+# tool/pharmacy_purge_guard_allowlist.txt and refuses if it moved. Adding an entry to the
+# allowlist therefore fails the guard until this line is updated in the same commit, which is
+# the point: an audited exception becomes a line in a diff that a reviewer can see, instead of
+# a plausible hash added quietly to a list nobody re-reads.
+#
+# The digest covers one `path:sha1(content)` per entry, sorted, so it does not move when a line
+# number shifts, when the order changes, or when a reason is edited - only when the set of
+# audited lines changes. To update it after a real audit:
+#   awk -F: 'NF >= 3 && $1 !~ /^#/ { print $1 ":" $3 }' tool/pharmacy_purge_guard_allowlist.txt \
+#     | LC_ALL=C sort | sha256sum
+#
+1874e150078ec458de97898e3a997a6be5d317b72968496f5c86c7fd82b28530

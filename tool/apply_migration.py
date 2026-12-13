@@ -905,7 +905,14 @@ def build_batch(migration):
     # seeing the other's row as uncommitted and both committing out of order.
     # Transaction-scoped, so it is released by the COMMIT or the rollback.
     lock = ("SELECT pg_advisory_xact_lock(hashtext('delwaqty.apply_migration'));\n")
-    return ("BEGIN;\n" + lock + guard + "\n" + migration.text.rstrip("\n") + "\n\n"
+    # The isolation level is pinned rather than inherited, and it is the transaction's
+    # first statement because SET TRANSACTION has to be. Everything below reads the
+    # registry and decides from it; a server whose default_transaction_isolation is
+    # REPEATABLE READ would give that decision a snapshot older than the lock it just
+    # waited for, so the re-check would pass on rows another run had already changed.
+    # READ COMMITTED is the level scripts/run_rollback.sh pins, for the same reason.
+    isolation = "SET TRANSACTION ISOLATION LEVEL READ COMMITTED;\n"
+    return ("BEGIN;\n" + isolation + lock + guard + "\n" + migration.text.rstrip("\n") + "\n\n"
             + insert + "COMMIT;\n")
 
 
@@ -1641,6 +1648,16 @@ def self_test():
     case("the batch is one transaction in the right order",
          order == sorted(order) and batch.count("BEGIN;") == 1
          and batch.count("COMMIT;") == 1)
+
+    # The isolation level is the transaction's first statement, and it is inside the
+    # transaction: ahead of the lock, which is ahead of the guard and the file. A SET
+    # TRANSACTION after the guard would be refused by Postgres, and one before BEGIN;
+    # would not be a transaction setting at all, so both ends are asserted here rather
+    # than trusted to the order of the string concatenation above.
+    iso = batch.index("SET TRANSACTION ISOLATION LEVEL READ COMMITTED;")
+    case("the isolation level is the transaction's first statement",
+         batch.index("BEGIN;") < iso < batch.index("pg_advisory_xact_lock")
+         < batch.index("DO $migration_guard$") < batch.index("SELECT 1;"))
     case("the row is written before COMMIT",
          batch.index("INSERT INTO " + LEDGER) < batch.rindex("COMMIT;"))
     case("the batch records the version and the whole stem",

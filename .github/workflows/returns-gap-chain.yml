@@ -184,6 +184,15 @@ jobs:
           done
           echo "gap confirmed: pos_returns, pos_return_lines and _pos_return_commission are absent"
 
+      - name: The hold-out set is a closure, not one level deep
+        # The derivation holds a file back when it requires a held file, and repeats until
+        # nothing changes. A one-level version passes every single-edge case and leaves a
+        # grandchild in the startup set, where it is applied before the file it needs - which
+        # is how 1191 came to be applied before 1177 and refused on its own pre-image guard.
+        # This runs the real tool against fixture trees: red on a one-level walk, red on a
+        # single pass that depends on the order the lines are written in, green on the loop.
+        run: python3 tool/test_derive_chain_holdout.py
+
       - name: The held-file assertion registry names every gap
         # A check nobody has seen fail is an assertion, not a check. This extracts the registry
         # and the completeness pass from this workflow and runs them against holdouts that are

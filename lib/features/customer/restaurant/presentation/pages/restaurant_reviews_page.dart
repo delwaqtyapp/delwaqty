@@ -232,6 +232,13 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
                 child: ErrorState(
                   art: GenieKind.error,
                   message: l10n.errorLoading,
+                  onRetry: () {
+                    ref.invalidate(
+                      restaurantReviewsProvider(widget.merchantId),
+                    );
+                    ref.invalidate(_summaryProvider(widget.merchantId));
+                  },
+                  retryLabel: l10n.retry,
                 ),
               ),
             ),

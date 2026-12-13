@@ -5,6 +5,7 @@ import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/core/module/feature_registry.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/platform_features/data/platform_features_repository.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 import 'app_shell.dart';
@@ -40,9 +41,16 @@ class GlassSideMenuController {
     final drawerFilter = ref.read(drawerEntryFilterProvider);
     final allEntries =
         drawerEntries ?? FeatureRegistry.instance.allDrawerEntries;
+    // A door to a switched-off feature is not drawn. The entry carries the
+    // key and the switch decides, and this is the one place both menus pass
+    // through, so a second switched entry needs no change here.
+    final offered = drawerEntriesFor(
+      allEntries,
+      (key) => ref.read(platformFeatureEnabledProvider(key)),
+    );
     final entries = drawerFilter == null
-        ? allEntries
-        : allEntries.where((e) => drawerFilter(e.id)).toList();
+        ? offered
+        : offered.where((e) => drawerFilter(e.id)).toList();
 
     final overlay = Overlay.of(context, rootOverlay: true);
 

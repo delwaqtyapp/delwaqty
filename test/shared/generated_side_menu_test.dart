@@ -21,6 +21,7 @@ void main() {
         'wallet',
         'my-complaints',
         'rewards',
+        'support_chat',
       ]),
     );
     expect(ids, isNot(contains('services')));

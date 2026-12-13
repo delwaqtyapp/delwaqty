@@ -107,7 +107,6 @@ class _FailingPlaces implements PlacesRepository {
     expect(find.text('Retry'), findsNothing);
     expect(find.text('No results found'), findsNothing);
   });
-
 }
 
 class _EmptyPlaces extends _FailingPlaces {
@@ -150,7 +149,6 @@ class _EmptyPlaces extends _FailingPlaces {
     expect(find.text('Retry'), findsNothing);
     expect(find.text('No results found'), findsNothing);
   });
-
 }
 
 /// Places whose autocomplete calls stay in flight until the test completes
@@ -214,7 +212,6 @@ class _BlockingPlaces extends _FailingPlaces {
     expect(find.text('Retry'), findsNothing);
     expect(find.text('No results found'), findsNothing);
   });
-
 }
 
 class _FixedLocation extends UserLocationNotifier {
@@ -260,7 +257,6 @@ class _FixedLocation extends UserLocationNotifier {
     expect(find.text('Retry'), findsNothing);
     expect(find.text('No results found'), findsNothing);
   });
-
 }
 
 void main() {
@@ -372,5 +368,4 @@ void main() {
     expect(find.text('Retry'), findsNothing);
     expect(find.text('No results found'), findsNothing);
   });
-
 }

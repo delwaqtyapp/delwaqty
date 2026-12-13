@@ -82,7 +82,6 @@ bash scripts/analyze.sh            # Static analysis
 bash scripts/test.sh               # Run tests
 bash scripts/codegen.sh            # Code generation
 bash scripts/git_status.sh         # Git status
-bash scripts/sprint_commit.sh      # Sprint commit helper
 
 # Direct Flutter
 flutter run                         # Run on connected device

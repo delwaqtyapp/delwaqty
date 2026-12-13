@@ -16,7 +16,7 @@ const _ok = CustomerRefusedResult(
   recorded: true,
   feeCollected: true,
   deliveryFeeKept: 15,
-  captainCompensation: 15,
+  captainAmount: 15,
 );
 const _already = CustomerRefusedResult(
   code: 'ALREADY_REPORTED',
@@ -28,17 +28,19 @@ const _proven = CustomerRefusedResult(
 );
 
 void main() {
-  testWidgets('the note is sent and the recorded answer stays on the screen', (
+  testWidgets('the note and the fee answer are sent, and the answer stays', (
     tester,
   ) async {
     String? sent;
+    bool? sentFee;
     var calls = 0;
     await tester.pumpWidget(
       _app(
         CustomerRefusedButton(
-          onReport: (note) async {
+          onReport: (note, feeCollected) async {
             calls++;
             sent = note;
+            sentFee = feeCollected;
             return _ok;
           },
         ),
@@ -48,19 +50,50 @@ void main() {
     await tester.tap(find.text('Customer refused the delivery'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('Did you collect the delivery fee in cash?'), findsOneWidget);
 
     await tester.enterText(
       find.byType(TextField),
       '  customer shut the door  ',
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Yes, I collected it'));
     await tester.pumpAndSettle();
 
     expect(calls, 1);
     expect(sent, 'customer shut the door');
+    expect(sentFee, isTrue);
     expect(find.textContaining('Recorded.'), findsOneWidget);
     // The answer replaces the button, so a second tap is not offered.
     expect(find.text('Customer refused the delivery'), findsNothing);
+  });
+
+  testWidgets('the fee was not collected: false is sent and the fee is the '
+      'platform\'s', (tester) async {
+    bool? sentFee;
+    await tester.pumpWidget(
+      _app(
+        CustomerRefusedButton(
+          onReport: (note, feeCollected) async {
+            sentFee = feeCollected;
+            return const CustomerRefusedResult(
+              code: 'OK',
+              recorded: true,
+              captainAmount: 15,
+            );
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Customer refused the delivery'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(OutlinedButton, 'No, they did not pay'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(sentFee, isFalse);
+    expect(find.textContaining('the platform covers'), findsOneWidget);
   });
 
   testWidgets('an empty note is sent as null, not as an empty string', (
@@ -70,7 +103,7 @@ void main() {
     await tester.pumpWidget(
       _app(
         CustomerRefusedButton(
-          onReport: (note) async {
+          onReport: (note, feeCollected) async {
             sent = note;
             return _ok;
           },
@@ -79,7 +112,7 @@ void main() {
     );
     await tester.tap(find.text('Customer refused the delivery'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Yes, I collected it'));
     await tester.pumpAndSettle();
     expect(sent, isNull);
   });
@@ -89,7 +122,7 @@ void main() {
     await tester.pumpWidget(
       _app(
         CustomerRefusedButton(
-          onReport: (note) async {
+          onReport: (note, feeCollected) async {
             calls++;
             return _ok;
           },
@@ -108,11 +141,11 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      _app(CustomerRefusedButton(onReport: (note) async => _already)),
+      _app(CustomerRefusedButton(onReport: (note, feeCollected) async => _already)),
     );
     await tester.tap(find.text('Customer refused the delivery'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Yes, I collected it'));
     await tester.pumpAndSettle();
     expect(find.textContaining('already reported'), findsOneWidget);
     expect(find.textContaining('Could not'), findsNothing);
@@ -122,11 +155,11 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      _app(CustomerRefusedButton(onReport: (note) async => _proven)),
+      _app(CustomerRefusedButton(onReport: (note, feeCollected) async => _proven)),
     );
     await tester.tap(find.text('Customer refused the delivery'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Yes, I collected it'));
     await tester.pumpAndSettle();
     expect(find.textContaining('counts as delivered'), findsOneWidget);
     expect(find.text('Customer refused the delivery'), findsNothing);
@@ -136,31 +169,33 @@ void main() {
     await tester.pumpWidget(
       _app(
         CustomerRefusedButton(
-          onReport: (note) async =>
+          onReport: (note, feeCollected) async =>
               const CustomerRefusedResult(code: 'FORBIDDEN'),
         ),
       ),
     );
     await tester.tap(find.text('Customer refused the delivery'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Yes, I collected it'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Could not record'), findsOneWidget);
     expect(find.text('Customer refused the delivery'), findsOneWidget);
   });
 
-  testWidgets('Arabic labels render', (tester) async {
+  testWidgets('Arabic labels render, both fee answers included', (tester) async {
     await tester.pumpWidget(
       _app(
-        CustomerRefusedButton(onReport: (note) async => _ok),
+        CustomerRefusedButton(onReport: (note, feeCollected) async => _ok),
         locale: const Locale('ar'),
       ),
     );
     expect(find.text('العميل رفض الاستلام'), findsOneWidget);
     await tester.tap(find.text('العميل رفض الاستلام'));
     await tester.pumpAndSettle();
-    expect(find.text('تأكيد'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'تأكيد'));
+    expect(find.text('استلمت رسوم التوصيل كاش؟'), findsOneWidget);
+    expect(find.text('أيوه، استلمتها'), findsOneWidget);
+    expect(find.text('لأ، مدفعتش'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'أيوه، استلمتها'));
     await tester.pumpAndSettle();
     expect(find.textContaining('اتسجل'), findsOneWidget);
   });

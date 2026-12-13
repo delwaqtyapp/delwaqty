@@ -844,6 +844,383 @@ class GroupK(unittest.TestCase):
         self.assertEqual(1, len(pairs))
         self.assertEqual(("a", "b"), (pairs[0].anchor, pairs[0].replacement))
 
+    def test_an_equals_assignment_is_a_pair(self):
+        # PL/pgSQL assigns with = as well as :=. Reading only := dropped a plain
+        # rewrite in the = spelling and reported zero pairs.
+        block = "BEGIN\n  v_src = replace(v_src, 'a', 'b');\nEND"
+        pairs = sb.replace_pairs(block)
+        self.assertEqual(1, len(pairs))
+        self.assertEqual(("a", "b"), (pairs[0].anchor, pairs[0].replacement))
+
+    def test_a_case_under_an_equals_assignment_refuses(self):
+        block = ("BEGIN\n"
+                 "  v_src = CASE WHEN v_x THEN 'y' ELSE replace(v_src, 'a', 'b') END;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("line 2", str(caught.exception))
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_an_upper_rewrite_under_an_equals_assignment_refuses(self):
+        block = "BEGIN\n  v_src = upper(replace(v_src, 'a', 'b'));\nEND"
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("upper()", str(caught.exception))
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_case_equals_assignment_opening_an_if_branch_refuses(self):
+        block = ("BEGIN\n"
+                 "  IF v_q THEN\n"
+                 "    v_src = CASE WHEN v_x THEN 'y' ELSE replace(v_src, 'a', 'b') END;\n"
+                 "  END IF;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("line 3", str(caught.exception))
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_an_equals_rewrite_opening_an_if_branch_is_a_pair(self):
+        block = ("BEGIN\n"
+                 "  IF v_q THEN\n"
+                 "    v_src = replace(v_src, 'a', 'b');\n"
+                 "  END IF;\n"
+                 "END")
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_an_equals_replace_chain_is_two_pairs(self):
+        block = "BEGIN\n  v_src = replace(replace(v_src, 'c', 'd'), 'a', 'b');\nEND"
+        pairs = sb.replace_pairs(block)
+        self.assertEqual([("c", "d"), ("a", "b")],
+                         [(pair.anchor, pair.replacement) for pair in pairs])
+
+    def test_a_deeply_wrapped_equals_rewrite_refuses(self):
+        block = "BEGIN\n  v_src = lpad(substr(replace(v_src, 'a', 'b'), 1, 3), 6, '0');\nEND"
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_replace_of_an_upper_call_under_equals_refuses(self):
+        block = "BEGIN\n  v_src = replace(upper(v_src), 'a', 'b');\nEND"
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("first argument", str(caught.exception))
+
+    def test_an_equals_rewrite_in_an_if_else_is_a_pair(self):
+        block = ("BEGIN\n"
+                 "  IF v_x THEN\n"
+                 "    v_src = 'y';\n"
+                 "  ELSE\n"
+                 "    v_src = replace(v_src, 'a', 'b');\n"
+                 "  END IF;\n"
+                 "END")
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_an_equals_rewrite_in_a_statement_case_else_is_a_pair(self):
+        block = ("BEGIN\n"
+                 "  CASE WHEN v_x THEN\n"
+                 "    v_src = 'y';\n"
+                 "  ELSE\n"
+                 "    v_src = replace(v_src, 'a', 'b');\n"
+                 "  END CASE;\n"
+                 "END")
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_an_if_comparison_is_not_an_assignment(self):
+        # The control = recognition must not swallow: the = in the IF condition
+        # compares, and only the assignment in the branch writes.
+        block = ("BEGIN\n"
+                 "  IF v_src = 'x' THEN\n"
+                 "    v_src := replace(v_src, 'a', 'b');\n"
+                 "  END IF;\n"
+                 "END")
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_a_replace_in_an_if_comparison_is_not_a_rewrite(self):
+        block = ("BEGIN\n"
+                 "  IF replace(v_src, 'a', 'b') = 'x' THEN\n"
+                 "    v_src := 'y';\n"
+                 "  END IF;\n"
+                 "END")
+        self.assertEqual([], sb.replace_pairs(block))
+
+    def test_an_elsif_comparison_is_not_an_assignment(self):
+        block = ("BEGIN\n"
+                 "  IF v_q THEN\n"
+                 "    v_src := 'z';\n"
+                 "  ELSIF v_src = 'x' THEN\n"
+                 "    v_src = replace(v_src, 'a', 'b');\n"
+                 "  END IF;\n"
+                 "END")
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_a_while_comparison_is_not_an_assignment(self):
+        block = ("BEGIN\n"
+                 "  WHILE v_src = 'x' LOOP\n"
+                 "    v_src = replace(v_src, 'a', 'b');\n"
+                 "  END LOOP;\n"
+                 "END")
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_a_parenthesised_comparison_is_not_an_assignment(self):
+        block = ("BEGIN\n"
+                 "  IF (v_src = 'x') THEN\n"
+                 "    v_src := replace(v_src, 'a', 'b');\n"
+                 "  END IF;\n"
+                 "END")
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_an_update_set_equals_is_not_a_plpgsql_assignment(self):
+        # UPDATE ... SET writes a table column, not a variable this module
+        # follows; its = must not be read as the assignment above.
+        block = "BEGIN\n  UPDATE t SET body = replace(v_src, 'a', 'b');\nEND"
+        self.assertEqual([], sb.replace_pairs(block))
+
+    def test_a_measurement_under_an_equals_assignment_is_not_a_refusal(self):
+        block = "BEGIN\n  v_cnt = length(replace(v_def, 'a', ''));\nEND"
+        self.assertEqual([], sb.replace_pairs(block))
+
+    def test_a_generated_code_equals_replace_is_not_a_refusal(self):
+        block = ("BEGIN\n"
+                 "  c = lpad(substr(replace(gen_random_uuid()::text, '-', ''), 14, 15),"
+                 " 12, '0');\n"
+                 "END")
+        self.assertEqual([], sb.replace_pairs(block))
+
+    def test_a_plain_default_keyword_in_a_declaration_is_a_pair(self):
+        # DEFAULT is the other spelling of a declaration default. Reading only
+        # := missed it and reported zero pairs.
+        block = ("DECLARE\n"
+                 "  v_src text DEFAULT replace(v_def, 'a', 'b');\n"
+                 "BEGIN\n"
+                 "  NULL;\n"
+                 "END")
+        pairs = sb.replace_pairs(block)
+        self.assertEqual(1, len(pairs))
+        self.assertEqual(("a", "b"), (pairs[0].anchor, pairs[0].replacement))
+
+    def test_a_case_default_keyword_in_a_declaration_refuses(self):
+        block = ("DECLARE\n"
+                 "  v_src text DEFAULT CASE WHEN v_x THEN 'y'"
+                 " ELSE replace(v_src, 'a', 'b') END;\n"
+                 "BEGIN\n"
+                 "  NULL;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_an_upper_default_keyword_in_a_declaration_refuses(self):
+        block = ("DECLARE\n"
+                 "  v_src text DEFAULT upper(replace(v_src, 'a', 'b'));\n"
+                 "BEGIN\n"
+                 "  NULL;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("upper()", str(caught.exception))
+
+    def test_a_deeply_wrapped_default_keyword_refuses(self):
+        block = ("DECLARE\n"
+                 "  v_src text DEFAULT lpad(substr(replace(v_src, 'a', 'b'), 1, 3),"
+                 " 6, '0');\n"
+                 "BEGIN\n"
+                 "  NULL;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_replace_of_an_upper_call_under_default_refuses(self):
+        block = ("DECLARE\n"
+                 "  v_src text DEFAULT replace(upper(v_src), 'a', 'b');\n"
+                 "BEGIN\n"
+                 "  NULL;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("first argument", str(caught.exception))
+
+    def test_a_plain_default_keyword_in_a_later_declaration_is_a_pair(self):
+        block = ("DECLARE\n"
+                 "  v_a text;\n"
+                 "  v_src text DEFAULT replace(v_def, 'a', 'b');\n"
+                 "BEGIN\n"
+                 "  NULL;\n"
+                 "END")
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_a_deeply_wrapped_quoted_source_refuses(self):
+        # The shallow quoted wrap refuses; quoting the variable must not move
+        # the deep wrap from refusal to silence.
+        block = ('BEGIN\n'
+                 '  v_src := lpad(substr(replace("v_src", \'a\', \'b\'), 1, 3),'
+                 ' 6, \'0\');\n'
+                 'END')
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_deeply_wrapped_quoted_field_source_refuses(self):
+        block = ('BEGIN\n'
+                 '  v_src := lpad(substr(replace(rec."body", \'a\', \'b\'), 1, 3),'
+                 ' 6, \'0\');\n'
+                 'END')
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_deeply_wrapped_quoted_select_into_refuses(self):
+        block = ('BEGIN\n'
+                 '  SELECT lpad(substr(replace("v_src", \'a\', \'b\'), 1, 3),'
+                 ' 6, \'0\') INTO v_src;\n'
+                 'END')
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("INTO", str(caught.exception))
+
+    def test_a_plain_quoted_source_rewrite_is_a_pair(self):
+        block = 'BEGIN\n  v_src := replace("v_src", \'a\', \'b\');\nEND'
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_a_type_anchored_plain_default_is_a_pair(self):
+        # v_def%TYPE is an ordinary declaration; the % must not end the type
+        # run and drop the pair.
+        block = ("DECLARE\n"
+                 "  v_new v_def%TYPE := replace(v_def, 'a', 'b');\n"
+                 "BEGIN\n"
+                 "  NULL;\n"
+                 "END")
+        pairs = sb.replace_pairs(block)
+        self.assertEqual(1, len(pairs))
+        self.assertEqual(("a", "b"), (pairs[0].anchor, pairs[0].replacement))
+
+    def test_a_type_anchored_case_default_refuses(self):
+        block = ("DECLARE\n"
+                 "  v_new v_def%TYPE := CASE WHEN v_x THEN 'y'"
+                 " ELSE replace(v_def, 'a', 'b') END;\n"
+                 "BEGIN\n"
+                 "  NULL;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_new'", str(caught.exception))
+
+    def test_a_rowtype_anchored_plain_default_is_a_pair(self):
+        block = ("DECLARE\n"
+                 "  v_new mytab%ROWTYPE := replace(v_def, 'a', 'b');\n"
+                 "BEGIN\n"
+                 "  NULL;\n"
+                 "END")
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_a_quoted_type_case_default_refuses(self):
+        block = ('DECLARE\n'
+                 '  v_src "text" := CASE WHEN v_x THEN \'y\''
+                 ' ELSE replace(v_src, \'a\', \'b\') END;\n'
+                 'BEGIN\n'
+                 '  NULL;\n'
+                 'END')
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_quoted_schema_plain_default_is_a_pair(self):
+        block = ('DECLARE\n'
+                 '  v_src "public".mytype := replace(v_def, \'a\', \'b\');\n'
+                 'BEGIN\n'
+                 '  NULL;\n'
+                 'END')
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_a_quoted_collation_case_default_refuses(self):
+        block = ('DECLARE\n'
+                 '  v_src text COLLATE "C" := CASE WHEN v_x THEN \'y\''
+                 ' ELSE replace(v_src, \'a\', \'b\') END;\n'
+                 'BEGIN\n'
+                 '  NULL;\n'
+                 'END')
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_type_anchored_default_keyword_is_a_pair(self):
+        block = ("DECLARE\n"
+                 "  v_new v_def%TYPE DEFAULT replace(v_def, 'a', 'b');\n"
+                 "BEGIN\n"
+                 "  NULL;\n"
+                 "END")
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_a_quoted_target_plain_rewrite_is_a_pair(self):
+        block = 'BEGIN\n  "v_src" := replace(v_src, \'a\', \'b\');\nEND'
+        pairs = sb.replace_pairs(block)
+        self.assertEqual(1, len(pairs))
+        self.assertEqual(("a", "b"), (pairs[0].anchor, pairs[0].replacement))
+
+    def test_a_quoted_target_case_refuses(self):
+        block = ('BEGIN\n'
+                 '  "v_src" := CASE WHEN v_x THEN \'y\''
+                 ' ELSE replace(v_src, \'a\', \'b\') END;\n'
+                 'END')
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_quoted_target_equals_rewrite_is_a_pair(self):
+        block = 'BEGIN\n  "v_src" = replace(v_src, \'a\', \'b\');\nEND'
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_a_numeric_subscript_plain_rewrite_is_a_pair(self):
+        block = "BEGIN\n  arr[1] := replace(v_src, 'a', 'b');\nEND"
+        pairs = sb.replace_pairs(block)
+        self.assertEqual(1, len(pairs))
+        self.assertEqual(("a", "b"), (pairs[0].anchor, pairs[0].replacement))
+
+    def test_a_numeric_subscript_case_refuses(self):
+        block = ("BEGIN\n"
+                 "  arr[1] := CASE WHEN v_x THEN 'y' ELSE replace(v_src, 'a', 'b') END;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'arr'", str(caught.exception))
+
+    def test_a_numeric_subscript_equals_rewrite_is_a_pair(self):
+        block = "BEGIN\n  arr[1] = replace(v_src, 'a', 'b');\nEND"
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_a_double_subscript_plain_rewrite_is_a_pair(self):
+        block = "BEGIN\n  arr[1][2] := replace(v_src, 'a', 'b');\nEND"
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_an_anchor_declared_with_default_keyword_resolves(self):
+        block = ("DECLARE\n"
+                 "  v_a text DEFAULT 'a';\n"
+                 "BEGIN\n"
+                 "  v_src := replace(v_src, v_a, 'b');\n"
+                 "END")
+        pairs = sb.replace_pairs(block)
+        self.assertEqual(1, len(pairs))
+        self.assertEqual(("a", "b"), (pairs[0].anchor, pairs[0].replacement))
+
+    def test_an_anchor_assigned_with_equals_resolves(self):
+        block = ("BEGIN\n"
+                 "  v_a = 'a';\n"
+                 "  v_src := replace(v_src, v_a, 'b');\n"
+                 "END")
+        pairs = sb.replace_pairs(block)
+        self.assertEqual(1, len(pairs))
+        self.assertEqual(("a", "b"), (pairs[0].anchor, pairs[0].replacement))
+
+    def test_a_quoted_anchor_variable_resolves(self):
+        block = ('DECLARE\n'
+                 '  "v_a" text := \'a\';\n'
+                 'BEGIN\n'
+                 '  v_src := replace(v_src, "v_a", \'b\');\n'
+                 'END')
+        pairs = sb.replace_pairs(block)
+        self.assertEqual(1, len(pairs))
+        self.assertEqual(("a", "b"), (pairs[0].anchor, pairs[0].replacement))
+
 
 def main():
     loader = unittest.TestLoader()

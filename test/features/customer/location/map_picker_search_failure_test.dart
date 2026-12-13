@@ -282,10 +282,46 @@ void main() {
       findsOneWidget,
       reason: 'the newer settled result must survive the stale completion',
     );
+    expect(find.text('Something went wrong. Please try again.'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets('stale failure after selecting a hit shows no banner', (
+    tester,
+  ) async {
+    final places = _BlockingPlaces();
+    await pumpPicker(tester, places);
+    await tester.enterText(find.byType(TextField).first, 'Nahia');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    const hits = [
+      PlaceSuggestion(
+        placeId: 'p1',
+        primaryText: 'Nahia',
+        secondaryText: 'Giza',
+      ),
+    ];
+    places.pending.single.complete(hits);
+    await tester.pumpAndSettle();
+    expect(find.text('Nahia'), findsWidgets);
+
+    // A second search goes in flight, then the customer picks the hit.
+    await tester.enterText(find.byType(TextField).first, 'Nahia Town');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(places.pending, hasLength(2));
+    await tester.tap(find.text('Nahia').first);
+    await tester.pumpAndSettle();
+
+    places.pending[1].completeError(Exception('places unavailable'));
+    await tester.pumpAndSettle();
+
     expect(
       find.text('Something went wrong. Please try again.'),
       findsNothing,
+      reason: 'selecting a hit invalidates the in-flight search',
     );
     expect(find.text('Retry'), findsNothing);
+    expect(find.text('No results found'), findsNothing);
   });
 }

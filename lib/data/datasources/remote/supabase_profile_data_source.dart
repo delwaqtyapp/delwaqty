@@ -241,8 +241,24 @@ class SupabaseProfileDataSource {
     required String fileName,
   }) async {
     try {
+      // Same rule as uploadFile: uploadBinary defaults to
+      // application/octet-stream, which makes the public avatar URL serve as
+      // a download and is refused by any bucket with a mime list.
+      final contentType = uploadContentType(fileName);
+      if (contentType == null) {
+        throw ArgumentError.value(fileName, 'fileName', 'unsupported type');
+      }
+      if (bytes.length > maxUploadImageBytes) {
+        throw ArgumentError.value(bytes.length, 'bytes', 'image over 5 MB');
+      }
       final path = 'avatars/$userId/$fileName';
-      await _client.storage.from('profiles').uploadBinary(path, bytes);
+      await _client.storage
+          .from('profiles')
+          .uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(contentType: contentType),
+          );
       final url = _client.storage.from('profiles').getPublicUrl(path);
       _logger.i('Avatar uploaded for $userId');
       return url;

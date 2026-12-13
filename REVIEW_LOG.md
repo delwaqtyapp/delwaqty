@@ -539,3 +539,167 @@ this file — R5).
 ### 2026-12-13 @ 902a653 — fixed (1 file(s))
 
 - `lib/data/repositories/local_cart_repository.dart` — **fixed**: cart total could go negative when a fixed coupon discount outlived removed lines; clamped at 0 (display only)
+
+### 2026-12-13 @ e83c7ff — lib/data batch 4
+
+- `lib/data/repositories/review_repository_impl.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — ok (1 file(s))
+
+- `lib/data/models/user_model.dart` — **ok**: toUpdateJson/toSupabaseJson have no caller (they would send role/verification_status); left in place - deletion needs the AGENTS 12.1 classification
+
+### 2026-12-13 @ e83c7ff — fixed (1 file(s))
+
+- `lib/data/datasources/remote/supabase_category_data_source.dart` — **fixed**: no-op updateCategory force-unwrapped getCategoryById (null for missing/retired rows -> TypeError); now a named StateError
+
+### 2026-12-13 @ e83c7ff — ok (1 file(s))
+
+- `lib/data/datasources/remote/supabase_review_data_source.dart` — **ok**: imageUrls accepted but not written: reviews has no image_urls column and no UI sends images
+
+### 2026-12-13 @ e83c7ff — ok (1 file(s))
+
+- `lib/data/datasources/remote/supabase_auth_data_source.dart` — **ok**: signup metadata role/verification ignored server-side (475 handle_new_user)
+
+### 2026-12-13 @ e83c7ff — lib/data local stores
+
+- `lib/data/datasources/local/biometric_auth_store.dart` — **ok**
+- `lib/data/local/pending_signup_store.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — lib/data merchant ds
+
+- `lib/data/datasources/remote/supabase_merchant_data_source.dart` — **fixed**: ratingCount fell back to total_orders (orders are not ratings) -> 0; active-status filter is enforced by merchants_public view (1355), not a defect
+- `test/data/datasources/remote/supabase_merchant_data_source_test.dart` — **fixed**: ratingCount fell back to total_orders (orders are not ratings) -> 0; active-status filter is enforced by merchants_public view (1355), not a defect
+
+### 2026-12-13 @ e83c7ff — lib/data notifications
+
+- `lib/data/datasources/remote/supabase_notification_data_source.dart` — **issue**: getNotifications pages over a fixed 0..199 window (fetchCount clamp 200): with >200 visible notifications infinite scroll stops at 200. Design cap, not data loss; needs server-side context filter to lift
+
+### 2026-12-13 @ e83c7ff — lib/data profile ds
+
+- `lib/data/datasources/remote/supabase_profile_data_source.dart` — **fixed**: uploadAvatar sent no contentType (octet-stream) and no size cap; now uses uploadContentType + 5MB cap like uploadFile
+- `test/data/datasources/remote/supabase_profile_avatar_test.dart` — **fixed**: uploadAvatar sent no contentType (octet-stream) and no size cap; now uses uploadContentType + 5MB cap like uploadFile
+
+### 2026-12-13 @ e83c7ff — lib/data order ds
+
+- `lib/data/datasources/remote/supabase_order_data_source.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — lib/data auth repo
+
+- `lib/data/repositories/auth_repository_impl.dart` — **fixed**: own AuthException (OAuth cancelled / no user) was caught by catch-all and rewrapped as ServerException -> user saw generic server error; now rethrown with type
+- `test/data/repositories/auth_repository_error_type_test.dart` — **fixed**: own AuthException (OAuth cancelled / no user) was caught by catch-all and rewrapped as ServerException -> user saw generic server error; now rethrown with type
+
+### 2026-12-13 @ e83c7ff — lib/data admin repo
+
+- `lib/data/repositories/admin_repository.dart` — **issue**: FIXED: 4 admin search or() filters passed raw text (comma/paren broke or-list) -> escapePostgrestLike. OPEN: getOrders search uses id.ilike on a uuid column + embedded users.* inside top-level or(); likely rejected by PostgREST, needs live check / server RPC. getRevenueChart does one query per day (N round trips).
+
+### 2026-12-13 @ e83c7ff — fixed (1 file(s))
+
+- `test/data/datasources/remote/postgrest_escape_test.dart` — **fixed**: adds admin user search escape case
+
+### 2026-12-13 @ e83c7ff — lib/domain generated
+
+- `lib/domain/entities/app_notification.freezed.dart` — **skipped**: generated (freezed/json_serializable)
+- `lib/domain/entities/app_notification.g.dart` — **skipped**: generated (freezed/json_serializable)
+- `lib/domain/entities/user.freezed.dart` — **skipped**: generated (freezed/json_serializable)
+- `lib/domain/entities/user.g.dart` — **skipped**: generated (freezed/json_serializable)
+
+### 2026-12-13 @ e83c7ff — lib/domain entities
+
+- `lib/domain/entities/app_notification.dart` — **ok**
+- `lib/domain/enums/verification_status.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — ok (1 file(s))
+
+- `lib/domain/enums/user_type.dart` — **ok**: UserType.isOwner/requires* getters treat admin as owner/trade-license; no callers use them (dormant, AGENTS 12.1) - left
+
+### 2026-12-13 @ e83c7ff — lib/domain repositories
+
+- `lib/domain/entities/user.dart` — **ok**
+- `lib/domain/repositories/auth_repository.dart` — **ok**
+- `lib/domain/repositories/notification_repository.dart` — **ok**
+- `lib/domain/repositories/profile_repository.dart` — **ok**
+- `lib/domain/repositories/user_repository.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — lib/domain usecases
+
+- `lib/domain/usecases/auth/auth_usecases.dart` — **ok**
+- `lib/domain/usecases/profile/profile_usecases.dart` — **ok**
+- `lib/domain/usecases/user/get_user.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — lib/shared notifications
+
+- `lib/shared/notifications/notification_route_resolver.dart` — **ok**
+- `lib/shared/notifications/notification_channels.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — ok (1 file(s))
+
+- `lib/shared/notifications/notification_localizer.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — lib/shared delivery widgets
+
+- `lib/shared/widgets/delivery_handoff_button.dart` — **ok**
+- `lib/shared/widgets/delivery_incident_dialog.dart` — **ok**
+- `lib/shared/widgets/driver_rating_bar.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — lib/shared shell
+
+- `lib/shared/widgets/app_shell.dart` — **ok**
+- `lib/shared/widgets/glass_side_menu.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — lib/shared notifications menu
+
+- `lib/shared/widgets/glass_notifications_menu.dart` — **fixed**: tap resolved deep links with AppContext.admin for any admin account, in every app: an owner in the customer app lost order links (fell back to details sheet) and admin routes could be pushed into a router without them; now uses the running app's context like notification_center_page
+
+### 2026-12-13 @ e83c7ff — lib/shared dialogs
+
+- `lib/shared/widgets/social_auth_buttons.dart` — **ok**
+- `lib/shared/widgets/confirm_dialog.dart` — **ok**
+- `lib/shared/widgets/error_state.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — lib/shared small widgets
+
+- `lib/shared/widgets/support_unread_badge.dart` — **ok**
+- `lib/shared/widgets/empty_state.dart` — **ok**
+- `lib/shared/widgets/premium_empty_state.dart` — **ok**
+- `lib/shared/widgets/work_requests_pending_badge.dart` — **ok**
+- `lib/shared/widgets/gradient_background.dart` — **ok**
+- `lib/shared/widgets/section_header.dart` — **ok**
+- `lib/shared/widgets/count_badge.dart` — **ok**
+- `lib/shared/widgets/pressable_scale.dart` — **ok**
+- `lib/shared/widgets/animated_fade_in.dart` — **ok**
+- `lib/shared/widgets/responsive_content.dart` — **ok**
+- `lib/shared/widgets/animated_slide_in.dart` — **ok**
+- `lib/shared/widgets/scroll_aware_nav.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — ok (1 file(s))
+
+- `lib/shared/widgets/app_search_bar.dart` — **ok**: clear button visibility only refreshes when the parent rebuilds (StatelessWidget reads controller.text); single caller, cosmetic
+
+### 2026-12-13 @ e83c7ff — lib/shared cards/nav
+
+- `lib/shared/widgets/glass_card.dart` — **ok**
+- `lib/shared/widgets/readable_fit_text.dart` — **ok**
+- `lib/shared/widgets/home_hero.dart` — **ok**
+- `lib/shared/widgets/app_text_field.dart` — **ok**
+- `lib/shared/widgets/adaptive_tile_wrap.dart` — **ok**
+- `lib/shared/widgets/stat_card.dart` — **ok**
+- `lib/shared/widgets/design/premium_card.dart` — **ok**
+- `lib/shared/widgets/nav_pill_button.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — lib/shared snackbar/dialog/gallery
+
+- `lib/shared/widgets/app_snackbar.dart` — **ok**
+- `lib/shared/widgets/app_empty_state.dart` — **ok**
+- `lib/shared/widgets/appearance_segmented.dart` — **ok**
+- `lib/shared/widgets/product_image_gallery.dart` — **ok**
+- `lib/shared/widgets/glass_dialog.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — lib/shared loaders
+
+- `lib/shared/widgets/shimmer_loading.dart` — **ok**
+- `lib/shared/widgets/skeleton_loader.dart` — **ok**
+
+### 2026-12-13 @ e83c7ff — lib/shared button/loader
+
+- `lib/shared/widgets/app_button.dart` — **ok**
+- `lib/shared/widgets/app_loader.dart` — **ok**

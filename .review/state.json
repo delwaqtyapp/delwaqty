@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T00:29:44Z",
+ "updated_at": "2026-12-13T15:46:02Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -1351,6 +1351,12 @@
    "head": "c4755cd",
    "note": "email TLD capped at 7 letters rejected valid addresses (.solutions/.technology); now 2-24, test cases added in test/core/validators_test.dart"
   },
+  "lib/data/datasources/local/biometric_auth_store.dart": {
+   "blob": "af2b6eb70243fcccac12985a7fc91ec0457e3886",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
   "lib/data/datasources/local/hive_cache_service.dart": {
    "blob": "f8891512e9fd89d3efbfd1f8ef075bd8cae9b785",
    "status": "fixed",
@@ -1376,11 +1382,25 @@
    "at": "2026-12-13",
    "head": "93fdd79"
   },
+  "lib/data/datasources/remote/supabase_auth_data_source.dart": {
+   "blob": "4e7f4e9428fc312536ae3580883d385f60469644",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "signup metadata role/verification ignored server-side (475 handle_new_user)"
+  },
   "lib/data/datasources/remote/supabase_catalog_category_data_source.dart": {
    "blob": "2c1887bec55107e692b0cf0c5dbdee478a7f28a6",
    "status": "ok",
    "at": "2026-12-13",
    "head": "93fdd79"
+  },
+  "lib/data/datasources/remote/supabase_category_data_source.dart": {
+   "blob": "97b5e75907891dbf916b8a516f33d92732fe5945",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "no-op updateCategory force-unwrapped getCategoryById (null for missing/retired rows -> TypeError); now a named StateError"
   },
   "lib/data/datasources/remote/supabase_coupon_data_source.dart": {
    "blob": "ed4bde548ae50b8b1c010aa2ead7674217278ee5",
@@ -1393,6 +1413,26 @@
    "status": "ok",
    "at": "2026-12-13",
    "head": "93fdd79"
+  },
+  "lib/data/datasources/remote/supabase_merchant_data_source.dart": {
+   "blob": "80c9292936319516cd71edd9700c0013d107db59",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "ratingCount fell back to total_orders (orders are not ratings) -> 0; active-status filter is enforced by merchants_public view (1355), not a defect"
+  },
+  "lib/data/datasources/remote/supabase_notification_data_source.dart": {
+   "blob": "13cb42cf26bc17999c548effaa0cf72c05db731e",
+   "status": "issue",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "getNotifications pages over a fixed 0..199 window (fetchCount clamp 200): with >200 visible notifications infinite scroll stops at 200. Design cap, not data loss; needs server-side context filter to lift"
+  },
+  "lib/data/datasources/remote/supabase_order_data_source.dart": {
+   "blob": "323129ac5a96595339ff6b82af50ad23ad0f2275",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
   },
   "lib/data/datasources/remote/supabase_product_data_source.dart": {
    "blob": "8b1db15b405216dd74745f5197e083411539ca92",
@@ -1407,6 +1447,33 @@
    "at": "2026-12-13",
    "head": "93fdd79"
   },
+  "lib/data/datasources/remote/supabase_profile_data_source.dart": {
+   "blob": "f8e1139bd44c0b0f04883b3df4d396990a0d0561",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "uploadAvatar sent no contentType (octet-stream) and no size cap; now uses uploadContentType + 5MB cap like uploadFile"
+  },
+  "lib/data/datasources/remote/supabase_review_data_source.dart": {
+   "blob": "ac2eee74b1d869a0d81b1cffe6c204b9d0a5a6b1",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "imageUrls accepted but not written: reviews has no image_urls column and no UI sends images"
+  },
+  "lib/data/local/pending_signup_store.dart": {
+   "blob": "c2d0103babf9be49c7c02cda9f090c1521a40e65",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/data/models/user_model.dart": {
+   "blob": "5d63c40ce4d532fa9156e0ca9dfd442d7bbcdd18",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "toUpdateJson/toSupabaseJson have no caller (they would send role/verification_status); left in place - deletion needs the AGENTS 12.1 classification"
+  },
   "lib/data/models/user_model.freezed.dart": {
    "blob": "87366332e9117d99a4c9fef286b5aa82d2c84bf4",
    "status": "skipped",
@@ -1420,6 +1487,20 @@
    "at": "2026-12-13",
    "head": "93fdd79",
    "note": "test double (no lib/ caller) / generated code"
+  },
+  "lib/data/repositories/admin_repository.dart": {
+   "blob": "a449b975ec20ee56522f25677fd0d5d323cad814",
+   "status": "issue",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "FIXED: 4 admin search or() filters passed raw text (comma/paren broke or-list) -> escapePostgrestLike. OPEN: getOrders search uses id.ilike on a uuid column + embedded users.* inside top-level or(); likely rejected by PostgREST, needs live check / server RPC. getRevenueChart does one query per day (N round trips)."
+  },
+  "lib/data/repositories/auth_repository_impl.dart": {
+   "blob": "e085a1bea0f11baf6d401f27ba34e851c76a7b66",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "own AuthException (OAuth cancelled / no user) was caught by catch-all and rewrapped as ServerException -> user saw generic server error; now rethrown with type"
   },
   "lib/data/repositories/cached_service_booking_repository.dart": {
    "blob": "b5023909822c40979d42a143933a58aa749f23d0",
@@ -1489,6 +1570,12 @@
    "at": "2026-12-13",
    "head": "93fdd79"
   },
+  "lib/data/repositories/review_repository_impl.dart": {
+   "blob": "fb8a838f0fe8f0c0dd26fa617f8ef6f43638a5c3",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
   "lib/data/repositories/supabase_notification_repository_impl.dart": {
    "blob": "f1c5f66ed1696f69747c07d2e07607261471483f",
    "status": "ok",
@@ -1501,6 +1588,101 @@
    "at": "2026-12-13",
    "head": "93fdd79",
    "note": "any profile read error (network, malformed row) fell through to inserting a default profile, surfacing a duplicate-key error instead of the cause; now only PGRST116 (missing row) repairs. Test: test/data/repositories/user_repository_impl_test.dart"
+  },
+  "lib/domain/entities/app_notification.dart": {
+   "blob": "64602590d54f9bc3a0ff0152b0a2e060d3c58bb8",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/domain/entities/app_notification.freezed.dart": {
+   "blob": "abd525cecb661ca3648994cdd0606e9d35cb22b0",
+   "status": "skipped",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "generated (freezed/json_serializable)"
+  },
+  "lib/domain/entities/app_notification.g.dart": {
+   "blob": "8db969700f93d65e03497f86da6de8359bb0ba7e",
+   "status": "skipped",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "generated (freezed/json_serializable)"
+  },
+  "lib/domain/entities/user.dart": {
+   "blob": "0ddc98b4de006c516cef5d8221bbf3251db5c189",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/domain/entities/user.freezed.dart": {
+   "blob": "164ee54730a5e888c825a10a00f7a2cb9cacf0c1",
+   "status": "skipped",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "generated (freezed/json_serializable)"
+  },
+  "lib/domain/entities/user.g.dart": {
+   "blob": "fe19cc13ed31b483df1e963e0115e6dd05143bfa",
+   "status": "skipped",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "generated (freezed/json_serializable)"
+  },
+  "lib/domain/enums/user_type.dart": {
+   "blob": "30f58b986d9a578b425fbaeaf646be9ab9a3df63",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "UserType.isOwner/requires* getters treat admin as owner/trade-license; no callers use them (dormant, AGENTS 12.1) - left"
+  },
+  "lib/domain/enums/verification_status.dart": {
+   "blob": "4129d2cc5ec871b0b62054ba505e44c9e46ec36d",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/domain/repositories/auth_repository.dart": {
+   "blob": "96831461ab7916b9f3d15ae1d8af655a99c164ee",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/domain/repositories/notification_repository.dart": {
+   "blob": "d89c09bac33106afe6e7353613974ff8e008bda2",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/domain/repositories/profile_repository.dart": {
+   "blob": "7c7ae6611e6d46f3aa65dfed2001cf9f7555082c",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/domain/repositories/user_repository.dart": {
+   "blob": "870d666f691fff2218f099ed30453a651ba19f73",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/domain/usecases/auth/auth_usecases.dart": {
+   "blob": "84f9f9c0aaacc61dc93aa2e8a2216ffa4d945101",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/domain/usecases/profile/profile_usecases.dart": {
+   "blob": "2b96780188e23e2c311b08852ee4479e1296bdb1",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/domain/usecases/user/get_user.dart": {
+   "blob": "30deea282b97871b01f96599cc1e452c67c370f8",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
   },
   "lib/features/admin/support_chat/presentation/pages/support_chat_room_page.dart": {
    "blob": "9f0080c006ec1e3d60cfabae352bcb060afd2c40",
@@ -1640,6 +1822,260 @@
    "at": "2026-12-13",
    "head": "a223ed9"
   },
+  "lib/shared/notifications/notification_channels.dart": {
+   "blob": "cb17a3cede7890f5212c20f9da1aee6710ee8fb3",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/notifications/notification_localizer.dart": {
+   "blob": "62be2ada64cf3e9c5d4775b57258200d23123834",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/notifications/notification_route_resolver.dart": {
+   "blob": "3fd5917f7baa4745a8dddb749407363241659b08",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/adaptive_tile_wrap.dart": {
+   "blob": "e6f1eb702b682005d8958ae8307cb9e8f1d3fdcb",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/animated_fade_in.dart": {
+   "blob": "7343caa219c1e6fd359c6c9f591a90fc32fd45da",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/animated_slide_in.dart": {
+   "blob": "553e93a2966688dd215460281aa912e4536587b0",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/app_button.dart": {
+   "blob": "7ed7e58ff858ec04d3bdf25fdc0b55939806ef48",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/app_empty_state.dart": {
+   "blob": "a19b8e4202b5cfd8e72206c3c0560b2b4cf20f13",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/app_loader.dart": {
+   "blob": "41215722fd06dc98c98bfedf52691b9366ab4d70",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/app_search_bar.dart": {
+   "blob": "b876135850409f01d347b05fefdffe6f0fa04731",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "clear button visibility only refreshes when the parent rebuilds (StatelessWidget reads controller.text); single caller, cosmetic"
+  },
+  "lib/shared/widgets/app_shell.dart": {
+   "blob": "8c2da484d75b620fd9297a5631601695ce3f92f3",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/app_snackbar.dart": {
+   "blob": "935ad5424ca7b0d31865707bcad6c0ebb3c0d44b",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/app_text_field.dart": {
+   "blob": "a95df1dc2371097d5f99f194bfc2c60cbec6efbf",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/appearance_segmented.dart": {
+   "blob": "02d428d2e2953eaacd81cea4acf90b17494a3ac4",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/confirm_dialog.dart": {
+   "blob": "e15cafede45225641fcdc3852daa3e205b7140ee",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/count_badge.dart": {
+   "blob": "79e0044c8720b035958fbe003067eb3b1cd43e1d",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/delivery_handoff_button.dart": {
+   "blob": "c728449017f14714270825e9f2e05c21b3320ce4",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/delivery_incident_dialog.dart": {
+   "blob": "92c0711bba1bb6078dda931a4f304a442dde94a1",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/design/premium_card.dart": {
+   "blob": "d7ab4ae254d4c468b524317e15582b2bad64e4a0",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/driver_rating_bar.dart": {
+   "blob": "494b6a20ed449d80fe5fdf1e5a96fd3ace36f46d",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/empty_state.dart": {
+   "blob": "9065da08e884b73e3928313f7cab50af3f18b1a9",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/error_state.dart": {
+   "blob": "8eb8b9d71b8934df75fa37e292dbb9ce2e3183c3",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/glass_card.dart": {
+   "blob": "3287af90d09f8f5a196f263adbd75464bf41eca3",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/glass_dialog.dart": {
+   "blob": "b72ee5cd48f38072f0ec07dd83d80cac5ff653a6",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/glass_notifications_menu.dart": {
+   "blob": "edd0593659bfad95e982a222d73da5309decb590",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "tap resolved deep links with AppContext.admin for any admin account, in every app: an owner in the customer app lost order links (fell back to details sheet) and admin routes could be pushed into a router without them; now uses the running app's context like notification_center_page"
+  },
+  "lib/shared/widgets/glass_side_menu.dart": {
+   "blob": "441a843d45a7a0b47624c030f47ef0e23557b9ff",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/gradient_background.dart": {
+   "blob": "520915b1031ed677de5b20d3744648440268bb4a",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/home_hero.dart": {
+   "blob": "2c9575c83a9b0007ffac593ebf90c18db131c2de",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/nav_pill_button.dart": {
+   "blob": "c149bc28de39a6c04aaf9b3caa72b12a909b2bd4",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/premium_empty_state.dart": {
+   "blob": "a31969d53f4bacf6c4cdbb2cd40b5bdc60735d01",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/pressable_scale.dart": {
+   "blob": "8c763d2bb036f6698497aad552e2a25db0efbe57",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/product_image_gallery.dart": {
+   "blob": "4fc4f3d285891976c6ceca50f788e7142d532064",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/readable_fit_text.dart": {
+   "blob": "967ad63a48cb7f12707eb2d2e41060f0786bb14a",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/responsive_content.dart": {
+   "blob": "574a6343dfb0d9c90f1c1fe2a18e0283a0f21c2c",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/scroll_aware_nav.dart": {
+   "blob": "50dd0ffdf9ba7cf89b435fec68d616eac364c4dd",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/section_header.dart": {
+   "blob": "68afb49e7ffb9e82ed82be20dea1ad6e86c51860",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/shimmer_loading.dart": {
+   "blob": "c2df08288980e68134792af37c7a61a6cd56595a",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/skeleton_loader.dart": {
+   "blob": "816a8579e18219915aa28cc1ed25da988298eff5",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/social_auth_buttons.dart": {
+   "blob": "964cd5ea0cdbefae9e5de1c3424ac3e566e2fbba",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/stat_card.dart": {
+   "blob": "34f59be36afbfe6f66e4358e14d20b0512fb65fc",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/support_unread_badge.dart": {
+   "blob": "8adcd2a7b76ce589c56174537afba4d4e28c10cf",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
+  "lib/shared/widgets/work_requests_pending_badge.dart": {
+   "blob": "87a784c00ea14cf7d67fe25b53e327565812e4a7",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "e83c7ff"
+  },
   "macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": {
    "blob": "172aa69dc09df0ac0569c61ac87a1343b3c12330",
    "status": "skipped",
@@ -1737,6 +2173,34 @@
    "at": "2026-12-13",
    "head": "c4755cd",
    "note": "binary asset (image/font/media); not reviewable as text"
+  },
+  "test/data/datasources/remote/postgrest_escape_test.dart": {
+   "blob": "093357c155fcf4196166fce6a3ded796d24f5b57",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "adds admin user search escape case"
+  },
+  "test/data/datasources/remote/supabase_merchant_data_source_test.dart": {
+   "blob": "e59091d2dee1ec95cb01ff785329fc9107a20d68",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "ratingCount fell back to total_orders (orders are not ratings) -> 0; active-status filter is enforced by merchants_public view (1355), not a defect"
+  },
+  "test/data/datasources/remote/supabase_profile_avatar_test.dart": {
+   "blob": "8491ab06deb0f9e2d00685dbb52db29a3a9743dd",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "uploadAvatar sent no contentType (octet-stream) and no size cap; now uses uploadContentType + 5MB cap like uploadFile"
+  },
+  "test/data/repositories/auth_repository_error_type_test.dart": {
+   "blob": "c60c69ed6dfb72c290d9080e00e7d7a877de67f4",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "e83c7ff",
+   "note": "own AuthException (OAuth cancelled / no user) was caught by catch-all and rewrapped as ServerException -> user saw generic server error; now rethrown with type"
   },
   "test/features/admin/member_management/goldens/member_capability_editor_ar_dark.png": {
    "blob": "c1867aa307ef604a64d64f3f47c5041c9060ed30",

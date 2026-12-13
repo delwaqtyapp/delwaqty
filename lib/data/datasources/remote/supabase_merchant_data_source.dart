@@ -258,8 +258,8 @@ Merchant? parseMerchantRow(Map<String, dynamic> row) {
     longitude: (row['longitude'] as num?)?.toDouble() ?? 0.0,
     address: row['address'] as String?,
     rating: (row['rating'] as num?)?.toDouble() ?? 0.0,
-    ratingCount:
-        (row['total_reviews'] as int?) ?? (row['total_orders'] as int?) ?? 0,
+    // An order count is not a rating count: no reviews means zero ratings.
+    ratingCount: (row['total_reviews'] as num?)?.toInt() ?? 0,
     imageUrl: row['logo_url'] as String?,
     description: row['description'] as String?,
     isVerified: (row['status'] as String?) == 'active',

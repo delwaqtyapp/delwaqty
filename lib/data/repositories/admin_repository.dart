@@ -1,4 +1,5 @@
 import 'package:delwaqty/core/utils/rpc_result.dart';
+import 'package:delwaqty/data/datasources/remote/postgrest_escape.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/features/admin/domain/entities/admin_models.dart';
 import 'package:delwaqty/features/admin/domain/repositories/admin_repository.dart'
@@ -104,8 +105,9 @@ class AdminRepository implements admin.AdminRepository {
       var query = _supabase.from('drivers').select(_driverColumns);
 
       if (search != null && search.isNotEmpty) {
+        final safe = escapePostgrestLike(search);
         query = query.or(
-          'full_name.ilike.%$search%,phone.ilike.%$search%,vehicle_plate.ilike.%$search%',
+          'full_name.ilike.%$safe%,phone.ilike.%$safe%,vehicle_plate.ilike.%$safe%',
         );
       }
 
@@ -404,7 +406,8 @@ class AdminRepository implements admin.AdminRepository {
     try {
       var query = _supabase.from('activity_logs').select();
       if (search != null && search.isNotEmpty) {
-        query = query.or('action.ilike.%$search%,resource.ilike.%$search%');
+        final safe = escapePostgrestLike(search);
+        query = query.or('action.ilike.%$safe%,resource.ilike.%$safe%');
       }
       final response = await query
           .order('timestamp', ascending: false)
@@ -435,7 +438,8 @@ class AdminRepository implements admin.AdminRepository {
           .select('id, full_name, email, role, status, last_login, created_at');
 
       if (search != null && search.isNotEmpty) {
-        query = query.or('full_name.ilike.%$search%,email.ilike.%$search%');
+        final safe = escapePostgrestLike(search);
+        query = query.or('full_name.ilike.%$safe%,email.ilike.%$safe%');
       }
 
       final response = await query.order('created_at', ascending: false);
@@ -717,8 +721,9 @@ class AdminRepository implements admin.AdminRepository {
         // be filtered here: merchant names resolve through the region-scoped
         // contacts RPC after the fetch, and the merchants table is not
         // directly selectable (450 territory).
+        final safe = escapePostgrestLike(search);
         query = query.or(
-          'id.ilike.%$search%,users.full_name.ilike.%$search%,users.email.ilike.%$search%',
+          'id.ilike.%$safe%,users.full_name.ilike.%$safe%,users.email.ilike.%$safe%',
         );
       }
 

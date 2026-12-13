@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:delwaqty/data/datasources/remote/postgrest_escape.dart';
+import 'package:delwaqty/data/repositories/admin_repository.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_merchant_data_source.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_product_data_source.dart';
 import 'package:delwaqty/features/_shared/regions/data/datasources/remote/supabase_region_data_source.dart';
@@ -82,6 +83,17 @@ void main() {
         '(name.ilike.%a b%,name_ar.ilike.%a b%,description.ilike.%a b%)',
       );
     });
+
+    test(
+      'admin user search with "a,b" sends one condition per column',
+      () async {
+        await AdminRepository(client: supabase).getUsers(search: 'a,b');
+        expect(
+          orParam(captured.single),
+          '(full_name.ilike.%a b%,email.ilike.%a b%)',
+        );
+      },
+    );
 
     test('product search with "a)b" cannot close the or() group', () async {
       await SupabaseProductDataSource(

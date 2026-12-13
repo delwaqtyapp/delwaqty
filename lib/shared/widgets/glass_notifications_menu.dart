@@ -7,11 +7,8 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:delwaqty/core/auth/admin_access.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/domain/entities/app_notification.dart';
-import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
-import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/notifications/notifications_module.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/notifications/notification_localizer.dart';
@@ -465,15 +462,14 @@ class _GlassNotificationsPanel extends ConsumerWidget {
                                 _invalidateAll(ref);
                               } catch (_) {}
 
-                              final authState = ref.read(authStateProvider);
-                              final isAdmin =
-                                  authState is AuthAuthenticated &&
-                                  authState.user.isAdmin;
+                              // Resolve in the running app's context, like
+                              // the notification center: the list is
+                              // already filtered to this app, and an admin
+                              // account in the customer app has no admin
+                              // routes to push (owner order links used to
+                              // fall back to the details sheet).
                               final route = NotificationRouteResolver.safe(
                                 deepLink: n.deepLink,
-                                context: isAdmin
-                                    ? AppContext.admin
-                                    : NotificationRouteResolver.appContext,
                               );
                               await onClose(() {
                                 if (route != '/notifications') {

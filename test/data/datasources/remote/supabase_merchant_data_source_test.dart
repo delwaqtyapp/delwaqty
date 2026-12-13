@@ -51,6 +51,14 @@ void main() {
       expect(parseMerchantRow(merchantRow('alien')), isNull);
       expect(parseMerchantRow(merchantRow('')), isNull);
     });
+
+    test('rating count comes from reviews, never from orders', () {
+      final row = merchantRow('restaurant')
+        ..remove('total_reviews')
+        ..['total_orders'] = 340;
+      expect(parseMerchantRow(row)!.ratingCount, 0);
+      expect(parseMerchantRow(merchantRow('restaurant'))!.ratingCount, 12);
+    });
   });
 
   group('Merchant.fromJson', () {

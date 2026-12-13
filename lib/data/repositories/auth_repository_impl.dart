@@ -57,6 +57,10 @@ class AuthRepositoryImpl implements AuthRepository {
         message: e.message,
         statusCode: int.tryParse(e.statusCode ?? ''),
       );
+    } on AuthException {
+      // Our own auth failures (cancelled OAuth, no user in the response)
+      // keep their type; wrapping them as ServerException hid the reason.
+      rethrow;
     } catch (e) {
       _logger.e('Unexpected sign in error', e);
       throw ServerException(message: e.toString());
@@ -81,6 +85,10 @@ class AuthRepositoryImpl implements AuthRepository {
         message: e.message,
         statusCode: int.tryParse(e.statusCode ?? ''),
       );
+    } on AuthException {
+      // Our own auth failures (cancelled OAuth, no user in the response)
+      // keep their type; wrapping them as ServerException hid the reason.
+      rethrow;
     } catch (e) {
       _logger.e('Unexpected identifier sign in error', e);
       throw ServerException(message: e.toString());
@@ -188,6 +196,10 @@ class AuthRepositoryImpl implements AuthRepository {
         message: e.message,
         statusCode: int.tryParse(e.statusCode ?? ''),
       );
+    } on AuthException {
+      // Our own auth failures (cancelled OAuth, no user in the response)
+      // keep their type; wrapping them as ServerException hid the reason.
+      rethrow;
     } catch (e) {
       _logger.e('Unexpected sign up error', e);
       throw ServerException(message: e.toString());
@@ -361,6 +373,10 @@ class AuthRepositoryImpl implements AuthRepository {
         message: e.message,
         statusCode: int.tryParse(e.statusCode ?? ''),
       );
+    } on AuthException {
+      // Our own auth failures (cancelled OAuth, no user in the response)
+      // keep their type; wrapping them as ServerException hid the reason.
+      rethrow;
     } catch (e) {
       _logger.e('Unexpected phone sign in error', e);
       throw ServerException(message: e.toString());
@@ -381,6 +397,10 @@ class AuthRepositoryImpl implements AuthRepository {
         message: e.message,
         statusCode: int.tryParse(e.statusCode ?? ''),
       );
+    } on AuthException {
+      // Our own auth failures (cancelled OAuth, no user in the response)
+      // keep their type; wrapping them as ServerException hid the reason.
+      rethrow;
     } catch (e) {
       _logger.e('Unexpected OTP verification error', e);
       throw ServerException(message: e.toString());
@@ -406,6 +426,10 @@ class AuthRepositoryImpl implements AuthRepository {
         message: e.message,
         statusCode: int.tryParse(e.statusCode ?? ''),
       );
+    } on AuthException {
+      // Our own auth failures (cancelled OAuth, no user in the response)
+      // keep their type; wrapping them as ServerException hid the reason.
+      rethrow;
     } catch (e) {
       _logger.e('Unexpected Google sign in error', e);
       throw ServerException(message: e.toString());
@@ -431,6 +455,10 @@ class AuthRepositoryImpl implements AuthRepository {
         message: e.message,
         statusCode: int.tryParse(e.statusCode ?? ''),
       );
+    } on AuthException {
+      // Our own auth failures (cancelled OAuth, no user in the response)
+      // keep their type; wrapping them as ServerException hid the reason.
+      rethrow;
     } catch (e) {
       _logger.e('Unexpected Apple sign in error', e);
       throw ServerException(message: e.toString());
@@ -456,6 +484,10 @@ class AuthRepositoryImpl implements AuthRepository {
         message: e.message,
         statusCode: int.tryParse(e.statusCode ?? ''),
       );
+    } on AuthException {
+      // Our own auth failures (cancelled OAuth, no user in the response)
+      // keep their type; wrapping them as ServerException hid the reason.
+      rethrow;
     } catch (e) {
       _logger.e('Unexpected Facebook sign in error', e);
       throw ServerException(message: e.toString());

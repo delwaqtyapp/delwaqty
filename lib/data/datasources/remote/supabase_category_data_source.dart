@@ -160,7 +160,11 @@ class SupabaseCategoryDataSource {
       if (imageUrl != null) updates['image_url'] = imageUrl;
 
       if (updates.isEmpty) {
-        return (await getCategoryById(id))!;
+        final current = await getCategoryById(id);
+        if (current == null) {
+          throw StateError('category $id not found');
+        }
+        return current;
       }
 
       final data = await _client

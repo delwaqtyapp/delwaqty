@@ -77,6 +77,26 @@ its second argument — `scripts/sprint_commit.sh "<description>"
 
 8. **Merge** after approval
 
+### A comment does not clear `verdict-lanes`; the `gate-rerun` label does
+
+The gate that writes the required `verdict-lanes` check reads the verdict comments once, against the head its run was fired for. Posting another comment does not re-run it: the `issue_comment` path in `merge-gate.yml` is a report, not the required check. So a head whose check went red before the verdicts existed stays red after they arrive, and the PR looks blocked while nothing is wrong with the code.
+
+What clears it is a `pull_request` event at the same head. The repository carries a label for exactly that, `gate-rerun`:
+
+```
+curl -s -X POST   -H "Authorization: Bearer $TOKEN" \
+  "https://api.github.com/repos/delwaqtyapp/delwaqty/issues/<number>/labels" -d '{"labels":["gate-rerun"]}'
+curl -s -X DELETE -H "Authorization: Bearer $TOKEN" \
+  "https://api.github.com/repos/delwaqtyapp/delwaqty/issues/<number>/labels/gate-rerun"
+```
+
+Add, then remove. Each label event is a `pull_request` event, so the gate re-runs at the current head and updates the single `verdict-lanes` check run in place: same check run id, new conclusion. Both events fire, and the workflow's concurrency group cancels the first run when the second starts, so one completed run is what you get, and it is enough. Measured on #1428: label added 13:25:49Z, removed 13:25:58Z, check run updated at 13:26:2xZ - about 75 seconds end to end, of which roughly 50 were queue time before the job started.
+
+Two things this does not fix, and they look like the same symptom:
+
+- The gate judges only a comment whose first lines are the verdict block (`HEAD:`, then `VERDICT:`, then the fields). A GO written under a paragraph of prose is not a verdict to the gate, and a nudge will not make it one. Put the block at the top.
+- A verdict names one head. A GO posted at an older head does not carry to a new one, so a head that moved after its GOs needs those GOs again at the new head, not a nudge.
+
 ### After a merge, the branch is closed
 
 A merged PR's branch is closed: a push to it still succeeds and still reports the new head, and the commit lands nowhere. Ask the forge before you push, not after:

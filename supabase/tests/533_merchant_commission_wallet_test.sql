@@ -248,12 +248,15 @@ BEGIN
   UPDATE public.merchant_commission_accounts SET grace_started_at = now() - interval '13 hours' WHERE merchant_id = m1;
   IF (public._merchant_lock_state(m1)->>'state') <> 'locked' THEN RAISE EXCEPTION 'precondition: locked'; END IF;
   PERFORM public._mwallet_post(m1, 'topup', 10, NULL, 'exact cover', NULL);
-  IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id = m1) <> 0 OR (public._merchant_lock_state(m1)->>'state') <> 'open' THEN
-    RAISE EXCEPTION 'exact cover must clear the episode: %', public._merchant_lock_state(m1); END IF;
-  -- buffer > 0 and balance 0: zero debt never locks
+  -- 1354: exact cover to zero does NOT clear the episode (empty wallet
+  -- starts/keeps the 12h grace); 13h in, zero is locked, not open.
+  IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id = m1) <> 0 OR (public._merchant_lock_state(m1)->>'state') <> 'locked' THEN
+    RAISE EXCEPTION 'exact cover to zero must keep the episode (1354): %', public._merchant_lock_state(m1); END IF;
+  -- buffer > 0 and balance 0: zero still locks by time (1354); only a
+  -- positive balance below the buffer stays grace.
   UPDATE public.merchant_wallet_settings SET unlock_buffer = 5;
   UPDATE public.merchant_commission_accounts SET grace_started_at = now() - interval '13 hours' WHERE merchant_id = m1;
-  IF (public._merchant_lock_state(m1)->>'state') = 'locked' THEN RAISE EXCEPTION 'zero debt locked'; END IF;
+  IF (public._merchant_lock_state(m1)->>'state') <> 'locked' THEN RAISE EXCEPTION 'zero balance must lock by time (1354)'; END IF;
   UPDATE public.merchant_wallet_settings SET unlock_buffer = 0;
   UPDATE public.merchant_commission_accounts SET grace_started_at = NULL WHERE merchant_id = m1;
   -- locked merchant: stock-only product change passes for the owner, price edit fails; other uid passes

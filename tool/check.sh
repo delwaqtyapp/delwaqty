@@ -4,6 +4,14 @@
 #   quick = skip the full flutter test run (touched-file tests only by hand).
 # Writes a one-line result with the HEAD sha to /tmp/gate-<sha>.log so a
 # reviewer or merge script can see that this exact head passed.
+#
+# Cutting a patch from a fetched file? `jq -r .content` prints a trailing
+# newline and GitHub's content already ends with one, so the fetched file gains
+# a blank line at EOF and the last hunk of your diff tries to remove it: the
+# files you edited in the middle apply clean, the ones you edited to the end
+# conflict. Strip the extra newline, then prove the base instead of trusting
+# the fetch:  git hash-object FILE  must equal the blob sha GitHub reports for
+# that path at that ref.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export CI=true

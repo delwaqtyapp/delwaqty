@@ -51,16 +51,18 @@ BEGIN
  PERFORM set_config('role','authenticated',true);
  a:=public.upsert_driver_document(d,'vehicle_registration',p,'audit.jpg',1,NULL);
  IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'registration doc rejected: %',a; END IF;
- a:=public.complete_driver_onboarding(d);
- IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'valid onboarding failed: %',a; END IF;
- -- 790: admin approval also needs the national ID document and number.
- PERFORM set_config('role','none',true);
- UPDATE public.drivers SET phone='010'||lpad((random()*99999999)::int::text,8,'0') WHERE id=d AND phone IS NULL;
+ -- 1317: submission now needs the national ID on file, so it is uploaded
+ -- before onboarding completes rather than after.
  p:='driver_identity/'||d::text||'/audit.jpg';
  INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents',p);
- PERFORM set_config('role','authenticated',true);
  a:=public.upsert_driver_document(d,'identity',p,'audit.jpg',1,NULL);
  IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'identity doc rejected: %',a; END IF;
+ a:=public.complete_driver_onboarding(d);
+ IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'valid onboarding failed: %',a; END IF;
+ -- 790: admin approval also needs the national ID number and a phone.
+ PERFORM set_config('role','none',true);
+ UPDATE public.drivers SET phone='010'||lpad((random()*99999999)::int::text,8,'0') WHERE id=d AND phone IS NULL;
+ PERFORM set_config('role','authenticated',true);
  a:=public.review_driver_application(d,true,NULL);
  IF a->>'reason' <> 'FORBIDDEN' THEN RAISE EXCEPTION 'self admin approval allowed'; END IF;
  PERFORM set_config('role','none',true);

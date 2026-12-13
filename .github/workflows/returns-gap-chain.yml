@@ -335,6 +335,25 @@ jobs:
               # file ran and the door it closes is still open.
               1311_admin_upsert_product_keeps_stock.sql)
                 echo "case when position('COALESCE(p_stock_quantity, stock_quantity)' in coalesce((select prosrc from pg_proc where proname = 'admin_upsert_product' and pronamespace = 'public'::regnamespace), '')) > 0 then 'admin_upsert_product keeps stock when the quantity is omitted' end" ;;
+              # 1355's claim is that a medicine sale without an approved pharmacy
+              # license proof is refused on the door the till writes through, so it
+              # is certified by that door's own body: if the refusal name is not in
+              # cashier_sync_push, the file ran and the gate is not there. Named by
+              # its full signature, so an overload cannot answer for it.
+              1355_pharmacy_license_gate.sql)
+                echo "case when position('PHARMACY_LICENSE_REQUIRED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)')), '')) > 0 then 'cashier_sync_push refuses medicine without an approved pharmacy license' end" ;;
+              # 1356's claim is that the decision queue lists a proof only to a caller
+              # who may decide that shop, so it is certified by the queue's own body:
+              # if the decide predicate is not in admin_list_pharmacy_licenses, the
+              # file ran and the list leaks what the decision door would refuse.
+              # Named by its full signature, so an overload cannot answer for it.
+              1356_pharmacy_license_admin_list.sql)
+                echo "case when position('_pharmacy_license_can_decide' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_list_pharmacy_licenses(text,integer)')), '')) > 0 then 'admin_list_pharmacy_licenses lists only shops the caller may decide' end" ;;
+              # 1366's claim is that the six doors 1355 left open are shut, so it is
+              # certified by the backstop trigger and the one medicine definition:
+              # if either is missing, the file ran and a sale door stayed open.
+              1366_pharmacy_license_gaps.sql)
+                echo "case when to_regprocedure('public._product_is_medicine(uuid,boolean,text,text,text)') is not null and exists (select 1 from pg_trigger where tgname = 'pos_sales_medicine_guard' and not tgisinternal) then 'the pharmacy gaps backstop guards pos_sales' end" ;;
               *)
                 echo "" ;;
             esac

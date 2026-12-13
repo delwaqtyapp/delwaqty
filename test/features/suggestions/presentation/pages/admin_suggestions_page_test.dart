@@ -54,8 +54,8 @@ void main() {
   setUpAll(() async {
     registerFallbackValue(_suggestion('fb', 'fallback'));
     final font = FontLoader('Cairo')
-      ..addFont(rootBundle.load('assets/fonts/Cairo-400.ttf'))
-      ..addFont(rootBundle.load('assets/fonts/Cairo-700.ttf'));
+      ..addFont(rootBundle.load('fonts/Cairo-400.ttf'))
+      ..addFont(rootBundle.load('fonts/Cairo-700.ttf'));
     await font.load();
   });
 

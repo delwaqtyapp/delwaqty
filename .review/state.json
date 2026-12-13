@@ -5,14 +5,29 @@
    "sha256": "15e4ec2291d580ec4fca9fdad25e44397f8990178ccb23c086d9e02929258b8a",
    "status": "fixed"
   },
+  "supabase/migrations/1377_order_payment_methods_switch.sql": {
+   "date": "2026-12-13",
+   "sha256": "c06de349e56f3d16936030bf30051ef0a755ae8d44e9b02539ef02833e51860b",
+   "status": "fixed"
+  },
   "supabase/rollback/1376_invoker_plpgsql_search_path_rollback.sql": {
    "date": "2026-12-13",
    "sha256": "f0f9cda6fef1bb7372c678b027beaba5a086ffb3bce77f1c6e92f5025704ba06",
    "status": "fixed"
   },
+  "supabase/rollback/1377_order_payment_methods_switch_rollback.sql": {
+   "date": "2026-12-13",
+   "sha256": "57e0afd5f427b74954c4f6f2825ca0b56e826e4f0c7bb214f9a97d50062e096c",
+   "status": "fixed"
+  },
   "supabase/tests/1376_invoker_plpgsql_search_path_test.sql": {
    "date": "2026-12-13",
    "sha256": "b5110e873efbba42f478e5710b3184db59ff0a55a79731389f27edc2fcfea7a4",
+   "status": "fixed"
+  },
+  "supabase/tests/1377_order_payment_methods_switch_test.sql": {
+   "date": "2026-12-13",
+   "sha256": "a627a19f23caec3341050143cfa6c2e73b1a6073301c2fed4559128b7e205b08",
    "status": "fixed"
   },
   "tool/review_guard.py": {

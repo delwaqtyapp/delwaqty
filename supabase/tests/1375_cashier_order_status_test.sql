@@ -15,8 +15,8 @@
 --      replay, wrong order, expired token and not-ready order are each
 --      refused by name; a preparing order goes ready->delivering in the
 --      one scan; the captain OTP path (start_trip) is refused with
---      USE_CASHIER_QR_SCAN at a shop that runs a cashier device and stays
---      reachable at a shop without one (positive control); a live 749
+--      USE_CASHIER_QR_SCAN at a shop that runs a cashier device, and since
+--      1379 at a merchant shop without one too; a live 749
 --      batch trip token still starts its batch at a till shop.
 --   C. cashier_orders_list returns only the caller's shop orders.
 BEGIN;
@@ -269,11 +269,14 @@ BEGIN
   PERFORM pg_temp.zz1375_off();
   ASSERT (v_res->>'success')::boolean IS NOT TRUE AND v_res->>'reason' = 'USE_CASHIER_QR_SCAN',
     format('1375 B8: OTP start not refused at a till shop (%s)', v_res);
+  -- Since 1379 the OTP pickup is closed at a shop without a till too (the
+  -- merchant app scans the QR there); the open-path positive control for a
+  -- ride with no merchant order lives in 1379's test.
   PERFORM pg_temp.zz1375_as(d2_u);
   v_res := public.start_trip(r6, drv2, '000000');
   PERFORM pg_temp.zz1375_off();
-  ASSERT (v_res->>'success')::boolean IS NOT TRUE AND v_res->>'reason' = 'INVALID_OR_LOCKED_PICKUP_CODE',
-    format('1375 B8: OTP path not reached at a no-till shop (%s)', v_res);
+  ASSERT (v_res->>'success')::boolean IS NOT TRUE AND v_res->>'reason' = 'USE_CASHIER_QR_SCAN',
+    format('1375 B8 (since 1379): OTP start not refused at a no-till merchant shop (%s)', v_res);
 
   -- ─── B9. 749 batch trip token still starts at a till shop ─────────────
   INSERT INTO public.delivery_batches(id, merchant_id, driver_id) VALUES (bt1, m1, drv1);

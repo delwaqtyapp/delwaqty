@@ -27,6 +27,12 @@
 --
 -- No top-level BEGIN/COMMIT (the applier wraps the batch).
 
+--
+-- Every refusal in this file is RAISE EXCEPTION, never ASSERT: plpgsql.check_asserts is a
+-- session setting, and a refusal that a session setting can disable is not a refusal. The
+-- message is passed as a parameter to a bare '%' rather than written as the format string,
+-- so a message that later gains a percent sign still raises the sentence it means to.
+
 DO $rollback$
 DECLARE
   v_oid oid := to_regprocedure('public.cashier_create_shop(text, text)');
@@ -42,8 +48,9 @@ BEGIN
   IF v_src IS NULL THEN
     RETURN;
   END IF;
-  ASSERT md5(v_src) = c_body_md5 AND length(v_src) = c_body_len,
-    '796 rollback: cashier_create_shop body drifted; this rollback was written for the 796 body only';
+  IF NOT (md5(v_src) = c_body_md5 AND length(v_src) = c_body_len) THEN
+    RAISE EXCEPTION '%', '796 rollback: cashier_create_shop body drifted; this rollback was written for the 796 body only';
+  END IF;
 
   DROP FUNCTION public.cashier_create_shop(text, text);
 END $rollback$;

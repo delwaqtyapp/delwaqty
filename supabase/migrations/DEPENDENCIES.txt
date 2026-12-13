@@ -14,6 +14,75 @@
 #     "unrecorded" when they are already there, because then the target was
 #     built outside the registry and its registry cannot say what has run on it.
 #
+# ---------------------------------------------------------------------------
+# ALLOCATIONS - who holds which migration number, highest last. This is the file a
+# migration author already reads, so the list lives here rather than in a branch
+# name. Read it before you claim a number, and update it in the same PR that
+# claims one. A branch name is not a claim; this list is.
+#
+# NOTE, 2026-12-07 12:16 EET. This block is a copy and it is not the list. It lives on the
+# keeper branch `docs/deps-allocations` (PR #1043) and not on master, so a reader of master
+# gets the dependency lines and not this block. When this block and
+# `docs/MIGRATION_NUMBERS.md` disagree, the list wins: the list is read from every ref at
+# blob level, and this block is a snapshot that no checker reads. Numbers allocated after
+# this snapshot appear in the list only, and a number is never inferred from a branch name.
+#
+# Master's high-water is 1001 (2026-12-07). Everything below it is on master
+# except the numbers marked open or allocated.
+#
+#   881   cashier   open in #1050. Carries 837's shift-float correction. Fixed
+#         number, deliberately below 984 because 983 pins the body it installs,
+#         and above production's 877 so it applies.
+#   977   two open PRs, #971 and #996. Whichever merges first keeps it; the
+#         second renumbers above 1001 with a stated dependency if the batch
+#         needs the position.
+#   978   two open PRs, #959 and #997. Same rule.
+#   979   open in #962. Referral waiver captain pay.
+#   980   open in #970. Cashier sync debt instrument.
+#   990   keeper    the pos-void composition, open in #1056 against
+#         feat/pos-stock-batches, not master. No longer provisional: allocated
+#         1053 on 2026-12-07, because 990 is below master's high-water 1001 and
+#         is refused on any target that has 1001. The pin that re-pins its
+#         output moves with it, 998 to 1054, because a pin has to sort above the
+#         body it pins. The file on the branch still carries 990; the rename is
+#         the lane's to make.
+#   1002  open in #1046. Region-scoped admin on the eight policies that were not
+#         already scoped by 449.
+#   1003  open in #1000. Cash settlement. It is 1003 and it stays 1003: the file
+#         is `1003_cash_settlement.sql` on `fix/1003-cash-settlement`. There is no
+#         1006 artifact of it on any ref, and it was never renumbered to 1006. The
+#         1006 below is a different file, the wallet's platform-obligation change
+#         cut at 1004.
+#   1004  open in #1016. admin_upsert_product takes a NULL stock.
+#   1005  wallet    payout debit on paid. Cut at 1003.
+#   1006  wallet    platform obligation cannot be rejected. Cut at 1004.
+#   1007  wallet    insurance ledger payment state. Cut at 1005; its DEPENDENCIES
+#         line reads 1007 requires 1006.
+#   1008  cashier   pos-sync foreign-product guard. Above 1000 and 1001, and above
+#         the pos-stock stack.
+#   1009  money     refund settlement. Cut at 979; above 984, 985 and 999, which
+#         it patches.
+#   1010  wallet    top-up methods. Cut at 980; after 1009.
+#   1011  open in #1007. R2 image gate CDN origin.
+#   1012  money     checkout expand.
+#   1013  money     checkout contract.
+#   1014  merchant  delivery-policy clear.
+#   1015  money     return-credit, branch fix/pos-return-commission-credit. Must
+#         sit above 985 and above the pos-stock 990.
+#   1016 and above: free.
+#
+# A migration's DEPENDENCIES line must name every body its guard pins. A guard
+# that reads a body the declared dependencies do not name is a batch that stops in
+# the middle: 985 pins platform_commission_summary at 958's body and did not
+# declare 958, and the rehearsal stopped there until 958 was inserted. That is the
+# second time in one night, so it is a review question, not a lesson.
+#
+# Merges happen in ascending number order. A migration that merges below a number
+# already on master is stranded: the production applier refuses a file at or below
+# the registry high-water (apply_migration.py plan() marks it refused and writes
+# nothing; build_batch() raises the same refusal inside the transaction). Nothing
+# allocated here is below 984 except 881, which has to be.
+#
 # Why 851 requires 849: 851's _pay_shop_cancel_compensation inserts a
 # driver_earnings row of type 'cancellation_compensation', and 849 is the file
 # that puts that kind into driver_earnings_type_check (849:68, asserted by 849's
@@ -68,9 +137,12 @@
 
 # 985 requires 984 because 984 installs the return path 985 re-emits, and 985's precondition pins
 # 984's body. It requires 945 because it re-emits pos_create_sale and pins 945's body before it
-# writes. It does NOT declare 856: 856 is deliberately never a registry row, and a line naming it
-# would be a manifest entry for a file this directory does not contain.
-985 requires 984 945
+# writes. It requires 958 because its guard also pins platform_commission_summary at 958's body:
+# without 958 declared, a batch built from these lines stops at 985 with "985 precondition failed:
+# platform_commission_summary is not 958's body", which is what the rehearsal hit until 958 was
+# inserted after 945. It does NOT declare 856: 856 is deliberately never a registry row, and a line
+# naming it would be a manifest entry for a file this directory does not contain.
+985 requires 984 945 958
 
 # 999 requires 984 and 985 because it re-emits cashier_return_sale on top of 985's body and rewrites
 # _pos_block_void_returned over 984's; its precondition pins 985's body and refuses on a database

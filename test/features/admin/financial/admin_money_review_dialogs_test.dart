@@ -219,6 +219,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'payout page: the row and the dialog carry the cap the door enforces',
+    (tester) async {
+      limitsPayload = {'ok': true, 'per_request': 5000, 'per_day': 10000};
+      // The queue row carries the number the door applies (1055). Everything else
+      // in the row is unchanged, so what the assertions below see is the cap.
+      for (final r in payoutRows) {
+        r['enforced_cap'] = 200;
+      }
+      addTearDown(() {
+        for (final r in payoutRows) {
+          r.remove('enforced_cap');
+        }
+      });
+      await pumpPage(tester, const AdminPayoutRequestsPage());
+      // The row names it beside the balance, and the balance is not it.
+      expect(find.textContaining('الحد 200'), findsWidgets);
+      await tapButton(tester, 'موافقة');
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(
+        find.textContaining('أقصى ما يمكن صرفه لهذا التاجر'),
+        findsOneWidget,
+      );
+      // The flat pair is platform policy and now says so, rather than reading as
+      // this merchant's cap.
+      expect(find.textContaining('سياسة المنصة'), findsOneWidget);
+      await tester.tap(inDialog('إلغاء'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('withdrawals page: Reject opens the reject dialog', (
     tester,
   ) async {

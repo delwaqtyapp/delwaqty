@@ -70,6 +70,19 @@ void main() {
         expect(parseMoneyAmount(s), isNull, reason: s);
       }
     });
+    test('ambiguous shape with a leading-zero head is refused', () {
+      // Regression (security HOLD 7679598494 on #1932): the ambiguous
+      // branch accepted a head starting with 0, so a three-decimal
+      // fraction was silently scaled x1000 into thousands:
+      // '0,500' read as 500 and '01,200' as 1200.
+      for (final s in ['0,500', '0,050', '01,200', '0.500']) {
+        expect(parseMoneyAmount(s), isNull, reason: s);
+      }
+      // Controls: a real thousands group and real fractions stay.
+      expect(parseMoneyAmount('1,200'), 1200);
+      expect(parseMoneyAmount('0,50'), 0.5);
+      expect(parseMoneyAmount('0,5'), 0.5);
+    });
     test('zero, negatives, junk and exponents are refused', () {
       for (final s in ['', '0', '0,00', '-5', 'abc', '1e9', 'NaN', '+5']) {
         expect(parseMoneyAmount(s), isNull, reason: s);

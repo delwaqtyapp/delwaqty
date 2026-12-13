@@ -14,6 +14,83 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 
 import 'dart:async';
 
+/// The role-change dialog's title: the role label in the reader's own
+/// direction, and the address the server supplied set in LTR below it.
+///
+/// The address belongs to someone else and arrived from the server, so it is
+/// rendered clean rather than decorated: no invisible bidi markers are injected
+/// into the string, because those characters travel with a copy and the next
+/// person pastes an address that is not the address. The signup confirmation
+/// dialog does the opposite on purpose - there the address is the user's own
+/// typing and gets the bidi helper - and the two cases must not share one.
+class AdminRoleEmailTitle extends StatelessWidget {
+  const AdminRoleEmailTitle({
+    super.key,
+    required this.label,
+    required this.email,
+  });
+
+  final String label;
+  final String email;
+
+  /// The address cut into pieces that must each stay whole: everything up to and
+  /// including a `.` or the `@`, then the domain entire.
+  ///
+  /// Left to itself the line breaker splits wherever it runs out of room, and in
+  /// a mixed-script address that means inside a word: at a 2.0 text scale it cut
+  /// مصطفى into مص / طفى, which changes the letterforms and reads as two
+  /// fragments rather than a name, and cut delwaqty.app into del / waqty.app,
+  /// which hides the domain the admin is confirming. Those are the only places
+  /// an address is allowed to break, so the layout gets the pieces and decides
+  /// between them instead of inside them.
+  static List<String> _runs(String email) {
+    final at = email.lastIndexOf('@');
+    if (at <= 0) return [email];
+    final runs = <String>[];
+    var start = 0;
+    for (var i = 0; i <= at; i++) {
+      if (email[i] == '@' || email[i] == '.') {
+        runs.add(email.substring(start, i + 1));
+        start = i + 1;
+      }
+    }
+    // The domain stays in one piece: it is the half an admin is confirming, and
+    // a dot in the middle of it is a place a break would hide part of it.
+    runs.add(email.substring(at + 1));
+    return runs.where((r) => r.isNotEmpty).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // The address is detail under a heading, not a second heading. At the title's
+    // own size a 2.0 text scale needs about 274dp for the domain alone, and an
+    // AlertDialog on a 320dp screen offers 224dp - so at that size the domain
+    // cannot sit on any line whole, whatever the break point.
+    final style = Theme.of(context).textTheme.bodyLarge;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('$label:'),
+        const SizedBox(height: 2),
+        Directionality(
+          textDirection: TextDirection.ltr,
+          // On one line the runs sit flush and read as one address; when the box
+          // is too narrow the next run drops whole to the next line, at the `@`
+          // or at a dot, and the domain is always shown in full.
+          child: Wrap(
+            children: [
+              for (final run in _runs(email))
+                Text(run, style: style, textAlign: TextAlign.start),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class AdminHierarchyPage extends ConsumerStatefulWidget {
   const AdminHierarchyPage({super.key});
 
@@ -552,7 +629,7 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             return AlertDialog(
-              title: Text('${l10n.adminRole}: $email'),
+              title: AdminRoleEmailTitle(label: l10n.adminRole, email: email),
               content: DropdownButtonFormField<AdminRole>(
                 initialValue: selectedRole,
                 decoration: const InputDecoration(border: OutlineInputBorder()),

@@ -47,14 +47,20 @@ update public.users u set phone=v.phone
  where u.id=v.id;
 update public.users set role='merchant',user_type='merchant',verification_status='approved' where id=(select merch_owner from _t393);
 
--- COUNTRY admin: active admin + descendants assignment on a root region
--- (parent_region_id IS NULL), matching _is_country_admin_uid (356).
-insert into public.regions(id,code,type,name_ar,name_en)
-select region_id,'ZZ393','city','منطقة اختبار 393','zz-test-393-region' from _t393;
+-- COUNTRY admin: active admin + descendants assignment on the platform root,
+-- matching _is_country_admin_uid (356). 1007 refuses a second root region, so
+-- the fixture region hangs under the single root instead of being one, and the
+-- assignment that makes the admin a country admin sits on that root.
+-- The subquery is repeated here rather than factored into a helper on purpose: a shared
+-- helper would have to live in a migration, and a fixture-only function in the schema is
+-- worse than one line repeated.
+insert into public.regions(id,code,type,name_ar,name_en,parent_region_id)
+select region_id,'ZZ393','city','منطقة اختبار 393','zz-test-393-region',
+       (SELECT id FROM public.regions WHERE parent_region_id IS NULL) from _t393;
 insert into public.admin_management(admin_id,supervisor_id,is_active)
 select admin_id,owner_id,true from _t393;
 insert into public.admin_region_assignments(admin_id,region_id,scope)
-select admin_id,region_id,'descendants' from _t393;
+select admin_id,(SELECT id FROM public.regions WHERE parent_region_id IS NULL),'descendants' from _t393;
 
 insert into public.merchants(id,owner_user_id,name,status,is_open,latitude,longitude,delivery_fee)
 select store,merch_owner,'zz-test-393-store','active',true,0,0,15 from _t393;

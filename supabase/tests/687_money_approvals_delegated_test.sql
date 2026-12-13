@@ -74,17 +74,26 @@ BEGIN
     (a1, o, true),
     (a2, a1, true),
     (a3, o, true);
+  -- 1007: one root region only. r1 and r2 are regions an admin is scoped to,
+  -- not the platform root, so they hang under it; r1c stays a child of r1.
+-- The subquery is repeated here rather than factored into a helper on purpose: a shared
+-- helper would have to live in a migration, and a fixture-only function in the schema is
+-- worse than one line repeated.
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES
-    (r1,'T687-1','city','اختبار ٦٨٧',NULL),
+    (r1,'T687-1','city','اختبار ٦٨٧',(SELECT id FROM public.regions WHERE parent_region_id IS NULL)),
     (r1c,'T687-1C','district','اختبار ٦٨٧ج',r1),
-    (r2,'T687-2','city','اختبار ٦٨٧ب',NULL);
+    (r2,'T687-2','city','اختبار ٦٨٧ب',(SELECT id FROM public.regions WHERE parent_region_id IS NULL));
+  -- a1's country status and the assignment the commission-topup list filter
+  -- needs both come from the platform-root block below; here he and a3 are
+  -- scoped to r1, which now hangs under that root.
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by) VALUES
     (a1, r1, 'descendants', o),
     (a2, r1c, 'self', o),
     (a3, r1, 'descendants', o);
-  -- The NULL-region mapping lands on the earliest root (361): the
-  -- country admin needs the codes on the real root too, exactly as on
-  -- prod — and an assignment there, for the commission-topup list filter.
+  -- The NULL-region mapping lands on the platform root (361; 1007 leaves
+  -- exactly one, so the tiebreak is gone): the country admin needs the codes
+  -- on the real root too, exactly as on prod — and an assignment there, for
+  -- the commission-topup list filter.
   SELECT id INTO v_root FROM public.regions
    WHERE parent_region_id IS NULL ORDER BY created_at LIMIT 1;
   IF v_root IS NOT NULL THEN

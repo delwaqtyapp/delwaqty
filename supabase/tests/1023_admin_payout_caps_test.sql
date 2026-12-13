@@ -25,6 +25,7 @@ declare
   v_region uuid := gen_random_uuid();
   v_reg    uuid;
   v_lvl    text;
+  v_root   uuid;
 begin
   insert into auth.users(id,email) select g, g::text||'@x.i' from unnest(array[u_owner,u_m]) g;
   insert into public.users(id,email,role)
@@ -40,8 +41,22 @@ begin
   -- The merchant's region, so the approval has an authority to record. Without
   -- one, 971's approved-region check needs authority_level 'platform' and the
   -- assertion below would pass on the platform branch instead of the region one.
-  insert into public.regions(id,code,type,name_ar,name_en)
-    values (v_region,'1023r','city','1023 region','1023 region');
+  --
+  -- 1007: under the country root, not a second root. This fixture used to insert
+  -- the region with no parent, which made it a rival root beside the seeded 'EG'
+  -- row. Nothing noticed while _ops_scope_region resolved a region-less entity to
+  -- the oldest root and simply picked one; 1007 refuses to pick when two roots
+  -- exist, and this file has exactly such an entity - the pending 7000 request
+  -- written below with no region_authority_id. Production carries one root, so a
+  -- fixture that creates two asserts against a state production cannot be in.
+  select id into v_root from public.regions
+   where parent_region_id is null and type = 'country'
+   order by created_at, id limit 1;
+  if v_root is null then
+    raise exception '1023 fixture: no country root region - 301_geo_seed_01.sql has not run';
+  end if;
+  insert into public.regions(id,code,type,name_ar,name_en,parent_region_id)
+    values (v_region,'1023r','city','1023 region','1023 region', v_root);
   insert into public.user_region_preferences(user_id,region_id,source)
     values (u_m,v_region,'verified');
 

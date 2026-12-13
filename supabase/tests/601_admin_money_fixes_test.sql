@@ -27,6 +27,7 @@ DECLARE
   du2 uuid := gen_random_uuid();   -- driver user of d2 AND a country admin (H1 self-review)
   root uuid := gen_random_uuid();
   child uuid := gen_random_uuid();
+  plat uuid := (SELECT id FROM public.regions WHERE parent_region_id IS NULL); -- the platform root (1007: only one)
   m1  uuid := gen_random_uuid();
   m2  uuid := gen_random_uuid();
   d1  uuid := gen_random_uuid();
@@ -51,11 +52,17 @@ BEGIN
   UPDATE public.users SET role = 'driver' WHERE id = du; -- du2 stays 'admin': the H1 self-review probe needs du2 to pass the country-admin gate (which requires users.role = 'admin'); the driver row d2 still links to du2
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES
     (cg,o,true,o),(ca,o,true,o),(ra,o,true,o),(mu2,o,true,o),(du2,o,true,o);
+  -- 1007: the platform has one root region. Fixture regions hang under it; a
+  -- second root would leave every region-less entity ambiguous and 1007 refuses
+  -- to guess between roots.
+-- The subquery is repeated here rather than factored into a helper on purpose: a shared
+-- helper would have to live in a migration, and a fixture-only function in the schema is
+-- worse than one line repeated.
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES
-    (root,'T601-R','country','اختبار ٦٠١',NULL),
+    (root,'T601-R','governorate','اختبار ٦٠١',plat),
     (child,'T601-C','city','اختبار ٦٠١ ج',root);
   -- 805: admin_review_withdrawal resolves the captain's region from users.region_id,
-  -- and _ops_scope_region falls back to the OLDEST root region, which is not this
+  -- and _ops_scope_region falls back to the platform root, which is not this
   -- test's root. Give both fixture captains the root region explicitly so the gate
   -- resolves to the region cg is actually assigned to: d1's user du for the approve
   -- path, and d2's user du2 for the self-review probe, which otherwise answers
@@ -63,9 +70,12 @@ BEGIN
   -- the 610 M2 note below: once a function is region-scoped, every fixture that
   -- calls it has to set up the region it now needs.
   UPDATE public.users SET region_id = root WHERE id IN (du, du2);
+  -- cg, ca, mu2 and du2 are the country admins: country status is a
+  -- 'descendants' assignment on the root, so theirs sits on the platform root
+  -- now that the fixture regions hang under it. ra stays a sub-region admin.
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope,created_by) VALUES
-    (cg,root,'descendants',o),(ca,root,'descendants',o),
-    (ra,child,'descendants',o),(mu2,root,'descendants',o),(du2,root,'descendants',o);
+    (cg,plat,'descendants',o),(ca,plat,'descendants',o),
+    (ra,child,'descendants',o),(mu2,plat,'descendants',o),(du2,plat,'descendants',o);
   -- 610 M2: payout review is region-scoped and a merchant whose region cannot
   -- be resolved fails closed, so the fixture merchants' owners get a region.
   -- 971: the payout exits read the AUTHORITY helper, which counts only a

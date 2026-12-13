@@ -67,7 +67,8 @@ DECLARE
   a1 uuid := gen_random_uuid();   -- regional admin, scope 'self' on r1
   a2 uuid := gen_random_uuid();   -- subordinate in r1 (VERIFICATION_GRANT holder)
   a5 uuid := gen_random_uuid();   -- subordinate in r1 and r2 (M9 demote target)
-  a9 uuid := gen_random_uuid();   -- country admin, 'descendants' on r1
+  a9 uuid := gen_random_uuid();   -- region-scoped admin, 'descendants' on r1
+  ac uuid := gen_random_uuid();   -- country admin, 'descendants' on the platform root
   c1 uuid := gen_random_uuid();   -- customer (wallet credit target)
   c2 uuid := gen_random_uuid();   -- customer (role grant + app switch target)
   m1 uuid := gen_random_uuid();   -- merchant owner, region r1
@@ -91,31 +92,41 @@ BEGIN
   INSERT INTO auth.users(id,email) VALUES
     (o,'owner610@example.invalid'),(a1,'a1-610@example.invalid'),
     (a2,'a2-610@example.invalid'),(a5,'a5-610@example.invalid'),
-    (a9,'a9-610@example.invalid'),(c1,'c1-610@example.invalid'),
+    (a9,'a9-610@example.invalid'),(ac,'ac-610@example.invalid'),(c1,'c1-610@example.invalid'),
     (c2,'c2-610@example.invalid'),(m1,'m1-610@example.invalid'),
     (m2,'m2-610@example.invalid'),(m3,'m3-610@example.invalid');
   INSERT INTO public.users(id,email,role)
     SELECT id, email, 'customer' FROM auth.users
-    WHERE id IN (o,a1,a2,a5,a9,c1,c2,m1,m2,m3)
+    WHERE id IN (o,a1,a2,a5,a9,ac,c1,c2,m1,m2,m3)
     ON CONFLICT (id) DO NOTHING;
   UPDATE public.users SET role = 'owner' WHERE id = o;
-  UPDATE public.users SET role = 'admin' WHERE id IN (a1,a2,a5,a9);
+  UPDATE public.users SET role = 'admin' WHERE id IN (a1,a2,a5,a9,ac);
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES
-    (a1,o,true,o),(a2,a1,true,o),(a5,a1,true,o),(a9,o,true,o);
+    (a1,o,true,o),(a2,a1,true,o),(a5,a1,true,o),(a9,o,true,o),(ac,o,true,o);
+  -- 1007: one root region only. r1 and r2 are regions an admin is scoped to,
+  -- not the platform root, so they hang under it; r1c stays a child of r1.
+-- The subquery is repeated here rather than factored into a helper on purpose: a shared
+-- helper would have to live in a migration, and a fixture-only function in the schema is
+-- worse than one line repeated.
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES
-    (r1,'T610-1','city','اختبار ١',NULL),
+    (r1,'T610-1','city','اختبار ١',(SELECT id FROM public.regions WHERE parent_region_id IS NULL)),
     (r1c,'T610-1C','district','اختبار ١ج',r1),
-    (r2,'T610-2','city','اختبار ٢',NULL);
+    (r2,'T610-2','city','اختبار ٢',(SELECT id FROM public.regions WHERE parent_region_id IS NULL));
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope,created_by) VALUES
     (a1,r1,'self',o),(a2,r1,'descendants',o),
     (a5,r1,'descendants',o),(a5,r2,'descendants',o),
-    (a9,r1,'descendants',o);
+    (a9,r1,'descendants',o), -- a9 stays region-scoped: 'descendants' on r1 covers r1 and r1c and nothing else.
+    -- ac is the country admin M2 needs: 'descendants' on the platform root is what _is_country_admin_uid
+    -- looks for. It has to be a second actor, because one assignment cannot be both country-level (the
+    -- country gate) and out of scope for a sibling region (the region gate) once there is a single root.
+    (ac,(SELECT id FROM public.regions WHERE parent_region_id IS NULL),'descendants',o);
   -- a1 holds ORDER_VIEW in r1 (the grant L2 lets it delegate from);
   -- a2 holds VERIFICATION_GRANT in r1 (the M3 fail-closed holder);
   -- a9 holds the payout-approval permission in r1.
   INSERT INTO public.admin_permission_grants(admin_id,permission,region_id,granted_by) VALUES
     (a1,'ORDER_VIEW',r1,o),(a2,'VERIFICATION_GRANT',r1,o),
-    (a9,'FINANCIAL_SETTLEMENT_APPROVE',r1,o);
+    (a9,'FINANCIAL_SETTLEMENT_APPROVE',r1,o),
+    (ac,'FINANCIAL_SETTLEMENT_APPROVE',(SELECT id FROM public.regions WHERE parent_region_id IS NULL),o);
   -- merchant regions: m1 -> r1, m2 -> r2, m3 -> none.
   -- 971: the money exits read the AUTHORITY helper, which counts only a
   -- 'verified' row, so the fixture's regions are 'verified' rather than

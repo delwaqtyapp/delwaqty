@@ -1,0 +1,67 @@
+name: Build web
+
+# Nothing in this repository builds for web, and web/ exists. A staging report claimed master was
+# broken in my_service_bookings_page.dart with 22 undefined getters; the run behind it came from a
+# clone with no codegen, because *.freezed.dart is gitignored and every other build here runs
+# build_runner first. So the report was wrong about master and right about this repository: a web
+# build can break and no workflow would notice.
+#
+# This builds web the way the app is actually built - the codegen step first, then the build - on
+# the same Flutter version the APKs use, so a web break is found by the same commit that causes it.
+#
+# It is not a required context yet. It proves green on master first; if it is red, that is a finding
+# about web rather than a reason to remove the workflow.
+
+on:
+  pull_request:
+    paths:
+      - 'lib/**'
+      - 'web/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/build-web.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'lib/**'
+      - 'web/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The same version build-apk.yml pins. A web build on a different SDK proves something about a
+  # toolchain nobody ships.
+  FLUTTER_VERSION: '3.50.1'
+
+jobs:
+  build:
+    name: Build web
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      # Generated sources are gitignored, so a clean clone has none: without this step every
+      # analysis and every build fails on a symbol that exists only after codegen, which is exactly
+      # the false report that prompted this workflow.
+      - name: Codegen
+        run: dart run build_runner build --delete-conflicting-outputs
+      - name: Enable web
+        run: flutter config --enable-web
+      - name: Build web (release)
+        run: flutter build web --release
+      - name: Record what was built
+        run: |
+          du -sh build/web
+          test -f build/web/index.html || { echo "::error::build/web/index.html is missing, so the build produced no entry point"; exit 1; }
+          echo "web build produced $(find build/web -type f | wc -l) files"

@@ -159,6 +159,31 @@ namespace Delwaqty.Pos.Core.Licensing
         }
 
         /// <summary>
+        /// The top-bar badge: the plan word and the days left on it. It asks
+        /// DaysLeft for the number rather than counting for itself, so the badge
+        /// and the strip cannot disagree about the same licence (#1395 fixed the
+        /// strip; the badge kept truncating, so a licence with three hours on it
+        /// read "0 يوم" up top while the strip said one day left).
+        ///
+        /// Grace is "the date has passed", not "the rounded number is negative":
+        /// ceil(-3 hours) is 0, so a negative test would print "0 يوم" for a
+        /// licence that has just run out.
+        /// </summary>
+        public static string LicenceBadge(bool locked, string status, string plan,
+            DateTimeOffset? expiresAt, DateTimeOffset nowUtc)
+        {
+            if (locked)
+            {
+                return status == "suspended" ? "موقوف ⛔" : "منتهي ⛔";
+            }
+            var text = plan == "trial" ? "تجريبي" : "مفعل";
+            var daysLeft = DaysLeft(expiresAt, nowUtc);
+            if (!daysLeft.HasValue) return text;
+            if (!expiresAt.HasValue || expiresAt.Value <= nowUtc) return text + " (منتهي - فترة سماح)";
+            return text + " (" + daysLeft.Value + " يوم)";
+        }
+
+        /// <summary>
         /// The line beside the button, in the mockup's own wording
         /// ("آخر اتصال بالسيرفر: 4 أيام") rather than the lock screen's sentence.
         /// </summary>

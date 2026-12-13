@@ -68,9 +68,16 @@
 
 # 985 requires 984 because 984 installs the return path 985 re-emits, and 985's precondition pins
 # 984's body. It requires 945 because it re-emits pos_create_sale and pins 945's body before it
-# writes. It does NOT declare 856: 856 is deliberately never a registry row, and a line naming it
-# would be a manifest entry for a file this directory does not contain.
-985 requires 984 945
+# writes. It requires 958 because its guard also pins platform_commission_summary at 958's body:
+# without 958 declared, a batch built from these lines stops at 985 with "985 precondition failed:
+# platform_commission_summary is not 958's body", which is what the rehearsal hit until 958 was
+# inserted after 945. 985's own header says the same thing in its first lines - it is numbered
+# above 958 on purpose, because 958 replaces platform_commission_summary too and has to pin its
+# body first - so the manifest line was the only place the order was not written down. It does
+# NOT declare 856: 856 is deliberately never a registry row, so a line naming it would declare a
+# version the registry never records. 856_cashier_returns.sql is in this directory - the omission
+# is about the registry row, not about the file, and the earlier wording said otherwise.
+985 requires 984 945 958
 
 # 999 requires 984 and 985 because it re-emits cashier_return_sale on top of 985's body and rewrites
 # _pos_block_void_returned over 984's; its precondition pins 985's body and refuses on a database

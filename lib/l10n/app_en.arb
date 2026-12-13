@@ -2717,6 +2717,17 @@
       }
     }
   },
+  "confirmWithdrawAmount": "Withdraw {amount} {currency}?",
+  "@confirmWithdrawAmount": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "currency": {
+        "type": "String"
+      }
+    }
+  },
   "confirmBookingMessage": "Confirm booking this service?",
   "addressRequired": "Please enter a delivery address",
   "orderCancelled": "Order cancelled",

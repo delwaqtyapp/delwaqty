@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/provider/financial/presentation/providers/financial_providers.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class DriverTopupRequestPage extends ConsumerStatefulWidget {
@@ -76,7 +77,7 @@ class _DriverTopupRequestPageState
 
   Future<void> _submit() async {
     final l10n = AppLocalizations.of(context);
-    final amount = double.tryParse(_amountController.text);
+    final amount = parseMoneyAmount(_amountController.text);
     if (amount == null || amount <= 0) {
       ScaffoldMessenger.of(context)
           .showTrackedSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));
@@ -87,7 +88,7 @@ class _DriverTopupRequestPageState
       builder: (ctx) => AlertDialog(
         title: Text(l10n.confirmTopUp),
         content: Text(
-          '${amount.toStringAsFixed(2)} ${l10n.currencySymbol} · ${_methodLabel(l10n, _method)}',
+          '${formatGroupedMoney(amount)} ${l10n.currencySymbol} · ${_methodLabel(l10n, _method)}',
         ),
         actions: [
           TextButton(

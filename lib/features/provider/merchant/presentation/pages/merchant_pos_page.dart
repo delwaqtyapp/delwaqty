@@ -21,6 +21,7 @@ import 'package:delwaqty/features/provider/merchant/domain/pos_product_lookup.da
 import 'package:delwaqty/features/provider/merchant/merchant_module.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/barcode_scanner_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 
@@ -156,8 +157,15 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
               'modifier_option_ids': _cartOptionIds[e.key],
           },
       ];
-      final discount = double.tryParse(_discountCtrl.text.trim()) ?? 0;
-      final tendered = double.tryParse(_tenderedCtrl.text.trim());
+      final discount = parseMoneyAmount(_discountCtrl.text, allowZero: true);
+      final tendered = parseMoneyAmount(_tenderedCtrl.text, allowZero: true);
+      if ((_discountCtrl.text.trim().isNotEmpty && discount == null) ||
+          (_tenderedCtrl.text.trim().isNotEmpty && tendered == null)) {
+        ScaffoldMessenger.of(
+          context,
+        ).showTrackedSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));
+        return;
+      }
       // A transfer sale without its reference cannot be verified later:
       // refuse on the till instead of recording an untraceable payment.
       final transferRef = _refCtrl.text.trim();
@@ -180,7 +188,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
           params: {
             'p_merchant_id': merchantId,
             'p_items': items,
-            'p_discount': discount,
+            'p_discount': discount ?? 0,
             'p_payment_method': _paymentMethod,
             if ((_paymentMethod == 'instapay' ||
                     _paymentMethod == 'vodafone_cash') &&
@@ -379,8 +387,8 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
                     isDense: true,
                   ),
                   validator: (v) {
-                    final parsed = double.tryParse((v ?? '').trim());
-                    if (parsed == null || parsed <= 0) {
+                    final parsed = parseMoneyAmount(v ?? '');
+                    if (parsed == null) {
                       return l10nDialog.invalidPrice;
                     }
                     return null;
@@ -436,7 +444,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
       await repo.createProduct(merchantId, {
         'name': name,
         'description': '',
-        'price': double.parse(priceText),
+        'price': parseMoneyAmount(priceText)!,
         'category': '',
         'image_url': '',
         'barcode': barcode,
@@ -874,9 +882,9 @@ class _CartPanel extends StatelessWidget {
     // What the customer actually owes (preview) and what they handed over:
     // the server is the one that refuses a short payment and computes the
     // change, this is only the live preview next to the till.
-    final discount = double.tryParse(discountCtrl.text.trim()) ?? 0;
+    final discount = parseMoneyAmount(discountCtrl.text, allowZero: true) ?? 0;
     final payable = (subtotal - discount).clamp(0, double.infinity);
-    final tendered = double.tryParse(tenderedCtrl.text.trim()) ?? 0;
+    final tendered = parseMoneyAmount(tenderedCtrl.text, allowZero: true) ?? 0;
     final lines = [
       for (final e in cart.entries)
         if (e.value > 0 && byId.containsKey(e.key.split('|').first)) e,

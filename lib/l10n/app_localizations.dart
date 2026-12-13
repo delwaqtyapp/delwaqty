@@ -15404,6 +15404,12 @@ abstract class AppLocalizations {
   /// **'Top up your wallet with {amount} {currency}?'**
   String confirmTopUpMessage(String amount, String currency);
 
+  /// No description provided for @confirmWithdrawAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw {amount} {currency}?'**
+  String confirmWithdrawAmount(String amount, String currency);
+
   /// No description provided for @confirmBookingMessage.
   ///
   /// In en, this message translates to:

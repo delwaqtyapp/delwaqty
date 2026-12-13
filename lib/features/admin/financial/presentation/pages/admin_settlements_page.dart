@@ -9,6 +9,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 
 class AdminSettlementsPage extends ConsumerStatefulWidget {
   const AdminSettlementsPage({super.key});
@@ -127,7 +128,9 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
                 TextField(
                   controller: amountController,
                   decoration: InputDecoration(labelText: l10n.amount),
-                  keyboardType: TextInputType.number,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
@@ -168,8 +171,13 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
             ),
             ElevatedButton(
               onPressed: () {
-                final amt = double.tryParse(amountController.text);
-                if (amt == null || amt <= 0) return;
+                final amt = parseMoneyAmount(amountController.text);
+                if (amt == null) {
+                  ScaffoldMessenger.of(ctx).showTrackedSnackBar(
+                    SnackBar(content: Text(l10n.enterValidAmount)),
+                  );
+                  return;
+                }
                 Navigator.of(ctx).pop(true);
               },
               child: Text(l10n.submit),
@@ -179,7 +187,7 @@ class _AdminSettlementsPageState extends ConsumerState<AdminSettlementsPage> {
       ),
     );
     if (!mounted || result != true) return;
-    final amount = double.tryParse(amountController.text) ?? 0;
+    final amount = parseMoneyAmount(amountController.text) ?? 0;
     if (amount <= 0) return;
     try {
       final res = await ref

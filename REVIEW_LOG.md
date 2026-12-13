@@ -491,3 +491,39 @@ this file — R5).
 ### 2026-12-13 @ c077c8d — fixed (1 file(s))
 
 - `lib/services/admin/admin_providers.dart` — **fixed**: 3 debounced search notifiers never cancelled their Timer on dispose (state write after dispose); added ref.onDispose cancel. Order status buckets verified against orders_status_check
+
+### 2026-12-13 @ 93fdd79 — lib/data batch 1 (coupon repo: braces only)
+
+- `lib/data/datasources/remote/postgrest_escape.dart` — **ok**
+- `lib/data/repositories/favorite_repository_impl.dart` — **ok**
+- `lib/data/repositories/catalog_category_repository_impl.dart` — **ok**
+- `lib/data/datasources/local/shared_preferences_service.dart` — **ok**
+- `lib/data/datasources/local/saved_accounts_store.dart` — **ok**
+- `lib/data/datasources/remote/supabase_catalog_category_data_source.dart` — **ok**
+- `lib/data/repositories/product_repository_impl.dart` — **ok**
+- `lib/data/datasources/remote/supabase_product_images_data_source.dart` — **ok**
+- `lib/data/repositories/coupon_repository_impl.dart` — **ok**
+
+### 2026-12-13 @ 93fdd79 — lib/data batch 2
+
+- `lib/data/repositories/order_repository_impl.dart` — **ok**
+- `lib/data/repositories/supabase_notification_repository_impl.dart` — **ok**
+- `lib/data/repositories/merchant_repository_impl.dart` — **ok**
+- `lib/data/repositories/cached_service_booking_repository.dart` — **ok**
+- `lib/data/datasources/remote/supabase_coupon_data_source.dart` — **ok**
+- `lib/data/datasources/remote/supabase_favorite_data_source.dart` — **ok**
+
+### 2026-12-13 @ 93fdd79 — lib/data batch 3
+
+- `lib/data/repositories/profile_repository_impl.dart` — **ok**
+- `lib/data/repositories/category_repository_impl.dart` — **ok**
+
+### 2026-12-13 @ 93fdd79 — fixed (1 file(s))
+
+- `lib/data/repositories/user_repository_impl.dart` — **fixed**: any profile read error (network, malformed row) fell through to inserting a default profile, surfacing a duplicate-key error instead of the cause; now only PGRST116 (missing row) repairs. Test: test/data/repositories/user_repository_impl_test.dart
+
+### 2026-12-13 @ 93fdd79 — skipped (3 file(s))
+
+- `lib/data/repositories/mock/mock_notification_repository.dart` — **skipped**: test double (no lib/ caller) / generated code
+- `lib/data/models/user_model.g.dart` — **skipped**: test double (no lib/ caller) / generated code
+- `lib/data/models/user_model.freezed.dart` — **skipped**: test double (no lib/ caller) / generated code

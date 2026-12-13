@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T00:27:08Z",
+ "updated_at": "2026-12-13T00:28:07Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -1350,6 +1350,136 @@
    "at": "2026-12-13",
    "head": "c4755cd",
    "note": "email TLD capped at 7 letters rejected valid addresses (.solutions/.technology); now 2-24, test cases added in test/core/validators_test.dart"
+  },
+  "lib/data/datasources/local/saved_accounts_store.dart": {
+   "blob": "45a72af3ebea20c3c7ad793931655cb051c9a572",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/datasources/local/shared_preferences_service.dart": {
+   "blob": "32fece69f2af7e962c6349844058ac3c2483a41e",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/datasources/remote/postgrest_escape.dart": {
+   "blob": "dc262fc306927edfffa1c9e5cd452c6c85b2aa11",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/datasources/remote/supabase_catalog_category_data_source.dart": {
+   "blob": "2c1887bec55107e692b0cf0c5dbdee478a7f28a6",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/datasources/remote/supabase_coupon_data_source.dart": {
+   "blob": "ed4bde548ae50b8b1c010aa2ead7674217278ee5",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/datasources/remote/supabase_favorite_data_source.dart": {
+   "blob": "948034b76c53c597c297caa03acab0ec4d2c7ddf",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/datasources/remote/supabase_product_images_data_source.dart": {
+   "blob": "6840b1203b7fa95e8143d1abeb141c0e64d64d65",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/models/user_model.freezed.dart": {
+   "blob": "87366332e9117d99a4c9fef286b5aa82d2c84bf4",
+   "status": "skipped",
+   "at": "2026-12-13",
+   "head": "93fdd79",
+   "note": "test double (no lib/ caller) / generated code"
+  },
+  "lib/data/models/user_model.g.dart": {
+   "blob": "1d3d8090d99b616ad7e9f33f6d8493d337762c75",
+   "status": "skipped",
+   "at": "2026-12-13",
+   "head": "93fdd79",
+   "note": "test double (no lib/ caller) / generated code"
+  },
+  "lib/data/repositories/cached_service_booking_repository.dart": {
+   "blob": "b5023909822c40979d42a143933a58aa749f23d0",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/repositories/catalog_category_repository_impl.dart": {
+   "blob": "64942cf1c2a885750d83bcbe8b460fd66f7d919c",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/repositories/category_repository_impl.dart": {
+   "blob": "66056e851e902664f37226aed81ac6954e8c0107",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/repositories/coupon_repository_impl.dart": {
+   "blob": "5747124dd3535cc5145caef74370693d2dbcafc7",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/repositories/favorite_repository_impl.dart": {
+   "blob": "17f7c348b5ff8ba13760247190e335aad9476dee",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/repositories/merchant_repository_impl.dart": {
+   "blob": "bb64ef6ded555273c80139e4f7c3c6afd20a4c3b",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/repositories/mock/mock_notification_repository.dart": {
+   "blob": "6f6329d607186cd4fdcc868ab8864057d27fc32e",
+   "status": "skipped",
+   "at": "2026-12-13",
+   "head": "93fdd79",
+   "note": "test double (no lib/ caller) / generated code"
+  },
+  "lib/data/repositories/order_repository_impl.dart": {
+   "blob": "54d353c032d62c74060002bad09b3e0eba2dd221",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/repositories/product_repository_impl.dart": {
+   "blob": "881c10ca51e6397fec571f44b8046cabe4a3d1f6",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/repositories/profile_repository_impl.dart": {
+   "blob": "9353d595baa30628d3d18662403f0dc63654f3b5",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/repositories/supabase_notification_repository_impl.dart": {
+   "blob": "f1c5f66ed1696f69747c07d2e07607261471483f",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "93fdd79"
+  },
+  "lib/data/repositories/user_repository_impl.dart": {
+   "blob": "4eca20e6e375ecd98e60690646e210a7a783c9f4",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "93fdd79",
+   "note": "any profile read error (network, malformed row) fell through to inserting a default profile, surfacing a duplicate-key error instead of the cause; now only PGRST116 (missing row) repairs. Test: test/data/repositories/user_repository_impl_test.dart"
   },
   "lib/features/admin/support_chat/presentation/pages/support_chat_room_page.dart": {
    "blob": "9f0080c006ec1e3d60cfabae352bcb060afd2c40",

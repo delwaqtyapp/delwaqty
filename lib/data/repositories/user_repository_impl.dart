@@ -40,6 +40,7 @@ class UserRepositoryImpl implements UserRepository {
         final model = await _profileDataSource.getProfile(supabaseUser.id);
         return model.toEntity();
       } catch (e) {
+        if (!_isMissingRow(e)) rethrow;
         _logger.w(
           'Profile not found in users table for authenticated user: ${supabaseUser.id}. Creating default profile...',
         );
@@ -63,7 +64,7 @@ class UserRepositoryImpl implements UserRepository {
         return model.toEntity();
       } catch (e) {
         final supabaseUser = _authDataSource.currentSupabaseUser;
-        if (supabaseUser != null && supabaseUser.id == id) {
+        if (_isMissingRow(e) && supabaseUser != null && supabaseUser.id == id) {
           _logger.w(
             'Profile not found in users table for user by ID: $id (matches current user). Creating default profile...',
           );
@@ -122,6 +123,13 @@ class UserRepositoryImpl implements UserRepository {
       throw ServerException(message: e.toString());
     }
   }
+
+  /// Only a genuinely missing row (PostgREST `.single()` on zero rows,
+  /// PGRST116) may be repaired by inserting a default profile. A network
+  /// failure or a malformed row used to fall through to the insert too, and
+  /// the person saw a duplicate-key error instead of the real cause.
+  static bool _isMissingRow(Object error) =>
+      error is sb.PostgrestException && error.code == 'PGRST116';
 
   UserModel _buildDefaultModel(sb.User supabaseUser) {
     final metaType = supabaseUser.userMetadata?['user_type'] as String?;

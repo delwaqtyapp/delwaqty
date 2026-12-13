@@ -9,15 +9,40 @@ target itself: column definitions, constraints, indexes, row-level security and
 its policies, reloptions (the storage and security settings that decide whether
 RLS applies to a view at all), views, functions, and the rows.
 
-WHAT THE ACL SECTION COVERS, AND WHAT IT DOES NOT. Every grant on every table
-and view this dump names is emitted, including the owner's own row and the roles
-that hold no grant, because a dump that lists only what `authenticated` can do
-cannot show that a later migration took something away. Coverage stops there:
-grants on functions, sequences and schemas are not dumped, default privileges
-(pg_default_acl) are not dumped, and nothing outside the schema passed on the
-command line is dumped - auth and storage are out of scope. That is written here
-so a reader does not have to infer it from what is missing: an artifact silent
-about a category reads as an artifact where that category is empty.
+WHAT THE ACL SECTION COVERS, AND WHAT IT DOES NOT. Every relation-level grant on
+every table and view this dump names is emitted, including the owner's own row
+and the roles that hold no grant, because a dump that lists only what
+`authenticated` can do cannot show that a later migration took something away.
+Column grants (pg_attribute.attacl) are emitted as well, and counted in the
+artifact's own `-- SHAPE_DUMP COLUMN ACLS` line, because a grant that names a
+column is not in relacl and is not an object in any count a rehearsal makes.
+
+This paragraph used to say "every grant on every table and view", and that was
+false. Production holds 27 column grants - 11 columns of public.cashier_devices,
+15 of public.merchant_staff, and id on public.products - and `authenticated` has
+no table-level SELECT on the first two, so those column grants are its only read
+path to either table. The artifact that exists to rebuild a target's shape
+produced a database where the cashier app could not read either table, and a
+rehearsal built from it would have shown a failure the target does not have and
+would have been believed, because the artifact is the thing the rehearsal is
+checked against. The list below was written by someone who knew four categories
+they had left out, and there were five:
+check this paragraph against the catalog, not against memory.
+
+Coverage stops at relation and column grants on the tables and views named on
+the command line. Not dumped: grants on functions, sequences, types and domains,
+schemas, databases, languages, foreign servers, large objects, tablespaces and
+parameters (pg_parameter_acl); ownership; default privileges (pg_default_acl);
+and nothing outside the schema passed on the command line - auth and storage are
+out of scope. Not dumped either, as object classes: composite types (only enums
+and domains are), aggregates, window functions and procedures (only plain
+functions), domain constraints, partitioned and foreign tables (only relkind
+'r'), identity columns, column collation and storage, sequence current values
+(no setval is emitted, so a restored sequence restarts at its start),
+publications (Supabase realtime is driven by one), extended statistics,
+comments, and trigger enable state. An artifact silent about a category reads as
+an artifact where that category is empty - and a category missing from this list
+reads as covered, which is the same error one level up.
 
 Read-only. Every query this runs is a catalog or table read; there is no path
 here to a write, and the transport it uses refuses one.
@@ -181,6 +206,28 @@ SELECT c.relname,
   CROSS JOIN LATERAL aclexplode(c.relacl) a
  WHERE n.nspname = %s AND c.relname = ANY(%s) AND c.relkind IN ('r', 'v', 'p', 'm')
  ORDER BY c.relname, 2, 3
+"""
+
+# A grant that names a column lives in pg_attribute.attacl, not in relacl, and
+# the two are not redundant: production holds 27 column grants on two tables
+# where `authenticated` has NO table-level SELECT at all, so the column grants
+# are its only read path to public.cashier_devices and public.merchant_staff.
+# A dump that reads only relacl restores a database where those reads fail, and
+# every object count in the rehearsal still matches, because a column grant is
+# not an object. aclexplode(NULL) returns no rows, so a column with no explicit
+# grant simply does not appear.
+COLUMN_ACLS = """
+SELECT c.relname, a.attname,
+       CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(x.grantee) END,
+       x.privilege_type,
+       x.is_grantable
+  FROM pg_attribute a
+  JOIN pg_class c ON c.oid = a.attrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  CROSS JOIN LATERAL aclexplode(a.attacl) x
+ WHERE n.nspname = %s AND c.relname = ANY(%s)
+   AND a.attnum > 0 AND NOT a.attisdropped
+ ORDER BY c.relname, a.attname, 3, 4
 """
 
 FUNCTIONS = """
@@ -437,6 +484,35 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
                 privilege, quote_ident(schema), quote_ident(relname),
                 "PUBLIC" if grantee == "PUBLIC" else quote_ident(grantee),
                 " WITH GRANT OPTION" if grantable else ""))
+    add("")
+
+    # Column grants, which relacl does not contain and an object count cannot
+    # see. The count line is the artifact's own promise, so a rehearsal can
+    # compare production's 27 against the restore's 27 instead of comparing
+    # nothing and calling it equal.
+    column_acls = list(transport.read_only_rows(
+        COLUMN_ACLS % (quote(schema), sql_array(relations)))) if relations else []
+    column_grants = {}
+    for relname, column, grantee, privilege, grantable in column_acls:
+        column_grants.setdefault(relname, []).append((column, grantee, privilege, grantable))
+    add("-- SHAPE_DUMP COLUMN ACLS grants=%d relations=%d"
+        % (len(column_acls), len(column_grants)))
+    for relname in sorted(column_grants):
+        by_grantee = {}
+        for column, grantee, privilege, grantable in column_grants[relname]:
+            by_grantee.setdefault(grantee, {}).setdefault(
+                privilege + ("*" if grantable else ""), []).append(column)
+        add("-- COLUMN ACL %s.%s: %s" % (
+            schema, relname,
+            "; ".join("%s=%s" % (grantee, ",".join(
+                "%s(%s)" % (privilege, ",".join(sorted(columns)))
+                for privilege, columns in sorted(privileges.items())))
+                for grantee, privileges in sorted(by_grantee.items()))))
+    for relname, column, grantee, privilege, grantable in sorted(column_acls):
+        add("GRANT %s (%s) ON TABLE %s.%s TO %s%s;" % (
+            privilege, quote_ident(column), quote_ident(schema), quote_ident(relname),
+            "PUBLIC" if grantee == "PUBLIC" else quote_ident(grantee),
+            " WITH GRANT OPTION" if grantable else ""))
     add("")
 
     for name, definition in transport.read_only_rows(FUNCTIONS % (quote(schema), sql_array(functions))):

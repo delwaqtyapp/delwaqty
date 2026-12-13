@@ -4,10 +4,13 @@ name: Migration number guard
 # settle by itself: both files survive the merge, and the chain then applies two
 # migrations under one number in filename order. This job fails on that.
 #
-# It does not fail on a migration numbered below master's high-water mark. That
-# is not a duplicate, it is the merge-time rule working, and the number is
-# reassigned as part of the merge (CONTRIBUTING.md, "Migration numbers are
-# assigned at merge, not in the PR").
+# The second job fails on a migration numbered at or below the highest number in
+# the base tree. That number is never applied by any route: tool/apply_migration.py
+# refuses a file at or below the registry high-water, the chain runner refuses it,
+# and `supabase db push` skips it without --include-all. A green build on such a
+# file is a green build on something that cannot ship, which is how 175 open
+# branches came to carry work that can never land. The check reads the tree, not a
+# database, so it cannot go stale.
 
 on:
   pull_request:
@@ -16,6 +19,8 @@ on:
       # The guard reads migrations only. Test filenames are descriptive and are
       # not policed here: see the note in tool/test_number_collisions.txt.
       - 'tool/check_migration_numbers.py'
+      - 'tool/check_migration_highwater.sh'
+      - 'tool/test_check_migration_highwater.sh'
       - '.github/workflows/migration-number-guard.yml'
 
 permissions:
@@ -39,3 +44,24 @@ jobs:
         run: python3 tool/check_migration_numbers.py --self-test
       - name: Check supabase/migrations
         run: python3 tool/check_migration_numbers.py
+
+  highwater:
+    # The name is the required context. It says what it means so nobody reads a
+    # green here as anything about the file's content.
+    name: Migration number is above the tree's highest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The logic lives in a script, not inline, so its failure paths can be tested: a git
+      # call that fails must fail the job, never be read as "no migration". This step
+      # proves that with a stub git before the real one runs.
+      - name: Self-test the high-water guard
+        run: bash tool/test_check_migration_highwater.sh
+      - name: Refuse a migration numbered at or below the base tree's highest
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash tool/check_migration_highwater.sh

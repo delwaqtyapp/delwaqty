@@ -391,13 +391,14 @@ class _HeroImage extends StatelessWidget {
 // Chat is not here: it lives inside the side menu (see _homeDrawerEntries).
 // ---------------------------------------------------------------------------
 
-/// The side-menu entries for the home header: every registered drawer entry,
-/// plus the support chat with its unread badge. The chat module registers no
-/// drawer entry of its own, so the entry is added here to keep the move
-/// inside the home files; its lasting home is
-/// SupportChatModule.drawerEntries. Note the menu panel does not render
-/// [DrawerEntry.badgeStream] yet (the notifications entry has the same gap),
-/// so the badge shows once the panel learns to render it.
+/// The side-menu entries for the home header: every registered drawer entry.
+/// The support chat entry comes from SupportChatModule.drawerEntries (the
+/// module registers it, so it shows in every drawer); the manual entry below
+/// is only a fallback for a build where the module is not registered, and
+/// the dedup guard returns the registered entries unchanged while it is.
+/// Note the menu panel does not render [DrawerEntry.badgeStream] yet (the
+/// notifications entry has the same gap), so the badge shows once the panel
+/// learns to render it.
 List<DrawerEntry> _homeDrawerEntries() {
   final entries = [...FeatureRegistry.instance.allDrawerEntries];
   if (entries.any((entry) => entry.id == 'support_chat')) return entries;

@@ -16,6 +16,7 @@ const _directionsApiUrl =
 const _placesApiUrl =
     'https://maps.googleapis.com/maps/api/place/nearbysearch/json';
 const _staticMapBaseUrl = 'https://maps.googleapis.com/maps/api/staticmap';
+final _htmlTag = RegExp(r'<[^>]+>');
 
 class MapsServiceImpl implements MapsService {
   MapsServiceImpl() {
@@ -61,7 +62,10 @@ class MapsServiceImpl implements MapsService {
     for (final step in route['legs'][0]['steps']) {
       steps.add(
         RouteStep(
-          instruction: step['html_instructions'].replaceAll('<[^>]+>', ''),
+          instruction: (step['html_instructions'] ?? '').toString().replaceAll(
+            _htmlTag,
+            '',
+          ),
           distanceMetres: _parseDouble(step['distance']['value']),
           duration: Duration(seconds: _parseInt(step['duration']['value'])),
           startLocation: GeoLocation(
@@ -130,6 +134,7 @@ class MapsServiceImpl implements MapsService {
           'key': _googleMapsApiKey,
         },
       ),
+      headers: await androidMapsCertHeaders(),
     );
 
     if (response.statusCode != 200) {
@@ -149,8 +154,8 @@ class MapsServiceImpl implements MapsService {
           id: result['place_id'],
           name: result['name'],
           location: GeoLocation(
-            latitude: geometry['lat'],
-            longitude: geometry['lng'],
+            latitude: _parseDouble(geometry['lat']),
+            longitude: _parseDouble(geometry['lng']),
           ),
           type: result['types'].isNotEmpty
               ? result['types'].firstWhere(
@@ -158,14 +163,16 @@ class MapsServiceImpl implements MapsService {
                   orElse: () => result['types'][0] ?? '',
                 )
               : '',
-          rating: _parseDouble(result['rating']),
+          rating: result['rating'] == null
+              ? null
+              : _parseDouble(result['rating']),
           distanceMetres: _calculateDistance(
             location.latitude,
             location.longitude,
-            (geometry['lat'] as num).toDouble(),
-            (geometry['lng'] as num).toDouble(),
+            _parseDouble(geometry['lat']),
+            _parseDouble(geometry['lng']),
           ),
-          isOpenNow: result['opening_hours']?['open_now'] ?? false,
+          isOpenNow: result['opening_hours']?['open_now'] as bool?,
         ),
       );
     }
@@ -229,12 +236,12 @@ class MapsServiceImpl implements MapsService {
   ) {
     // Haversine formula
     const r = 6371e3; // Earth radius in metres
-    final dLat = (lat2 - lat1) * 3.14159 / 180;
-    final dLon = (lon2 - lon1) * 3.14159 / 180;
+    final dLat = (lat2 - lat1) * pi / 180;
+    final dLon = (lon2 - lon1) * pi / 180;
     final a =
         sin(dLat / 2) * sin(dLat / 2) +
-        cos(lat1 * 3.14159 / 180) *
-            cos(lat2 * 3.14159 / 180) *
+        cos(lat1 * pi / 180) *
+            cos(lat2 * pi / 180) *
             sin(dLon / 2) *
             sin(dLon / 2);
     final c = 2 * asin(sqrt(a));

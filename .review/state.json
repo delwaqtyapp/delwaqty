@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T00:25:36Z",
+ "updated_at": "2026-12-13T00:27:08Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -1358,6 +1358,19 @@
    "head": "c4755cd",
    "note": "dispose() used ref (Riverpod: ref is already disposed there) to clear typing; now a closure captured when typing is sent clears it. Only dispose/_notifyTyping read in full."
   },
+  "lib/services/admin/admin_providers.dart": {
+   "blob": "20c59c3a6da5a941cc04dfc812d28333a934b090",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "c077c8d",
+   "note": "3 debounced search notifiers never cancelled their Timer on dispose (state write after dispose); added ref.onDispose cancel. Order status buckets verified against orders_status_check"
+  },
+  "lib/services/admin/admin_service.dart": {
+   "blob": "79e051529cd8f1811b65e085722384c2bafcf8da",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "c077c8d"
+  },
   "lib/services/admin/provider_pricing_pager.dart": {
    "blob": "b8fafda65c25515fa0f4dfd936aa14050a7da092",
    "status": "ok",
@@ -1394,11 +1407,31 @@
    "at": "2026-12-13",
    "head": "a223ed9"
   },
+  "lib/services/maps/maps_service_impl.dart": {
+   "blob": "fe25252398a27822774a1996eab123b9102e66ca",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "c077c8d",
+   "note": "HTML tags never stripped from route steps (replaceAll got a String, not a RegExp); pi approximated 3.14159; Places call lacked Android cert headers; int lat/lng crashed (cast); missing rating/open_now reported as 0/false instead of null. Test added: test/services/maps/maps_service_impl_test.dart"
+  },
   "lib/services/ota/min_version_gate.dart": {
    "blob": "ac674c3a41ce3f2bf2214ca77d097eb930ed50fd",
    "status": "ok",
    "at": "2026-12-13",
    "head": "a223ed9"
+  },
+  "lib/services/ota/ota_update_dialog.dart": {
+   "blob": "a8394c4da925c11258a73a61a8503cb0238ec4cb",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "c077c8d"
+  },
+  "lib/services/ota/ota_update_manager.dart": {
+   "blob": "ba05910cf1de4f8963e2d53e6fc20fafbd75299b",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "c077c8d",
+   "note": "manifest apk name was joined into a cache path/URL unchecked (../ traversal); now isSafeOtaAssetName gate + test test/services/ota/ota_asset_name_test.dart"
   },
   "lib/services/push_notification/device_identity.dart": {
    "blob": "0781f918f91ecf7fe4bc3b2ca8e57d5210cb6a31",

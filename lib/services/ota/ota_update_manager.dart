@@ -177,6 +177,13 @@ Future<OtaCheckResult> checkForOtaUpdate(AppFlavor flavor) async {
   );
 }
 
+/// A manifest asset name is joined to the cache directory and to the release
+/// URL, so it must be a bare `.apk` file name: no separators, no `..`, no
+/// query. Anything else is refused before a byte is written.
+bool isSafeOtaAssetName(String name) =>
+    RegExp(r'^[A-Za-z0-9][A-Za-z0-9._+-]*\.apk$').hasMatch(name) &&
+    !name.contains('..');
+
 /// Result of [downloadLatestApk]: either a verified APK on disk or an error
 /// code (`missing_checksum`, `checksum_mismatch`, or null for a plain
 /// network failure).
@@ -214,7 +221,7 @@ Future<OtaDownloadResult> downloadLatestApk(
         ? await fetchOtaManifestForTag(tag)
         : null;
     final channel = offered?.channel ?? manifest?.forFlavor(flavor);
-    if (channel == null || channel.apk.isEmpty) {
+    if (channel == null || !isSafeOtaAssetName(channel.apk)) {
       return const OtaDownloadResult();
     }
 

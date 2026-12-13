@@ -471,3 +471,23 @@ this file — R5).
 ### 2026-12-13 @ a223ed9 — fixed (1 file(s))
 
 - `lib/services/push_notification/push_notification_service.dart` — **fixed**: (1) _activeFlavor was set only when push permission was granted, so with permission denied the driver/merchant/provider apps dropped every realtime in-app notification addressed to them; now set first. (2) realtime notifications channel now filtered server-side by user_id. (3) logout teardown (heartbeat, realtime, bound user) moved to finally so a failed deactivate RPC cannot leave them running
+
+### 2026-12-13 @ c077c8d — fixed (1 file(s))
+
+- `lib/services/maps/maps_service_impl.dart` — **fixed**: HTML tags never stripped from route steps (replaceAll got a String, not a RegExp); pi approximated 3.14159; Places call lacked Android cert headers; int lat/lng crashed (cast); missing rating/open_now reported as 0/false instead of null. Test added: test/services/maps/maps_service_impl_test.dart
+
+### 2026-12-13 @ c077c8d — fixed (1 file(s))
+
+- `lib/services/ota/ota_update_manager.dart` — **fixed**: manifest apk name was joined into a cache path/URL unchecked (../ traversal); now isSafeOtaAssetName gate + test test/services/ota/ota_asset_name_test.dart
+
+### 2026-12-13 @ c077c8d — lib/services ota dialog
+
+- `lib/services/ota/ota_update_dialog.dart` — **ok**
+
+### 2026-12-13 @ c077c8d — ok (1 file(s))
+
+- `lib/services/admin/admin_service.dart` — **ok**
+
+### 2026-12-13 @ c077c8d — fixed (1 file(s))
+
+- `lib/services/admin/admin_providers.dart` — **fixed**: 3 debounced search notifiers never cancelled their Timer on dispose (state write after dispose); added ref.onDispose cancel. Order status buckets verified against orders_status_check

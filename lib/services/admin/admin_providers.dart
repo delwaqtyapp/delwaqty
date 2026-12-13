@@ -122,7 +122,10 @@ class AdminMerchantsSearchNotifier extends Notifier<String> {
   Timer? _debounce;
 
   @override
-  String build() => '';
+  String build() {
+    ref.onDispose(() => _debounce?.cancel());
+    return '';
+  }
 
   void update(String value) {
     _debounce?.cancel();
@@ -194,7 +197,10 @@ class AdminOrdersSearchNotifier extends Notifier<String> {
   Timer? _debounce;
 
   @override
-  String build() => '';
+  String build() {
+    ref.onDispose(() => _debounce?.cancel());
+    return '';
+  }
 
   void update(String value) {
     _debounce?.cancel();
@@ -299,7 +305,10 @@ class AdminDriversSearchNotifier extends Notifier<String> {
   Timer? _debounce;
 
   @override
-  String build() => '';
+  String build() {
+    ref.onDispose(() => _debounce?.cancel());
+    return '';
+  }
 
   void update(String value) {
     _debounce?.cancel();

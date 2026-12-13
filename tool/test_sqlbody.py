@@ -486,6 +486,112 @@ class GroupK(unittest.TestCase):
             sb.replace_pairs(block)
         self.assertIn("assigned to 'v_src'", str(caught.exception))
 
+    def test_a_rewrite_in_a_case_else_branch_refuses(self):
+        # The ELSE twin of the fixture above. The walk out of the ELSE branch stops at
+        # the THEN in front of it, so the assignment was never found and the rewrite
+        # was dropped: zero pairs, the same answer a clean block reports.
+        block = ("BEGIN\n"
+                 "  v_src := CASE WHEN v_x THEN 'y' ELSE replace(v_src, 'a', 'b') END;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("line 2", str(caught.exception))
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_rewrite_in_a_later_when_branch_refuses(self):
+        block = ("BEGIN\n"
+                 "  v_src := CASE WHEN v_x THEN 'y' WHEN v_z THEN replace(v_src, 'a', 'b')\n"
+                 "                ELSE 'w' END;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_rewrite_in_a_simple_case_else_branch_refuses(self):
+        block = ("BEGIN\n"
+                 "  v_src := CASE v_x WHEN 1 THEN 'y' ELSE replace(v_src, 'a', 'b') END;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_rewrite_in_a_nested_case_else_branch_refuses(self):
+        block = ("BEGIN\n"
+                 "  v_src := CASE WHEN v_x THEN CASE WHEN v_z THEN 'y'\n"
+                 "                                  ELSE replace(v_src, 'a', 'b') END\n"
+                 "                ELSE 'w' END;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_parenthesised_case_else_rewrite_refuses(self):
+        block = ("BEGIN\n"
+                 "  v_src := CASE WHEN v_x THEN 'y' ELSE (replace(v_src, 'a', 'b')) END;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_case_else_rewrite_wrapped_in_a_call_refuses(self):
+        block = ("BEGIN\n"
+                 "  v_src := coalesce(CASE WHEN v_x THEN 'y'\n"
+                 "                         ELSE replace(v_src, 'a', 'b') END, v_src);\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_case_else_rewrite_wrapped_in_upper_refuses(self):
+        block = ("BEGIN\n"
+                 "  v_src := CASE WHEN v_x THEN 'y' ELSE upper(replace(v_src, 'a', 'b')) END;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("upper()", str(caught.exception))
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_case_else_rewrite_stored_by_select_into_refuses(self):
+        block = ("BEGIN\n"
+                 "  SELECT CASE WHEN v_x THEN 'y' ELSE replace(v_src, 'a', 'b') END\n"
+                 "    INTO v_src;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("INTO", str(caught.exception))
+
+    def test_a_rewrite_in_an_if_else_is_a_pair(self):
+        # The control the branch refusal must not swallow: statement-level ELSE holds
+        # plain assignments, and a plain assignment is a pair wherever it sits.
+        block = ("BEGIN\n"
+                 "  IF v_x THEN\n"
+                 "    v_src := 'y';\n"
+                 "  ELSE\n"
+                 "    v_src := replace(v_src, 'a', 'b');\n"
+                 "  END IF;\n"
+                 "END")
+        pairs = sb.replace_pairs(block)
+        self.assertEqual(1, len(pairs))
+        self.assertEqual(("a", "b"), (pairs[0].anchor, pairs[0].replacement))
+
+    def test_a_rewrite_in_a_statement_case_else_is_a_pair(self):
+        block = ("BEGIN\n"
+                 "  CASE WHEN v_x THEN\n"
+                 "    v_src := 'y';\n"
+                 "  ELSE\n"
+                 "    v_src := replace(v_src, 'a', 'b');\n"
+                 "  END CASE;\n"
+                 "END")
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_a_case_measurement_is_not_a_refusal(self):
+        # A CASE inside length() measures a body; the replace() in its ELSE branch is
+        # measured, not written, so it stays neither a pair nor a refusal.
+        block = ("BEGIN\n"
+                 "  v_cnt := length(CASE WHEN v_x THEN 'y' ELSE replace(v_def, 'a', '') END);\n"
+                 "END")
+        self.assertEqual([], sb.replace_pairs(block))
+
     def test_a_replace_stored_by_select_into_refuses(self):
         block = "BEGIN\n  SELECT replace(v_src, 'a', 'b') INTO v_src;\nEND"
         with self.assertRaises(sb.SqlBodyError) as caught:

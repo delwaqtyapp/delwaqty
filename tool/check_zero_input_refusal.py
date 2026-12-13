@@ -47,6 +47,10 @@ TABLE = {
     'tool/check_ci_lists.py': ['--workflow-dir', '{root}'],
     'tool/check_honest_state.py': ['--file', '{root}/AGENTS.md'],
     'tool/check_cron_reschedule.py': ['--root', '{root}'],
+    # Reads the changed files, one per line, from stdin. The probe runs it
+    # with no arguments, so its stdin is the probe's empty stdin - that is
+    # the empty input, and it must refuse it, not pass on nothing.
+    'tool/check_dart_changes.py': [],
     'tool/check_merchant_insert_arity.py': ['{root}'],
     'tool/check_migration_filenames.py': ['--dir', '{root}'],
     'tool/check_migration_numbers.py': ['--dir', '{root}'],
@@ -85,6 +89,12 @@ TABLE = {
     # because the tree is not its input; the API is. Its own --self-test covers
     # the case where a baseline exists but records nothing.
     'tool/check_required_contexts.py': ['--baseline', '{root}/none.txt'],
+    # Compares the staging edge-function inventory with the repository.
+    # Pointed at an inventory file that is not there (in a tree with no
+    # functions either) it refuses rather than passing over nothing:
+    # "no supabase/functions/ under ...", exit 2.
+    'tool/check_staging_edge_functions.py': ['--inventory', '{root}/none.json',
+                                              '--root', '{root}'],
 }
 
 TRACEBACK = 'Traceback (most recent call last)'

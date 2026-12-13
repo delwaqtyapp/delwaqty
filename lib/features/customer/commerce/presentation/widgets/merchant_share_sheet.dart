@@ -210,7 +210,7 @@ class MerchantShareSheet extends StatelessWidget {
             ),
           ),
           Image.asset(
-            'assets/egypt/genie/merchant_store.webp',
+            'assets/egypt/genie/scene_carry_order.webp',
             height: _genieHeight,
             semanticLabel: merchant.name,
           ),

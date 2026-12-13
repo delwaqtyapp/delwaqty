@@ -213,7 +213,7 @@ void main() {
       await tester.runAsync(() async {
         final context = tester.element(find.byType(MerchantDetailPage));
         await precacheImage(
-          const AssetImage('assets/egypt/genie/merchant_store.webp'),
+          const AssetImage('assets/egypt/genie/scene_carry_order.webp'),
           context,
         );
       });

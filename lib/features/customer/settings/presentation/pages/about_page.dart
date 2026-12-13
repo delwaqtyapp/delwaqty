@@ -127,7 +127,7 @@ class _AboutPageState extends ConsumerState<AboutPage> {
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(22),
                       child: Image.asset(
-                        'assets/logo app/logo.webp',
+                        'assets/branding/logo_icon.webp',
                         width: 64,
                         height: 64,
                         fit: BoxFit.contain,

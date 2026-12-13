@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:delwaqty/core/theme/app_theme.dart';
+import 'package:delwaqty/core/theme/home_glass.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -219,6 +220,7 @@ Widget _app({
   AuthStateNotifier? auth,
   Size size = const Size(360, 780),
   double scale = 1,
+  bool photoBackground = false,
 }) {
   return ProviderScope(
     overrides: _overrides(auth ?? _GuestAuth()),
@@ -235,10 +237,28 @@ Widget _app({
         child: Builder(
           builder: (context) => Scaffold(
             body: SingleChildScrollView(
-              child: ColoredBox(
-                color: Theme.of(context).scaffoldBackgroundColor,
-                child: const HomeTopArea(),
-              ),
+              // photoBackground: the landmark photo behind the whole top
+              // area, so the panel glass renders over it instead of a
+              // flat colour (acceptance gate, #1764). Day = pyramids,
+              // night = Cairo Tower.
+              child: photoBackground
+                  ? Stack(
+                      children: [
+                        Positioned.fill(
+                          child: Image.asset(
+                            HomeGlass.backgroundAsset(
+                              dark ? Brightness.dark : Brightness.light,
+                            ),
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        const HomeTopArea(),
+                      ],
+                    )
+                  : ColoredBox(
+                      color: Theme.of(context).scaffoldBackgroundColor,
+                      child: const HomeTopArea(),
+                    ),
             ),
           ),
         ),
@@ -336,6 +356,151 @@ void main() {
       );
     });
   }
+
+  // The glass is only provable over the landmark photos: the panel is
+  // real glass (blur + translucent tint), and over a flat background
+  // the goldens above cannot show it. Day = pyramids, night = Cairo
+  // Tower (acceptance gate, #1764). The whole screen is captured so
+  // the photo behind the panel is in the image.
+  for (final dark in [false, true]) {
+    testWidgets(
+      'search panel glass over landmark photo (${dark ? 'night' : 'day'})',
+      (tester) async {
+        setGoldenViewport(tester, size: const Size(360, 780));
+        await tester.pumpWidget(
+          _app(locale: 'ar', dark: dark, photoBackground: true),
+        );
+        await tester.runAsync(() async {
+          await precacheImage(
+            AssetImage(
+              HomeGlass.backgroundAsset(
+                dark ? Brightness.dark : Brightness.light,
+              ),
+            ),
+            tester.element(find.byType(HomeTopArea)),
+          );
+        });
+        await tester.pump(const Duration(milliseconds: 50));
+        await _openPanel(tester);
+        await _typeQuery(tester, 'بيتزا');
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(Scaffold),
+          matchesGoldenFile(
+            'goldens/home_search_panel_glass_ar_${dark ? 'dark' : 'light'}.png',
+          ),
+        );
+      },
+    );
+  }
+
+  // The 320dp / text scale 2 tall frame was byte-identical to the
+  // 320s2 panel frame (md5 f61bb1a0eebe062b4f1ec52997215eff, both
+  // 320x604) three closes in a row: the panel is 604 tall, so a
+  // 1200-tall viewport renders the same image. Test and golden
+  // deleted; the rect assertion + the full-screen frame are the CTA
+  // evidence. No tall EN frame either (same duplicate).
+
+  // Full-screen frame at 320dp / text scale 2 (ar, light): the whole
+  // Scaffold, not the panel — so the CTA's position relative to the
+  // viewport is in the image. For the eye only; the requirement is the
+  // rect assertion, not this frame (acceptance gate, #1764).
+  testWidgets('search panel full screen at 320dp text scale 2 (ar)', (
+    tester,
+  ) async {
+    setGoldenViewport(tester, size: const Size(320, 700));
+    await tester.pumpWidget(
+      _app(locale: 'ar', dark: false, size: const Size(320, 700), scale: 2),
+    );
+    await _openPanel(tester);
+    await _typeQuery(tester, 'بيتزا');
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/home_search_panel_320s2_full_ar_light.png'),
+    );
+  });
+
+  // Glass over the night photo in English (dark): the PR has
+  // glass_ar_dark and glass_ar_light only; EN dark is the problem area
+  // (acceptance gate, #1764).
+  testWidgets('search panel glass over landmark photo (en night)', (
+    tester,
+  ) async {
+    setGoldenViewport(tester, size: const Size(360, 780));
+    await tester.pumpWidget(
+      _app(locale: 'en', dark: true, photoBackground: true),
+    );
+    await tester.runAsync(() async {
+      await precacheImage(
+        AssetImage(HomeGlass.backgroundAsset(Brightness.dark)),
+        tester.element(find.byType(HomeTopArea)),
+      );
+    });
+    await tester.pump(const Duration(milliseconds: 50));
+    await _openPanel(tester);
+    await _typeQuery(tester, 'pizza');
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/home_search_panel_glass_en_dark.png'),
+    );
+  });
+
+  // Glass over the day photo in English (light): the PR has
+  // glass_ar_light and glass_en_dark only; EN light closes the set
+  // (acceptance gate, #1764).
+  testWidgets('search panel glass over landmark photo (en day)', (
+    tester,
+  ) async {
+    setGoldenViewport(tester, size: const Size(360, 780));
+    await tester.pumpWidget(
+      _app(locale: 'en', dark: false, photoBackground: true),
+    );
+    await tester.runAsync(() async {
+      await precacheImage(
+        AssetImage(HomeGlass.backgroundAsset(Brightness.light)),
+        tester.element(find.byType(HomeTopArea)),
+      );
+    });
+    await tester.pump(const Duration(milliseconds: 50));
+    await _openPanel(tester);
+    await _typeQuery(tester, 'pizza');
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/home_search_panel_glass_en_light.png'),
+    );
+  });
+
+  // Filled primary button in dark mode: the button's background is the
+  // theme primary (brandViolet after the revert) and its label is white
+  // onPrimary in labelLarge (14sp, w500 — medium, not bold). The ratio
+  // is measured from the rendered pixels, not guessed (acceptance gate,
+  // #1764).
+  testWidgets('filled primary button (dark)', (tester) async {
+    setGoldenViewport(tester, size: const Size(360, 780));
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.darkTheme(fontFamily: 'Cairo'),
+        home: Scaffold(
+          body: Center(
+            child: FilledButton(
+              onPressed: () {},
+              child: const Text('تأكيد الطلب'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/primary_filled_button_dark.png'),
+    );
+  });
 
   testWidgets('search panel results at text scale 1.3', (tester) async {
     setGoldenViewport(tester, size: const Size(360, 780));

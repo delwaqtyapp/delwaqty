@@ -57,6 +57,19 @@ void main() {
         expect(parseMoneyAmount(s), isNull, reason: s);
       }
     });
+    test('mixed separators with a separator inside a group are refused, never throw', () {
+      // Regression (HOLD on #1932): _thousandsDigits joined groups without
+      // checking they were digits, so '1.0,000.50' built '1.0000' and
+      // int.parse threw FormatException inside build instead of refusing.
+      for (final s in [
+        '1.0,000.50',
+        '1,0.000,50',
+        '1.2,345.67',
+        '1,2.345,67',
+      ]) {
+        expect(parseMoneyAmount(s), isNull, reason: s);
+      }
+    });
     test('zero, negatives, junk and exponents are refused', () {
       for (final s in ['', '0', '0,00', '-5', 'abc', '1e9', 'NaN', '+5']) {
         expect(parseMoneyAmount(s), isNull, reason: s);

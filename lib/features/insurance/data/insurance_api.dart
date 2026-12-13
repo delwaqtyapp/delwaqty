@@ -17,6 +17,15 @@ String insuranceErrorText(AppLocalizations l10n, Object? e) {
   final code = e is InsuranceException ? e.code : '';
   return switch (code) {
     'INSURANCE_DISABLED' => l10n.insInsuranceIsStoppedRightNow,
+    // 1171 and 1235: the money refusals answer ok=false with a switch code instead of
+    // reporting success. Without a case here both fell through to the generic sentence,
+    // which is how a merchant refused for insurance read "Something went wrong. Try
+    // again." until this landed. The captain code has no call site yet - driver_accept_batch
+    // and driver_reserve_for_order are not wired in the app - so that case is mapped ahead
+    // of its caller rather than after a report. One sentence covers both sides: the person
+    // refused is being told the switch is closed, which is the same fact from either chair.
+    'CAPTAIN_INSURANCE_OFF' => l10n.insInsuranceIsStoppedRightNow,
+    'MERCHANT_INSURANCE_OFF' => l10n.insInsuranceIsStoppedRightNow,
     'INVALID_AMOUNT' => l10n.insTheAmountIsNotValid,
     'PROOF_REQUIRED' => l10n.insAddTheTransferScreenshotFirst,
     'INVALID_PROOF' => l10n.insTheTransferImageWasNot,

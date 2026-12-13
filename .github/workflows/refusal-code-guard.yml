@@ -1,0 +1,50 @@
+name: Refusal code guard
+
+# A refusal code with no client case does not fail: every error-text switch in the app
+# ends in a default branch, so an unmapped code renders the generic sentence and nobody
+# notices. MERCHANT_INSURANCE_OFF shipped that way in #1344 - the merchant was refused
+# because the insurance switch is closed and read "Something went wrong. Try again."
+# while the sentence he needed was already in the app, mapped for another code.
+#
+# This job reads the codes supabase/migrations can answer with and requires each one to
+# be either named under lib/ or recorded in tool/refusal_code_baseline.txt. The baseline
+# is the codes that were unmapped when the guard landed, recorded as they stand and not
+# audited. It only shrinks: a new code is red until someone maps it or writes down why it
+# may fall through, and a line whose code is now mapped, or that no migration produces any
+# more, is red until deleted. The comparison is membership, never counts, so landing a
+# migration does not touch the file.
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'lib/**'
+      - 'tool/check_refusal_code_mapping.py'
+      - 'tool/refusal_code_baseline.txt'
+      - '.github/workflows/refusal-code-guard.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'supabase/migrations/**'
+      - 'lib/**'
+      - 'tool/check_refusal_code_mapping.py'
+      - 'tool/refusal_code_baseline.txt'
+
+permissions:
+  contents: read
+
+jobs:
+  codes:
+    name: Every refusal code is mapped in the client or recorded in the baseline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The guard reads only the checked out tree, which on a pull_request is the
+          # PR's merge commit: PR-controlled code. No step here runs an authenticated
+          # git command.
+          persist-credentials: false
+      - name: Self-test the guard, red cases included
+        run: python3 tool/check_refusal_code_mapping.py --self-test
+      - name: Check refusal codes
+        run: python3 tool/check_refusal_code_mapping.py

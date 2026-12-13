@@ -1,0 +1,176 @@
+name: Chain pre-image capture (manual)
+
+# WHY THIS FILE IS ON MASTER
+#
+# The capture job itself lives on the branch that needs it, and GitHub will not dispatch a
+# workflow_dispatch workflow that is not on the default branch - the API answers 404. This file
+# is the dispatchable entry point: it is manual only, it checks out the branch named in the
+# `ref` input, and it echoes that ref and the commit it landed on so a run against a branch can
+# never be read as a run against master.
+#
+# WHAT IT CAPTURES, AND WHY
+#
+# A rollback has to restore the state immediately before its own file, and the only trustworthy
+# source for that state is a database where every file below it has actually run. The capture
+# applies the chain up to a named mark, then writes pg_get_functiondef plus a pins line
+# (md5(prosrc) and length(prosrc)) for each requested function. Those are the two things a
+# rollback embeds and compares. A function that does not exist at the mark fails the job rather
+# than producing a short artifact that looks complete.
+#
+# The six functions defaulted below are the bodies 1055's rollback restores, per
+# supabase/rollback/1055_payout_debit_on_paid_rollback.sql lines 26-30. A capture covering five
+# of them would be a rollback that refuses for one function while claiming to be complete.
+#
+# LIFETIME. This file exists to be dispatched once. Its artifact gets embedded in 1055's
+# rollback, and it should be deleted when that lands: a second copy of the capture logic on
+# master is drift waiting to happen, and the only reason the copy is acceptable is that it is
+# temporary. The branch's own copy keeps its single workflow_dispatch trigger and is not turned
+# into a reusable workflow for this.
+#
+# ON THE PINS. length(prosrc) here runs against the local stack, which is UTF-8, so the counts
+# it emits are characters, not bytes, and agree with the convention every pin in this chain
+# already uses. A non-UTF8 database would count bytes and silently disagree; that is why 1055's
+# refusal test treats a non-UTF8 database as an environment failure rather than a result.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch or tag to capture from'
+        required: true
+        default: 'mig/1013-payout-debit'
+      mark:
+        description: 'Highest migration number to apply, e.g. 1023'
+        required: true
+        default: '1023'
+      functions:
+        description: 'Comma-separated function signatures to capture'
+        required: true
+        default: 'public.merchant_request_payout(numeric,uuid,text),public.merchant_request_cash_payout(numeric,text,uuid),public.admin_review_payout(uuid,boolean,text),public.admin_mark_payout_paid(uuid,text),public.admin_reverse_payout(uuid,text),public.admin_list_payout_requests()'
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    name: capture at ${{ inputs.mark }} from ${{ inputs.ref }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: State the ref and the mark before anything runs
+        env:
+          REF: ${{ inputs.ref }}
+          MARK: ${{ inputs.mark }}
+        run: |
+          set -euo pipefail
+          case "$MARK" in
+            ''|*[!0-9]*) echo "::error::mark must be a migration number, got '$MARK'"; exit 1;;
+          esac
+          echo "ref requested: $REF"
+          echo "mark requested: $MARK"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+
+      - name: Confirm what was actually checked out
+        id: checked_out
+        env:
+          REF: ${{ inputs.ref }}
+          MARK: ${{ inputs.mark }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          echo "checked out $REF at $sha"
+          if [ "$(git rev-parse --abbrev-ref HEAD)" = "HEAD" ]; then
+            echo "detached at $sha (input was a tag or sha)"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "ref=$REF sha=$sha mark=$MARK" > "$RUNNER_TEMP/capture-source.txt"
+          {
+            echo "### Pre-image capture"
+            echo ""
+            echo "- ref requested: \`$REF\`"
+            echo "- commit checked out: \`$sha\`"
+            echo "- migration mark: \`$MARK\`"
+            echo ""
+            echo "This run captured from the ref above, not from master."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+
+      - name: Hide every migration above the mark
+        env:
+          MARK: ${{ inputs.mark }}
+        run: |
+          set -euo pipefail
+          mark=$((10#$MARK))
+          mkdir -p "$RUNNER_TEMP/above"
+          moved=0
+          for f in supabase/migrations/[0-9]*_*.sql; do
+            [ -e "$f" ] || continue
+            num=${f##*/}; num=${num%%_*}
+            case "$num" in ''|*[!0-9]*) continue;; esac
+            if [ "$((10#$num))" -gt "$mark" ]; then
+              mv "$f" "$RUNNER_TEMP/above/"
+              moved=$((moved + 1))
+            fi
+          done
+          echo "hid $moved migration file(s) numbered above $mark"
+          if [ "$moved" -gt 0 ]; then ls "$RUNNER_TEMP/above" | head -20; fi
+
+      - name: Start the stack and apply the chain up to the mark
+        run: tool/start_local_db.sh --debug
+
+      - name: Capture the functions
+        env:
+          FUNCTIONS: ${{ inputs.functions }}
+          MARK: ${{ inputs.mark }}
+        run: |
+          set -euo pipefail
+          DB=postgresql://postgres:postgres@localhost:54322/postgres
+          out="$RUNNER_TEMP/capture"
+          mkdir -p "$out"
+          : > "$out/pins.txt"
+          : > "$out/functions.txt"
+          n=0
+          IFS=',' read -ra list <<< "$FUNCTIONS"
+          for raw in "${list[@]}"; do
+            sig="$(printf '%s' "$raw" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            [ -n "$sig" ] || continue
+            n=$((n + 1))
+            name="$(printf '%s' "$sig" | sed -e 's/^public\.//' -e 's/(.*//')"
+            if [ -z "$(psql "$DB" -tA -v ON_ERROR_STOP=1 -v sig="$sig" -c "select to_regprocedure(:'sig')")" ]; then
+              echo "::error::no function $sig exists at migration mark $MARK; nothing was captured for it"
+              exit 1
+            fi
+            psql "$DB" -tA -v ON_ERROR_STOP=1 -v sig="$sig" \
+              -c "select pg_get_functiondef(:'sig'::regprocedure)" > "$out/$name.sql"
+            psql "$DB" -tA -v ON_ERROR_STOP=1 -v sig="$sig" \
+              -c "select :'sig' || '|' || md5(prosrc) || '|' || length(prosrc) from pg_proc where oid = :'sig'::regprocedure" \
+              >> "$out/pins.txt"
+            printf '%s\n' "$sig" >> "$out/functions.txt"
+          done
+          if [ "$n" -eq 0 ]; then echo "::error::no functions were requested"; exit 1; fi
+          echo "captured $n function(s) at mark $MARK"
+          {
+            echo ""
+            echo "Captured $n function(s):"
+            echo ""
+            while IFS= read -r sig; do echo "- \`$sig\`"; done < "$out/functions.txt"
+            echo ""
+            echo "Pins (signature | md5(prosrc) | length(prosrc)):"
+            echo ""
+            echo '```'
+            cat "$out/pins.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preimage-at-${{ inputs.mark }}-${{ steps.checked_out.outputs.sha }}
+          path: ${{ runner.temp }}/capture
+          if-no-files-found: error

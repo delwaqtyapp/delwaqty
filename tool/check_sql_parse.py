@@ -120,8 +120,14 @@ def main(argv):
         sys.stderr.write('check_sql_parse: %d of %d file(s) failed to parse (%.1fs)\n'
                          % (failures, len(paths), took))
         return 1
-    print('check_sql_parse: %d file(s) parse as SQL and PL/pgSQL (%.1fs, %d known parser limit(s))'
-          % (len(paths), took, excused))
+    # The scope is part of the count. The tree holds 1317 .sql files and this reads two
+    # directories of it, so "724 file(s) parse" without them is a true number that invites the
+    # wrong conclusion - the money lane quoted 726 on a branch with two more migrations and it
+    # looked like drift until the directories were named.
+    named = argv[1:]
+    scope = (' + '.join(DEFAULT_DIRS)) if not named else ('the tree, plus %d named path(s)' % len(named))
+    print('check_sql_parse: %d file(s) parse as SQL and PL/pgSQL under %s (%.1fs, %d known parser '
+          'limit(s))' % (len(paths), scope, took, excused))
     return 0
 
 

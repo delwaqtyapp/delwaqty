@@ -1730,6 +1730,12 @@ abstract class AppLocalizations {
   /// **'Total, delivery included'**
   String get totalIncludesDelivery;
 
+  /// No description provided for @deliveryFeeIncluded.
+  ///
+  /// In en, this message translates to:
+  /// **'Includes {amount} delivery fee'**
+  String deliveryFeeIncluded(String amount);
+
   /// No description provided for @creditCard.
   ///
   /// In en, this message translates to:

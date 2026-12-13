@@ -854,6 +854,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get totalIncludesDelivery => 'Total, delivery included';
 
   @override
+  String deliveryFeeIncluded(String amount) {
+    return 'Includes $amount delivery fee';
+  }
+
+  @override
   String get creditCard => 'Credit Card';
 
   @override

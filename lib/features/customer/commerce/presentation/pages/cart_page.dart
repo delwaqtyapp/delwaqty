@@ -17,6 +17,8 @@ import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
+import 'package:delwaqty/shared/widgets/summary_row.dart';
 
 final _cartFutureProvider = Provider<AsyncValue<List<Cart>>>((ref) {
   return ref.watch(cartProvider);
@@ -611,11 +613,19 @@ class _CartItemCard extends ConsumerWidget {
                         );
                   },
                 ),
-                const Spacer(),
-                Text(
-                  '${formatMoney(lineTotal)} ${l10n.egp}',
-                  style: AppTextStyles.price.copyWith(
-                    color: colorScheme.primary,
+                // The stepper is a fixed width; the line total takes what
+                // is left and scales down rather than running under the +
+                // button (it did, by 18px at 320dp with 2x text).
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: ReadableFitText(
+                      '${formatMoney(lineTotal)} ${l10n.egp}',
+                      atomic: true,
+                      style: AppTextStyles.price.copyWith(
+                        color: colorScheme.primary,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -688,21 +698,14 @@ class _SummaryRow extends StatelessWidget {
     final colorScheme = context.colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style:
-                (isBold ? AppTextStyles.titleMedium : AppTextStyles.bodyMedium)
-                    .copyWith(color: colorScheme.onSurface),
-          ),
-          Text(
-            value,
-            style: (isBold ? AppTextStyles.price : AppTextStyles.bodyMedium)
-                .copyWith(color: color ?? colorScheme.onSurface),
-          ),
-        ],
+      child: SummaryRow(
+        label: label,
+        value: value,
+        labelStyle:
+            (isBold ? AppTextStyles.titleMedium : AppTextStyles.bodyMedium)
+                .copyWith(color: colorScheme.onSurface),
+        valueStyle: (isBold ? AppTextStyles.price : AppTextStyles.bodyMedium)
+            .copyWith(color: color ?? colorScheme.onSurface),
       ),
     );
   }

@@ -83,11 +83,40 @@ class _DriverDeliveryDetailPageState
       builder: (_) => const DeliveryHandoffInputDialog(pickup: true),
     );
     if (otp == null || otp.length != 6) return;
-    await _run(
-      () => ref
-          .read(deliveryRepositoryProvider)
-          .startDelivery(order.id, driverId, otp),
+    // 1375: at a shop with an active cashier device the server refuses the
+    // OTP start; the captain is told why and taken straight to the pickup QR
+    // the cashier scans, instead of being left with a refusal and no way on.
+    Object? useCashierQr;
+    await _run(() async {
+      final repo = ref.read(deliveryRepositoryProvider);
+      try {
+        await repo.startDelivery(order.id, driverId, otp);
+      } catch (e) {
+        if (!isUseCashierQrScanError(e)) rethrow;
+        useCashierQr = e;
+      }
+    });
+    if (useCashierQr == null) return;
+    if (!mounted) return;
+    final message = appErrorText(context, useCashierQr);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showTrackedSnackBar(SnackBar(content: Text(message)));
+    await _openPickupQr(order.id);
+  }
+
+  /// Opens the captain's pickup QR (1375). The page closes with true once the
+  /// cashier's scan has started the delivery; the order is refreshed either
+  /// way, since the captain may also have backed out after a scan.
+  Future<void> _openPickupQr(String rideId) async {
+    final started = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => CaptainPickupQrPage(rideId: rideId)),
     );
+    if (!mounted) return;
+    ref.invalidate(deliveryOrderByIdProvider(rideId));
+    if (started != true) return;
+    final message = AppLocalizations.of(context).pickupQrStarted;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showTrackedSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _confirmAndCancel(DeliveryOrder order) async {
@@ -668,21 +697,7 @@ class _DriverDeliveryDetailPageState
                   // there, so the QR is the way in.
                   if (status == 'matched' || status == 'arrived')
                     FilledButton(
-                      onPressed: _busy
-                          ? null
-                          : () async {
-                              await Navigator.of(context).push<void>(
-                                MaterialPageRoute(
-                                  builder: (_) =>
-                                      CaptainPickupQrPage(rideId: order.id),
-                                ),
-                              );
-                              if (mounted) {
-                                ref.invalidate(
-                                  deliveryOrderByIdProvider(order.id),
-                                );
-                              }
-                            },
+                      onPressed: _busy ? null : () => _openPickupQr(order.id),
                       child: Text(l10n.pickupQrShow),
                     ),
                   if (status == 'inTrip')

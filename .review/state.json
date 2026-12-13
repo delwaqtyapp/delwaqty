@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T10:30:13Z",
+ "updated_at": "2026-12-13T10:55:32Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -1115,10 +1115,11 @@
    "head": "c4755cd"
   },
   "lib/core/errors/app_error_text.dart": {
-   "blob": "fdd6416b528db9ef9482148f820b48a96b1ea840",
-   "status": "ok",
+   "blob": "f0eed0bbac888e6f6a224747d486b551535a4719",
+   "status": "fixed",
    "at": "2026-12-13",
-   "head": "4cdb4f9"
+   "head": "1422f04",
+   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
   },
   "lib/core/errors/commission_rate_reporting.dart": {
    "blob": "52792ac962808708ae0ca3c788bc9267aa922f70",
@@ -1515,6 +1516,62 @@
    "at": "2026-12-13",
    "head": "c4755cd",
    "note": "dispose() used ref (Riverpod: ref is already disposed there) to clear typing; now a closure captured when typing is sent clears it. Only dispose/_notifyTyping read in full."
+  },
+  "lib/features/customer/delivery/data/datasources/remote/supabase_delivery_data_source.dart": {
+   "blob": "4d2288aaad7caba1c5e8138d0f86aeeab9302f56",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+  },
+  "lib/features/driver/presentation/pages/captain_pickup_qr_page.dart": {
+   "blob": "dbe21d606281097df54fc36ac158597ac4cecb06",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "2e086fb",
+   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
+  },
+  "lib/features/driver/presentation/pages/driver_delivery_detail_page.dart": {
+   "blob": "028334ec0e058848e3840cc445f2c16819c1b602",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "79610fe",
+   "note": "dart format: single-line forms for the OTP start and snackbars"
+  },
+  "lib/l10n/app_ar.arb": {
+   "blob": "71dc61bb50d440e085826387db23614e9310f4c7",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "2e086fb",
+   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
+  },
+  "lib/l10n/app_en.arb": {
+   "blob": "3983c6e6071829d57101395714edba87d18dfa92",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "2e086fb",
+   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
+  },
+  "lib/l10n/app_localizations.dart": {
+   "blob": "1229eec632b2a84d91831589df49c25da1db7cd7",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "2e086fb",
+   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
+  },
+  "lib/l10n/app_localizations_ar.dart": {
+   "blob": "352e0ae2f95bc8bb862f0bbc6efd9181e4d2fb09",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "2e086fb",
+   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
+  },
+  "lib/l10n/app_localizations_en.dart": {
+   "blob": "100bc7d80fca8823a4ded619c28d7dfa1f779916",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "2e086fb",
+   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
   },
   "lib/services/admin/admin_providers.dart": {
    "blob": "20c59c3a6da5a941cc04dfc812d28333a934b090",
@@ -2577,6 +2634,13 @@
    "at": "2026-12-13",
    "head": "c4755cd",
    "note": "binary asset (image/font/media); not reviewable as text"
+  },
+  "test/features/driver/captain_pickup_qr_test.dart": {
+   "blob": "8946ed287c393cbc92da5932c78b575a340f2730",
+   "status": "ok",
+   "at": "2026-12-13",
+   "head": "2e086fb",
+   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
   },
   "test/features/driver/goldens/cash_collected_done_ar.png": {
    "blob": "b637fa9fca190665fad7490753800acc3ebb50e3",

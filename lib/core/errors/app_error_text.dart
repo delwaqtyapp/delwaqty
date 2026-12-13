@@ -326,14 +326,28 @@ String adminActionErrorMessage(AppLocalizations l10n, Object? error) {
 /// Delivery-lifecycle RPCs (driver_arrive, start_trip, complete_delivery,
 /// complete_delivery_no_code) reject a suspended or banned captain with the
 /// machine reason driver_not_operational; give the captain a sentence instead
-/// of the generic "something went wrong".
+/// of the generic "something went wrong". start_trip also refuses the OTP
+/// start at a shop whose cashier starts deliveries (1375,
+/// USE_CASHIER_QR_SCAN): the captain is told to show the pickup QR.
 String? _driverLifecycleErrorText(AppLocalizations l10n, Object? error) {
   final raw = (_readStringField(error, 'message') ?? error.toString())
       .toLowerCase();
   if (raw.contains('driver_not_operational')) {
     return l10n.driverNotOperational;
   }
+  if (raw.contains('use_cashier_qr_scan')) {
+    return l10n.pickupQrUseCashierScan;
+  }
   return null;
+}
+
+/// True when start_trip refused the captain's OTP start because the shop has
+/// an active cashier device (1375): the cashier scans the captain's pickup QR
+/// there instead. Matched by text, like the other lifecycle reasons, so the
+/// display layer needs no import of the delivery data source.
+bool isUseCashierQrScanError(Object? error) {
+  final message = _readStringField(error, 'message') ?? error.toString();
+  return message.toUpperCase().contains('USE_CASHIER_QR_SCAN');
 }
 
 /// Server machine codes with their own localized sentence, matched by

@@ -5659,6 +5659,19 @@
   "pickupQrNotYours": "This delivery is not assigned to you.",
   "pickupQrNoRide": "There is no active delivery to start right now.",
   "pickupQrSuspended": "Your account is suspended right now, so this delivery cannot start.",
+  "pickupQrUseCashierScan": "This shop starts the delivery from its cashier. Show the pickup QR to the cashier to scan.",
+  "pickupQrOrderNotFound": "The order for this delivery was not found.",
+  "pickupQrExpiresIn": "The QR expires in {time}",
+  "@pickupQrExpiresIn": {
+    "description": "Countdown under the pickup QR; time is minutes:seconds",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "pickupQrExpired": "This QR expired. Create a new one and show it to the cashier.",
+  "pickupQrStarted": "The delivery started.",
   "pharmacyLicenseTitle": "Pharmacy license",
   "pharmacyLicenseOpen": "Pharmacy license",
   "pharmacyLicenseIntro": "Only a pharmacy with an approved license proof may sell medicine or use the cashier for it. Submit your license proof here; approval opens the gate, and a rejection tells you why.",

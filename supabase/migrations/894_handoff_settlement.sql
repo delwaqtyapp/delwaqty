@@ -48,29 +48,57 @@
 -- Lock order (review on #759). Two pairs of functions took the same two rows in
 -- opposite order, which is a deadlock, and a deadlock in settlement holds a
 -- wallet lock while it hangs. One global order, highest first:
---   driver_obligations, driver_insurance_accounts,
+--   orders, driver_obligations, driver_insurance_accounts,
 --   driver_insurance_reservations, direct_handoffs,
 --   merchant_commission_accounts, driver_commission_accounts,
 --   platform_commissions.
--- The settlement paths take it in that order: captain_confirm_remittance_qr,
--- merchant_stop_remittance, admin_settle_from_insurance and
--- captain_confirm_delivery_code each take the obligations row, then the
--- insurance pair, then the handoff row. A path that takes the handoff row
--- before the insurance pair is the reversal this order exists to prevent.
--- This order is not yet taken by confirm_handoff (it takes the handoff row
--- before the insurance pair); the fix is in flight, and this line goes with it.
+-- A row earlier in that list is taken before a row later in it, always, and a
+-- path that needs a later row takes the earlier ones first even when it will not
+-- use them until the end. A path that takes the handoff row before the insurance
+-- pair is the reversal this order exists to prevent.
+-- What each path takes, as it stands in this deploy set:
+--   merchant_stop_remittance and admin_settle_from_insurance take the orders
+--   row, then the obligation, then the insurance pair. Both are 749's bodies on
+--   master: 907 renames merchant_stop_remittance to five arguments and inserts
+--   its expected-captain guard, but the lock order it runs is still 749's.
+--   captain_confirm_remittance_qr and captain_confirm_delivery_code take the
+--   obligation, then the insurance pair, then the handoff row; the QR scan does
+--   not take the orders row yet, and that gap is named in 913's header.
+--   confirm_handoff takes the orders row, the obligation, the insurance account,
+--   the reservation and then the handoff row.
+-- This file's first revision patched confirm_handoff to take the obligation and
+-- then the handoff row, and only reached the insurance account inside the
+-- settlement block: the reversal above, in the one function this file rewrites.
+-- The header said so and the body did it anyway. The body now takes the order.
+-- The first revision did hold the orders row, but it reached it at the end,
+-- through the poster on its way to the merchant wallet: held for the last third
+-- of the transaction instead of the first. Holding a row is not the same as
+-- holding it first, so the order the markers come out in is the check, and it
+-- has to be strictly ascending: orders, obligation, account, reservation,
+-- handoff row, settle, release.
 -- Inside the insurance pair the account row comes before the reservation row:
 -- 749's rule for every helper in it, and 877's for the release. This list had
 -- those two the wrong way round until it was corrected here.
 -- supabase/harness/877_lock_order_harness.sh proves the pair by probing it from
 -- a third session while the release is blocked.
--- confirm_handoff used to take the handoff row first and the obligation second;
--- the QR scan, stop_remittance and admin_settle_from_insurance take the
--- obligation first and touch the handoff last. confirm_handoff now takes the
--- obligation first too. The wallet pair is fixed in the poster, which every one
--- of these paths calls: it now takes the merchant wallet before the driver
--- wallet, and stop_remittance and admin_settle_from_insurance already take the
--- merchant wallet first through _merchant_cash_credit.
+-- The wallet pair is fixed in the poster, which every one of these paths calls:
+-- it takes the merchant wallet before the driver wallet, and stop_remittance and
+-- admin_settle_from_insurance already take the merchant wallet first through
+-- _merchant_cash_credit.
+--
+-- ORDER BY does not buy the lock order here, and the reason is not the one this
+-- paragraph used to give. PostgreSQL sorts before it locks - the plan is
+-- LockRows over Sort, so the rows are locked in the sorted sequence and not in
+-- scan order - but a sort is not stable, so rows that share the ordering key
+-- come back in an order nothing pins: a different plan on the other session (an
+-- index scan on one side, a sort on the other) or a row written between the two
+-- scans can hand the two sessions opposite orders for the same keys.
+-- `WHERE driver_id = ANY(...) ORDER BY driver_id FOR UPDATE` orders by the
+-- captain, a captain holds several of these rows, and so the keys are not
+-- unique and the order is not fixed. A multi-row lock is one statement per row,
+-- in ascending key order, the way 907's Cycle B does it: that holds whatever
+-- the keys are. Ordering by a unique, immutable key inside one statement would
+-- fix the order as well; these rows are keyed by captain, so it does not.
 
 -- ── the producer ───────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public._cash_handoff_from_goods_obligation()
@@ -101,11 +129,25 @@ DO $handoff$
 DECLARE
   v_def text;
   v_a_decl constant text := $q$DECLARE h public.direct_handoffs%ROWTYPE; v_uid uuid := auth.uid(); v_is_m boolean; v_is_d boolean;$q$;
-  -- the handoff row is taken after the obligation, never before: the obligation
-  -- is the money row and every settlement path starts there
+  -- the handoff row is taken after the obligation and after the insurance pair,
+  -- never before: the obligation is the money row and every settlement path
+  -- starts there
   v_a_lock constant text := $q$  SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;$q$;
-  v_r_lock constant text := $q$  PERFORM 1 FROM public.driver_obligations
+  v_r_lock constant text := $q$  -- 894: the global order, taken in full before the handoff row. The captain is
+  -- written on the handoff row and nowhere else this function can reach before
+  -- locking, so it is read unlocked here; the handoff row itself is taken under
+  -- its own lock at the end of this block, with the two checked against each
+  -- other by the confirmation below.
+  SELECT driver_id INTO v_drv FROM public.direct_handoffs WHERE order_id = p_order_id;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  PERFORM 1 FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  PERFORM 1 FROM public.driver_obligations
    WHERE order_id = p_order_id AND kind = 'goods' FOR UPDATE;
+  IF v_drv IS NOT NULL THEN
+    PERFORM 1 FROM public.driver_insurance_accounts WHERE driver_id = v_drv FOR UPDATE;
+    PERFORM 1 FROM public.driver_insurance_reservations
+     WHERE order_id = p_order_id AND driver_id = v_drv FOR UPDATE;
+  END IF;
   SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE;$q$;
   v_r_decl constant text := $q$DECLARE h public.direct_handoffs%ROWTYPE; v_uid uuid := auth.uid(); v_is_m boolean; v_is_d boolean;
   v_state text; v_ob_id uuid; v_ob_amount numeric; v_drv uuid;   -- 894$q$;
@@ -208,7 +250,25 @@ BEGIN
     v_bad := array_append(v_bad, 'the cash handoff producer trigger is missing');
   END IF;
   IF position('kind = ''goods'' FOR UPDATE' in v_def) = 0 THEN
-    v_bad := array_append(v_bad, 'confirm_handoff does not take the obligation before the handoff row');
+    v_bad := array_append(v_bad, 'confirm_handoff does not lock the goods obligation');
+  END IF;
+  IF position('FROM public.orders WHERE id = p_order_id FOR UPDATE' in v_def) = 0 THEN
+    v_bad := array_append(v_bad, 'confirm_handoff does not take the orders row');
+  ELSIF position('FROM public.orders WHERE id = p_order_id FOR UPDATE' in v_def)
+        > position('PERFORM 1 FROM public.driver_obligations' in v_def) THEN
+    v_bad := array_append(v_bad, 'confirm_handoff takes the obligation before the orders row');
+  END IF;
+  IF position('driver_insurance_accounts WHERE driver_id = v_drv FOR UPDATE' in v_def) = 0 THEN
+    v_bad := array_append(v_bad, 'confirm_handoff does not lock the insurance account');
+  ELSIF position('driver_insurance_accounts WHERE driver_id = v_drv FOR UPDATE' in v_def)
+        > position('SELECT * INTO h FROM public.direct_handoffs' in v_def) THEN
+    v_bad := array_append(v_bad, 'confirm_handoff takes the handoff row before the insurance account');
+  END IF;
+  IF position('FROM public.driver_insurance_reservations' in v_def) = 0 THEN
+    v_bad := array_append(v_bad, 'confirm_handoff does not lock the insurance reservation');
+  ELSIF position('FROM public.driver_insurance_reservations' in v_def)
+        > position('SELECT * INTO h FROM public.direct_handoffs' in v_def) THEN
+    v_bad := array_append(v_bad, 'confirm_handoff takes the handoff row before the insurance reservation');
   END IF;
   IF position('the merchant wallet is the higher-ranked lock' in v_post) = 0 THEN
     v_bad := array_append(v_bad, 'the poster does not take the merchant wallet before the driver wallet');

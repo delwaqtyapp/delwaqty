@@ -182,6 +182,10 @@ DECLARE
   v_ins integer := position('driver_insurance_accounts WHERE driver_id = v_drv FOR UPDATE' in v_h);
   v_settle integer := position('public._749_settle_obligation' in v_h);
   v_rel integer := position('public._driver_insurance_release' in v_h);
+  v_ord integer := position('FROM public.orders WHERE id = p_order_id FOR UPDATE' in v_h);
+  v_ob integer := position('PERFORM 1 FROM public.driver_obligations' in v_h);
+  v_res integer := position('FROM public.driver_insurance_reservations' in v_h);
+  v_hand integer := position('SELECT * INTO h FROM public.direct_handoffs' in v_h);
 BEGIN
   ASSERT v_settle > 0, '894: confirm_handoff no longer settles through _749_settle_obligation';
   ASSERT v_ins > 0, '894: confirm_handoff does not lock the captain''s insurance account before it settles';
@@ -189,5 +193,15 @@ BEGIN
     '894: confirm_handoff takes the commission account first (insurance at ' || v_ins ||
     ', settle at ' || v_settle || '), the opposite of the QR path';
   ASSERT v_rel > 0, '894: confirm_handoff no longer releases the captain''s insurance hold';
+  -- The handoff row is the last of the five, and the order row is the first.
+  -- A body that takes the handoff row before the pair is the reversal 894's
+  -- header names; the two-session run in the PR is what shows the locks, this
+  -- is what keeps the sequence from drifting back.
+  ASSERT v_ord > 0 AND v_ob > 0 AND v_ord < v_ob,
+    '894: confirm_handoff does not take the orders row before the goods obligation';
+  ASSERT v_res > 0 AND v_hand > 0 AND v_res < v_hand,
+    '894: confirm_handoff takes the handoff row before the insurance reservation';
+  ASSERT v_ins < v_hand,
+    '894: confirm_handoff takes the handoff row before the insurance account';
 END $$;
 ROLLBACK;

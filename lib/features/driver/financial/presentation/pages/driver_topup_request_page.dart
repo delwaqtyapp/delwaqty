@@ -77,8 +77,11 @@ class _DriverTopupRequestPageState
 
   Future<void> _submit() async {
     final l10n = AppLocalizations.of(context);
+    // parseMoneyAmount refuses empty, non-numeric and non-finite
+    // spellings (NaN, Infinity), zero and negatives with null, so
+    // nothing invalid reaches the dialog or the RPC (#1342).
     final amount = parseMoneyAmount(_amountController.text);
-    if (amount == null || amount <= 0) {
+    if (amount == null || !amount.isFinite || amount <= 0) {
       ScaffoldMessenger.of(context)
           .showTrackedSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));
       return;

@@ -99,8 +99,11 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
       return;
     }
 
+    // parseMoneyAmount refuses empty, non-numeric and non-finite
+    // spellings (NaN, Infinity), zero and negatives with null, so
+    // nothing invalid reaches the dialog or the RPC (#1342).
     final amount = parseMoneyAmount(_amountController.text);
-    if (amount == null || amount <= 0) {
+    if (amount == null || !amount.isFinite || amount <= 0) {
       AppSnackbar.info(context, message: l10n.enterValidAmount);
       return;
     }

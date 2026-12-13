@@ -121,6 +121,36 @@ void main() {
     });
   });
 
+  group('topup field contract (#1932 reconciled with #1342)', () {
+    test('a thousands amount typed in a topup field reads as typed', () {
+      expect(parseMoneyAmount('1,000'), 1000);
+      expect(parseMoneyAmount('0,50'), 0.5);
+    });
+    test('non-finite spellings are refused, never sent', () {
+      for (final s in ['NaN', 'Infinity', '-Infinity', '+Infinity']) {
+        expect(parseMoneyAmount(s), isNull, reason: s);
+      }
+    });
+    test('zero and negatives are refused', () {
+      for (final s in ['0', '0.00', '0,00', '-5', '-0.01']) {
+        expect(parseMoneyAmount(s), isNull, reason: s);
+      }
+    });
+    test('exponents and more than two decimals do not transfer', () {
+      for (final s in ['1e9', '12.345', '0,500']) {
+        expect(parseMoneyAmount(s), isNull, reason: s);
+      }
+    });
+    test('every accepted amount is finite and positive', () {
+      for (final s in ['1,000', '0,50', '12.5', '999,999,999']) {
+        final amount = parseMoneyAmount(s);
+        expect(amount, isNotNull, reason: s);
+        expect(amount!.isFinite, isTrue, reason: s);
+        expect(amount > 0, isTrue, reason: s);
+      }
+    });
+  });
+
   group('formatGroupedMoney', () {
     test('groups thousands and keeps piastres', () {
       expect(formatGroupedMoney(1000), '1,000');

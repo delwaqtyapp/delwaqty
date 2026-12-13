@@ -23,6 +23,8 @@ DECLARE
   v_p     uuid := gen_random_uuid();
   v_op    uuid := gen_random_uuid();
   v_res   jsonb;
+  v_p2    uuid;
+  v_op2   uuid;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (v_owner, v_owner::text||'@example.invalid'),
                                           (v_staff_user, v_staff_user::text||'@example.invalid')
@@ -155,6 +157,55 @@ BEGIN
   ASSERT (SELECT shelf_qty FROM public.products WHERE id = v_p) = 8
      AND (SELECT store_qty FROM public.products WHERE id = v_p) = 0,
     '983: shelf + store must still equal the total after the sale';
+  -- ── the over-stock sale ──────────────────────────────────────────────────
+  -- The finding this case closes: a sale of 3 against a stock of 2 must be refused and must
+  -- leave the number at 2. It is the same door as the sale above - staff_create_walk_in_sale,
+  -- the till a merchant actually sells from - and nothing drove it over its stock before now.
+  -- The sale row is inserted before the stock is taken, so the refusal has to undo the whole
+  -- transaction, not only the decrement: this asserts the row is not left behind either.
+  v_p2  := gen_random_uuid();
+  v_op2 := gen_random_uuid();
+  INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
+    VALUES (v_p2, v_mer, 'zz983w two left', 20, true, 2);
+
+  PERFORM set_config('request.jwt.claim.sub', v_staff_user::text, true);
+  v_err := NULL; v_state := NULL;
+  BEGIN
+    v_res := public.staff_create_walk_in_sale(
+               jsonb_build_array(jsonb_build_object('product_id', v_p2, 'qty', 3)),
+               jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 60)),
+               v_op2);
+  EXCEPTION WHEN OTHERS THEN
+    v_err := SQLERRM; v_state := SQLSTATE;
+  END;
+
+  ASSERT v_err IS NOT NULL,
+    format('983: a walk-in sale of 3 against a stock of 2 was not refused at all, it returned %s', v_res::text);
+  -- The refusal can come from two layers on this build: the till's own guarded decrement
+  -- ('insufficient stock for %'), or the ledger underneath it ('INSUFFICIENT_STOCK: asked %,
+  -- found %'). Either is a refusal a merchant can act on, so the assertion is the property -
+  -- refused, and the message names the shortage - not which layer spoke.
+  ASSERT v_err LIKE 'insufficient stock for %' OR v_err LIKE 'INSUFFICIENT_STOCK: asked %',
+    format('983: the over-stock sale was refused with a message that does not name the shortage: %s', coalesce(v_err,'none'));
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p2) = 2,
+    format('983: the refused over-stock sale moved the number: stock is %s, not 2',
+           (SELECT stock_quantity FROM public.products WHERE id = v_p2));
+  ASSERT NOT EXISTS (SELECT 1 FROM public.pos_sales WHERE idempotency_key = v_op2::text),
+    '983: the refused over-stock sale left a sale row behind';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.pos_stock_moves WHERE product_id = v_p2 AND kind = 'sale'),
+    '983: the refused over-stock sale wrote a sale movement';
+  -- Control: the same product, the same door, one unit fewer, must succeed. Without this the
+  -- negative above would pass on a door that refuses everything.
+  v_res := public.staff_create_walk_in_sale(
+             jsonb_build_array(jsonb_build_object('product_id', v_p2, 'qty', 2)),
+             jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 40)),
+             v_op2);
+  ASSERT v_res ? 'id', format('983: control failed, the sale of 2 against 2 was refused: %s', v_res::text);
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p2) = 0,
+    format('983: control failed, stock after selling 2 of 2 is %s, not 0',
+           (SELECT stock_quantity FROM public.products WHERE id = v_p2));
+
 END $$;
+
 
 ROLLBACK;

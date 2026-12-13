@@ -117,12 +117,14 @@ class _BlockingPlaces extends _FailingPlaces {
     required String placeId,
     required String languageCode,
     required SearchSession session,
-  }) async => PlaceDetails(
-    placeId: placeId,
-    name: 'Nahia',
-    formattedAddress: 'Nahia, Giza',
-    location: const GeoPoint(30.0, 31.0),
-  );
+  }) async {
+    return PlaceDetails(
+      placeId: placeId,
+      name: 'Nahia',
+      formattedAddress: 'Nahia, Giza',
+      location: const GeoPoint(30.0, 31.0),
+    );
+  }
 }
 
 class _FixedLocation extends UserLocationNotifier {
@@ -246,8 +248,7 @@ void main() {
     expect(
       find.text('Something went wrong. Please try again.'),
       findsNothing,
-      reason: 'a stale failure must not resurrect the banner over an '
-          'empty field',
+      reason: 'a stale failure must not resurrect the banner',
     );
     expect(find.text('Retry'), findsNothing);
     expect(find.text('No results found'), findsNothing);
@@ -281,7 +282,10 @@ void main() {
       findsOneWidget,
       reason: 'the newer settled result must survive the stale completion',
     );
-    expect(find.text('Something went wrong. Please try again.'), findsNothing);
+    expect(
+      find.text('Something went wrong. Please try again.'),
+      findsNothing,
+    );
     expect(find.text('Retry'), findsNothing);
   });
 
@@ -293,13 +297,14 @@ void main() {
     await tester.enterText(find.byType(TextField).first, 'Nahia');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
-    places.pending.single.complete(const [
+    const hits = [
       PlaceSuggestion(
         placeId: 'p1',
         primaryText: 'Nahia',
         secondaryText: 'Giza',
       ),
-    ]);
+    ];
+    places.pending.single.complete(hits);
     await tester.pumpAndSettle();
     expect(find.text('Nahia'), findsWidgets);
 

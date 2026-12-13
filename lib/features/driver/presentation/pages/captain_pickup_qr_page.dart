@@ -142,6 +142,9 @@ class _CaptainPickupQrPageState extends ConsumerState<CaptainPickupQrPage> {
           .getDeliveryOrderById(widget.rideId);
       if (!mounted) return;
       if (_closed || order?.status != 'inTrip') return;
+      // The captain may already be backing out; popping then would close
+      // the delivery page underneath instead of this one.
+      if (ModalRoute.isCurrentOf(context) != true) return;
       _closed = true;
       _stopTimers();
       Navigator.of(context).pop(true);

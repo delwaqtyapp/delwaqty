@@ -567,3 +567,8 @@ this file — R5).
 - `lib/l10n/app_localizations_ar.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
 - `lib/l10n/app_localizations_en.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
 - `test/features/driver/captain_pickup_qr_test.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+
+### 2026-12-13 @ f586446 — captain-qr
+
+- `test/features/driver/captain_pickup_qr_test.dart` — **fixed**: review: test format (tall style), no pop when the QR route is not current
+- `lib/features/driver/presentation/pages/captain_pickup_qr_page.dart` — **fixed**: review: test format (tall style), no pop when the QR route is not current

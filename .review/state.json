@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T10:14:48Z",
+ "updated_at": "2026-12-13T10:21:08Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -1518,11 +1518,11 @@
    "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
   },
   "lib/features/driver/presentation/pages/captain_pickup_qr_page.dart": {
-   "blob": "63a2804eb83054791ed98483e3ed273bd6bcadf7",
+   "blob": "32ebfc664467bcb85c7e444efdcc28a044e8f94e",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "1422f04",
-   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+   "head": "f586446",
+   "note": "review: test format (tall style), no pop when the QR route is not current"
   },
   "lib/features/driver/presentation/pages/driver_delivery_detail_page.dart": {
    "blob": "b0c52116091c372f2626dcd6021bf91a54d7bc8d",
@@ -2608,11 +2608,11 @@
    "note": "binary asset (image/font/media); not reviewable as text"
   },
   "test/features/driver/captain_pickup_qr_test.dart": {
-   "blob": "43fb2d3329fdf0672c4635a4185903138a166e5e",
+   "blob": "1159d504e84be74004e173868bb7d0c8f38ac4e2",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "1422f04",
-   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+   "head": "f586446",
+   "note": "review: test format (tall style), no pop when the QR route is not current"
   },
   "test/features/driver/goldens/cash_collected_done_ar.png": {
    "blob": "b637fa9fca190665fad7490753800acc3ebb50e3",

@@ -163,36 +163,35 @@ void main() {
     },
   );
 
-  testWidgets(
-    'an expired QR is hidden, says so, and a new one can be made',
-    (tester) async {
-      final client = _PickupClient(_issued());
-      final repo = _RideRepo(['arrived']);
-      await tester.pumpWidget(_host(client, repo, (_) {}));
-      await _open(tester);
-      expect(find.byType(QrImageView), findsOneWidget);
+  testWidgets('an expired QR is hidden, says so, and a new one can be made', (
+    tester,
+  ) async {
+    final client = _PickupClient(_issued());
+    final repo = _RideRepo(['arrived']);
+    await tester.pumpWidget(_host(client, repo, (_) {}));
+    await _open(tester);
+    expect(find.byType(QrImageView), findsOneWidget);
 
-      await tester.pump(
-        CaptainPickupQrPage.tokenLifetime + const Duration(seconds: 2),
-      );
-      await tester.pump();
-      expect(find.byType(QrImageView), findsNothing);
-      expect(find.text(en.pickupQrExpired), findsOneWidget);
+    await tester.pump(
+      CaptainPickupQrPage.tokenLifetime + const Duration(seconds: 2),
+    );
+    await tester.pump();
+    expect(find.byType(QrImageView), findsNothing);
+    expect(find.text(en.pickupQrExpired), findsOneWidget);
 
-      final readsAtExpiry = repo.reads;
-      await tester.pump(CaptainPickupQrPage.pollInterval * 2);
-      expect(repo.reads, readsAtExpiry, reason: 'no checks without a QR');
+    final readsAtExpiry = repo.reads;
+    await tester.pump(CaptainPickupQrPage.pollInterval * 2);
+    expect(repo.reads, readsAtExpiry, reason: 'no checks without a QR');
 
-      await tester.tap(find.text(en.pickupQrCreate));
-      await tester.pump();
-      await tester.pump();
-      expect(client.rpcCalls, hasLength(2));
-      expect(find.byType(QrImageView), findsOneWidget);
-      expect(find.text(en.pickupQrExpired), findsNothing);
+    await tester.tap(find.text(en.pickupQrCreate));
+    await tester.pump();
+    await tester.pump();
+    expect(client.rpcCalls, hasLength(2));
+    expect(find.byType(QrImageView), findsOneWidget);
+    expect(find.text(en.pickupQrExpired), findsNothing);
 
-      await tester.pumpWidget(const SizedBox());
-    },
-  );
+    await tester.pumpWidget(const SizedBox());
+  });
 
   test('every pickup QR refusal code has human text', () {
     for (final locale in AppLocalizations.supportedLocales) {

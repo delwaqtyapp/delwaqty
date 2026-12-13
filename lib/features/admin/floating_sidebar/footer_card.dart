@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 
 import 'sidebar_theme.dart';
@@ -18,7 +19,7 @@ class FooterCard extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(12, 4, 12, 12),
       decoration: BoxDecoration(
         color: st.quickSettingsBackground,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppSpacing.borderRadiusXl,
         border: Border.all(color: st.dividerColor, width: 0.5),
       ),
       child: Column(mainAxisSize: MainAxisSize.min, children: children),
@@ -77,11 +78,10 @@ class FooterTile extends StatelessWidget {
                 Expanded(
                   child: Text(
                     label,
-                    style: AppTextStyles.labelMedium.copyWith(
+                    style: AppTextStyles.labelLarge.copyWith(
                       color: isDestructive
                           ? st.selectedGradientStart
                           : st.textPrimary,
-                      fontSize: 13,
                       fontWeight: isDestructive
                           ? FontWeight.w600
                           : FontWeight.w500,
@@ -129,18 +129,12 @@ class AppVersionTile extends StatelessWidget {
           const SizedBox(width: 12),
           Text(
             'App Version',
-            style: AppTextStyles.labelMedium.copyWith(
-              color: st.textSecondary,
-              fontSize: 12,
-            ),
+            style: AppTextStyles.labelMedium.copyWith(color: st.textSecondary),
           ),
           const Spacer(),
           Text(
             version,
-            style: AppTextStyles.labelSmall.copyWith(
-              color: st.textSecondary,
-              fontSize: 11,
-            ),
+            style: AppTextStyles.labelSmall.copyWith(color: st.textSecondary),
           ),
         ],
       ),

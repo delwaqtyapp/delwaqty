@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -20,7 +22,12 @@ class AdminLoadingState extends StatelessWidget {
             child: CircularProgressIndicator(strokeWidth: 3),
           ),
           const SizedBox(height: 12),
-          Text(label, style: const TextStyle(color: Color(0xFF6B7280))),
+          Text(
+            label,
+            style: AppTextStyles.bodyMedium.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         ],
       ),
     );
@@ -48,7 +55,9 @@ class AdminEmptyState extends StatelessWidget {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFF6B7280)),
+            style: AppTextStyles.bodyMedium.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),
@@ -73,7 +82,9 @@ class AdminErrorState extends StatelessWidget {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFF6B7280)),
+            style: AppTextStyles.bodyMedium.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
           if (onRetry != null) ...[
             const SizedBox(height: 12),
@@ -108,7 +119,7 @@ class AdminStatusChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: AppSpacing.borderRadiusSearch,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -119,8 +130,7 @@ class AdminStatusChip extends StatelessWidget {
           ],
           Text(
             label,
-            style: TextStyle(
-              fontSize: 12,
+            style: AppTextStyles.labelMedium.copyWith(
               fontWeight: FontWeight.w700,
               color: color,
             ),

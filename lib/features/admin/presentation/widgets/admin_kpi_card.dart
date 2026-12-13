@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
-import 'package:delwaqty/features/admin/presentation/widgets/admin_card.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 
-/// KPI statistic card. Layout is mathematically overflow-safe: leading icon
-/// chip is fixed size, the value uses a FittedBox and the label ellipsizes.
+/// KPI statistic card. GlassCard radius 24, token-only text. Layout is
+/// mathematically overflow-safe: leading icon chip is fixed size, the
+/// value uses a FittedBox and the label ellipsizes.
 class AdminKpiCard extends StatelessWidget {
   const AdminKpiCard({
     super.key,
@@ -25,8 +28,13 @@ class AdminKpiCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AdminCard(
-      padding: const EdgeInsets.all(22),
+    // Text colors come from the color scheme, not the light-only
+    // AppColors.textPrimary/textMuted: the card surface is dark in dark
+    // mode, and the old tokens rendered the value nearly unreadable
+    // there (caught by the dark golden).
+    final scheme = Theme.of(context).colorScheme;
+    return GlassCard(
+      padding: const EdgeInsets.all(AppSpacing.d20),
       child: Row(
         children: [
           Container(
@@ -38,7 +46,7 @@ class AdminKpiCard extends StatelessWidget {
                 begin: AlignmentDirectional.topStart,
                 end: AlignmentDirectional.bottomEnd,
               ),
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: AppSpacing.borderRadiusLg,
             ),
             child: Icon(icon, color: Colors.white, size: 26),
           ),
@@ -54,10 +62,9 @@ class AdminKpiCard extends StatelessWidget {
                   child: Text(
                     value,
                     maxLines: 1,
-                    style: const TextStyle(
-                      fontSize: 28,
+                    style: AppTextStyles.headlineMedium.copyWith(
                       fontWeight: FontWeight.w800,
-                      color: Color(0xFF1A1035),
+                      color: scheme.onSurface,
                       height: 1.1,
                     ),
                   ),
@@ -70,9 +77,8 @@ class AdminKpiCard extends StatelessWidget {
                         label,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: Color(0xFF6B7280),
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: scheme.onSurfaceVariant,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -115,15 +121,18 @@ class AdminInfoRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
     return Row(
       children: [
         if (icon != null) ...[
-          Icon(icon, size: 16, color: const Color(0xFF6B7280)),
+          Icon(icon, size: 16, color: scheme.onSurfaceVariant),
           const SizedBox(width: 6),
         ],
         Text(
           label,
-          style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+          style: AppTextStyles.bodySmall.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
         ),
         const Spacer(),
         Flexible(
@@ -131,10 +140,9 @@ class AdminInfoRow extends ConsumerWidget {
             value,
             textAlign: TextAlign.end,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 13,
+            style: AppTextStyles.labelLarge.copyWith(
               fontWeight: FontWeight.w700,
-              color: Color(0xFF1A1035),
+              color: scheme.onSurface,
             ),
           ),
         ),

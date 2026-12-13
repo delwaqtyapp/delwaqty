@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_categories_page.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_overview_page.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_region_scope_page.dart';
@@ -12,7 +14,13 @@ import 'package:delwaqty/features/admin_management/presentation/pages/admin_mana
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_verifications_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 
+/// Web admin shell: the navigation rail is a floating glass panel
+/// (GlassCard radius 24, detached from the screen edge) with the
+/// brand-purple gradient active state — the same shell language as the
+/// mobile admin sidebar. Same pages, same permission visibility, same
+/// routes; presentation only.
 class AdminWebShell extends ConsumerStatefulWidget {
   const AdminWebShell({super.key});
 
@@ -72,111 +80,123 @@ class _AdminWebShellState extends ConsumerState<AdminWebShell> {
     final allNav = _getNavItems(l10n);
     final visible = _visibleIndices();
     if (!visible.contains(_selectedIndex)) _selectedIndex = 0;
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       body: LayoutBuilder(
         builder: (context, constraints) {
           final rail = constraints.maxWidth < 880;
           return Row(
             children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: rail ? 76 : 240,
-                decoration: BoxDecoration(
-                  color: AppColors.textPrimary,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.1),
-                      blurRadius: 10,
-                    ),
-                  ],
-                ),
-                child: Column(
-                  children: [
-                    Container(
-                      height: 72,
-                      padding: EdgeInsets.symmetric(horizontal: rail ? 0 : 20),
-                      alignment: Alignment.center,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [
-                                  AppColors.brandPurple,
-                                  AppColors.brandCyan,
-                                ],
+              Padding(
+                padding: const EdgeInsets.all(AppSpacing.d12),
+                child: SizedBox(
+                  width: rail ? 76 : 240,
+                  child: GlassCard(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(
+                      children: [
+                        Container(
+                          height: 72,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: rail ? 0 : 20,
+                          ),
+                          alignment: Alignment.center,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      AppColors.brandPurple,
+                                      AppColors.brandCyan,
+                                    ],
+                                  ),
+                                  borderRadius: AppSpacing.borderRadiusMd,
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    'D',
+                                    style: AppTextStyles.titleMedium.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
                               ),
-                              borderRadius: BorderRadius.circular(10),
+                              if (!rail) ...[
+                                const SizedBox(width: 12),
+                                Flexible(
+                                  child: Text(
+                                    'Delwaqty Admin',
+                                    style: AppTextStyles.titleMedium.copyWith(
+                                      color: scheme.onSurface,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        Divider(
+                          color: scheme.outlineVariant.withValues(alpha: 0.5),
+                          height: 1,
+                        ),
+                        const SizedBox(height: 8),
+                        for (final i in visible)
+                          _NavItem(
+                            icon: allNav[i].$1,
+                            label: allNav[i].$2,
+                            showLabel: !rail,
+                            selected: _selectedIndex == i,
+                            onTap: () => setState(() => _selectedIndex = i),
+                          ),
+                        const Spacer(),
+                        if (rail) const SizedBox(height: 16),
+                        if (!rail)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 8,
                             ),
-                            child: const Center(
-                              child: Text(
-                                'D',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 18,
+                            child: Divider(
+                              color: scheme.outlineVariant.withValues(
+                                alpha: 0.5,
+                              ),
+                              height: 1,
+                            ),
+                          ),
+                        Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: rail ? 0 : 16,
+                          ),
+                          child: _NavItem(
+                            icon: Icons.logout_rounded,
+                            label: l10n.logout,
+                            showLabel: !rail,
+                            selected: false,
+                            onTap: () =>
+                                Supabase.instance.client.auth.signOut(),
+                          ),
+                        ),
+                        if (!rail)
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Text(
+                              'Delwaqty v1.0',
+                              style: AppTextStyles.labelMedium.copyWith(
+                                color: scheme.onSurfaceVariant.withValues(
+                                  alpha: 0.7,
                                 ),
                               ),
                             ),
                           ),
-                          if (!rail) ...[
-                            const SizedBox(width: 12),
-                            const Flexible(
-                              child: Text(
-                                'Delwaqty Admin',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 16,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
+                      ],
                     ),
-                    const Divider(color: Colors.white12, height: 1),
-                    const SizedBox(height: 8),
-                    for (final i in visible)
-                      _NavItem(
-                        icon: allNav[i].$1,
-                        label: allNav[i].$2,
-                        showLabel: !rail,
-                        selected: _selectedIndex == i,
-                        onTap: () => setState(() => _selectedIndex = i),
-                      ),
-                    const Spacer(),
-                    if (rail) const SizedBox(height: 16),
-                    if (!rail)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        child: Divider(color: Colors.white12, height: 1),
-                      ),
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: rail ? 0 : 16),
-                      child: _NavItem(
-                        icon: Icons.logout_rounded,
-                        label: l10n.logout,
-                        showLabel: !rail,
-                        selected: false,
-                        onTap: () => Supabase.instance.client.auth.signOut(),
-                      ),
-                    ),
-                    if (!rail)
-                      const Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text(
-                          'Delwaqty v1.0',
-                          style: TextStyle(color: Colors.white38, fontSize: 12),
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
               ),
               Expanded(
@@ -207,17 +227,19 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final inactive = scheme.onSurfaceVariant;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: AppSpacing.borderRadiusLg,
         child: Tooltip(
-          message: selected ? label : label,
+          message: label,
           waitDuration: const Duration(milliseconds: 400),
           child: InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: AppSpacing.borderRadiusLg,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
               curve: Curves.easeOut,
@@ -227,28 +249,46 @@ class _NavItem extends StatelessWidget {
                 vertical: 12,
               ),
               decoration: BoxDecoration(
-                color: selected
-                    ? AppColors.brandPurple.withValues(alpha: 0.2)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
+                gradient: selected
+                    ? const LinearGradient(
+                        colors: [AppColors.brandPurple, AppColors.brandViolet],
+                      )
+                    : null,
+                borderRadius: AppSpacing.borderRadiusLg,
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: AppColors.brandPurple.withValues(alpha: 0.32),
+                          blurRadius: 14,
+                          spreadRadius: -2,
+                          offset: const Offset(0, 5),
+                        ),
+                      ]
+                    : null,
               ),
               child: Row(
+                mainAxisAlignment: showLabel
+                    ? MainAxisAlignment.start
+                    : MainAxisAlignment.center,
                 children: [
                   Icon(
                     icon,
-                    color: selected ? AppColors.brandViolet : Colors.white54,
+                    color: selected ? Colors.white : inactive,
                     size: 20,
                   ),
                   if (showLabel) ...[
                     const SizedBox(width: 12),
-                    Text(
-                      label,
-                      style: TextStyle(
-                        color: selected ? Colors.white : Colors.white54,
-                        fontWeight: selected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                        fontSize: 14,
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.labelLarge.copyWith(
+                          color: selected ? Colors.white : inactive,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
                       ),
                     ),
                   ],

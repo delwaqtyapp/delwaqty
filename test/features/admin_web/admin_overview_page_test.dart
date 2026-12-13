@@ -41,14 +41,27 @@ void main() {
   }
 
   testWidgets('renders the KPI cards with live counters', (tester) async {
+    // Tall viewport: at the default 800x600 the grid scrolls and its
+    // GridView lazily disposes the row that scrolls out of view, so the
+    // duplicated counters would not all be findable at once.
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     await tester.pumpWidget(pumpApp());
     await tester.pumpAndSettle();
 
     expect(find.text('Dashboard Overview'), findsOneWidget);
-    expect(find.text('1200'), findsOneWidget);
-    expect(find.text('Total Users'), findsOneWidget);
-    expect(find.text('Total Merchants'), findsOneWidget);
-    expect(find.text('Service Bookings'), findsOneWidget);
+    // P1 redesign: the gradient hero repeats the live counters as glass
+    // summary strips above the KPI grid, so every counter and label
+    // appears twice — once in the hero, once in its KPI card.
+    expect(find.text('1200'), findsNWidgets(2));
+    expect(find.text('3400'), findsNWidgets(2));
+    expect(find.text('Total Users'), findsNWidgets(2));
+    expect(find.text('Total Merchants'), findsNWidgets(2));
+    expect(find.text('Service Bookings'), findsNWidgets(2));
+    expect(find.text('Total Orders'), findsNWidgets(2));
   });
 
   testWidgets('shows a loading state before data arrives', (tester) async {
@@ -72,10 +85,12 @@ void main() {
     await tester.pump();
 
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    // While loading the hero shows dashes, never a misleading 0.
+    expect(find.text('—'), findsWidgets);
 
     completer.complete(stats);
     await tester.pumpAndSettle();
-    expect(find.text('1200'), findsOneWidget);
+    expect(find.text('1200'), findsNWidgets(2));
   });
 
   testWidgets('shows an error state with retry when loading fails', (

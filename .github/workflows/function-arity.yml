@@ -1,0 +1,50 @@
+name: Function arity lint
+
+# The floor for a class that has cost more than any other. A migration that replaces a function with a
+# wider signature whose new arguments also default makes every existing call ambiguous, and Postgres
+# refuses the whole file at parse time - not one assertion. 1280 did that to
+# captain_report_customer_refused(uuid, text DEFAULT NULL) on 9 December: the one-argument call became
+# "function is not unique" and every one-argument caller anywhere stopped with it.
+#
+# This reads CREATE FUNCTION signatures out of supabase/migrations and call arity out of
+# supabase/tests, and fails only on ambiguities the pull request introduces. A grep and a set
+# comparison, no database.
+#
+# Its limit is in its own output, and it is real: it compares signatures and call arity, so a changed
+# body under an unchanged signature, or a function reached only through a wrapper whose test names
+# neither, is invisible here. The full pgTAP suite stays the gate on master and on merges; this runs
+# on every pull request push.
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/tests/**'
+      - 'tool/check_function_arity.py'
+      - '.github/workflows/function-arity.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  arity:
+    name: No new ambiguous call
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Self-test the checker
+        run: python3 tool/check_function_arity.py --self-test
+      - name: No call in the suite matches two overloads after this change
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE_REF:-}" ]; then
+            echo "::error::no base ref on this event, so there is nothing to compare against"
+            exit 1
+          fi
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          python3 tool/check_function_arity.py --base "origin/$BASE_REF"

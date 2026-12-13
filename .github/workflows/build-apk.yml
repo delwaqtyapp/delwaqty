@@ -129,9 +129,15 @@ jobs:
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
       - name: Build debug APK
+        env:
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: |
+          if [ -z "$MAPS_API_KEY" ]; then
+            echo "::error::MAPS_API_KEY secret is empty; refusing to build an APK without GOOGLE_MAPS_API_KEY."
+            exit 1
+          fi
           for attempt in 1 2 3; do
-            if flutter build apk --debug --target-platform "$APK_TARGET_PLATFORMS" --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
+            if flutter build apk --debug --target-platform "$APK_TARGET_PLATFORMS" --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart --dart-define="GOOGLE_MAPS_API_KEY=$MAPS_API_KEY"; then
               exit 0
             fi
             echo "Debug build attempt $attempt failed; retrying after backoff..."
@@ -146,8 +152,12 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: |
+          if [ -z "$MAPS_API_KEY" ]; then
+            echo "::error::MAPS_API_KEY secret is empty; refusing to build an APK without GOOGLE_MAPS_API_KEY."
+            exit 1
+          fi
           for attempt in 1 2 3; do
-            if flutter build apk --release --target-platform "$APK_TARGET_PLATFORMS" --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
+            if flutter build apk --release --target-platform "$APK_TARGET_PLATFORMS" --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart --dart-define="GOOGLE_MAPS_API_KEY=$MAPS_API_KEY"; then
               exit 0
             fi
             echo "Release build attempt $attempt failed; retrying after backoff..."
@@ -156,6 +166,8 @@ jobs:
           echo "Release build failed after 3 attempts"
           exit 1
       - name: Verify release config in APK
+        env:
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: |
           python3 - "build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-release.apk" <<'PYEOF'
           import os, sys, zipfile
@@ -175,6 +187,11 @@ jobs:
               problems.append('geo.API_KEY meta-data missing from AndroidManifest')
           if not u16(man, 'AIza'):
               problems.append('Maps API key value empty in AndroidManifest (MAPS_API_KEY not wired?)')
+          maps_key = os.environ.get('MAPS_API_KEY', '')
+          if not maps_key:
+              problems.append('MAPS_API_KEY secret is empty; cannot verify GOOGLE_MAPS_API_KEY in compiled Dart')
+          elif not u16(so, maps_key):
+              problems.append('GOOGLE_MAPS_API_KEY missing from compiled Dart (libapp.so)')
           if not u16(so, 'bttnlkmwhorjamzemwda'):
               problems.append('Supabase URL missing from compiled Dart (libapp.so)')
           if not u16(so, 'eyJhbGci'):

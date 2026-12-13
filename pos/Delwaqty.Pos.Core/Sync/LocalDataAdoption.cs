@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using Delwaqty.Pos.Core.Catalog;
+using Delwaqty.Pos.Core.Sales;
 using Microsoft.Data.Sqlite;
 
 namespace Delwaqty.Pos.Core.Sync
@@ -209,6 +210,117 @@ namespace Delwaqty.Pos.Core.Sync
             return PublishProductsAsync(cache, UnpublishedProducts(cache), createOnServer);
         }
 
+        /// <summary>One item that stayed local, and whether retrying alone can ever
+        /// publish it. A refusal the item itself causes (fractional stock, medicine,
+        /// a price the platform cannot hold) needs the merchant to edit the item;
+        /// a connection/server failure is retried on the next launch. The text must
+        /// never promise a retry for the first kind.</summary>
+        public sealed class PublishFailure
+        {
+            public string ItemName;
+            /// <summary>Arabic merchant sentence: the problem and what to do.</summary>
+            public string Reason;
+            /// <summary>True: only editing the item can publish it. False: retryable.</summary>
+            public bool NeedsItemFix;
+            public override string ToString() { return ItemName + " — " + Reason; }
+        }
+
+        /// <summary>What a publish sweep did, failures named: an item that stayed
+        /// local must reach the merchant as a sentence, not as silence.</summary>
+        public sealed class PublishResult
+        {
+            public int Published;
+            public readonly List<PublishFailure> Failures = new List<PublishFailure>();
+
+            public int NeedsItemFixCount
+            {
+                get { var n = 0; foreach (var f in Failures) if (f.NeedsItemFix) n++; return n; }
+            }
+
+            public int RetryableCount { get { return Failures.Count - NeedsItemFixCount; } }
+
+            /// <summary>
+            /// The whole warning as the merchant reads it: the two kinds separated,
+            /// each group capped at <paramref name="maxShownPerGroup"/> lines with
+            /// the rest counted out loud ("والباقي كذا صنف"), never silently cut.
+            /// </summary>
+            public string MerchantMessage(int maxShownPerGroup = 5)
+            {
+                var lines = new List<string>
+                {
+                    "فيه " + Failures.Count + " صنف لسه ما اتنشرش للمنصة وفضل على الكاشير، " +
+                    "وهو شغال على الكاشير زى ما هو:",
+                };
+                AddGroup(lines, needsItemFix: true, maxShownPerGroup,
+                    "اللى محتاج تعديل منك قبل ما يتنشر — مش هيتنشر لوحده مهما اتحاول تانى");
+                AddGroup(lines, needsItemFix: false, maxShownPerGroup,
+                    "اللى هيتحاول نشره تانى مع التشغيل الجاى");
+                return string.Join("\n", lines);
+            }
+
+            private void AddGroup(List<string> lines, bool needsItemFix, int maxShown, string title)
+            {
+                var group = new List<PublishFailure>();
+                foreach (var f in Failures) if (f.NeedsItemFix == needsItemFix) group.Add(f);
+                if (group.Count == 0) return;
+                lines.Add(title + " (" + group.Count + "):");
+                var shown = Math.Min(maxShown, group.Count);
+                for (var i = 0; i < shown; i++) lines.Add("• " + group[i]);
+                if (group.Count > shown)
+                    lines.Add("والباقي " + (group.Count - shown) + " صنف" +
+                              (needsItemFix ? " محتاج تعديل زيهم." : " هيتحاول نشره تانى زيهم."));
+            }
+        }
+
+        public static Task<PublishResult> PublishUnpublishedWithReportAsync(RetailCatalogCache cache,
+            Func<RetailProduct, Task<string>> createOnServer)
+        {
+            return PublishProductsWithReportAsync(cache, UnpublishedProducts(cache), createOnServer);
+        }
+
+        /// <summary>
+        /// How long the startup publish sweep may legitimately take: a base
+        /// plus a per-item allowance covering one sequential POST bounded by
+        /// HttpClient's default 100-second timeout, plus the local re-key.
+        /// A fixed cap (the old 30 seconds for the whole sweep) is wrong for
+        /// a large import: hundreds of items on a slow connection pass it
+        /// in normal operation.
+        /// </summary>
+        public static int PublishWaitSeconds(int waiting)
+        {
+            if (waiting <= 0) return 30;
+            return (int)Math.Min(int.MaxValue, 30L + waiting * 105L);
+        }
+
+        /// <summary>
+        /// Run the publish sweep to completion and wait for it - never
+        /// abandon it while it is still creating products. Abandoning is
+        /// how duplicates are born: the caller closed the cache and told
+        /// the merchant "will retry next launch" while the sweep kept
+        /// POSTing in the background, every created item then failed its
+        /// cache write on the closed cache, stayed local-, and was created
+        /// again on the next launch. The scaled budget is only how long
+        /// one wait slice lasts; if it passes, we keep waiting, because
+        /// each POST is itself time-bounded so the sweep always ends, and
+        /// an item created on the platform is re-keyed in this same sweep
+        /// before any retry could ever see it as local- again.
+        /// </summary>
+        public static PublishResult PublishUnpublishedBlocking(RetailCatalogCache cache,
+            Func<RetailProduct, Task<string>> createOnServer)
+        {
+            if (cache == null || createOnServer == null) return new PublishResult();
+            var waiting = UnpublishedProducts(cache).Count;
+            // Off the caller's thread: the caller is the startup/UI thread,
+            // and no continuation may need it to make progress.
+            var task = Task.Run(() => PublishUnpublishedWithReportAsync(cache, createOnServer));
+            while (!task.Wait(TimeSpan.FromSeconds(PublishWaitSeconds(waiting))))
+            {
+                // Budget passed but the sweep is still creating products:
+                // keep waiting instead of abandoning it mid-flight.
+            }
+            return task.Result;
+        }
+
         /// <summary>The items created while local-only, ready to be created under the real shop.</summary>
         public static List<RetailProduct> ReadProducts(string scopeDir)
         {
@@ -251,22 +363,116 @@ namespace Delwaqty.Pos.Core.Sync
         public static async Task<int> PublishProductsAsync(RetailCatalogCache cache,
             IList<RetailProduct> products, Func<RetailProduct, Task<string>> createOnServer)
         {
-            if (cache == null || products == null || createOnServer == null) return 0;
-            var published = 0;
+            return (await PublishProductsWithReportAsync(cache, products, createOnServer)
+                .ConfigureAwait(false)).Published;
+        }
+
+        public static async Task<PublishResult> PublishProductsWithReportAsync(RetailCatalogCache cache,
+            IList<RetailProduct> products, Func<RetailProduct, Task<string>> createOnServer)
+        {
+            var result = new PublishResult();
+            if (cache == null || products == null || createOnServer == null) return result;
             foreach (var p in products)
             {
                 string serverId;
                 try { serverId = await createOnServer(p).ConfigureAwait(false); }
-                catch { continue; }
-                if (string.IsNullOrEmpty(serverId)) continue;
+                catch (PublishRefusalException ex)
+                {
+                    // Permanent until the merchant edits the item; the message is
+                    // already the Arabic merchant sentence.
+                    result.Failures.Add(new PublishFailure
+                    {
+                        ItemName = p.NameAr ?? p.Name ?? p.Id,
+                        Reason = ex.Message,
+                        NeedsItemFix = true,
+                    });
+                    continue;
+                }
+                catch (Exception)
+                {
+                    // Connection, timeout or server: retryable, and the technical
+                    // message (English, stack-flavoured) never reaches the merchant.
+                    result.Failures.Add(new PublishFailure
+                    {
+                        ItemName = p.NameAr ?? p.Name ?? p.Id,
+                        Reason = "ما وصلش للمنصة (الاتصال أو الخادم) — اتأكد إن النت شغال، " +
+                                 "وهيتحاول نشره تانى مع التشغيل الجاى.",
+                        NeedsItemFix = false,
+                    });
+                    continue;
+                }
+                if (string.IsNullOrEmpty(serverId))
+                {
+                    result.Failures.Add(new PublishFailure
+                    {
+                        ItemName = p.NameAr ?? p.Name ?? p.Id,
+                        Reason = "المنصة ما رجّعتش رقم للصنف — هيتحاول نشره تانى مع التشغيل الجاى.",
+                        NeedsItemFix = false,
+                    });
+                    continue;
+                }
                 var localId = p.Id;
-                if (!string.IsNullOrEmpty(localId) && !string.Equals(localId, serverId, StringComparison.Ordinal))
-                    cache.Delete(localId);
-                p.Id = serverId;
-                cache.Upsert(p);
-                published++;
+                try
+                {
+                    RekeyPublished(cache, p, serverId);
+                }
+                catch (Exception)
+                {
+                    // The item now exists on the platform. It must never be
+                    // left carrying its local- id, or the next sweep creates
+                    // it again as a duplicate. Dropping the local row is
+                    // the safe side: the platform row comes back on the
+                    // next catalogue pull, and nothing is created twice.
+                    var dropped = false;
+                    try { cache.Delete(localId); dropped = true; } catch { }
+                    if (!dropped)
+                        result.Failures.Add(new PublishFailure
+                        {
+                            ItemName = p.NameAr ?? p.Name ?? localId,
+                            Reason = "الصنف اتنشر للمنصة لكن الكاشير ما قدرش يحدّث سجله المحلى — " +
+                                     "ما تستوردش الصنف تانى، وهيظهر مع مزامنة الكتالوج الجاية.",
+                            NeedsItemFix = true,
+                        });
+                }
+                result.Published++;
             }
-            return published;
+            return result;
+        }
+
+        /// <summary>
+        /// Move a just-created item from its local- id to its server id in
+        /// one transaction: the local row and the server row never coexist
+        /// (a surviving local- row is what a later sweep would publish
+        /// again as a duplicate) and neither is lost halfway.
+        /// </summary>
+        private static void RekeyPublished(RetailCatalogCache cache, RetailProduct p, string serverId)
+        {
+            var localId = p.Id;
+            var importOverride = p.ImportOverride;
+            p.Id = serverId;
+            // Publishing is the push an import-created row's override waits
+            // for (#1850 over #1848): the platform now holds every field, so
+            // the override must not ride onto the server row, or every later
+            // pull would re-apply the imported values over the server's.
+            p.ImportOverride = null;
+            var ownTransaction = false;
+            try { cache.Begin(); ownTransaction = true; }
+            catch (InvalidOperationException) { /* caller's transaction: atomic with theirs */ }
+            try
+            {
+                if (!string.IsNullOrEmpty(localId) &&
+                    !string.Equals(localId, serverId, StringComparison.Ordinal))
+                    cache.Delete(localId);
+                cache.Upsert(p);
+                if (ownTransaction) cache.Commit();
+            }
+            catch
+            {
+                if (ownTransaction) cache.Rollback();
+                p.Id = localId;
+                p.ImportOverride = importOverride;
+                throw;
+            }
         }
 
         // ---- internals -------------------------------------------------------

@@ -1,0 +1,74 @@
+# gitleaks baseline: the findings that already exist in this repository's history.
+#
+# Regenerated 2026-12-06 at 80703c9b, this branch's head, by a full-history scan
+# (gitleaks 8.28.0, `gitleaks git`, this repository's .gitleaks.toml): 4133 commits,
+# 41 findings reported, 39 recorded here, reduced to 4 distinct values:
+#   2 Google API keys (client-side, ship in the APK - restrict, do not rotate)
+#   1 Supabase anon key (public by design; also allowlisted by value in .gitleaks.toml)
+#   1 Android keystore SHA1 fingerprint (public by design)
+#
+# The 2 findings that are deliberately NOT here are one value: the Cloudflare R2
+# secret access key in lib/config/cloudflare_config_v2.dart, at 05e09c8e and
+# a5477897. The scan fails on it until the key is revoked, and that failure is the
+# record that the revocation is still outstanding.
+#
+# Why it is out: the earlier baseline recorded it as "history only; believed dead".
+# Believed is not revoked. The R2 endpoint answers 401 the same way for a deleted key
+# and for a wrong one, so a 401 establishes nothing about whether this key still
+# works. The state is unknown, and unknown has to be treated as live. A baseline
+# entry is a promise that a human decided; that one was assumed. It goes back in
+# when the key is revoked and that is confirmed at the provider, not before.
+#
+# One more line here is prose rather than a secret:
+# supabase/tests/454_cashier_short_license_keys_test.sql:53, where a comment above a
+# pgTAP INSERT names the migration 455_cashier_short_license_keys and the
+# generic-api-key rule reads a migration name as an assignment. It is recorded as one
+# line at one commit, not allowlisted by shape, so a real key of that shape still
+# fails.
+#
+# This is a baseline, not an allowlist: it names specific findings at specific
+# commits, so a finding at a commit that is not listed here is reported.
+#
+# Two values are exempted by value rather than by commit, in .gitleaks.toml: the
+# publishable anon key and the 415/623 fixture names. Both are named exactly, one
+# value at a time, so a new occurrence of one of those is not reported - and a new
+# value that merely resembles one, such as m415 followed by anything, is reported.
+08effbbfdb2706a7d9ed0ea12198d29c81875fe5:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/customer/main.dart.js:gcp-api-key:11309
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/customer/main.dart.js:jwt:193870
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/driver/main.dart.js:gcp-api-key:10527
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/driver/main.dart.js:jwt:163613
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/provider/main.dart.js:gcp-api-key:16031
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/provider/main.dart.js:jwt:203624
+1e8dd9d0e2ceed68e92b4f41fcc5ba3d051c1eb9:android/app/google-services.json:gcp-api-key:89
+2e51324515f5d9af5c21a3e54eb8f9ce0cf745e2:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
+2e51324515f5d9af5c21a3e54eb8f9ce0cf745e2:docs/bf997193ca2a9693732a/main.dart.js:jwt:196854
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:18
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:37
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:56
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:75
+4999ec261ad896d3f181276078cb587daf9d9220:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
+4ce9cfa8a4267d7345f56fd2f914ba5707f11f92:android/app/src/main/AndroidManifest.xml:gcp-api-key:17
+4ce9cfa8a4267d7345f56fd2f914ba5707f11f92:lib/services/maps/maps_service_impl.dart:gcp-api-key:7
+5eb71b5ea3bb1628511ee5eadeea5deadb955b5a:supabase/tests/454_cashier_short_license_keys_test.sql:generic-api-key:53
+6cc52642183f583c1124aa9d1bec78487056d628:android/app/src/main/AndroidManifest.xml:gcp-api-key:30
+6cc52642183f583c1124aa9d1bec78487056d628:lib/config/maps_config_v2.dart:gcp-api-key:10
+6cc52642183f583c1124aa9d1bec78487056d628:lib/config/maps_config_v2.dart:gcp-api-key:8
+7b6e9f2da44daa318dd71ce829eb8a4a23e3eaff:SESSION_STATUS.md:generic-api-key:6
+87b4f7bc81c15ffd6ac82b5acf595a07447d733f:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
+9baf6a3cf8604cd6d4b6ddcf8bd5b37bd5ea48a1:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172
+ae5ad9c0d0616952a1c44e6b499ac25dbde1654e:android/app/google-services.json:gcp-api-key:18
+ae5ad9c0d0616952a1c44e6b499ac25dbde1654e:lib/main.dart:gcp-api-key:45
+b204653afafa4d4b7dbe8420678bd98828321558:.github/workflows/staging-muse-build.yml:jwt:63
+b262a0a3f8066e5e3acced61aa4f9b85d7cebdd1:lib/config/app_config.dart:gcp-api-key:52
+be0d2b7318f3adb47a437e7eac5c8e479a3c2224:android/app/google-services.json:gcp-api-key:20
+be0d2b7318f3adb47a437e7eac5c8e479a3c2224:android/app/google-services.json:gcp-api-key:43
+be0d2b7318f3adb47a437e7eac5c8e479a3c2224:android/app/google-services.json:gcp-api-key:66
+be0f25a27b11aaf2197cdd0b05a317a4f3a91a89:android/app/google-services.json:gcp-api-key:89
+d7ba857b5ac74625858b8e6eb2b881f13e4f7a49:android/app/google-services.json:gcp-api-key:37
+da94051111b0ccf3968f21cb17f33f78ae11e7c4:SESSION_STATUS.md:gcp-api-key:79
+e7809adc33076e3aba96332683139a5c97923464:SESSION_STATUS.md:generic-api-key:6
+eb493940c5e6b37f2bb75276dca00a0873bfb4c3:android/app/google-services.json:gcp-api-key:37
+eef96bdb6187767c80553789cbba1f294ca16b34:android/app/google-services.json:gcp-api-key:20
+eef96bdb6187767c80553789cbba1f294ca16b34:android/app/google-services.json:gcp-api-key:43
+eef96bdb6187767c80553789cbba1f294ca16b34:android/app/google-services.json:gcp-api-key:66

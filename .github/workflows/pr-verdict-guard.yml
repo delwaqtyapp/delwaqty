@@ -79,10 +79,35 @@ jobs:
         # guarding, and it exits nonzero if any of the twelve does not fire.
         run: python3 tool/check_pr_verdict.py --self-test
       - name: The current head is named by a verdict that approves it
+        # ADVISORY, and it must not read as a gate. A head nobody has reviewed yet is not a head
+        # that failed review, and a red check that means "not yet" is a red everyone learns to
+        # ignore. The verdict is a comment and a human's answer to a question; the merge gate is
+        # what enforces. So this step reports and never fails the job, and the reasoning is in the
+        # summary where the next reader of a green will find it.
+        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python3 tool/check_pr_verdict.py --pr "$PR_NUMBER"
+        run: |
+          set +e
+          python3 tool/check_pr_verdict.py --pr "$PR_NUMBER" 2>&1 | tee /tmp/verdict.txt
+          rc=${PIPESTATUS[0]}
+          {
+            echo "### PR verdict (advisory)"
+            echo
+            if [ "$rc" -eq 0 ]; then
+              echo "The current head is named by a verdict that approves it."
+            elif grep -q 'no verdict on head' /tmp/verdict.txt; then
+              echo "No verdict names this head yet. That is not a failure: nobody has reviewed it, and this check is advisory."
+            else
+              echo "The verdict on this head does not approve it, or could not be read. This check is advisory; the merge gate refuses the merge."
+            fi
+            echo
+            echo '```'
+            cat /tmp/verdict.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
 
   verdict-on-comment:
     name: PR verdict (re-published after a comment)

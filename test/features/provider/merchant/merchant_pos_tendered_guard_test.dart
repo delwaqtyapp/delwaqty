@@ -53,7 +53,10 @@ void main() {
     await tester.dragUntilVisible(
       finder,
       find
-          .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
           .first,
       const Offset(0, -120),
     );
@@ -69,7 +72,10 @@ void main() {
 
     // Type an amount the parser refuses ('12,345' is the ambiguous shape)
     // into the cash-received field while cash is selected.
-    await scrollTo(tester, find.widgetWithText(TextField, 'المبلغ المستلم (كاش)'));
+    await scrollTo(
+      tester,
+      find.widgetWithText(TextField, 'المبلغ المستلم (كاش)'),
+    );
     await tester.enterText(
       find.widgetWithText(TextField, 'المبلغ المستلم (كاش)'),
       '12,345',
@@ -87,7 +93,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
 
-      expect(find.textContaining('أدخل مبلغًا صالحًا'), findsOneWidget);
+      expect(
+        find.textContaining('أدخل مبلغًا صالحًا'),
+        findsOneWidget,
+      );
     },
   );
 
@@ -100,7 +109,8 @@ void main() {
       // Switch to instapay: the cash-received field leaves the screen, so
       // its stale invalid text must not block the sale with a message
       // pointing at a field that is no longer visible (HOLD on #1932).
-      await scrollTo(tester, find.text('نقداً'));
+      await tester.ensureVisible(find.text('نقداً'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('نقداً'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('إنستا باي').last);
@@ -111,7 +121,10 @@ void main() {
         findsNothing,
       );
 
-      await scrollTo(tester, find.widgetWithText(TextField, 'رقم العملية (التحويل)'));
+      await tester.ensureVisible(
+        find.widgetWithText(TextField, 'رقم العملية (التحويل)'),
+      );
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextField, 'رقم العملية (التحويل)'),
         '123456',
@@ -125,7 +138,10 @@ void main() {
       // The sale proceeds past the amount guard to the RPC, which cannot
       // run in this test (Supabase is not initialized) and surfaces as a
       // sale failure — never as the invalid-amount refusal.
-      expect(find.textContaining('أدخل مبلغًا صالحًا'), findsNothing);
+      expect(
+        find.textContaining('أدخل مبلغًا صالحًا'),
+        findsNothing,
+      );
       expect(find.textContaining('فشل البيع'), findsOneWidget);
     },
   );

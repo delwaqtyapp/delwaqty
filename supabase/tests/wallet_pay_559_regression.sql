@@ -34,6 +34,7 @@ BEGIN
     RAISE EXCEPTION '4-arg retry must return the first result, got %', j2;
   END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = u;
+  IF bal IS NULL THEN RAISE EXCEPTION 'wallet_pay_559_regression: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 70 THEN RAISE EXCEPTION '4-arg retry must not debit again, balance %', bal; END IF;
   -- 601: the 4-arg overload now writes the canonical 'debit' type (was 'payment')
   SELECT count(*) INTO n FROM public.wallet_transactions WHERE user_id = u AND type = 'debit' AND reference_id = r4;
@@ -45,21 +46,25 @@ BEGIN
     RAISE EXCEPTION '4-arg same reference with another amount must conflict, got %', j2;
   END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = u;
+  IF bal IS NULL THEN RAISE EXCEPTION 'wallet_pay_559_regression: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 70 THEN RAISE EXCEPTION '4-arg conflict must not move money, balance %', bal; END IF;
 
   -- no reference: every call debits
   PERFORM public.wallet_pay(5, 'a', 'order', NULL);
   PERFORM public.wallet_pay(5, 'a', 'order', NULL);
   SELECT balance INTO bal FROM public.wallets WHERE user_id = u;
+  IF bal IS NULL THEN RAISE EXCEPTION 'wallet_pay_559_regression: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 60 THEN RAISE EXCEPTION 'two referenceless pays should both debit, balance %', bal; END IF;
 
   -- a retry of a paid request is not INSUFFICIENT_BALANCE even when funds ran out
   PERFORM public.wallet_pay(u, 60, 'drain', 'payment', r5);
   SELECT balance INTO bal FROM public.wallets WHERE user_id = u;
+  IF bal IS NULL THEN RAISE EXCEPTION 'wallet_pay_559_regression: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 0 THEN RAISE EXCEPTION 'drain should leave 0, got %', bal; END IF;
   j := public.wallet_pay(u, 60, 'drain', 'payment', r5);
   IF (j->>'duplicate')::boolean IS NOT TRUE THEN RAISE EXCEPTION '5-arg retry must be the first result, got %', j; END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = u;
+  IF bal IS NULL THEN RAISE EXCEPTION 'wallet_pay_559_regression: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 0 THEN RAISE EXCEPTION '5-arg retry must not debit, balance %', bal; END IF;
   SELECT count(*) INTO n FROM public.wallet_transactions WHERE user_id = u AND type = 'debit' AND reference_id = r5;
   IF n <> 1 THEN RAISE EXCEPTION 'one debit row expected, got %', n; END IF;

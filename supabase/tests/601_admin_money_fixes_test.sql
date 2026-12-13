@@ -110,6 +110,7 @@ BEGIN
   IF (j->>'success')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 H1: withdrawal request failed: %', j; END IF;
   w1 := (j->>'withdrawal_id')::uuid;
   SELECT earnings_balance INTO bal FROM public.drivers WHERE id = d1;
+  IF bal IS NULL THEN RAISE EXCEPTION '601_admin_money_fixes: bal came back NULL, so this session could not see the drivers row and the assertion below would have compared nothing'; END IF;
   IF bal <> 400 THEN RAISE EXCEPTION '601 H1: hold not deducted, balance %', bal; END IF;
 
   -- no-grant admin and customer are refused at the gate
@@ -140,6 +141,7 @@ BEGIN
   IF (SELECT status FROM public.withdrawal_requests WHERE id = w1) <> 'approved' THEN
     RAISE EXCEPTION '601 H1: not approved'; END IF;
   SELECT earnings_balance INTO bal FROM public.drivers WHERE id = d1;
+  IF bal IS NULL THEN RAISE EXCEPTION '601_admin_money_fixes: bal came back NULL, so this session could not see the drivers row and the assertion below would have compared nothing'; END IF;
   IF bal <> 400 THEN RAISE EXCEPTION '601 H1: approve must not move money, balance %', bal; END IF;
   -- double review is refused
   PERFORM pg_temp.as_user(cg);
@@ -155,6 +157,7 @@ BEGIN
      OR (SELECT paid_by FROM public.withdrawal_requests WHERE id = w1) IS DISTINCT FROM cg THEN
     RAISE EXCEPTION '601 H1: not paid / paid_by not recorded'; END IF;
   SELECT earnings_balance INTO bal FROM public.drivers WHERE id = d1;
+  IF bal IS NULL THEN RAISE EXCEPTION '601_admin_money_fixes: bal came back NULL, so this session could not see the drivers row and the assertion below would have compared nothing'; END IF;
   IF bal <> 400 THEN RAISE EXCEPTION '601 H1: mark paid must not move money, balance %', bal; END IF;
 
   -- second request 50, then reject: reason required, then the hold is returned
@@ -176,6 +179,7 @@ BEGIN
      OR (SELECT rejection_reason FROM public.withdrawal_requests WHERE id = w2) <> 'bank details wrong' THEN
     RAISE EXCEPTION '601 H1: rejection not recorded'; END IF;
   SELECT earnings_balance INTO bal FROM public.drivers WHERE id = d1;
+  IF bal IS NULL THEN RAISE EXCEPTION '601_admin_money_fixes: bal came back NULL, so this session could not see the drivers row and the assertion below would have compared nothing'; END IF;
   IF bal <> 400 THEN RAISE EXCEPTION '601 H1: reject must return the hold, balance %', bal; END IF;
   SELECT count(*) INTO n FROM public.driver_earnings
     WHERE driver_id = d1 AND type = 'withdrawal' AND amount = 50;
@@ -249,6 +253,7 @@ BEGIN
   -- fails and processed_at IS NULL trips the check below.
   PERFORM pg_temp.as_user(c1);
   SELECT balance INTO bal FROM public.wallets WHERE user_id = c1;
+  IF bal IS NULL THEN RAISE EXCEPTION '601_admin_money_fixes: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 75 THEN RAISE EXCEPTION '601 H3: wallet not credited, balance %', bal; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.wallet_transactions
                   WHERE id = tx AND user_id = c1 AND type = 'credit'
@@ -286,11 +291,13 @@ BEGIN
   j := public._wallet_credit(c1, 25, '601 credit', 'qa', ref);
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 H4: flagged credit failed: %', j; END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = c1;
+  IF bal IS NULL THEN RAISE EXCEPTION '601_admin_money_fixes: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 100 THEN RAISE EXCEPTION '601 H4: balance after credit should be 100 (75 funding + 25), got %', bal; END IF;
   j2 := public._wallet_credit(c1, 25, '601 credit', 'qa', ref);
   IF (j2->>'duplicate')::boolean IS NOT TRUE OR j2->>'transaction_id' <> j->>'transaction_id' THEN
     RAISE EXCEPTION '601 H4: retry must return the first credit, got %', j2; END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = c1;
+  IF bal IS NULL THEN RAISE EXCEPTION '601_admin_money_fixes: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 100 THEN RAISE EXCEPTION '601 H4: retry credited again, balance %', bal; END IF;
   j2 := public._wallet_credit(c1, 26, '601 credit', 'qa', ref);
   IF j2->>'code' <> 'IDEMPOTENCY_CONFLICT' THEN RAISE EXCEPTION '601 H4: same reference, other amount must conflict, got %', j2; END IF;
@@ -303,6 +310,7 @@ BEGIN
   j2 := public._wallet_credit(c1, 10, '601 refund', 'refund', gen_random_uuid());
   IF (j2->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 H4: a credit with a fresh reference id must credit, got %', j2; END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = c1;
+  IF bal IS NULL THEN RAISE EXCEPTION '601_admin_money_fixes: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 110 THEN RAISE EXCEPTION '601 H4: balance after refund-type credit should be 110, got %', bal; END IF;
   PERFORM set_config('delwaqty.wallet_credit_internal', 'off', true);
 
@@ -328,6 +336,7 @@ BEGIN
   IF (j2->>'duplicate')::boolean IS NOT TRUE OR j2->>'transaction_id' <> j->>'transaction_id' THEN
     RAISE EXCEPTION '601 H7: 5-arg topup with the 4-arg reference must duplicate, got %', j2; END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = c1;
+  IF bal IS NULL THEN RAISE EXCEPTION '601_admin_money_fixes: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 210 THEN RAISE EXCEPTION '601 H7: cross-overload topup credited twice, balance %', bal; END IF;
   -- 4-arg pay now writes the canonical 'debit' type ...
   j := public.wallet_pay(30, 'order', 'order', gen_random_uuid()::text);
@@ -342,6 +351,7 @@ BEGIN
   IF (j2->>'duplicate')::boolean IS NOT TRUE OR j2->>'transaction_id' <> j->>'transaction_id' THEN
     RAISE EXCEPTION '601 H7: 5-arg pay with the 4-arg reference must duplicate, got %', j2; END IF;
   SELECT balance INTO bal FROM public.wallets WHERE user_id = c1;
+  IF bal IS NULL THEN RAISE EXCEPTION '601_admin_money_fixes: bal came back NULL, so this session could not see the wallets row and the assertion below would have compared nothing'; END IF;
   IF bal <> 180 THEN RAISE EXCEPTION '601 H7: cross-overload pay debited twice, balance %', bal; END IF;
   -- back to authenticated: the payout sections below run as the client role
   PERFORM set_config('role','authenticated',true);

@@ -1,0 +1,130 @@
+# Backup coverage, 6-9 December 2026
+
+> **Written:** 2026-12-09, from the service, the commits, and the artefacts themselves.
+> **Subject:** the nightly database backup, the pull request that removed it, and the
+> replacement that did not work.
+
+## Verdict
+
+Between 6 December 15:24, when PR #980 merged, and 9 December 13:39, when the workflow's
+first green run finished, this business had no restorable backup of its database. Not a
+degraded one. None.
+
+The protection was removed by a reviewed, GO'd, one-file pull request whose central
+sentence named no artefact. A replacement was built the same night, eleven hours later,
+and never worked. Nothing in this repository could have told anyone either of those
+things.
+
+## What was removed, and why the reason for removing it was real
+
+PR #980, `ci(dump): the nightly dump stops scheduling itself`, merged 2026-12-06T15:24:37Z.
+One file, +8/-2, the `schedule:` block deleted and `workflow_dispatch:` kept.
+
+Its reason was a genuine defect and it is worth keeping in view: the job was gated on
+`vars.BACKUP_ENABLED == 'true'`, and with the variable false a scheduled run skipped the
+job and reported nothing. Seven nights of silent skips read exactly like seven nights of
+successful backups to anyone reading the Actions tab. The pull request said so: "a
+workflow that can only ever no-op is worse than no workflow."
+
+Removing a signal that cannot see was the right call. The second half of the same body was
+the problem:
+
+> The dump itself has moved to the production migration lane, which already has pg_dump 17
+> working and a verified read-only pooler login in its own sandbox.
+
+That sentence named no bucket, no object and no date. It was checkable in one query and
+nobody made it.
+
+## What replaced it
+
+The Supabase Storage bucket `db-backups` was created at 2026-12-07T02:15:51Z, eleven hours
+after #980 merged. Its first object landed two seconds later. So the replacement was not
+neglected: somebody built it that afternoon. It never worked.
+
+Five artefacts exist under `prod/`, all `.tar.gz`:
+
+| object | size | created | note |
+| --- | --- | --- | --- |
+| `UNRESTORABLE-delwaqty_prod_20261207T020003Z.tar.gz` | 9,096,544 | 12-07 02:15:53Z | renamed 12-08 03:06:25Z |
+| `UNRESTORABLE-2026-12-07T162636Z.tar.gz` | 6,994,955 | 12-07 16:28:21Z | renamed 12-08 03:06:25Z |
+| `UNRESTORABLE-2026-12-08T030500Z.tar.gz` (+ `.sha256`) | 8,517,916 | 12-08 03:05:47Z | renamed 12-08 06:05:18Z, checksum regenerated |
+| `20261209T083417Z.tar.gz` (+ `.sha256`) | 8,518,539 | 12-09 08:40:42Z | clean |
+| `20261209T110106Z.tar.gz` (+ `.sha256`) | 8,518,548 | 12-09 11:07:56Z | clean |
+
+Three of the five were renamed `UNRESTORABLE` by whoever produced them, which is that
+producer's own verdict on its own output, dated and visible in the object list.
+
+The two that were not renamed are not database backups either. The newest was downloaded
+and verified against its own checksum
+(`59bda032e6acea91c3c80bffb8f5a19fc73daeb1d718b9d53d2739f7bad91fd1`). It contains 278
+files: 246 `public.*` JSON/CSV row exports, 27 `auth.*` files, a manifest of per-table row
+counts, and `migrations.json`. There is no DDL anywhere in it, and `migrations.json` holds
+585 applied migrations of which 315 carry `statements: null`. It cannot rebuild a schema.
+Its manifest records 585 migrations, which is the registry count before the 57 files
+applied on the night of 9 December, so it also predates the largest schema change of that
+night.
+
+## What the schedule of what was left says
+
+The five objects landed at 02:15, 16:28, 03:05, 08:34 and 11:07. There are 29 hours
+between 12-08 03:05Z and 12-09 08:34Z, and nothing after 12-09 11:07Z.
+
+Irregular times mean hand-run. A hand-run copy is not a backup, it is a habit.
+
+## Why the repository could not tell anyone
+
+- `grep -rn pg_dump` across the tree, outside `.github/workflows/nightly-pg-dump.yml`,
+  returns zero hits. Nothing in this repository dumps anything.
+- `db-backups` and `UNRESTORABLE` appear nowhere in the tree.
+- No script in the tree writes a `.tar.gz`.
+- Production runs 11 `pg_cron` jobs. None of them is a backup.
+
+So the writer was a script that exists outside the code, and the only record of its quality
+is the rename it put on three of its own outputs.
+
+## The workflow's own history, for the record
+
+Workflow `433160142` has 13 runs in total.
+
+- Seven scheduled runs, 11-28 to 12-05, every one `skipped` on the false gate.
+- One scheduled run, 12-06 08:51Z, `failure` in 7 seconds: `SUPABASE_DB_URL secret is not set`.
+- Five dispatches failing: 12-06 06:50Z, 12-08 03:00Z, 12-09 09:54Z (`permission denied for
+  sequence commission_rates_id_seq`, as the `backup` role), 12-09 13:38Z (a bad edit).
+- One dispatch green: 12-09 13:39:28Z, 5m6s, artefact 9,832,406 bytes.
+
+Zero scheduled runs have ever succeeded. There was no scheduled run at all on 12-07, 12-08
+or 12-09, because `dbc18606d` removed the cron at 12-06 16:48 EET and `227a18c1a` restored
+it at 12-09 15:45 EET, inside PR #1440, after the green run it was waiting for.
+
+The dump itself takes 4m30s of that 5m6s, against a 30-minute timeout. Speed was never the
+problem, and the second destination added in #1440 costs 11 seconds.
+
+## The rule this produces
+
+> A pull request that removes a protection names the replacement artefact, its location,
+> and the date it was last produced.
+
+A gate cannot verify a claim about a system outside the repository, and trying would be
+theatre. It can refuse a sentence a reader cannot check. That is the difference between a
+claim and a reference, and a gate should only ever accept the second.
+
+## The lesson, stated separately because it is not about backups
+
+A pin on the members you know is not a guard against the member you do not.
+
+The same shape appeared twice on the same night. `906`'s default-ACL assertion pinned a
+fixed four-schema list and a total of 16, so production's missing schema read as a
+privilege gap. Its replacement measured the schemas that exist and then asserted a fixed
+count in each of them, which passes silently when a new schema arrives carrying the same
+standard grants. In both cases the check could see the set it was written against and
+could not see a change to the set itself.
+
+## What is still unproven
+
+The encrypted artefact has never been restored. It is encrypted to an age recipient whose
+private half is offline with the owner, by design, and no restore has been run from it.
+
+A backup that has never been restored is a file. A backup encrypted to a key nobody has
+checked is a rumour. Until one artefact has been decrypted, restored into a database named
+`postgres`, compared table by table against the counts captured at dump time, and made to
+answer a money function, the nightly is a green run and not a backup.

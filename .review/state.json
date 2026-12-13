@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T10:42:43Z",
+ "updated_at": "2026-12-13T11:07:14Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -3048,18 +3048,18 @@
    "note": "binary asset (image/font/media); not reviewable as text"
   },
   "tool/review_guard.py": {
-   "blob": "148f21ae0e6f8c82f9aa7cb8aaf6817faaf48e35",
+   "blob": "35c5142004152326355a0be4c5fbde22ce16419e",
    "status": "ok",
    "at": "2026-12-13",
-   "head": "246f5da",
-   "note": "CodeRabbit #1928: .. through symlinked dir, quote-prefixed names; 12 tests pass, 2 new fail on old code"
+   "head": "3193bbc",
+   "note": "security lane: CR-ending names hashed alone; 13 tests pass, new one fails on prior head"
   },
   "tool/test_review_guard.py": {
-   "blob": "89a116f6b5f975145e47ad6ba57c6e4b0cd882dc",
+   "blob": "4a7eb7c7b84ef77585de62ec26c3bd97a804aba4",
    "status": "ok",
    "at": "2026-12-13",
-   "head": "246f5da",
-   "note": "CodeRabbit #1928: .. through symlinked dir, quote-prefixed names; 12 tests pass, 2 new fail on old code"
+   "head": "3193bbc",
+   "note": "security lane: CR-ending names hashed alone; 13 tests pass, new one fails on prior head"
   },
   "web/favicon.png": {
    "blob": "33adb1ded81bf6c000eedf2ca38513a89943c9e9",

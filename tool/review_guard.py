@@ -194,9 +194,11 @@ def work_blobs(paths):
     for p in paths:
         if not on_disk(p):
             out[p] = None
-        elif '\n' in p or p.startswith('"') or os.path.islink(os.path.join(ROOT, p)):
-            # --stdin-paths reads a leading quote as a C-quoted name, so such
-            # a path would hash another file; hash it on its own instead.
+        elif ('\n' in p or '\r' in p or p.startswith('"')
+              or os.path.islink(os.path.join(ROOT, p))):
+            # --stdin-paths reads a leading quote as a C-quoted name and drops
+            # a trailing CR from each line, so such a path would hash another
+            # file; hash it on its own instead.
             out[p] = work_blob(p)
         else:
             batch.append(p)

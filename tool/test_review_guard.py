@@ -136,6 +136,14 @@ class ReviewGuardTest(unittest.TestCase):
         r = self.repo.guard('show', '"a.txt"')
         self.assertIn('stale', r.stdout)
 
+    def test_a_name_ending_in_a_carriage_return_hashes_its_own_content(self):
+        name = 'a.txt\r'
+        self.repo.write(name, 'with cr\n')
+        sh(self.repo.root, 'git', 'add', '--', name)
+        self.mark_ok(name)
+        own = sh(self.repo.root, 'git', 'hash-object', '--', name).stdout.strip()
+        self.assertEqual(self.repo.state()['files'][name]['blob'], own)
+
     def test_a_path_from_a_subdirectory_is_stored_repo_relative(self):
         self.mark_ok('c.txt', cwd=os.path.join(self.repo.root, 'sub'))
         self.assertIn('sub/c.txt', self.repo.state()['files'])

@@ -15,7 +15,6 @@ void main() {
     expect(
       ids,
       containsAll([
-        'services',
         'notifications',
         'profile',
         'orders',
@@ -24,6 +23,7 @@ void main() {
         'rewards',
       ]),
     );
+    expect(ids, isNot(contains('services')));
     expect(ids, isNot(contains('search')));
     expect(ids, isNot(contains('home')));
   });

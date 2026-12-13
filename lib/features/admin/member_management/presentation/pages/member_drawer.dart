@@ -255,7 +255,7 @@ class _DrawerHeader extends StatelessWidget {
             spacing: 6,
             runSpacing: 6,
             children: [
-              _Badge(label: role, color: cs.primary),
+              _Badge(label: role, color: cs.primaryForeground),
               _Badge(label: accountStatus, color: statusColor),
               _Badge(label: verificationStatus, color: verificationColor),
               if (isOnline)
@@ -475,6 +475,7 @@ class _VerificationSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
     final verificationAsync = ref.watch(memberVerificationProvider(memberId));
     final canDecideVerification =
         permissions['can_decide_verification'] as bool? ?? false;
@@ -485,7 +486,14 @@ class _VerificationSection extends ConsumerWidget {
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 16),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        leading: const Icon(Icons.verified_user_outlined, size: 20),
+        // Glyphs on a dark card take primaryForeground; cs.primary is the
+        // fill token and measured 2.96:1 here on the BUILD goldens.
+        iconColor: cs.primaryForeground,
+        leading: Icon(
+          Icons.verified_user_outlined,
+          size: 20,
+          color: cs.primaryForeground,
+        ),
         title: Text(l10n.verificationSection),
         children: [
           verificationAsync.when(
@@ -536,8 +544,12 @@ class _VerificationSection extends ConsumerWidget {
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
-                            onPressed: () =>
-                                _runVerificationDecision(context, ref, true),
+                            onPressed: () => _runVerificationDecision(
+                              context,
+                              ref,
+                              true,
+                              wasRefused: status == 'rejected',
+                            ),
                             icon: const Icon(Icons.check_rounded, size: 16),
                             label: Text(l10n.approve),
                           ),
@@ -545,8 +557,12 @@ class _VerificationSection extends ConsumerWidget {
                         const SizedBox(width: 8),
                         Expanded(
                           child: OutlinedButton.icon(
-                            onPressed: () =>
-                                _runVerificationDecision(context, ref, false),
+                            onPressed: () => _runVerificationDecision(
+                              context,
+                              ref,
+                              false,
+                              wasRefused: status == 'rejected',
+                            ),
                             icon: const Icon(Icons.close_rounded, size: 16),
                             label: Text(l10n.reject),
                           ),
@@ -571,8 +587,9 @@ class _VerificationSection extends ConsumerWidget {
   Future<void> _runVerificationDecision(
     BuildContext context,
     WidgetRef ref,
-    bool approve,
-  ) async {
+    bool approve, {
+    required bool wasRefused,
+  }) async {
     final l10n = AppLocalizations.of(context);
     final reasonController = TextEditingController();
 
@@ -585,8 +602,12 @@ class _VerificationSection extends ConsumerWidget {
         content: TextField(
           controller: reasonController,
           decoration: InputDecoration(
-            labelText: l10n.reason,
-            hintText: approve
+            labelText: approve && wasRefused
+                ? l10n.reversalReasonRequired
+                : l10n.reason,
+            hintText: approve && wasRefused
+                ? l10n.reversalReasonHint
+                : approve
                 ? l10n.approvalNote
                 : l10n.rejectionReasonRequired,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -610,9 +631,16 @@ class _VerificationSection extends ConsumerWidget {
     if (decision != 'ok' || !context.mounted) return;
 
     final reason = reasonController.text.trim();
-    if (!approve && reason.isEmpty) {
+    final reversal = approve && wasRefused;
+    if ((!approve || reversal) && reason.isEmpty) {
       ScaffoldMessenger.of(context).showTrackedSnackBar(
-        SnackBar(content: Text(l10n.rejectionReasonRequired)),
+        SnackBar(
+          content: Text(
+            reversal
+                ? l10n.reversalReasonRequired
+                : l10n.rejectionReasonRequired,
+          ),
+        ),
       );
       return;
     }
@@ -921,7 +949,7 @@ class _OrdersSection extends ConsumerWidget {
                             title: l10n.total,
                             value: ordersCount.toString(),
                             icon: Icons.receipt_long_rounded,
-                            color: Theme.of(context).colorScheme.primary,
+                            color: context.colorScheme.primaryForeground,
                           ),
                           StatCard(
                             title: l10n.completed,
@@ -2529,6 +2557,13 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
   /// Verification Decision: approve/reject via decide_user_verification (047).
   Future<void> _decideVerification() async {
     final l10n = AppLocalizations.of(context);
+    // 1181: approving a member who is currently refused is a reversal, and a
+    // reversal has to say why. The ordinary approval of a never-refused member
+    // asks for nothing.
+    final wasRefused =
+        (widget.profile['basic']
+            as Map<String, dynamic>?)?['verification_status'] ==
+        'rejected';
 
     final result = await showDialog<({String decision, String reason})>(
       context: context,
@@ -2565,8 +2600,12 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
                   TextField(
                     controller: reasonController,
                     decoration: InputDecoration(
-                      labelText: l10n.rejectionReasonRequired,
-                      hintText: l10n.rejectionReasonHint,
+                      labelText: wasRefused && approve
+                          ? l10n.reversalReasonRequired
+                          : l10n.rejectionReasonRequired,
+                      hintText: wasRefused && approve
+                          ? l10n.reversalReasonHint
+                          : l10n.rejectionReasonHint,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -2598,9 +2637,16 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
     );
 
     if (result == null || !mounted) return;
-    if (result.decision == 'reject' && result.reason.isEmpty) {
+    final reversal = result.decision == 'approve' && wasRefused;
+    if ((result.decision == 'reject' || reversal) && result.reason.isEmpty) {
       ScaffoldMessenger.of(context).showTrackedSnackBar(
-        SnackBar(content: Text(l10n.rejectionReasonRequired)),
+        SnackBar(
+          content: Text(
+            reversal
+                ? l10n.reversalReasonRequired
+                : l10n.rejectionReasonRequired,
+          ),
+        ),
       );
       return;
     }
@@ -3541,7 +3587,7 @@ class MemberAdminRoleAndPermissionsSectionState
                   child: Icon(
                     Icons.info_outline_rounded,
                     size: AppSpacing.d16,
-                    color: cs.primary,
+                    color: cs.primaryForeground,
                   ),
                 ),
                 const SizedBox(width: AppSpacing.d8),

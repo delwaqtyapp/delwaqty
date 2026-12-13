@@ -221,8 +221,6 @@ class _EarningsBody extends ConsumerWidget {
         return l10n.trip;
       case 'bonus':
         return l10n.bonus;
-      case 'tip':
-        return l10n.tip;
       case 'incentive':
         return l10n.incentiveBalance;
       case 'withdrawal':

@@ -7,7 +7,7 @@
 --      replaced that list with a ladder by level, so the expectation moved with
 --      the contract: the set is now the level's own, and no level carries an
 --      appointing code.
---   C. get_permission_matrix: admins only, 49 codes, owner_only split right.
+--   C. get_permission_matrix: admins only, 50 codes, owner_only split right.
 BEGIN;
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
@@ -85,8 +85,8 @@ BEGIN
 
   -- C. matrix
   j := public.get_permission_matrix();
-  IF jsonb_array_length(j->'all') <> 49 THEN
-    RAISE EXCEPTION '651 C: expected 49 codes, got %', jsonb_array_length(j->'all');
+  IF jsonb_array_length(j->'all') <> 50 THEN
+    RAISE EXCEPTION '651 C: expected 50 codes, got %', jsonb_array_length(j->'all');
   END IF;
   IF NOT (j->'owner_only') ? 'FINANCIAL_VIEW' OR (j->'owner_only') ? 'ORDER_VIEW' THEN
     RAISE EXCEPTION '651 C: owner_only split is wrong';

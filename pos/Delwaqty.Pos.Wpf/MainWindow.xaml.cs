@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -37,6 +38,11 @@ namespace Delwaqty.Pos.Wpf
             public string DisplayStock { get; set; }
             public string Barcode { get; set; }
             public decimal Price;
+            /// <summary>1355: this row is medicine — the server flag, or a
+            /// medicine category on a plain-named row. The sale line carries
+            /// it as its declaration, so the category-only item the name gate
+            /// cannot see is refused at the till too.</summary>
+            public bool IsMedicine;
         }
 
         private readonly ActivationService _activation;
@@ -118,6 +124,9 @@ namespace Delwaqty.Pos.Wpf
             _auth = new AuthClient(PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, _http.Client);
             _products = new RetailCatalogCache(Path.Combine(_dataDir, "products.db"));
             _localDb = new PosLocalDb(Path.Combine(_dataDir, "pos.db"));
+            // 1355: the medicine gate asks the stored license verdict at
+            // AddLine and at Close; no verdict, or one too old, refuses.
+            _sale.PharmacyLicensedProvider = PharmacyLicensedNow;
             // 698: unacknowledged commission alerts survive a restart — the
             // server never re-reports a pushed sale (631), so the local
             // record is the only copy until the cashier acknowledges it.
@@ -341,6 +350,8 @@ namespace Delwaqty.Pos.Wpf
                     DisplayStock = h.Product.Stock.HasValue ? h.Product.Stock.Value.ToString("0.##") : "-",
                     Barcode = h.Product.Barcode,
                     Price = h.Product.Price,
+                    IsMedicine = h.Product.IsMedicine ||
+                        ProductCreator.IsMedicineCategory(h.Product.Category),
                 });
             }
             return rows;
@@ -376,8 +387,18 @@ namespace Delwaqty.Pos.Wpf
                 Name = row.DisplayName,
                 Qty = 1,
                 UnitPrice = row.Price,
+                DeclaredMedicine = row.IsMedicine,
             };
-            _sale.AddLine(line);
+            try
+            {
+                _sale.AddLine(line);
+            }
+            catch (MedicineSaleRefusedException ex)
+            {
+                MessageBox.Show(this, ex.Message, "إضافة صنف",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             _cart.Add(line);
             RefreshTotal();
         }
@@ -397,7 +418,16 @@ namespace Delwaqty.Pos.Wpf
                 UnitPrice = price.Value,
                 IsWeightBased = qty.Value != Math.Floor(qty.Value),
             };
-            _sale.AddLine(line);
+            try
+            {
+                _sale.AddLine(line);
+            }
+            catch (MedicineSaleRefusedException ex)
+            {
+                MessageBox.Show(this, ex.Message, "صنف سريع",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             _cart.Add(line);
             RefreshTotal();
         }
@@ -429,7 +459,9 @@ namespace Delwaqty.Pos.Wpf
         private void Discount_Changed(object sender, TextChangedEventArgs e)
         {
             decimal d;
-            if (decimal.TryParse(DiscountBox.Text, out d))
+            // Read the box the way it is written: MoneyText.Money is invariant, so the parse
+            // must be too, or "12.50" becomes 1250 on a comma-decimal Windows.
+            if (MoneyText.TryParse(DiscountBox.Text, out d))
             {
                 try { _sale.SetDiscount(d); } catch (ArgumentOutOfRangeException) { }
                 // SetDiscount clamps to the subtotal: show the clamped value
@@ -444,6 +476,31 @@ namespace Delwaqty.Pos.Wpf
         private void RefreshTotal()
         {
             TotalText.Text = MoneyText.Money(_sale.Total);
+            // A cart shrink re-clamps the discount inside SaleBuilder
+            // (defect 4): show the clamped value back, or the box keeps
+            // displaying a discount the sale no longer has. Never while
+            // the cashier is typing in the box itself — Discount_Changed
+            // owns that path and must not eat a half-typed number.
+            if (!DiscountBox.IsFocused)
+            {
+                decimal shown;
+                if (!MoneyText.TryParse(DiscountBox.Text, out shown) || shown != _sale.DiscountAmount)
+                    DiscountBox.Text = MoneyText.Money(_sale.DiscountAmount);
+            }
+        }
+
+        /// <summary>Direct qty/price edits in the cart grid (defect 2: the
+        /// columns bind to SaleLine properties now, so the edit lands).
+        /// The binding writes on commit, after this event, so refresh on
+        /// the next dispatcher pass — the total and the re-clamped
+        /// discount then read the edited line, not the pre-edit one.</summary>
+        private void CartGrid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                CartGrid.Items.Refresh();
+                RefreshTotal();
+            }));
         }
 
         private async void Pay_Click(object sender, RoutedEventArgs e)
@@ -462,6 +519,42 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
+        /// <summary>
+        /// The cart is a snapshot: an import or a sync pull can mark a
+        /// product unavailable while its line is already rung, and search
+        /// hiding it does not stop the snapshot line being paid. Available
+        /// carries no reason, so it may be a licence withdrawal — re-read
+        /// every line's product before the payment dialog and again after
+        /// it closes (the dialog can stay open across an import), and
+        /// refuse by name. The cart is left exactly as it was.
+        /// </summary>
+        private bool EnsureCartSellable()
+        {
+            var blocked = CartAvailabilityCheck.BlockedLines(_sale.Lines, _products.ById);
+            if (blocked.Count > 0)
+            {
+                MessageBox.Show(this, CartAvailabilityCheck.RefusalMessage(blocked),
+                    "صنف لم يعد متاحاً", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+            // A license proof that stopped holding while this cart was
+            // open blocks its medicine lines here, by name, before the
+            // payment dialog — and again after it, since this check runs
+            // on both sides of the dialog. The availability re-read above
+            // cannot see a quick medicine line or a proof that expired
+            // with no pull in between. The rest of the cart is untouched;
+            // Close() re-checks as the last defence.
+            var medicineBlocked = MedicineCartCheck.BlockedLines(_sale.Lines, PharmacyLicensedNow);
+            if (medicineBlocked.Count > 0)
+            {
+                MessageBox.Show(this,
+                    MedicineCartCheck.RefusalMessage(medicineBlocked, PharmacyLicenseNow(), DateTimeOffset.UtcNow),
+                    "بيع الأدوية واقف", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+            return true;
+        }
+
         private async System.Threading.Tasks.Task PayCoreAsync()
         {
             if (!await EnsureSellingAllowedAsync()) return;
@@ -470,6 +563,7 @@ namespace Delwaqty.Pos.Wpf
                 CartNote.Text = "الفاتورة فارغة";
                 return;
             }
+            if (!EnsureCartSellable()) return;
             // The payload carries the server shift id when known, else the
             // local shift op id — the sync engine rewrites it through the
             // shift map before pushing (#117).
@@ -481,6 +575,7 @@ namespace Delwaqty.Pos.Wpf
             // or a suspension — re-evaluate the license AFTER it closes and
             // BEFORE anything is committed.
             if (!await EnsureSellingAllowedAsync()) return;
+            if (!EnsureCartSellable()) return;
 
             // The drawer opens by itself for the first sale of the day. A sale must
             // never wait for a cash count (fail-open), but a sale rung outside a shift
@@ -501,8 +596,30 @@ namespace Delwaqty.Pos.Wpf
 
             var op = OutboxPayloads.Sale(_sale);
             // #120: outbox op + journal row in ONE transaction — a crash
-            // cannot record a sale without its outbox op.
-            _localDb.CommitSale(op, _sale, _currentShiftId);
+            // cannot record a sale without its outbox op. The catalogue
+            // rides in the same transaction (defect 6): the local balance
+            // drops with the sale instead of waiting for a pull.
+            var oversold = _localDb.CommitSale(op, _sale, _currentShiftId, _products.DbPath);
+            if (oversold.Count > 0)
+            {
+                // Explicit warning, never a block: no owner decision says
+                // the till may refuse a sale past the local balance, so
+                // the sale above already recorded and the balance went
+                // negative until the next pull. The cashier is told by
+                // name so the shelf/count can be checked.
+                var lines = new List<string>();
+                foreach (var o in oversold)
+                    lines.Add(o.Name + ": اتباع " + o.Requested.ToString("0.##") +
+                        " والرصيد المحلي كان " + o.AvailableBefore.ToString("0.##"));
+                MessageBox.Show(this,
+                    "تنبيه مخزون: البيع اتسجل عادي، لكن الأصناف دي اتباعت فوق الرصيد المحلي:\n" +
+                    string.Join("\n", lines),
+                    "تنبيه مخزون", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            // The balances on screen just moved: re-read them.
+            SearchResults.ItemsSource = DoSearch(SearchBox.Text);
+            if (!string.IsNullOrWhiteSpace(StockSearchBox.Text))
+                StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
 
             var receiptCtx = new ReceiptBuilder.Context
             {
@@ -602,14 +719,24 @@ namespace Delwaqty.Pos.Wpf
         {
             var row = StockResults.SelectedItem as SearchRow;
             decimal counted;
-            if (row == null || row.ProductId == null || !decimal.TryParse(CountedBox.Text, out counted))
+            if (row == null || row.ProductId == null)
             {
                 StatusText.Text = "اختر صنفاً مسجلاً وأدخل الكمية الفعلية";
                 return;
             }
+            if (!MoneyText.TryParse(CountedBox.Text, out counted) || counted < 0)
+            {
+                StatusText.Text = "أدخل الكمية الفعلية بالأرقام بنقطة عشرية (مثال: 2.5)";
+                return;
+            }
             _localDb.Outbox.Enqueue(OutboxPayloads.StockCount(row.ProductId, counted, "جرد يدوي"));
             var cached = _products.ById(row.ProductId);
-            if (cached != null) { cached.Stock = counted; _products.Upsert(cached); }
+            if (cached != null)
+            {
+                cached.Stock = counted;
+                cached.ImportOverride = ImportOverride.WithField(cached.ImportOverride, "stock", counted);
+                _products.Upsert(cached);
+            }
             StatusText.Text = "سُجل جرد: " + row.DisplayName;
             UpdateSyncBadge();
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
@@ -618,6 +745,7 @@ namespace Delwaqty.Pos.Wpf
         private void AddProduct_Click(object sender, RoutedEventArgs e)
         {
             var creator = new ProductCreator(_sync, _state.MerchantId, _state.LocalOnly);
+            creator.PharmacyLicensedProvider = PharmacyLicensedNow;
             // Local-only selling has no server to authenticate against, so the
             // dialog must not demand a session before adding an item.
             System.Func<System.Threading.Tasks.Task<bool>> sessionCheck =
@@ -631,6 +759,36 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
+        /// <summary>
+        /// The import door: a shop with five hundred products picks a file instead of typing five
+        /// hundred products. The window owns the whole flow and writes through the till's own
+        /// catalogue, so what it previewed is what it keeps.
+        /// </summary>
+        private void ImportCatalog_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new CatalogImportWindow(_products, PharmacyLicenseNow) { Owner = this };
+            dlg.ShowDialog();
+            if (!dlg.Imported) return;
+            StatusText.Text = "تم استيراد الأصناف — الجديدة هتتنشر للمنصة مع التشغيل الجاى، وتعديلات الموجودة محفوظة على الجهاز ده لحد الرفع";
+            SearchResults.ItemsSource = DoSearch(SearchBox.Text);
+            StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
+        }
+
+        /// <summary>
+        /// The reorder list: tracked products at or below the alert threshold, from the local
+        /// catalogue only. Read-only and offline; the supplier order is copied, never sent.
+        /// </summary>
+        private void LowStock_Click(object sender, RoutedEventArgs e)
+        {
+            new LowStockWindow(_products) { Owner = this }.ShowDialog();
+        }
+
+        /// <summary>1375: platform orders at the till — start preparing, scan the captain QR.</summary>
+        private void Orders_Click(object sender, RoutedEventArgs e)
+        {
+            new OrdersWindow(_sync, _state.MerchantId, EnsureSession) { Owner = this }.ShowDialog();
+        }
+
         private async void PriceChange_Click(object sender, RoutedEventArgs e)
         {
             if (!await EnsureSellingAllowedAsync()) return; // price mutation: license-gated
@@ -640,7 +798,12 @@ namespace Delwaqty.Pos.Wpf
             if (!price.HasValue) return;
             _localDb.Outbox.Enqueue(OutboxPayloads.PriceChange(row.ProductId, price.Value, "manual"));
             var cached = _products.ById(row.ProductId);
-            if (cached != null) { cached.Price = price.Value; _products.Upsert(cached); }
+            if (cached != null)
+            {
+                cached.Price = price.Value;
+                cached.ImportOverride = ImportOverride.WithField(cached.ImportOverride, "price", price.Value);
+                _products.Upsert(cached);
+            }
             StatusText.Text = "سُجل تغيير سعر: " + row.DisplayName;
             UpdateSyncBadge();
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
@@ -687,8 +850,20 @@ namespace Delwaqty.Pos.Wpf
             var amount = InputDialog.AskAmount(this, "تحصيل دفعة",
                 "المبلغ المحصل من " + c.Name + " (دينه الحالي " + MoneyText.Money(c.Balance) + "):", "");
             if (!amount.HasValue || amount.Value <= 0) return;
-            _localDb.Outbox.Enqueue(OutboxPayloads.DebtPayment(c.Id, amount.Value, null));
-            StatusText.Text = "سُجلت دفعة " + MoneyText.Money(amount.Value) + " من " + c.Name;
+            var op = OutboxPayloads.DebtPayment(c.Id, amount.Value, null);
+            // The cash enters the drawer now, so expected cash at close must count it:
+            // journal it against the open shift in the same transaction as the op.
+            _localDb.Tx(() =>
+            {
+                _localDb.Outbox.Enqueue(op);
+                _localDb.CashMovements.Record(op.OpId, _currentShiftId,
+                    CashMovementsLog.DebtCash, amount.Value);
+            });
+            StatusText.Text = "سُجلت دفعة " + MoneyText.Money(amount.Value) + " من " + c.Name +
+                (_currentShiftId == null
+                    ? " — مفيش وردية مفتوحة، فالمبلغ ده يدخل فى عهدة الوردية الجاية"
+                    : "");
+            RefreshExpectedCash();
             UpdateSyncBadge();
         }
 
@@ -706,14 +881,14 @@ namespace Delwaqty.Pos.Wpf
                     if (parts.Length >= 2)
                     {
                         _currentShiftId = parts[0].Length > 0 ? parts[0] : null;
-                        decimal.TryParse(parts[1], out _currentFloat);
+                        _currentFloat = ReadStateMoney(parts[1]);
                         if (parts.Length >= 3) _serverShiftId = parts[2].Length > 0 ? parts[2] : null;
                         // Older builds stored a single pending close cash here
                         // (#117 removed the scalar — closes are queued ops now).
                         if (parts.Length >= 4)
                         {
                             decimal pc;
-                            if (decimal.TryParse(parts[3], out pc) &&
+                            if (TryReadStateMoney(parts[3], out pc) &&
                                 (_serverShiftId ?? _currentShiftId) != null)
                             {
                                 _localDb.Outbox.Enqueue(OutboxPayloads.DailyClose(
@@ -734,9 +909,35 @@ namespace Delwaqty.Pos.Wpf
                 if (File.Exists(ShiftPath)) File.Delete(ShiftPath);
                 return;
             }
+            // Written invariant, not in the current culture: this file outlives a Windows
+            // locale change, and "+ _currentFloat +" on a comma-decimal machine wrote "500,5",
+            // which the invariant reader below would then have to guess at.
             File.WriteAllText(ShiftPath,
-                (_currentShiftId ?? "") + "|" + _currentFloat + "|" +
+                (_currentShiftId ?? "") + "|" +
+                _currentFloat.ToString(CultureInfo.InvariantCulture) + "|" +
                 (_serverShiftId ?? ""));
+        }
+
+        /// <summary>
+        /// The figure in shift.json, read the way it was written.
+        ///
+        /// Invariant first: that is what SaveShiftState writes now, so a locale change between
+        /// shifts cannot reinterpret a float already on disk. The current-culture read is the
+        /// legacy path only - builds before this wrote the float in whatever culture the till
+        /// had - and it cannot misread a file this build wrote, because an invariant figure
+        /// carries no group separator to be split on. A figure neither can read is 0, as it
+        /// always was; the shift id and the server id are still recovered around it.
+        /// </summary>
+        private static bool TryReadStateMoney(string s, out decimal v)
+        {
+            if (MoneyText.TryParse(s, out v)) return true;
+            return decimal.TryParse(s, NumberStyles.Number, CultureInfo.CurrentCulture, out v);
+        }
+
+        private static decimal ReadStateMoney(string s)
+        {
+            decimal v;
+            return TryReadStateMoney(s, out v) ? v : 0m;
         }
 
         private void RefreshShiftUi()
@@ -749,9 +950,35 @@ namespace Delwaqty.Pos.Wpf
 
         private void RefreshExpectedCash()
         {
-            if (_currentShiftId == null) { ExpectedCashText.Text = "-"; return; }
-            var result = DailyCloseCalculator.Compute(_currentFloat, _localDb.Sales.CloseRecordsFor(_currentShiftId), null);
+            if (_currentShiftId == null)
+            {
+                ExpectedCashText.Text = "-";
+                ExpectedCashNoteText.Text = "";
+                return;
+            }
+            var result = ExpectedCashNow(null, out var debtBackfilled);
             ExpectedCashText.Text = MoneyText.Money(result.ExpectedCash);
+            var note = "يشمل مرتجع كاش −" + MoneyText.Money(result.CashReturned) +
+                       " وتحصيل دين +" + MoneyText.Money(result.DebtCashCollected) +
+                       " من سجل الجهاز.";
+            if (!debtBackfilled)
+                note += " الوردية دى مفتوحة من جهاز تانى أو قبل التحديث، فتحصيل دين أو مرتجع" +
+                        " حصل قبل كده ممكن ما يكونش داخل — وعند التقفيل هيتقارن رقم المرتجع مع الخادم ويتقال لو اختلف.";
+            ExpectedCashNoteText.Text = note;
+        }
+
+        /// <summary>Expected drawer cash from every local source: float + cash sales
+        /// - return cash out + debt cash in. Debt collected before the movements
+        /// journal existed is backfilled from the outbox; debtBackfilled=false means
+        /// this device never queued the shift_open, so older collections on another
+        /// device cannot be ruled out and the caller must say so.</summary>
+        private DailyCloseCalculator.Result ExpectedCashNow(decimal? closing, out bool debtBackfilled)
+        {
+            debtBackfilled = _localDb.CashMovements.BackfillDebtFromOutbox(_currentShiftId);
+            var moves = _localDb.CashMovements.TotalsForShift(_currentShiftId);
+            return DailyCloseCalculator.Compute(_currentFloat,
+                _localDb.Sales.CloseRecordsFor(_currentShiftId), closing,
+                moves.CashReturned, moves.DebtCashCollected);
         }
 
         /// <summary>
@@ -809,7 +1036,15 @@ namespace Delwaqty.Pos.Wpf
         private void OpenShift_Click(object sender, RoutedEventArgs e)
         {
             decimal floatAmount;
-            if (!decimal.TryParse(FloatBox.Text, out floatAmount) || floatAmount < 0) floatAmount = 0;
+            if (!MoneyText.TryParse(FloatBox.Text, out floatAmount) || floatAmount < 0)
+            {
+                // A float that cannot be read must not become a zero float. This figure is what
+                // DailyCloseCalculator uses for expected cash at close, so a silent zero makes the
+                // drawer wrong for the whole shift, and the cashier never learns why. Refuse here,
+                // visibly, and leave the shift exactly as it was.
+                StatusText.Text = "العهدة مش مقروءة — اكتب المبلغ بالأرقام بنقطة عشرية (مثال: 500.50)";
+                return;
+            }
             if (_currentShiftId != null)
             {
                 // A shift that opened itself on the first sale carries a zero float, and
@@ -843,17 +1078,64 @@ namespace Delwaqty.Pos.Wpf
             StatusText.Text = "فُتحت وردية بعهدة " + MoneyText.Money(floatAmount);
         }
 
-        private void CloseShift_Click(object sender, RoutedEventArgs e)
+        private bool _closeBusy;
+
+        private async void CloseShift_Click(object sender, RoutedEventArgs e)
         {
+            if (_closeBusy) return;
             if (_currentShiftId == null) { CloseResultText.Text = "لا توجد وردية مفتوحة"; return; }
             decimal closing;
-            if (!decimal.TryParse(ClosingCashBox.Text, out closing))
+            if (!MoneyText.TryParse(ClosingCashBox.Text, out closing) || closing < 0)
             {
-                CloseResultText.Text = "أدخل النقدية الفعلية أولاً";
+                CloseResultText.Text = "أدخل النقدية الفعلية بالأرقام بنقطة عشرية (مثال: 500.50)";
                 return;
             }
-            var result = DailyCloseCalculator.Compute(_currentFloat,
-                _localDb.Sales.CloseRecordsFor(_currentShiftId), closing);
+            _closeBusy = true;
+            try
+            {
+            var closingShiftId = _currentShiftId;
+            var result = ExpectedCashNow(closing, out var debtBackfilled);
+            // Returns are online-only, but the server's open_shift_cash_returned
+            // sums every open shift of the merchant (984), and no constraint limits
+            // a merchant to one open shift (442 is per staff member; owner shifts
+            // carry no staff id). Replacing this shift's journal figure with that
+            // aggregate would subtract another shift's returns from this drawer.
+            // So the journal figure stands, and the server figure is a named
+            // cross-check warning only.
+            var returnsNote = "تنبيه: رقم المرتجع من سجل الجهاز ده بس، ما اتراجعش مع الخادم (مفيش اتصال أو الوردية لسه ما وصلتش) — مرتجع من جهاز تانى أو قبل التحديث ممكن يغيّر الفرق. ";
+            if (!_state.LocalOnly && _serverShiftId != null)
+            {
+                try
+                {
+                    if (await EnsureSession())
+                    {
+                        var list = Delwaqty.Pos.Core.Returns.ReturnsList.Parse(
+                            await _sync.ReturnsList(_state.MerchantId));
+                        if (list.Ok)
+                        {
+                            var check = DailyCloseCalculator.ReturnsCrossCheck(
+                                result.CashReturned, list.OpenShiftCashReturned);
+                            if (check == 0)
+                                returnsNote = "رقم المرتجع مراجَع مع الخادم ومتطابق. ";
+                            else if (check > 0)
+                                returnsNote = "تنبيه: الخادم شايف مرتجع كاش أكبر من سجل الجهاز ده بمقدار " +
+                                    MoneyText.Money(list.OpenShiftCashReturned - result.CashReturned) +
+                                    " — ممكن مرتجع من جهاز تانى فى نفس الوردية أو من وردية تانية مفتوحة، " +
+                                    "فما اتخصمش من متوقع الوردية دى. راجعه قبل ما تعتمد الفرق. ";
+                            else
+                                returnsNote = "تنبيه: مرتجع الخادم أقل من سجل الجهاز ده بمقدار " +
+                                    MoneyText.Money(result.CashReturned - list.OpenShiftCashReturned) +
+                                    " — الرقم المخصوم هو سجل الجهاز. ";
+                        }
+                    }
+                }
+                catch (Exception) { /* offline: journal figure + the note above */ }
+            }
+            if (_currentShiftId != closingShiftId)
+            {
+                CloseResultText.Text = "الوردية اتغيرت أثناء مراجعة الخادم — راجع النقدية وقفّل من جديد.";
+                return;
+            }
             // #117: always queue the close immediately, keyed by whichever
             // shift id we know. The sync engine resolves a local id through
             // the shift map after the shift_open op syncs — no scalar state,
@@ -861,8 +1143,14 @@ namespace Delwaqty.Pos.Wpf
             _localDb.Outbox.Enqueue(OutboxPayloads.DailyClose(_serverShiftId ?? _currentShiftId, closing, _currentFloat));
             CloseResultText.Text =
                 "مبيعات: " + MoneyText.Money(result.SalesTotal) + " (" + result.SaleCount + " فاتورة)\n" +
+                "مرتجع كاش: −" + MoneyText.Money(result.CashReturned) +
+                "  تحصيل دين كاش: +" + MoneyText.Money(result.DebtCashCollected) + "\n" +
                 "متوقع: " + MoneyText.Money(result.ExpectedCash) + "  فعلي: " + MoneyText.Money(closing) +
                 "  فرق: " + MoneyText.Money(result.Difference ?? 0) + "\n" +
+                returnsNote +
+                (debtBackfilled
+                    ? ""
+                    : "وتحصيل دين حصل على جهاز تانى أو قبل التحديث ممكن ما يكونش داخل. ") +
                 "سيُقفل على الخادم عند الاتصال." +
                 // 856: the end of the day is where the owner reads what happened, so a
                 // write the server answered for good is counted here too, not only in a
@@ -880,6 +1168,8 @@ namespace Delwaqty.Pos.Wpf
             RefreshShiftUi();
             RefreshShiftSales();
             UpdateSyncBadge();
+            }
+            finally { _closeBusy = false; }
         }
 
         public sealed class ShiftSaleRow
@@ -1009,6 +1299,12 @@ namespace Delwaqty.Pos.Wpf
                     StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.Arabic(res.Code, res.RefundableQty);
                     return;
                 }
+                // Cash left the drawer: journal the server's refund_cash against the
+                // open shift so expected cash at close subtracts it even offline.
+                // Keyed by return id, so a duplicate answer never counts twice.
+                _localDb.CashMovements.Record(res.ReturnId, _currentShiftId,
+                    CashMovementsLog.ReturnCash, res.RefundCash);
+                RefreshExpectedCash();
                 var dataDir = _dataDir;
                 var profile = Delwaqty.Pos.Core.Sales.ReceiptProfile.Load(dataDir);
                 var text = Delwaqty.Pos.Core.Returns.ReturnReceiptBuilder.Build(
@@ -1040,7 +1336,8 @@ namespace Delwaqty.Pos.Wpf
         private void ReturnsHistory_Click(object sender, RoutedEventArgs e)
         {
             if (_state.LocalOnly) { StatusText.Text = Delwaqty.Pos.Core.Returns.ReturnMessages.NotLinked; return; }
-            new ReturnsWindow(_sync, _state.MerchantId, EnsureSession) { Owner = this }.ShowDialog();
+            new ReturnsWindow(_sync, _state.MerchantId, EnsureSession, _localDb.CashMovements,
+                () => _currentShiftId, RefreshExpectedCash) { Owner = this }.ShowDialog();
         }
 
         // ==================== SYNC ====================
@@ -1172,6 +1469,7 @@ namespace Delwaqty.Pos.Wpf
                 foreach (var pair in flush.ResolvedShifts)
                 {
                     _localDb.Sales.RemapShift(pair.Key, pair.Value);
+                    _localDb.CashMovements.RemapShift(pair.Key, pair.Value);
                     if (_currentShiftId == pair.Key)
                     {
                         _currentShiftId = pair.Value;
@@ -1186,6 +1484,10 @@ namespace Delwaqty.Pos.Wpf
                 SyncDetailText.Text = "آخر مزامنة: " + DateTime.Now.ToString("HH:mm:ss") +
                     " — أصناف: " + summary.Products + "، عملاء: " + summary.Customers +
                     (summary.Warning != null ? "\n⚠ " + summary.Warning : "") +
+                    (summary.KeptLocalEdits.Count > 0
+                        ? "\n⚠ تعديلات استيراد محفوظة على الجهاز ده ولسه ما اترفعتش للمنصة: " +
+                          summary.KeptLocalEdits.Count + " صنف"
+                        : "") +
                     (flush.Failures.Count > 0 ? "\nعمليات فشلت: " + flush.Failures.Count + "\n" +
                         SyncFailureReport.Summarize(flush.Failures, 3) : "") +
                     (flush.Blocked > 0 ? "\nعمليات تنتظر اكتمال المزامنة: " + flush.Blocked : "") +
@@ -1210,6 +1512,36 @@ namespace Delwaqty.Pos.Wpf
         /// One pull, with the cursor the last successful one left (857). Returns the
         /// summary so the caller can put it on screen.
         /// </summary>
+        /// <summary>1355: this shop's pharmacy-license verdict as this
+        /// till last verified it. One source: the pharmacy_license object
+        /// a pull carried. The store is the governing copy; the sealed
+        /// activation stamp is the same verdict copied at the same pull,
+        /// read only when the store holds no verdict for this shop (a
+        /// fresh pos.db under a restored seal). Anything unreadable is
+        /// no verdict: the gate fails closed and the server decides.</summary>
+        private Delwaqty.Pos.Core.Licensing.PharmacyLicenseState PharmacyLicenseNow()
+        {
+            try
+            {
+                var s = _localDb.PharmacyLicense.Read(_state.MerchantId);
+                if (s != null) return s;
+                return Delwaqty.Pos.Core.Licensing.PharmacyLicenseStamp.FromState(_state);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>1355: is this shop's pharmacy license proof currently
+        /// approved, on the last verdict a pull carried? Anything unreadable
+        /// is a no: the gate fails closed and the server decides for real.</summary>
+        private bool PharmacyLicensedNow()
+        {
+            var s = PharmacyLicenseNow();
+            return s != null && s.IsLicensed(DateTimeOffset.UtcNow);
+        }
+
         private async System.Threading.Tasks.Task<PullApplier.Summary> PullOnceAsync()
         {
             await _pullGate.WaitAsync().ConfigureAwait(true);
@@ -1237,6 +1569,19 @@ namespace Delwaqty.Pos.Wpf
                     _localDb.PullCursor.Save(_state.MerchantId, summary.Cursor);
                     _ledgerFromStart = false;
                     _productsFromStart = false;
+                }
+                // 1355: the license verdict moves only on ok:true too. A pull
+                // that failed leaves the previous verdict to age out.
+                if (summary.Ok && summary.PharmacyLicense != null)
+                {
+                    _localDb.PharmacyLicense.Save(_state.MerchantId, summary.PharmacyLicense);
+                    // The same verdict stamps the sealed activation state,
+                    // so the activation record carries the license evidence
+                    // this till verified. A reseal that fails leaves the
+                    // store verdict governing; it must not fail the pull.
+                    Delwaqty.Pos.Core.Licensing.PharmacyLicenseStamp.StampInto(
+                        _state, summary.PharmacyLicense);
+                    try { _activation.Reseal(_state); } catch { }
                 }
                 return summary;
             }

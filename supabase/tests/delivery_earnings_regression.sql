@@ -5,6 +5,10 @@
 -- client-callable; the earnings helper is not client-callable.
 BEGIN;
 -- Deterministic rule fixtures: staging may intentionally have no default rules.
+-- 1352 seeds defaults effective today on an empty table, so retire whatever
+-- default is live before inserting today's fixture (unique active-per-start).
+UPDATE public.commission_rules SET is_active = false
+ WHERE entity_type = 'account_type' AND entity_key IN ('merchant', 'driver');
 INSERT INTO public.commission_rules(entity_type,entity_key,rate,is_active,effective_from)
 VALUES('account_type','driver',7,true,current_date),('account_type','merchant',3,true,current_date);
 DO $$
@@ -70,17 +74,23 @@ BEGIN
   IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'arrive failed: %', a; END IF;
   PERFORM set_config('role','none',true);
 
-  PERFORM set_config('request.jwt.claim.sub', m_user::text, true);
-  PERFORM set_config('role','authenticated',true);
-  a := public.delivery_handoff_code('pickup', r, NULL);
-  PERFORM set_config('role','none',true);
-  IF a->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'pickup code read failed: %', a; END IF;
-
+  -- 1379: a merchant order is picked up by the merchant app scanning the
+  -- captain's pickup QR (the OTP start is refused at every merchant shop).
+  -- The QR is for an order the shop is preparing, so the kitchen steps come
+  -- first.
+  UPDATE public.orders SET status = 'confirmed', confirmed_at = now() WHERE id = o AND status = 'pending';
+  UPDATE public.orders SET status = 'preparing' WHERE id = o AND status = 'confirmed';
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   PERFORM set_config('role','authenticated',true);
-  a := public.start_trip(r, d1, a->>'code');
-  IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'start failed: %', a; END IF;
+  a := public.captain_create_pickup_token(r);
   PERFORM set_config('role','none',true);
+  IF a->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'pickup QR failed: %', a; END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', m_user::text, true);
+  PERFORM set_config('role','authenticated',true);
+  a := public.merchant_start_delivery(o, a->>'token');
+  PERFORM set_config('role','none',true);
+  IF a->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'start failed: %', a; END IF;
 
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   PERFORM set_config('role','authenticated',true);

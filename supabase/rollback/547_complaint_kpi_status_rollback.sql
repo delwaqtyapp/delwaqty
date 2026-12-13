@@ -163,6 +163,27 @@ BEGIN
   );
 END;
 $function$;
+-- search_path sweep: the restore above sets search_path without pg_temp, and a pg_temp
+-- that is not listed is searched FIRST, so 'public' alone is the vulnerable form, not the
+-- hardened one. Listing it explicitly is what 550/549/840 do; this line keeps the rollback
+-- from quietly undoing them.
+ALTER FUNCTION public.platform_complaint_summary(timestamp with time zone,timestamp with time zone) SET search_path TO public, pg_temp;
+
+DO $search_path_sweep$
+BEGIN
+  IF to_regprocedure('public.platform_complaint_summary(timestamp with time zone,timestamp with time zone)') IS NULL THEN
+    RAISE EXCEPTION 'search_path sweep: public.platform_complaint_summary(timestamp with time zone,timestamp with time zone) is not in the database after the restore above';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p CROSS JOIN LATERAL unnest(p.proconfig) AS c
+     WHERE p.oid = to_regprocedure('public.platform_complaint_summary(timestamp with time zone,timestamp with time zone)')
+       AND c ILIKE 'search_path=%pg_temp%'
+  ) THEN
+    RAISE EXCEPTION 'search_path sweep: public.platform_complaint_summary(timestamp with time zone,timestamp with time zone) restored with search_path that does not list pg_temp';
+  END IF;
+END
+$search_path_sweep$;
+
 
 CREATE OR REPLACE FUNCTION public.platform_operational_alerts()
  RETURNS jsonb
@@ -239,6 +260,27 @@ BEGIN
   RETURN jsonb_build_object('alerts', v_alerts, 'count', jsonb_array_length(v_alerts));
 END;
 $function$;
+-- search_path sweep: the restore above sets search_path without pg_temp, and a pg_temp
+-- that is not listed is searched FIRST, so 'public' alone is the vulnerable form, not the
+-- hardened one. Listing it explicitly is what 550/549/840 do; this line keeps the rollback
+-- from quietly undoing them.
+ALTER FUNCTION public.platform_operational_alerts() SET search_path TO public, pg_temp;
+
+DO $search_path_sweep$
+BEGIN
+  IF to_regprocedure('public.platform_operational_alerts()') IS NULL THEN
+    RAISE EXCEPTION 'search_path sweep: public.platform_operational_alerts() is not in the database after the restore above';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p CROSS JOIN LATERAL unnest(p.proconfig) AS c
+     WHERE p.oid = to_regprocedure('public.platform_operational_alerts()')
+       AND c ILIKE 'search_path=%pg_temp%'
+  ) THEN
+    RAISE EXCEPTION 'search_path sweep: public.platform_operational_alerts() restored with search_path that does not list pg_temp';
+  END IF;
+END
+$search_path_sweep$;
+
 
 ALTER TABLE public.complaints DROP CONSTRAINT complaints_status_check;
 ALTER TABLE public.complaints ADD CONSTRAINT complaints_status_check

@@ -248,12 +248,15 @@ BEGIN
   UPDATE public.merchant_commission_accounts SET grace_started_at = now() - interval '13 hours' WHERE merchant_id = m1;
   IF (public._merchant_lock_state(m1)->>'state') <> 'locked' THEN RAISE EXCEPTION 'precondition: locked'; END IF;
   PERFORM public._mwallet_post(m1, 'topup', 10, NULL, 'exact cover', NULL);
-  IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id = m1) <> 0 OR (public._merchant_lock_state(m1)->>'state') <> 'open' THEN
-    RAISE EXCEPTION 'exact cover must clear the episode: %', public._merchant_lock_state(m1); END IF;
-  -- buffer > 0 and balance 0: zero debt never locks
+  -- 1354: exact cover to zero does NOT clear the episode (empty wallet
+  -- starts/keeps the 12h grace); 13h in, zero is locked, not open.
+  IF (SELECT balance FROM public.merchant_commission_accounts WHERE merchant_id = m1) <> 0 OR (public._merchant_lock_state(m1)->>'state') <> 'locked' THEN
+    RAISE EXCEPTION 'exact cover to zero must keep the episode (1354): %', public._merchant_lock_state(m1); END IF;
+  -- buffer > 0 and balance 0: zero still locks by time (1354); only a
+  -- positive balance below the buffer stays grace.
   UPDATE public.merchant_wallet_settings SET unlock_buffer = 5;
   UPDATE public.merchant_commission_accounts SET grace_started_at = now() - interval '13 hours' WHERE merchant_id = m1;
-  IF (public._merchant_lock_state(m1)->>'state') = 'locked' THEN RAISE EXCEPTION 'zero debt locked'; END IF;
+  IF (public._merchant_lock_state(m1)->>'state') <> 'locked' THEN RAISE EXCEPTION 'zero balance must lock by time (1354)'; END IF;
   UPDATE public.merchant_wallet_settings SET unlock_buffer = 0;
   UPDATE public.merchant_commission_accounts SET grace_started_at = NULL WHERE merchant_id = m1;
   -- locked merchant: stock-only product change passes for the owner, price edit fails; other uid passes
@@ -261,7 +264,18 @@ BEGIN
   UPDATE public.merchant_commission_accounts SET grace_started_at = now() - interval '13 hours' WHERE merchant_id = m1;
   INSERT INTO public.products(id, name, price, merchant_id, stock_quantity) VALUES (pr, 'Stock item', 5, m1, 10);
   PERFORM set_config('request.jwt.claim.sub', mo::text, true); PERFORM set_config('role','authenticated',true);
-  UPDATE public.products SET stock_quantity = 9, updated_at = now() WHERE id = pr;
+  -- 1131 put a guard in front of this column and it fires before 533's wallet trigger sees the
+  -- row: a direct stock write as the owner is refused with STOCK_WRITE_REFUSED, so the old form
+  -- of this line proved nothing about the wallet. The stock-only exemption is now reached through
+  -- the stock door, whose UPDATE touches only stock_quantity, and the direct form is asserted to
+  -- be refused - which is the property that replaced it.
+  BEGIN
+    UPDATE public.products SET stock_quantity = 9, updated_at = now() WHERE id = pr;
+    RAISE EXCEPTION 'a direct stock write while locked was accepted';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM NOT LIKE 'STOCK_WRITE_REFUSED:%' THEN RAISE; END IF;
+  END;
+  PERFORM public.adjust_stock(pr, -1);
   BEGIN UPDATE public.products SET price = 6 WHERE id = pr; RAISE EXCEPTION 'price edit while locked';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'WALLET_LOCKED' THEN RAISE; END IF; END;
   PERFORM set_config('role','none',true);

@@ -49,8 +49,11 @@ final activeCategoriesProvider = FutureProvider<List<PlatformCategory>>((
 
 enum DiscoveryMode { nearby, recommended, popular, favorites }
 
+/// Default tab is الأعلى تقييماً (Founder-approved image
+/// 2026-12-11 16:58 EET); nearby placement still supplies the
+/// distance labels on the cards.
 final discoveryModeProvider = StateProvider<DiscoveryMode>(
-  (_) => DiscoveryMode.nearby,
+  (_) => DiscoveryMode.recommended,
 );
 
 /// A discovery entry: either a marketplace merchant (restaurant,
@@ -175,7 +178,10 @@ final discoveryEntriesProvider = FutureProvider<List<DiscoveryEntry>>((
         if (e is ProviderDiscoveryEntry) return e.provider.rating >= 4.0;
         return false;
       }).toList();
-      rated.sort((a, b) {
+      // Never an empty home: with nothing rated 4.0+ yet, the tab
+      // still shows the best-rated entries that exist.
+      final pool = rated.isEmpty ? entries : rated;
+      pool.sort((a, b) {
         final ra = a is MerchantDiscoveryEntry
             ? a.merchant.rating
             : (a as ProviderDiscoveryEntry).provider.rating;
@@ -184,7 +190,7 @@ final discoveryEntriesProvider = FutureProvider<List<DiscoveryEntry>>((
             : (b as ProviderDiscoveryEntry).provider.rating;
         return rb.compareTo(ra);
       });
-      return rated.take(20).toList();
+      return pool.take(20).toList();
     case DiscoveryMode.popular:
       final featured = entries.where((e) {
         if (e is MerchantDiscoveryEntry) return e.merchant.isFeatured;

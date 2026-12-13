@@ -12,6 +12,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
@@ -454,7 +455,7 @@ String workRequestStatusLabel(AppLocalizations l10n, String status) =>
     };
 
 Color workRequestStatusColor(ColorScheme cs, String status) => switch (status) {
-  'approved' => cs.primary,
+  'approved' => cs.primaryForeground,
   'rejected' => cs.error,
   'cancelled' => cs.outline,
   _ => cs.tertiary,
@@ -532,7 +533,7 @@ class _WorkRequestCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.xs),
             Text(
               workRequestSubtitle(l10n, r),
-              style: TextStyle(color: cs.primary),
+              style: TextStyle(color: cs.primaryForeground),
             ),
             if (_formatSubmitted(r['created_at']?.toString()).isNotEmpty) ...[
               const SizedBox(height: AppSpacing.xs),
@@ -900,7 +901,7 @@ class _WorkRequestDetailSheetState
                         _imageExt.hasMatch(path)
                             ? Icons.image_outlined
                             : Icons.picture_as_pdf_outlined,
-                        color: cs.primary,
+                        color: cs.primaryForeground,
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(child: Text(label)),

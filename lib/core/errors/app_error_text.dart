@@ -226,7 +226,7 @@ String appErrorMessage(AppLocalizations l10n, Object? error) {
 String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
   final raw = (_readStringField(error, 'message') ?? error.toString());
   final match = RegExp(
-    r'(COMMISSION_RATE_MISSING|IDEMPOTENCY_MISMATCH|RECIPIENT_PHONE_REQUIRED|RECIPIENT_NAME_REQUIRED|INSUFFICIENT_STOCK|PRODUCT_UNAVAILABLE|PRODUCT_NOT_FOUND|MERCHANT_NOT_FOUND|EMPTY_CART|TOO_MANY_ITEMS|INVALID_QUANTITY|BELOW_MIN_ORDER|COUPON_[A-Z_]+|MISSING_DELIVERY_LOCATION|DELIVERY_OUT_OF_ZONE|ACCOUNT_SUSPENDED|INVALID_PAYMENT_METHOD|REQUIRED_MODIFIER_MISSING|MODIFIER_MAX_EXCEEDED|WALLET_PAYMENT_NOT_AVAILABLE|INSUFFICIENT_WALLET_BALANCE|CARD_PAYMENT_NOT_AVAILABLE)\b\s*([^\n]*)',
+    r'(COMMISSION_RATE_MISSING|IDEMPOTENCY_MISMATCH|RECIPIENT_PHONE_REQUIRED|RECIPIENT_NAME_REQUIRED|INSUFFICIENT_STOCK|STOCK_RECORDS_INCOMPLETE|PRODUCT_UNAVAILABLE|PRODUCT_NOT_FOUND|MERCHANT_NOT_FOUND|EMPTY_CART|TOO_MANY_ITEMS|INVALID_QUANTITY|BELOW_MIN_ORDER|COUPON_[A-Z_]+|MISSING_DELIVERY_LOCATION|DELIVERY_OUT_OF_ZONE|MERCHANT_LOCATION_MISSING|ACCOUNT_SUSPENDED|INVALID_PAYMENT_METHOD|REQUIRED_MODIFIER_MISSING|MODIFIER_MAX_EXCEEDED|WALLET_PAYMENT_NOT_AVAILABLE|INSUFFICIENT_WALLET_BALANCE|CARD_PAYMENT_NOT_AVAILABLE)\b\s*([^\n]*)',
   ).firstMatch(raw);
   if (match == null) return appErrorMessage(l10n, error);
   final code = match.group(1)!;
@@ -240,12 +240,19 @@ String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
       return detail.isNotEmpty
           ? l10n.checkoutOutOfStock(detail)
           : l10n.checkoutItemOutOfStock;
+    case 'STOCK_RECORDS_INCOMPLETE':
+      // A customer does not need to know about batch records, and should not be told about
+      // them. From where he is standing the product is not available, and that is true.
+      return l10n.checkoutItemOutOfStock;
     case 'PRODUCT_UNAVAILABLE':
     case 'PRODUCT_NOT_FOUND':
       return detail.isNotEmpty
           ? l10n.checkoutProductUnavailable(detail)
           : l10n.checkoutMerchantUnavailable;
     case 'MERCHANT_NOT_FOUND':
+    case 'MERCHANT_LOCATION_MISSING':
+      // The store has no verifiable location on the server, so it
+      // cannot take delivery orders until its coordinates are set.
       return l10n.checkoutMerchantUnavailable;
     case 'EMPTY_CART':
       return l10n.checkoutEmptyCartError;
@@ -319,14 +326,28 @@ String adminActionErrorMessage(AppLocalizations l10n, Object? error) {
 /// Delivery-lifecycle RPCs (driver_arrive, start_trip, complete_delivery,
 /// complete_delivery_no_code) reject a suspended or banned captain with the
 /// machine reason driver_not_operational; give the captain a sentence instead
-/// of the generic "something went wrong".
+/// of the generic "something went wrong". start_trip also refuses the OTP
+/// start at a shop whose cashier starts deliveries (1375,
+/// USE_CASHIER_QR_SCAN): the captain is told to show the pickup QR.
 String? _driverLifecycleErrorText(AppLocalizations l10n, Object? error) {
   final raw = (_readStringField(error, 'message') ?? error.toString())
       .toLowerCase();
   if (raw.contains('driver_not_operational')) {
     return l10n.driverNotOperational;
   }
+  if (raw.contains('use_cashier_qr_scan')) {
+    return l10n.pickupQrUseCashierScan;
+  }
   return null;
+}
+
+/// True when start_trip refused the captain's OTP start because the shop has
+/// an active cashier device (1375): the cashier scans the captain's pickup QR
+/// there instead. Matched by text, like the other lifecycle reasons, so the
+/// display layer needs no import of the delivery data source.
+bool isUseCashierQrScanError(Object? error) {
+  final message = _readStringField(error, 'message') ?? error.toString();
+  return message.toUpperCase().contains('USE_CASHIER_QR_SCAN');
 }
 
 /// Server machine codes with their own localized sentence, matched by

@@ -55,15 +55,16 @@ BEGIN
   ASSERT v_raised = 'Invalid plan bogus_plan',
     '635d: an unknown plan must still be refused as invalid, got: ' || COALESCE(v_raised, 'issued');
 
-  -- 635e: a sellable plan still stops at the country-admin gate.
+  -- 635e: a sellable plan still stops at the owner gate (1353: paid to the
+  -- owner, activated by the owner; a country admin is not enough).
   v_raised := NULL;
   BEGIN
     PERFORM public.cashier_license_issue(v_m2, 'core_monthly');
   EXCEPTION WHEN OTHERS THEN
     v_raised := SQLERRM;
   END;
-  ASSERT v_raised = 'PAID_PLANS_REQUIRE_ADMIN',
-    '635e: a paid plan must still need a country admin, got: ' || COALESCE(v_raised, 'issued');
+  ASSERT v_raised = 'PAID_PLANS_REQUIRE_OWNER',
+    '635e: a paid plan must still need the owner, got: ' || COALESCE(v_raised, 'issued');
 
   RAISE NOTICE '635 trial independence: all assertions passed';
 END $$;

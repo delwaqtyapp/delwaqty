@@ -305,8 +305,8 @@ void gateAndLayoutTests() {
   group('FeatureTourPage adaptive layout', () {
     Future<void> loadCairo() async {
       final loader = FontLoader('Cairo')
-        ..addFont(rootBundle.load('assets/fonts/Cairo-400.ttf'))
-        ..addFont(rootBundle.load('assets/fonts/Cairo-700.ttf'));
+        ..addFont(rootBundle.load('fonts/Cairo-400.ttf'))
+        ..addFont(rootBundle.load('fonts/Cairo-700.ttf'));
       await loader.load();
     }
 

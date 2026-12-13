@@ -17,6 +17,24 @@ on:
   # request must pass changed; Build APK was never one of the required contexts.
   merge_group:
   workflow_dispatch:
+    # A manual run can name ONE test file, so a single test can be run alone in its own
+    # process instead of waiting behind three hundred. It narrows nothing that gates a
+    # merge: the input is empty on every push, every pull request and every ordinary manual
+    # run, and the job keeps its required-check name exactly then. When it is set, the run
+    # says so in the JOB NAME and in the step summary, because a one-file green that reads
+    # as a suite green is a way to pass a pull request by running the file that already
+    # passes.
+    inputs:
+      only_test_file:
+        description: 'Run only this pgTAP file, e.g. supabase/tests/1115_cashier_sync_push_shift_resolution_test.sql. Empty runs the whole suite.'
+        required: false
+        default: ''
+        type: string
+      update_goldens:
+        description: 'Run flutter test --update-goldens on the golden test file and upload the generated goldens as an artifact. No push, no secrets. False runs nothing extra.'
+        required: false
+        default: 'false'
+        type: boolean
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # PRs cancel their own earlier heads; a master push must never be cancelled by
@@ -41,22 +59,26 @@ jobs:
   changes:
     name: Detect changed areas
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       android: ${{ steps.d.outputs.android }}
       db: ${{ steps.d.outputs.db }}
+      dart: ${{ steps.d.outputs.dart }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - id: d
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
-            echo "android=true" >> "$GITHUB_OUTPUT"; echo "db=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "android=true" >> "$GITHUB_OUTPUT"; echo "db=true" >> "$GITHUB_OUTPUT"; echo "dart=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          files=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          files=$(git diff --name-only --no-renames "origin/$BASE_REF...HEAD")
           echo "$files"
           # 2026-12-05: a PR that only edits .github/workflows/ (almost every DB PR adds its
           # pgTAP line to ci.yml) used to set android=true and so built all four APKs,
@@ -95,22 +117,102 @@ jobs:
             d=true
           fi
           echo "android=$a" >> "$GITHUB_OUTPUT"; echo "db=$d" >> "$GITHUB_OUTPUT"
+          # The Dart detector decides whether the analyze and test jobs have
+          # any Dart work to do. It is a script in tool/, not an inline grep,
+          # so the rule is one place and it carries its own self-test and its
+          # own case: a .dart file in a path nobody expected still answers
+          # dart=true. A refusal is fail-open: an empty input, or a detector
+          # that will not run, means the gates run rather than a broken
+          # detector answering no-Dart for them.
+          python3 tool/check_dart_changes.py --self-test
+          dart_out=$(printf '%s\n' "$files" | python3 tool/check_dart_changes.py) || {
+            echo "::warning title=Detect changed areas::The Dart detector refused its input, so the Dart gates run rather than trust an unanswered detector."
+            dart_out="dart=true"
+          }
+          echo "$dart_out" >> "$GITHUB_OUTPUT"
   analyze:
+    # A required context, so it runs on every head and always reports. The
+    # steps that need Dart are the ones that are conditional, not the job -
+    # the same shape as pgtap-rls, and the same reason: a job-level skip let
+    # #1527's diff make a required check vanish, and branch protection waited
+    # on it forever.
     name: Analyze & Format
+    needs: changes
+    if: ${{ always() }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The no-op step writes the check run by name through the API, and the
+      # default workflow permissions are read: without this the API refuses.
+      checks: write
     steps:
+      - name: No Dart changes, and this still reports
+        # The no-op half of a required check. It writes a check run by the
+        # required name through the API and concludes success, so a PR that
+        # touches no Dart still satisfies branch protection - and the output
+        # title says plainly that no Dart work was done, so a green here
+        # cannot be mistaken for a suite green at a glance. The name is a
+        # required context and cannot change; the distinction lives in the
+        # check run's title, not in a summary nobody opens at merge time.
+        #
+        # The lookup matches on the output title, not just the name: the job
+        # itself also produces a check run named "Analyze & Format", and
+        # patching that one would rewrite the job's own conclusion. Only a
+        # check run this step wrote before - same name, same title - is ever
+        # updated in place.
+        #
+        # It fails closed: if the API refuses, the step fails, so a no-op
+        # that could not write its marker is red, not a silent pass.
+        if: ${{ needs.changes.outputs.dart == 'false' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          title="no Dart changes, nothing ran"
+          summary="This diff changes no Dart work, so no Dart analyze/format step ran. The non-Dart guards below still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart was analyzed."
+          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$HEAD_SHA/check-runs?check_name=Analyze%20%26%20Format&filter=all&per_page=100" \
+            | jq -r --arg t "$title" '[.check_runs[]? | select(.name=="Analyze & Format" and .app.slug=="github-actions" and (.output.title // "")==$t)] | sort_by(.started_at) | last | .id // empty')
+          if [ -n "$existing" ]; then
+            jq -n --arg t "$title" --arg s "$summary" '{conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
+            curl -sS -f -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs/$existing" -d @/tmp/dart-noop-check.json > /dev/null
+            echo "Analyze & Format check run $existing updated to success at $HEAD_SHA"
+          else
+            jq -n --arg t "$title" --arg s "$summary" --arg h "$HEAD_SHA" \
+              '{name:"Analyze & Format", head_sha:$h, status:"completed", conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
+            curl -sS -f -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs" -d @/tmp/dart-noop-check.json > /dev/null
+            echo "Analyze & Format check run posted as success at $HEAD_SHA"
+          fi
+          echo "::notice title=Analyze & Format::No Dart changes in this diff, so no Dart analyze/format step ran. The non-Dart guards below still ran, and this check still reports, because a required context that a path filter can skip is one a pull request can make vanish."
+          {
+            echo "## Analyze & Format - no Dart changes"
+            echo
+            echo "This diff changes no Dart work, so no Dart analyze/format step ran. The non-Dart guards below still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart was analyzed."
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@v2
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - name: Install dependencies
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         run: flutter pub get
       - name: Generate code
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         run: dart run build_runner build --delete-conflicting-outputs
       - name: Check formatting
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         run: dart format --set-exit-if-changed .
       - name: Analyze
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Design token guard
@@ -245,6 +347,17 @@ jobs:
         run: |
           python3 tool/check_self_test_coverage.py --self-test
           python3 tool/check_self_test_coverage.py
+      - name: Staging edge-function inventory checker
+        # 2026-12-11: five of the eight repository functions were absent from
+        # staging and nothing was red, because no job deployed or listed
+        # them. .github/workflows/staging-edge-functions.yml now deploys and
+        # verifies on master; this step proves its checker can fail (missing
+        # function, verify_jwt mismatch, production ref, a disabled function
+        # still deployed) on every PR, before the workflow ever runs.
+        # --list reads the tree only, no network.
+        run: |
+          python3 tool/check_staging_edge_functions.py --self-test
+          python3 tool/check_staging_edge_functions.py --list
       - name: Rule table names a check
         # Section 0 of AGENTS.md is the only place that says which rules are
         # real, and it is written by hand. R9 in that table forbids a row that
@@ -258,6 +371,17 @@ jobs:
         run: |
           python3 tool/check_rule_table.py --self-test
           python3 tool/check_rule_table.py
+      - name: Required-contexts checker's logic
+        # The live half of this checker reads branch protection, and GITHUB_TOKEN
+        # cannot: the endpoint answers 403 to a workflow token, which is why the
+        # comparison runs in tool/merge_pr.sh, in the merge path, with the token
+        # that can read it. What runs here is the self-test - the comparison and
+        # the baseline parsing, on fixtures - so the logic is exercised on every
+        # PR even though the live read is not. Naming it here is also what
+        # tool/check_checker_wiring.py requires: a checker no workflow names has
+        # never run against the repository at all.
+        run: |
+          python3 tool/check_required_contexts.py --self-test
       - name: Every check refuses an empty input
         # A check that counts the files it found cannot know the right total, but
         # it always knows when the total is zero, and zero is the case that goes
@@ -352,26 +476,100 @@ jobs:
           python3 tool/check_test_source_assertions.py --self-test
           python3 tool/check_test_source_assertions.py
   test:
+    # A required context, so it runs on every head and always reports. The
+    # steps that need Dart are the ones that are conditional, not the job -
+    # the same shape as pgtap-rls, and the same reason: a job-level skip let
+    # #1527's diff make a required check vanish, and branch protection waited
+    # on it forever.
     name: Test
+    needs: changes
+    if: ${{ always() }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The no-op step writes the check run by name through the API, and the
+      # default workflow permissions are read: without this the API refuses.
+      checks: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The merge gate's own rules, in a REQUIRED context. merge-gate-tests.yml already runs this
+      # suite, but that workflow is not a required status check, so a red self-test there cannot
+      # block a merge - a rule with a test that cannot stop anything. This is the same suite in the
+      # context the gate requires, and it carries the assertion that the gate reads its registry
+      # from the pull request's base commit. No fixture can express that one: gate() cannot see the
+      # pull request's registry at all, so it is asserted against .github/workflows/merge-gate.yml
+      # itself and proved by copies of that file with each property removed.
+      - name: The merge gate's own rules, and the anchoring of the workflow that runs it
+        run: bash tool/merge_gate.sh --self-test
+      - name: No Dart changes, and this still reports
+        # The no-op half of a required check. It writes a check run by the
+        # required name through the API and concludes success, so a PR that
+        # touches no Dart still satisfies branch protection - and the output
+        # title says plainly that no Dart work was done, so a green here
+        # cannot be mistaken for a suite green at a glance. The name is a
+        # required context and cannot change; the distinction lives in the
+        # check run's title, not in a summary nobody opens at merge time.
+        #
+        # The lookup matches on the output title, not just the name: the job
+        # itself also produces a check run named "Test", and patching that one
+        # would rewrite the job's own conclusion. Only a check run this step
+        # wrote before - same name, same title - is ever updated in place.
+        #
+        # It fails closed: if the API refuses, the step fails, so a no-op
+        # that could not write its marker is red, not a silent pass.
+        if: ${{ needs.changes.outputs.dart == 'false' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          title="no Dart changes, nothing ran"
+          summary="This diff changes no Dart work, so no Dart test step ran. The merge-gate self-test and the non-Dart edge/python suites still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart suite was tested."
+          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$HEAD_SHA/check-runs?check_name=Test&filter=all&per_page=100" \
+            | jq -r --arg t "$title" '[.check_runs[]? | select(.name=="Test" and .app.slug=="github-actions" and (.output.title // "")==$t)] | sort_by(.started_at) | last | .id // empty')
+          if [ -n "$existing" ]; then
+            jq -n --arg t "$title" --arg s "$summary" '{conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
+            curl -sS -f -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs/$existing" -d @/tmp/dart-noop-check.json > /dev/null
+            echo "Test check run $existing updated to success at $HEAD_SHA"
+          else
+            jq -n --arg t "$title" --arg s "$summary" --arg h "$HEAD_SHA" \
+              '{name:"Test", head_sha:$h, status:"completed", conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
+            curl -sS -f -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs" -d @/tmp/dart-noop-check.json > /dev/null
+            echo "Test check run posted as success at $HEAD_SHA"
+          fi
+          echo "::notice title=Test::No Dart changes in this diff, so no Dart test step ran. The merge-gate self-test and the non-Dart edge/python suites still ran, and this check still reports, because a required context that a path filter can skip is one a pull request can make vanish."
+          {
+            echo "## Test - no Dart changes"
+            echo
+            echo "This diff changes no Dart work, so no Dart test step ran. The merge-gate self-test and the non-Dart edge/python suites still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart suite was tested."
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: subosito/flutter-action@v2
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - name: Install dependencies
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         run: flutter pub get
       # pdfium_dart downloads a ~5 MB PDFium binary from GitHub releases in its
       # build hook; that download flaked 4 times in one day and failed the whole
       # Test job. The hook skips the download when the file already exists in
       # its shared output dir, so cache that dir (keyed on the lockfile).
       - name: Cache PDFium binary
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         uses: actions/cache@v4
         with:
           path: .dart_tool/hooks_runner/shared/pdfium_dart
           key: pdfium-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
       - name: Generate code
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         run: dart run build_runner build --delete-conflicting-outputs
       - uses: actions/setup-node@v4
         with:
@@ -402,15 +600,25 @@ jobs:
         # applier that applies the same rule: inspecting the command list it builds
         # is a test of a test, and it stays green with main() deleted. No database.
         run: python3 tool/test_restore_recipe.py
+      - name: Review guard tests
+        # The review memory is resumable only if a record is never lost and a changed
+        # file is never called done: mark holds its lock across the whole
+        # read-modify-write, files are hashed from the working tree even when git is
+        # told to ignore an edit (assume-unchanged, skip-worktree), and show and mark
+        # read a path the same way. Runs the guard against a scratch repository.
+        run: python3 tool/test_review_guard.py
       - name: Mark the start of the test run
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         # The upload below must carry only what this run wrote. A marker taken
         # here - after checkout, pub get and codegen, before any test runs -
         # lets the failure step tell a file this run produced from one that was
         # already sitting under a path that happens to match.
         run: touch "$RUNNER_TEMP/golden-run-start"
       - name: Run tests with coverage
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         run: flutter test --coverage
       - name: Upload coverage
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
@@ -431,7 +639,7 @@ jobs:
         #
         # Everything staged is also what the summary lists, so the artifact and
         # the summary cannot disagree.
-        if: failure()
+        if: ${{ failure() && needs.changes.outputs.dart != 'false' }}
         run: |
           # A run step is bash -e without pipefail, so a failing find inside a
           # pipeline would exit through the last command and write a short list.
@@ -547,7 +755,7 @@ jobs:
         # their failures/ directories. Selecting by directory alone under
         # if: failure() could sweep in unrelated or checked-in files that sit
         # under a matching path even when no golden ran.
-        if: failure()
+        if: ${{ failure() && needs.changes.outputs.dart != 'false' }}
         uses: actions/upload-artifact@v4
         with:
           name: golden-failures
@@ -558,6 +766,49 @@ jobs:
           # nothing but files this run staged, so there is nothing to hide from.
           include-hidden-files: true
           if-no-files-found: ignore
+          retention-days: 14
+
+  update-goldens:
+    # Manual only: runs flutter test --update-goldens on the golden test file
+    # and uploads the generated goldens as an artifact. It never pushes and
+    # needs no write token and no secret: the lane downloads the artifact and
+    # commits the images via the API, the same path every golden has taken.
+    # It runs only on workflow_dispatch with update_goldens=true, so push and
+    # pull_request runs are unaffected and the job never reports a required
+    # check. The golden file it writes is the one the PR's tests point at.
+    name: Update goldens
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.update_goldens == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      # The hook skips the download when the file already exists in its shared
+      # output dir, so cache that dir (keyed on the lockfile). Same as Test.
+      - name: Cache PDFium binary
+        uses: actions/cache@v4
+        with:
+          path: .dart_tool/hooks_runner/shared/pdfium_dart
+          key: pdfium-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+      # The golden test renders widgets that import generated code, so codegen
+      # runs here exactly as in the Test job.
+      - name: Generate code
+        run: dart run build_runner build --delete-conflicting-outputs
+      - name: Update goldens
+        run: flutter test --update-goldens test/features/customer/home/home_search_panel_golden_test.dart test/features/customer/home/home_body_golden_test.dart
+      - name: Upload generated goldens
+        # Same shape as the golden-failures upload: the artifact is the
+        # evidence, and the lane commits it via the API after looking at it.
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-goldens
+          path: test/features/customer/home/goldens/
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 14
 
   gitleaks:
@@ -577,16 +828,71 @@ jobs:
     # every .sql test under supabase/tests, 247 files as of this commit. Rename
     # it deliberately, in a change that updates the required-check list in the
     # same PR, on a quiet master.
+    # The name is a required check on master, so it is a constant: a required context is
+    # matched by exact string, and it has to be byte-identical on every trigger. An
+    # expression in this field was measured on #1559 coming back unrendered - the check run
+    # was named "pgTAP RLS negative tests${{ ... }}" - so GitHub reported the required
+    # context as "expected", a check nobody had reported, while a differently-named one ran.
+    # A narrowed one-file run now says so in a warning annotation and the job summary, where
+    # the marker is information rather than identity.
     name: pgTAP RLS negative tests
     needs: changes
-    if: ${{ always() && needs.changes.outputs.db != 'false' }}
+    # This job is a required context, so it runs on every head and always reports. Skipping it
+    # when the diff touches no SQL is what let a PR make a required check vanish: #1527's diff is
+    # one theme file, one test and thirteen PNGs, so the detector set db=false and no check by
+    # this name was ever created - branch protection then waits on it forever. The steps that
+    # need a database are the ones that are conditional, not the job.
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
+      - name: A narrowed run says so
+        # The job name cannot carry this marker: a required context is matched by exact
+        # name, so the name is a constant. The marker goes where a human and the run's own
+        # annotations read it, and a narrowed green still cannot be mistaken for a suite green.
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only_test_file != '' }}
+        run: |
+          echo "::warning title=pgTAP RLS negative tests::ONE FILE, NOT THE FULL SUITE - this run executed ${{ github.event.inputs.only_test_file }}, not the full suite."
+          {
+            echo "## pgTAP RLS negative tests - ONE FILE, NOT THE FULL SUITE"
+            echo
+            echo "This run executed one file, not the full suite. A green here is not a suite green."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Nothing to test, and this still reports
+        # The no-op half of a required check. It creates the check run by the required name and
+        # concludes success, so a PR that touches no SQL still satisfies branch protection and the
+        # summary says plainly that no database work was done.
+        #
+        # The price, recorded here because the merge box cannot record it: on the db == 'false'
+        # path this job does no database work and reports success anyway, deliberately. A required
+        # context is matched by an exact name, and success, skipped and neutral all satisfy it - so
+        # 'neutral' would satisfy it just as well, which is why this job posts success and says so
+        # here rather than posting neutral and calling it equivalent. A green here does not
+        # distinguish a suite that ran
+        # from a diff with nothing to test. That distinction lives in the annotation and the step
+        # summary below, and nowhere else: do not read this green as proof that the suite ran.
+        #
+        # Every other condition in this job is the negative form, needs.changes.outputs.db
+        # != 'false', and that is deliberate. An empty or absent output means the detector did not
+        # answer, and an unanswered detector must run the suite, not skip it. Rewriting them to
+        # == 'true' would turn a failed or missing detector into a no-op green - the same defect
+        # this job was fixed to remove, arriving from the other side.
+        if: ${{ needs.changes.outputs.db == 'false' }}
+        run: |
+          echo "::notice title=pgTAP RLS negative tests::No SQL changed in this diff, so no database work was done. This check still ran and still reports, because a required context that a path filter can skip is one a PR can make vanish."
+          {
+            echo "## pgTAP RLS negative tests - nothing to test"
+            echo
+            echo "This diff changes no SQL, so no database work was done. The check still ran and still reports: a required context that a path filter can skip is one a pull request can make vanish."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/checkout@v4
+        if: ${{ needs.changes.outputs.db != 'false' }}
       - uses: supabase/setup-cli@v1
+        if: ${{ needs.changes.outputs.db != 'false' }}
         with:
           version: 3.2.0
       - name: Migration filenames the CLI will apply
+        if: ${{ needs.changes.outputs.db != 'false' }}
         # Before this job builds a database. `supabase db start` skips a migration
         # whose filename does not match <digits>_<name>.sql, prints one line about
         # it and exits 0, so the database this job tests could be missing a
@@ -596,6 +902,7 @@ jobs:
         run: python3 tool/check_migration_filenames.py
 
       - name: Install the SQL parser
+        if: ${{ needs.changes.outputs.db != 'false' }}
         # tool/apply_migration_chain.py refuses to run without pglast: the
         # transaction-control check is a parse of each file, not a scan of its text,
         # so a missing parser is no check at all. Same pin as the applier self-test.
@@ -603,6 +910,7 @@ jobs:
           python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
 
       - name: Start local database
+        if: ${{ needs.changes.outputs.db != 'false' }}
         # --debug is not decoration: without it a migration that RAISEs a notice
         # about what it changed writes into silence, and the log says nothing.
         #
@@ -611,13 +919,40 @@ jobs:
         # 5c8c1310d the pgTAP job failed three times on a fresh runner with nothing
         # listening on 54322, and each attempt was colliding with the one before it.
         run: tool/start_local_db.sh --debug
+      - name: The already-applied refusal fires on a second apply
+        if: ${{ needs.changes.outputs.db != 'false' }}
+        # The proof, not a nicety. The chain applies each migration once, so a second
+        # apply of this file never happens in this job - which left 1208's "already
+        # applied" assertion as a check whose firing nobody had seen. It was an
+        # absence check against deparsed text ('IS NOT TRUE OR') and could never
+        # fire; this step is what makes its replacement a fact instead of a claim.
+        # It applies this one file a second time and requires the refusal by name.
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          file=supabase/migrations/1208_deliveries_view_party_mask.sql
+          set +e
+          psql "$DB" -v ON_ERROR_STOP=1 -f "$file" > /tmp/second_apply.log 2>&1
+          rc=$?
+          set -e
+          cat /tmp/second_apply.log
+          if [ "$rc" -eq 0 ]; then
+            echo "::error file=$file::a second apply succeeded; the already-applied refusal did not fire"
+            exit 1
+          fi
+          if ! grep -q '1208: already applied' /tmp/second_apply.log; then
+            echo "::error file=$file::the second apply failed, but not with '1208: already applied'"
+            exit 1
+          fi
       - name: Install pgTAP and test helpers
+        if: ${{ needs.changes.outputs.db != 'false' }}
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
           -v ON_ERROR_STOP=1
           -c "create extension if not exists pgtap;"
           -f supabase/tests/vendor/supabase_test_helpers_0_0_6.sql
       - name: Report whether dblink is available
+        if: ${{ needs.changes.outputs.db != 'false' }}
         # A probe, not a gate. It prints whether this database offers the dblink
         # extension, which is what a two-session test would be built on: a pgTAP
         # file is one session and a deadlock needs two. It fails the job only if
@@ -627,12 +962,16 @@ jobs:
           psql "postgresql://postgres:postgres@localhost:54322/postgres" -v ON_ERROR_STOP=1 -At \
             -c "select 'dblink available: ' || coalesce((select default_version from pg_available_extensions where name = 'dblink'), 'NO');"
       - name: Seed default commission rules
+        if: ${{ needs.changes.outputs.db != 'false' }}
         # Production has one open-ended rule each (merchant 3, driver 7, provider 7); settlement now refuses to run without them.
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
           -v ON_ERROR_STOP=1
           -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
       - name: Run every SQL test under supabase/tests
+        if: ${{ needs.changes.outputs.db != 'false' }}
+        env:
+          ONLY_TEST_FILE: ${{ github.event.inputs.only_test_file }}
         # Every .sql file under supabase/tests runs because it exists. There is no
         # list of tests to keep in step with the tree: adding a test is adding a
         # file, and a branch that merges master inherits this step unchanged
@@ -816,6 +1155,53 @@ jobs:
             echo "::error::${#unaccounted[@]} SQL file(s) under supabase/tests are in no bucket, neither run nor excluded nor quarantine nor vendor: ${unaccounted[*]}"
             exit 1
           fi
+          # A manual run can narrow this to one file. It runs AFTER the bucket check above,
+          # which asks whether every discovered file is in exactly one of run / excluded /
+          # quarantine / vendor: narrowing the run list before that check made 324 files look
+          # unaccounted for, which is a true statement about the narrowed list and a false one
+          # about the tree.
+          if [ -n "${ONLY_TEST_FILE:-}" ]; then
+            # Three cases, not two. A file this job would run is narrowed to, as usual. A file
+            # that is quarantined or excluded is ALSO accepted, alone, because that is the run
+            # the quarantine triage needs: the evidence for a decision to promote it. Anything
+            # else is refused by name, so the input can never name a path this job never
+            # considered.
+            narrowed=0
+            for f in "${run[@]}"; do
+              if [ "$f" = "$ONLY_TEST_FILE" ]; then narrowed=1; break; fi
+            done
+            note=""
+            if [ "$narrowed" -ne 1 ]; then
+              if [ -f "$ONLY_TEST_FILE" ] && [ -n "${quarantined[$ONLY_TEST_FILE]:-}" ]; then
+                narrowed=1
+                note="This file is quarantined (${quarantined[$ONLY_TEST_FILE]}): a green here does not unquarantine it, it is the evidence for a decision to."
+                # Its verdict is the whole point of the run, so it is judged like any other
+                # file - not excused as a known failure. Without this the job would report
+                # QUARANTINED, as recorded, and pass, which is the opposite of what triage
+                # asked for.
+                unset 'quarantined[$ONLY_TEST_FILE]'
+              else
+                for e in "${excluded[@]}"; do
+                  if [ "$e" = "$ONLY_TEST_FILE" ] && [ -f "$ONLY_TEST_FILE" ]; then
+                    narrowed=1
+                    note="This file is on the exclusion list: a green here is evidence about the file, not a change to what this job runs."
+                    break
+                  fi
+                done
+              fi
+            fi
+            if [ "$narrowed" -ne 1 ]; then
+              echo "::error::$ONLY_TEST_FILE is not a file this job would run: it is not under supabase/tests, or it does not exist. Name one of the ${#run[@]} files this job runs, or a quarantined or excluded file by its exact path, or leave the input empty for the full suite."
+              exit 1
+            fi
+            {
+              echo "## ONE FILE: \`$ONLY_TEST_FILE\` - this is NOT the full suite"
+              echo ""
+              echo "This run checked 1 of the ${#run[@]} files this job would otherwise run. A green here says nothing about the other $(( ${#run[@]} - 1 ))."
+              if [ -n "$note" ]; then echo ""; echo "$note"; fi
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "manual run: only $ONLY_TEST_FILE, of ${#run[@]} this job would otherwise run. $note"
+          fi
           # Fixtures a suite needs in the SAME session, applied in order:
           # <pre-sql>|<fixture file>. 449_seed.sql creates public.zz449 and the
           # personas the 449 and 451 suites read; a global seed step would leave
@@ -883,6 +1269,10 @@ jobs:
             echo "::error file=${1},title=pgTAP ${1}::${line:-no output captured}"
           }
           for f in "${run[@]}"; do
+            # A manual one-file run skips the rest HERE rather than narrowing the list: `run`
+            # is what the bucket check above measures and what every count below is a claim
+            # about, so a narrowed copy would rewrite those claims without touching them.
+            if [ -n "${ONLY_TEST_FILE:-}" ] && [ "$f" != "$ONLY_TEST_FILE" ]; then continue; fi
             out="$RUNNER_TEMP/one_test.log"
             handed=$((handed + 1))
             if [ -n "${prefix[$f]:-}" ]; then
@@ -950,7 +1340,17 @@ jobs:
           # old guard compared two numbers derived from the same hand-written list,
           # so a mistake in the list was invisible to it; this one derives the list
           # from the tree and then proves every file in it reached psql.
-          if [ "$handed" -ne "${#run[@]}" ]; then
+          # One-file mode asks a different question and says so. The list is still the
+          # whole tree - every bucket above and every count below is a claim about the
+          # tree, and narrowing the list would quietly change what those claims measure.
+          # The work is one file, so the handoff is proven to be exactly that file, once,
+          # and the message names the mode instead of comparing two different questions.
+          if [ -n "${ONLY_TEST_FILE:-}" ]; then
+            if [ "$handed" -ne 1 ] || ! printf '%s\n' "${run[@]}" | grep -qxF -- "$ONLY_TEST_FILE"; then
+              echo "::error::ONE FILE, NOT THE FULL SUITE: asked for $ONLY_TEST_FILE, psql was handed $handed file(s) and the tree list has ${#run[@]}"
+              exit 1
+            fi
+          elif [ "$handed" -ne "${#run[@]}" ]; then
             echo "::error::psql was handed $handed files but the workflow computed ${#run[@]}"
             exit 1
           fi
@@ -960,6 +1360,9 @@ jobs:
             echo "### SQL tests under supabase/tests"
             echo ""
             echo "- files on disk (vendor out of scope): ${#all[@]}, excluded with a reason: ${#excluded[@]} of a ceiling of $EXCLUSION_CEILING, handed to psql: $handed"
+            if [ -n "${ONLY_TEST_FILE:-}" ]; then
+              echo "- **ONE FILE, NOT THE FULL SUITE**: $ONLY_TEST_FILE. The counts on this page describe the tree; this run executed that one file."
+            fi
             echo "- $(python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true)"
             echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
@@ -984,3 +1387,25 @@ jobs:
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then
             exit 1
           fi
+
+      - name: Drop the two-session probe logins
+        if: always() && needs.changes.outputs.db != 'false'
+        # A two-session test needs a login of its own: pg_hba demands a password on
+        # every route into this database, and a SQL file cannot read the password
+        # the harness holds in its own connection URL. So a file that needs a second
+        # session creates a throwaway login, grants it authenticated, and drops it
+        # at the end. The end is the problem: a file that fails midway never reaches
+        # its own cleanup, and the login it made is a LOGIN that can execute the
+        # doors. This runs whether the suite passed or failed, and drops every login
+        # that follows the naming convention rather than one file's name, so the
+        # next two-session test inherits the cleanup instead of repeating it.
+        run: |
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          for r in $(psql "$DB" -At -c "select rolname from pg_roles where rolname like 'zz!_%!_probe' escape '!'"); do
+            echo "dropping leftover probe login $r"
+            # No `|| true`. This step runs under `if: always()` so that it is not skipped when the
+            # suite failed, and a cleanup that cannot fail is a cleanup nobody can trust: a login
+            # that survives a failed drop is a LOGIN that can execute the doors. `if exists` already
+            # covers the one legitimate miss, a role dropped by an earlier run.
+            psql "$DB" -q -v ON_ERROR_STOP=1 -c "drop role if exists \"$r\";"
+          done

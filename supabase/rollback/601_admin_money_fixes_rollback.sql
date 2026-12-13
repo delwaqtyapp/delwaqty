@@ -256,6 +256,27 @@ begin
 end;
 $function$
 ;
+-- search_path sweep: the restore above sets search_path without pg_temp, and a pg_temp
+-- that is not listed is searched FIRST, so 'public' alone is the vulnerable form, not the
+-- hardened one. Listing it explicitly is what 550/549/840 do; this line keeps the rollback
+-- from quietly undoing them.
+ALTER FUNCTION public._wallet_credit(uuid,numeric,text,text,uuid) SET search_path TO public, pg_temp;
+
+DO $search_path_sweep$
+BEGIN
+  IF to_regprocedure('public._wallet_credit(uuid,numeric,text,text,uuid)') IS NULL THEN
+    RAISE EXCEPTION 'search_path sweep: public._wallet_credit(uuid,numeric,text,text,uuid) is not in the database after the restore above';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p CROSS JOIN LATERAL unnest(p.proconfig) AS c
+     WHERE p.oid = to_regprocedure('public._wallet_credit(uuid,numeric,text,text,uuid)')
+       AND c ILIKE 'search_path=%pg_temp%'
+  ) THEN
+    RAISE EXCEPTION 'search_path sweep: public._wallet_credit(uuid,numeric,text,text,uuid) restored with search_path that does not list pg_temp';
+  END IF;
+END
+$search_path_sweep$;
+
 
 CREATE OR REPLACE FUNCTION public.wallet_refund(p_user_id uuid, p_amount numeric, p_description text DEFAULT 'Refund'::text, p_reference_type text DEFAULT 'refund'::text, p_reference_id uuid DEFAULT NULL::uuid)
  RETURNS jsonb
@@ -271,6 +292,27 @@ begin
 end;
 $function$
 ;
+-- search_path sweep: the restore above sets search_path without pg_temp, and a pg_temp
+-- that is not listed is searched FIRST, so 'public' alone is the vulnerable form, not the
+-- hardened one. Listing it explicitly is what 550/549/840 do; this line keeps the rollback
+-- from quietly undoing them.
+ALTER FUNCTION public.wallet_refund(uuid,numeric,text,text,uuid) SET search_path TO public, pg_temp;
+
+DO $search_path_sweep$
+BEGIN
+  IF to_regprocedure('public.wallet_refund(uuid,numeric,text,text,uuid)') IS NULL THEN
+    RAISE EXCEPTION 'search_path sweep: public.wallet_refund(uuid,numeric,text,text,uuid) is not in the database after the restore above';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p CROSS JOIN LATERAL unnest(p.proconfig) AS c
+     WHERE p.oid = to_regprocedure('public.wallet_refund(uuid,numeric,text,text,uuid)')
+       AND c ILIKE 'search_path=%pg_temp%'
+  ) THEN
+    RAISE EXCEPTION 'search_path sweep: public.wallet_refund(uuid,numeric,text,text,uuid) restored with search_path that does not list pg_temp';
+  END IF;
+END
+$search_path_sweep$;
+
 
 CREATE OR REPLACE FUNCTION public.get_active_receiving_accounts()
  RETURNS jsonb
@@ -623,6 +665,27 @@ begin
 end;
 $function$
 ;
+-- search_path sweep: the restore above sets search_path without pg_temp, and a pg_temp
+-- that is not listed is searched FIRST, so 'public' alone is the vulnerable form, not the
+-- hardened one. Listing it explicitly is what 550/549/840 do; this line keeps the rollback
+-- from quietly undoing them.
+ALTER FUNCTION public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text) SET search_path TO public, pg_temp;
+
+DO $search_path_sweep$
+BEGIN
+  IF to_regprocedure('public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)') IS NULL THEN
+    RAISE EXCEPTION 'search_path sweep: public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text) is not in the database after the restore above';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p CROSS JOIN LATERAL unnest(p.proconfig) AS c
+     WHERE p.oid = to_regprocedure('public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)')
+       AND c ILIKE 'search_path=%pg_temp%'
+  ) THEN
+    RAISE EXCEPTION 'search_path sweep: public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text) restored with search_path that does not list pg_temp';
+  END IF;
+END
+$search_path_sweep$;
+
 
 CREATE OR REPLACE FUNCTION public.admin_review_refund(
   p_request_id uuid, p_approve boolean, p_note text DEFAULT NULL, p_amount numeric DEFAULT NULL)

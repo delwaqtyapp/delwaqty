@@ -572,3 +572,7 @@ this file — R5).
 
 - `test/features/driver/captain_pickup_qr_test.dart` — **fixed**: review: test format (tall style), no pop when the QR route is not current
 - `lib/features/driver/presentation/pages/captain_pickup_qr_page.dart` — **fixed**: review: test format (tall style), no pop when the QR route is not current
+
+### 2026-12-13 @ 79610fe — captain-qr
+
+- `lib/features/driver/presentation/pages/driver_delivery_detail_page.dart` — **fixed**: dart format: single-line forms for the OTP start and snackbars

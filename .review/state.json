@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T10:21:08Z",
+ "updated_at": "2026-12-13T10:32:57Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -1525,11 +1525,11 @@
    "note": "review: test format (tall style), no pop when the QR route is not current"
   },
   "lib/features/driver/presentation/pages/driver_delivery_detail_page.dart": {
-   "blob": "b0c52116091c372f2626dcd6021bf91a54d7bc8d",
+   "blob": "028334ec0e058848e3840cc445f2c16819c1b602",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "1422f04",
-   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+   "head": "79610fe",
+   "note": "dart format: single-line forms for the OTP start and snackbars"
   },
   "lib/l10n/app_ar.arb": {
    "blob": "f928f3b20afcd0edebd6c194ebafdbd67672c8af",

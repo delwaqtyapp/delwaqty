@@ -88,10 +88,9 @@ class _DriverDeliveryDetailPageState
     // the cashier scans, instead of being left with a refusal and no way on.
     Object? useCashierQr;
     await _run(() async {
+      final repo = ref.read(deliveryRepositoryProvider);
       try {
-        await ref
-            .read(deliveryRepositoryProvider)
-            .startDelivery(order.id, driverId, otp);
+        await repo.startDelivery(order.id, driverId, otp);
       } catch (e) {
         if (!isUseCashierQrScanError(e)) rethrow;
         useCashierQr = e;
@@ -100,9 +99,8 @@ class _DriverDeliveryDetailPageState
     if (useCashierQr == null) return;
     if (!mounted) return;
     final message = appErrorText(context, useCashierQr);
-    ScaffoldMessenger.of(
-      context,
-    ).showTrackedSnackBar(SnackBar(content: Text(message)));
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showTrackedSnackBar(SnackBar(content: Text(message)));
     await _openPickupQr(order.id);
   }
 
@@ -117,9 +115,8 @@ class _DriverDeliveryDetailPageState
     ref.invalidate(deliveryOrderByIdProvider(rideId));
     if (started != true) return;
     final message = AppLocalizations.of(context).pickupQrStarted;
-    ScaffoldMessenger.of(
-      context,
-    ).showTrackedSnackBar(SnackBar(content: Text(message)));
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showTrackedSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _confirmAndCancel(DeliveryOrder order) async {

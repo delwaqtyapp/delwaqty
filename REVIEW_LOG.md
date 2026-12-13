@@ -606,3 +606,13 @@ this file — R5).
 
 - `lib/features/driver/presentation/pages/captain_pickup_qr_page.dart` — **fixed**: last checks after expiry count only reads that start; test for a read held open past expiry
 - `test/features/driver/captain_pickup_qr_test.dart` — **fixed**: last checks after expiry count only reads that start; test for a read held open past expiry
+
+### 2026-12-13 @ 246f5da — rg-paths
+
+- `tool/review_guard.py` — **ok**: CodeRabbit #1928: .. through symlinked dir, quote-prefixed names; 12 tests pass, 2 new fail on old code
+- `tool/test_review_guard.py` — **ok**: CodeRabbit #1928: .. through symlinked dir, quote-prefixed names; 12 tests pass, 2 new fail on old code
+
+### 2026-12-13 @ 3193bbc — rg-paths
+
+- `tool/review_guard.py` — **ok**: security lane: CR-ending names hashed alone; 13 tests pass, new one fails on prior head
+- `tool/test_review_guard.py` — **ok**: security lane: CR-ending names hashed alone; 13 tests pass, new one fails on prior head

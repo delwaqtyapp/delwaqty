@@ -1,0 +1,39 @@
+# Open migration-number allocations, read by tool/check_apply_preflight.py's pass gate.
+#
+# One allocation per line: `1005 | who | why`. Everything after # is a comment.
+#
+# WHY THIS FILE EXISTS. The production applier skips by number: a migration at or below the
+# registry high-water is never applied, and nothing says so - not refused later, not flagged,
+# just never run. So a pass that starts at 878 and ends at its highest number must not record
+# a version above an allocated number that has not landed: the moment it records its top, every
+# open allocation below that top is dead. The gate reads this list, takes the highest number the
+# pass would apply, and refuses while any allocation below it has no migration in the tree.
+#
+# WHO OWNS THIS LIST. The coordination table, not the tool: whoever allocates a number adds its
+# line, and the line comes out when the file lands. A landed number needs no line here at all,
+# because the gate reads the tree; a line left behind after the file lands is harmless, but it
+# stops being true, so remove it.
+#
+# WHAT A LINE MEANS. A line is an allocation: a number a lane holds for a migration that is not
+# in this tree yet. A number that is free, dropped, withdrawn or already merged is a comment,
+# never a line. This file's first version listed every number from 1002 to 1019 as allocated
+# when only a handful were, which is the failure mode to avoid: a gate that refuses a real pass
+# over a number nothing holds teaches the next person to delete a line to get through, and after
+# that the gate proves nothing.
+#
+# State, 2026-12-07, master at 33f959f7: master's highest migration is 1001 (merged, below).
+# 1002 is free - dropped as a duplicate of 1000. 1003-1006, 1014, 1017, 1018 and 1020 are
+# allocated and none is in this tree. 1007-1013 are free. 990 was withdrawn and renumbers above
+# the pass top: it sits below the high-water, so the applier would never run it.
+
+# 1001  cashier  MERGED on master 33f959f7. A comment, not a line: a declaration here for a
+#         number this tree does not carry is itself a finding, and the gate reads the tree.
+1003 | wallet | renumbered refund/topup patches, not merged
+1004 | wallet | renumbered refund/topup patches, not merged; renumbers into 991-997 at merge
+1005 | wallet | renumbered refund/topup patches, not merged
+1006 | cash settlement | renumbered from 1003, not merged
+1014 | merchant lane | the region-write guard pair, with 1017
+1017 | merchant lane | the region-write guard pair, with 1014
+1018 | merchant lane | admin_upsert_product widened to numeric(12,3), after 1004
+1020 | merchant integrity | pos_create_sale moves the replay lookup ahead of the three eligibility checks, so a retried sale returns the sale instead of MERCHANT_SUSPENDED
+1021 | pos-stock lane | _pos_void_core composed from 983 and 985, open in #1056; renumbered from 990

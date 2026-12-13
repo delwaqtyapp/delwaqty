@@ -1144,21 +1144,29 @@ def migration_files():
 
 
 def load_dependencies(path=None):
-    """({version: [deps]}, {version: [(dependency, why)]}) from DEPENDENCIES.txt.
+    """({version: [deps]}, {version: [(dependency, why)]}, [(lineno, text)]) from
+    DEPENDENCIES.txt.
 
-    The manifest itself has to be sound: a missing file, a line that is not
-    `V requires D ...`, a self dependency, or the same version declared twice is
-    a refusal, because then the manifest is broken and no run should trust it.
+    The manifest itself has to be sound: a missing file, a self dependency, or the
+    same version declared twice is a refusal, because then the manifest is broken
+    and no run should trust it.
 
-    Two kinds of wrong line are not refused here. A dependency can name a version
-    with no file in this directory - 519:4 says it applies after 517 and 518, and
-    518 is gone from the tree, added and later removed, while 519 is applied on
-    prod - and it can name a version that is not below it. Both are kept as
-    problems against the migration that declared them and refused only when that
-    migration is the one being applied. A declaration can be wrong in the
-    direction of naming something that does not exist, and a gate that refuses
-    on it would refuse a migration that already ran, or stop a run about a
-    different file entirely.
+    A line that is not `V requires D ...` is NOT a refusal. It is skipped and
+    returned so the run can print it. The file is shared: several lanes annotate
+    it, and a parser that raises on a line it does not understand turns one
+    lane's note into a production outage. The cost is named rather than hidden: a
+    declaration whose keyword is misspelled is inert, and the run prints it as
+    skipped, so it is visible instead of silent.
+
+    Two kinds of wrong line are not refused here either. A dependency can name a
+    version with no file in this directory - 519:4 says it applies after 517 and
+    518, and 518 is gone from the tree, added and later removed, while 519 is
+    applied on prod - and it can name a version that is not below it. Both are
+    kept as problems against the migration that declared them and refused only
+    when that migration is the one being applied. A declaration can be wrong in
+    the direction of naming something that does not exist, and a gate that
+    refuses on it would refuse a migration that already ran, or stop a run about
+    a different file entirely.
     """
     path = Path(path or DEPENDENCIES_FILE)
     if not path.exists():
@@ -1169,16 +1177,16 @@ def load_dependencies(path=None):
     files = migration_files()
     declared = {}
     problems = {}
+    skipped = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         text = line.split("#", 1)[0].strip()
         if not text:
             continue
         parts = text.replace(",", " ").split()
         if len(parts) < 3 or parts[1] != "requires":
-            raise Refused(
-                "%s:%d reads %r. One line per migration: `851 requires 849`, or "
-                "`851 requires 849 881` for more than one"
-                % (path.name, number, line.strip()))
+            # An annotation, not a declaration. Reported by the caller, never fatal.
+            skipped.append((number, line.strip()))
+            continue
         version, requires = parts[0], parts[2:]
         if version in declared:
             raise Refused(
@@ -1208,7 +1216,7 @@ def load_dependencies(path=None):
                 (None, "%s:%d declares dependencies for %s, which is not a "
                        "migration file in this directory, so the line is inert"
                        % (path.name, number, version)))
-    return declared, problems
+    return declared, problems, skipped
 
 
 ENDS_WHEN = re.compile(r"(?:^|[.!?]\s+)ends when\b", re.I)
@@ -1896,8 +1904,23 @@ def self_test():
         case("an empty manifest parses to nothing, which main refuses",
              load_dependencies(man)[0] == {})
         man.write_text("851 depends on 849\n", encoding="utf-8")
-        case("the manifest refuses an unknown keyword",
-             refused(lambda: load_dependencies(man)))
+        case("a line that is not a declaration is skipped and reported, not refused",
+             load_dependencies(man)[0] == {} and
+             load_dependencies(man)[2] == [(1, "851 depends on 849")])
+        man.write_text("# note\n\n1005 allocated to the money lane\n\n851 requires 849\n",
+                       encoding="utf-8")
+        d3 = load_dependencies(man)
+        case("an annotation between declarations does not stop the declarations "
+             "parsing",
+             d3[0] == {"851": ["849"]} and len(d3[2]) == 1 and d3[2][0][0] == 3)
+        case("comments and blank lines are skipped without being reported",
+             len(d3[2]) == 1 and "note" not in d3[2][0][1])
+        man.write_text("1002 | allocation table | open\n851 requires 849\n",
+                       encoding="utf-8")
+        d4 = load_dependencies(man)
+        case("a pipe-separated allocation line is skipped and the declaration "
+             "beside it still parses",
+             d4[0] == {"851": ["849"]} and d4[2] == [(1, "1002 | allocation table | open")])
         man.write_text("851 requires 999\n", encoding="utf-8")
         case("a dependency with no file is a problem on its migration, not a "
              "refusal of the whole manifest",
@@ -2068,7 +2091,13 @@ def main(argv):
         # Declared dependencies, checked against this target before anything
         # writes. A file that patches an object another file creates is a refusal
         # here rather than a runtime error on somebody's money path.
-        declared, problems = load_dependencies()
+        declared, problems, skipped = load_dependencies()
+        if skipped:
+            print("  %d line(s) in %s are not declarations and were skipped "
+                  "(an annotation is not a dependency, and a misspelled keyword "
+                  "is inert):" % (len(skipped), DEPENDENCIES_FILE.name))
+            for lineno, text in skipped:
+                print("    %s:%d %s" % (DEPENDENCIES_FILE.name, lineno, text))
         if not declared:
             raise Refused(
                 "%s declares no dependencies at all, so this gate would check "

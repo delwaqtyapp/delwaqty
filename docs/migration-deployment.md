@@ -409,3 +409,42 @@ builds, with the newer migration's objects missing behind it.
 Restoring the CLI walk would require either renumbering every four-digit migration or
 replacing the walk, and neither is worth doing while the chain applier is the only path
 that writes a database.
+
+### Before an apply: the preflight (advisory, not enforced)
+
+`tool/check_apply_preflight.py` reports whether the batch you are about to submit would
+strand work. **It is a check, not a gate.** `tool/apply_migration.py` does not call it, no
+workflow runs it, and an apply that skips it proceeds exactly as before. It protects you
+only if you run it on the exact files you are about to submit and read the output.
+
+    PREFLIGHT_DSN="<read-only dsn>" python3 tool/check_apply_preflight.py \
+        supabase/migrations/879_x.sql supabase/migrations/880_y.sql
+
+Named files are the batch. With no files named it checks the whole `supabase/migrations`
+directory, which answers a different question - what is stranded in the tree - and is not
+what an apply submits. A named batch must be existing files and in ascending order, because
+the applier refuses anything else.
+
+In a named batch it also checks what you left out: a `--require` migration that is in the
+directory but not in the batch is a finding, naming the file and saying that this batch would
+move the high-water past it and leave it with nothing written. A check that only sees what you
+remembered to name is worth less than one that tells you what you omitted.
+
+It reads the live registry high-water through a read-only session (`default_transaction_read_only=on`,
+asserted with `SHOW transaction_read_only`), and sends one SELECT. It reports a migration at
+or below the high-water with no registry row, and a migration named with `--require` (971 by
+default) that is not in the checkout. It needs `psycopg2`; without it the check refuses rather
+than passing.
+
+Migration identity is the number plus any letters attached to it, the same rule
+`tool/check_migration_numbers.py` uses: `424a_x.sql` and `424b_y.sql` are two migrations and a
+recorded `424a` does not vouch for `424b`. The by-design exclusions and the known-backlog
+entries are keyed to identities too, so a suffixed file inherits neither.
+
+Files that were never registry-tracked - `000_baseline.sql`, the 301-326 geo seeds,
+`588_sweep_grants_destructive.sql` - are never reported. The migrations known to be below the
+mark with no registry row on 2026-12-07 are listed in `KNOWN_BELOW_MARK` inside the script,
+each with its reason. The list is in code on purpose: it may only shrink, and adding a number
+to it to quiet a new finding has to show up as a change a reviewer sees. An entry that becomes
+recorded, or whose file disappears, is itself a finding. Naming one of them in a batch is also
+a finding - the list records backlog, it does not license an apply.

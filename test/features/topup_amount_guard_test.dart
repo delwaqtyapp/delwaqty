@@ -58,9 +58,7 @@ Widget _driverApp() => ProviderScope(
 );
 
 Widget _topupApp() => ProviderScope(
-  overrides: [
-    receiverProvider.overrideWith((_) async => <String, dynamic>{}),
-  ],
+  overrides: [receiverProvider.overrideWith((_) async => <String, dynamic>{})],
   child: MaterialApp(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,

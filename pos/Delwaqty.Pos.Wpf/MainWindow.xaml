@@ -78,6 +78,9 @@
                 <Button x:Name="ShowQrButton" Content="اعرض QR للعميل" Click="ShowQr_Click"
                         Padding="10,2" Margin="12,0,0,0" VerticalAlignment="Center"
                         DockPanel.Dock="Left" Background="#00695C" Foreground="White"/>
+                <Button x:Name="OrdersButton" Content="أوردرات المنصة" Click="Orders_Click"
+                        Padding="10,2" Margin="8,0,0,0" VerticalAlignment="Center"
+                        DockPanel.Dock="Left" Background="#5B3FC4" Foreground="White"/>
                 <Button x:Name="SwitchStaffButton" Content="تغيير الموظف" Click="SwitchStaff_Click"
                         Padding="10,2" Margin="8,0,0,0" VerticalAlignment="Center"
                         DockPanel.Dock="Left" Background="#37474F" Foreground="White"/>

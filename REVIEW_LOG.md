@@ -555,6 +555,28 @@ this file — R5).
 - `supabase/tests/1377_order_payment_methods_switch_test.sql` — **fixed**: code+security review GO; added trigger behaviour tests, empty-list CHECK, 25-resolve assertion
 - `supabase/tests/1376_invoker_plpgsql_search_path_test.sql` — **fixed**: code+security review GO; added trigger behaviour tests, empty-list CHECK, 25-resolve assertion
 
+### 2026-12-13 @ 1422f04 — captain-qr
+
+- `lib/core/errors/app_error_text.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/features/customer/delivery/data/datasources/remote/supabase_delivery_data_source.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/features/driver/presentation/pages/captain_pickup_qr_page.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/features/driver/presentation/pages/driver_delivery_detail_page.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/l10n/app_ar.arb` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/l10n/app_en.arb` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/l10n/app_localizations.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/l10n/app_localizations_ar.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/l10n/app_localizations_en.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `test/features/driver/captain_pickup_qr_test.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+
+### 2026-12-13 @ f586446 — captain-qr
+
+- `test/features/driver/captain_pickup_qr_test.dart` — **fixed**: review: test format (tall style), no pop when the QR route is not current
+- `lib/features/driver/presentation/pages/captain_pickup_qr_page.dart` — **fixed**: review: test format (tall style), no pop when the QR route is not current
+
+### 2026-12-13 @ 79610fe — captain-qr
+
+- `lib/features/driver/presentation/pages/driver_delivery_detail_page.dart` — **fixed**: dart format: single-line forms for the OTP start and snackbars
+
 ### 2026-12-13 @ 1422f04 — followup-1926
 
 - `supabase/migrations/1378_order_payment_methods_owner_only.sql` — **fixed**: 1378: order_payment_methods added to the owner-only fields of guard_platform_settings_owner_fields (1317 body otherwise verbatim); rollback restores the 1317 body; pgTAP: non-owner country admin refused, owner allowed
@@ -569,6 +591,21 @@ this file — R5).
 ### 2026-12-13 @ 1422f04 — followup-1926
 
 - `docs/triage/2026-12-13-open-prs.md` — **fixed**: rebased or updated PRs need fresh verdicts at the new head; removed the nonexistent --carry-from option
+
+### 2026-12-13 @ 2e086fb — qr-followup
+
+- `lib/features/driver/presentation/pages/captain_pickup_qr_page.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+- `test/features/driver/captain_pickup_qr_test.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+- `lib/l10n/app_en.arb` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+- `lib/l10n/app_ar.arb` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+- `lib/l10n/app_localizations.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+- `lib/l10n/app_localizations_en.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+- `lib/l10n/app_localizations_ar.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+
+### 2026-12-13 @ 570c5b6 — pickup-qr-final-reads
+
+- `lib/features/driver/presentation/pages/captain_pickup_qr_page.dart` — **fixed**: last checks after expiry count only reads that start; test for a read held open past expiry
+- `test/features/driver/captain_pickup_qr_test.dart` — **fixed**: last checks after expiry count only reads that start; test for a read held open past expiry
 
 ### 2026-12-13 @ 246f5da — rg-paths
 

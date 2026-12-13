@@ -5362,6 +5362,19 @@
   "pickupQrNotYours": "التوصيل ده مش معيّن ليك.",
   "pickupQrNoRide": "مفيش توصيل شغال يبدأ دلوقتي.",
   "pickupQrSuspended": "حسابك موقوف حالياً، فالتوصيل ده ماينفعش يبدأ.",
+  "pickupQrUseCashierScan": "المحل ده التوصيل فيه بيبدأ من الكاشير. اعرض QR الاستلام للكاشير يمسحه.",
+  "pickupQrOrderNotFound": "مش لاقيين الأوردر بتاع التوصيل ده.",
+  "pickupQrExpiresIn": "الرمز هينتهي بعد {time}",
+  "@pickupQrExpiresIn": {
+    "description": "Countdown under the pickup QR; time is minutes:seconds",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "pickupQrExpired": "الرمز ده انتهت صلاحيته. اعمل رمز جديد واعرضه للكاشير.",
+  "pickupQrStarted": "التوصيل بدأ.",
   "pharmacyLicenseTitle": "ترخيص الصيدلية",
   "pharmacyLicenseOpen": "ترخيص الصيدلية",
   "pharmacyLicenseIntro": "الصيدلية المرخصة بس وبإثبات ترخيص معتمد هي اللي تقدر تبيع دوا وتستخدم الكاشير فيه. قدّم إثبات الترخيص هنا؛ الموافقة بتفتح الباب، والرفض بيقولك السبب.",

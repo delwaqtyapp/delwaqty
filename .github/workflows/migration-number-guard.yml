@@ -18,6 +18,15 @@ on:
       - 'tool/check_migration_numbers.py'
       - '.github/workflows/migration-number-guard.yml'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push on the same pull request cancels the older run instead of
+  # queueing behind it. Most pushes are amendments to a head that is already
+  # superseded by the time its run starts, and each one holds a runner to prove
+  # something nobody will read. This workflow has no push trigger, so there is no
+  # master run that could be cancelled by a later merge.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 

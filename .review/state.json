@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T15:28:56Z",
+ "updated_at": "2026-12-13T15:43:35Z",
  "files": {
   ".github/workflows/ci.yml": {
    "blob": "9f39e3e323e1a0e8304f7860a0ea5ebab4bc3d6c",
@@ -1553,18 +1553,18 @@
    "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
   },
   "lib/features/provider/merchant/presentation/pages/merchant_orders_page.dart": {
-   "blob": "bdd0b6ce329c5a8f2958f4fa694572fa13062f6a",
+   "blob": "ee062c480f732bee726545302e9bc355715592bd",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "570c5b6",
-   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
+   "head": "543604a",
+   "note": "CodeRabbit #1931: key order rows by id; pin the scanned order id at the tap"
   },
   "lib/features/provider/merchant/presentation/widgets/merchant_pickup_scan_button.dart": {
-   "blob": "7be9654940f3612addeefd5db7140f7baa96de50",
+   "blob": "354a9b994814f9d27ba8a00176a2fe79b9ae081f",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "570c5b6",
-   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
+   "head": "543604a",
+   "note": "CodeRabbit #1931: key order rows by id; pin the scanned order id at the tap"
   },
   "lib/l10n/app_ar.arb": {
    "blob": "891a69f2d81fea93b55bb037bcbea4db7794bd05",

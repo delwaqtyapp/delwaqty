@@ -167,7 +167,10 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
                     itemCount: orders.length,
                     itemBuilder: (context, index) {
                       final order = orders[index];
+                      // Keyed by order id, so an open pickup scan stays with
+                      // its order when a realtime update moves the rows.
                       return AnimatedFadeIn(
+                        key: ValueKey(order.id),
                         delay: Duration(milliseconds: index * 50),
                         child: _OrderCard(
                           order: order,
@@ -543,6 +546,7 @@ class _OrderCard extends StatelessWidget {
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: MerchantPickupScanButton(
+                    key: ValueKey('pickup-scan-${order.id}'),
                     orderId: order.id,
                     onStarted: onPickupStarted,
                   ),

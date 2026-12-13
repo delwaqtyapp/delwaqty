@@ -59,6 +59,8 @@ class _MerchantPickupScanButtonState
 
   Future<void> _scan() async {
     if (_busy) return;
+    // The order this scan is for, fixed at the tap.
+    final orderId = widget.orderId;
     setState(() => _busy = true);
     try {
       final scanned = await (widget.scanner ?? _defaultScanner)(context);
@@ -73,7 +75,7 @@ class _MerchantPickupScanButtonState
             .read(supabaseClientProvider)
             .rpc(
               'merchant_start_delivery',
-              params: {'p_order_id': widget.orderId, 'p_token': token},
+              params: {'p_order_id': orderId, 'p_token': token},
             );
         final map = res is Map ? Map<String, dynamic>.from(res) : const {};
         if (map['ok'] == true) {

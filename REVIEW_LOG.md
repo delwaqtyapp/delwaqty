@@ -652,3 +652,8 @@ this file — R5).
 - `supabase/migrations/749_settlement_fix.sql` — **ok**: read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)
 - `supabase/migrations/359_close_admin_passthroughs.sql` — **ok**: read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)
 - `supabase/migrations/835_resolve_merchant_shop_lock.sql` — **ok**: read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)
+
+### 2026-12-13 @ 543604a — merchant-app-pickup-scan
+
+- `lib/features/provider/merchant/presentation/pages/merchant_orders_page.dart` — **fixed**: CodeRabbit #1931: key order rows by id; pin the scanned order id at the tap
+- `lib/features/provider/merchant/presentation/widgets/merchant_pickup_scan_button.dart` — **fixed**: CodeRabbit #1931: key order rows by id; pin the scanned order id at the tap

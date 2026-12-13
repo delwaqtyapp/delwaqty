@@ -21,6 +21,10 @@ on:
       # so a change to it needs a test that runs it. Without this line a rewrite of the publication
       # logic would land with the self-test still green, which is what happened three times tonight.
       - 'tool/merge_gate_publish_test.py'
+      # The lane push route: the refusals that decide whose patch becomes a branch, tested against a
+      # throwaway repository with the real registry and the gate's own reader.
+      - 'tool/lane_push.py'
+      - 'tool/test_lane_push.py'
       - '.github/workflows/merge-gate-tests.yml'
       - '.github/workflows/merge-gate.yml'
   push:
@@ -50,6 +54,8 @@ jobs:
         # The step is where the placeholder, the withdrawal, the comment path and the two-run race
         # live, and none of that is visible to merge_gate.sh --self-test.
         run: python3 tool/merge_gate_publish_test.py
+      - name: The lane push route refuses what it says it refuses
+        run: python3 tool/test_lane_push.py
       - name: Every rule has a case that goes red without it
         run: bash tool/merge_gate.sh --self-test --mutants
       - name: The cases, fifty times - a race shows as a red on some run and not others

@@ -19,6 +19,16 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A superseded run on the same branch is a run nobody needs: the newer commit's run answers the
+  # same question about newer code. This workflow publishes no required context, so cancelling a
+  # superseded push run here cannot take a check away from a merge - which is the reason the five
+  # workflows in this commit go before the ones that do publish required contexts.
+  #
+  # Per workflow AND per ref, never global: a group without the workflow name would let one
+  # workflow cancel another's run, and a group without the ref would let one branch cancel another's.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   parse:
     name: Every workflow parses, with no duplicate keys
@@ -28,6 +38,7 @@ jobs:
       - name: The base-branch guard must be the base branch's copy
         # pr-base-guard.yml runs on `pull_request`, so GitHub reads it from this
         # pull request's merge commit: an edited copy would decide its own verdict.
+
         # This is the line that makes that a red instead of a judgement call.
         if: github.event_name == 'pull_request'
         run: |
@@ -39,6 +50,15 @@ jobs:
             exit 1
           fi
           echo "pr-base-guard.yml matches ${base}"
+      - name: A superseded push run must not queue another full suite
+        # Five pushes on one sha queued five full suites, because the push-triggered workflows
+        # either had no group or had one whose cancel-in-progress was false on push. This is the
+        # guard: every push-triggered workflow cancels, and only where it publishes no required
+        # context - a cancelled run of a required check is not a pass.
+        run: |
+          set -euo pipefail
+          python3 tool/check_push_concurrency.py --self-test
+          python3 tool/check_push_concurrency.py
       - name: Parse each workflow file strictly
         run: |
           set -euo pipefail

@@ -34,6 +34,16 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A superseded run on the same branch is a run nobody needs: the newer commit's run answers the
+  # same question about newer code. This workflow publishes no required context, so cancelling a
+  # superseded push run here cannot take a check away from a merge - which is the reason the five
+  # workflows in this commit go before the ones that do publish required contexts.
+  #
+  # Per workflow AND per ref, never global: a group without the workflow name would let one
+  # workflow cancel another's run, and a group without the ref would let one branch cancel another's.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   fixtures:
     name: Every body the migrations install, and every rewrite of one
@@ -43,6 +53,7 @@ jobs:
         with:
           # The steps below run tool/test_sqlbody.py from the checked out tree, which on
           # a pull_request is the PR's merge commit: PR-controlled code. Nothing here runs
+
           # an authenticated git command, so the checkout token has no reason to be on
           # disk for it to read.
           persist-credentials: false

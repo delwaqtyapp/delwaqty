@@ -764,6 +764,62 @@ def _statement_start(toks: Sequence[Token], index: int) -> int:
     return i
 
 
+def _enclosing_write(toks: Sequence[Token], index: int) -> Tuple[Optional[str], int]:
+    """(kind, outer): the write enclosing toks[index], hopping over CASE branches.
+
+    kind is "assign" when the enclosing statement assigns to a variable, "select"
+    when it is a SELECT, and None when the call sits in no write this module
+    follows. The hops are the point. The walk out of an ELSE branch stops at the
+    THEN in front of it, and the walk out of a CASE nested in a call stops at
+    its "(", so one statement walk finds a branch value where the assignment
+    is, the guard falls through, and the rewrite is dropped as zero pairs.
+    Hopping over each branch opener and each "(" - stopping at a measuring
+    call, whose result is a number and not a body - reaches the statement the
+    value actually lands in.
+    """
+    outer = _statement_start(toks, index)
+    while outer > 0:
+        prev = toks[outer - 1]
+        if prev.kind == WORD and prev.value.lower() in ("then", "else"):
+            outer = _statement_start(toks, outer - 1)
+            continue
+        if prev.kind == PUNCT and prev.value == "(":
+            wrapper = toks[outer - 2] if outer >= 2 else None
+            if wrapper is not None and wrapper.kind == WORD \
+                    and wrapper.value.lower() in _MEASURES:
+                return None, outer
+            outer = _statement_start(toks, outer - 1)
+            continue
+        break
+    if (toks[outer].kind == WORD and outer + 1 < len(toks)
+            and toks[outer + 1].kind == PUNCT and toks[outer + 1].value == ":="):
+        return "assign", outer
+    if _is_word(toks[outer], "select"):
+        return "select", outer
+    return None, outer
+
+
+def _refuse_branch_rewrite(toks: Sequence[Token], call_open: int, text: str, var: str):
+    raise SqlBodyError(
+        "the replace() at %s sits inside an expression assigned to %r, which this "
+        "module cannot read as a rewrite; write it as a plain %r statement or pin "
+        "the result yourself"
+        % (_line_col(text, toks[call_open - 1].start), var,
+           "%s := replace(%s, ...)" % (var, var)))
+
+
+def _refuse_if_stored_by_select_into(toks: Sequence[Token], call_open: int, text: str):
+    close = _match_paren(toks, call_open)
+    for token in toks[close:]:
+        if token.kind == PUNCT and token.value == ";":
+            return
+        if _is_word(token, "into"):
+            raise SqlBodyError(
+                "the replace() at %s is stored by SELECT ... INTO rather than :=, "
+                "which this module cannot read as a rewrite"
+                % _line_col(text, toks[call_open - 1].start))
+
+
 def _rewrite_target(toks: Sequence[Token], call_open: int, text: str = "") -> Optional[str]:
     """The variable a replace() writes into, when the call is a rewrite and not a measure.
 
@@ -789,9 +845,14 @@ def _rewrite_target(toks: Sequence[Token], call_open: int, text: str = "") -> Op
         if wrapper is not None and wrapper.kind == WORD \
                 and wrapper.value.lower() in _MEASURES:
             return None
-        enclosing = _statement_start(toks, start - 1)
-        if (toks[enclosing].kind == WORD and enclosing + 1 < len(toks)
-                and toks[enclosing + 1].kind == PUNCT and toks[enclosing + 1].value == ":="):
+        # The enclosing write is found by hopping, not by one walk: the "(" can
+        # open a CASE branch - `ELSE (replace(...))`, `ELSE upper(replace(...))` -
+        # and one walk out of the branch stops at its THEN or ELSE.
+        kind, enclosing = _enclosing_write(toks, start - 1)
+        if kind == "assign":
+            if wrapper is not None and wrapper.kind == WORD \
+                    and wrapper.value.lower() in ("then", "else"):
+                _refuse_branch_rewrite(toks, call_open, text, toks[enclosing].value)
             raise SqlBodyError(
                 "the replace() at %s is wrapped in %s() inside a statement assigned to "
                 "%r, which this module cannot read as a rewrite; write it as a plain "
@@ -800,6 +861,8 @@ def _rewrite_target(toks: Sequence[Token], call_open: int, text: str = "") -> Op
                    wrapper.value if wrapper is not None else "another call",
                    toks[enclosing].value,
                    "%s := replace(%s, ...)" % (toks[enclosing].value, toks[enclosing].value)))
+        if kind == "select":
+            _refuse_if_stored_by_select_into(toks, call_open, text)
         return None
     if (toks[start].kind == WORD and start + 1 < len(toks)
             and toks[start + 1].kind == PUNCT and toks[start + 1].value == ":="):
@@ -818,25 +881,17 @@ def _rewrite_target(toks: Sequence[Token], call_open: int, text: str = "") -> Op
             % (_line_col(text, toks[call_open - 1].start), toks[start].value,
                toks[head].value if head < len(toks) else "the end of the block"))
     if before is not None and before.kind == WORD and before.value.lower() in ("then", "else"):
-        outer = _statement_start(toks, start - 1)
-        if (toks[outer].kind == WORD and outer + 1 < len(toks)
-                and toks[outer + 1].kind == PUNCT and toks[outer + 1].value == ":="):
-            raise SqlBodyError(
-                "the replace() at %s sits inside an expression assigned to %r, which this "
-                "module cannot read as a rewrite; write it as a plain %r statement or pin "
-                "the result yourself"
-                % (_line_col(text, toks[call_open - 1].start), toks[outer].value,
-                   "%s := replace(%s, ...)" % (toks[outer].value, toks[outer].value)))
+        # A CASE branch value. One walk out of an ELSE branch - or out of a
+        # non-first WHEN/THEN branch - stops at the branch opener in front of
+        # it and finds a branch value, not the assignment, so the hops in
+        # _enclosing_write are what refuse every branch, not just the first.
+        kind, outer = _enclosing_write(toks, start - 1)
+        if kind == "assign":
+            _refuse_branch_rewrite(toks, call_open, text, toks[outer].value)
+        if kind == "select":
+            _refuse_if_stored_by_select_into(toks, call_open, text)
     if _is_word(toks[start], "select"):
-        close = _match_paren(toks, call_open)
-        for token in toks[close:]:
-            if token.kind == PUNCT and token.value == ";":
-                break
-            if _is_word(token, "into"):
-                raise SqlBodyError(
-                    "the replace() at %s is stored by SELECT ... INTO rather than :=, "
-                    "which this module cannot read as a rewrite"
-                    % _line_col(text, toks[call_open - 1].start))
+        _refuse_if_stored_by_select_into(toks, call_open, text)
     return None
 
 

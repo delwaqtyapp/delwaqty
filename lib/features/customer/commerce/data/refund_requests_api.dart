@@ -18,6 +18,7 @@ class RefundRequest {
     required this.amount,
     this.approvedAmount,
     this.reviewNote,
+    this.obligationKind,
   });
 
   final String id;
@@ -27,6 +28,13 @@ class RefundRequest {
   final num? approvedAmount;
   final String? reviewNote;
 
+  /// 978: set when the platform filed this row itself (a cancellation refund it
+  /// owes). Null means the customer asked, and the row is waiting for review.
+  final String? obligationKind;
+
+  /// A row the platform filed, rather than one the customer asked for.
+  bool get isPlatformObligation => obligationKind != null;
+
   factory RefundRequest.fromRow(Map<String, dynamic> row) => RefundRequest(
     id: row['id'] as String,
     orderId: row['order_id'] as String,
@@ -34,6 +42,7 @@ class RefundRequest {
     amount: row['amount'] as num,
     approvedAmount: row['approved_amount'] as num?,
     reviewNote: row['review_note'] as String?,
+    obligationKind: row['obligation_kind'] as String?,
   );
 }
 
@@ -60,11 +69,40 @@ class RefundRequestsApi {
 
   final SupabaseClient _client;
 
+  /// The columns every backend has.
+  static const _baseColumns =
+      'id,order_id,status,amount,approved_amount,review_note';
+
   /// Latest request for an order, or null.
+  ///
+  /// `obligation_kind` arrives with 978, so a backend that has not run it does
+  /// not have the column - and a select that names one missing column fails for
+  /// the whole row, not just the field. That failure used to disappear into the
+  /// screen: the customer saw no refund line at all, on exactly the orders where
+  /// the platform owes money (a cancelled paid order). The column is optional at
+  /// runtime even though the schema requires it, so the read asks for it and
+  /// falls back to the row without it. `isPlatformObligation` then reads false and
+  /// a pending row says it is under review - which is what a backend that cannot
+  /// tell us the kind can honestly support.
+  ///
+  /// Every other failure is rethrown. A query that breaks must not render as a
+  /// screen with no refund line, because that is indistinguishable from a
+  /// customer who is owed nothing.
   Future<RefundRequest?> latestForOrder(String orderId) async {
+    try {
+      return await _latest(orderId, '$_baseColumns,obligation_kind');
+    } on PostgrestException catch (e) {
+      // 42703: the column does not exist. PGRST204: the API's schema cache has
+      // not picked it up yet. Both mean this backend predates 978.
+      if (e.code != '42703' && e.code != 'PGRST204') rethrow;
+      return _latest(orderId, _baseColumns);
+    }
+  }
+
+  Future<RefundRequest?> _latest(String orderId, String columns) async {
     final rows = await _client
         .from('refund_requests')
-        .select('id,order_id,status,amount,approved_amount,review_note')
+        .select(columns)
         .eq('order_id', orderId)
         .order('created_at', ascending: false)
         .limit(1);
@@ -88,6 +126,10 @@ class RefundRequestsApi {
     unwrapRefundResult(res);
   }
 
+  /// The signed-in user's id, for screens that must not offer a button the server
+  /// will refuse anyway (the second approver on a withdrawal).
+  String? get currentUserId => _client.auth.currentUser?.id;
+
   /// Admin queue (needs the review_refund financial permission).
   Future<List<Map<String, dynamic>>> adminList({
     String status = 'pending',
@@ -100,6 +142,30 @@ class RefundRequestsApi {
     return (map['requests'] as List<dynamic>)
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
+  }
+
+  /// Ask to withdraw an obligation the platform filed. 1005: this is not a
+  /// rejection - the row survives, the reason is kept, and a different admin has to
+  /// confirm it.
+  Future<void> requestObligationCancel({
+    required String requestId,
+    required String reason,
+  }) async {
+    final res = await _client.rpc(
+      'admin_request_refund_obligation_cancel',
+      params: {'p_request_id': requestId, 'p_reason': reason},
+    );
+    unwrapRefundResult(res);
+  }
+
+  /// Confirm a withdrawal another admin asked for. The server refuses the requester
+  /// and anyone without settlement authority in the order's region.
+  Future<void> confirmObligationCancel({required String requestId}) async {
+    final res = await _client.rpc(
+      'admin_confirm_refund_obligation_cancel',
+      params: {'p_request_id': requestId},
+    );
+    unwrapRefundResult(res);
   }
 
   Future<void> adminReview({

@@ -236,6 +236,31 @@ class PublisherSafetyTest(unittest.TestCase):
             publisher.validate_build_run(self.build_run(), evidence)
         self.assertIn('not finished', str(ctx.exception))
 
+    @patch.object(publisher, 'gh')
+    def test_a_short_sha_is_refused_instead_of_answered_with_no_runs(self, gh):
+        # GitHub answers a head_sha filter of fewer than 40 characters with
+        # total_count 0, which is indistinguishable from "no run exists for this
+        # commit". The guard has to fire before the API is asked at all, so the
+        # fake below fails the test if it is ever called.
+        gh.side_effect = AssertionError('the API was asked about a short sha')
+        for short in ('a740cfa32', '4c592f40', '4c592f40ca573ed8f44d8f1440158b86d1c8639'):
+            with self.assertRaises(SystemExit) as ctx:
+                publisher.ci_run_for(short)
+            message = str(ctx.exception)
+            self.assertIn('40-character', message)
+            self.assertIn('total_count 0', message)
+            self.assertNotIn('not finished', message)
+        self.assertFalse(gh.called)
+
+    @patch.object(publisher, 'gh')
+    def test_a_full_sha_still_reaches_the_api(self, gh):
+        # The guard must not become a check that nothing can pass: a 40-character
+        # sha has to get through to the listing call.
+        sha = 'b' * 40
+        gh.side_effect = lambda *args, releases=False: json.dumps({'workflow_runs': []})
+        self.assertIsNone(publisher.ci_run_for(sha))
+        self.assertTrue(gh.called)
+
     def test_the_release_lock_is_held_by_the_job_that_writes(self):
         workflow = Path('.github/workflows/publish-development.yml').read_text()
         self.assertNotIn('\nconcurrency:\n', workflow)          # not the whole run

@@ -1,5 +1,20 @@
 {
  "files": {
+  "supabase/migrations/1376_invoker_plpgsql_search_path.sql": {
+   "date": "2026-12-13",
+   "sha256": "15e4ec2291d580ec4fca9fdad25e44397f8990178ccb23c086d9e02929258b8a",
+   "status": "fixed"
+  },
+  "supabase/rollback/1376_invoker_plpgsql_search_path_rollback.sql": {
+   "date": "2026-12-13",
+   "sha256": "f0f9cda6fef1bb7372c678b027beaba5a086ffb3bce77f1c6e92f5025704ba06",
+   "status": "fixed"
+  },
+  "supabase/tests/1376_invoker_plpgsql_search_path_test.sql": {
+   "date": "2026-12-13",
+   "sha256": "b5110e873efbba42f478e5710b3184db59ff0a55a79731389f27edc2fcfea7a4",
+   "status": "fixed"
+  },
   "tool/review_guard.py": {
    "date": "2026-12-13",
    "sha256": "c957c1e227b49d19474d3996a791dbb654b291784a6beae6f93772fdd6a286f4",

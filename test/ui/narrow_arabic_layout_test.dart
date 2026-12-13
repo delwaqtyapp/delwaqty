@@ -110,6 +110,15 @@ void main() {
         ),
       ),
     );
+    // Guard: a scaler that never reaches the tree turns every case in this
+    // file into a duplicate of the 1.0x case, which is what happened while a
+    // scale argument was dropped and the case labelled 2.0x ran at 1.0x.
+    expect(
+      MediaQuery.textScalerOf(tester.element(find.byType(Navigator).first))
+          .scale(10),
+      10 * textScale,
+      reason: 'the requested text scale never reached the widget tree',
+    );
     if (settle) {
       await tester.pumpAndSettle();
     } else {

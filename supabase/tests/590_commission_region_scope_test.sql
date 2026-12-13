@@ -22,17 +22,17 @@ DO $$ DECLARE t record; BEGIN
   SELECT * INTO t FROM t590r;
   PERFORM set_config('request.jwt.claim.sub',t.admin_id::text,true);
   PERFORM set_config('request.jwt.claims',json_build_object('sub',t.admin_id,'role','authenticated')::text,true);
-  PERFORM public.set_commission_rate('account', t.in_id::text, 4);
-  BEGIN PERFORM public.set_commission_rate('account', t.out_id::text, 4); RAISE EXCEPTION 'ZZ590r1' USING ERRCODE='ZZ590';
+  PERFORM public.set_commission_rate('account', 'merchant:'||t.in_id::text, 4);
+  BEGIN PERFORM public.set_commission_rate('account', 'merchant:'||t.out_id::text, 4); RAISE EXCEPTION 'ZZ590r1' USING ERRCODE='ZZ590';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'ZZ590%' THEN RAISE; END IF; END;
-  BEGIN PERFORM public.set_commission_rate('account', t.none_id::text, 4); RAISE EXCEPTION 'ZZ590r2' USING ERRCODE='ZZ590';
+  BEGIN PERFORM public.set_commission_rate('account', 'merchant:'||t.none_id::text, 4); RAISE EXCEPTION 'ZZ590r2' USING ERRCODE='ZZ590';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'ZZ590%' THEN RAISE; END IF; END;
 END $$;
 RESET ROLE;
 DO $$ DECLARE t record; BEGIN
   SELECT * INTO t FROM t590r;
-  ASSERT (SELECT count(*) FROM public.commission_rules WHERE entity_type='account' AND entity_key=t.in_id::text AND is_active)=1, '590r: in-region rule missing';
-  ASSERT NOT EXISTS (SELECT 1 FROM public.commission_rules WHERE entity_type='account' AND entity_key IN (t.out_id::text,t.none_id::text)), '590r: out-of-scope or unresolvable region was written';
+  ASSERT (SELECT count(*) FROM public.commission_rules WHERE entity_type='account' AND entity_key='merchant:'||t.in_id::text AND is_active)=1, '590r: in-region rule missing';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.commission_rules WHERE entity_type='account' AND entity_key IN ('merchant:'||t.out_id::text,'merchant:'||t.none_id::text)), '590r: out-of-scope or unresolvable region was written';
 END $$;
 SELECT 'PASS590r: scoped admin limited to resolvable in-scope regions' result;
 ROLLBACK;

@@ -6,13 +6,16 @@ import 'package:delwaqty/features/customer/restaurant/domain/entities/delivery_z
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
 
-final _zonesProvider = FutureProvider.family<List<DeliveryZone>, String>((
-  ref,
-  merchantId,
-) async {
-  final repo = ref.watch(deliveryZoneRepositoryProvider);
-  return repo.getZones(merchantId);
-});
+/// Zones the customer may be shown: active ones only. A closed zone is
+/// not available delivery and must never render as if it were; the
+/// server (create_order) remains the only reach decision.
+final deliveryZonesProvider = FutureProvider.family<List<DeliveryZone>, String>(
+  (ref, merchantId) async {
+    final repo = ref.watch(deliveryZoneRepositoryProvider);
+    final zones = await repo.getZones(merchantId);
+    return zones.where((zone) => zone.isActive).toList();
+  },
+);
 
 class DeliveryZoneCard extends ConsumerWidget {
   const DeliveryZoneCard({super.key, required this.merchantId});
@@ -23,39 +26,15 @@ class DeliveryZoneCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final zonesAsync = ref.watch(_zonesProvider(merchantId));
+    final zonesAsync = ref.watch(deliveryZonesProvider(merchantId));
 
     return zonesAsync.when(
       data: (zones) {
+        // No active zones is not "delivery unavailable": the server
+        // still delivers under its fallback reach, so the card says
+        // nothing rather than claiming a refusal it cannot know.
         if (zones.isEmpty) {
-          return Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest.withValues(
-                alpha: 0.5,
-              ),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              children: [
-                Icon(
-                  Icons.local_shipping_outlined,
-                  size: 32,
-                  color: theme.colorScheme.onSurfaceVariant.withValues(
-                    alpha: 0.5,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  l10n.noDeliveryZones,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          );
+          return const SizedBox.shrink();
         }
 
         return DecoratedBox(

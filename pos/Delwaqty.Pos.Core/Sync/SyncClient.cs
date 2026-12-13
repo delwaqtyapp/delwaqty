@@ -151,6 +151,32 @@ namespace Delwaqty.Pos.Core.Sync
             return RpcAsync("cashier_returns_list", "{\"p_merchant_id\":" + JsonString(merchantId) + "}");
         }
 
+        // ---- 1375 order-status authority. Online only: the server owns every
+        // transition, so the till shows the server's answer before it shows a new state.
+
+        /// <summary>The shop's live platform orders (cashier_orders_list), device tail included.</summary>
+        public Task<string> OrdersList(string merchantId)
+        {
+            return RpcAsync("cashier_orders_list",
+                "{\"p_merchant_id\":" + JsonString(merchantId) + DeviceTail() + "}");
+        }
+
+        /// <summary>"Order received" -> "preparing" at the till (cashier_start_preparing).</summary>
+        public Task<string> StartPreparing(string merchantId, string orderId)
+        {
+            return RpcAsync("cashier_start_preparing",
+                "{\"p_merchant_id\":" + JsonString(merchantId) + ",\"p_order_id\":" + JsonString(orderId) +
+                DeviceTail() + "}");
+        }
+
+        /// <summary>Scan of the captain's pickup QR starts the delivery (cashier_start_delivery).</summary>
+        public Task<string> StartDelivery(string merchantId, string orderId, string token)
+        {
+            return RpcAsync("cashier_start_delivery",
+                "{\"p_merchant_id\":" + JsonString(merchantId) + ",\"p_order_id\":" + JsonString(orderId) +
+                ",\"p_token\":" + JsonString((token ?? "").Trim()) + DeviceTail() + "}");
+        }
+
         /// <summary>
         /// Staff roster of this shop (cashier_staff_pull). The server requires a verified
         /// device, so the device id and secret are always sent.

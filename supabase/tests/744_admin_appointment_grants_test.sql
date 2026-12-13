@@ -254,11 +254,12 @@ BEGIN
   IF public._delegable_permission('FINANCIAL_VIEW') THEN
     RAISE EXCEPTION '744 S6: FINANCIAL_VIEW must not be delegable';
   END IF;
-  -- S6b: FINANCIAL_VIEW is not _delegable (no backfill), but it IS
-  -- grantable by an authorised delegate: the G4 carve-out must be in
-  -- the live gate text, and PLATFORM_REVENUE must stay owner-only.
-  IF position('AND NOT public._finance_admin_code(p_permission)' in pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '744 S6: the G4 carve-out must be present in grant_admin_permission';
+  -- S6b: FINANCIAL_VIEW is not _delegable, and since 1353 it is not
+  -- grantable by a delegate either: the financial code is given by the
+  -- owner alone, so the G4 carve-out must be ABSENT from the live gate
+  -- text, and PLATFORM_REVENUE must stay owner-only.
+  IF position('AND NOT public._finance_admin_code(p_permission)' in pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '744 S6: the G4 carve-out must be absent since 1353 (owner alone grants financial codes)';
   END IF;
   IF NOT public._owner_only_permission('PLATFORM_REVENUE') THEN
     RAISE EXCEPTION '744 S6: PLATFORM_REVENUE must stay owner-only';
@@ -286,8 +287,8 @@ BEGIN
   IF position('/* 744 R5/R6 */' in pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '744 S8: /* 744 R5/R6 */ must be present in grant_admin_permission';
   END IF;
-  IF position('/* 744 G4 */' in pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '744 S8: /* 744 G4 */ must be present in grant_admin_permission';
+  IF position('/* 1353 G4 */' in pg_get_functiondef('public.grant_admin_permission(uuid,text,uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '744 S8: /* 1353 G4 */ must be present in grant_admin_permission (carve-out removed)';
   END IF;
   IF position('/* 649 */' in pg_get_functiondef('public._admin_exec_create(uuid,uuid,uuid,uuid,text)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '744 S8: 744 must not clobber the 649 block in _admin_exec_create';
@@ -459,15 +460,17 @@ BEGIN
               WHERE admin_id = s9 AND permission = 'PLATFORM_REVENUE') THEN
     RAISE EXCEPTION '744 R6-2c: the refused PLATFORM_REVENUE grant must not land';
   END IF;
-  -- R6-2b (G4 positive, D-63): g4 holds FINANCIAL_VIEW (seeded, r1) and
-  -- an unscoped appointment right for it, so he CAN grant it to s9,
-  -- who holds nothing. R5 passes (strictly smaller) and R6 passes
-  -- (s9 holds no non-finance code).
+  -- R6-2b (1353, owner alone): g4 holds FINANCIAL_VIEW (seeded, r1) and
+  -- an unscoped appointment right for it, and still CANNOT grant it to
+  -- s9: the financial code is given by the owner alone. The owner-only
+  -- gate is the refusal, and nothing lands.
   PERFORM pg_temp.as_user(g4);
-  PERFORM public.grant_admin_permission(s9, 'FINANCIAL_VIEW', r1c);
-  IF NOT EXISTS (SELECT 1 FROM public.admin_permission_grants
-                  WHERE admin_id = s9 AND permission = 'FINANCIAL_VIEW' AND region_id = r1c) THEN
-    RAISE EXCEPTION '744 R6-2b: an authorised delegate must be able to grant a finance code (G4)';
+  PERFORM pg_temp.must_fail(
+    format('SELECT public.grant_admin_permission(%L,%L,%L)', s9, 'FINANCIAL_VIEW', r1c),
+    '744 R6-2b: a delegate must not grant a finance code since 1353');
+  IF EXISTS (SELECT 1 FROM public.admin_permission_grants
+              WHERE admin_id = s9 AND permission = 'FINANCIAL_VIEW' AND region_id = r1c) THEN
+    RAISE EXCEPTION '744 R6-2b: the refused finance grant must not land';
   END IF;
   -- R6-3: the owner stays exempt from the shape rule (owner can compose
   -- anything; the UI warns).

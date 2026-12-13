@@ -13421,6 +13421,10 @@ class AppLocalizationsAr extends AppLocalizations {
       'حساب الكابتن ده موقوف، فالتوصيل ماينفعش يبدأ. الأوردر لسه عندك.';
 
   @override
+  String get merchantPickupUseCashier =>
+      'المحل ده بيبدأ التوصيل من الكاشير. امسح QR الكابتن من برنامج الكاشير بدل هنا.';
+
+  @override
   String get pharmacyLicenseTitle => 'ترخيص الصيدلية';
 
   @override

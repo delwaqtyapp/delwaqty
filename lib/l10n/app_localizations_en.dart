@@ -13590,6 +13590,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'This captain\'s account is suspended, so the delivery cannot start. The order stays with you.';
 
   @override
+  String get merchantPickupUseCashier =>
+      'This shop starts deliveries at the cashier. Scan the captain\'s QR on the cashier program instead.';
+
+  @override
   String get pharmacyLicenseTitle => 'Pharmacy license';
 
   @override

@@ -667,3 +667,15 @@ this file — R5).
 
 - `supabase/tests/1379_merchant_app_pickup_scan_test.sql` — **fixed**: 1379 fixes, tests first: matched-arrival record, till bypass refusal, staff order reads (red)
 - `test/features/provider/merchant/merchant_pickup_scan_test.dart` — **fixed**: 1379 fixes, tests first: matched-arrival record, till bypass refusal, staff order reads (red)
+
+### 2026-12-13 @ edaf915 — merchant-app-pickup-scan
+
+- `supabase/migrations/1379_merchant_app_pickup_scan.sql` — **fixed**: 1379 fixes: matched-arrival record, till bypass refusal, staff order reads
+- `supabase/rollback/1379_merchant_app_pickup_scan_rollback.sql` — **fixed**: 1379 fixes: matched-arrival record, till bypass refusal, staff order reads
+- `supabase/migrations/DEPENDENCIES.txt` — **fixed**: 1379 fixes: matched-arrival record, till bypass refusal, staff order reads
+- `lib/features/provider/merchant/presentation/widgets/merchant_pickup_scan_button.dart` — **fixed**: 1379 fixes: matched-arrival record, till bypass refusal, staff order reads
+- `lib/l10n/app_en.arb` — **fixed**: 1379 fixes: matched-arrival record, till bypass refusal, staff order reads
+- `lib/l10n/app_ar.arb` — **fixed**: 1379 fixes: matched-arrival record, till bypass refusal, staff order reads
+- `lib/l10n/app_localizations.dart` — **fixed**: 1379 fixes: matched-arrival record, till bypass refusal, staff order reads
+- `lib/l10n/app_localizations_en.dart` — **fixed**: 1379 fixes: matched-arrival record, till bypass refusal, staff order reads
+- `lib/l10n/app_localizations_ar.dart` — **fixed**: 1379 fixes: matched-arrival record, till bypass refusal, staff order reads

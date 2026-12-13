@@ -24912,6 +24912,12 @@ abstract class AppLocalizations {
   /// **'This captain\'s account is suspended, so the delivery cannot start. The order stays with you.'**
   String get merchantPickupCaptainSuspended;
 
+  /// No description provided for @merchantPickupUseCashier.
+  ///
+  /// In en, this message translates to:
+  /// **'This shop starts deliveries at the cashier. Scan the captain\'s QR on the cashier program instead.'**
+  String get merchantPickupUseCashier;
+
   /// No description provided for @pharmacyLicenseTitle.
   ///
   /// In en, this message translates to:

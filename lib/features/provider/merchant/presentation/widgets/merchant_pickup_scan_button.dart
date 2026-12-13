@@ -128,6 +128,7 @@ String merchantPickupScanErrorText(AppLocalizations l10n, Object? code) {
     'PRICE_NOT_AGREED' => l10n.merchantPickupPriceNotAgreed,
     'CAPTAIN_NOT_OPERATIONAL' => l10n.merchantPickupCaptainSuspended,
     'UNAUTHENTICATED' => l10n.errorUnauthenticated,
+    'USE_CASHIER_QR_SCAN' => l10n.merchantPickupUseCashier,
     _ => l10n.error,
   };
 }

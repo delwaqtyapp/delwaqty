@@ -5688,6 +5688,7 @@
   "merchantPickupOrderNotReady": "The order is not ready to leave yet. Start preparing it first, then scan the captain's QR.",
   "merchantPickupPriceNotAgreed": "The captain has not accepted the delivery price yet. Wait for the acceptance, then scan.",
   "merchantPickupCaptainSuspended": "This captain's account is suspended, so the delivery cannot start. The order stays with you.",
+  "merchantPickupUseCashier": "This shop starts deliveries at the cashier. Scan the captain's QR on the cashier program instead.",
   "pharmacyLicenseTitle": "Pharmacy license",
   "pharmacyLicenseOpen": "Pharmacy license",
   "pharmacyLicenseIntro": "Only a pharmacy with an approved license proof may sell medicine or use the cashier for it. Submit your license proof here; approval opens the gate, and a rejection tells you why.",

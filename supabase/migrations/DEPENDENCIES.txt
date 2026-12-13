@@ -342,6 +342,11 @@
 # unless it is present once), re-issues 1375's cashier_start_delivery over a
 # shared handover function that reads the 1375 token table and the 614
 # operational gate and 706's delivery_price_status (the PRICE_NOT_AGREED
-# guard), and reads 471's staff flags and 359's owner check. On any earlier
-# state a precondition is absent and the file refuses.
-1379 requires 359 471 614 706 749 1375
+# guard), and reads 471's staff flags and 359's owner check. The handover
+# records a matched ride's arrival with 1338's columns and haversine_km,
+# and the staff branch re-issues 835's resolve_my_merchant body. On any
+# earlier state a precondition is absent and the file refuses. The number
+# 1379 is the next after the 1378 high-water mark; DB keeper confirmation
+# of the number is still required before this migration is applied
+# anywhere.
+1379 requires 359 471 614 706 749 835 1338 1375

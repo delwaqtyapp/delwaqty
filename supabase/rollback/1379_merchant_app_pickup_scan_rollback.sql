@@ -2,8 +2,12 @@
 -- Puts back the 1375 state: start_trip refuses the OTP pickup only at a shop
 -- with an active cashier device, cashier_start_delivery is 1375's own body
 -- again, and merchant_start_delivery and _pickup_token_handover are gone.
--- Tokens consumed and orders moved while 1379 was live stay as they are;
--- their order_status_events rows keep actor_kind 'merchant_app'.
+-- resolve_my_merchant returns to 835's body (no staff branch), the staff
+-- SELECT policies on orders and order_items are dropped and the staff
+-- helper with them; the owner policies were never touched. Arrivals a
+-- scan recorded on a matched ride stay recorded (they are evidence, not
+-- configuration), as do tokens consumed and orders moved while 1379 was
+-- live; their order_status_events rows keep actor_kind 'merchant_app'.
 -- NO top-level BEGIN/COMMIT: the applier owns the transaction.
 
 DO $unpatch$
@@ -111,5 +115,123 @@ GRANT EXECUTE ON FUNCTION public.cashier_start_delivery(uuid, uuid, text, uuid, 
 
 DROP FUNCTION IF EXISTS public.merchant_start_delivery(uuid, text);
 DROP FUNCTION IF EXISTS public._pickup_token_handover(uuid, uuid, text, uuid, uuid, uuid, text);
+
+-- Staff order reads go away with the scan that needed them.
+DROP POLICY IF EXISTS orders_select_merchant_staff ON public.orders;
+DROP POLICY IF EXISTS order_items_select_merchant_staff ON public.order_items;
+DROP FUNCTION IF EXISTS public._merchant_staff_can_manage_orders(uuid);
+
+-- resolve_my_merchant as 835 left it (the shop lock, no staff branch).
+CREATE OR REPLACE FUNCTION public.resolve_my_merchant()
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_uid uuid := auth.uid();
+  v_active_cat text;
+  v_owned uuid;
+  v_user record;
+  v_seeded uuid;
+  v_seeded_count integer;
+  v_is_staff boolean;
+  v_approved boolean;
+begin
+  if v_uid is null then
+    return null;
+  end if;
+
+  -- 835: the cashier's create path (796) serializes on this same key. Without
+  -- it a startup resolve and a create-my-shop call, or two devices, can both
+  -- read "no shop" and both insert. merchants.owner_user_id has no unique
+  -- constraint, so nothing rejects the second row and later resolves can pick
+  -- the other shop. One shop per account is the contract; this is where it is
+  -- enforced.
+  perform pg_catalog.pg_advisory_xact_lock(hashtext('cashier_shop:' || v_uid::text)::bigint);
+
+  select id, full_name, email, phone, role, user_type, verification_status,
+         active_provider_category
+    into v_user from public.users where id = v_uid;
+  v_active_cat := v_user.active_provider_category;
+
+  -- Provider app entry is a lookup only. Approval owns target provisioning.
+  if v_user.role = 'provider' or v_user.user_type = 'provider' then
+    if public._is_home_service_category(v_active_cat) then return null; end if;
+    select m.id into v_owned
+      from public.provider_business_profiles p
+      join public.merchants m on m.id = p.merchant_id
+     where p.user_id = v_uid and p.status = 'approved'
+       and m.owner_user_id = v_uid
+       and not public._is_home_service_category(p.category_type)
+       and (nullif(btrim(v_active_cat), '') is null
+            or lower(p.category_type) = lower(v_active_cat))
+     order by p.created_at asc limit 1;
+    return v_owned;
+  end if;
+
+  if v_active_cat is not null and btrim(v_active_cat) <> '' and not public._is_home_service_category(v_active_cat) then
+    select id into v_owned
+      from public.merchants
+     where owner_user_id = v_uid and lower(type) = lower(v_active_cat)
+     order by created_at asc
+     limit 1;
+    if v_owned is not null then
+      return v_owned;
+    end if;
+  end if;
+
+  select id into v_owned
+    from public.merchants
+   where owner_user_id = v_uid
+   order by (owner_user_id = v_uid) desc, created_at asc
+   limit 1;
+
+  if v_owned is not null then
+    return v_owned;
+  end if;
+
+  select id, full_name, email, phone, role, user_type, verification_status
+    into v_user
+    from public.users
+   where id = v_uid;
+
+  v_is_staff := v_user.role in ('owner', 'admin');
+  v_approved := v_user.verification_status = 'approved';
+
+  -- 617: staff never auto-create a store (was: active + open).
+  if v_user.id is not null and (
+    v_user.role in ('merchant', 'provider')
+    or v_user.user_type in ('merchant', 'provider')
+  ) then
+    insert into public.merchants (
+      owner_user_id, name, email, phone, type, status, is_open,
+      delivery_fee, min_order, delivery_time_min, rating
+    )
+    values (
+      v_uid,
+      coalesce(nullif(btrim(v_user.full_name), ''), 'Delwaqty Store'),
+      coalesce(v_user.email, ''),
+      v_user.phone,
+      case
+        when v_active_cat is not null and not public._is_home_service_category(v_active_cat) then v_active_cat
+        when v_user.user_type = 'provider' or v_user.role = 'provider' then 'service'
+        else 'restaurant'
+      end,
+      case when v_is_staff or v_approved then 'active' else 'pending' end,
+      case when v_is_staff or v_approved then true else false end,
+      15,
+      0,
+      30,
+      0
+    )
+    returning id into v_owned;
+
+    return v_owned;
+  end if;
+
+  return null;
+end;
+$function$;
 
 NOTIFY pgrst, 'reload schema';

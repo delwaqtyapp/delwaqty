@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T16:07:36Z",
+ "updated_at": "2026-12-13T16:29:25Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -1539,39 +1539,39 @@
    "note": "dart format: single-line forms for the OTP start and snackbars"
   },
   "lib/l10n/app_ar.arb": {
-   "blob": "891a69f2d81fea93b55bb037bcbea4db7794bd05",
+   "blob": "aa15a1d41335fb5f82c48e0720e6578b52fa736c",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "570c5b6",
-   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
+   "head": "edaf915",
+   "note": "1379 fixes: matched-arrival record, till bypass refusal, staff order reads"
   },
   "lib/l10n/app_en.arb": {
-   "blob": "8c73ea406d939988ed5c41b9e5a871f9702bb566",
+   "blob": "fd527abb99fd63c3288422136f1ce1c18599293c",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "570c5b6",
-   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
+   "head": "edaf915",
+   "note": "1379 fixes: matched-arrival record, till bypass refusal, staff order reads"
   },
   "lib/l10n/app_localizations.dart": {
-   "blob": "4d5b2bd5e200542218673e9dbf9beae93a4f293a",
+   "blob": "5f20bd72d5a120429536992c5deec2975eec2f85",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "570c5b6",
-   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
+   "head": "edaf915",
+   "note": "1379 fixes: matched-arrival record, till bypass refusal, staff order reads"
   },
   "lib/l10n/app_localizations_ar.dart": {
-   "blob": "40ff8abad60b69decb486f62aa5d1cf63f755720",
+   "blob": "9f2f0a5e99cce790360ee0d7a812a3af87325c1a",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "570c5b6",
-   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
+   "head": "edaf915",
+   "note": "1379 fixes: matched-arrival record, till bypass refusal, staff order reads"
   },
   "lib/l10n/app_localizations_en.dart": {
-   "blob": "c2b8dbf7d4d42d9b3bbdc482992405aa31999828",
+   "blob": "ee5a006ef395ffe39a8e48ad46c303b8ccd51d15",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "570c5b6",
-   "note": "merchant app scan-captain-QR action + captain QR hint names the merchant app"
+   "head": "edaf915",
+   "note": "1379 fixes: matched-arrival record, till bypass refusal, staff order reads"
   },
   "lib/services/admin/admin_providers.dart": {
    "blob": "20c59c3a6da5a941cc04dfc812d28333a934b090",
@@ -3189,11 +3189,11 @@
    "note": "CodeRabbit #1931: key order rows by id; pin the scanned order id at the tap"
   },
   "lib/features/provider/merchant/presentation/widgets/merchant_pickup_scan_button.dart": {
-   "blob": "354a9b994814f9d27ba8a00176a2fe79b9ae081f",
+   "blob": "cef763bf61971a769e74eeb13655ddd542eb8e05",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "543604a",
-   "note": "CodeRabbit #1931: key order rows by id; pin the scanned order id at the tap"
+   "head": "edaf915",
+   "note": "1379 fixes: matched-arrival record, till bypass refusal, staff order reads"
   },
   "lib/shared/widgets/delivery_handoff_button.dart": {
    "blob": "c728449017f14714270825e9f2e05c21b3320ce4",
@@ -3224,11 +3224,11 @@
    "note": "read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)"
   },
   "supabase/migrations/1379_merchant_app_pickup_scan.sql": {
-   "blob": "86381bff9ef13666f6b1487f85c5d957dac4bd28",
+   "blob": "9589125e680f0e5b1c63ceb955b5aef11d5ec6e5",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "570c5b6",
-   "note": "1379: merchant_start_delivery RPC, shared handover, start_trip guard for all merchant orders"
+   "head": "edaf915",
+   "note": "1379 fixes: matched-arrival record, till bypass refusal, staff order reads"
   },
   "supabase/migrations/359_close_admin_passthroughs.sql": {
    "blob": "023758f4b48f47605936223f0daa023c6b49e2c0",
@@ -3273,18 +3273,18 @@
    "note": "read for 1379 (actor, gates, price guard, 749 token, owner check, staff login)"
   },
   "supabase/migrations/DEPENDENCIES.txt": {
-   "blob": "55a071e02c0a85bef32b627cc679ae1717716451",
+   "blob": "6d3e38d33311d67d8f35811159e49f49a5909cde",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "570c5b6",
-   "note": "1379: merchant_start_delivery RPC, shared handover, start_trip guard for all merchant orders"
+   "head": "edaf915",
+   "note": "1379 fixes: matched-arrival record, till bypass refusal, staff order reads"
   },
   "supabase/rollback/1379_merchant_app_pickup_scan_rollback.sql": {
-   "blob": "9ea01e903d77ebd5802fc63886d2a097895c245e",
+   "blob": "42f057c6268bf161f5408e552e95f3ac9bf7e59f",
    "status": "fixed",
    "at": "2026-12-13",
-   "head": "570c5b6",
-   "note": "1379: merchant_start_delivery RPC, shared handover, start_trip guard for all merchant orders"
+   "head": "edaf915",
+   "note": "1379 fixes: matched-arrival record, till bypass refusal, staff order reads"
   },
   "supabase/tests/1375_cashier_order_status_test.sql": {
    "blob": "db305fedd305780d093e6b3100eb712d91bd502d",

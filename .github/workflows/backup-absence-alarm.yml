@@ -167,7 +167,60 @@ jobs:
           # lexicographically because it is a fixed-width UTC timestamp. One page of
           # CommonPrefixes holds 1000 nights, so pagination is not a concern here and
           # listing objects would be a much larger read for the same answer.
-          mapfile -t prefixes < <(printf '%s\n' "$listing" | tr '\t' '\n' | grep -v -e '^None$' -e '^$' || true)
+          #
+          # ONLY A STAMP IS A DUMP. This step answers "how old is the newest copy" by taking the
+          # last sorted child prefix, so any other child of db-backups/ decides the answer by
+          # sorting after the stamps: `_alarm` and `_watchdog` sort after every digit, and a
+          # marker written under either name made this alarm read a directory that is not a
+          # dump. The filter below is the guard; keeping markers out of this namespace is the
+          # other half. Both, because the next stray key will be one nobody thought of.
+          mapfile -t all_prefixes < <(printf '%s\n' "$listing" | tr '\t' '\n' | grep -v -e '^None$' -e '^$' || true)
+
+          # A SHAPE IS NOT A PARSE, and the difference is the whole answer. A regex accepts month
+          # 13 and day 99, and `20261399...` sorts above every real stamp, so a name like that
+          # would become "the newest dump": the alarm would then read an object under a directory
+          # that is not a backup, and report either a false red about a half-written upload or, if
+          # a fresh object ever lands there, green while the real dump is days old. That second
+          # shape is a check that turns itself off and looks healthy, which is the worst failure
+          # this file can have. So every candidate is parsed and formatted back, and only a name
+          # that survives the round trip counts as a dump.
+          prefixes=()
+          not_stamps=()
+          for candidate in "${all_prefixes[@]}"; do
+            case $candidate in
+              db-backups/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z/) ;;
+              *) not_stamps+=("$candidate"); continue ;;
+            esac
+            candidate_stamp=${candidate#db-backups/}
+            candidate_stamp=${candidate_stamp%/}
+            parsed=$(date -u -d "${candidate_stamp:0:4}-${candidate_stamp:4:2}-${candidate_stamp:6:2}T${candidate_stamp:9:2}:${candidate_stamp:11:2}:${candidate_stamp:13:2}Z" +%Y%m%dT%H%M%SZ 2>/dev/null) || {
+              not_stamps+=("$candidate"); continue
+            }
+            if [ "$parsed" != "$candidate_stamp" ]; then
+              not_stamps+=("$candidate")
+              continue
+            fi
+            prefixes+=("$candidate")
+          done
+
+          if [ "${#prefixes[@]}" -eq 0 ] && [ "${#all_prefixes[@]}" -gt 0 ]; then
+            echo "::error title=Backup absence alarm::the bucket has db-backups/ prefixes and none of them is a dump stamp."
+            {
+              echo "## No dump-shaped prefix"
+              echo
+              echo "The bucket holds ${#all_prefixes[@]} child prefix(es) under \`db-backups/\`, and none is a"
+              echo "real dump stamp: \`db-backups/<YYYYMMDDTHHMMSSZ>/\`, parsed as a date, not merely shaped"
+              echo "like one. Something is writing into the backup namespace under another name, or a clock"
+              echo "is producing impossible dates, or the dumps are landing where this alarm cannot read"
+              echo "them. Either way the age of the newest backup is unknown, which is not the same as fresh."
+              echo
+              # THE COUNT AND THE FIRST NAME ONLY. This summary is public on a public repository, and a
+              # full listing of what else lives under db-backups/ is operational metadata nobody outside
+              # the project needs. The count and one example are enough to start looking.
+              echo "First one: \`${all_prefixes[0]}\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
           if [ "${#prefixes[@]}" -eq 0 ]; then
             echo "::error title=Backup absence alarm::the bucket holds no db-backups/ prefix at all."
@@ -179,6 +232,13 @@ jobs:
               echo "different bucket - the second is worth checking first."
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
+          fi
+
+          # The row a green run prints about a writer that is not the dump job. Empty when every
+          # child was a real stamp. Count and first name only: this summary is public.
+          ignored_row=""
+          if [ "${#not_stamps[@]}" -gt 0 ]; then
+            ignored_row="| ignored, not a real stamp | ${#not_stamps[@]} (first: \`${not_stamps[0]}\`) |"
           fi
 
           newest=$(printf '%s\n' "${prefixes[@]}" | sort | tail -1)
@@ -261,6 +321,13 @@ jobs:
             echo "| last modified | ${last_modified} |"
             echo "| age | ${age_display} |"
             echo "| prefixes under db-backups/ | ${#prefixes[@]} |"
+            # A WRITER THAT IS NOT THE DUMP JOB IS NAMED EVEN WHEN THE ANSWER IS GREEN. Dropping it
+            # silently would let a stray writer live in the namespace unmentioned until the day it
+            # matters. Count and first name only: this summary is public. The row is built in the
+            # selection block, where the test can reach it, rather than here.
+            if [ -n "${ignored_row:-}" ]; then
+              echo "$ignored_row"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [ -z "${age_h:-}" ]; then

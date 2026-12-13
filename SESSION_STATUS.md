@@ -331,7 +331,7 @@
 - **Server running:** started via `node omniroute.mjs serve`. Verified `omniroute health` = healthy, uptime ~198s, version 3.8.50.
 - **Providers configured (all `active`):**
   - `opencode` (OpenCode Free, noauth) — primary free backend, routes to `big-pickle`/Claude/etc.
-  - `openrouter` — using the real valid key `sk-or-v1-435…` previously embedded in the stale `oxalpha` provider in `opencode.json`.
+  - `openrouter` — using the real valid key `[REDACTED: leaked OpenRouter key]` previously embedded in the stale `oxalpha` provider in `opencode.json`.
   - `auggie` (noauth).
 - **Gateway verified:** `GET /v1/models` (Bearer `[REDACTED: leaked gateway key]`) → HTTP 200, **1796 models**.
 - **Note:** the gateway key above was removed from this line as a leaked credential. It remains in this repository's history, so it must be treated as compromised and rotated; removing it here does not remove it from any clone.
@@ -350,7 +350,7 @@
   | `mcode/mimo-auto` (old default) | ❌ **401 No active credentials for provider mcode** → replaced |
 - **Security:** server rebind to `127.0.0.1` only (was `0.0.0.0` without API-key requirement) — loopback-only, safe for local use.
 - **Autostart:** `E:\app\devtools\start-omniroute.ps1` (idempotent: checks port, starts `node …serve`, listens 127.0.0.1) + Startup shortcut `OmniRoute Autostart.lnk` → auto-runs on login.
-- **opencode.json:** `model` changed `omniroute/mcode/mimo-auto` → `omniroute/auto/best-coding`. Key `sk-f6ed4d…` (OmniRoute gateway key) already correct. JSON validated.
+- **opencode.json:** `model` changed `omniroute/mcode/mimo-auto` → `omniroute/auto/best-coding`. Key `[REDACTED: leaked gateway key]` (OmniRoute gateway key) already correct. JSON validated.
 
 **Manual ops on boot (credentials / external):** none required — autostart handles the server. The OpenRouter key is read from `opencode.json` (stale `oxalpha` provider block) now duplicated into OmniRoute storage; keep that file as the key source-of-truth backup.
 

@@ -33,12 +33,12 @@ BEGIN
   -- sells; before 627 the function answered "Invalid plan core_bimonthly".
   BEGIN
     PERFORM public.cashier_license_issue(v_m, 'core_bimonthly');
-    ASSERT false, '627a: a paid plan must not be issued without a country admin';
+    ASSERT false, '627a: a paid plan must not be issued without the owner';
   EXCEPTION WHEN OTHERS THEN
     v_raised := SQLERRM;
   END;
-  ASSERT v_raised = 'PAID_PLANS_REQUIRE_ADMIN',
-    '627a: core_bimonthly must pass the plan check and stop at the admin gate, got: ' || v_raised;
+  ASSERT v_raised = 'PAID_PLANS_REQUIRE_OWNER',
+    '627a: core_bimonthly must pass the plan check and stop at the owner gate, got: ' || v_raised;
 
   -- 627b: every plan the catalog currently sells passes the vocabulary check.
   -- A plan added to the catalog later is covered by this loop, which is the
@@ -50,7 +50,7 @@ BEGIN
     EXCEPTION WHEN OTHERS THEN
       v_raised := SQLERRM;
     END;
-    ASSERT v_raised = 'PAID_PLANS_REQUIRE_ADMIN',
+    ASSERT v_raised = 'PAID_PLANS_REQUIRE_OWNER',
       '627b: catalog plan ' || p || ' was not accepted by the plan check: ' || COALESCE(v_raised, 'issued');
   END LOOP;
 
@@ -93,14 +93,14 @@ BEGIN
   ASSERT v_raised = 'TRIAL_ALREADY_USED',
     '627f: a second trial must be refused, got: ' || COALESCE(v_raised, 'issued');
 
-  -- ── admin path ────────────────────────────────────────────────────────
-  -- A country admin: active admin_management row plus a descendants assignment
-  -- on the root region. That is what the paid-plan gate asks for.
+  -- ── owner path ────────────────────────────────────────────────────────
+  -- 1353: the paid-plan gate asks for the owner (paid to the owner,
+  -- activated by the owner), so the issuing fixture is an owner account.
   SELECT id INTO v_root FROM public.regions
    WHERE parent_region_id IS NULL ORDER BY created_at LIMIT 1;
   IF v_root IS NULL THEN RAISE EXCEPTION '627g: no root region'; END IF;
   INSERT INTO auth.users(id, email) VALUES (v_admin, 'z627.admin@example.invalid');
-  UPDATE public.users SET role = 'admin' WHERE id = v_admin;
+  UPDATE public.users SET role = 'owner' WHERE id = v_admin;
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
   VALUES (v_admin, v_owner, true);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
@@ -112,7 +112,7 @@ BEGIN
   -- 627g: the admin path issues a catalog plan, and the term comes from the
   -- catalog's months (2 * 30 = 60 days), not from a default or a plan list.
   r := public.cashier_license_issue(v_m, 'core_bimonthly');
-  ASSERT (r->>'ok')::boolean, '627g: admin issuance failed: ' || r::text;
+  ASSERT (r->>'ok')::boolean, '627g: owner issuance failed: ' || r::text;
   ASSERT r->>'plan' = 'core_bimonthly', '627g: plan echoed';
   ASSERT (r->>'expires_at') IS NOT NULL, '627g: no expiry returned: ' || r::text;
   v_lic := (r->>'license_id')::uuid;

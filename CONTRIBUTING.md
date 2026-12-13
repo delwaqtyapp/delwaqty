@@ -120,6 +120,56 @@ A rollback restores first and drops last. A file that drops a function and then 
 
 One ordering is the exception, and only when a function's return type changes. `CREATE OR REPLACE` cannot change a return type, so the only way back is `DROP FUNCTION` and then `CREATE FUNCTION`, and that pair drops first. It is allowed to, on one condition: the `DROP` and the `CREATE` go inside the same `DO` block, as two `EXECUTE`s, so the pair is one step and a `CREATE` that fails puts the old function back. A `DROP` at the top of the file with the `CREATE` below it is not that exception - under plain psql the `DROP` commits on its own, and a failed `CREATE` leaves the function gone with nothing to restore it. `supabase/rollback/659_get_merchant_deliveries_safe_columns_rollback.sql` is the worked example: 659 changed the return type from `record` to `SETOF rides`, so its rollback drops and recreates inside one block. Its postcheck proves the pre-state came back, not that some desired end state is present: those are different claims, and only the first says the rollback worked. If a rollback cannot be made safe from its own file - because a later migration's patch has to be undone before it can run - it refuses loudly and names the file that has to run first, rather than half-succeeding.
 
+## Merging a pull request
+
+Every merge goes through `tool/merge_pr.sh`, not through the merge button and not through a
+hand-written API call:
+
+    tool/merge_pr.sh --pr 1432 --dry-run     # prove both checks at the current head
+    tool/merge_pr.sh --pr 1432
+
+It makes two checks immediately before merging, and refuses on either.
+
+1. The required contexts on `master` match `tool/required_contexts_baseline.txt`. This is read at
+   the moment of merging, because the window it exists for leaves no other trace: #1411 merged on
+   2026-12-09 with `verdict-lanes` removed from the required list and put back seconds later, and
+   the protection read before and after that window is identical.
+2. `tool/merge_gate.sh` passes at the head being merged. That is where the verdict rules live -
+   verdicts naming that exact head, the producing lane, and the security lane by name on money
+   paths - and this script does not re-implement any of them.
+
+The merge pins the head sha, so a push that lands between the checks and the merge makes the API
+refuse instead of merging something nobody gated. Afterwards it reads back the PR's `merged` field
+and the base branch ref, because a 200 from the merge endpoint is not the same claim as "merged".
+
+Changing the baseline is a commit, not a settings change: run
+`python3 tool/check_required_contexts.py --record`, read the diff, and commit it with the reason.
+A context that disappears from the live list is a refusal, because it means a check that is
+supposed to block a merge is not being enforced. A context that appears live but is absent from
+the baseline is also a refusal: a new required check changes what every open PR must satisfy, and
+that should be a commit rather than a setting someone flipped.
+
+A hold on merges is a file, `tool/MERGE_HOLD`, not a message. It carries an owner, a reason and a
+date, and while it exists `tool/merge_pr.sh` refuses and prints all three. Imposing a hold is a
+commit and lifting it is a commit, so both are visible in the history. This exists because on
+2026-12-09 a hold was relayed into one lane's conversation and a merge from another lane went
+through it: a hold that a merge cannot read is not a hold.
+
+Do not order anything by a check run's `completed_at`. The merge gate updates one check run in
+place per head, so a conclusion can change while `completed_at` keeps the time the run first
+finished - on 2026-12-09 `verdict-lanes` read `completed_at 13:24:37Z` with a conclusion that
+flipped much later. Order by `started_at` or by the run id, and when the question is "was the
+verdict posted before the merge", use the verdict comment's own `created_at`.
+
+The check needs a token with admin read on the repository, which the Actions `GITHUB_TOKEN` does
+not have - the protection endpoint returns 403 to it. That is why this lives in the merge path
+rather than in a workflow job: a job that cannot read the protection would report either a
+permanent red or a green that means nothing. Do not "fix" that by adding an admin-read token to
+the repository's secrets. This repository is public, a long-lived admin token in it is exactly the
+class of credential the 2026-12-09 secret scan found in the history, and the merge-path version is
+the better check anyway: the token that merges is the token that reads, so there is no gap between
+what the check saw and what the merge did.
+
 ## Reading a CI job log or golden-failures artifact
 
 CI-log access is per-agent: the credential lives with the agent / CI team

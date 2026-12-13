@@ -1,0 +1,848 @@
+name: Merge gate
+
+# The gate that decides what a verdict has to be, run as a required status check so that a merge
+# through the web UI, the API or the merge script meets the same rule.
+#
+# It runs from a checkout of the BASE branch, never from the pull request's own head. A PR that can
+# edit the script that judges it is not gated, and that is the whole reason for the ref below.
+#
+# The required check is `verdict-lanes`, and exactly one thing writes it: the gate itself, through
+# the API, updating a single check run per head in place. No job in this workflow is named
+# verdict-lanes, because a job's conclusion is written by Actions and cannot be revised: a job that
+# fails on a head leaves a failure there that a later successful run on the same head does not
+# clear. That is what made the gate unsatisfiable - the first run on every new head finds no verdict
+# yet, failed, and the head was poisoned before anyone could review it.
+#
+# So the gate publishes an UNFINISHED run when there is nothing to judge yet: status in_progress,
+# no conclusion, summary "no verdict names this head yet". A required status check is satisfied only
+# by a `successful`, `skipped` or `neutral` conclusion (GitHub's protected-branches page, "Require
+# status checks before merging"), so an unfinished run blocks - and unlike `neutral` it can never be
+# a false pass. This file published `neutral` from the day it was written, on the written belief that
+# neutral does not satisfy a required check, and the cost was live: at head 0055b7729 on 2026-12-10
+# verdict-lanes sat neutral from 04:20:52Z to 04:32:19Z while the pull request read
+# mergeable=true / unstable rather than blocked. The gate caught a HOLD and could not catch silence.
+#
+# Why unfinished rather than absent: absence also blocks, but there is nothing for the comment path
+# to update when the verdict arrives, and a check run CREATED by an issue_comment-triggered run is
+# not evaluated (GitHub evaluates checks only from push, pull_request, pull_request_review,
+# pull_request_target, deployment and deployment_status runs). A run created at the push and
+# PATCHed in place afterwards is always there to update and stays in the suite it was born in.
+#
+# The failure direction is safe: an unfinished run does not satisfy a required check, so a gate that
+# never completes leaves the head blocked rather than open. (An earlier draft claimed a run goes
+# "stale" after 14 days; no GitHub documentation was found for that, so it is not relied on here.)
+#
+# A run cancelled after it published a failure leaves that failure behind, and only a later eligible
+# run can revise it; cancel-in-progress is harmless in the failure direction but it is not a clearing
+# mechanism. The clearing routes are a new push, a re-run of this workflow at that head, the
+# gate-rerun label, or an in-place PATCH of the same check run by a later eligible run at the head.
+#
+# WHO MAY CREATE, AND WHO MAY ONLY PATCH: the pull_request path creates the run at the push and is
+# the only path that may create one, because a run created by an issue_comment or dispatch run is not
+# evaluated. Every other path may only update a run that already exists and refuses when there is
+# none. That rule is why "publish nothing" is only safe on a path that could not create anyway: on
+# the creating path it leaves a head carrying a verdict and no check at all.
+#
+# THE INVARIANT: exactly one run publishes per head, and it is the one that read the verdicts last.
+# Two runs can write this check run - a push and a comment, or two comments - and the slower one wins,
+# so every decision has to be made on a read that is not older than the conclusion it publishes. That
+# is why the verdict fetch below is re-done rather than reused, and why a disagreement between the
+# script's exit code and the comment fetch is resolved by reading the script once more instead of
+# picking whichever answer is convenient. A future change that publishes from a cached read breaks
+# this invariant, and the symptom is a signed head carrying a red that says nobody signed it.
+#
+# There is no manual override. A personal token cannot update a check run the Actions app created:
+# the API answers 403 "You must authenticate via a GitHub App" (checks/runs#update-a-check-run),
+# measured on run 148908798582 on 2026-12-10. So an unfinished run can only be completed by a
+# workflow run at the same head - never by a maintainer editing it, and never from a laptop. That is
+# why the routes above matter: if all of them stop working, the check sits unfinished and the pull
+# request cannot merge, and nothing outside the workflow can fix it.
+#
+# The comment job below is a report: it prints what the verdicts were and posts nothing under the
+# required name.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+  issue_comment:
+    types: [created, edited, deleted]
+  # An operator's entry point, and the only reason it exists: `github.event.pull_request.base.sha` is
+  # stale on a pull request whose base has moved, and the pull_request path checks that sha out. A
+  # signed head can therefore sit on a base carrying an older gate, and no label or body edit can run
+  # the current one. A dispatch checks out the default branch and judges the same head the
+  # pull_request path would, with the same `merge_gate.sh --pr` call - no new rule, none relaxed, no
+  # refusal removed. It refuses if the named head is no longer the pull request's head.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'Pull request number to judge'
+        required: true
+        type: string
+      head:
+        description: 'The full 40-character head sha the pull request is on now'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  # inputs.pr first: on a workflow_dispatch the pull_request and issue payloads are empty, so the
+  # group would be the bare "merge-gate-" and two dispatches for different pull requests would
+  # cancel each other - a dispatch that silently does not run is the worst failure mode this entry
+  # point has. With the input first, a dispatch groups by the pull request it judges.
+  #
+  # The event name is part of the group because a comment run must not cancel the push run. Measured
+  # on 2026-12-10: a verdict comment on a pull request cancelled its in-flight pull_request run
+  # (48474726832, cancelled 7s in), which is the run that creates the run this design depends on -
+  # and the comment run that replaced it may only update, so a head whose push run was cancelled
+  # mid-flight has nothing to complete. Two runs of the same event still cancel each other, which is
+  # what cancel-in-progress is for.
+  group: merge-gate-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    # Not named verdict-lanes on purpose: see the header. This job's own conclusion is not a
+    # required check, so cancelling or failing it leaves nothing that blocks a merge by accident.
+    name: merge gate
+    # issue_comment is here so the run created at the push can be PATCHed to a conclusion when the
+    # signature arrives; the pull_request-only trigger was one event behind, which is why every
+    # merge needed the gate-rerun label to manufacture a pull_request event. This path may only
+    # UPDATE a run that already exists: a run it created would not be evaluated, so creation is
+    # refused below when there is nothing to patch.
+    if: github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.event.issue.pull_request)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      # The verdicts are issue comments, and reading them needs issues: read. Without it the call
+      # returns an error object, jq yields nothing, and the gate reads "no verdict" as "refused".
+      issues: read
+      checks: write
+    steps:
+      # The code that judges this head comes from the DEFAULT BRANCH, not from the pull request's
+      # own base sha. The other two jobs in this file already do that and say why: the
+      # gate that judges a head has to be the current one. This path was the one that never got the
+      # same treatment, and the cost was that a gate fix reached no pull request cut before it - a
+      # run triggered on such a pull request checked out its old base and executed the old rule.
+      #
+      # Only the CODE moves. The rules still compare against the pull request's own base sha, which
+      # merge_gate.sh reads from the API itself: a diff is against its base and a verdict is about
+      # its head, and neither is affected by which copy of the script is doing the judging.
+      #
+      # Which code judged the run is answered in the check run's own summary, as `gate code:
+      # <branch>@<sha>`, because a run that is auditable only to a date is not auditable.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Name the code that judges this head
+        id: code
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: The gate must exist on the default branch
+        run: |
+          if [ ! -f tool/merge_gate.sh ]; then
+            echo "tool/merge_gate.sh is not on the default branch, so there is no gate to run."
+            echo "This check is red because the rule is not present, not because the PR failed it."
+            exit 1
+          fi
+      - name: Gate the head and set the required check
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          # issue_comment carries the number on the issue, not on a pull_request object. With only
+          # the pull_request path wired, the comment path ran `merge_gate.sh --pr ""` and never
+          # published anything - the one path this whole design exists for.
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          # The head this run was created for, from the event rather than read live: a run that
+          # reads the head at the end of its work can post a conclusion about a commit it never
+          # looked at, which is the same defect in a new place. An issue_comment payload has no
+          # pull_request object, so that path resolves the head explicitly below.
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          # The code that judged this head, so the check run can name it.
+          CODE_SHA: ${{ steps.code.outputs.sha }}
+          CODE_BRANCH: ${{ github.event.repository.default_branch }}
+          # The body of the comment that triggered this run, so a comment that does not name the head
+          # can be told apart from a verdict without reading anything else.
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          set +e
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # Checked API access, defined in every step that calls the API because steps are
+          # separate shells and this file must not depend on a helper that is not yet on the
+          # default branch. The calls this replaces discarded body and status, so curl exited
+          # 0 on an API rejection: publishing went green with the check absent, and a deciding
+          # read parsed an error object as "none". api_call captures body + HTTP status,
+          # retries only an explicit 403/429 (3 attempts, backoff; a transport failure on
+          # POST may already have created the run, so it is never retried blind), and any
+          # non-2xx is a loud failure carrying the body - never a green job, never "none".
+          api_call() { # label method url payload-file-or-empty; body lands in $api_body
+            attempt=1
+            while :; do
+              curl_rc=0
+              if [ -n "$4" ]; then
+                resp=$(curl -sS -X "$2" -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3" -d @"$4") || curl_rc=$?
+              else
+                resp=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3") || curl_rc=$?
+              fi
+              http="${resp##*$'\n'}"; api_body="${resp%$'\n'*}"
+              case "$http" in ''|*[!0-9]*) http=000 ;; esac
+              if [ "$curl_rc" != 0 ] && [ "$http" = 000 ]; then api_body="curl transport failure (rc=$curl_rc)"; fi
+              case "$http" in
+                403|429)
+                  [ "$attempt" -lt 3 ] || break
+                  echo "$1: HTTP $http: $api_body; retrying after backoff (attempt $attempt of 3)"
+                  sleep $((attempt * 2)); attempt=$((attempt + 1)) ;;
+                *) break ;;
+              esac
+            done
+            if [ "$http" -lt 200 ] || [ "$http" -ge 300 ]; then
+              echo "::error::$1 failed: HTTP $http: $api_body"; return 1
+            fi
+          }
+          api_get_checked() { # label url
+            api_call "API read $1" GET "$2" "" || return 1
+            if ! printf '%s' "$api_body" | jq -e 'if type == "object" and (.message // null) != null then error else . end' > /dev/null; then
+              echo "::error::API read $1 returned an error object or invalid JSON: $api_body"; return 1
+            fi
+          }
+          publish_check() { # method url payload-file expected-id-or-empty head-sha
+            api_call "publishing verdict-lanes ($1 $2)" "$1" "$2" "$3" || return 1
+            # A 2xx is not proof the right run was written: the response must name this check,
+            # this head, a numeric id, and on PATCH the very id that was addressed.
+            if ! printf '%s' "$api_body" | jq -e --arg id "$4" --arg h "$5" '(.id | type == "number") and .name == "verdict-lanes" and .head_sha == $h and ($id == "" or (.id | tostring) == $id)' > /dev/null; then
+              echo "::error::publishing verdict-lanes ($1 $2) returned HTTP $http but the run does not verify (id/name/head_sha): $api_body"; return 1
+            fi
+          }
+          # The number goes into a URL and curl normalises the path, so it is checked before use.
+          case "${PR_NUMBER:-}" in
+            ''|*[!0-9]*) echo "::error::no pull request number in the event payload"; exit 1 ;;
+          esac
+          # The newest verdict comment before the gate reads anything. A verdict that lands while
+          # the script runs is invisible to the script's exit code, and a decision made on a fetch
+          # taken afterwards is then one comment apart from the answer it is publishing. This id is
+          # what says the answer is stale, and unlike a test for "a GO appeared" or "a HOLD
+          # appeared" it covers every verdict type, including the ones nobody thought of.
+          api_get_checked "issue comments" "$api/issues/$PR_NUMBER/comments?per_page=100" || exit 1
+          newest_before=$(printf '%s' "$api_body" | jq -r 'if type == "array" then (.[-1].id // 0) else error end') || { echo "::error::issue comments read was not a list: $api_body"; exit 1; }
+          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
+          head="$EVENT_HEAD"
+          if [ -z "$head" ]; then
+            # A verdict comment names a head, and the head it is about is the pull request's head
+            # now. This is the one place the head is read rather than taken from the event, because
+            # an issue_comment payload does not carry one.
+            api_get_checked "pull request" "$api/pulls/$PR_NUMBER" || exit 1
+            head=$(printf '%s' "$api_body" | jq -r '.head.sha // empty')
+            if [ -z "$head" ]; then echo "::error::could not resolve the head of #$PR_NUMBER"; exit 1; fi
+            echo "head resolved from the pull request at comment time: $head"
+          fi
+          # The comment path acts only on a comment that names this head. An ordinary reply on the
+          # pull request must not complete the run either way - a chatty comment is not a refusal
+          # and not a signature.
+          if [ "$EVENT_NAME" = "issue_comment" ]; then
+            case "${COMMENT_BODY:-}" in
+              *"$head"*) : ;;
+              *) echo "this comment does not name $head; leaving the verdict-lanes run as it is"; exit 0 ;;
+            esac
+          fi
+
+          # Is there a GO naming this head? That is the one question that separates "nobody has
+          # reviewed this yet" from "a reviewer refused it", and it is asked here rather than taken
+          # from the gate's exit code, because the gate runs from the base branch and the base
+          # branch's copy may be older than this workflow.
+          # A function, because this is read twice: once before the decision and once more if the
+          # script and the fetch disagree. A GO posted while the script was running lands in the gap
+          # between the two, and deciding on the older read publishes a red for a signed head.
+          read_verdicts() {
+            api_get_checked "issue comments" "$api/issues/$PR_NUMBER/comments?per_page=100" || exit 1
+            comments="$api_body"
+            printf '%s' "$comments" | jq -e 'type == "array"' > /dev/null || { echo "::error::issue comments read was not a list: $comments"; exit 1; }
+            has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
+            # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from
+            # GO verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a
+            # head that was refused and never approved reports as unreviewed. The block is the same
+            # either way - an unfinished run satisfies nothing - but the statement would be false,
+            # so the refusal is asked for here, where the publication decision is made, and the
+            # script's contract is left alone.
+            refusals=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) ] | length')
+            refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
+            newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
+          }
+          read_verdicts
+
+          # The script ran before this fetch. If it saw no GO and the fetch sees one, the verdict
+          # landed in that gap: read the script again and let the second exit code decide. Not
+          # "publish nothing", which would hand a genuine refusal at a GO'd head to the comment path
+          # - the one case where the push run should be able to say no - and not a loop either: one
+          # re-read, then the decision.
+          # The script ran before this fetch. If a verdict comment arrived in between, the script's
+          # answer is about a head that changed under it, in either direction: it can miss a GO and
+          # refuse a signed head, and it can approve a head a lane has just refused. Neither is
+          # settled by looking for the verdict we happen to expect - the read is simply taken again,
+          # once, and the second exit code decides. One re-read and not a loop: a verdict landing
+          # during the second read is handled below by refusing to publish a success from a stale
+          # read, which is the only direction that would let a green through.
+          if [ "$newest_now" != "$newest_before" ]; then
+            echo "a verdict comment arrived while the gate ran ($newest_before -> $newest_now); reading the gate once more"
+            newest_before="$newest_now"
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            rc=$?
+            printf '%s\n' "$out"
+            read_verdicts
+          fi
+
+          # One check run per head, addressed by name AND head sha. Never "the latest run": a run at
+          # another head is the one object this step must not touch, because a PATCH there would put
+          # a green on a commit nobody signed. Duplicates at one head should not exist - creation is
+          # refused whenever a run is found - so the earliest is taken and a duplicate is logged
+          # rather than silently resolved.
+          api_get_checked "check runs" "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" || exit 1
+          runs=$(printf '%s' "$api_body" | jq -r --arg h "$head" '[ (if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end)
+                | select(.name=="verdict-lanes")
+                | select((.app.slug // "")=="github-actions")
+                | select(.head_sha==$h) ]
+              | sort_by(.started_at)
+              | (if length > 1 then "DUPLICATE" else "-" end) as $dup
+              | "\($dup) \(.[0].id // "") \(.[0].status // "") \(.[0].conclusion // "") \(.[0].completed_at // "")"') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
+          existing=$(printf '%s' "$runs" | awk '{print $2}')
+          existing_status=$(printf '%s' "$runs" | awk '{print $3}')
+          existing_concl=$(printf '%s' "$runs" | awk '{print $4}')
+          existing_done_at=$(printf '%s' "$runs" | awk '{print $5}')
+          case "$runs" in
+            DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
+          esac
+
+          short=$(printf '%s' "$head" | cut -c1-12)
+          refusal=""
+          stale_success=0
+          if [ "$newest_now" != "$newest_before" ] && [ "$rc" = 0 ]; then
+            if [ -n "$existing" ]; then
+              echo "a verdict comment arrived during the second read ($newest_before -> $newest_now); not publishing success from a read that is already stale - the comment-triggered run completes this check run"
+              exit 0
+            fi
+            # No run exists at this head. Only this path may create one, so publishing nothing here
+            # would leave a head with a GO on it and no check at all, waiting for a comment run that
+            # is forbidden to create - the lockout this design exists to remove, reachable whenever
+            # two verdict comments land while the push run is working. The placeholder blocks, says
+            # what it is, and the comment run can complete it.
+            echo "a verdict comment arrived during the second read and no run exists at this head yet; publishing the placeholder, which the comment-triggered run can complete"
+            stale_success=1
+            stale_note=$(printf 'A verdict comment arrived while the gate was reading the verdicts for this head, so the gate read twice and the head moved under it both times. This run cannot conclude from a read that is already stale. It stays unfinished until the comment-triggered run completes it, which happens within seconds of the comment landing.\n\n')
+          fi
+          if [ "$stale_success" = 1 ]; then
+            want=waiting
+          elif [ "$rc" = 0 ]; then
+            want=success
+          elif [ "${refusals:-0}" != "0" ] && [ "$has" = 0 ]; then
+            # Nothing approves this head and something refuses it. Publishing that as "no verdict
+            # names this head yet" would say nobody looked, which is false.
+            want=failure
+            refusal=$(printf 'A verdict refuses this head: %s verdict(s) naming %s say HOLD or NO-GO, from %s. The gate script reports NO VERDICT YET here because it builds the lane list from GO verdicts only, so its message is not evidence that nobody reviewed this head.\n\n' "$refusals" "$head" "${refused_by:-a lane that did not name itself}")
+          elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
+            want=waiting
+          else
+            want=failure
+          fi
+
+          # The comment and dispatch paths may only update a run the push created. A run they
+          # created themselves is not evaluated, so it would look published and count for nothing -
+          # whichever conclusion it carries. This guard therefore sits before the conclusion is
+          # published, not inside one branch of it.
+          if [ -z "$existing" ] && [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "no verdict-lanes run exists at $head and a $EVENT_NAME run may not create one; a push publishes it"
+            exit 0
+          fi
+
+          # A placeholder is not a conclusion. With a run created at the push, every head has a run
+          # from its first second, so "a run exists at this head" no longer means "a conclusion was
+          # published here" - and treating the two as one would turn the first label or edit on an
+          # unreviewed head into a failure, which is the exact red this change removes.
+          withdrawal=""
+          if [ "$want" = waiting ] && [ -n "$existing" ]; then
+            if [ "$existing_status" != "completed" ]; then
+              echo "verdict-lanes $existing at $head is a placeholder (${existing_status}, no conclusion) and no verdict names the head: leaving it exactly as it is"
+              exit 0
+            fi
+            # A verdict named this head and no longer does. The head genuinely needs a new one, so
+            # the run goes back to waiting rather than red - but the fact that a signature was here
+            # and was withdrawn is written into the run, because a reader who signed an hour ago
+            # must be able to see what happened to it without opening the job log.
+            withdrawal=$(printf 'A verdict named this head and no longer does: the run here was %s, completed at %s, and no verdict comment names %s now. The head needs a new verdict; this run stays unfinished until one lands.' "${existing_concl:-unknown}" "${existing_done_at:-an unrecorded time}" "$head")
+            echo "verdict-lanes $existing at $head was ${existing_concl:-unknown} (completed ${existing_done_at:-unknown}) and nothing names the head now: back to waiting, withdrawal recorded in the run"
+          fi
+
+          # Which code judged this head, named in every summary - placeholder and withdrawal
+          # included, ahead of the placeholder text: a run auditable only to a date cannot answer
+          # the question a reviewer asks when two runs disagree. A refusal, stale or withdrawal
+          # note still comes first, as it did before this line existed. Joins carry their own
+          # blank line: command substitution strips the trailing ones each note is built with.
+          code_note=$(printf 'gate code: %s@%s - the code that judged this head, not the pull request base\n\n' "${CODE_BRANCH:-unknown}" "${CODE_SHA:-unknown}")
+          prefix="$code_note"
+          if [ -n "${refusal:-}" ]; then prefix=$(printf '%s\n\n%s' "$refusal" "$prefix"); fi
+          if [ "$want" = waiting ] && [ "$stale_success" = 1 ]; then
+            prefix=$(printf '%s\n\n%s' "$stale_note" "$prefix")
+          elif [ "$want" = waiting ]; then
+            placeholder=$(printf 'No verdict names this head yet; this run completes when one does. The gate ran at head %s (event: %s) and found no verdict naming it. Until a verdict comment naming this head lands, the required context stays unfinished and the merge stays blocked. If this is still unfinished hours after a verdict was posted, the gate has not re-run: an unfinished run is silence, not progress.\n\n' "$head" "$EVENT_NAME")
+            if [ -n "$withdrawal" ]; then
+              prefix=$(printf '%s\n\n%s\n\n%s' "$withdrawal" "$code_note" "$placeholder")
+            else
+              prefix=$(printf '%s\n\n%s' "$code_note" "$placeholder")
+            fi
+          fi
+          # The 60000 cut is the whole summary's budget, prepends included, not the gate output's:
+          # the notes above are added after the cut otherwise and the total drifts past it.
+          budget=$((60000 - ${#prefix} - 2)); if [ "$budget" -lt 0 ]; then budget=0; fi
+          summary=$(printf '%s\n\n%s' "$prefix" "$(printf '%s' "$out" | head -c "$budget")")
+          if [ "$want" = waiting ] && [ "$stale_success" = 1 ]; then
+            # Its own sentence. The generic placeholder says no verdict names the head, and here
+            # two may well name it - the gate simply read before they landed. A run that says
+            # nobody signed a head carrying signatures is the sentence this whole change exists to
+            # remove, and it is the one a reader will not stop to check.
+            payload=$(jq -n --arg t "$summary" --arg ti "merge gate: a verdict arrived while the gate read $short ($EVENT_NAME)" '{status:"in_progress", output:{title:$ti, summary:$t}}')
+            state=in_progress
+          elif [ "$want" = waiting ]; then
+            # The run says in itself what it is and what it waits for, because an unfinished run
+            # otherwise reads as work in progress even when the gate is dead. It exists only
+            # because the gate executed at this head: if the workflow is disabled, path-filtered
+            # away or its job stops firing, no run is created at all and the context is absent,
+            # which also blocks. Absence means the gate did not run; unfinished means it ran and is
+            # waiting for a signature.
+            if [ -n "$withdrawal" ]; then
+              payload=$(jq -n --arg t "$summary" --arg ti "merge gate: verdict withdrawn at $short ($EVENT_NAME)" '{status:"in_progress", output:{title:$ti, summary:$t}}')
+            else
+              payload=$(jq -n --arg t "$summary" --arg ti "merge gate: no verdict names $short yet ($EVENT_NAME)" '{status:"in_progress", output:{title:$ti, summary:$t}}')
+            fi
+            state=in_progress
+          else
+            payload=$(jq -n --arg c "$want" --arg t "$summary" --arg ti "merge gate: $want at $short ($EVENT_NAME)" '{status:"completed", conclusion:$c, output:{title:$ti, summary:$t}}')
+            state=completed
+            concl="$want"
+          fi
+          if [ -n "$existing" ]; then
+            printf '%s' "$payload" > /tmp/check.json
+            publish_check PATCH "$api/check-runs/$existing" /tmp/check.json "$existing" "$head" || exit 1
+            echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head"
+          else
+            printf '%s' "$payload" | jq --arg h "$head" '. + {name:"verdict-lanes", head_sha:$h}' > /tmp/check.json
+            publish_check POST "$api/check-runs" /tmp/check.json "" "$head" || exit 1
+            echo "verdict-lanes posted as $state${concl:+ $concl} at $head"
+          fi
+          # The job's own conclusion is not a required check, so it says only whether this script
+          # ran and published: a rejected publish exits 1 above instead of leaving this job
+          # green with the required check absent. The judgement is in the check run above.
+          exit 0
+
+      # Guard 2: a run that dies before publishing must not leave an in_progress check looking like
+      # a slow job. If the step above did not complete - checkout failure, missing script, the gate
+      # erroring - the run at this head is concluded as failure, with the reason in it. It never
+      # creates one: a run this step created would be indistinguishable from the gate's own.
+      - name: Conclude the run if this job died before publishing
+        # !cancelled() is load-bearing. The job's concurrency is per pull request per event with
+        # cancel-in-progress, so a comment run superseded by a newer comment is cancelled - and a
+        # cancelled step's outcome is not 'success'. With `always()` alone the step then published a
+        # hard failure on a head nobody judged: measured 2026-12-11 at 8466a031, eighteen seconds
+        # after the reviewer's verdict, on the comment path, where the pull_request run at the same
+        # head had already succeeded. A superseded run must leave the check exactly as it found it;
+        # only a run that genuinely died may red-flag the head.
+        # The same rule lives in tool/merge_gate.sh as --fallback-decide, so both halves can be
+        # asserted rather than assumed: zc1 a cancelled run publishes nothing, zc2 a run that died
+        # still concludes the check as failure. zc4 pins this expression, which bash cannot reach.
+        if: always() && !cancelled() && steps.gate.outcome != 'success'
+        env:
+          GATE_OUTCOME: ${{ steps.gate.outcome }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          set -eu
+          # The decision lives in tool/merge_gate.sh so it can be tested and mutated. This net is
+          # what keeps an unmakeable decision from reading as a skip: no checkout, no script, or a
+          # script too old to know the flag all exit non-zero or print nothing, and all of them are
+          # a run that died. A check that cannot run is a check that did not pass.
+          decision=$(bash tool/merge_gate.sh --fallback-step-decide tool/merge_gate.sh "${GATE_OUTCOME:-}" 2>/dev/null) || decision=ERROR
+          [ -n "${decision:-}" ] || decision=ERROR
+          case "$decision" in
+            SKIP) echo "gate step outcome '${GATE_OUTCOME:-none}': this run was superseded or already published, so verdict-lanes is left as it was"; exit 0 ;;
+            PUBLISH|ERROR) ;;
+            *) decision=ERROR ;;
+          esac
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # The same checked helpers as the gate job above (steps are separate shells):
+          # body + HTTP status captured, 403/429 retried bounded, non-2xx fails loud.
+          api_call() { # label method url payload-file-or-empty; body lands in $api_body
+            attempt=1
+            while :; do
+              curl_rc=0
+              if [ -n "$4" ]; then
+                resp=$(curl -sS -X "$2" -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3" -d @"$4") || curl_rc=$?
+              else
+                resp=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3") || curl_rc=$?
+              fi
+              http="${resp##*$'\n'}"; api_body="${resp%$'\n'*}"
+              case "$http" in ''|*[!0-9]*) http=000 ;; esac
+              if [ "$curl_rc" != 0 ] && [ "$http" = 000 ]; then api_body="curl transport failure (rc=$curl_rc)"; fi
+              case "$http" in
+                403|429)
+                  [ "$attempt" -lt 3 ] || break
+                  echo "$1: HTTP $http: $api_body; retrying after backoff (attempt $attempt of 3)"
+                  sleep $((attempt * 2)); attempt=$((attempt + 1)) ;;
+                *) break ;;
+              esac
+            done
+            if [ "$http" -lt 200 ] || [ "$http" -ge 300 ]; then
+              echo "::error::$1 failed: HTTP $http: $api_body"; return 1
+            fi
+          }
+          api_get_checked() { # label url
+            api_call "API read $1" GET "$2" "" || return 1
+            if ! printf '%s' "$api_body" | jq -e 'if type == "object" and (.message // null) != null then error else . end' > /dev/null; then
+              echo "::error::API read $1 returned an error object or invalid JSON: $api_body"; return 1
+            fi
+          }
+          publish_check() { # method url payload-file expected-id-or-empty head-sha
+            api_call "publishing verdict-lanes ($1 $2)" "$1" "$2" "$3" || return 1
+            # A 2xx is not proof the right run was written: the response must name this check,
+            # this head, a numeric id, and on PATCH the very id that was addressed.
+            if ! printf '%s' "$api_body" | jq -e --arg id "$4" --arg h "$5" '(.id | type == "number") and .name == "verdict-lanes" and .head_sha == $h and ($id == "" or (.id | tostring) == $id)' > /dev/null; then
+              echo "::error::publishing verdict-lanes ($1 $2) returned HTTP $http but the run does not verify (id/name/head_sha): $api_body"; return 1
+            fi
+          }
+          head="${HEAD_SHA:-}"
+          if [ -z "$head" ]; then
+            case "${PR_NUMBER:-}" in
+              ''|*[!0-9]*) echo "no pull request number, so there is no check run to conclude"; exit 0 ;;
+            esac
+            api_get_checked "pull request" "$api/pulls/$PR_NUMBER" || exit 1
+            head=$(printf '%s' "$api_body" | jq -r '.head.sha // empty')
+            if [ -z "$head" ]; then echo "no head resolved, so there is no check run to conclude"; exit 0; fi
+          fi
+          api_get_checked "check runs" "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" || exit 1
+          existing=$(printf '%s' "$api_body" | jq -r --arg h "$head" '[(if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end) | select(.name=="verdict-lanes" and (.app.slug=="github-actions") and .head_sha==$h)] | sort_by(.started_at) | last | .id // empty') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
+          if [ -z "$existing" ]; then echo "no verdict-lanes run exists at $head; nothing to conclude"; exit 0; fi
+          if [ "$decision" = ERROR ]; then
+            title="merge gate: did not finish (the fallback decision could not be made)"
+            summary="The gate job died before it could publish a conclusion for this head, and the step that concludes the check could not make its decision - a checkout failure, a missing tool/merge_gate.sh, a script too old to know the decision flag, or the decision itself erroring. A check that cannot run is a check that did not pass, so this run is concluded as failure rather than left as it was."
+          else
+            title="merge gate: did not finish"
+            summary="The gate job died before it could publish a conclusion for this head - a checkout failure, a missing tool/merge_gate.sh, or an error in the gate itself. This check run is the gate\u0027s own, concluded as failure so it does not sit unfinished and look like a job still working. Re-run the gate with the gate-rerun label or a new push."
+          fi
+          jq -n --arg t "$title" --arg s "$summary" '{status:"completed", conclusion:"failure", output:{title:$t, summary:$s}}' > /tmp/check.json
+          publish_check PATCH "$api/check-runs/$existing" /tmp/check.json "$existing" "$head" || exit 1
+          echo "verdict-lanes $existing concluded as failure at $head: this job did not publish"
+
+  gate-dispatch:
+    # Not named verdict-lanes for the same reason as the gate job: this job's own conclusion is not a
+    # required check. The judgement goes into the same single check run per head, in place.
+    name: merge gate (dispatch)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      checks: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The default branch, never the pull request's base and never its head: the gate that
+          # judges a head has to be the current one, which is the whole point of this entry point.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Name the code that judges this head
+        id: code
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: The gate must exist on the default branch
+        run: |
+          if [ ! -f tool/merge_gate.sh ]; then
+            echo "tool/merge_gate.sh is not on the default branch, so there is no gate to run."
+            exit 1
+          fi
+      - name: Refuse a dispatch that names a head the pull request has moved past
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          INPUT_PR: ${{ inputs.pr }}
+          INPUT_HEAD: ${{ inputs.head }}
+        run: |
+          set +e
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # The same checked helpers as the gate job above (steps are separate shells):
+          # body + HTTP status captured, 403/429 retried bounded, non-2xx fails loud.
+          api_call() { # label method url payload-file-or-empty; body lands in $api_body
+            attempt=1
+            while :; do
+              curl_rc=0
+              if [ -n "$4" ]; then
+                resp=$(curl -sS -X "$2" -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3" -d @"$4") || curl_rc=$?
+              else
+                resp=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3") || curl_rc=$?
+              fi
+              http="${resp##*$'\n'}"; api_body="${resp%$'\n'*}"
+              case "$http" in ''|*[!0-9]*) http=000 ;; esac
+              if [ "$curl_rc" != 0 ] && [ "$http" = 000 ]; then api_body="curl transport failure (rc=$curl_rc)"; fi
+              case "$http" in
+                403|429)
+                  [ "$attempt" -lt 3 ] || break
+                  echo "$1: HTTP $http: $api_body; retrying after backoff (attempt $attempt of 3)"
+                  sleep $((attempt * 2)); attempt=$((attempt + 1)) ;;
+                *) break ;;
+              esac
+            done
+            if [ "$http" -lt 200 ] || [ "$http" -ge 300 ]; then
+              echo "::error::$1 failed: HTTP $http: $api_body"; return 1
+            fi
+          }
+          api_get_checked() { # label url
+            api_call "API read $1" GET "$2" "" || return 1
+            if ! printf '%s' "$api_body" | jq -e 'if type == "object" and (.message // null) != null then error else . end' > /dev/null; then
+              echo "::error::API read $1 returned an error object or invalid JSON: $api_body"; return 1
+            fi
+          }
+          # The number goes into a URL, and curl normalises the path: a ".." in it would point the
+          # live-head read at a different endpoint, and the guard's whole premise is that `live` is
+          # this pull request's head. So the number is checked before it is used.
+          case "$INPUT_PR" in
+            ''|*[!0-9]*) echo "::error::the dispatch named '$INPUT_PR', which is not a pull request number"; exit 1 ;;
+          esac
+          api_get_checked "pull request" "$api/pulls/$INPUT_PR" || exit 1
+          live=$(printf '%s' "$api_body" | jq -r '.head.sha // empty')
+          # `|| exit 1` and not a bare call: with `set +e` above, the step's status would be the
+          # guard's status only by accident of ordering, and appending any command after it would
+          # turn a refused dispatch into a passing step that goes on to judge a head the pull
+          # request has left. The wiring says what it means.
+          bash tool/gate_dispatch_guard.sh "$live" "$INPUT_HEAD" || exit 1
+      - name: Gate the head and set the required check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr }}
+          EVENT_NAME: ${{ github.event_name }}
+          # The code that judged this head, so the check run can name it.
+          CODE_SHA: ${{ steps.code.outputs.sha }}
+          CODE_BRANCH: ${{ github.event.repository.default_branch }}
+          # The head the dispatch named, and the guard above has already refused if the pull request
+          # has left it. Read from the input rather than live for the same reason as the
+          # pull_request path: a run that reads the head at the end can post about a commit it never
+          # looked at.
+          EVENT_HEAD: ${{ inputs.head }}
+        run: |
+          set +e
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # The same checked helpers as the gate job above (steps are separate shells):
+          # body + HTTP status captured, 403/429 retried bounded, non-2xx fails loud.
+          api_call() { # label method url payload-file-or-empty; body lands in $api_body
+            attempt=1
+            while :; do
+              curl_rc=0
+              if [ -n "$4" ]; then
+                resp=$(curl -sS -X "$2" -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3" -d @"$4") || curl_rc=$?
+              else
+                resp=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$3") || curl_rc=$?
+              fi
+              http="${resp##*$'\n'}"; api_body="${resp%$'\n'*}"
+              case "$http" in ''|*[!0-9]*) http=000 ;; esac
+              if [ "$curl_rc" != 0 ] && [ "$http" = 000 ]; then api_body="curl transport failure (rc=$curl_rc)"; fi
+              case "$http" in
+                403|429)
+                  [ "$attempt" -lt 3 ] || break
+                  echo "$1: HTTP $http: $api_body; retrying after backoff (attempt $attempt of 3)"
+                  sleep $((attempt * 2)); attempt=$((attempt + 1)) ;;
+                *) break ;;
+              esac
+            done
+            if [ "$http" -lt 200 ] || [ "$http" -ge 300 ]; then
+              echo "::error::$1 failed: HTTP $http: $api_body"; return 1
+            fi
+          }
+          api_get_checked() { # label url
+            api_call "API read $1" GET "$2" "" || return 1
+            if ! printf '%s' "$api_body" | jq -e 'if type == "object" and (.message // null) != null then error else . end' > /dev/null; then
+              echo "::error::API read $1 returned an error object or invalid JSON: $api_body"; return 1
+            fi
+          }
+          publish_check() { # method url payload-file expected-id-or-empty head-sha
+            api_call "publishing verdict-lanes ($1 $2)" "$1" "$2" "$3" || return 1
+            # A 2xx is not proof the right run was written: the response must name this check,
+            # this head, a numeric id, and on PATCH the very id that was addressed.
+            if ! printf '%s' "$api_body" | jq -e --arg id "$4" --arg h "$5" '(.id | type == "number") and .name == "verdict-lanes" and .head_sha == $h and ($id == "" or (.id | tostring) == $id)' > /dev/null; then
+              echo "::error::publishing verdict-lanes ($1 $2) returned HTTP $http but the run does not verify (id/name/head_sha): $api_body"; return 1
+            fi
+          }
+          api_get_checked "issue comments" "$api/issues/$PR_NUMBER/comments?per_page=100" || exit 1
+          newest_before=$(printf '%s' "$api_body" | jq -r 'if type == "array" then (.[-1].id // 0) else error end') || { echo "::error::issue comments read was not a list: $api_body"; exit 1; }
+          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
+          head="$EVENT_HEAD"
+          if [ -z "$head" ]; then echo "::error::no head named in the dispatch"; exit 1; fi
+          # A function, because this is read twice: once before the decision and once more if the
+          # script and the fetch disagree. A GO posted while the script was running lands in the gap
+          # between the two, and deciding on the older read publishes a red for a signed head.
+          read_verdicts() {
+            api_get_checked "issue comments" "$api/issues/$PR_NUMBER/comments?per_page=100" || exit 1
+            comments="$api_body"
+            printf '%s' "$comments" | jq -e 'type == "array"' > /dev/null || { echo "::error::issue comments read was not a list: $comments"; exit 1; }
+            has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
+            # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from
+            # GO verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a
+            # head that was refused and never approved reports as unreviewed. The block is the same
+            # either way - an unfinished run satisfies nothing - but the statement would be false,
+            # so the refusal is asked for here, where the publication decision is made, and the
+            # script's contract is left alone.
+            refusals=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) ] | length')
+            refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
+            newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
+          }
+          read_verdicts
+
+          if [ "$newest_now" != "$newest_before" ]; then
+            echo "a verdict comment arrived while the gate ran ($newest_before -> $newest_now); reading the gate once more"
+            newest_before="$newest_now"
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            rc=$?
+            printf '%s\n' "$out"
+            read_verdicts
+          fi
+
+          # The script ran before this fetch. If it saw no GO and the fetch sees one, the verdict
+          # landed in that gap: read the script again and let the second exit code decide. Not
+          # "publish nothing", which would hand a genuine refusal at a GO'd head to the comment path
+          # - the one case where the push run should be able to say no - and not a loop either: one
+          # re-read, then the decision.
+          if [ "$rc" != 0 ] && [ "${has:-0}" != "0" ]; then
+            echo "the first pass exited $rc but a GO names this head now; reading the gate once more"
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            rc=$?
+            printf '%s\n' "$out"
+            read_verdicts
+          fi
+          # The same publication rule as the gate job: the run is addressed by name AND head sha,
+          # never "the latest run", so a dispatch can only ever update a run at the head it named.
+          api_get_checked "check runs" "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" || exit 1
+          runs=$(printf '%s' "$api_body" | jq -r --arg h "$head" '[ (if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end)
+                | select(.name=="verdict-lanes")
+                | select((.app.slug // "")=="github-actions")
+                | select(.head_sha==$h) ]
+              | sort_by(.started_at)
+              | (if length > 1 then "DUPLICATE" else "-" end) as $dup
+              | "\($dup) \(.[0].id // "") \(.[0].status // "") \(.[0].conclusion // "") \(.[0].completed_at // "")"') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
+          existing=$(printf '%s' "$runs" | awk '{print $2}')
+          existing_status=$(printf '%s' "$runs" | awk '{print $3}')
+          existing_concl=$(printf '%s' "$runs" | awk '{print $4}')
+          existing_done_at=$(printf '%s' "$runs" | awk '{print $5}')
+          case "$runs" in
+            DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
+          esac
+          short=$(printf '%s' "$head" | cut -c1-12)
+          refusal=""
+          if [ "$newest_now" != "$newest_before" ] && [ "$rc" = 0 ]; then
+            echo "a verdict comment arrived during the second read ($newest_before -> $newest_now); not publishing success from a read that is already stale - the comment-triggered run completes this check run"
+            exit 0
+          fi
+          if [ "$rc" = 0 ]; then
+            want=success
+          elif [ "${refusals:-0}" != "0" ] && [ "$has" = 0 ]; then
+            # Nothing approves this head and something refuses it. Publishing that as "no verdict
+            # names this head yet" would say nobody looked, which is false.
+            want=failure
+            refusal=$(printf 'A verdict refuses this head: %s verdict(s) naming %s say HOLD or NO-GO, from %s. The gate script reports NO VERDICT YET here because it builds the lane list from GO verdicts only, so its message is not evidence that nobody reviewed this head.\n\n' "$refusals" "$head" "${refused_by:-a lane that did not name itself}")
+          elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
+            want=waiting
+          else
+            want=failure
+          fi
+          if [ -z "$existing" ]; then
+            # A dispatch may only update a run the pull_request path created: a run it created
+            # itself is not evaluated, so it would look published and count for nothing.
+            echo "no verdict-lanes run exists at $head and a dispatch may not create one; the pull_request path publishes it"
+            exit 0
+          fi
+          withdrawal=""
+          if [ "$want" = waiting ] && [ "$existing_status" != "completed" ]; then
+            echo "verdict-lanes $existing at $head is a placeholder and no verdict names the head: leaving it as it is"
+            exit 0
+          fi
+          if [ "$want" = waiting ] && [ "$existing_status" = "completed" ]; then
+            withdrawal=$(printf 'A verdict named this head and no longer does: the run here was %s, completed at %s, and no verdict comment names %s now. The head needs a new verdict; this run stays unfinished until one lands.' "${existing_concl:-unknown}" "${existing_done_at:-an unrecorded time}" "$head")
+            echo "verdict-lanes $existing at $head was ${existing_concl:-unknown} and nothing names the head now: back to waiting"
+          fi
+          # Same shape as the gate job: code_note ahead of the placeholder text in every summary,
+          # withdrawal/refusal note still first, and the 60000 cut budgets the whole summary.
+          code_note=$(printf 'gate code: %s@%s - the code that judged this head, not the pull request base\n\n' "${CODE_BRANCH:-unknown}" "${CODE_SHA:-unknown}")
+          prefix="$code_note"
+          if [ -n "${refusal:-}" ]; then prefix=$(printf '%s\n\n%s' "$refusal" "$prefix"); fi
+          if [ "$want" = waiting ]; then
+            placeholder=$(printf 'No verdict names this head yet; this run completes when one does. The gate ran at head %s (event: %s) and found no verdict naming it. Until a verdict comment naming this head lands, the required context stays unfinished and the merge stays blocked.\n\n' "$head" "$EVENT_NAME")
+            if [ -n "$withdrawal" ]; then
+              prefix=$(printf '%s\n\n%s\n\n%s' "$withdrawal" "$code_note" "$placeholder")
+            else
+              prefix=$(printf '%s\n\n%s' "$code_note" "$placeholder")
+            fi
+          fi
+          budget=$((60000 - ${#prefix} - 2)); if [ "$budget" -lt 0 ]; then budget=0; fi
+          summary=$(printf '%s\n\n%s' "$prefix" "$(printf '%s' "$out" | head -c "$budget")")
+          if [ "$want" = waiting ]; then
+            if [ -n "$withdrawal" ]; then
+              payload=$(jq -n --arg t "$summary" --arg ti "merge gate: verdict withdrawn at $short ($EVENT_NAME)" '{status:"in_progress", output:{title:$ti, summary:$t}}')
+            else
+              payload=$(jq -n --arg t "$summary" --arg ti "merge gate: no verdict names $short yet ($EVENT_NAME)" '{status:"in_progress", output:{title:$ti, summary:$t}}')
+            fi
+            state=in_progress
+          else
+            payload=$(jq -n --arg c "$want" --arg t "$summary" --arg ti "merge gate: $want at $short ($EVENT_NAME)" '{status:"completed", conclusion:$c, output:{title:$ti, summary:$t}}')
+            state=completed
+            concl="$want"
+          fi
+          printf '%s' "$payload" > /tmp/check.json
+          publish_check PATCH "$api/check-runs/$existing" /tmp/check.json "$existing" "$head" || exit 1
+          echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head (dispatch)"
+          exit 0
+
+  verdict-report-on-comment:
+    # A report, and only a report. The name deliberately does not start with "verdict-lanes": the
+    # gate reads a context row by exact name or name plus a space (a matrix job is "<job> (1)"), so
+    # a report job called "verdict-lanes on comment" could be read as the required context.
+    name: verdict-report on comment
+    if: github.event_name == 'issue_comment' && github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Report the verdicts at this head
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if [ ! -f tool/merge_gate.sh ]; then
+            echo "tool/merge_gate.sh is not on the default branch; nothing to report."
+            exit 1
+          fi
+          set +e
+          bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > /tmp/gate.txt 2>&1
+          rc=$?
+          cat /tmp/gate.txt
+          {
+            echo "### Verdicts at this head"
+            echo
+            echo '```'
+            cat /tmp/gate.txt
+            echo '```'
+            echo
+            echo 'This job posts nothing. The required check `verdict-lanes` is written by the gate job on the pull_request event, which updates one check run per head in place.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc

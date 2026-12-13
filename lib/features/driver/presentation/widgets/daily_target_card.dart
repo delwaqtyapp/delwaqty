@@ -9,7 +9,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
 
 String _targetKey(String driverId) => 'driver_daily_target_egp_$driverId';
-const _kEarnedTypes = {'trip', 'bonus', 'tip'};
+// A tip is cash hand-to-hand outside the platform and is never
+// recorded (Founder correction 2026-12-12), so no 'tip' earning
+// type exists to count.
+const _kEarnedTypes = {'trip', 'bonus'};
 
 /// Sum of today's (device local day) positive earnings of the earned types.
 double todayEarnings(Iterable<DriverEarning> earnings, DateTime now) {

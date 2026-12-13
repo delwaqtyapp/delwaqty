@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/member_providers.dart';
@@ -301,7 +302,7 @@ class _MemberCapabilityEditorPageState
         children: [
           CircleAvatar(
             backgroundColor: cs.primary.withValues(alpha: 0.12),
-            child: Icon(Icons.person_rounded, color: cs.primary),
+            child: Icon(Icons.person_rounded, color: cs.primaryForeground),
           ),
           const SizedBox(width: AppSpacing.d12),
           Expanded(
@@ -350,7 +351,7 @@ class _MemberCapabilityEditorPageState
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: AppSpacing.d16, color: cs.primary),
+          Icon(icon, size: AppSpacing.d16, color: cs.primaryForeground),
           const SizedBox(width: AppSpacing.d8),
           Expanded(
             child: Text(text, style: Theme.of(context).textTheme.bodySmall),

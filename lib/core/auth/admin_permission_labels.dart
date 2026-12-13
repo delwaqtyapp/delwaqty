@@ -24,6 +24,7 @@ String adminPermissionLabel(AppLocalizations l10n, String code) {
     'MERCHANT_EDIT' => l10n.permMerchantEdit,
     'MERCHANT_APPROVE' => l10n.permMerchantApprove,
     'MERCHANT_SUSPEND' => l10n.permMerchantSuspend,
+    'PHARMACY_LICENSE_APPROVE' => l10n.permPharmacyLicenseApprove,
     'DRIVER_VIEW' => l10n.permDriverView,
     'DRIVER_APPROVE' => l10n.permDriverApprove,
     'DRIVER_VERIFY' => l10n.permDriverVerify,

@@ -36,10 +36,10 @@ BEGIN
   BEGIN PERFORM public.set_commission_rate('service_category','juice_shop',5); RAISE EXCEPTION 'ZZ590f' USING ERRCODE='ZZ590';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'ZZ590%' THEN RAISE; END IF; END;
   PERFORM public.set_commission_rate('service_category','plumbing',7);
-  BEGIN PERFORM public.set_commission_rate('account', x::text, 5, CURRENT_DATE - 1); RAISE EXCEPTION 'ZZ590d' USING ERRCODE='ZZ590';
+  BEGIN PERFORM public.set_commission_rate('account', 'merchant:'||x::text, 5, CURRENT_DATE - 1); RAISE EXCEPTION 'ZZ590d' USING ERRCODE='ZZ590';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'ZZ590%' THEN RAISE; END IF; END;
-  PERFORM public.set_commission_rate('account', m::text, 4.5);
-  PERFORM public.set_commission_rate('account', d::text, 6);
+  PERFORM public.set_commission_rate('account', 'merchant:'||m::text, 4.5);
+  PERFORM public.set_commission_rate('account', 'driver:'||d::text, 6);
   RESET ROLE;
 
   -- the settlement lookups return exactly what was edited
@@ -51,13 +51,13 @@ BEGIN
 
   -- scheduled change: the current rate keeps applying until the start date (old code returned NULL here)
   SET LOCAL ROLE authenticated;
-  PERFORM public.set_commission_rate('account', m::text, 8, CURRENT_DATE + 3);
+  PERFORM public.set_commission_rate('account', 'merchant:'||m::text, 8, CURRENT_DATE + 3);
   RESET ROLE;
   ASSERT public.get_commission_rate('merchant','restaurant',m) = 4.5, '590: scheduled change applied early or rate vanished';
-  SELECT count(*) INTO n FROM public.commission_rules WHERE entity_type='account' AND entity_key=m::text AND is_active;
+  SELECT count(*) INTO n FROM public.commission_rules WHERE entity_type='account' AND entity_key='merchant:'||m::text AND is_active;
   ASSERT n = 2, '590: expected current + pending rule, got '||n;
-  UPDATE public.commission_rules SET effective_from = CURRENT_DATE - 1 WHERE entity_type='account' AND entity_key=m::text AND rate=8;
-  UPDATE public.commission_rules SET effective_from = CURRENT_DATE - 5, effective_to = CURRENT_DATE - 2 WHERE entity_type='account' AND entity_key=m::text AND rate=4.5;
+  UPDATE public.commission_rules SET effective_from = CURRENT_DATE - 1 WHERE entity_type='account' AND entity_key='merchant:'||m::text AND rate=8;
+  UPDATE public.commission_rules SET effective_from = CURRENT_DATE - 5, effective_to = CURRENT_DATE - 2 WHERE entity_type='account' AND entity_key='merchant:'||m::text AND rate=4.5;
   ASSERT public.get_commission_rate('merchant','restaurant',m) = 8, '590: scheduled rate did not take over';
 
   -- own-rate read: merchant and driver see their own value, a stranger sees none

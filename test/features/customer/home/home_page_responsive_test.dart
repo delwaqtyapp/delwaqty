@@ -165,8 +165,7 @@ void main() {
   );
 
   testWidgets(
-    'HomePage hero image covers the full hero height (no unpainted strip '
-    'under the location badge)',
+    'HomePage landmark background covers the full screen (glass-bg-v2)',
     (tester) async {
       tester.view.physicalSize = const Size(366, 800);
       tester.view.devicePixelRatio = 1.0;
@@ -176,23 +175,41 @@ void main() {
       await tester.pumpWidget(_buildTestApp());
       await tester.pump(const Duration(milliseconds: 500));
 
-      // The hero background must fill the whole hero even when the overlay
-      // content forces the hero taller than the image's natural-fit height;
-      // fitWidth left a strip that clipped the location badge (bug 6).
+      // glass-bg-v2 background plus the approved hero top strip
+      // (Founder approval 2026-12-11): the feathered hero paints full-bleed
+      // from the very top edge and the landmark photo stays as the fixed
+      // background of the whole screen -- both with cover so no strip
+      // is left. Plain AssetImage (the hero used ResizeImage).
+      AssetImage? backgroundProvider(Image image) {
+        final provider = image.image;
+        if (provider is AssetImage) return provider;
+        if (provider is ResizeImage && provider.imageProvider is AssetImage) {
+          return provider.imageProvider as AssetImage;
+        }
+        return null;
+      }
+
+      bool isHeroOrBackground(Image i) {
+        final name = backgroundProvider(i)?.assetName ?? '';
+        final isBackground = name.contains('bg-home-');
+        final isHero = name.contains('hero-home-');
+        return isBackground || isHero;
+      }
+
       final heroImages = tester
           .widgetList<Image>(find.byType(Image))
-          .where(
-            (i) =>
-                i.image is ResizeImage &&
-                ((i.image as ResizeImage).imageProvider is AssetImage) &&
-                (((i.image as ResizeImage).imageProvider as AssetImage)
-                    .assetName
-                    .contains('home_hero_')),
-          )
+          .where(isHeroOrBackground)
           .toList();
-      expect(heroImages, hasLength(1));
-      // The panorama is one image painted with cover, so no strip is left.
-      expect(heroImages.single.fit, BoxFit.cover);
+      expect(heroImages, hasLength(2));
+      // The page background covers the screen at topCenter; the hero
+      // is full-bleed from the very top edge at natural aspect
+      // (fitWidth, topCenter) -- not a cropped strip (Founder
+      // correction 2026-12-11 15:00 EET).
+      final fits = heroImages.map((i) => i.fit).toSet();
+      expect(fits, contains(BoxFit.cover));
+      expect(fits, contains(BoxFit.fitWidth));
+      final alignments = heroImages.map((i) => i.alignment).toSet();
+      expect(alignments, {Alignment.topCenter});
 
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));
@@ -343,4 +360,33 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     },
   );
+
+  group('compareHomeCategories', () {
+    test('admin sortOrder beats the fixed category rank', () {
+      const bakery = PlatformCategory(
+        id: 'bakery',
+        name: 'Bakery',
+        sortOrder: 1,
+      );
+      const restaurant = PlatformCategory(
+        id: 'restaurant',
+        name: 'Restaurant',
+        sortOrder: 2,
+      );
+
+      final sorted = [restaurant, bakery]..sort(compareHomeCategories);
+
+      expect(sorted.map((c) => c.id), ['bakery', 'restaurant']);
+    });
+
+    test('equal sortOrder falls back to the fixed category rank', () {
+      const bakery = PlatformCategory(id: 'bakery', name: 'Bakery');
+      const grocery = PlatformCategory(id: 'grocery', name: 'Grocery');
+      const restaurant = PlatformCategory(id: 'restaurant', name: 'Restaurant');
+
+      final sorted = [bakery, grocery, restaurant]..sort(compareHomeCategories);
+
+      expect(sorted.map((c) => c.id), ['restaurant', 'grocery', 'bakery']);
+    });
+  });
 }

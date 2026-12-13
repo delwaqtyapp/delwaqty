@@ -60,6 +60,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 __all__ = [
     "SqlBodyError",
+    "AmbiguousOverload",
     "Region",
     "Token",
     "Body",
@@ -86,6 +87,27 @@ class SqlBodyError(ValueError):
     looking at a migration nobody has read, and "unbalanced dollar quote" on its own sends
     that person to grep the file.
     """
+
+
+class AmbiguousOverload(SqlBodyError):
+    """A name with more than one overload, asked for without saying which.
+
+    Postgres treats two functions that share a name and differ in their argument list as
+    two functions. This module answers for one body, so the arity is part of the question:
+    asked for a name alone where the name is installed at more than one arity, it refuses
+    and names them. A guess here is not a small error - the digest it returns is cited as
+    proof that a particular body is installed, and the wrong overload's digest is a
+    confident answer about a function the caller was not asking about.
+    """
+
+    def __init__(self, name: str, arities: Sequence[int], where: str = "") -> None:
+        self.name = name
+        self.arities = tuple(arities)
+        super().__init__(
+            "%s has %d overloads (arities %s%s) and no arity was given: say which one with "
+            "arity=, because this module refuses to pick one for you"
+            % (name, len(self.arities), ", ".join(str(a) for a in self.arities),
+               (" %s" % where) if where else ""))
 
 
 # --------------------------------------------------------------------------------------
@@ -543,12 +565,137 @@ def _definitions(text: str) -> List[_Definition]:
     return out
 
 
+def _bare(name: str) -> str:
+    """A name without its schema, lowercased: how every table in this module keys it."""
+    return name.split(".")[-1].lower()
+
+
+def _argument_count(text: str) -> int:
+    """How many arguments the `( ... )` list at the start of `text` declares.
+
+    Commas inside a nested type - numeric(12,2), timestamp(3) - are not argument breaks,
+    so they are counted only at depth one. An empty list is arity 0, which is a real
+    overload and not "no signature".
+    """
+    depth = 0
+    commas = 0
+    seen = False
+    for char in text:
+        if char == "(":
+            depth += 1
+            continue
+        if char == ")":
+            depth -= 1
+            if depth == 0:
+                break
+            continue
+        if depth != 1 or char.isspace():
+            continue
+        seen = True
+        if char == ",":
+            commas += 1
+    return commas + 1 if seen else 0
+
+
+def _function_references(do_block: str) -> List[Tuple[str, int]]:
+    """(bare name, arity) for every signature a DO block names inside a string.
+
+    A block reaches a function by signature - to_regprocedure('public.f(uuid,text)'),
+    pg_get_functiondef('public.f(uuid)'::regprocedure) - and the argument count in that
+    string is the only thing in the file that says which overload it means. The rewritten
+    definition a block EXECUTEs starts with FUNCTION rather than a name and is not counted
+    here; it is the reason a block that installs one overload while reading another is a
+    refusal rather than an answer.
+    """
+    out: List[Tuple[str, int]] = []
+    for region in lex(do_block):
+        if region.kind != STRING:
+            continue
+        value = unquote_string(region.text)
+        match = re.match(r"\s*(?:public\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(", value)
+        if not match:
+            continue
+        out.append((match.group(1).lower(), _argument_count(value[match.end() - 1:])))
+    return out
+
+
+def _signature_arities(text: str, name: str) -> List[int]:
+    """Every argument count `text` names for `name`, in every way it names one.
+
+    A CREATE or a DROP states one directly. A DO block states the ones it reaches through
+    to_regprocedure, and the ones it creates inside itself. All of them are overloads of
+    the same name, so this set is what the arity question is asked against: more than one
+    member and the name alone is not a question this module can answer.
+    """
+    arities = set()
+    for definition in _definitions(text):
+        if definition.name == name and definition.arity >= 0:
+            arities.add(definition.arity)
+    for region in lex(text):
+        if region.kind != DOLLAR:
+            continue
+        block = region.content or ""
+        for referenced, arity in _function_references(block):
+            if referenced == name:
+                arities.add(arity)
+        for definition in _definitions(block):
+            if definition.name == name and definition.arity >= 0:
+                arities.add(definition.arity)
+    return sorted(arities)
+
+
+def _resolve_arity(name: str, arities: Sequence[int], arity: Optional[int],
+                   where: str) -> Optional[int]:
+    """Which overload the caller means, or a refusal naming the ones that are there."""
+    if arity is None:
+        if len(arities) > 1:
+            raise AmbiguousOverload(name, arities, where)
+        return arities[0] if arities else None
+    if arities and arity not in arities:
+        raise SqlBodyError(
+            "%s is never touched at arity %d %s; it appears at arity %s. Name an arity "
+            "that is there, or none to be told which ones are"
+            % (name, arity, where, ", ".join(str(a) for a in arities)))
+    return arity
+
+
+def _refuse_block_work(text: str, name: str, arity: Optional[int], prefix: str) -> None:
+    """Refuse when a DO block installs or rewrites the overload a literal read would answer.
+
+    A DO block is one literal to this module: the CREATE inside it and the EXECUTE that
+    runs a rewritten definition are both invisible. So the body a file leaves installed
+    after one cannot be read from the file's CREATE statements, and answering from them
+    would report a body the file no longer installs. 907 is the shape that matters: it
+    reads the four-argument merchant_stop_remittance, rewrites it into a five-argument one
+    and leaves a four-argument wrapper behind, all inside $msr$.
+    """
+    for region in lex(text):
+        if region.kind != DOLLAR:
+            continue
+        block = region.content or ""
+        referenced = {a for (n, a) in _function_references(block) if n == name}
+        installed = {d.arity for d in _definitions(block) if d.name == name and d.arity >= 0}
+        if arity is not None:
+            referenced = {a for a in referenced if a == arity}
+            installed = {a for a in installed if a == arity}
+        if installed:
+            raise SqlBodyError(
+                "%sinstalls %s at arity %d inside the DO block at offset %d, and this "
+                "module does not run SQL: the body that block leaves installed is not "
+                "readable from this file's CREATE statements. Read it from the database, "
+                "or replay the block"
+                % (prefix, name, sorted(installed)[0], region.start))
+
+
 def function_bodies(text: str) -> Dict[str, List[Body]]:
     """{bare name: [Body]} in file order, one entry per CREATE [OR REPLACE] FUNCTION.
 
-    The last Body for a name is what the file leaves installed, unless a DROP FUNCTION for
-    it comes later - installed_body() answers that question directly. A body installed by
-    EXECUTE inside a DO block does not appear: this module does not run SQL.
+    Every Body carries the arity of the signature it was declared with, which is what
+    tells two overloads of one name apart. The last Body for a name and arity is what the
+    file leaves installed, unless a DROP FUNCTION for it comes later - installed_body()
+    answers that question, and refuses when the name alone does not name one overload. A
+    body installed by EXECUTE inside a DO block does not appear: this module does not run
+    SQL.
     """
     out: Dict[str, List[Body]] = {}
     for definition in _definitions(text):
@@ -557,26 +704,47 @@ def function_bodies(text: str) -> Dict[str, List[Body]]:
     return out
 
 
-def installed_body(text: str, name: str) -> Optional[Body]:
-    """The body this file leaves installed for `name`, or None if it drops it.
+def installed_body(text: str, name: str, arity: Optional[int] = None) -> Optional[Body]:
+    """The body this file leaves installed for `name` at `arity`, or None if it drops it.
 
-    This module tracks names, not signatures, so a DROP is matched to a body by argument
-    count. 985 drops the old nine-argument pos_create_sale and installs an eleven-argument
-    one, and without the count the drop would erase the body the same file installs. Two
-    overloads with the same arity and different types would still be conflated here, and
-    no file in this tree has that shape.
+    Overloads are separate functions that share a name, so the arity is part of the
+    question: asked for a name this file installs at more than one arity, this raises
+    AmbiguousOverload naming them rather than answering for one of them. A DROP is matched
+    to a body by argument count - 985 drops the old nine-argument pos_create_sale and
+    installs an eleven-argument one, and without the count the drop would erase the body
+    the same file installs.
+
+    A file that rewrites this overload in a DO block is answered with the rewritten body,
+    tagged "rewritten" rather than with the body's own dollar tag, because the literal
+    CREATE is not what the file leaves installed. A file that *installs* one inside a DO
+    block is refused instead: that body is produced by SQL this module does not run.
     """
-    name = name.split(".")[-1].lower()
-    current: Optional[Body] = None
+    bare = _bare(name)
+    arity = _resolve_arity(bare, _signature_arities(text, bare), arity, "in this file")
+    literal: Optional[Body] = None
+    qualified = bare
     for definition in _definitions(text):
-        if definition.name != name:
+        if definition.name != bare:
             continue
         if definition.kind == "create":
-            current = definition.body
-        elif current is not None and (definition.arity == -1
-                                      or definition.arity == current.arity):
-            current = None
-    return current
+            if arity is not None and definition.arity != arity:
+                continue
+            literal = definition.body
+            qualified = definition.qualified
+        elif literal is not None and (definition.arity == -1 or definition.arity == arity):
+            literal = None
+    _refuse_block_work(text, bare, arity, "this file ")
+    result = Replay(bare)
+    final = _replay_into(result, text, bare, None, label="", arity=arity,
+                         allow_missing_start=True)
+    if not result.stages or final is None:
+        return None
+    if len(result.stages) == 1 and result.stages[0].kind == "create":
+        return literal
+    # The file rewrites the body in a DO block after installing it, so the installed body
+    # is the rewrite: report that text, and say in the tag that it is not the literal one.
+    return Body(bare, qualified, final, md5_of(final), len(final), "rewritten",
+                (0, 0), (0, 0), arity if arity is not None else 0)
 
 
 # --------------------------------------------------------------------------------------
@@ -955,13 +1123,22 @@ def _events(text: str) -> List[Tuple[int, str, object]]:
 
 
 def _replay_into(result: "Replay", text: str, bare: str, current: Optional[str],
-                 label: str) -> Optional[str]:
-    """Apply one file's operations to `current`, appending stages to `result`."""
+                 label: str, arity: Optional[int] = None,
+                 allow_missing_start: bool = False) -> Optional[str]:
+    """Apply one file's operations to `current`, appending stages to `result`.
+
+    `arity` is the overload being followed. A CREATE or DROP for another arity is another
+    function and is passed over; a block that reaches two arities of this name is refused,
+    because it reads one signature and installs another and this module cannot say which
+    body it leaves behind.
+    """
     prefix = label + ": " if label else ""
     for offset, kind, payload in _events(text):
         if kind in ("create", "drop"):
             definition = payload
             if definition.name != bare:
+                continue
+            if arity is not None and definition.arity >= 0 and definition.arity != arity:
                 continue
             step = len(result.stages)
             if kind == "create" and definition.body is not None:
@@ -976,15 +1153,46 @@ def _replay_into(result: "Replay", text: str, bare: str, current: Optional[str],
             continue
         block = payload.content or ""
         pairs = replace_pairs(block)
+        referenced = {a for (n, a) in _function_references(block) if n == bare}
+        installed = {d.arity for d in _definitions(block) if d.name == bare and d.arity >= 0}
+        touched = sorted(referenced | installed)
+        if not touched:
+            if pairs:
+                owner = _function_named_by(block)
+                result.skipped.append("%sblock at offset %d (%s) rewrites %s"
+                                      % (prefix, payload.start, payload.tag,
+                                         owner or "an object this module cannot name"))
+            continue
+        if len(touched) > 1:
+            raise SqlBodyError(
+                "%sblock at offset %d (%s) works on more than one overload of %s (arities "
+                "%s): it reads one signature and installs another, so the body it leaves "
+                "installed is not something this module can name. Read it from the "
+                "database, or ask for the overload the block reads and the one it installs "
+                "separately"
+                % (prefix, payload.start, payload.tag, bare,
+                   ", ".join(str(a) for a in touched)))
+        if arity is not None and arity not in touched:
+            # the block works on a different overload of this name, which is another
+            # function: it is not this one's body and it does not get a stage
+            continue
+        if installed:
+            raise SqlBodyError(
+                "%sblock at offset %d (%s) installs %s at arity %d inside itself, and this "
+                "module does not run SQL: that body is not readable here. Read it from the "
+                "database"
+                % (prefix, payload.start, payload.tag, bare, touched[0]))
         if not pairs:
             continue
-        owner = _function_named_by(block)
-        if owner != bare:
-            result.skipped.append("%sblock at offset %d (%s) rewrites %s"
-                                  % (prefix, payload.start, payload.tag,
-                                     owner or "an object this module cannot name"))
-            continue
         if current is None:
+            if allow_missing_start:
+                # This file only rewrites the body; it never installs one. installed_body()
+                # asks a file what it leaves installed, and for this file the answer is
+                # "nothing of its own", not a refusal.
+                result.skipped.append("%sblock at offset %d (%s) rewrites %s, which this "
+                                      "file does not install"
+                                      % (prefix, payload.start, payload.tag, bare))
+                continue
             raise SqlBodyError(
                 "%s is rewritten by a block at offset %d before this file installs it; "
                 "pass the body it starts from as start=" % (bare, payload.start))
@@ -996,40 +1204,52 @@ def _replay_into(result: "Replay", text: str, bare: str, current: Optional[str],
     return current
 
 
-def replay(text: str, name: str, start: Optional[str] = None) -> Replay:
+def replay(text: str, name: str, start: Optional[str] = None,
+           arity: Optional[int] = None) -> Replay:
     """Replay one file's operations on `name`'s body and report the digest at each stage.
 
-    The starting body is either this file's own CREATE FUNCTION for the name, or `start`
-    (the text of a body, usually installed_body() of an earlier migration). A DO block
-    that carries pairs but names no function is listed as skipped rather than silently
-    dropped.
+    The starting body is either this file's own CREATE FUNCTION for the overload, or
+    `start` (the text of a body, usually installed_body() of an earlier migration). The
+    arity is part of the question: a name this file touches at more than one arity is
+    refused without it. A DO block that carries pairs but names no function is listed as
+    skipped rather than silently dropped.
     """
-    bare = name.split(".")[-1].lower()
+    bare = _bare(name)
+    arity = _resolve_arity(bare, _signature_arities(text, bare), arity, "in this file")
     result = Replay(bare)
     if start is not None:
         result.stages.append(Stage(0, "start", "body passed in", md5_of(start), len(start)))
-    _replay_into(result, text, bare, start, label="")
+    _replay_into(result, text, bare, start, label="", arity=arity)
     if not result.stages:
         raise SqlBodyError("nothing in this file creates, drops or rewrites %s" % bare)
     return result
 
 
-def replay_chain(paths: Sequence[str], name: str) -> Replay:
-    """Replay several files in order, carrying the body forward.
+def replay_chain(paths: Sequence[str], name: str, arity: Optional[int] = None) -> Replay:
+    """Replay several files in order, carrying one overload's body forward.
 
     This is the question the chain asks - what body does this file leave installed - and a
     single file cannot answer it: 1246 applies to the body 1245 composes, which applies to
     the body 985 installs. Each stage names its file, so a wrong middle step reads as a
     wrong middle step instead of only a wrong answer at the end.
+
+    The arity is resolved across the whole chain before anything is replayed, so a chain
+    that touches two overloads of the name refuses up front instead of reporting the first
+    one it happens to follow. 749 and 907 are that shape: 749 installs the four-argument
+    merchant_stop_remittance, 907 turns it into a five-argument one and leaves a
+    four-argument wrapper, so neither arity can be answered from these files alone.
     """
     import os
 
-    bare = name.split(".")[-1].lower()
+    bare = _bare(name)
+    texts = [(path, read_text(path)) for path in paths]
+    arities = sorted({a for _, text in texts for a in _signature_arities(text, bare)})
+    arity = _resolve_arity(bare, arities, arity, "across these files")
     result = Replay(bare)
     current: Optional[str] = None
-    for path in paths:
-        current = _replay_into(result, read_text(path), bare, current,
-                               label=os.path.basename(path))
+    for path, text in texts:
+        current = _replay_into(result, text, bare, current,
+                               label=os.path.basename(path), arity=arity)
     if not result.stages:
         raise SqlBodyError("nothing in these files creates, drops or rewrites %s" % bare)
     return result
@@ -1103,6 +1323,9 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
     body_cmd = sub.add_parser("body", help="the body a file installs for one function")
     body_cmd.add_argument("file")
     body_cmd.add_argument("function")
+    body_cmd.add_argument("--arity", type=int,
+                          help="which overload, by argument count; omit only when the "
+                               "name has one")
 
     pairs_cmd = sub.add_parser("pairs", help="the replace pairs in a file's DO blocks")
     pairs_cmd.add_argument("file")
@@ -1114,6 +1337,9 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
     replay_cmd.add_argument("file")
     replay_cmd.add_argument("function")
     replay_cmd.add_argument("--start", help="file whose installed body is the starting body")
+    replay_cmd.add_argument("--arity", type=int,
+                            help="which overload, by argument count; omit only when the "
+                                 "name has one")
 
     sweep_cmd = sub.add_parser("sweep", help="read every migration in a directory")
     sweep_cmd.add_argument("directory")
@@ -1121,11 +1347,24 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
     chain_cmd = sub.add_parser("chain", help="replay several files in order")
     chain_cmd.add_argument("files", nargs="+")
     chain_cmd.add_argument("--function", required=True)
+    chain_cmd.add_argument("--arity", type=int,
+                           help="which overload, by argument count; omit only when the "
+                                "name has one")
 
     args = parser.parse_args(argv)
+    try:
+        return _run(args)
+    except SqlBodyError as error:
+        # A refusal is an answer: exit 2 says "this module cannot tell you", which is not
+        # the same as "no" (1) and never the same as "yes" (0). A traceback would let a
+        # caller that only reads the exit code treat a refusal as a crash of its own.
+        print("sqlbody: %s" % error, file=sys.stderr)
+        return 2
 
+
+def _run(args: argparse.Namespace) -> int:
     if args.command == "body":
-        body = installed_body(read_text(args.file), args.function)
+        body = installed_body(read_text(args.file), args.function, arity=args.arity)
         if body is None:
             print("%s: no installed body for %s" % (args.file, args.function))
             return 1
@@ -1164,17 +1403,18 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
         return 0 if result.files and not result.refusals else 1
 
     if args.command == "chain":
-        print(replay_chain(args.files, args.function).report())
+        print(replay_chain(args.files, args.function, arity=args.arity).report())
         return 0
 
     start = None
     if args.start:
-        body = installed_body(read_text(args.start), args.function)
+        body = installed_body(read_text(args.start), args.function, arity=args.arity)
         if body is None:
             print("%s: no installed body for %s" % (args.start, args.function))
             return 1
         start = body.text
-    print(replay(read_text(args.file), args.function, start=start).report())
+    print(replay(read_text(args.file), args.function, start=start,
+                 arity=args.arity).report())
     return 0
 
 

@@ -504,6 +504,25 @@ If you cannot run the listing, do not guess and do not wait for a promise: take 
 
 This section used to point at a pinned issue that recorded allocations. On 2026-12-07 that issue said the next free number was 914 while master's highest was 1115: it had drifted 201 numbers, and a lane trusting it would have taken a number that could never run. A hand-maintained authority drifts; the tree does not.
 
+### A cited measurement names its command and its tree position
+
+A number in a migration header that was measured by a command is evidence only if a reader can run the same command and get the same number. That takes two things in the sentence: the exact command, and the exact position in the tree it was run at.
+
+A glob over `supabase/migrations/*.sql` is not a position. It is a moving target: it means a different set of files every time a migration lands, so the same sentence silently changes meaning. `1266`'s header cites `chain --function create_topup_request supabase/migrations/*.sql`, which reported one stage leaving `ae812823...` / `4069` when it was written. Run against today's tree the same command reports three stages and leaves `fea7e922...` / `4673`, because `1266` and `1301` both rewrite that body after the baseline. The header was right and is now unreproducible, and a reader who runs it gets a different number and concludes the header was wrong.
+
+So write the position, not the directory:
+
+```bash
+# the ordered file list as of one commit: the same answer every time
+base=<the sha the measurement was taken at>
+python3 tool/sqlbody.py chain $(git ls-tree --name-only "$base" supabase/migrations/) \
+  --function <name> --arity <n>
+```
+
+Name the base sha in the sentence beside the number, and name the arity whenever the function has more than one overload: `tool/sqlbody.py` answers for one body, and asked for a name it is installed at more than one arity it refuses rather than picking one. A citation that leaves the arity out is a citation of a question the tool could not have answered.
+
+The rule is about citation and not about SQL. Nothing here says a header must be re-measured or corrected; an applied file is not edited at all. It says that the next header writes the second form, so the number in it stays checkable.
+
 ## Reporting Issues
 
 Use GitHub Issues with:

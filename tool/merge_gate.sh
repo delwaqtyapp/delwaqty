@@ -75,6 +75,9 @@ MUTANT=${MUTANT:-none}
 # PENDING. Requiring it would refuse the head on the run that has to publish it, and every later run
 # at that head would read the refusal this one published. Branch protection is what requires
 # verdict-lanes; this list is the second lock on the five contexts the gate does not write.
+# The revert check's file cap lives in ONE place: the reader applies it and the refusal quotes it, and
+# a second copy of the number is how a sentence ends up stating a cap that was not the cap applied.
+REVERT_FILE_CAP_DEFAULT=300
 SELF_WRITTEN_CONTEXTS=("verdict-lanes")
 # Contexts this gate requires that the baseline does not name, each with the reason it is here.
 # `Harness suites` is a real job - .github/workflows/harness-suites.yml, workflow name at :1 and the
@@ -1002,6 +1005,9 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
 }
 
 self_test() {
+  # Every case that must run. A case that stops running is a red zcount line rather than a smaller
+  # total, which is what caught the nested case further down.
+  local EXPECTED_CASES=118
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
   local head="1111111111111111111111111111111111111111" other="2222222222222222222222222222222222222222"
@@ -1044,7 +1050,25 @@ self_test() {
     printf '%s\n' "$out" | sed 's/^/      /'
     rm -rf "$d2"
   }
-  w() { printf '%s\n' "$@" | jq -s '.'; }
+  # A fixture writer that can silently produce a short file is worse than a flaky case: the case then
+  # reads fewer comments, finds nothing to refuse, and passes while testing nothing. So w() proves its
+  # own output - the pipe must parse as an array with exactly as many elements as it was given - and a
+  # short one is a red naming both counts. It goes to stderr because stdout is redirected into the
+  # fixture being written, and it counts as a fail so the total moves; zcount will then also go red,
+  # which is the correct reading: a red appeared that is not a case.
+  w() {
+    local out n
+    out=$(printf '%s\n' "$@" | jq -s '.' 2>/dev/null)
+    # MUTANT w_short_write drops one element, which is exactly the corruption this check exists to
+    # catch: the dependent case then reads one comment fewer and can pass while testing nothing.
+    if [ "$MUTANT" = "w_short_write" ]; then out=$(printf '%s' "$out" | jq '.[0:-1]' 2>/dev/null); fi
+    n=$(printf '%s' "$out" | jq 'if type == "array" then length else -1 end' 2>/dev/null)
+    if [ "${n:-x}" != "$#" ]; then
+      failn=$((failn+1))
+      echo "FAIL  w fixture writer: wrote ${n:-unparseable} element(s) for $# comment(s) it was given" >&2
+    fi
+    printf '%s\n' "$out"
+  }
 
   w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/a.json"
   w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/b.json"
@@ -1194,16 +1218,67 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
     else failn=$((failn+1)); echo "FAIL  v11 a server error is not retried: it is unreadable (got: ${o:-nothing})"; fi; }
   det_five_case
   det_case "v12 a parents field that is not a list is not called a merge" '^unreadable	f.txt.*no readable parents list' '[{"sha":"c0","parents":null}]' '{"sha":"BLOBB"}'
-  det_case "v10 files past the cap are unreadable, not unchecked" '^unreadable	f.txt.*more than 0 files' "$c1" '{"sha":"BLOBA"}' BLOBB 0
+  # The label changed from unreadable to cap: a file past the cap was not read, which is a different
+  # fact from a read that failed, and the refusal says so instead of advising a re-run. The case's
+  # point is unchanged - a file past the cap is reported, never silently skipped.
+  det_case "v10 files past the cap are labelled cap, not unchecked" '^cap	f.txt$' "$c1" '{"sha":"BLOBA"}' BLOBB 0
+  # A case must never sit inside another case's if: when the outer one fails the inner one stops
+  # running and the total drops without a red line naming it. That happened here, and the only reason
+  # it was visible is that the suite prints a total.
+  # The cap wording is not a read failure and must not say "re-run": the count is a function of the
+  # diff at a fixed head, so a re-run fails identically. ucap2 is the case that makes that stick.
+  rm -f "$tmp/stub"/*
+  jq -n '[range(105) | {filename:("f\(.)"), status:"modified", sha:"BLOBB"}]' > "$tmp/stub_files.json"
+  capout=$( api() { stub_api "$@"; }; REVERT_FILE_CAP=100 detect_reverts "https://stub" base "$tmp/stub_files.json" )
+  ccount=$(printf '%s\n' "$capout" | grep -c '^cap	' || true)
+  if [ "$ccount" = 5 ]; then pass=$((pass+1)); echo "PASS  ucap1 five files past a cap of 100 are labelled cap, not unreadable"
+  else failn=$((failn+1)); echo "FAIL  ucap1 five files past a cap of 100 are labelled cap, not unreadable (got $ccount)"; fi
+  # The fixture has to be a state the gate can actually reach: 105 files with a cap of 100 leaves 5
+  # unread, so nf - capv is 5 and the number in the sentence is asserted, not just the prefix. A
+  # fixture with two files and a cap of 300 would print a negative count and still pass a prefix test.
+  jq -n --arg h "$head" '{head:$h, files:[range(105)|"f\(.)"], base_touched:[], revert_unreadable:[],
+    revert_cap:["f100","f101","f102","f103","f104"]}' > "$tmp/revert_cap.json"
+  _saved_cap=${REVERT_FILE_CAP-__unset}
+  REVERT_FILE_CAP=100 run_case "ucap2 a capped revert check refuses and does not tell the reader to re-run" 2 "$tmp/revert_cap.json" "CI lane" "" "$tmp/a.json" "" "this PR changes 105 files and the revert check reads at most 100 of them (REVERT_FILE_CAP), two reads per file, so 5 of them were not read" "" "re-run the gate"
+  REVERT_FILE_CAP=100 run_case "ucap3 a capped revert check is a refusal with no verdict at the head too" 2 "$tmp/revert_cap.json" "CI lane" "" "$tmp/f.json" "" "Re-running the gate cannot clear this"
+  if [ "$_saved_cap" = __unset ]; then unset REVERT_FILE_CAP; else REVERT_FILE_CAP=$_saved_cap; fi
   # The default is a number with a measurement behind it, and it is asserted so it cannot drift back
-  # to 100 without a case going red.
+  # to 100 without a case going red. It runs AFTER the cap-100 cases on purpose: a variable assignment
+  # prefixed to a shell function persists after the call, so this case is also the proof that those two
+  # left REVERT_FILE_CAP unset and that the default is still 300 when a later case reads it.
   rm -f "$tmp/stub"/*
   jq -n '[range(301) | {filename:("g\(.)"), status:"modified", sha:"BLOBB"}]' > "$tmp/stub_files.json"
   dout=$( api() { stub_api "$@"; }; detect_reverts "https://stub" base "$tmp/stub_files.json" )
-  dcount=$(printf '%s\n' "$dout" | grep -c 'more than 300 files' || true)
+  dcount=$(printf '%s\n' "$dout" | grep -c '^cap	' || true)
   if [ "$dcount" = 1 ]; then pass=$((pass+1)); echo "PASS  ucap4 the default cap is 300: a 301-file diff stops exactly one file"
   else failn=$((failn+1)); echo "FAIL  ucap4 the default cap is 300: a 301-file diff stops exactly one file (got $dcount)"; fi
+
+  # ucap5 and ucap6 test the join the security reviewer found untested at 2082a222: change the awk in
+  # revert_fields from "cap" to "capX" and ucap1, ucap2 and ucap3 all stay green while a file past the
+  # cap reaches no list at all. ucap5 asserts the extraction carries exactly the five capped names into
+  # the field, and ucap6 asserts the refusal is produced from a pr.json built that way - not typed.
+  _saved_cap2=${REVERT_FILE_CAP-__unset}
+  rm -f "$tmp/stub"/*
+  jq -n '[range(105) | {filename:("f\(.)"), status:"modified", sha:"BLOBB"}]' > "$tmp/stub_files.json"
+  joinout=$( api() { stub_api "$@"; }; REVERT_FILE_CAP=100 detect_reverts "https://stub" base "$tmp/stub_files.json" )
+  joinfields=$(revert_fields "$joinout")
+  joincap=$(printf '%s' "$joinfields" | jq -c '.revert_cap')
+  if [ "$joincap" = '["f100","f101","f102","f103","f104"]' ]; then pass=$((pass+1)); echo "PASS  ucap5 the cap label detect_reverts prints is carried into revert_cap by the real extraction"
+  else failn=$((failn+1)); echo "FAIL  ucap5 the cap label detect_reverts prints is carried into revert_cap by the real extraction (got $joincap)"; fi
+  # The fixture is the whole object live() writes, built from that same extraction; the other two lists
+  # are emptied because their ends have their own cases and a real unreadable entry would print the
+  # "re-run the gate" sentence this case rules out.
+  jq -n --arg h "$head" --argjson f "$joinfields" '{head:$h, files:[range(105)|"f\(.)"], base_touched:[],
+    reverts:[], revert_unreadable:[], revert_cap:$f.revert_cap}' > "$tmp/revert_join.json"
+  REVERT_FILE_CAP=100 run_case "ucap6 a capped revert check refuses on a pr.json built from real detect_reverts output" 2 "$tmp/revert_join.json" "CI lane" "" "$tmp/a.json" "" "this PR changes 105 files and the revert check reads at most 100 of them (REVERT_FILE_CAP), two reads per file, so 5 of them were not read" "" "re-run the gate"
+  if [ "$_saved_cap2" = __unset ]; then unset REVERT_FILE_CAP; else REVERT_FILE_CAP=$_saved_cap2; fi
+
+  # MUTANT zcount_skips_case removes one case entirely. The suite must then go red on the count rather
+  # than quietly reporting one fewer pass: that is the guard's own red proof, and the reason zcount
+  # exists at all.
+  if [ "$MUTANT" != "zcount_skips_case" ]; then
   det_case "v8 a file with no history on the base branch is new" EMPTY '[]' ''
+  fi
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[],\"revert_unreadable\":[\"lib/features/cart/presentation/cart_page.dart: the commit list request failed\"]}" > "$tmp/revert_unread.json"
   run_case "u4 a revert with no verdict at the head is a refusal, not NO VERDICT YET" 2 "$tmp/revert.json" "CI lane" "" "$tmp/f.json" "" "restores the previous version"
   run_case "u5 an unreadable revert check with no verdict at the head is a refusal" 2 "$tmp/revert_unread.json" "CI lane" "" "$tmp/f.json" "" "read failure, not a revert"
@@ -1615,6 +1690,12 @@ PRODUCED BY: |" 2)" \
     failn=$((failn+1)); echo "FAIL  zctx9 a fixture baseline's own context was not required: $(printf '%s' "$out9" | tr '\n' ' ')"
   fi
   rm -rf "$sb2"
+  # A case that stops running keeps its name and vanishes from the count, so the count is a case:
+  # without it, a case nested inside another case's if is a smaller total nobody reads rather than a
+  # red line with a name. EXPECTED_CASES is the number of cases that must run before this one.
+  local ran=$((pass + failn))
+  if [ "$ran" -eq "$EXPECTED_CASES" ]; then pass=$((pass+1)); echo "PASS  zcount the suite ran all $EXPECTED_CASES cases"
+  else failn=$((failn+1)); echo "FAIL  zcount the suite ran $ran cases, expected $EXPECTED_CASES"; fi
   rm -rf "$tmp"
   # zc1-zc4: the workflow's fallback step. zc1 is the false failure measured on 2026-12-11 at
   # 8466a031: a superseded comment run is cancelled, its gate step has no 'success' outcome, and the
@@ -1725,11 +1806,14 @@ mutations() {
   mutate first_parent_blind v13
   mutate no_revert_retry v9
   mutate no_revert_cap v10
+  mutate no_revert_cap_extract ucap5 ucap6
   mutate merge_parents_blind v5 v14 v18
   mutate merge_absent_skips_parents v18
   mutate merge_always_revert v15
   mutate retry_server_errors v11
   mutate raw_producer_compare zd zf
+  mutate w_short_write zp9
+  mutate zcount_skips_case zcount
   mutate producer_from_any_head zg
   mutate strict_head zi zj zk zm
   mutate normed_hold_lane zl
@@ -1807,14 +1891,18 @@ rapi() {
 # refuse a check that would have finished. It stays a guard so a pathological diff cannot run
 # unbounded; it is not a rate-limit guard, which is what the old default of 100 assumed.
 detect_reverts() {
-  local base_url=$1 base=$2 files=$3 path blob enc resp np prev pblob seen=0 cap=${REVERT_FILE_CAP:-300}
+  local base_url=$1 base=$2 files=$3 path blob enc resp np prev pblob seen=0 cap=${REVERT_FILE_CAP:-$REVERT_FILE_CAP_DEFAULT}
   local msha mblob plist psha hit
   [ "$MUTANT" != "no_revert_cap" ] || cap=1000000
   unread() { [ "$MUTANT" = "swallow_revert_read_failure" ] && return 0; printf 'unreadable\t%s\t%s\n' "$1" "$2"; }
+  # A file past the cap was not read at all, which is a different fact from a read that failed: no
+  # re-run can change it, because the number of files is a function of the diff at a fixed head. It
+  # gets its own label so the refusal can say that instead of telling the reader to re-run.
+  capstop() { printf 'cap\t%s\n' "$1"; }
   while IFS=$'\t' read -r path blob; do
     [ -n "$path" ] || continue
     seen=$((seen+1))
-    if [ "$seen" -gt "$cap" ]; then unread "$path" "more than $cap files changed, so the revert check stopped at the cap (REVERT_FILE_CAP) and did not read this one"; continue; fi
+    if [ "$seen" -gt "$cap" ]; then capstop "$path"; continue; fi
     enc=$(printf '%s' "$path" | jq -sRr @uri)
     if [ -z "$blob" ]; then unread "$path" "the pull request files list gave no blob id for it"; continue; fi
     resp=$(rapi "$base_url/commits?sha=$base&path=$enc&per_page=1") || { unread "$path" "the commit list request failed"; continue; }
@@ -1936,6 +2024,15 @@ revert_refusal() {
     printf '%s\n' "$reverted" | sed 's/^/  /'
     rc=0
   fi
+  local cap_rv capv nf
+  cap_rv=$(jq -r '(.revert_cap // [])[]?' "$1/pr.json")
+  if [ -n "$cap_rv" ]; then
+    capv=${REVERT_FILE_CAP:-$REVERT_FILE_CAP_DEFAULT}
+    nf=$(jq '.files | length' "$1/pr.json")
+    echo "REFUSED: this PR changes $nf files and the revert check reads at most $capv of them (REVERT_FILE_CAP), two reads per file, so $((nf - capv)) of them were not read and the gate cannot tell whether they restore a version the base branch changed on purpose. A re-run fails identically at this head: the number of files is a property of the diff, not of the API. The next step is to move fewer files in one pull request, or to make the check read fewer times per file. Re-running the gate cannot clear this:"
+    printf '%s\n' "$cap_rv" | sed 's/^/  /'
+    rc=0
+  fi
   if [ -n "$unread_rv" ]; then
     echo "REFUSED: could not tell whether this PR restores the previous version of a file the base branch changed. This is a read failure, not a revert; re-run the gate:"
     printf '%s\n' "$unread_rv" | sed 's/^/  /'
@@ -1974,6 +2071,28 @@ judge_head() { # <dir> [approved] [produced_raw]
     return 4
   fi
   gate "$dir" "$produced" "$approved" "$produced_raw"
+}
+
+# revert_fields <detect_reverts output> -> {"reverts":[],"revert_unreadable":[],"revert_cap":[]}
+# This is the join between what detect_reverts prints and what revert_refusal reads. It is a function
+# and not three lines inside live() because the self-test has to call it: ucap1 reads detect_reverts'
+# own output and ucap2/ucap3 read a fixture whose revert_cap was typed by hand, so before this the
+# label could stop being carried into pr.json and the suite stayed fully green - a 400-file PR read
+# 300 of its files and reported nothing.
+revert_fields() {
+  local rv_out=$1 reverts unreadable capstopped
+  reverts=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="revert"{print $2}' | jq -R . | jq -s 'map(select(length>0))')
+  unreadable=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="unreadable"{print $2 ": " $3}' | jq -R . | jq -s 'map(select(length>0))')
+  # MUTANT no_revert_cap_extract drops the cap label on the way into pr.json. ucap5 and ucap6 are the
+  # cases that go red for it; ucap1, ucap2 and ucap3 stay green, which is the whole point - they test
+  # the two ends and this mutant lives in the join between them.
+  if [ "$MUTANT" = "no_revert_cap_extract" ]; then
+    capstopped='[]'
+  else
+    capstopped=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="cap"{print $2}' | jq -R . | jq -s 'map(select(length>0))')
+  fi
+  jq -nc --argjson rv "${reverts:-[]}" --argjson ru "${unreadable:-[]}" --argjson rc "${capstopped:-[]}" \
+    '{reverts:$rv, revert_unreadable:$ru, revert_cap:$rc}'
 }
 
 live() {
@@ -2029,14 +2148,16 @@ live() {
 
   # master revert: a file whose head blob equals the version master had before master's latest change
   # to it restores something master changed. Unreadable state is its own refusal, never an absence.
-  local rv_out reverts unreadable
+  local rv_out reverts unreadable capstopped
   rv_out=$(detect_reverts "$api" "$base_sha" "$dir/files.json")
-  reverts=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="revert"{print $2}' | jq -R . | jq -s 'map(select(length>0))')
-  unreadable=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="unreadable"{print $2 ": " $3}' | jq -R . | jq -s 'map(select(length>0))')
+  rv_fields=$(revert_fields "$rv_out")
+  reverts=$(printf '%s' "$rv_fields" | jq -c '.reverts')
+  unreadable=$(printf '%s' "$rv_fields" | jq -c '.revert_unreadable')
+  capstopped=$(printf '%s' "$rv_fields" | jq -c '.revert_cap')
 
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
-     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson rv "${reverts:-[]}" --argjson ru "${unreadable:-[]}" \
-     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru}' > "$dir/pr.json"
+     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson rv "${reverts:-[]}" --argjson ru "${unreadable:-[]}" --argjson rc "${capstopped:-[]}" \
+     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru, revert_cap:$rc}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), up:((.updated_at // .created_at)|fromdateiso8601), id:(.id // 0)} ]' \

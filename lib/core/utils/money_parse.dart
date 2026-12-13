@@ -145,12 +145,14 @@ String _normalize(String raw) {
   if (_isFraction(tail)) return (head.isEmpty ? '0' : head, tail);
   // The ambiguous shape: one separator, three digits after it. A comma
   // group ending in 0 reads as thousands; a point never does, matching
-  // the refusal `1.234` has always had. An empty head or a head longer
-  // than a thousands group is refused either way.
+  // the refusal `1.234` has always had. An empty head, a head longer
+  // than a thousands group, or a head starting with 0 is refused
+  // either way: `0,500` is a three-decimal fraction, not 500.
   if (sep == ',' &&
       tail.length == 3 &&
       tail.endsWith('0') &&
       head.isNotEmpty &&
+      !head.startsWith('0') &&
       head.length <= 3) {
     return (head + tail, '');
   }

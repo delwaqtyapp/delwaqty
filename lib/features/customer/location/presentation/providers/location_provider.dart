@@ -7,10 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:delwaqty/services/maps/android_cert_headers.dart';
-import 'package:delwaqty/config/app_config.dart';
 import 'package:delwaqty/core/localization/locale_provider.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
+import 'package:delwaqty/services/maps/maps_proxy_client.dart';
+import 'package:delwaqty/services/supabase/supabase_service.dart';
 
 class UserLocation {
   const UserLocation({
@@ -54,6 +54,14 @@ const _nativeGeocodeCap = Duration(seconds: 5);
 
 class UserLocationNotifier extends AsyncNotifier<UserLocation?> {
   DateTime? _lastRefreshAttempt;
+
+  /// Lazily built proxy client for the Google reverse-geocode leg; the
+  /// server key lives in the maps-proxy function, never in the app.
+  MapsProxyClient? _mapsProxyClient;
+
+  MapsProxyClient get _mapsProxy => _mapsProxyClient ??= MapsProxyClient(
+    client: ref.read(supabaseClientProvider),
+  );
 
   /// Minimum gap between automatic refreshes (start, app resume) so a quick
   /// background/foreground flip does not wake the GNSS again.
@@ -486,22 +494,16 @@ class UserLocationNotifier extends AsyncNotifier<UserLocation?> {
     dynamic logger,
   ) async {
     try {
-      const apiKey = AppConfig.mapsApiKey;
-      if (apiKey.isEmpty) return null;
-
-      final uri = Uri.parse(
-        'https://maps.googleapis.com/maps/api/geocode/json'
-        '?latlng=$lat,$lng&key=$apiKey&language=$language',
-      );
-      final headers = await androidMapsCertHeaders();
-      final response = await http
-          .get(uri, headers: headers)
+      // Via the maps-proxy edge function: the server key lives there, so
+      // this leg sends no key and no certificate header. The proxy returns
+      // Google's JSON verbatim, so the structured composition below is
+      // unchanged — only the transport moved.
+      final data = await _mapsProxy
+          .call(
+            kind: 'reverse-geocode',
+            params: {'latlng': '$lat,$lng', 'language': language},
+          )
           .timeout(const Duration(seconds: 8));
-      if (response.statusCode != 200) return null;
-
-      final data = json.decode(response.body) as Map<String, dynamic>;
-      if ((data['status'] as String?) != 'OK') return null;
-
       final results = data['results'] as List<dynamic>?;
       if (results == null || results.isEmpty) return null;
 

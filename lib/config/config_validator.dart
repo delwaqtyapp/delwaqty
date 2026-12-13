@@ -73,13 +73,6 @@ abstract final class ConfigValidator {
       errors.add('FIREBASE_MESSAGING_SENDER_ID is missing or empty');
     }
 
-    // ── Optional: Google Maps ─────────────────────────────────
-    if (AppConfig.mapsApiKey.isEmpty) {
-      warnings.add(
-        'GOOGLE_MAPS_API_KEY is not set. Maps features will be unavailable.',
-      );
-    }
-
     // ── Optional: Cloudflare ──────────────────────────────────
     if (AppConfig.cloudflareAccountId.isEmpty) {
       warnings.add(

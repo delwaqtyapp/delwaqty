@@ -67,12 +67,6 @@ abstract final class AppConfig {
     defaultValue: 'delwaqty0.firebasestorage.app',
   );
 
-  // ─── Google Maps ───────────────────────────────────────────
-
-  static const String mapsApiKey = String.fromEnvironment(
-    'GOOGLE_MAPS_API_KEY',
-  );
-
   // ─── Cloudflare ────────────────────────────────────────────
 
   static const String cloudflareAccountId = String.fromEnvironment(
@@ -129,7 +123,6 @@ abstract final class AppConfig {
     debugPrint(
       '  Firebase API Key: ${firebaseApiKey.isEmpty ? "(empty)" : "OK"}',
     );
-    debugPrint('  Maps API Key: ${mapsApiKey.isEmpty ? "(empty)" : "OK"}');
     debugPrint(
       '  Cloudflare CDN: ${cloudflareCdnDomain.isEmpty ? "(empty)" : cloudflareCdnDomain}',
     );

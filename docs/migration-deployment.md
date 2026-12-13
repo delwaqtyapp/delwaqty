@@ -100,8 +100,9 @@ without `--apply` is a plan. `--print-sql` shows the exact transaction.
 
 ### What it refuses
 
-- a number at or below the recorded high-water. Production is at 877 while
-  master is at 945, so this is not a formality: it means a skipped migration
+- a number at or below the recorded high-water. Production's high-water is
+  1285, read from `supabase_migrations.schema_migrations` on 2026-12-10,
+  read-only, so this is not a formality: it means a skipped migration
   cannot be slipped in under the current history. A repair for a skipped
   number is a new migration at the top, the way 910 is a renumbered 752;
 - a version already in the registry;

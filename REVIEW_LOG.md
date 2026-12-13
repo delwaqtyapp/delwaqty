@@ -7,3 +7,400 @@ Current totals: run `python3 tool/review_guard.py status --by-dir` (the number i
 this file — R5).
 
 ## Journal
+
+### 2026-12-13 @ c4755cd — binary assets
+
+- `android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/admin/res/drawable-mdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/admin/res/drawable-xhdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/admin/res/drawable-xxhdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/admin/res/drawable-xxxhdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/admin/res/mipmap-hdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/admin/res/mipmap-hdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/admin/res/mipmap-mdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/admin/res/mipmap-mdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/admin/res/mipmap-xhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/admin/res/mipmap-xhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/admin/res/mipmap-xxhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/admin/res/mipmap-xxhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/admin/res/mipmap-xxxhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/admin/res/mipmap-xxxhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/drawable-hdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/drawable-mdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/drawable-xhdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/drawable-xxhdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/drawable-xxxhdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/mipmap-hdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/mipmap-hdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/mipmap-mdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/mipmap-mdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/mipmap-xhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/mipmap-xhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/mipmap-xxhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/mipmap-xxhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/mipmap-xxxhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/customer/res/mipmap-xxxhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/drawable-hdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/drawable-mdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/drawable-xhdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/drawable-xxhdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/drawable-xxxhdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/mipmap-hdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/mipmap-hdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/mipmap-mdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/mipmap-mdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/mipmap-xhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/mipmap-xhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/mipmap-xxhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/mipmap-xxhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/mipmap-xxxhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/driver/res/mipmap-xxxhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/main/res/mipmap-hdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/main/res/mipmap-hdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/main/res/mipmap-mdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/main/res/mipmap-mdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/main/res/mipmap-xhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/main/res/raw/new_order_ringtone.wav` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/drawable-hdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/drawable-mdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/drawable-xhdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/drawable-xxhdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/drawable-xxxhdpi/ic_launcher_foreground.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/mipmap-hdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/mipmap-hdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/mipmap-mdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/mipmap-mdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/mipmap-xhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/mipmap-xhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/mipmap-xxhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/mipmap-xxhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/mipmap-xxxhdpi/ic_launcher.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `android/app/src/provider/res/mipmap-xxxhdpi/ic_launcher_round.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/auth/auth_background.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/auth/light_alex.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/auth/light_dunes.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/auth/light_lotus.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/auth/light_nile.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/auth/light_rooftops.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/auth/light_siwa.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/auth/scene_1.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/auth/scene_2.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/auth/scene_3.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/auth/scene_4.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/auth/scene_5.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/auth/scene_6.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/branding/email/delwaqty_logo_mark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/branding/email/delwaqty_wordmark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/branding/facebook_logo.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/branding/google_logo.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/branding/logo_horizontal.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/branding/logo_horizontal_light.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/branding/logo_icon.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/branding/logo_splash_stacked.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/branding/logo_splash_stacked_light.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/categories/cat_electronics.jpg` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/categories/cat_grocery.jpg` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/categories/cat_restaurant.jpg` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/celebration/check_badge.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/celebration/confetti.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/celebration/glow.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/celebration/ribbon.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/egypt/bg-home-day-pyramids.jpg` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/egypt/bg-home-night-cairo-tower.jpg` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/egypt/genie/scene_carry_order.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/egypt/genie/scene_cart.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/egypt/genie/scene_delivery.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/egypt/genie/scene_door_handover.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/egypt/genie/scene_empty_state.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/egypt/genie/scene_order_success.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/egypt/genie/scene_rate.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/egypt/genie/scene_search_empty.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/egypt/hero-home-dark.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/egypt/hero-home-light.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/egypt/home_hero_daylight.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/egypt/home_hero_dusk.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/intro/desert_night.jpg` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/intro/pyramids.jpg` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/intro/stars.jpg` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/lottie/roles/market.lottie` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/lottie/roles/scooter.lottie` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/lottie/roles/shopper.lottie` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/profile/hero_daylight.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/profile/hero_dusk.webp` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `assets/sounds/new_order_alert.wav` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `docs/screenshots/r49_providers_reviews_1922.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `fonts/Cairo-300.ttf` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `fonts/Cairo-400.ttf` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `fonts/Cairo-500.ttf` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `fonts/Cairo-600.ttf` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `fonts/Cairo-700.ttf` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `fonts/Cairo-800.ttf` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `fonts/Cairo-900.ttf` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@1x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@3x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@1x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@2x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@3x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@1x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@2x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@3x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@2x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@1x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@2x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-83.5x83.5@2x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@3x.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_32.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_64.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `pos/Delwaqty.Pos.Wpf/Assets/delwaqty-logo.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `pos/Delwaqty.Pos.Wpf/Assets/delwaqty.ico` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `pos/Delwaqty.Pos.Wpf/Assets/lock-day.jpg` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `pos/Delwaqty.Pos.Wpf/Assets/lock-night.jpg` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `pos/Delwaqty.Pos.Wpf/Assets/sale-bg-day.jpg` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `pos/Delwaqty.Pos.Wpf/Assets/sale-bg.jpg` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `pos/Delwaqty.Pos.Wpf/Assets/sale-genie.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_capability_editor_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_capability_editor_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_capability_editor_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_capability_editor_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_owner_check_failed_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_owner_check_failed_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_owner_check_failed_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_owner_check_failed_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_permissions_non_admin_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_permissions_non_admin_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_permissions_non_admin_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_permissions_non_admin_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_verification_decided_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_verification_decided_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_verification_decided_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_verification_decided_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_verification_pending_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_verification_pending_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_verification_pending_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_drawer_verification_pending_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_permission_chip_ar_dark_x1.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_permission_chip_ar_dark_x2.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_permission_chip_ar_light_x1.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_permission_chip_ar_light_x2.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_permission_chip_en_dark_x1.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_permission_chip_en_dark_x2.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_permission_chip_en_light_x1.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/member_management/goldens/member_permission_chip_en_light_x2.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/support_chat/goldens/voice_recording_bar_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/support_chat/goldens/voice_recording_bar_ar_dark_cancel.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/support_chat/goldens/voice_recording_bar_ar_dark_scale2.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/support_chat/goldens/voice_recording_bar_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_request_detail_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_request_detail_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_request_detail_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_request_detail_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_request_reject_dialog_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_request_reject_dialog_en.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_requests_members_tile_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_requests_members_tile_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_requests_members_tile_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_requests_members_tile_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_requests_page_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_requests_page_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_requests_page_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_requests_page_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_requests_urgent_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_requests_urgent_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_requests_urgent_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/admin/work_requests/goldens/work_requests_urgent_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/auth/presentation/goldens/whatsapp_otp_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/auth/presentation/goldens/whatsapp_otp_ar_320_large.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/auth/presentation/pages/goldens/login_no_facebook_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/auth/presentation/pages/goldens/login_no_facebook_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/auth/presentation/pages/goldens/login_no_facebook_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/auth/presentation/pages/goldens/login_no_facebook_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/auth/presentation/pages/goldens/welcome_no_facebook_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/auth/presentation/pages/goldens/welcome_no_facebook_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/auth/presentation/pages/goldens/welcome_no_facebook_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/auth/presentation/pages/goldens/welcome_no_facebook_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/commerce/presentation/goldens/driver_rating_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/pages/goldens/merchant_share_sheet_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/pages/goldens/merchant_share_sheet_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/pages/goldens/merchant_store_menu_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/pages/goldens/merchant_store_menu_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/pages/goldens/merchant_store_menu_selected_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/pages/goldens/merchant_store_menu_selected_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/pages/goldens/merchant_store_top_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/pages/goldens/merchant_store_top_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/glass_avatar_picker_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/glass_avatar_picker_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/glass_cancel_order_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/glass_cancel_order_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/glass_cart_conflict_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/glass_cart_conflict_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/glass_clear_cart_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/glass_clear_cart_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/glass_refund_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/glass_refund_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/glass_review_info_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/glass_review_info_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/product_card_320_16x_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/product_card_320_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/commerce/presentation/widgets/goldens/product_card_320_en.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/fixtures/pizza.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_body_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_body_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_320s2_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_320s2_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_320s2_full_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_empty_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_empty_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_empty_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_empty_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_glass_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_glass_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_glass_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_glass_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/home_search_panel_s13_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/primary_filled_button_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/restaurants_discovery_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/home/goldens/restaurants_discovery_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/restaurant/presentation/pages/goldens/restaurant_menu_chips_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/restaurant/presentation/pages/goldens/restaurant_menu_chips_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/restaurant/presentation/pages/goldens/restaurant_menu_chips_selected_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/customer/restaurant/presentation/pages/goldens/restaurant_menu_chips_selected_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/driver/goldens/cash_collected_done_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/driver/goldens/cash_collection_due_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/driver/goldens/cash_collection_retry_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/driver/goldens/driver_not_operational_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/driver/goldens/handoff_pickup_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/driver/goldens/handoff_recipient_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verification_review_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verification_review_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verification_review_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verification_review_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verification_sheet_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verification_sheet_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verification_sheet_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verification_sheet_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verification_states_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verification_states_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verification_states_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verification_states_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verifications_tab_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verifications_tab_ar_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verifications_tab_en_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/id_verification/goldens/id_verifications_tab_en_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/barcode_scanner_permission_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/merchant_pos_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/merchant_pos_cart_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/merchant_pos_keyboard_cart_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/merchant_product_form_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/merchant_product_form_bottom_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/merchant_wallet_page_320_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/pending_handoffs_driver_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/pending_handoffs_shop_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/remittance_extension_driver_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/remittance_extension_shop_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/supply_receipts_empty_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/supply_receipts_happy_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/supply_receipts_happy_ar_2x_320.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/supply_receipts_happy_ar_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/merchant/goldens/supply_receipts_nulls_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/profile/goldens/services_plumbing_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/profile/goldens/services_plumbing_ar_320_large.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/profile/goldens/services_teacher_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/profile/goldens/shell_doctor_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/profile/goldens/shell_grocery_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/profile/goldens/shell_plumbing_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/profile/goldens/shell_plumbing_tab2_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/profile/goldens/shell_restaurant_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/profile/goldens/shell_restaurant_tab2_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/profile/goldens/shell_teacher_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/provider/profile/goldens/shell_teacher_tab1_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/restaurant/presentation/goldens/provider_hours_editor_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/restaurant/presentation/goldens/working_hours_card_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/sanctions/goldens/penalties_policy_edit_dialog_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/sanctions/goldens/penalties_policy_non_owner_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/sanctions/goldens/penalties_policy_owner_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/text_scale/goldens/checkout_chips_320_scale20.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/text_scale/goldens/map_picker_acquiring_320_scale20.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/text_scale/goldens/map_picker_hits_320_scale20.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/text_scale/goldens/map_picker_keyboard_320_scale20.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/text_scale/goldens/map_picker_resolved_320_scale20.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/text_scale/goldens/tiles_320_scale10.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/features/text_scale/goldens/tiles_320_scale20.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/fixtures/private_document.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/services/ota/goldens/min_version_gate_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/services/ota/goldens/min_version_gate_light.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/shared/widgets/goldens/app_empty_state_default_dark.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/theme/goldens/unified_design_ar.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `test/theme/goldens/unified_design_en.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `web/favicon.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `web/icons/Icon-192.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `web/icons/Icon-512.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `web/icons/Icon-maskable-192.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `web/icons/Icon-maskable-512.png` — **skipped**: binary asset (image/font/media); not reviewable as text
+- `windows/runner/resources/app_icon.ico` — **skipped**: binary asset (image/font/media); not reviewable as text
+
+### 2026-12-13 @ c4755cd — lib/core small utils batch 1
+
+- `lib/core/constants/app_constants.dart` — **ok**
+- `lib/core/config/app_mode_provider.dart` — **ok**
+- `lib/core/platform/secure_screen.dart` — **ok**
+- `lib/core/utils/rpc_result.dart` — **ok**
+- `lib/core/auth/admin_access.dart` — **ok**
+- `lib/core/errors/failures.dart` — **ok**
+- `lib/core/utils/avatar_initial.dart` — **ok**
+- `lib/core/utils/upload_content_type.dart` — **ok**
+- `lib/core/bootstrap/backend_bootstrap.dart` — **ok**
+- `lib/core/module/shell_customization.dart` — **ok**
+- `lib/core/router/active_navigator.dart` — **ok**
+- `lib/core/router/post_auth_route.dart` — **ok**
+- `lib/core/constants/storage_keys.dart` — **ok**
+- `lib/core/utils/egypt_phone.dart` — **ok**
+- `lib/core/utils/public_config.dart` — **ok**
+- `lib/core/utils/cairo_calendar.dart` — **ok**
+- `lib/core/errors/exceptions.dart` — **ok**
+- `lib/core/utils/poll_stream.dart` — **ok**
+
+### 2026-12-13 @ c4755cd — fixed (1 file(s))
+
+- `lib/core/utils/bidi_text.dart` — **fixed**: literal LRI/PDI bidi code points replaced with \u2066/\u2069 escapes (analyzer text_direction_code_point warnings; same runtime string)
+
+### 2026-12-13 @ c4755cd — fixed (1 file(s))
+
+- `lib/features/admin/support_chat/presentation/pages/support_chat_room_page.dart` — **fixed**: dispose() used ref (Riverpod: ref is already disposed there) to clear typing; now a closure captured when typing is sent clears it. Only dispose/_notifyTyping read in full.
+
+### 2026-12-13 @ c4755cd — lib/core batch 2
+
+- `lib/core/localization/admin_locale_provider.dart` — **ok**
+- `lib/core/errors/commission_rate_reporting.dart` — **ok**
+- `lib/core/localization/locale_provider.dart` — **ok**
+- `lib/core/theme/theme_mode_provider.dart` — **ok**
+- `lib/core/module/feature_module.dart` — **ok**
+- `lib/core/utils/identity_document_url.dart` — **ok**
+- `lib/core/utils/row_parsing.dart` — **ok**
+- `lib/core/auth/admin_permission_labels.dart` — **ok**
+- `lib/core/extensions/context_extensions.dart` — **ok**
+- `lib/core/errors/error_handler.dart` — **ok**
+- `lib/core/module/feature_registry.dart` — **ok**
+- `lib/core/deep_link/deep_link_resolver.dart` — **ok**
+
+### 2026-12-13 @ c4755cd — fixed (1 file(s))
+
+- `lib/core/utils/validators.dart` — **fixed**: email TLD capped at 7 letters rejected valid addresses (.solutions/.technology); now 2-24, test cases added in test/core/validators_test.dart

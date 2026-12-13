@@ -29,7 +29,6 @@ import 'package:delwaqty/features/customer/home/presentation/pages/home_page.dar
 import 'package:delwaqty/features/customer/home/presentation/providers/home_area_provider.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
-import 'package:delwaqty/shared/widgets/app_shell.dart';
 import 'package:delwaqty/shared/widgets/nav_pill_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

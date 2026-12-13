@@ -88,9 +88,7 @@ class _NavTab extends FeatureModule {
   _NavTab(this.id, this.path, this.priority, {this.builder});
   @override
   final String id;
-  @override
   final String path;
-  @override
   final int priority;
   final Widget Function()? builder;
   @override

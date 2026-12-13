@@ -310,7 +310,7 @@ class _PlatformIntelligenceDashboardState
     final scopeRegion =
         restricted &&
             rawScopeRegion != null &&
-            !adminScope!.covers(rawScopeRegion)
+            !adminScope.covers(rawScopeRegion)
         ? null
         : rawScopeRegion;
     final activeRegionAsync = scopeRegion != null
@@ -324,7 +324,7 @@ class _PlatformIntelligenceDashboardState
     final activeRegion = activeRegionAsync.value;
     final subRegions = restricted
         ? (subRegionsAsync.value ?? const <Region>[])
-              .where((r) => adminScope!.covers(r.id))
+              .where((r) => adminScope.covers(r.id))
               .toList()
         : subRegionsAsync.value ?? const <Region>[];
     final childRegionIds = subRegions.map((r) => r.id).toSet();
@@ -370,7 +370,7 @@ class _PlatformIntelligenceDashboardState
                       roots: restricted
                           ? (rootsAsync.value ?? const <Region>[])
                           : null,
-                      allowedIds: restricted ? adminScope!.regionIds : null,
+                      allowedIds: restricted ? adminScope.regionIds : null,
                     );
                     if (!mounted) return;
                     if (picked == null) return;

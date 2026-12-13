@@ -11,5 +11,5 @@ String isolateLtr(String text) {
       (first >= 0x30 && first <= 0x39) || // 0-9
       (first >= 0x41 && first <= 0x5A) || // A-Z
       (first >= 0x61 && first <= 0x7A); // a-z
-  return startsLtr ? '⁦$text⁩' : text;
+  return startsLtr ? '\u2066$text\u2069' : text;
 }

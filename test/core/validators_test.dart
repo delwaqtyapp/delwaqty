@@ -44,6 +44,8 @@ void main() {
 
       test('returns null for valid email with subdomain', () {
         expect(AppValidators.email('user@mail.example.com'), isNull);
+        expect(AppValidators.email('owner@shop.solutions'), isNull);
+        expect(AppValidators.email('a@b.technology'), isNull);
       });
 
       test('returns null for plus-addressed email (W-001)', () {

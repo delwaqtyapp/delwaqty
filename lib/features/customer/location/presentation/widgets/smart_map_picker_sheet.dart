@@ -691,7 +691,7 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                                 const SizedBox(width: 6),
                                 Text(
                                   l10n.gpsLockedWithinMeters(
-                                    accuracyMeters!.toStringAsFixed(1),
+                                    accuracyMeters.toStringAsFixed(1),
                                   ),
                                   style: AppTextStyles.labelSmall.copyWith(
                                     color: cs.onPrimary,
@@ -769,7 +769,7 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                           : accuracyMeters != null
                           ? Text(
                               l10n.gpsLockedWithinMeters(
-                                accuracyMeters!.toStringAsFixed(1),
+                                accuracyMeters.toStringAsFixed(1),
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,

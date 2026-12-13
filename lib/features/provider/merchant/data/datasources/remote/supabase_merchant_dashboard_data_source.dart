@@ -182,7 +182,7 @@ class SupabaseMerchantDashboardDataSource {
               Map<String, dynamic>.from(c),
       };
 
-      return Future.wait(
+      return await Future.wait(
         (data as List<dynamic>).map((row) async {
           final map = row as Map<String, dynamic>;
           final contact = contacts[map['id'] as String];

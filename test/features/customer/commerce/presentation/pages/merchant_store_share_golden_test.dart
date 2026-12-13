@@ -139,7 +139,7 @@ class _Reviews implements ReviewRepository {
 
 class _Cart implements CartRepository {
   @override
-  Future<Cart?> getCurrentCart() async => null;
+  Future<List<Cart>> getCarts() async => [];
   @override
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
 }

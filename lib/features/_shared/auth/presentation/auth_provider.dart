@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
-    show AuthException, AuthRetryableFetchException, SignOutScope, Supabase;
+    show SignOutScope, Supabase;
 import 'package:delwaqty/core/utils/public_config.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';

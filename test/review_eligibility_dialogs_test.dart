@@ -77,7 +77,7 @@ class _FakeReviewRepo implements ReviewRepository {
 }
 
 class _FakeServiceReviewRepo implements ServiceReviewRepository {
-  _FakeServiceReviewRepo({this.completed = false});
+  _FakeServiceReviewRepo() : completed = false;
   final bool completed;
 
   @override

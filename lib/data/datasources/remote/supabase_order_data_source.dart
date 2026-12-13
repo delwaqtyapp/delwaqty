@@ -53,7 +53,6 @@ class SupabaseOrderDataSource {
   final AppLogger _logger;
 
   static const String _ordersTable = 'orders';
-  static const String _itemsTable = 'order_items';
 
   String? get _userId => _client.auth.currentUser?.id;
 
@@ -292,10 +291,9 @@ class SupabaseOrderDataSource {
         throw Exception('create_order failed: ${map['code'] ?? map}');
       }
       final orderId = map['order_id'] as String;
-      return getOrderById(orderId).then((order) {
-        if (order == null) throw Exception('order $orderId not readable');
-        return order;
-      });
+      final order = await getOrderById(orderId);
+      if (order == null) throw Exception('order $orderId not readable');
+      return order;
     } catch (e, stack) {
       _logger.e('Failed to create order', e, stack);
       rethrow;

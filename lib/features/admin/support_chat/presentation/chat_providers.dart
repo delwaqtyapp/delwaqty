@@ -6,8 +6,6 @@ import 'package:delwaqty/features/admin/support_chat/data/datasources/remote/sup
 import 'package:delwaqty/features/admin/support_chat/data/repositories/chat_repository_impl.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
-import 'package:delwaqty/services/logger/app_logger.dart';
-import 'package:delwaqty/services/realtime/realtime_service.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 
 final supabaseChatDataSourceProvider = Provider<SupabaseChatDataSource>((ref) {

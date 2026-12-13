@@ -14,9 +14,10 @@ abstract final class AppValidators {
     }
     // W-001: the local part must accept '+' (plus-addressing, e.g.
     // user+tag@example.com) — GoTrue accounts exist with such addresses
-    // and the login/registration forms route any '@' value here.
+    // and the login/registration forms route any '@' value here. The TLD
+    // allows up to 24 letters: .solutions, .technology and other gTLDs exist.
     final emailRegex = RegExp(
-      r'^[\w+-]+(\.[\w+-]+)*@([\w-]+\.)+[a-zA-Z]{2,7}$',
+      r'^[\w+-]+(\.[\w+-]+)*@([\w-]+\.)+[a-zA-Z]{2,24}$',
     );
     if (!emailRegex.hasMatch(value.trim())) {
       return 'Enter a valid email address';

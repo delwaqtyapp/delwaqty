@@ -16,7 +16,6 @@ import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
@@ -56,6 +55,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
   Timer? _typingDebounce;
   DateTime? _lastTypingSentAt;
   bool _typingSent = false;
+  void Function()? _clearTypingOnDispose;
   bool _initialScrollDone = false;
   bool _isRecording = false;
   bool _isSendingMedia = false;
@@ -95,15 +95,7 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
   @override
   void dispose() {
     _typingDebounce?.cancel();
-    if (_typingSent) {
-      final uid = _currentUser()?.id;
-      if (uid != null) {
-        ref
-            .read(chatRepositoryProvider)
-            .setTyping(roomId: widget.roomId, userId: uid, isTyping: false)
-            .catchError((Object _) {});
-      }
-    }
+    if (_typingSent) _clearTypingOnDispose?.call();
     _recordTicker?.cancel();
     _holdToken.end();
     if (_isRecording) {
@@ -251,6 +243,13 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     if (!_typingSent || last == null || now.difference(last).inSeconds >= 3) {
       _typingSent = true;
       _lastTypingSentAt = now;
+      final roomId = widget.roomId;
+      final userId = user.id;
+      _clearTypingOnDispose = () => unawaited(
+        repo
+            .setTyping(roomId: roomId, userId: userId, isTyping: false)
+            .catchError((Object _) {}),
+      );
       t = repo
           .setTyping(roomId: widget.roomId, userId: user.id, isTyping: true)
           .catchError((Object _) {});

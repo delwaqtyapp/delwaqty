@@ -212,10 +212,10 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
       }
       if (!mounted) return;
       final total = (res as Map)['total'];
-      final change = (res as Map)['cash_change'];
+      final change = res['cash_change'];
       final changeText = change != null && (change as num) > 0
           ? ' — ${l10n.posChangeDue}: '
-                '${(change as num).toStringAsFixed(2)} ${l10n.currencySymbol}'
+                '${change.toStringAsFixed(2)} ${l10n.currencySymbol}'
           : '';
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(

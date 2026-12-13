@@ -76,7 +76,6 @@ class _FakeCartRepository implements CartRepository {
     if (!keepOtherMerchants) carts = [];
     final existing = carts.where((c) => c.merchantId == merchantId);
     if (existing.isNotEmpty) {
-      final cart = existing.first;
       carts = [
         for (final c in carts)
           c.merchantId == merchantId

@@ -13,17 +13,6 @@ class SupabaseModifierDataSource {
   SupabaseModifierDataSource(this._client);
   final SupabaseClient _client;
 
-  ProductModifier _fromRow(Map<String, dynamic> row) => ProductModifier(
-    id: row['id'] as String,
-    productId: row['product_id'] as String,
-    name: row['name'] as String,
-    description: row['description'] as String?,
-    priceAdjustment: (row['price_adjustment'] as num? ?? 0).toDouble(),
-    isAvailable: row['is_available'] as bool? ?? true,
-    sortOrder: row['sort_order'] as int? ?? 0,
-    createdAt: DateTime.parse(row['created_at'] as String),
-  );
-
   /// Required modifier groups for a product: group id -> its option ids.
   /// Used to block checkout until every required group has a pick.
   Future<Map<String, Set<String>>> getRequiredGroupOptions(

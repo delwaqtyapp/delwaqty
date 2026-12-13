@@ -480,7 +480,7 @@ class _RegionUpsertSheetState extends ConsumerState<_RegionUpsertSheet> {
       context,
       selectedRegionId: _parentRegionId,
       roots: restricted ? roots : null,
-      allowedIds: restricted ? scope!.regionIds : null,
+      allowedIds: restricted ? scope.regionIds : null,
     );
     if (picked == null || !mounted) return;
     final lang = Localizations.localeOf(context).languageCode;

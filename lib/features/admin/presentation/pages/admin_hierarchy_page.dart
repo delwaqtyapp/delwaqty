@@ -127,8 +127,9 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
     final role = admin['role'] as String? ?? 'admin';
     final regionName = admin['region_name'] as String?;
     final isActive = admin['is_active'] as bool? ?? true;
-    final isOwner = email == AppConstants.ownerEmail;
     final adminRole = AdminRole.fromDb(role);
+    final isOwner =
+        adminRole == AdminRole.owner || email == AppConstants.ownerEmail;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),

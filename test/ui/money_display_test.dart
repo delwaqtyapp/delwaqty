@@ -116,7 +116,7 @@ Order _order(double total) {
 }
 
 class _FakeOrderRepository implements OrderRepository {
-  _FakeOrderRepository({this.order, this.orders = const []});
+  _FakeOrderRepository({this.orders = const []}) : order = null;
 
   final Order? order;
   final List<Order> orders;

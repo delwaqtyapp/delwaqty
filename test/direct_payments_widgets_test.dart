@@ -584,12 +584,10 @@ void main() {
           ],
         },
       ];
-      var n = 0;
       final key = GlobalKey<PendingHandoffsSectionState>();
       final api = DirectPaymentsApi(
         userId: () => 'u1',
         call: (name, params) {
-          final i = n++;
           final c = Completer<Map<String, dynamic>>();
           releases.add(c.complete);
           return c.future;

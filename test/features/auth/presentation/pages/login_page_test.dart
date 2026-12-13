@@ -23,20 +23,6 @@ class _FakeAuthNotifier extends AuthStateNotifier {
   AuthState build() => const AuthState.unauthenticated();
 }
 
-class _RecordingAuthNotifier extends AuthStateNotifier {
-  String? lastEmail;
-  String? lastPassword;
-
-  @override
-  AuthState build() => const AuthState.unauthenticated();
-
-  @override
-  Future<void> signIn({required String email, required String password}) async {
-    lastEmail = email;
-    lastPassword = password;
-  }
-}
-
 class _OkAuthNotifier extends AuthStateNotifier {
   static final _user = User(
     id: 'u1',
@@ -100,7 +86,7 @@ Widget _buildTestApp({
 }
 
 class _FakeSessionStore extends SavedSessionStore {
-  _FakeSessionStore(this.list, {this.token = 'rt-1'});
+  _FakeSessionStore(this.list) : token = 'rt-1';
   List<SavedLoginAccount> list;
   String token;
   final saved = <String>[];

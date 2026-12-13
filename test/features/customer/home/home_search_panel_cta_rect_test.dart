@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:delwaqty/core/theme/app_theme.dart';
-import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
@@ -36,7 +35,6 @@ import '../../../helpers/golden_harness.dart';
 // one fake product), trimmed to what this assertion needs.
 
 const _imageUrl = 'https://cdn.delwaqty.test/veggie-pizza.png';
-const _recentsKey = 'home_search_recents_v1_guest';
 
 Uint8List _pizzaBytes() =>
     File('test/features/customer/home/fixtures/pizza.png').readAsBytesSync();
@@ -276,7 +274,7 @@ void main() {
       expect(tester.takeException(), isNull);
       final l10n = AppLocalizations.of(
         tester.element(find.byType(HomeTopArea)),
-      )!;
+      );
       expect(find.text(l10n.homeSearchSeeAll), findsOneWidget);
       final buttonRect = tester.getRect(find.text(l10n.homeSearchSeeAll));
       const screenRect = Rect.fromLTWH(0, 0, 320, 700);

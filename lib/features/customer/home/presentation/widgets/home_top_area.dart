@@ -533,8 +533,7 @@ class _Bubble extends StatelessWidget {
     required this.child,
     this.pointerColor,
     this.fitContent = false,
-    this.maxWidth = _bubbleWidth,
-  });
+  }) : maxWidth = _bubbleWidth;
 
   final double pointerEnd;
   final Widget child;

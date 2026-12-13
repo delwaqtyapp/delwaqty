@@ -9,9 +9,9 @@
 --
 -- HOW TO RUN
 --   Before 851 (checks 851's prerequisites):
---     psql "$DB" -v after_851=0 -f preflight_851_919.sql
+--     psql "$DB" -v ON_ERROR_STOP=1 -v after_851=0 -f preflight_851_919.sql
 --   After 851, before 919 (checks 919's prerequisites):
---     psql "$DB" -v after_851=1 -f preflight_851_919.sql
+--     psql "$DB" -v ON_ERROR_STOP=1 -v after_851=1 -f preflight_851_919.sql
 --   Exit status 0 means every check in the section that ran passed.
 --
 -- WHAT IT DOES NOT PROVE

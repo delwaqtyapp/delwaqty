@@ -2435,6 +2435,7 @@
   "increase": "Increase",
   "decrease": "Decrease",
   "showPassword": "Show password",
+  "hidePassword": "Hide password",
   "moveUp": "Move up",
   "openDetails": "Open details",
   "errorTimeout": "The request took too long. Please try again.",

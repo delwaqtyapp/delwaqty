@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/pressable_scale.dart';
 
 /// Shared pieces of the approved Delwaqty auth look: pastel Nile scene,
@@ -308,19 +309,24 @@ class AuthBackButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PressableScale(
-      scale: 0.92,
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(9),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.8),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: const Icon(
-          Icons.arrow_back_rounded,
-          color: AuthKit.ink,
-          size: 18,
+    return Semantics(
+      button: true,
+      label: MaterialLocalizations.of(context).backButtonTooltip,
+      excludeSemantics: true,
+      child: PressableScale(
+        scale: 0.92,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.8),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: const Icon(
+            Icons.arrow_back_rounded,
+            color: AuthKit.ink,
+            size: 18,
+          ),
         ),
       ),
     );
@@ -460,6 +466,11 @@ class AuthField extends StatelessWidget {
               ? null
               : IconButton(
                   onPressed: onToggleObscure,
+                  // Without a tooltip the toggle is an unlabeled button to a
+                  // screen reader.
+                  tooltip: obscure
+                      ? AppLocalizations.of(context).showPassword
+                      : AppLocalizations.of(context).hidePassword,
                   icon: Icon(
                     obscure
                         ? Icons.visibility_outlined

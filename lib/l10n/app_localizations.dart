@@ -14210,6 +14210,12 @@ abstract class AppLocalizations {
   /// **'Show password'**
   String get showPassword;
 
+  /// No description provided for @hidePassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide password'**
+  String get hidePassword;
+
   /// No description provided for @moveUp.
   ///
   /// In en, this message translates to:

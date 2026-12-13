@@ -2414,6 +2414,7 @@
   "increase": "زيادة",
   "decrease": "إنقاص",
   "showPassword": "إظهار كلمة المرور",
+  "hidePassword": "إخفاء كلمة المرور",
   "moveUp": "تحريك لأعلى",
   "openDetails": "فتح التفاصيل",
   "errorTimeout": "استغرق الطلب وقتًا طويلًا. حاول مرة أخرى.",

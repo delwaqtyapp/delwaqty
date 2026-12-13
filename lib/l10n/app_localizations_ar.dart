@@ -7400,6 +7400,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get showPassword => 'إظهار كلمة المرور';
 
   @override
+  String get hidePassword => 'إخفاء كلمة المرور';
+
+  @override
   String get moveUp => 'تحريك لأعلى';
 
   @override

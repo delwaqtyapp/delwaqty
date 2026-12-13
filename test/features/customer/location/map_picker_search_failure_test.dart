@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -89,6 +91,39 @@ class _EmptyPlaces extends _FailingPlaces {
     autocompleteCalls++;
     return const [];
   }
+}
+
+
+/// Places whose autocomplete calls stay in flight until the test completes
+/// them, so a search can be caught mid-flight while the customer clears or
+/// edits the query (the stale-completion hole behind the D6 HOLD).
+class _BlockingPlaces extends _FailingPlaces {
+  final pending = <Completer<List<PlaceSuggestion>>>[];
+
+  @override
+  Future<List<PlaceSuggestion>> autocomplete({
+    required String query,
+    required String languageCode,
+    GeoPoint? origin,
+    required SearchSession session,
+  }) {
+    autocompleteCalls++;
+    final completer = Completer<List<PlaceSuggestion>>();
+    pending.add(completer);
+    return completer.future;
+  }
+
+  @override
+  Future<PlaceDetails> details({
+    required String placeId,
+    required String languageCode,
+    required SearchSession session,
+  }) async => PlaceDetails(
+    placeId: placeId,
+    name: 'Nahia',
+    formattedAddress: 'Nahia, Giza',
+    location: const GeoPoint(30.0, 31.0),
+  );
 }
 
 class _FixedLocation extends UserLocationNotifier {
@@ -186,5 +221,106 @@ void main() {
       reason: 'an answered-but-empty search must not look like a failure',
     );
     expect(find.text('Something went wrong. Please try again.'), findsNothing);
+  });
+
+  // Stale-completion guard (code HOLD on PR #1922): a search already in
+  // flight when the customer clears/edits the query or picks a hit must not
+  // resurrect the failure banner (with its dead Retry) or overwrite the
+  // newer state when it finally completes.
+  testWidgets('search failing after the query was cleared shows nothing', (
+    tester,
+  ) async {
+    final places = _BlockingPlaces();
+    await pumpPicker(tester, places);
+    await tester.enterText(find.byType(TextField).first, 'Nahia');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(places.pending, hasLength(1), reason: 'search must be in flight');
+
+    // Customer deletes the text while the search is still running.
+    await tester.enterText(find.byType(TextField).first, '');
+    await tester.pump();
+
+    places.pending.single.completeError(Exception('places unavailable'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Something went wrong. Please try again.'),
+      findsNothing,
+      reason: 'a stale failure must not resurrect the banner over an '
+          'empty field',
+    );
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('No results found'), findsNothing);
+  });
+
+  testWidgets('stale failure does not overwrite a newer settled search', (
+    tester,
+  ) async {
+    final places = _BlockingPlaces();
+    await pumpPicker(tester, places);
+    await tester.enterText(find.byType(TextField).first, 'Nahia');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(places.pending, hasLength(1));
+
+    // Customer edits the query; the newer search settles first.
+    await tester.enterText(find.byType(TextField).first, 'Giza');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(places.pending, hasLength(2));
+    places.pending[1].complete(const []);
+    await tester.pumpAndSettle();
+    expect(find.text('No results found'), findsOneWidget);
+
+    // The older search now fails; its completion is stale.
+    places.pending[0].completeError(Exception('places unavailable'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('No results found'),
+      findsOneWidget,
+      reason: 'the newer settled result must survive the stale completion',
+    );
+    expect(find.text('Something went wrong. Please try again.'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets('stale failure after selecting a hit shows no banner', (
+    tester,
+  ) async {
+    final places = _BlockingPlaces();
+    await pumpPicker(tester, places);
+    await tester.enterText(find.byType(TextField).first, 'Nahia');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    places.pending.single.complete(const [
+      PlaceSuggestion(
+        placeId: 'p1',
+        primaryText: 'Nahia',
+        secondaryText: 'Giza',
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('Nahia'), findsWidgets);
+
+    // A second search goes in flight, then the customer picks the hit.
+    await tester.enterText(find.byType(TextField).first, 'Nahia Town');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(places.pending, hasLength(2));
+    await tester.tap(find.text('Nahia').first);
+    await tester.pumpAndSettle();
+
+    places.pending[1].completeError(Exception('places unavailable'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Something went wrong. Please try again.'),
+      findsNothing,
+      reason: 'selecting a hit invalidates the in-flight search',
+    );
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('No results found'), findsNothing);
   });
 }

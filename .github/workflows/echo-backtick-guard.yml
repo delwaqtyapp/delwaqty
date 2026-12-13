@@ -1,0 +1,49 @@
+name: Echo backtick guard
+
+# tool/merge_gate.sh wrote its step-summary header with backticks meant as
+# markdown:
+#
+#     echo "## merge gate: #$n at `$head`"
+#
+# Bash read them as command substitution, ran the head sha as a command, printed
+# a header naming no head, and wrote "command not found" into the log of a gate
+# that was otherwise passing. The summary is where a human reads which head was
+# judged, so the record was empty in the one place it is read, and the only
+# symptom was a phantom failure.
+#
+# tool/check_echo_backticks.py fails on that shape in every tool/*.sh. This job
+# runs it. It reads text, so it needs no database and no setup beyond the
+# checkout.
+#
+# Not covered here, and said out loud rather than implied: the same shape in a
+# `run:` block in a workflow file, and backticks in heredoc bodies. Those are the
+# same defect in YAML and in a place a line scanner cannot see, and they are
+# their own item.
+
+on:
+  pull_request:
+    paths:
+      - 'tool/**'
+      - '.github/workflows/echo-backtick-guard.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  backticks:
+    name: No echo or printf in tool/ shell files runs a backtick
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # This job runs tool/check_echo_backticks.py from the checked out tree,
+          # which on a pull_request is the PR's merge commit: PR-controlled code.
+          # No step here runs an authenticated git command.
+          persist-credentials: false
+      - name: Self-test the guard
+        # The fixture is the only thing that shows the scan can fail. Its first
+        # version reported `echo '```'` as a hit, because a backtick inside single
+        # quotes is literal, and the self-test caught it before the check ran.
+        run: python3 tool/check_echo_backticks.py --self-test
+      - name: Check every tool/ shell file
+        run: python3 tool/check_echo_backticks.py

@@ -1,0 +1,47 @@
+# Open migration-number allocations, read by tool/check_apply_preflight.py's pass gate.
+#
+# One allocation per line: `1005 | who | why`. Everything after # is a comment.
+#
+# WHY THIS FILE EXISTS. The production applier skips by number: a migration at or below the
+# registry high-water is never applied, and nothing says so - not refused later, not flagged,
+# just never run. So a pass that starts at 878 and ends at its highest number must not record
+# a version above an allocated number that has not landed: the moment it records its top, every
+# open allocation below that top is dead. The gate reads this list, takes the highest number the
+# pass would apply, and refuses while any allocation below it has no migration in the tree.
+#
+# WHO OWNS THIS LIST. The coordination table, not the tool: whoever allocates a number adds its
+# line, and the line comes out when the file lands. A landed number needs no line here at all,
+# because the gate reads the tree; a line left behind after the file lands is harmless, but it
+# stops being true, so remove it.
+#
+# WHAT A LINE MEANS. A line is an allocation: a number a lane holds for a migration that is not
+# in this tree yet. A number that is free, dropped, withdrawn or already merged is a comment,
+# never a line. This file's first version listed every number from 1002 to 1019 as allocated
+# when only a handful were, which is the failure mode to avoid: a gate that refuses a real pass
+# over a number nothing holds teaches the next person to delete a line to get through, and after
+# that the gate proves nothing.
+#
+# State, 2026-12-07, master at 398b9f3c: master's highest migration is 1014.
+# Held: 1018 (admin_upsert_product widened to numeric(12,3)), 1021-1024, 1034-1044.
+# Free: 1008-1010, 1015, 1025, 1045 and above.
+
+# 1001  cashier  MERGED on master 398b9f3c. A comment, not a line: a declaration here for a
+#         number this tree does not carry is itself a finding, and the gate reads the tree.
+
+
+1018 | merchant lane | admin_upsert_product widened to numeric(12,3), after 1004
+1021 | pos-stock lane | _pos_void_core composed from 983 and 985, open in #1056
+1022 | admin panel | owner-only payout RPCs, open in #1100
+1023 | admin panel | withdrawal caps
+1024 | money chain | the insurance refund cap
+1034 | security lane | the admin scope guard, open in #1089
+1035 | security lane | the member scope guard, open in #1092
+1036 | pos-stock lane | the price cache rebuild
+1037 | cashier lane | the shift close override, open in #1098
+1038 | production lane | rollback records, open in #1091
+1039 | money chain | the return commission credit, open in #1052
+1040 | money chain | finalize_driver_earnings id capture
+1041 | money chain | return defect A
+1042 | cashier lane | cashier_return_undo across a closed shift
+1043 | wallet lane | merchant withdrawal caps
+1044 | wallet lane | referral rules

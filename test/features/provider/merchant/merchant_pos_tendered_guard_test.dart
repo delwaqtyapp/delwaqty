@@ -105,7 +105,25 @@ void main() {
       // Switch to instapay: the cash-received field leaves the screen, so
       // its stale invalid text must not block the sale with a message
       // pointing at a field that is no longer visible (HOLD on #1932).
-      await tester.ensureVisible(find.byType(DropdownButtonFormField<String>));
+      // The dropdown sits above the tendered field the helper scrolled
+      // to, outside the cart viewport, where a plain finder cannot see
+      // it (ensureVisible threw 'No element' on CI): scroll the cart
+      // list back up until it is built and visible, the way the
+      // barcode test reaches it, then align it fully in view.
+      await tester.dragUntilVisible(
+        find.byType(DropdownButtonFormField<String>),
+        find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+        const Offset(0, 120),
+      );
+      await Scrollable.ensureVisible(
+        tester.element(find.byType(DropdownButtonFormField<String>)),
+        alignment: 0.25,
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pumpAndSettle();
@@ -117,10 +135,10 @@ void main() {
         findsNothing,
       );
 
-      await tester.ensureVisible(
+      await scrollTo(
+        tester,
         find.widgetWithText(TextField, 'رقم العملية (التحويل)'),
       );
-      await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextField, 'رقم العملية (التحويل)'),
         '123456',

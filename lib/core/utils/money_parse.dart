@@ -28,7 +28,10 @@
 /// negatives, letters, inner spaces, a separator inside a thousands
 /// group (`1.0,000.50`) and anything else. Two or more
 /// separators in valid groups cannot be a fraction, so `1,234,567`
-/// reads as thousands without the trailing-zero condition.
+/// reads as thousands without the trailing-zero condition. A first
+/// group starting with `0` is never a valid thousands group in any
+/// path: `0,500,000` and `0,500.50` are refused, not read as 500000
+/// and 500.50.
 ///
 /// The value is built in piastres with integer arithmetic, so the
 /// amount returned is the amount typed, never a binary neighbour of it.
@@ -170,13 +173,21 @@ bool _isDigits(String s) {
 }
 
 /// The digits of [text] read as thousands groups separated by [sep]:
-/// a first group of one to three digits, then groups of exactly three.
-/// Plain digits with no separator are their own group. Null when the
-/// grouping is not a thousands grouping.
+/// a first group of one to three digits that does not start with 0,
+/// then groups of exactly three. Plain digits with no separator are
+/// their own group. Null when the grouping is not a thousands
+/// grouping.
 String? _thousandsDigits(String text, String sep) {
   if (text.isEmpty) return null;
   final groups = text.split(sep);
   if (groups.first.isEmpty || groups.first.length > 3) return null;
+  // A thousands grouping never starts with 0: '0,500,000' and
+  // '0,500.50' are not amounts anyone typed as thousands, and
+  // reading the zero group away would silently scale a
+  // fraction-shaped amount x1000. This is the same refusal the
+  // ambiguous shape in _splitAmount makes for '0,500' (security
+  // HOLD 7679598494 on #1932), applied to every grouping path.
+  if (groups.length > 1 && groups.first.startsWith('0')) return null;
   // A group holding the other separator ('1.0' in '1.0,000.50') is not a
   // thousands group: joining it would build '1.0000' and int.parse would
   // throw instead of the amount being refused.

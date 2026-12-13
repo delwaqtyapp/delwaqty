@@ -9,6 +9,10 @@ name: Dead base sweep
 # head, and a wrong one there is a statement about someone else's work that a later
 # commit cannot take back.
 #
+# The findings themselves are written down in docs/DEAD_BASE_SWEEP_FINDINGS.md -
+# thirteen of them, each with the line it lives on, so this note is not the only
+# record of what is wrong with the script.
+#
 # What master's copy decides a verdict from is the text of a workflow file on the
 # base branch. base_guard_status() reads .github/workflows/pr-base-guard.yml from
 # that branch and concludes from the text whether the guard can start there. This

@@ -569,3 +569,8 @@ this file — R5).
 ### 2026-12-13 @ 1422f04 — followup-1926
 
 - `docs/triage/2026-12-13-open-prs.md` — **fixed**: rebased or updated PRs need fresh verdicts at the new head; removed the nonexistent --carry-from option
+
+### 2026-12-13 @ 246f5da — rg-paths
+
+- `tool/review_guard.py` — **ok**: CodeRabbit #1928: .. through symlinked dir, quote-prefixed names; 12 tests pass, 2 new fail on old code
+- `tool/test_review_guard.py` — **ok**: CodeRabbit #1928: .. through symlinked dir, quote-prefixed names; 12 tests pass, 2 new fail on old code

@@ -108,8 +108,15 @@ def repo_path(arg):
     Relative paths are read from the current directory. The directory part is
     resolved through symlinks (so a symlinked checkout still matches ROOT); the
     last component is kept as given, because a tracked symlink is its own file."""
-    full = os.path.abspath(arg)
-    full = os.path.join(os.path.realpath(os.path.dirname(full)), os.path.basename(full))
+    # Join to the current directory without collapsing '..' first: through a
+    # symlinked directory, link/../a.txt is the file next to the link's target,
+    # not the a.txt next to the link.
+    full = arg if os.path.isabs(arg) else os.path.join(os.getcwd(), arg)
+    head, tail = os.path.split(full)
+    if tail in ('', os.curdir, os.pardir):
+        full = os.path.realpath(full)
+    else:
+        full = os.path.join(os.path.realpath(head), tail)
     try:
         rel = os.path.relpath(full, ROOT_REAL)
     except ValueError:  # another drive on Windows
@@ -187,7 +194,9 @@ def work_blobs(paths):
     for p in paths:
         if not on_disk(p):
             out[p] = None
-        elif '\n' in p or os.path.islink(os.path.join(ROOT, p)):
+        elif '\n' in p or p.startswith('"') or os.path.islink(os.path.join(ROOT, p)):
+            # --stdin-paths reads a leading quote as a C-quoted name, so such
+            # a path would hash another file; hash it on its own instead.
             out[p] = work_blob(p)
         else:
             batch.append(p)

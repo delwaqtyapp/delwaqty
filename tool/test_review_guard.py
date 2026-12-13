@@ -116,6 +116,26 @@ class ReviewGuardTest(unittest.TestCase):
         r = self.repo.guard('show', '../a.txt', cwd=os.path.join(self.repo.root, 'sub'))
         self.assertTrue(r.stdout.startswith('a.txt: done;'), r.stdout)
 
+    def test_dotdot_through_a_symlinked_directory_follows_the_link(self):
+        os.makedirs(os.path.join(self.repo.root, 'sub', 'deep'))
+        self.repo.write('sub/a.txt', 'sub a\n')
+        os.symlink(os.path.join('sub', 'deep'), os.path.join(self.repo.root, 'link'))
+        sh(self.repo.root, 'git', 'add', 'sub/a.txt')
+        self.mark_ok('a.txt')
+        r = self.repo.guard('show', 'link/../a.txt')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(r.stdout.startswith('sub/a.txt: never reviewed'), r.stdout)
+
+    def test_a_name_starting_with_a_quote_hashes_its_own_content(self):
+        self.repo.write('"a.txt"', 'quoted\n')
+        sh(self.repo.root, 'git', 'add', '--', '"a.txt"')
+        self.mark_ok('"a.txt"')
+        own = sh(self.repo.root, 'git', 'hash-object', '--', '"a.txt"').stdout.strip()
+        self.assertEqual(self.repo.state()['files']['"a.txt"']['blob'], own)
+        self.repo.write('"a.txt"', 'quoted, edited\n')
+        r = self.repo.guard('show', '"a.txt"')
+        self.assertIn('stale', r.stdout)
+
     def test_a_path_from_a_subdirectory_is_stored_repo_relative(self):
         self.mark_ok('c.txt', cwd=os.path.join(self.repo.root, 'sub'))
         self.assertIn('sub/c.txt', self.repo.state()['files'])

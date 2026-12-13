@@ -57,6 +57,17 @@ BEGIN
     (v_dev_bad, v_m, 'z631 spare', NULL, v_salt, public._cashier_device_secret_hash(v_salt, 'unused'), '{}');
 
   -- ── 631A: signatures and grants ───────────────────────────────────────
+  --
+  -- These IS NULL checks are exact-identity lookups, not "is there a function I
+  -- could call with two arguments": to_regprocedure matches the identity argument
+  -- list, and a defaulted parameter does not shorten it. So a NULL here means the
+  -- OLD function of that exact identity is gone, which is what 631 did
+  -- (631_cashier_sync_per_op_flags.sql:87 and :89 drop the two- and three-argument
+  -- forms before installing the four-argument ones).
+  --
+  -- Each absence is paired with a presence assertion, because an absence alone
+  -- cannot tell "dropped" from "never existed": it would pass on a database where
+  -- 340 never ran.
   ASSERT to_regprocedure('public.cashier_sync_push(uuid,jsonb)') IS NULL,
     '631A: the 2-arg sync_push survived';
   ASSERT to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)') IS NOT NULL,

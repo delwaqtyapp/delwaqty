@@ -46,6 +46,7 @@ TABLE = {
     'tool/check_checker_wiring.py': ['--root', '{root}'],
     'tool/check_ci_lists.py': ['--workflow-dir', '{root}'],
     'tool/check_honest_state.py': ['--file', '{root}/AGENTS.md'],
+    'tool/check_invisible_characters.py': ['{root}'],
     'tool/check_cron_reschedule.py': ['--root', '{root}'],
     # Reads the changed files, one per line, from stdin. The probe runs it
     # with no arguments, so its stdin is the probe's empty stdin - that is

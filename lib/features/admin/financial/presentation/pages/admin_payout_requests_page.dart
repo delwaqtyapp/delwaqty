@@ -408,7 +408,7 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
                               Text(
                                 // FSI/PDI isolates keep the Arabic name and
                                 // the amount from reordering each other in
-                                // mixed-direction (EN) layouts.
+                                // mixed-direction (EN) layouts. (U+2068 FSI + U+2069 PDI.)
                                 '\u2068${(r['merchant_name'] as String?) ?? ''}\u2069 - \u2068${l10n.amountWithCurrency((r['amount'] as num).toStringAsFixed(2), l10n.currencySymbol)}\u2069',
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),

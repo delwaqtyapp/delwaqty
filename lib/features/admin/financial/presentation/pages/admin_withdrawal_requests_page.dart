@@ -279,12 +279,13 @@ class _AdminWithdrawalRequestsPageState
                               Text(
                                 // FSI/PDI isolates keep the Arabic name and
                                 // the amount from reordering each other in
-                                // mixed-direction (EN) layouts.
+                                // mixed-direction (EN) layouts. (U+2068 FSI + U+2069 PDI.)
                                 '\u2068${r.driverName ?? r.driverId}\u2069 - \u2068${l10n.amountWithCurrency(r.amount.toStringAsFixed(2), l10n.currencySymbol)}\u2069',
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),
                               const SizedBox(height: 4),
                               Text(
+                              // U+2068 FSI + U+2069 PDI: isolate the method label so it does not reorder in mixed-direction layouts.
                                 '${l10n.withdrawalMethod}: \u2068${_methodLabel(l10n, r.method)}\u2069 · ${payoutStatusLabel(l10n, r.status)} · ${r.createdAt.toIso8601String().substring(0, 10)}',
                               ),
                               if (r.rejectionReason != null &&

@@ -601,3 +601,8 @@ this file — R5).
 - `lib/l10n/app_localizations.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
 - `lib/l10n/app_localizations_en.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
 - `lib/l10n/app_localizations_ar.dart` — **ok**: CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text
+
+### 2026-12-13 @ 570c5b6 — pickup-qr-final-reads
+
+- `lib/features/driver/presentation/pages/captain_pickup_qr_page.dart` — **fixed**: last checks after expiry count only reads that start; test for a read held open past expiry
+- `test/features/driver/captain_pickup_qr_test.dart` — **fixed**: last checks after expiry count only reads that start; test for a read held open past expiry

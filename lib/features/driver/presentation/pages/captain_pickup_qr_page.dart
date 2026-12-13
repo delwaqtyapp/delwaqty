@@ -150,6 +150,9 @@ class _CaptainPickupQrPageState extends ConsumerState<CaptainPickupQrPage> {
       if (identical(_pollTimer, timer)) _pollTimer = null;
       return;
     }
+    // A read still in flight would make this one a no-op; keep the check
+    // for a later tick so every counted check is a real read.
+    if (_checking) return;
     _finalChecksLeft--;
     unawaited(_checkStarted());
   }

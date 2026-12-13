@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T10:55:32Z",
+ "updated_at": "2026-12-13T14:57:36Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -1525,11 +1525,11 @@
    "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
   },
   "lib/features/driver/presentation/pages/captain_pickup_qr_page.dart": {
-   "blob": "dbe21d606281097df54fc36ac158597ac4cecb06",
-   "status": "ok",
+   "blob": "6092aceaf65366d47dfa22862b37c86bb2a88fc4",
+   "status": "fixed",
    "at": "2026-12-13",
-   "head": "2e086fb",
-   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
+   "head": "570c5b6",
+   "note": "last checks after expiry count only reads that start; test for a read held open past expiry"
   },
   "lib/features/driver/presentation/pages/driver_delivery_detail_page.dart": {
    "blob": "028334ec0e058848e3840cc445f2c16819c1b602",
@@ -2636,11 +2636,11 @@
    "note": "binary asset (image/font/media); not reviewable as text"
   },
   "test/features/driver/captain_pickup_qr_test.dart": {
-   "blob": "8946ed287c393cbc92da5932c78b575a340f2730",
-   "status": "ok",
+   "blob": "285c9b0d62730d88e711fde9d62f0ae6045fbbed",
+   "status": "fixed",
    "at": "2026-12-13",
-   "head": "2e086fb",
-   "note": "CodeRabbit #1927: bounded final reads after expiry, NO_ACTIVE_RIDE check, status-only started text"
+   "head": "570c5b6",
+   "note": "last checks after expiry count only reads that start; test for a read held open past expiry"
   },
   "test/features/driver/goldens/cash_collected_done_ar.png": {
    "blob": "b637fa9fca190665fad7490753800acc3ebb50e3",

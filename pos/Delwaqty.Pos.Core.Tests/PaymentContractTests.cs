@@ -39,7 +39,11 @@ namespace Delwaqty.Pos.Core.Tests
         {
             var s = new SaleBuilder();
             s.AddLine(new SaleLine { Name = "صنف", Qty = 1, UnitPrice = 10 });
-            Assert.Throws<ArgumentException>(() => s.AddPayment("wallet", 10));
+            // The refusal is now typed, so the assertion names the code rather than
+            // the old ArgumentException: the behaviour that "wallet" is rejected is
+            // unchanged, what it carries is not.
+            var ex = Assert.Throws<SaleEntryRefused>(() => s.AddPayment("wallet", 10));
+            Assert.Equal(SaleEntryCodes.UnknownMethod, ex.Code);
         }
 
         [Fact]

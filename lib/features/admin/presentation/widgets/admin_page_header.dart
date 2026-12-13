@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 
 /// Consistent page title block for admin surfaces (title / subtitle / actions).
@@ -48,7 +49,7 @@ class AdminPageHeader extends StatelessWidget {
             subtitle!,
             style: const TextStyle(
               fontSize: 14,
-              color: Color(0xFF6B7280),
+              color: AppColors.textMuted,
               height: 1.4,
             ),
           ),

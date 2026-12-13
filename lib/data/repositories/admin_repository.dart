@@ -642,7 +642,10 @@ class AdminRepository implements admin.AdminRepository {
           'p_category': product['category'],
           'p_image_url': product['image_url'],
           'p_is_available': product['is_available'] ?? true,
-          'p_stock_quantity': product['stock_quantity'] ?? 0,
+          // Null means "this edit says nothing about stock". 1311 changed
+          // the RPC to keep the row's own count for a null argument, so a
+          // rename or a price change no longer writes 0 over it.
+          'p_stock_quantity': product['stock_quantity'],
         },
       );
       return (response as Map<String, dynamic>)['success'] == true;

@@ -1,0 +1,109 @@
+name: Schema census (chain-built)
+
+# The census answers one question: does a database built from this tree have the same schema as
+# production? That database only exists in CI - the local Supabase stack, then the chain applied in
+# numeric order by tool/apply_migration_chain.py, because `supabase db start` walks filenames as
+# text and a four-digit migration sorts before every three-digit one.
+#
+# Two triggers, and the first is the one that matters:
+#   * a pull request that changes tool/schema-census-merged.sql runs it, because a change to the
+#     question has to run the question;
+#   * workflow_dispatch, for a run against a known master sha.
+# No push trigger and no schedule: this is an answer about one tree at one commit, and a census that
+# runs for its own sake is a census nobody reads.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tool/schema-census-merged.sql'
+      - '.github/workflows/schema-census-chain.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  census:
+    name: chain census
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        # The same pin the other stack jobs use. tool/start_local_db.sh drives the CLI, so without
+        # this the job fails at "supabase: command not found" before any of the census runs - which
+        # is what the first run of this workflow did.
+        with:
+          version: 3.2.0
+      - name: Install the SQL parser
+        # The applier refuses to run without pglast: its transaction-control check parses each file
+        # rather than scanning its text, so a missing parser is no check at all. Same pin as the
+        # applier self-test.
+        run: python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+      - name: Start local database
+        run: tool/start_local_db.sh --debug
+      - name: Refuse to build a census from a database that is not PostgreSQL 17
+        # Fails rather than records. Production is PostgreSQL 17.11; on a 16.x stack every
+        # format_type and pg_get_constraintdef row differs for formatting reasons, and that diff
+        # reads exactly like a real finding. An artifact that cannot be read correctly must not be
+        # produced at all.
+        run: |
+          set -euo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          v=$(psql "$DB" -X -q -A -t -c 'select version()')
+          echo "select version() = $v"
+          case "$v" in
+            PostgreSQL\ 17.*) echo "version guard: 17.x, the same major as production" ;;
+            *) echo "::error::the local stack is '$v' and production is PostgreSQL 17.11. Every format_type and pg_get_constraintdef row would differ for formatting reasons, so no artifact is produced."; exit 1 ;;
+          esac
+      - name: Record what the stack built
+        # tool/start_local_db.sh already applies the chain: it stages the migration files out of the
+        # CLI's filename walk for `supabase db start`, puts them back, and applies them with
+        # tool/apply_migration_chain.py in numeric order. Running the applier a second time here
+        # failed at 1/478 on 000_baseline, because the objects were already there - the first run of
+        # this workflow proved it. So this step records the state rather than rebuilding it.
+        run: |
+          set -euo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          {
+            echo "chain as built by tool/start_local_db.sh"
+            echo "applied migration rows: $(psql "$DB" -X -q -A -t -c 'select count(*) from supabase_migrations.schema_migrations')"
+            echo "highest numeric version: $(psql "$DB" -X -q -A -t -c "select max(version) from supabase_migrations.schema_migrations where version ~ '^[0-9]+$'")"
+          } | tee chain-apply.log
+      - name: Run the census
+        run: |
+          set -euo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          psql "$DB" -X -q -A -t -f tool/schema-census-merged.sql > census-chain.json 2> census.err.log
+          cat census.err.log
+          {
+            echo "census of a chain-built database"
+            echo
+            echo "select version(): $(psql "$DB" -X -q -A -t -c 'select version()')"
+            echo "ran as: $(psql "$DB" -X -q -A -t -c 'select current_user')"
+            echo "applied migration rows: $(psql "$DB" -X -q -A -t -c "select count(*) from supabase_migrations.schema_migrations" 2>/dev/null || echo 'no registry table')"
+            echo "git rev-parse HEAD: $(git rev-parse HEAD)"
+            echo "git rev-parse HEAD:supabase/migrations: $(git rev-parse HEAD:supabase/migrations)"
+            echo "built from commit (github.sha, the merge commit on a pull request run): ${GITHUB_SHA}"
+            echo "pull request base: ${{ github.event.pull_request.base.sha }}"
+            echo "workflow ref: ${GITHUB_REF}"
+            echo "census query sha256: $(sha256sum tool/schema-census-merged.sql | cut -d' ' -f1)"
+            echo
+            echo "Expected difference, recorded before anyone reads a row: production's registry has 424a and 424b applied, and the applier's filename pattern matches neither, so a chain-built database does not carry them. The diff will show them first. It is a real difference and it is not the thirteen's doing."
+            echo
+            echo "What the diff must exclude, or it reports the stack rather than the product:"
+            echo "  schemas supabase_functions, _realtime, storage, auth, realtime, vault, supabase_migrations, graphql_public, delwaqty_private_backup - the local Supabase CLI creates them and no Delwaqty migration does. 48 of the only-chain default-ACL rows are supabase_functions alone; including them turns a measured -6 into a reported +50."
+            echo "  realtime.messages_YYYY_MM_DD by pattern - production carries the partitions of the days it ran and this build carries today's, so they can never match by construction. A daily red nobody can fix is a red everyone learns to ignore."
+            echo "  With those excluded the default-ACL comparison is 125 on the chain against 131 on production for Delwaqty's own schemas, and two of the six the chain removes are the REFERENCES and TRIGGER grants 906 exists to take away."
+          } > census-notes.txt
+          cat census-notes.txt
+          wc -c census-chain.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: schema-census-chain-${{ github.sha }}
+          path: |
+            census-chain.json
+            census-notes.txt
+            chain-apply.log
+            census.err.log

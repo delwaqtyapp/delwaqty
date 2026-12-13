@@ -13342,6 +13342,25 @@ class AppLocalizationsAr extends AppLocalizations {
       'حسابك موقوف حالياً، فالتوصيل ده ماينفعش يبدأ.';
 
   @override
+  String get pickupQrUseCashierScan =>
+      'المحل ده التوصيل فيه بيبدأ من الكاشير. اعرض QR الاستلام للكاشير يمسحه.';
+
+  @override
+  String get pickupQrOrderNotFound => 'مش لاقيين الأوردر بتاع التوصيل ده.';
+
+  @override
+  String pickupQrExpiresIn(String time) {
+    return 'الرمز هينتهي بعد $time';
+  }
+
+  @override
+  String get pickupQrExpired =>
+      'الرمز ده انتهت صلاحيته. اعمل رمز جديد واعرضه للكاشير.';
+
+  @override
+  String get pickupQrStarted => 'الكاشير مسح الرمز والتوصيل بدأ.';
+
+  @override
   String get pharmacyLicenseTitle => 'ترخيص الصيدلية';
 
   @override

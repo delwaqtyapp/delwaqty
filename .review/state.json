@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T00:44:16Z",
+ "updated_at": "2026-12-13T10:14:48Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -1108,10 +1108,11 @@
    "head": "c4755cd"
   },
   "lib/core/errors/app_error_text.dart": {
-   "blob": "fdd6416b528db9ef9482148f820b48a96b1ea840",
-   "status": "ok",
+   "blob": "f0eed0bbac888e6f6a224747d486b551535a4719",
+   "status": "fixed",
    "at": "2026-12-13",
-   "head": "4cdb4f9"
+   "head": "1422f04",
+   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
   },
   "lib/core/errors/commission_rate_reporting.dart": {
    "blob": "52792ac962808708ae0ca3c788bc9267aa922f70",
@@ -1508,6 +1509,62 @@
    "at": "2026-12-13",
    "head": "c4755cd",
    "note": "dispose() used ref (Riverpod: ref is already disposed there) to clear typing; now a closure captured when typing is sent clears it. Only dispose/_notifyTyping read in full."
+  },
+  "lib/features/customer/delivery/data/datasources/remote/supabase_delivery_data_source.dart": {
+   "blob": "4d2288aaad7caba1c5e8138d0f86aeeab9302f56",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+  },
+  "lib/features/driver/presentation/pages/captain_pickup_qr_page.dart": {
+   "blob": "63a2804eb83054791ed98483e3ed273bd6bcadf7",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+  },
+  "lib/features/driver/presentation/pages/driver_delivery_detail_page.dart": {
+   "blob": "b0c52116091c372f2626dcd6021bf91a54d7bc8d",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+  },
+  "lib/l10n/app_ar.arb": {
+   "blob": "f928f3b20afcd0edebd6c194ebafdbd67672c8af",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+  },
+  "lib/l10n/app_en.arb": {
+   "blob": "9d72aeb9cdccee36618af68dce2854ca37ff7691",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+  },
+  "lib/l10n/app_localizations.dart": {
+   "blob": "d5eeb63866b7db811e0618cbfb5752778fffd0c1",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+  },
+  "lib/l10n/app_localizations_ar.dart": {
+   "blob": "70a613c04e10018392760ab838c1b030c4c96768",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
+  },
+  "lib/l10n/app_localizations_en.dart": {
+   "blob": "1e6d53b81d9995b28559967b872aef696142bf9a",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
   },
   "lib/services/admin/admin_providers.dart": {
    "blob": "20c59c3a6da5a941cc04dfc812d28333a934b090",
@@ -2549,6 +2606,13 @@
    "at": "2026-12-13",
    "head": "c4755cd",
    "note": "binary asset (image/font/media); not reviewable as text"
+  },
+  "test/features/driver/captain_pickup_qr_test.dart": {
+   "blob": "43fb2d3329fdf0672c4635a4185903138a166e5e",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys"
   },
   "test/features/driver/goldens/cash_collected_done_ar.png": {
    "blob": "b637fa9fca190665fad7490753800acc3ebb50e3",

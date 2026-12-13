@@ -13509,6 +13509,27 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your account is suspended right now, so this delivery cannot start.';
 
   @override
+  String get pickupQrUseCashierScan =>
+      'This shop starts the delivery from its cashier. Show the pickup QR to the cashier to scan.';
+
+  @override
+  String get pickupQrOrderNotFound =>
+      'The order for this delivery was not found.';
+
+  @override
+  String pickupQrExpiresIn(String time) {
+    return 'The QR expires in $time';
+  }
+
+  @override
+  String get pickupQrExpired =>
+      'This QR expired. Create a new one and show it to the cashier.';
+
+  @override
+  String get pickupQrStarted =>
+      'The cashier scanned the QR and the delivery started.';
+
+  @override
   String get pharmacyLicenseTitle => 'Pharmacy license';
 
   @override

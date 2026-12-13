@@ -554,3 +554,16 @@ this file — R5).
 - `supabase/migrations/1377_order_payment_methods_switch.sql` — **fixed**: code+security review GO; added trigger behaviour tests, empty-list CHECK, 25-resolve assertion
 - `supabase/tests/1377_order_payment_methods_switch_test.sql` — **fixed**: code+security review GO; added trigger behaviour tests, empty-list CHECK, 25-resolve assertion
 - `supabase/tests/1376_invoker_plpgsql_search_path_test.sql` — **fixed**: code+security review GO; added trigger behaviour tests, empty-list CHECK, 25-resolve assertion
+
+### 2026-12-13 @ 1422f04 — captain-qr
+
+- `lib/core/errors/app_error_text.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/features/customer/delivery/data/datasources/remote/supabase_delivery_data_source.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/features/driver/presentation/pages/captain_pickup_qr_page.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/features/driver/presentation/pages/driver_delivery_detail_page.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/l10n/app_ar.arb` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/l10n/app_en.arb` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/l10n/app_localizations.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/l10n/app_localizations_ar.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `lib/l10n/app_localizations_en.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys
+- `test/features/driver/captain_pickup_qr_test.dart` — **fixed**: 1375 cashier QR pickup: OTP refusal USE_CASHIER_QR_SCAN mapped and routed to the pickup QR; QR auto-created, ride polled every 3s, countdown and expiry; new l10n keys

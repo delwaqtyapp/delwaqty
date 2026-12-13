@@ -24786,6 +24786,36 @@ abstract class AppLocalizations {
   /// **'Your account is suspended right now, so this delivery cannot start.'**
   String get pickupQrSuspended;
 
+  /// No description provided for @pickupQrUseCashierScan.
+  ///
+  /// In en, this message translates to:
+  /// **'This shop starts the delivery from its cashier. Show the pickup QR to the cashier to scan.'**
+  String get pickupQrUseCashierScan;
+
+  /// No description provided for @pickupQrOrderNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'The order for this delivery was not found.'**
+  String get pickupQrOrderNotFound;
+
+  /// Countdown under the pickup QR; time is minutes:seconds
+  ///
+  /// In en, this message translates to:
+  /// **'The QR expires in {time}'**
+  String pickupQrExpiresIn(String time);
+
+  /// No description provided for @pickupQrExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR expired. Create a new one and show it to the cashier.'**
+  String get pickupQrExpired;
+
+  /// No description provided for @pickupQrStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'The cashier scanned the QR and the delivery started.'**
+  String get pickupQrStarted;
+
   /// No description provided for @pharmacyLicenseTitle.
   ///
   /// In en, this message translates to:

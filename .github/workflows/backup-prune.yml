@@ -1,0 +1,133 @@
+name: Backup prune
+
+# Retention for the off-project archive (Cloudflare R2, prefix db-backups/), in a workflow
+# of its own on purpose. Which dumps go is decided by one function in
+# tool/prune_backups.py, under a table-driven self-test that runs before anything else here.
+#
+# WHY THIS IS NOT A STEP IN THE NIGHTLY DUMP. The restore proof (#1630) is triggered by the
+# dump workflow's completion and runs only when
+# github.event.workflow_run.conclusion == 'success' (nightly-restore-proof.yml:95). So ANY
+# red in the dump job costs that night's restore proof, while the absence alarm - which reads
+# the bucket directly - still sees a dump and stays green. The next morning the alarm says the
+# archive is healthy and the proof that it restores has quietly stopped.
+# Every refusal this program can produce is retention working correctly: a half-uploaded set,
+# a stray key under db-backups/, an unreadable listing, the more-than-half guard - which is
+# reachable in ordinary operation, not only after a bug: resume after two weeks of failed
+# dumps on a twenty-dump archive and the plan is about eleven deletions, which is more than
+# half, and it refuses. Each of those must be able to red retention and nothing else.
+#
+# A SECOND JOB in the dump workflow would not fix that, because a failed job fails the run and
+# the restore proof reads the run. Do not merge these two workflows back together for
+# tidiness; the separation is the fix, not the packaging.
+#
+# THE DUMP JOB MUST STAY ONE THING. Its job is to dump, encrypt, copy and verify, and to fail
+# for nothing else. Anything added there that can fail for a reason unrelated to dumping -
+# retention, reporting, a tidy-up - converts one nightly failure into a night with no restore
+# proof, which is a worse absence than a red dump because nothing reports it.
+#
+# THE CREDENTIAL: R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY from the `backup` environment,
+# the same pair the upload uses. No second key exists and none should be added: that
+# environment is restricted to master, so this cannot run from a branch, and a separate key
+# would be one more thing to rotate and one more thing to leak. Beyond the upload it needs
+# only DeleteObject on db-backups/.
+#
+# IT DELETES NOTHING UNLESS ALL FOUR HOLD: the run was triggered by the schedule, the
+# self-test passes, the plan is not a refusal, and vars.BACKUP_PRUNE_APPLY is exactly 'true'.
+# That variable does not exist yet, so every night until someone sets it is a dry run that
+# prints the plan into the run summary. A manual dispatch prints the plan and deletes nothing:
+# the person most likely to run this by hand is someone debugging with a reason to.
+
+on:
+  schedule:
+    # After the dump's 03:00 run and its 30-minute timeout, so tonight's dump is in the
+    # listing before anything is pruned.
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never two prunes at once, and never cancel one halfway through a delete list.
+  group: backup-prune
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Prune the archive
+    if: vars.BACKUP_ENABLED == 'true'
+    environment: backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # This job reads the tree and talks to R2 with the environment's key. It never
+          # runs an authenticated git command, so the checkout token is not persisted.
+          persist-credentials: false
+
+      - name: Prune the archive (dry run until BACKUP_PRUNE_APPLY is true)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          BACKUP_PRUNE_APPLY: ${{ vars.BACKUP_PRUNE_APPLY }}
+        run: |
+          set -euo pipefail
+          for v in R2_ENDPOINT R2_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [ -z "${!v:-}" ]; then
+              echo "refusing to prune: $v is not set in the backup environment." >&2
+              exit 1
+            fi
+          done
+          python3 tool/prune_backups.py --self-test
+          aws --endpoint-url "$R2_ENDPOINT" s3api list-objects-v2 --bucket "$R2_BUCKET" \
+            --prefix db-backups/ --paginate --query 'Contents[]' --output json \
+            > "$RUNNER_TEMP/objects.json"
+          rc=0
+          python3 tool/prune_backups.py --objects "$RUNNER_TEMP/objects.json" \
+            --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --delete-file "$RUNNER_TEMP/delete.txt" \
+            > "$RUNNER_TEMP/plan.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/plan.txt"
+          {
+            echo "## Backup retention plan"
+            echo '```'
+            cat "$RUNNER_TEMP/plan.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ]; then
+            echo "the retention plan was refused (exit $rc); nothing was deleted and the reason is above." >&2
+            exit "$rc"
+          fi
+          if [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
+            echo "not a scheduled run: the plan above is all this step does."
+            exit 0
+          fi
+          if [ "${BACKUP_PRUNE_APPLY:-}" != "true" ]; then
+            echo "dry run: BACKUP_PRUNE_APPLY is not 'true', so nothing was deleted. The plan above is what a run with it set would do."
+            exit 0
+          fi
+          if [ ! -s "$RUNNER_TEMP/delete.txt" ]; then
+            echo "nothing to delete tonight."
+            exit 0
+          fi
+          deleted=0
+          while IFS= read -r key; do
+            case "$key" in
+              db-backups/*) ;;
+              *) echo "refusing: the plan named a key outside db-backups/: $key" >&2; exit 1 ;;
+            esac
+            aws --endpoint-url "$R2_ENDPOINT" s3api delete-object --bucket "$R2_BUCKET" \
+              --key "$key" --only-show-errors
+            echo "deleted $key"
+            deleted=$((deleted+1))
+          done < "$RUNNER_TEMP/delete.txt"
+          # The plan guarantees on paper that the newest dump is not in that list. This checks
+          # the paper against the bucket, because the one failure that cannot be undone is the
+          # one where the plan was right and the execution was not.
+          newest=$(awk '/^  keep   /{print $2; exit}' "$RUNNER_TEMP/plan.txt")
+          aws --endpoint-url "$R2_ENDPOINT" s3api head-object --bucket "$R2_BUCKET" \
+            --key "db-backups/${newest}/prod_${newest}.dump.age" --query ContentLength --output text > /dev/null
+          echo "deleted $deleted object(s); the newest dump ${newest} is still in the bucket." | tee -a "$GITHUB_STEP_SUMMARY"

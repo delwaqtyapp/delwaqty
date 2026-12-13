@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Input;
 
@@ -44,8 +45,11 @@ namespace Delwaqty.Pos.Wpf
             NameBox.Focus();
         }
 
-        /// <summary>The shop types the cashier is sold for; the server maps anything
-        /// else to 'general'. Value = merchants.type, label = what the shop reads.</summary>
+        /// <summary>The shop types the cashier is sold for. The list itself lives in
+        /// Core (ShopTypes) so a test can check it against cashier_create_shop's c_types;
+        /// this wrapper only adapts it to the combo box. The server rewrites a value it
+        /// does not know to 'general' rather than refusing it, so a wrong value here is a
+        /// shop created as something else and never an error the merchant sees.</summary>
         public sealed class ShopType
         {
             public string Value { get; set; }
@@ -53,22 +57,9 @@ namespace Delwaqty.Pos.Wpf
             public override string ToString() { return Label; }
         }
 
-        private static readonly List<ShopType> ShopTypes = new List<ShopType>
-        {
-            new ShopType { Value = "grocery", Label = "بقالة" },
-            new ShopType { Value = "supermarket", Label = "سوبر ماركت" },
-            new ShopType { Value = "restaurant", Label = "مطعم" },
-            new ShopType { Value = "cafe", Label = "كافيه" },
-            new ShopType { Value = "bakery", Label = "مخبز" },
-            new ShopType { Value = "sweets", Label = "حلواني" },
-            new ShopType { Value = "butcher", Label = "جزارة" },
-            new ShopType { Value = "vegetables", Label = "خضار وفاكهة" },
-            new ShopType { Value = "dairy", Label = "ألبان" },
-            new ShopType { Value = "spices", Label = "عطارة" },
-            new ShopType { Value = "juice_shop", Label = "عصير" },
-            new ShopType { Value = "general", Label = "محل عام" },
-            new ShopType { Value = "other", Label = "حاجة تانية" },
-        };
+        private static readonly List<ShopType> ShopTypes = Delwaqty.Pos.Core.Sales.ShopTypes.All
+            .Select(t => new ShopType { Value = t.Value, Label = t.Label })
+            .ToList();
 
         private async void Create_Click(object sender, RoutedEventArgs e)
         {

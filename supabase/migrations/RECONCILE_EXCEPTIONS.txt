@@ -1,0 +1,57 @@
+# Versions that must never get a reconciliation row, one line each:
+#   <version> <reason>
+#
+# A version named here is refused by tool/reconcile_migration.py by name, so
+# the reason travels with it instead of living in someone's memory. The list
+# is repo truth: it is reviewed like any other file, and a line without a
+# reason is a refusal.
+
+000 baseline, never applied in order: it is the schema's starting point, and a row would claim an application that never happened
+856 installed by 984 on purpose; 984's header says a row for it would say it ran in order when it did not, and the next reader would trust it
+
+# Out of scope for automated reconciliation, by ruling: their work sits inside
+# DO blocks the parser cannot see into, so there is no object to verify and no
+# evidence to record. A weaker evidence rule applied to these is how the ledger
+# reached this state. If one of them ever blocks the queue it gets a manual,
+# named, reviewed decision with the reason written down, one file at a time.
+
+301 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+302 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+303 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+304 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+305 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+306 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+307 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+308 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+309 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+310 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+311 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+312 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+313 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+314 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+315 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+316 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+317 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+318 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+319 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+320 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+321 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+322 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+323 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+324 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+325 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+326 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+840 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+860 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+864 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+1160 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+1161 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+1171 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+1235 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+1237 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+1245 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+1246 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+1250 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+1251 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+1252 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify
+1260 OUT_OF_SCOPE_NO_PROBEABLE_OBJECT - creates no object this parser can see, so there is nothing to verify

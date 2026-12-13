@@ -409,3 +409,130 @@ builds, with the newer migration's objects missing behind it.
 Restoring the CLI walk would require either renumbering every four-digit migration or
 replacing the walk, and neither is worth doing while the chain applier is the only path
 that writes a database.
+
+## Verification notes: a body check is not a migration record
+
+The registry (`supabase_migrations.schema_migrations`) records that a file ran. It does
+not record what anyone checked afterwards, and it has no column that could: `version`,
+`statements`, `name`. Nothing in this section is a record of an apply. Every entry here
+is a **verification note** - something measured on the live database after the file was
+already recorded - and it is dated and attributed so a reader can tell the two apart.
+
+### 218 `rpc_grant_lockdown` - the wallet_pay target question, 2026-12-09
+
+Question: now that the customer-facing wallet top-up path is closed, can an authenticated
+caller name a merchant or captain wallet as the target of `public.wallet_pay`?
+
+Measured by reading both function bodies on production, `prosrc` from `pg_proc`, plus the
+`proacl` of the merchant and captain ledgers. Verdict: **no, through two independent
+mechanisms.**
+
+- `public.wallet_pay(p_amount numeric, p_description text, p_reference_type text,
+  p_reference_id text)` takes `v_uid := auth.uid()` and selects the wallet
+  `WHERE user_id = v_uid FOR UPDATE`. There is no target parameter, so a caller cannot
+  express another wallet at all.
+- `public.wallet_pay(p_user_id uuid, p_amount numeric, p_description text,
+  p_reference_type text, p_reference_id uuid)` does take a user id, and its second
+  statement is `IF auth.uid() IS NULL OR p_user_id IS DISTINCT FROM auth.uid() THEN
+  RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN')`. Naming anyone else
+  returns FORBIDDEN before a wallet row is touched.
+- Merchant money moves through `public._mwallet_post` and captain money through
+  `public._dwallet_post`. Both carry `proacl = postgres=X/postgres, service_role=X/postgres`
+  - no `authenticated`, no PUBLIC. `wallet_pay` operates on `public.wallets` only, the
+  user/customer wallet table.
+
+So the customer wallet's removal closed the caller-facing door, and the merchant and
+captain ledgers were never caller-reachable in the first place.
+
+## Default ACL census on production, 2026-12-09
+
+`supabase_admin` default ACLs granting REFERENCES or TRIGGER. **Three different numbers in
+this area are all correct and all call themselves "rows", which is how a census gets read as
+a contradiction.** Each is given here with the unit it is counted in.
+
+**18 `pg_default_acl` entries** - one per role, object type and schema, three per schema
+(the `r`, `S` and `f` object types) across six schemas.
+
+**12 exploded REFERENCES/TRIGGER privileges for `anon` and `authenticated`** - 4 in each of
+`public`, `graphql` and `graphql_public`, and none in `cron` or `extensions`, because those
+two schemas grant only to `postgres`.
+
+**32 exploded privileges for every grantee**, unevenly across six schemas:
+
+| schema | privileges | grantees |
+|---|---|---|
+| `public` | 8 | anon, authenticated, postgres, service_role |
+| `graphql` | 8 | anon, authenticated, postgres, service_role |
+| `graphql_public` | 8 | anon, authenticated, postgres, service_role |
+| `realtime` | 4 | postgres, dashboard_user |
+| `cron` | 2 | postgres |
+| `extensions` | 2 | postgres |
+
+**A schema in this census is not the same as a schema with a row for a given grantee**, and
+a migration's loop that iterates the census conflates the two. Measured against
+`anon`/`authenticated` only, three schemas have 4 and `cron` and `extensions` have **0**;
+counted over every grantee, all six schemas have something but two of them have 2. A
+postcheck that asserts "exactly 4 in every schema in the census" therefore refuses on
+production at `cron` and `extensions`.
+
+`supabase_functions` does not exist on this project, which is why a file that pins "4 rows
+in each of four schemas = 16" refuses here with `expected 16, found 12`: 12 is three schemas
+times four, and the fourth schema is absent, not unprivileged.
+
+The row that matters for anyone writing a later revoke: **`postgres` is itself a grantee of
+REFERENCES and TRIGGER default ACLs in `public`, `graphql` and `graphql_public`.** A table
+created as `postgres` in any of those schemas carries those grants again, which is how a
+revoke gets undone weeks later with nothing in the diff to show for it.
+
+### Two files that are live without a row: 837 and 856, 2026-12-09
+
+A registry row is a claim that a file ran. These two files did not run, and the work they
+carry is nevertheless on production. Writing a row for either would say it ran in order
+when it did not, so neither has one. The carrier is named here instead.
+
+**837 `shift_float_correction` - carried by `881_carries_837_shift_float_correction`.**
+881 has its own registry row and its whole purpose is to carry 837. 1115 then built on
+top of 881's body and says so in its header ("the body installed by
+`881_carries_837_shift_float_correction.sql`"). The installed `cashier_sync_push` on
+production carries **one** `-- 837:` marker and **five** `-- 1115:` markers in the same
+body, which is the evidence that both changes are present at once and neither displaced
+the other. 837's own file refuses today because it pins the md5 of a body 881 had already
+replaced; it is not missing.
+
+**856 `cashier_returns` - carried by `984_cashier_returns_gap_restore`.**
+984's header states it plainly: production had no 856, the objects were absent rather than
+the row, and 984 restores 856's content without writing an 856 row because "an 856 row now
+would say it ran in order when it did not, and the next reader would trust it." All seven
+of 856's objects - `pos_returns`, `pos_return_lines`, `pos_return_flags`,
+`cashier_return_sale`, `cashier_return_undo`, `cashier_returns_list`,
+`cashier_sale_returnable` - are created by 984, and 984 has a registry row.
+
+**The rule these two establish:** when a file's work reached production inside another
+file, the carrier gets the row and the carried file gets an entry here with its evidence.
+A file that never executed is live or it is not, and the registry must not be made to
+answer a question it did not observe.
+
+### Production's shape after the 2026-12-09 catch-up, read not counted
+
+Measured on production with a read-only connection on 2026-12-09, **after** the catch-up
+below 1023 and the queue above it. These are catalogue and `information_schema` reads on
+the database, not counts taken from the registry - the registry said 585 rows and a
+high-water of 1023 while 57 files of work were missing, so it is not a source for this.
+
+| measure | value |
+|---|---|
+| `public` tables | 282 |
+| `public` functions | 1,893 |
+| `public` policies | 361 |
+| triggers (non-internal) | 226 |
+| `public` sequences | 38 |
+| sequences readable by `backup_ro` | **38 of 38** |
+
+The registry went from **585 rows to 654**, and its numeric high-water from **1023 to
+1273**, over 57 files applied one per transaction with the row read back each time. One
+file refused: `1236_references_trigger_client_surface`, on the same four-schema default
+ACL pin that refused 906, which is a wrong pre-image rather than a gap.
+
+The sequence line is the read side of the 03:00 nightly: `1260_backup_roles_sequence_select`
+is what lets `backup_ro` read all 38, and a dump role that cannot read a sequence dumps the
+table and not the counter.

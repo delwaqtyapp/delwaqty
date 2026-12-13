@@ -64,7 +64,10 @@ class _RadarPageState extends ConsumerState<RadarPage> {
       ),
       body: isOwner.when(
         loading: () => const Center(child: AppLoaderCircular()),
-        error: (e, _) => AdminErrorState(message: appErrorText(context, e)),
+        error: (e, _) => AdminErrorState(
+          message: appErrorText(context, e),
+          onRetry: () => ref.invalidate(adminIsOwnerProvider),
+        ),
         data: (owner) => owner
             ? _body(context, l10n)
             : AdminEmptyState(message: l10n.problemRadarOwnerOnly),

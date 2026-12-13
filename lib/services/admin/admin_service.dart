@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/data/repositories/admin_repository.dart';
 import 'package:delwaqty/features/admin/domain/entities/admin_models.dart';
+import 'package:delwaqty/features/admin/domain/entities/merchant_status_refusal.dart';
 
 /// Thrown by AdminService read methods when the load fails. Callers must
 /// show an error state: returning an empty list / empty map here used to
@@ -100,13 +101,22 @@ class AdminService {
     }
   }
 
-  Future<bool> updateMerchantStatus(String merchantId, String status) async {
+  /// Null when the server accepted the change, otherwise the refusal it
+  /// raised. This used to answer false for every failure, which made five
+  /// different causes indistinguishable one layer above.
+  Future<MerchantStatusRefusal?> updateMerchantStatus(
+    String merchantId,
+    String status,
+  ) async {
     try {
       await _repository.updateMerchantStatus(merchantId, status);
-      return true;
+      return null;
+    } on AdminException catch (e) {
+      debugPrint('AdminService.updateMerchantStatus error: $e');
+      return MerchantStatusRefusal.fromFailure(e.message, code: e.code);
     } catch (e) {
       debugPrint('AdminService.updateMerchantStatus error: $e');
-      return false;
+      return MerchantStatusRefusal.fromFailure(e.toString());
     }
   }
 

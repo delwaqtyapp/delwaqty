@@ -1,0 +1,48 @@
+name: Pinned function bodies
+
+# A pin is a migration's md5/length claim about a function body it is about to rewrite:
+#
+#   IF md5(v_src) <> '1730a88e...' OR length(v_src) <> 10936 THEN
+#     RAISE EXCEPTION '... is not the body this migration was written against ...'
+#
+# The claim is checked when the migration applies, which is the worst moment to find it
+# stale: the migration refuses, on production or weeks after it was written, and the
+# person who wrote the pin is long gone. tool/check_pinned_bodies.py makes the same
+# check against the tree instead, so a pin that no longer matches goes red here.
+#
+# It resolves a pin against the last definition that runs before it, including the
+# series' own migrations, so a pin against a sibling migration resolves rather than
+# being skipped. Where a body is rewritten by replace() before the pin, the body cannot
+# be hashed from file text - pg_get_functiondef does not round-trip it - so the job
+# checks the rewrite's anchors against the resolved body instead. A function the tree
+# does not define is a failure, not a skip.
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'tool/check_pinned_bodies.py'
+      - '.github/workflows/pinned-bodies.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'supabase/migrations/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pins:
+    name: Every body pin matches the body the tree supplies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Self-test the checker
+        # Five fixtures: a pin that matches, one that is stale, one whose function the
+        # tree does not define, a rewrite whose anchor is present, and one whose anchor
+        # is gone. The last three are the cases that would otherwise pass silently.
+        run: python3 tool/check_pinned_bodies.py --self-test
+      - name: Check the pins
+        run: python3 tool/check_pinned_bodies.py

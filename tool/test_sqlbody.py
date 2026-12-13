@@ -592,6 +592,26 @@ class GroupK(unittest.TestCase):
                  "END")
         self.assertEqual([], sb.replace_pairs(block))
 
+    def test_a_parenthesised_case_else_upper_rewrite_refuses(self):
+        block = ("BEGIN\n"
+                 "  v_src := CASE WHEN v_x THEN 'y' ELSE (upper(replace(v_src, 'a', 'b'))) END;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("upper()", str(caught.exception))
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_generated_code_replace_is_not_a_refusal(self):
+        # 454's backfill generates a license code from a uuid: the replace()
+        # strips dashes inside substr(), casts and lpad(). That is generation
+        # nested in an expression, not a rewrite of a body, and the sweep over
+        # the migrations holds this shape to neither a pair nor a refusal.
+        block = ("BEGIN\n"
+                 "  c := lpad((('x' || substr(replace(gen_random_uuid()::text, '-', ''), 14, 15))\n"
+                 "             ::bit(60)::bigint % 1000000000000)::text, 12, '0');\n"
+                 "END")
+        self.assertEqual([], sb.replace_pairs(block))
+
     def test_a_replace_stored_by_select_into_refuses(self):
         block = "BEGIN\n  SELECT replace(v_src, 'a', 'b') INTO v_src;\nEND"
         with self.assertRaises(sb.SqlBodyError) as caught:

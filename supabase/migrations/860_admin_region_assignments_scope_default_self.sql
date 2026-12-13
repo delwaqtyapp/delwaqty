@@ -12,6 +12,12 @@
 -- and stays NOT NULL with CHECK (scope IN ('self','descendants')), so the only
 -- way to country level is a value someone typed. No existing row changes.
 --
+-- LANDED SEPARATELY, IN 946. The ALTER at the end of this file is also
+-- migration 946_admin_region_scope_default_self.sql, which lands it on its own
+-- ahead of the rest of the backlog. Read the two together: 946 sets the default,
+-- and the guard below was widened in that change so this file does not abort on
+-- a database 946 has already fixed.
+--
 -- WHO IS AFFECTED. No production writer relied on the column default: every
 -- INSERT in _admin_exec_create, _admin_exec_region and admin_assign_region_by_id
 -- names scope, and authenticated has had no direct write on the table since
@@ -35,7 +41,13 @@ BEGIN
     FROM pg_attrdef d
     JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
    WHERE d.adrelid = 'public.admin_region_assignments'::regclass AND a.attname = 'scope';
-  IF v_default IS DISTINCT FROM '''descendants''::text' THEN
+  -- 946 lands this same ALTER on its own, ahead of the rest of this backlog.
+  -- Once it has, the default here is already 'self' and refusing would abort the
+  -- applier over work that is already done. Both defaults are accepted; the
+  -- ALTER below is the same statement either way.
+  IF v_default IS NOT DISTINCT FROM '''self''::text' THEN
+    RAISE NOTICE '860: scope default is already ''self'' (946); the ALTER below is a no-op';
+  ELSIF v_default IS DISTINCT FROM '''descendants''::text' THEN
     RAISE EXCEPTION '860 aborted: scope default is not the expected descendants default: %', v_default;
   END IF;
 END $guard$;

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/cart_repository.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -146,7 +147,7 @@ class LocalCartRepository implements CartRepository {
     final next = carts.map((cart) {
       if (!cart.items.any((i) => i.id == cartItemId)) return cart;
       found = true;
-      return _rebuildCart(
+      return _priceCart(
         cart,
         cart.items.map((item) {
           if (item.id == cartItemId) return item.copyWith(quantity: quantity);
@@ -173,7 +174,7 @@ class LocalCartRepository implements CartRepository {
       found = true;
       final items = cart.items.where((i) => i.id != cartItemId).toList();
       // A store with nothing left in it leaves the cart.
-      if (items.isNotEmpty) next.add(_rebuildCart(cart, items));
+      if (items.isNotEmpty) next.add(_priceCart(cart, items));
     }
     if (!found) throw StateError('No active cart');
     _carts = next;
@@ -202,13 +203,16 @@ class LocalCartRepository implements CartRepository {
     final index = carts.indexWhere((c) => c.merchantId == merchantId);
     if (index < 0) throw StateError('No active cart');
     final cart = carts[index];
-    final effectiveDiscount = discount > 0 ? discount : cart.discount;
     final next = List<Cart>.from(carts);
-    next[index] = cart.copyWith(
-      couponCode: couponCode,
-      discount: effectiveDiscount,
-      total: cart.subtotal + cart.deliveryFee - effectiveDiscount,
-      updatedAt: DateTime.now(),
+    // The coupon replaces whatever discount the cart carried. A coupon that
+    // arrives with no discount of its own (free delivery on a store that
+    // charges none, a fixed coupon worth zero, a percentage of a subtotal
+    // that has since emptied) used to leave the previous coupon's discount
+    // in place, so the cart kept a discount the code on screen no longer
+    // earns and only removeCoupon could clear it.
+    next[index] = _priceCart(
+      cart.copyWith(couponCode: couponCode, discount: discount),
+      cart.items,
     );
     _carts = next;
     await _saveCarts();
@@ -222,11 +226,9 @@ class LocalCartRepository implements CartRepository {
     if (index < 0) throw StateError('No active cart');
     final cart = carts[index];
     final next = List<Cart>.from(carts);
-    next[index] = cart.copyWith(
-      couponCode: null,
-      discount: 0,
-      total: cart.subtotal + cart.deliveryFee,
-      updatedAt: DateTime.now(),
+    next[index] = _priceCart(
+      cart.copyWith(couponCode: null, discount: 0),
+      cart.items,
     );
     _carts = next;
     await _saveCarts();
@@ -260,42 +262,75 @@ class LocalCartRepository implements CartRepository {
       );
       final items = List<CartItem>.from(cart.items);
       items[existingIndex] = updated;
-      return _rebuildCart(cart, items);
+      return _priceCart(cart, items);
     }
-    return _rebuildCart(cart, [...cart.items, item0]);
+    return _priceCart(cart, [...cart.items, item0]);
   }
 
   Cart _createNewCart(String merchantId, String merchantName, CartItem item) {
-    return Cart(
-      id: 'cart_${DateTime.now().millisecondsSinceEpoch}',
-      merchantId: merchantId,
-      merchantName: merchantName,
-      items: [item],
-      subtotal: item.unitPrice * item.quantity,
-      total: item.unitPrice * item.quantity,
-      updatedAt: DateTime.now(),
+    return _priceCart(
+      Cart(
+        id: 'cart_${DateTime.now().millisecondsSinceEpoch}',
+        merchantId: merchantId,
+        merchantName: merchantName,
+        items: [item],
+        updatedAt: DateTime.now(),
+      ),
+      [item],
     );
   }
 
-  Cart _rebuildCart(Cart cart, List<CartItem> items) {
-    // Reprice every line: the stored totalPrice is what the cart page
-    // shows beside the quantity stepper, so it must track
-    // unitPrice x quantity through every mutation. The subtotal was
-    // already recomputed here, but the lines were passed through stale:
-    // 50 EGP x2 showed 50 beside quantity 2 while the subtotal showed
-    // 100 (CodeRabbit item 1).
-    final priced = items
-        .map((i) => i.copyWith(totalPrice: i.unitPrice * i.quantity))
-        .toList();
-    final subtotal = priced.fold(
-      0.0,
-      (sum, i) => sum + i.unitPrice * i.quantity,
-    );
+  Cart _priceCart(Cart cart, List<CartItem> items) {
+    // The one place a cart's money is computed, and it computes in whole
+    // piastres. Before this, four paths (a new cart, a merge, a coupon and a
+    // plain rebuild) each wrote their own formula over `double` and nothing
+    // rounded, so the app could print a total the till would not honour:
+    // a 10% coupon on a 33.35 cart subtracted 3.335 and printed 30.02 where
+    // the server rounds the discount to 3.34 and charges 30.01.
+    //
+    // Reprice every line: the stored totalPrice is what the cart page shows
+    // beside the quantity stepper, so it must track unitPrice x quantity
+    // through every mutation. The lines used to be passed through stale:
+    // 50 EGP x2 showed 50 beside quantity 2 while the subtotal showed 100
+    // (CodeRabbit item 1).
+    // The unit here is the piastre. The pounds `double` on Cart and CartItem
+    // is the wire shape, not the arithmetic: the prefs payload and the
+    // checkout payload both carry pounds, so every field written back below
+    // is an exact piastre multiple by construction and nothing downstream
+    // needs a rounding rule to compare two of them.
+    final priced = <CartItem>[];
+    var subtotal = 0;
+    for (final item in items) {
+      final quantity = item.quantity < 0 ? 0 : item.quantity;
+      final lineTotal = _piastres(item.unitPrice) * quantity;
+      subtotal += lineTotal;
+      priced.add(
+        item.copyWith(quantity: quantity, totalPrice: _pounds(lineTotal)),
+      );
+    }
+    final fee = _atLeastZero(_piastres(cart.deliveryFee));
+    // The till clamps the same shape server-side at
+    // LEAST(GREATEST(discount, 0), unit * qty), so a discount the app shows
+    // unclamped is a price the server will not honour.
+    final discount = _piastres(cart.discount).clamp(0, subtotal + fee);
     return cart.copyWith(
       items: priced,
-      subtotal: subtotal,
-      total: subtotal + cart.deliveryFee - cart.discount,
+      subtotal: _pounds(subtotal),
+      deliveryFee: _pounds(fee),
+      discount: _pounds(discount),
+      // Never negative, and by construction: the discount cannot exceed
+      // what there is to take it from.
+      total: _pounds(subtotal + fee - discount),
       updatedAt: DateTime.now(),
     );
   }
 }
+
+/// [pounds] in whole piastres, rounded by the same rule the display uses and
+/// the server applies to `numeric(10,2)`.
+int _piastres(num pounds) => (roundMoney(pounds) * 100).round();
+
+/// Whole [piastres] back to the pounds the entity and the payload carry.
+double _pounds(int piastres) => piastres / 100;
+
+int _atLeastZero(int value) => value < 0 ? 0 : value;

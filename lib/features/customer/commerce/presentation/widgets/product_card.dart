@@ -5,7 +5,7 @@ import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart
 import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/favorite_button.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
-import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/shared/widgets/money_text.dart';
 
 class ProductCard extends StatelessWidget {
   const ProductCard({required this.product, required this.onTap, super.key});
@@ -24,8 +24,6 @@ class ProductCard extends StatelessWidget {
     // aspect ratio divides by the text scale), so the price moves to its
     // own line instead of being cut.
     final bool stackPrice = MediaQuery.textScalerOf(context).scale(1) > 1.3;
-    final String priceText =
-        '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}';
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -139,22 +137,33 @@ class ProductCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     _PriceBlock(
-                      paid: priceText,
+                      paid: MoneyText(
+                        amount: product.price,
+                        currencySymbol: AppLocalizations.of(context)
+                            .currencySymbol,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: colorScheme.primary,
+                        ),
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
                       original: hasDiscount
-                          ? formatMoney(product.originalPrice!)
+                          ? MoneyText(
+                              amount: product.originalPrice,
+                              // The size comes from the labelXSmall token
+                              // rather than a raw number, and the rest from
+                              // the theme so the card keeps its own font
+                              // family.
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: AppTextStyles.labelXSmall.fontSize,
+                                decoration: TextDecoration.lineThrough,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                              maxLines: 1,
+                              softWrap: false,
+                            )
                           : null,
-                      paidStyle: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: colorScheme.primary,
-                      ),
-                      // The size comes from the labelXSmall token rather than
-                      // a raw number, and the rest from the theme so the card
-                      // keeps its own font family.
-                      originalStyle: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: AppTextStyles.labelXSmall.fontSize,
-                        decoration: TextDecoration.lineThrough,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
                       canStack: stackPrice,
                     ),
                   ],
@@ -184,15 +193,11 @@ class _PriceBlock extends StatelessWidget {
   const _PriceBlock({
     required this.paid,
     required this.original,
-    required this.paidStyle,
-    required this.originalStyle,
     required this.canStack,
   });
 
-  final String paid;
-  final String? original;
-  final TextStyle? paidStyle;
-  final TextStyle? originalStyle;
+  final MoneyText paid;
+  final MoneyText? original;
   final bool canStack;
 
   /// The struck price is shown only when the pair fits with this much to
@@ -206,9 +211,9 @@ class _PriceBlock extends StatelessWidget {
   static const double _requiredSpare = 4;
   static const double _gap = 4;
 
-  double _widthOf(BuildContext context, String text, TextStyle? style) {
+  double _widthOf(BuildContext context, MoneyText money) {
     final TextPainter painter = TextPainter(
-      text: TextSpan(text: text, style: style),
+      text: TextSpan(text: money.text, style: money.style),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
       maxLines: 1,
@@ -220,38 +225,35 @@ class _PriceBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String? struck = original;
+    final MoneyText? struck = original;
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double available = constraints.maxWidth;
         // No struck price means nothing to place: one text, no measurement.
         if (struck == null) {
-          return Text(paid, style: paidStyle, maxLines: 1, softWrap: false);
+          return paid;
         }
-        final double paidWidth = _widthOf(context, paid, paidStyle);
-        final double struckWidth = _widthOf(context, struck, originalStyle);
+        final double paidWidth = _widthOf(context, paid);
+        final double struckWidth = _widthOf(context, struck);
         if (paidWidth + _gap + struckWidth <= available - _requiredSpare) {
           return Row(
             children: <Widget>[
               // The paid price never shrinks: no Flexible, no ellipsis.
-              Text(paid, style: paidStyle, maxLines: 1, softWrap: false),
+              paid,
               const SizedBox(width: _gap),
-              Text(struck, style: originalStyle, maxLines: 1, softWrap: false),
+              struck,
             ],
           );
         }
         if (canStack) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(paid, style: paidStyle, maxLines: 1, softWrap: false),
-              Text(struck, style: originalStyle, maxLines: 1, softWrap: false),
-            ],
+            children: <Widget>[paid, struck],
           );
         }
         // No room beside the price and no height for a second line: the
         // struck price goes, the price and its currency stay, on one line.
-        return Text(paid, style: paidStyle, maxLines: 1, softWrap: false);
+        return paid;
       },
     );
   }

@@ -44,6 +44,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # it, or a path inside it that does not exist.
 TABLE = {
     'tool/check_checker_wiring.py': ['--root', '{root}'],
+    # Needs production's applied set to judge anything. Pointed at a tree with no ledger it
+    # refuses - "is not here, so there is no recorded high-water to judge", exit 2 - rather
+    # than reporting that the high-water is fine. A check that cannot see what it is checking
+    # has not passed, it has not run.
+    'tool/check_applied_high_water.py': ['--ledger', '{root}/RESERVATIONS.txt', '--max-age-days', '30'],
     'tool/check_ci_lists.py': ['--workflow-dir', '{root}'],
     'tool/check_honest_state.py': ['--file', '{root}/AGENTS.md'],
     'tool/check_cron_reschedule.py': ['--root', '{root}'],

@@ -1,0 +1,49 @@
+name: Migration high-water
+
+# The one fact about the ledger that the tree cannot see, and the only reason this job exists.
+#
+# supabase/migrations/RESERVATIONS.txt splits every migration number at production's applied
+# high-water. Production advances; the tree does not. The day the money chain applies past the
+# recorded high-water, every `merged` line above the old line is really `applied` and the block
+# says the opposite - with nothing failing, because the migration guard compares the block to the
+# tree and the tree has not moved.
+#
+# So this does not run on a pull request. A pull request cannot answer a question about a
+# database, and a red on a PR for a fact the PR cannot change is how a lane learns to read past
+# reds. It runs on a schedule and it fails to whoever owns the ledger.
+#
+# Two questions it can ask, and the repository can only ask the second one today:
+#
+#   --applied-high-water <n>  the real comparison, against what production says. Whoever holds
+#                             production's applied set passes it in; there is no production
+#                             credential in this repository and there should not be one.
+#   --max-age-days <n>        has anyone recorded a read lately. A high-water read once and never
+#                             again is a guess that happens to be old, which is why the ledger
+#                             records `high_water_read` separately from its generation date: an
+#                             ordinary merge regenerates the file without looking at production.
+#
+# Until a lane supplies the applied set, this job runs the second question. It is the weaker one,
+# and it is not nothing: it is the difference between a rule somebody wrote down and a rule nobody
+# has looked at since December.
+
+on:
+  schedule:
+    # Daily, off the hour so it does not queue behind the morning's work.
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  high-water:
+    name: Production's applied high-water
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Self-test the check
+        run: python3 tool/check_applied_high_water.py --self-test
+      - name: Has anyone read production's applied set lately
+        run: python3 tool/check_applied_high_water.py --max-age-days 30

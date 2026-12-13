@@ -237,6 +237,30 @@ Before connecting it refuses:
 
 What it does not claim: a nonzero exit means the outcome is **unknown**, not that nothing committed. psql returns nonzero for a lost connection as readily as for a failed statement. When that happens, look at what is actually in the database before running the file again.
 
+**A rollback that drops a function must first prove nothing calls it.** `pg_proc.prosrc` is a string: PostgreSQL records no dependency from a PL/pgSQL body to the function it calls, so `DROP FUNCTION` succeeds and leaves the caller failing at runtime, at the first real request, long after the rollback looked clean. Any later migration that makes a body call the function is a trap the dropping rollback cannot know about. Refuse before the `DROP` while any body still names it:
+
+    DO $rg$
+    DECLARE v_left text;
+    BEGIN
+      SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text)
+        INTO v_left
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public'
+         -- exclude the dropped signature by OID: proname is shared by every
+         -- overload, so a name filter also excuses a surviving overload that
+         -- calls the dropped signature and lets the guard pass
+         AND p.oid IS DISTINCT FROM to_regprocedure('<signature being dropped>')
+         AND p.prosrc LIKE '%<the function being dropped>%';
+      IF v_left IS NOT NULL THEN
+        RAISE EXCEPTION '<migration> rollback refused: % still call <fn>. Run <the rollback that removes the last caller> first.', v_left;
+      END IF;
+    END
+    $rg$;
+
+Worked example: `supabase/rollback/655_row_permission_requires_unscoped_grant_rollback.sql`, which refuses while 965's setter still calls its helper and names 965's rollback as the file that has to run first. The guard is a no-op on a tree where the later caller was never applied, and after that caller's own rollback the restored body no longer names the function, so the drop proceeds - that pair of states is exactly what the guard tells apart.
+
+**A rollback is not run while an apply is in flight.** The guard above reads committed catalog state, so a caller created by an apply that has not committed yet is invisible to it by construction - no `prosrc` scan can be made to see a row that does not exist yet. If a rollback and an apply can ever overlap on one database, the rollback takes the same lock the applier takes; the guard is not a substitute for that, and a cleverer query will not make it one.
+
 ## Anchor patches
 
 A patch migration does not rewrite a whole function. It reads the body it means to change, finds the text it edits, and rewrites around that match. The pattern here is 603, 649, 658, 676 and 744, and 603 is the fullest example at seven checks: `pg_get_functiondef(...)` into a text variable, a count of the anchor, then `EXECUTE replace(v_def, v_anchor, v_insert || v_anchor)`.

@@ -108,4 +108,28 @@ $Q$, 1)
   ]::pg_temp.p655_rep[]);
 END $rm655$;
 
+-- The helper is dropped last, and only if nothing still calls it. PostgreSQL does
+-- not track a function body's dependency on another function, so the DROP would
+-- succeed and leave the caller failing at runtime on every call. 965 adds a caller
+-- this file does not un-patch; its rollback has to run first.
+DO $rg655$
+DECLARE
+  v_left text;
+BEGIN
+  SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text)
+    INTO v_left
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     -- excluded by OID, not by name: proname is shared by every overload, so a
+     -- name filter would also excuse a surviving overload that calls the dropped
+     -- signature, and the guard would pass while that caller breaks.
+     AND p.oid IS DISTINCT FROM to_regprocedure('public.admin_has_row_permission(text,uuid,uuid)')
+     AND p.prosrc LIKE '%admin_has_row_permission%';
+  IF v_left IS NOT NULL THEN
+    RAISE EXCEPTION '655 rollback refused: % still call admin_has_row_permission. Run supabase/rollback/965_admin_fulfillment_type_grant_region_rollback.sql first, then this file.', v_left;
+  END IF;
+END
+$rg655$;
+
 DROP FUNCTION IF EXISTS public.admin_has_row_permission(text, uuid, uuid);

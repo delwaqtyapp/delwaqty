@@ -255,7 +255,7 @@ class _DrawerHeader extends StatelessWidget {
             spacing: 6,
             runSpacing: 6,
             children: [
-              _Badge(label: role, color: cs.primary),
+              _Badge(label: role, color: cs.primaryForeground),
               _Badge(label: accountStatus, color: statusColor),
               _Badge(label: verificationStatus, color: verificationColor),
               if (isOnline)
@@ -475,6 +475,7 @@ class _VerificationSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
     final verificationAsync = ref.watch(memberVerificationProvider(memberId));
     final canDecideVerification =
         permissions['can_decide_verification'] as bool? ?? false;
@@ -485,7 +486,14 @@ class _VerificationSection extends ConsumerWidget {
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 16),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        leading: const Icon(Icons.verified_user_outlined, size: 20),
+        // Glyphs on a dark card take primaryForeground; cs.primary is the
+        // fill token and measured 2.96:1 here on the BUILD goldens.
+        iconColor: cs.primaryForeground,
+        leading: Icon(
+          Icons.verified_user_outlined,
+          size: 20,
+          color: cs.primaryForeground,
+        ),
         title: Text(l10n.verificationSection),
         children: [
           verificationAsync.when(
@@ -941,7 +949,7 @@ class _OrdersSection extends ConsumerWidget {
                             title: l10n.total,
                             value: ordersCount.toString(),
                             icon: Icons.receipt_long_rounded,
-                            color: Theme.of(context).colorScheme.primary,
+                            color: context.colorScheme.primaryForeground,
                           ),
                           StatCard(
                             title: l10n.completed,
@@ -3579,7 +3587,7 @@ class MemberAdminRoleAndPermissionsSectionState
                   child: Icon(
                     Icons.info_outline_rounded,
                     size: AppSpacing.d16,
-                    color: cs.primary,
+                    color: cs.primaryForeground,
                   ),
                 ),
                 const SizedBox(width: AppSpacing.d8),

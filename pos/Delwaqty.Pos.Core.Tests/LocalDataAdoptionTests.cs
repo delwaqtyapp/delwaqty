@@ -298,6 +298,110 @@ namespace Delwaqty.Pos.Core.Tests
             }
         }
 
+        [Fact]
+        public async Task A_Failed_Publish_Is_Reported_By_Name_Not_Silent()
+        {
+            Seed(LocalScope, sales: 0, pending: 0, products: 2);
+            LocalDataAdoption.Adopt(Inspect());
+            using (var cache = new RetailCatalogCache(Path.Combine(ShopScope, "products.db")))
+            {
+                var report = await LocalDataAdoption.PublishUnpublishedWithReportAsync(cache, p =>
+                {
+                    if (p.Name.EndsWith("1")) throw new InvalidOperationException("connection reset by peer");
+                    return Task.FromResult("server-" + p.Name);
+                });
+                Assert.Equal(1, report.Published);
+                Assert.Single(report.Failures);
+                // Retryable, in Arabic, and the technical English stays off the till.
+                Assert.False(report.Failures[0].NeedsItemFix);
+                Assert.Contains("هيتحاول نشره تانى", report.Failures[0].Reason);
+                Assert.DoesNotContain("connection reset", report.MerchantMessage());
+                // The failed item stayed local and sellable.
+                Assert.Single(LocalDataAdoption.UnpublishedProducts(cache));
+            }
+        }
+
+        [Fact]
+        public async Task Publish_Message_Separates_Needs_Edit_From_Will_Retry_And_Counts_The_Rest()
+        {
+            Seed(LocalScope, sales: 0, pending: 0, products: 1);
+            LocalDataAdoption.Adopt(Inspect());
+            using (var cache = new RetailCatalogCache(Path.Combine(ShopScope, "products.db")))
+            {
+                var products = new List<RetailProduct>();
+                for (var i = 0; i < 7; i++)
+                    products.Add(new RetailProduct { Id = "local-fix-" + i, NameAr = "محتاج تعديل " + i });
+                for (var i = 0; i < 6; i++)
+                    products.Add(new RetailProduct { Id = "local-retry-" + i, NameAr = "هيتحاول " + i });
+                var report = await LocalDataAdoption.PublishProductsWithReportAsync(cache, products, p =>
+                {
+                    if (p.Id.StartsWith("local-fix"))
+                        throw new PublishRefusalException("مخزون الصنف فيه كسر — عدّل المخزون لعدد صحيح.");
+                    throw new InvalidOperationException("timeout after 30s");
+                });
+                Assert.Equal(0, report.Published);
+                Assert.Equal(7, report.NeedsItemFixCount);
+                Assert.Equal(6, report.RetryableCount);
+                var message = report.MerchantMessage();
+                // Permanent refusals are never promised a retry; retryable ones are.
+                Assert.Contains("مش هيتنشر لوحده مهما اتحاول تانى", message);
+                Assert.Contains("اللى هيتحاول نشره تانى مع التشغيل الجاى", message);
+                // Five shown per group, the rest counted out loud, none silently cut.
+                Assert.Contains("والباقي 2 صنف محتاج تعديل زيهم", message);
+                Assert.Contains("والباقي 1 صنف هيتحاول نشره تانى زيهم", message);
+                Assert.DoesNotContain("timeout", message);
+            }
+        }
+
+        [Fact]
+        public void Publish_Wait_Scales_With_The_Waiting_Items()
+        {
+            // The old fixed 30-second cap for the whole sequential sweep is
+            // what a large import on a slow connection passes in normal
+            // operation; the budget must grow with the number waiting, at
+            // least one bounded POST (HttpClient's 100s) per item.
+            Assert.True(LocalDataAdoption.PublishWaitSeconds(1) > 30);
+            Assert.True(LocalDataAdoption.PublishWaitSeconds(300) >= 300 * 100);
+            Assert.True(LocalDataAdoption.PublishWaitSeconds(300) >
+                        LocalDataAdoption.PublishWaitSeconds(10));
+        }
+
+        [Fact]
+        public void A_Slow_Publish_Is_Waited_Out_And_Never_Created_Twice()
+        {
+            Seed(LocalScope, sales: 0, pending: 0, products: 3);
+            LocalDataAdoption.Adopt(Inspect());
+            using (var cache = new RetailCatalogCache(Path.Combine(ShopScope, "products.db")))
+            {
+                var creates = 0;
+                Func<RetailProduct, Task<string>> slowCreate = async p =>
+                {
+                    // Slow connection: each POST takes real time, so the
+                    // sweep as a whole outlasts any small fixed cap. It
+                    // must be waited out with the cache still open, not
+                    // abandoned to keep creating behind a closed cache.
+                    await Task.Delay(300).ConfigureAwait(false);
+                    System.Threading.Interlocked.Increment(ref creates);
+                    return "server-" + p.Name;
+                };
+
+                var report = LocalDataAdoption.PublishUnpublishedBlocking(cache, slowCreate);
+
+                Assert.Equal(3, report.Published);
+                Assert.Empty(report.Failures);
+                Assert.Equal(3, creates);
+                // Every created item was re-keyed in the same sweep: none
+                // is left local- for a later launch to create again.
+                Assert.Empty(LocalDataAdoption.UnpublishedProducts(cache));
+                Assert.Equal(3, cache.Count());
+
+                // The next launch's sweep creates nothing again.
+                var again = LocalDataAdoption.PublishUnpublishedBlocking(cache, slowCreate);
+                Assert.Equal(0, again.Published);
+                Assert.Equal(3, creates);
+            }
+        }
+
         public void Dispose()
         {
             SqliteConnection.ClearAllPools();

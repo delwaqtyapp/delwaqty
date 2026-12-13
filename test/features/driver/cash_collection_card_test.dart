@@ -15,7 +15,7 @@ void main() {
   setUpAll(() async {
     await (FontLoader(
       'Cairo',
-    )..addFont(rootBundle.load('assets/fonts/Cairo-400.ttf'))).load();
+    )..addFont(rootBundle.load('fonts/Cairo-400.ttf'))).load();
   });
 
   CashCollectionState state({required bool collected}) => CashCollectionState(

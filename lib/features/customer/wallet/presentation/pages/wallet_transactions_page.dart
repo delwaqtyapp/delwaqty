@@ -195,6 +195,9 @@ class _TransactionTile extends StatelessWidget {
     );
   }
 
+  // No tip case: the wallet has no tip transaction type (a tip is cash
+  // outside the platform, never recorded — Founder correction
+  // 2026-12-12).
   IconData _getIcon(TransactionType type) {
     switch (type) {
       case TransactionType.topup:

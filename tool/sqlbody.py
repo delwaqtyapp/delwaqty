@@ -764,7 +764,8 @@ def _statement_start(toks: Sequence[Token], index: int) -> int:
     return i
 
 
-def _enclosing_write(toks: Sequence[Token], index: int) -> Tuple[Optional[str], int]:
+def _enclosing_write(toks: Sequence[Token], index: int,
+                     hop_parens: bool) -> Tuple[Optional[str], int]:
     """(kind, outer): the write enclosing toks[index], hopping over CASE branches.
 
     kind is "assign" when the enclosing statement assigns to a variable, "select"
@@ -773,9 +774,16 @@ def _enclosing_write(toks: Sequence[Token], index: int) -> Tuple[Optional[str], 
     THEN in front of it, and the walk out of a CASE nested in a call stops at
     its "(", so one statement walk finds a branch value where the assignment
     is, the guard falls through, and the rewrite is dropped as zero pairs.
-    Hopping over each branch opener and each "(" - stopping at a measuring
-    call, whose result is a number and not a body - reaches the statement the
-    value actually lands in.
+    Hopping over each branch opener - and, from a branch, over each "(" the
+    CASE is nested in, stopping at a measuring call, whose result is a number
+    and not a body - reaches the statement the value actually lands in.
+
+    hop_parens is False from inside an expression: a replace() nested deep in
+    one - 454 strips the dashes from a generated uuid inside substr(), casts
+    and lpad() - is generation, not a rewrite this module follows, and hopping
+    its grouping parens to the assignment would refuse it. From a branch the
+    "(" is the CASE's own nesting, so it hops; a "(" a branch opens directly,
+    `ELSE (upper(replace(...)))`, hops either way.
     """
     outer = _statement_start(toks, index)
     while outer > 0:
@@ -788,6 +796,9 @@ def _enclosing_write(toks: Sequence[Token], index: int) -> Tuple[Optional[str], 
             if wrapper is not None and wrapper.kind == WORD \
                     and wrapper.value.lower() in _MEASURES:
                 return None, outer
+            if not hop_parens and not (wrapper is not None and wrapper.kind == WORD
+                                       and wrapper.value.lower() in ("then", "else")):
+                break
             outer = _statement_start(toks, outer - 1)
             continue
         break
@@ -848,7 +859,7 @@ def _rewrite_target(toks: Sequence[Token], call_open: int, text: str = "") -> Op
         # The enclosing write is found by hopping, not by one walk: the "(" can
         # open a CASE branch - `ELSE (replace(...))`, `ELSE upper(replace(...))` -
         # and one walk out of the branch stops at its THEN or ELSE.
-        kind, enclosing = _enclosing_write(toks, start - 1)
+        kind, enclosing = _enclosing_write(toks, start - 1, hop_parens=False)
         if kind == "assign":
             if wrapper is not None and wrapper.kind == WORD \
                     and wrapper.value.lower() in ("then", "else"):
@@ -885,7 +896,7 @@ def _rewrite_target(toks: Sequence[Token], call_open: int, text: str = "") -> Op
         # non-first WHEN/THEN branch - stops at the branch opener in front of
         # it and finds a branch value, not the assignment, so the hops in
         # _enclosing_write are what refuse every branch, not just the first.
-        kind, outer = _enclosing_write(toks, start - 1)
+        kind, outer = _enclosing_write(toks, start - 1, hop_parens=True)
         if kind == "assign":
             _refuse_branch_rewrite(toks, call_open, text, toks[outer].value)
         if kind == "select":

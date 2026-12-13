@@ -40,8 +40,16 @@ Read from production on 2026-12-06: 557 rows, no duplicate versions, the
 primary key on `version`, and no column recording when or by whom a row was
 written. Two conventions sit in it:
 
-- the 295 rows backfilled by 212 use `version` = the whole file stem
-  (`001_initial_schema`) and `name` = the stem without its number;
+- the 295 rows that carry a file stem where a number belongs
+  (`001_initial_schema`, `name` = the stem without its number) are not one
+  population. The archived
+  `supabase/migrations_archive/212_schema_migrations_backfill.sql` writes 211
+  of them, named and countable: `001_initial_schema` through
+  `211_storage_leftovers_and_ride_pricing`, `statements` NULL, closing with
+  `ON CONFLICT (version) DO NOTHING`. The origin of the other 84 is not in
+  this repository - of the archive's 215 files, 212 is the only one that
+  writes the registry, and the only other mention is a comment noting the
+  registry was empty;
 - the 262 rows from 357 upward use the CLI's shape: `version` = the number
   alone (`877`), `name` = the whole stem (`877_insurance_release_lock_order`).
 
@@ -100,10 +108,17 @@ without `--apply` is a plan. `--print-sql` shows the exact transaction.
 
 ### What it refuses
 
-- a number at or below the recorded high-water. Production is at 877 while
-  master is at 945, so this is not a formality: it means a skipped migration
-  cannot be slipped in under the current history. A repair for a skipped
-  number is a new migration at the top, the way 910 is a renumbered 752;
+- a number at or below the recorded high-water. Production's high-water was
+  1023 as of the 2026-12-08 registry read, and the highest migration on master
+  is 1115, so this is not a formality: it means a skipped migration cannot be
+  slipped in under the current history. Read the high-water from the registry,
+  not from this line: it moves every time a migration lands, and 877 - the
+  number this line used to carry - is also staging's top, which is how the two
+  get confused. The high-water is the highest *numeric* version, and it orders
+  290 of the registry's 585 rows: the other 295 carry a file stem where the
+  number belongs, so the applier cannot order them and "below 1023" says
+  nothing about them. A repair for a skipped number is a new migration at the
+  top, the way 910 is a renumbered 752;
 - a version already in the registry;
 - a file whose text differs from what is recorded for its version (`--verify`);
 - a file that is not the one on `origin/master`, or that differs from it in the

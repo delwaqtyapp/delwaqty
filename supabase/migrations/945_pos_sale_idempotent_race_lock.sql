@@ -11,6 +11,16 @@
 -- connection while the first attempt is still in flight - and today that retry
 -- gets an error instead of the sale it already made.
 --
+-- WHICH HALF IS THE FIX, so a later reader does not remove the wrong one. The
+-- unique_violation handler that replays the committed sale is the fix. The
+-- advisory lock in front of the replay lookup is belt and braces: it serializes
+-- concurrent same-key sales before the lookup, which is what 400's #96 comment
+-- asked for. supabase/harness/945_idempotent_sale_harness.sh case3 applies this
+-- body with the lock stripped and the replay still holds - one row, stock moved
+-- once - so the handler is the thing that makes a retry return the sale it
+-- already made. Delete the handler because the lock looks like the mechanism and
+-- the retry goes back to 23505.
+--
 -- This is a restoration, not an addition. 400 (staging) already had the lock
 -- before the replay lookup and a sub-block around the cart work, with the
 -- comment "#96: serialize concurrent same-key sales per store BEFORE the replay

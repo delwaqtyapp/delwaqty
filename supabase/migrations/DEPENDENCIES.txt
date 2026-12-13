@@ -299,6 +299,17 @@
 # live; without 1355 the function it gates on does not exist.
 1356 requires 1355
 
+# 1366 anchor-patches the bodies 1355 leaves live (pos_create_sale,
+# cashier_sync_push, cashier_sync_pull, the products guard and
+# policies), the 448 staff_create_walk_in_sale items anchor, the
+# 651 admin vocabularies and the 477 _valid_permission body as
+# 1355 patched it; it reads the 721 category fill. Its storefront
+# replace also carries the demo-hidden predicate of the storefront
+# migration numbered just below it, which is why this number sits
+# above that one: apply order, not a requires edge. On any earlier
+# state an anchor is absent and the file refuses.
+1366 requires 448 477 651 721 1355
+
 # 1372 closes the two server tip-recording paths 749 (driver_record_tip +
 # its authenticated EXECUTE grant) and 392 as re-emitted by 424b (rate_ride
 # p_tip) leave live. Its guards read those bodies and refuse on any other

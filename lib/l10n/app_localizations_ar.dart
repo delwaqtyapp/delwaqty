@@ -11714,6 +11714,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get permMerchantSuspend => 'أوقف التجار';
 
   @override
+  String get permPharmacyLicenseApprove => 'وافق على تراخيص الصيدليات';
+
+  @override
   String get permDriverView => 'شوف السواقين';
 
   @override

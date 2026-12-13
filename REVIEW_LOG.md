@@ -9,3 +9,5 @@ Format: `date | path | purpose | issues | status (ok / fixed / needs-fix)`. Appe
 2026-12-13 | supabase/migrations/1377_order_payment_methods_switch.sql | 1377 cash-only launch switch for order payment methods | server accepted instapay/vodafone_cash/wallet despite cash-only launch; applied on staging, staging set to {cash} | fixed
 2026-12-13 | supabase/rollback/1377_order_payment_methods_switch_rollback.sql | 1377 cash-only launch switch for order payment methods | server accepted instapay/vodafone_cash/wallet despite cash-only launch; applied on staging, staging set to {cash} | fixed
 2026-12-13 | supabase/tests/1377_order_payment_methods_switch_test.sql | 1377 cash-only launch switch for order payment methods | server accepted instapay/vodafone_cash/wallet despite cash-only launch; applied on staging, staging set to {cash} | fixed
+2026-12-13 | supabase/migrations/1377_order_payment_methods_switch.sql | customer order payment switch | scope stated: top-ups, licences, POS not covered | fixed
+2026-12-13 | supabase/tests/1377_order_payment_methods_switch_test.sql | pgTAP for 1377 | added scope assertion (trigger only on orders) | fixed

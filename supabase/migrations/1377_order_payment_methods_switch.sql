@@ -30,7 +30,9 @@ ALTER TABLE public.platform_settings
            OR order_payment_methods <@ ARRAY['cash','card','wallet','instapay','vodafone_cash']::text[]);
 
 COMMENT ON COLUMN public.platform_settings.order_payment_methods IS
-  'Payment methods an order may be created with. NULL = no restriction. Launch value: {cash}.';
+  'Payment methods a customer order (public.orders) may use. NULL = no restriction. Launch value: {cash}. '
+  'Scope is customer orders only: merchant/captain wallet top-ups (topup_requests, wallet_funding_requests), '
+  'cashier licence purchases and POS sales live in other tables and are never checked against this list.';
 
 CREATE OR REPLACE FUNCTION public._order_payment_method_enabled(p_method text)
 RETURNS boolean

@@ -100,33 +100,30 @@ namespace Delwaqty.Pos.Wpf
 
         private void AddAmount(string method)
         {
-            var remainder = _sale.Total - _sale.Payments.Sum(p => p.Amount);
+            var remainder = PaymentTender.Remainder(_sale.Total, _sale.Payments.Sum(p => p.Amount));
             if (remainder <= 0) return;
             var amount = InputDialog.AskAmount(this, ReceiptBuilder.MethodLabel(method),
                 "المبلغ (" + ReceiptBuilder.MethodLabel(method) + "):", MoneyText.Money(remainder));
-            if (!amount.HasValue || amount.Value <= 0) return;
-            var tendered = amount.Value;
-            if (method == "cash" && tendered > remainder)
+            if (!amount.HasValue) return;
+            // The rules - what is recorded, how much change, which methods may not give change -
+            // live in PaymentTender, in Pos.Core, where a test can reach them. This method is the
+            // wiring: ask, show, record.
+            var decision = PaymentTender.Decide(method, amount.Value, remainder);
+            if (!decision.Accept)
             {
-                // Cash handed over exceeds what is due: record only the amount due
-                // (the server rejects overpayment) and tell the cashier the change.
-                var change = Math.Round(tendered - remainder, 2, MidpointRounding.AwayFromZero);
-                MessageBox.Show(this, "الباقي للعميل: " + MoneyText.Money(change), "الدفع",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
-                tendered = remainder;
-            }
-            else if (method != "cash" && tendered > remainder)
-            {
-                // A transfer, a card or a deferred amount never gives change:
-                // an overpayment here used to reach Close() and die there with
-                // an English error. Refuse it at entry, in Arabic, before
-                // anything is recorded.
-                MessageBox.Show(this, "المبلغ أكبر من المطلوب (" + MoneyText.Money(remainder) +
-                    "). التحويل والكارت والآجل لا يرجّعوا باقي — اكتب المبلغ المطلوب بالظبط.",
-                    "الدفع", MessageBoxButton.OK, MessageBoxImage.Warning);
+                if (!decision.Silent)
+                {
+                    MessageBox.Show(this, decision.RefusalAr, "الدفع",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
                 return;
             }
-            try { _sale.AddPayment(method, tendered); }
+            if (decision.Change > 0)
+            {
+                MessageBox.Show(this, "الباقي للعميل: " + MoneyText.Money(decision.Change), "الدفع",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            try { _sale.AddPayment(method, decision.RecordedAmount); }
             catch (ArgumentException ex)
             {
                 MessageBox.Show(this, ex.Message, "الدفع", MessageBoxButton.OK, MessageBoxImage.Warning);

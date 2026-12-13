@@ -83,22 +83,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets(
-    'a cash sale with an invalid tendered amount is still refused',
-    (tester) async {
-      usePhone(tester);
-      await typeStaleInvalidTendered(tester);
+  testWidgets('a cash sale with an invalid tendered amount is still refused', (
+    tester,
+  ) async {
+    usePhone(tester);
+    await typeStaleInvalidTendered(tester);
 
-      await tester.tap(find.text('تحصيل'));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('تحصيل'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
 
-      expect(
-        find.textContaining('أدخل مبلغًا صالحًا'),
-        findsOneWidget,
-      );
-    },
-  );
+    expect(find.textContaining('أدخل مبلغًا صالحًا'), findsOneWidget);
+  });
 
   testWidgets(
     'an instapay sale is not blocked by a stale invalid tendered amount',
@@ -109,9 +105,9 @@ void main() {
       // Switch to instapay: the cash-received field leaves the screen, so
       // its stale invalid text must not block the sale with a message
       // pointing at a field that is no longer visible (HOLD on #1932).
-      await tester.ensureVisible(find.text('نقداً'));
+      await tester.ensureVisible(find.byType(DropdownButtonFormField<String>));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('نقداً'));
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('إنستا باي').last);
       await tester.pumpAndSettle();
@@ -134,14 +130,12 @@ void main() {
       await tester.tap(find.text('تحصيل'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
 
       // The sale proceeds past the amount guard to the RPC, which cannot
       // run in this test (Supabase is not initialized) and surfaces as a
       // sale failure — never as the invalid-amount refusal.
-      expect(
-        find.textContaining('أدخل مبلغًا صالحًا'),
-        findsNothing,
-      );
+      expect(find.textContaining('أدخل مبلغًا صالحًا'), findsNothing);
       expect(find.textContaining('فشل البيع'), findsOneWidget);
     },
   );

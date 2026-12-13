@@ -159,8 +159,7 @@ String _normalize(String raw) {
   return null;
 }
 
-bool _isFraction(String s) =>
-    (s.length == 1 || s.length == 2) && _isDigits(s);
+bool _isFraction(String s) => (s.length == 1 || s.length == 2) && _isDigits(s);
 
 bool _isDigits(String s) {
   if (s.isEmpty) return false;

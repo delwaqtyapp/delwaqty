@@ -1,0 +1,6 @@
+{
+ "schema": 1,
+ "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
+ "updated_at": null,
+ "files": {}
+}

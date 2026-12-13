@@ -764,6 +764,126 @@ def _statement_start(toks: Sequence[Token], index: int) -> int:
     return i
 
 
+# Words that end the type run of a declaration: a statement starting with one of
+# these is not `name type := ...`, however many words follow it.
+_NOT_TYPE_WORDS = frozenset(("then", "else", "elsif", "case", "when", "select", "if",
+                             "loop", "begin", "end", "return", "execute", "exception",
+                             "declare", "into", "from", "where", "exit", "continue",
+                             "raise", "perform", "assert"))
+
+# Words that are never a variable reference inside a replace() source: keywords,
+# literals in word form, and the parameterless functions Postgres spells as words.
+_NOT_VARIABLES = frozenset(("case", "when", "then", "else", "end", "and", "or", "not",
+                            "in", "is", "null", "true", "false", "between", "like",
+                            "ilike", "exists", "select", "from", "where", "as",
+                            "distinct", "all", "any", "some", "collate", "escape",
+                            "similar", "to", "isnull", "notnull", "current_date",
+                            "current_time", "current_timestamp", "localtime",
+                            "localtimestamp", "current_user", "session_user", "user"))
+
+
+def _assign_rhs(toks: Sequence[Token], outer: int) -> Optional[int]:
+    """Index just past the := of the assignment starting at `outer`, or None.
+
+    Two shapes assign: `v_src := ...` and a declaration default, `v_src text := ...`,
+    where the type sits between the variable and the :=. Reading only the first
+    shape missed every declaration default and reported its rewrites as zero pairs.
+    The type run is words, a qualified name, array brackets, and a parenthesised
+    size like varchar(10); a "(" holding anything else is a call, and a statement
+    keyword ends the run, so `IF v_x THEN` and `EXECUTE replace(...)` never read
+    as declarations.
+    """
+    if toks[outer].kind != WORD:
+        return None
+    if (outer + 1 < len(toks) and toks[outer + 1].kind == PUNCT
+            and toks[outer + 1].value == ":="):
+        return outer + 2
+    words = 0
+    i = outer + 1
+    while i < len(toks) and i <= outer + 12:
+        token = toks[i]
+        if token.kind == PUNCT and token.value == ":=":
+            return i + 1 if words else None
+        if token.kind == WORD:
+            if token.value.lower() in _NOT_TYPE_WORDS:
+                return None
+            words += 1
+            i += 1
+            continue
+        if token.kind == PUNCT and token.value in (".", "[", "]"):
+            i += 1
+            continue
+        if token.kind == PUNCT and token.value == "(":
+            try:
+                close = _match_paren(toks, i)
+            except SqlBodyError:
+                return None
+            if any(toks[j].kind != PUNCT
+                   or not (toks[j].value == ","
+                           or toks[j].value.replace(".", "").isdigit())
+                   for j in range(i + 1, close)):
+                return None
+            i = close + 1
+            continue
+        return None
+    return None
+
+
+def _write_at(toks: Sequence[Token], outer: int) -> Optional[str]:
+    """The write starting at `outer`: "assign", "select", or None.
+
+    A SELECT directly inside "(" is a subquery, not the statement the value lands
+    in, so it is not a write here: the walk must hop its "(" to the assignment
+    around it. A statement SELECT has a boundary - an opener, a semicolon, the
+    start of the text - in front of it, never a "(".
+    """
+    if _is_word(toks[outer], "select"):
+        if (outer > 0 and toks[outer - 1].kind == PUNCT
+                and toks[outer - 1].value == "("):
+            return None
+        return "select"
+    if _assign_rhs(toks, outer) is not None:
+        return "assign"
+    return None
+
+
+def _source_is_variable(toks: Sequence[Token], call_open: int) -> bool:
+    """True when a replace() rewrites a variable, not a generated value.
+
+    454 strips the dashes from gen_random_uuid()::text inside substr() and lpad():
+    generation, whose source names no variable. The same wrapper depth around
+    replace(v_src, ...) truncates and pads a body. Depth cannot tell the two
+    apart; the source can. A variable reference is a word that is no keyword, no
+    function name (a word before "("), no type (a word after :: or before a
+    string literal), and no schema name (a word before ".", whose field decides).
+    """
+    args = _split_arguments(toks, call_open)
+    if len(args) != 3:
+        return False
+    start, end = args[0]
+    for i in range(start, end):
+        token = toks[i]
+        if token.kind != WORD or token.value.lower() in _NOT_VARIABLES:
+            continue
+        prev = toks[i - 1] if i > 0 else None
+        nxt = toks[i + 1] if i + 1 < end else None
+        if prev is not None and prev.kind == PUNCT and prev.value == "::":
+            continue
+        if nxt is not None and nxt.kind == PUNCT and nxt.value == "(":
+            continue
+        if nxt is not None and nxt.kind in (STRING_TOKEN, LITERAL):
+            continue
+        if prev is not None and prev.kind == PUNCT and prev.value == ".":
+            base = toks[i - 2] if i >= 2 else None
+            if base is not None and base.kind == PUNCT and base.value == "::":
+                continue
+            return True
+        if nxt is not None and nxt.kind == PUNCT and nxt.value == ".":
+            continue
+        return True
+    return False
+
+
 def _enclosing_write(toks: Sequence[Token], index: int,
                      hop_parens: bool) -> Tuple[Optional[str], int]:
     """(kind, outer): the write enclosing toks[index], hopping over CASE branches.
@@ -778,15 +898,25 @@ def _enclosing_write(toks: Sequence[Token], index: int,
     CASE is nested in, stopping at a measuring call, whose result is a number
     and not a body - reaches the statement the value actually lands in.
 
-    hop_parens is False from inside an expression: a replace() nested deep in
-    one - 454 strips the dashes from a generated uuid inside substr(), casts
-    and lpad() - is generation, not a rewrite this module follows, and hopping
-    its grouping parens to the assignment would refuse it. From a branch the
-    "(" is the CASE's own nesting, so it hops; a "(" a branch opens directly,
-    `ELSE (upper(replace(...)))`, hops either way.
+    The write at each landing is checked before hopping further. When the
+    assignment is itself the first statement of an IF, ELSIF, statement-CASE or
+    EXCEPTION branch, the walk lands on it with a THEN or ELSE in front of it;
+    hopping first jumped over that assignment into the enclosing IF or CASE and
+    reported zero pairs for a rewrite one level in.
+
+    hop_parens is False for the shallow walk from inside an expression: it hops
+    only a "(" a branch opens directly, `ELSE (upper(replace(...)))`. The deep
+    walk hops every "(", and its caller refuses only when the replace() source
+    is a variable - 454's generated uuid stays generation at any depth, while a
+    body variable wrapped twice refuses like one wrapped once.
     """
     outer = _statement_start(toks, index)
-    while outer > 0:
+    while True:
+        kind = _write_at(toks, outer)
+        if kind is not None:
+            return kind, outer
+        if outer == 0:
+            return None, outer
         prev = toks[outer - 1]
         if prev.kind == WORD and prev.value.lower() in ("then", "else"):
             outer = _statement_start(toks, outer - 1)
@@ -798,16 +928,10 @@ def _enclosing_write(toks: Sequence[Token], index: int,
                 return None, outer
             if not hop_parens and not (wrapper is not None and wrapper.kind == WORD
                                        and wrapper.value.lower() in ("then", "else")):
-                break
+                return None, outer
             outer = _statement_start(toks, outer - 1)
             continue
-        break
-    if (toks[outer].kind == WORD and outer + 1 < len(toks)
-            and toks[outer + 1].kind == PUNCT and toks[outer + 1].value == ":="):
-        return "assign", outer
-    if _is_word(toks[outer], "select"):
-        return "select", outer
-    return None, outer
+        return None, outer
 
 
 def _refuse_branch_rewrite(toks: Sequence[Token], call_open: int, text: str, var: str):
@@ -817,6 +941,17 @@ def _refuse_branch_rewrite(toks: Sequence[Token], call_open: int, text: str, var
         "the result yourself"
         % (_line_col(text, toks[call_open - 1].start), var,
            "%s := replace(%s, ...)" % (var, var)))
+
+
+def _refuse_wrapped_rewrite(toks: Sequence[Token], call_open: int, text: str,
+                            wrapper: Optional[Token], var: str):
+    raise SqlBodyError(
+        "the replace() at %s is wrapped in %s() inside a statement assigned to "
+        "%r, which this module cannot read as a rewrite; write it as a plain "
+        "%r statement or pin the result yourself"
+        % (_line_col(text, toks[call_open - 1].start),
+           wrapper.value if wrapper is not None else "another call",
+           var, "%s := replace(%s, ...)" % (var, var)))
 
 
 def _refuse_if_stored_by_select_into(toks: Sequence[Token], call_open: int, text: str):
@@ -864,20 +999,24 @@ def _rewrite_target(toks: Sequence[Token], call_open: int, text: str = "") -> Op
             if wrapper is not None and wrapper.kind == WORD \
                     and wrapper.value.lower() in ("then", "else"):
                 _refuse_branch_rewrite(toks, call_open, text, toks[enclosing].value)
-            raise SqlBodyError(
-                "the replace() at %s is wrapped in %s() inside a statement assigned to "
-                "%r, which this module cannot read as a rewrite; write it as a plain "
-                "%r statement or pin the result yourself"
-                % (_line_col(text, toks[call_open - 1].start),
-                   wrapper.value if wrapper is not None else "another call",
-                   toks[enclosing].value,
-                   "%s := replace(%s, ...)" % (toks[enclosing].value, toks[enclosing].value)))
+            _refuse_wrapped_rewrite(toks, call_open, text, wrapper, toks[enclosing].value)
         if kind == "select":
             _refuse_if_stored_by_select_into(toks, call_open, text)
+            return None
+        # Deeper than one wrapper, the shallow walk stops at the next "(" and the
+        # assignment is never reached. Hop every "(" - a measuring call still
+        # stops the walk - and let the source decide: a body variable wrapped
+        # twice is the rewrite one wrapper refuses, while 454's generated uuid
+        # is generation at any depth and stays neither pair nor refusal.
+        kind, enclosing = _enclosing_write(toks, start - 1, hop_parens=True)
+        if kind == "assign" and _source_is_variable(toks, call_open):
+            _refuse_wrapped_rewrite(toks, call_open, text, wrapper, toks[enclosing].value)
+        if kind == "select" and _source_is_variable(toks, call_open):
+            _refuse_if_stored_by_select_into(toks, call_open, text)
         return None
-    if (toks[start].kind == WORD and start + 1 < len(toks)
-            and toks[start + 1].kind == PUNCT and toks[start + 1].value == ":="):
-        head = start + 2
+    rhs = _assign_rhs(toks, start)
+    if rhs is not None:
+        head = rhs
         while head < len(toks) and _is_word(toks[head], "replace"):
             if head + 1 >= len(toks) or not (toks[head + 1].kind == PUNCT
                                              and toks[head + 1].value == "("):
@@ -914,9 +1053,32 @@ def _nested(toks: Sequence[Token], index: int, calls: Sequence[Tuple[int, int]])
     return False
 
 
+def _plain_variable(toks: Sequence[Token], span: Tuple[int, int]) -> bool:
+    """True when toks[span] is one variable and nothing else."""
+    if span[1] - span[0] != 1:
+        return False
+    token = toks[span[0]]
+    return token.kind == QUOTED_IDENT or (token.kind == WORD
+                                          and token.value.lower() not in _NOT_VARIABLES)
+
+
+def _replace_chain(toks: Sequence[Token], span: Tuple[int, int]) -> bool:
+    """True when toks[span] is exactly one replace() call, with nothing after it."""
+    return (span[1] - span[0] >= 2 and _is_word(toks[span[0]], "replace")
+            and toks[span[0] + 1].kind == PUNCT and toks[span[0] + 1].value == "("
+            and _match_paren(toks, span[0] + 1) == span[1] - 1)
+
+
 def _pairs_in_call(expr: "_Expression", toks: Sequence[Token],
-                   open_index: int) -> List[Pair]:
-    """Pairs from one replace() call, and from any replace() nested as its first argument."""
+                   open_index: int, text: str = "", var: str = "") -> List[Pair]:
+    """Pairs from one replace() call, and from any replace() nested as its first argument.
+
+    The first argument is the body being rewritten, so it must read as one: a
+    plain variable, or a plain replace() chain rooted at one. Anything else -
+    a CASE, an upper(), a concatenation - transforms the body before this call
+    rewrites it, and emitting this call's pair alone hands every caller a digest
+    computed from an incomplete pair list, reported as if it were complete.
+    """
     args = _split_arguments(toks, open_index)
     if len(args) != 3:
         raise SqlBodyError("replace() takes three arguments, found %d (offset %d)"
@@ -924,9 +1086,17 @@ def _pairs_in_call(expr: "_Expression", toks: Sequence[Token],
     pairs: List[Pair] = []
     # A chain `replace(replace(body, a, b), c, d)` is two rewrites, in that order.
     first = args[0]
-    if first[1] - first[0] >= 2 and _is_word(toks[first[0]], "replace") \
-            and toks[first[0] + 1].kind == PUNCT and toks[first[0] + 1].value == "(":
-        pairs.extend(_pairs_in_call(expr, toks, first[0] + 1))
+    if _replace_chain(toks, first):
+        pairs.extend(_pairs_in_call(expr, toks, first[0] + 1, text, var))
+    elif not _plain_variable(toks, first):
+        raise SqlBodyError(
+            "the replace() at %s has a first argument this module cannot read as "
+            "the body it rewrites: it is not a plain variable or a plain "
+            "replace() chain of one, so the pairs from this call would be "
+            "incomplete; write it as a plain %r statement or pin the result yourself"
+            % (_line_col(text, toks[open_index - 1].start) if text
+               else "offset %d" % toks[open_index].start,
+               "%s := replace(%s, ...)" % (var, var) if var else "v_src := replace(v_src, ...)"))
     anchor = expr.value(*args[1])
     replacement = expr.value(*args[2])
     pairs.append(Pair(anchor, replacement,
@@ -950,9 +1120,10 @@ def replace_pairs(do_block: str) -> List[Pair]:
     for open_index, _ in calls:
         if _nested(toks, open_index, calls):
             continue
-        if _rewrite_target(toks, open_index, do_block) is None:
+        target = _rewrite_target(toks, open_index, do_block)
+        if target is None:
             continue
-        pairs.extend(_pairs_in_call(expr, toks, open_index))
+        pairs.extend(_pairs_in_call(expr, toks, open_index, do_block, target))
     return pairs
 
 

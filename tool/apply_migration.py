@@ -1917,8 +1917,52 @@ def self_test():
              refused(lambda: load_dependencies(man)))
         case("a missing manifest is a refusal",
              refused(lambda: load_dependencies(d / "absent.txt")))
+
+        # The other half of the absent-dependency case. Above: the manifest
+        # tolerates a declaration naming a file that is not here and reports it as
+        # a problem rather than refusing the whole manifest. Here: the gate refuses
+        # the run that applies the migration which declares it. That is the branch
+        # that decides whether a fresh build trips on a dependency that has since
+        # been removed from the tree, and it is decided before the registry or the
+        # object probe is consulted, so history cannot change the answer.
+        man.write_text("851 requires 999\n", encoding="utf-8")
+        declared_absent, problems_absent = load_dependencies(man)
+
+        class _NoRows(object):
+            def read_only_rows(self, sql):
+                return []
+
+            def rows(self, sql):
+                return []
+
+        class _Run(object):
+            """Only what check_dependencies reads: the version, for the gate, and
+            the name, for the message it prints when it refuses."""
+
+            def __init__(self, version):
+                self.version = version
+                self.name = version + "_b.sql"
+
+        case("a declaration naming a file that is not here refuses the run that "
+             "applies it",
+             check_dependencies(_NoRows(), [_Run("851")], declared_absent,
+                                problems_absent, probe=False) == 1)
     finally:
         globals()["MIGRATIONS_DIR"] = saved_dir
+
+    # The repository's own manifest, parsed by the real parser against the real
+    # directory. Every case above writes a temp file, so until this one nothing
+    # guarded the file every migration PR edits: a header edit that broke the
+    # parser would be caught only by whoever remembered to re-parse by hand, and
+    # that habit is what stalled this chain at 877.
+    # Refusals only. Known problems are not asserted here: 519 declares 518, which
+    # was added and later removed from the tree, and a case that pinned that would
+    # break on the day 518 comes back for a good reason.
+    real_declared, _real_problems = load_dependencies(DEPENDENCIES_FILE)
+    case("the repository's own DEPENDENCIES.txt parses without a refusal",
+         isinstance(real_declared, dict))
+    case("the repository's own DEPENDENCIES.txt declares at least one dependency",
+         len(real_declared) > 0)
 
     dep_object = ("849", "function", "public", "f", None)
     case("a recorded dependency is satisfied",

@@ -1,9 +1,11 @@
 -- 1289 rollback, executed once: the read-backs are taken from the run, not from the file.
 --
--- The rollback for 1289 has never been run anywhere. It is 321 lines of anchored body surgery, two
--- function drops, one function create, seven constraint drops and ten column drops, and until it
--- runs the only thing known about it is that it reads correctly. This file runs it, against a
--- database the chain built, inside one transaction, and then asks the catalog and the table what
+-- The rollback for 1289 had never been run anywhere until this file existed, and nothing else in
+-- the tree runs it: the filename appears in exactly two places, the include below and the ROLLBACK:
+-- pointer in 1289's own migration, and a pointer does not execute. It is 288 lines of anchored body
+-- surgery, two function drops, one function create, seven constraint drops and ten column drops, and
+-- until it runs the only thing known about it is that it reads correctly. This file runs it, against
+-- a database the chain built, inside one transaction, and then asks the catalog and the table what
 -- the database actually looks like.
 --
 -- Why the read-backs are written here rather than in the rollback file: the rollback file's own pin
@@ -15,6 +17,11 @@
 -- The behavioural pair is the point of the file: a settled row with a difference and no resolution
 -- is refused before the rollback and accepted after it. A constraint that is dropped and one that
 -- is merely renamed look identical to a name lookup, and only the behaviour tells them apart.
+--
+-- "Had never been run anywhere until this file existed" is history, not status. This file has run on
+-- every CI run since it landed, because the pgTAP job runs every .sql file under supabase/tests that
+-- exists, and it executes the rollback at the include below. A reader who takes the line above as a
+-- statement about now is reading a rollback that executes on every pull request.
 --
 -- Everything below rolls back, so this file leaves the database as it found it.
 

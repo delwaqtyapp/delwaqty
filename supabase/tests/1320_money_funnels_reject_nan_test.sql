@@ -11,7 +11,16 @@
 -- would pass with the abs form on the credit, which would let a negative credit through. The
 -- assertions below fail for either of those mistakes.
 --
--- UNEXECUTED. Nothing in this file has been run.
+-- WHAT HAS AND HAS NOT HAPPENED TO THIS FILE. Two claims, and both are true at
+-- once. It HAS been run: the pgTAP job runs every .sql file under supabase/tests
+-- because it exists, so this file ran in the job named "pgTAP RLS negative tests",
+-- against a database the migration chain built, at the head it ships on. It has
+-- NOT been run against production, and nothing in this file has touched a database
+-- outside a CI run. The line that used to stand here said "UNEXECUTED. Nothing in
+-- this file has been run", which was true when it was written and stopped being
+-- true at the first green run: a sentence about the state of the work is only true
+-- at the moment it is written, and every head after that is a chance for it to be
+-- false.
 BEGIN;
 
 DO $$

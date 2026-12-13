@@ -1,26 +1,30 @@
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Account types a customer can ask to become.
-enum WorkAccountType { driver, merchant, provider }
+enum WorkAccountType { driver, merchant, provider, areaAdmin }
 
 extension WorkAccountTypeX on WorkAccountType {
   String get code => switch (this) {
     WorkAccountType.driver => 'driver',
     WorkAccountType.merchant => 'merchant',
     WorkAccountType.provider => 'provider',
+    WorkAccountType.areaAdmin => 'area_admin',
   };
 
-  /// National ID photo is mandatory for captains and merchants only.
+  /// National ID photo is mandatory for everyone except providers.
   bool get needsIdCard => this != WorkAccountType.provider;
 
   String label(AppLocalizations l) => switch (this) {
     WorkAccountType.driver => l.workRequestTypeDriver,
     WorkAccountType.merchant => l.workRequestTypeMerchant,
     WorkAccountType.provider => l.workRequestTypeProvider,
+    WorkAccountType.areaAdmin => l.workWithUsAreaAdminTitle,
   };
 }
 
-/// Service codes accepted by submit_work_request (migration 474).
+/// Service codes accepted by submit_work_request (migration 474). The
+/// area-admin service is pinned server-side by submit_area_admin_request
+/// (migration 525); the form shows no service dropdown for that type.
 List<String> workServicesFor(WorkAccountType t) => switch (t) {
   WorkAccountType.driver => const ['motorcycle', 'tuk_tuk', 'tricycle', 'car'],
   WorkAccountType.merchant => const [
@@ -50,6 +54,7 @@ List<String> workServicesFor(WorkAccountType t) => switch (t) {
     'home_services',
     'other',
   ],
+  WorkAccountType.areaAdmin => const ['area_admin'],
 };
 
 String workServiceLabel(AppLocalizations l, String code) => switch (code) {
@@ -79,5 +84,6 @@ String workServiceLabel(AppLocalizations l, String code) => switch (code) {
   'doctor' => l.workSvcDoctor,
   'clinic' => l.workSvcClinic,
   'home_services' => l.workSvcHomeServices,
+  'area_admin' => l.workWithUsAreaAdminTitle,
   _ => l.workSvcOther,
 };

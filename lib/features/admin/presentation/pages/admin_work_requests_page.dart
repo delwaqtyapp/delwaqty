@@ -868,10 +868,18 @@ class _WorkRequestDetailSheetState
             _field(l10n.phone, phone, ltr: true),
             _field(
               l10n.workRequestFieldService,
-              (r['service']?.toString() ?? '').isEmpty
+              (r['service']?.toString() ?? '').isEmpty ||
+                      r['service']?.toString() == 'area_admin'
                   ? null
                   : workServiceLabel(l10n, r['service'].toString()),
             ),
+            if (r['account_type']?.toString() == 'area_admin')
+              _field(
+                l10n.workRequestFieldWhy,
+                (r['why_text']?.toString() ?? '').trim().isEmpty
+                    ? null
+                    : r['why_text'].toString(),
+              ),
             _field(
               l10n.workRequestSubmittedAt,
               _formatSubmitted(r['created_at']?.toString()),

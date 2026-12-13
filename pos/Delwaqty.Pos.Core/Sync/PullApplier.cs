@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using Delwaqty.Pos.Core.Catalog;
+using Delwaqty.Pos.Core.Licensing;
 
 namespace Delwaqty.Pos.Core.Sync
 {
@@ -49,6 +50,10 @@ namespace Delwaqty.Pos.Core.Sync
             public readonly List<string> Removed = new List<string>();
             /// <summary>Ids the server reported as hard-deleted and that left the cache (857).</summary>
             public readonly List<string> Tombstoned = new List<string>();
+            /// <summary>"id name" of each product whose import edits this pull would have
+            /// reverted, removed or tombstoned, and which were kept on this device instead
+            /// because the platform has not been told about them yet. Named, never silent.</summary>
+            public readonly List<string> KeptLocalEdits = new List<string>();
             /// <summary>True only when the response said ok:true. The pull cursor may be
             /// saved ONLY then: a pull that failed must be asked for again, not skipped.</summary>
             public bool Ok;
@@ -57,6 +62,10 @@ namespace Delwaqty.Pos.Core.Sync
             /// <summary>Arabic warning when a full pull came back empty and nothing was removed (858).</summary>
             public string Warning;
             public readonly List<PosCustomer> CustomerList = new List<PosCustomer>();
+            /// <summary>1355: the pharmacy-license verdict this pull carried, or null
+            /// when it carried none (an older server). The caller saves it only on
+            /// ok:true, next to the cursor, for the same reason.</summary>
+            public PharmacyLicenseState PharmacyLicense;
         }
 
         public static Summary Apply(string pullJson, RetailCatalogCache cache)
@@ -71,12 +80,17 @@ namespace Delwaqty.Pos.Core.Sync
         /// response says ok:true and carries a products array. An empty list over a
         /// non-empty cache removes nothing and raises Warning: a shop with a genuinely empty
         /// catalogue and a pull that broke must not look the same. Ids starting "local-"
-        /// (offline-created, not yet uploaded) are never removed. Callers must not call
+        /// (offline-created or import-created, not yet uploaded) are never removed, and
+        /// neither is a row carrying import edits (ImportOverride): its imported fields
+        /// are re-applied over the server row, and a tombstone for it is reported in
+        /// KeptLocalEdits instead of deleting goods the platform never received.
+        /// Callers must not call
         /// this at all on an error, a timeout or a retry after a failure.
         /// </summary>
         public static Summary Apply(string pullJson, RetailCatalogCache cache, bool fullPull)
         {
             var summary = new Summary();
+            var keptIds = new HashSet<string>();
             using (var doc = JsonDocument.Parse(pullJson))
             {
                 var root = doc.RootElement;
@@ -84,6 +98,26 @@ namespace Delwaqty.Pos.Core.Sync
                     summary.ServerTime = st.GetString();
 
                 var okFlag = root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.True;
+
+                // 1355: read the license verdict before the products, because it
+                // decides what a medicine row in this same pull may do. The
+                // verdict's own server_time is its verification moment, so it is
+                // fresh by construction here; the offline window runs from it.
+                var verifiedAt = PharmacyLicenseState.ParseVerifiedAt(summary.ServerTime, DateTimeOffset.UtcNow);
+                if (root.TryGetProperty("pharmacy_license", out var licEl) &&
+                    licEl.ValueKind == JsonValueKind.Object)
+                {
+                    summary.PharmacyLicense = new PharmacyLicenseState
+                    {
+                        Status = Str(licEl, "status"),
+                        Approved = licEl.TryGetProperty("approved", out var apprEl) &&
+                                   apprEl.ValueKind == JsonValueKind.True,
+                        ExpiresOn = PharmacyLicenseState.ParseExpiry(Str(licEl, "expires_at")),
+                        LastVerifiedAt = verifiedAt,
+                    };
+                }
+                var pharmacyLicensed = summary.PharmacyLicense != null &&
+                                       summary.PharmacyLicense.IsLicensed(verifiedAt);
                 var returned = new HashSet<string>();
                 var sawProducts = false;
                 if (root.TryGetProperty("products", out var products) &&
@@ -93,7 +127,28 @@ namespace Delwaqty.Pos.Core.Sync
                     foreach (var el in products.EnumerateArray())
                     {
                         returned.Add(Str(el, "id") ?? "");
-                        cache.Upsert(new RetailProduct
+                        // 1264: a pull older than the widened payload simply does not carry
+                        // these keys, and every one of them stays at its default rather than
+                        // being written as empty - the same rule the import keeps for a blank
+                        // cell. The unit is lowercased because the server's CHECK is exact and
+                        // "Kg" from a hand-edited row must not read as an unknown unit.
+                        var unit = Str(el, "unit");
+                        if (unit != null)
+                        {
+                            unit = unit.Trim().ToLowerInvariant();
+                            if (unit.Length == 0) unit = null;
+                        }
+                        var available = true;
+                        if (el.TryGetProperty("available", out var availEl) && availEl.ValueKind == JsonValueKind.False)
+                            available = false;
+                        // 1355: an older pull carries no is_medicine and the row
+                        // stays unflagged, the same default rule as 1264. The
+                        // server only sends a medicine row while the proof
+                        // holds; if one arrives without it, it lands flagged
+                        // and unavailable rather than sellable.
+                        var isMedicine = el.TryGetProperty("is_medicine", out var medEl) &&
+                                         medEl.ValueKind == JsonValueKind.True;
+                        var product = new RetailProduct
                         {
                             Id = Str(el, "id"),
                             Name = Str(el, "name"),
@@ -102,7 +157,34 @@ namespace Delwaqty.Pos.Core.Sync
                             Stock = Dec(el, "stock"),
                             Barcode = Str(el, "barcode"),
                             UpdatedAt = Str(el, "updated_at"),
-                        });
+                            Category = Str(el, "category"),
+                            Unit = unit,
+                            CompareAtPrice = Dec(el, "compare_at_price"),
+                            ImageUrl = Str(el, "image_url"),
+                            Sku = Str(el, "sku"),
+                            Available = available,
+                            IsMedicine = isMedicine,
+                        };
+                        // An import on this device edited this product and the
+                        // platform has not been told yet: the server row is the
+                        // older fact for the fields the import filled in, so they
+                        // are re-applied rather than reverted silently.
+                        if (!string.IsNullOrEmpty(product.Id))
+                        {
+                            var cachedRow = cache.ById(product.Id);
+                            if (cachedRow != null && ImportOverride.Has(cachedRow.ImportOverride))
+                            {
+                                if (ImportOverride.ApplyTo(product, cachedRow.ImportOverride))
+                                    AddKeptLocalEdit(summary, keptIds, product.Id, product.NameAr ?? product.Name);
+                                product.ImportOverride = cachedRow.ImportOverride;
+                            }
+                        }
+                        // The license verdict outranks an import edit too: a
+                        // medicine row this shop may not sell today is cached
+                        // flagged and unavailable, whatever the import said.
+                        if (product.IsMedicine && !pharmacyLicensed)
+                            product.Available = false;
+                        cache.Upsert(product);
                         summary.Products++;
                     }
                 }
@@ -127,6 +209,28 @@ namespace Delwaqty.Pos.Core.Sync
                         // tombstone is behind the cursor after this response, so nothing
                         // would ever put the product back.
                         if (returned.Contains(goneId)) continue;
+                        // Imported edits the platform never received outrank a
+                        // tombstone on this device: deleting the row would lose
+                        // the shop's goods with no record anywhere. Kept and named.
+                        var goneRow = cache.ById(goneId);
+                        if (goneRow != null && ImportOverride.Has(goneRow.ImportOverride))
+                        {
+                            AddKeptLocalEdit(summary, keptIds, goneId, goneRow.NameAr ?? goneRow.Name);
+                            continue;
+                        }
+                        // 1355: the server reports a medicine row as gone the
+                        // moment the license proof stops holding. The row is
+                        // kept, flagged unavailable, so receipts and stock
+                        // history keep their product; it returns to sale by
+                        // itself when a later pull carries it again. Named in
+                        // Removed, never silent.
+                        if (goneRow != null && goneRow.IsMedicine && !pharmacyLicensed)
+                        {
+                            goneRow.Available = false;
+                            cache.Upsert(goneRow);
+                            summary.Removed.Add(goneId + " " + (goneRow.NameAr ?? goneRow.Name ?? ""));
+                            continue;
+                        }
                         cache.Delete(goneId);
                         summary.Tombstoned.Add(goneId);
                     }
@@ -157,6 +261,24 @@ namespace Delwaqty.Pos.Core.Sync
                         {
                             if (string.IsNullOrEmpty(c.Id) || c.Id.StartsWith("local-", StringComparison.Ordinal)) continue;
                             if (returned.Contains(c.Id)) continue;
+                            // Not returned (unavailable on the server, or never
+                            // uploaded) but carrying import edits: removing it
+                            // would delete the shop's imported goods silently.
+                            if (ImportOverride.Has(c.ImportOverride))
+                            {
+                                AddKeptLocalEdit(summary, keptIds, c.Id, c.NameAr ?? c.Name);
+                                continue;
+                            }
+                            // 1355: a medicine row missing from a full pull
+                            // because the license proof stopped holding is
+                            // kept flagged, exactly as its tombstone is.
+                            if (c.IsMedicine && !pharmacyLicensed)
+                            {
+                                c.Available = false;
+                                cache.Upsert(c);
+                                summary.Removed.Add(c.Id + " " + (c.NameAr ?? c.Name ?? ""));
+                                continue;
+                            }
                             cache.Delete(c.Id);
                             summary.Removed.Add(c.Id + " " + (c.NameAr ?? c.Name ?? ""));
                         }
@@ -192,6 +314,18 @@ namespace Delwaqty.Pos.Core.Sync
                 }
             }
             return summary;
+        }
+
+        /// <summary>One kept product is named once, however many of this
+        /// pull's lists tried to take it: a tombstoned import edit in a full
+        /// pull is also missing from the returned list, and counting it at
+        /// the tombstone and again in the removal sweep doubled the number
+        /// the screen reports (code HOLD on #1850, smaller note).</summary>
+        private static void AddKeptLocalEdit(Summary summary, HashSet<string> keptIds,
+            string id, string name)
+        {
+            if (id == null || !keptIds.Add(id)) return;
+            summary.KeptLocalEdits.Add(id + " " + (name ?? ""));
         }
 
         private static string Str(JsonElement el, string name)

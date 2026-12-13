@@ -43,6 +43,31 @@ void main() {
     expect(color, theme.colorScheme.primary);
   });
 
+  testWidgets('vertical pill puts the label under the icon', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => NavPillButton(
+              label: 'الرئيسية',
+              icon: Icons.home_rounded,
+              isSelected: true,
+              labelVisible: true,
+              vertical: true,
+              onTap: () {},
+              colorScheme: Theme.of(context).colorScheme,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final icon = tester.getRect(find.byIcon(Icons.home_rounded));
+    final label = tester.getRect(find.text('الرئيسية'));
+    expect(label.top, greaterThanOrEqualTo(icon.bottom - 1));
+  });
+
   testWidgets('unselected pill stays onSurfaceVariant in both modes', (
     tester,
   ) async {

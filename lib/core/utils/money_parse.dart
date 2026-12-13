@@ -25,7 +25,8 @@
 /// `1.200` is a two-decimal amount typed with a trailing zero and the
 /// separator was typed to group. `12,345` and `1.234` are refused, as
 /// are zero (unless [parseMoneyAmount] is told zero is a real amount),
-/// negatives, letters, inner spaces and anything else. Two or more
+/// negatives, letters, inner spaces, a separator inside a thousands
+/// group (`1.0,000.50`) and anything else. Two or more
 /// separators in valid groups cannot be a fraction, so `1,234,567`
 /// reads as thousands without the trailing-zero condition.
 ///
@@ -48,6 +49,14 @@ double? parseMoneyAmount(String raw, {bool allowZero = false}) {
   final parts = _splitAmount(text);
   if (parts == null) return null;
   final (intDigits, fracDigits) = parts;
+
+  // Every path that builds digits must hand int.parse digits only: a
+  // separator left inside a group is a refusal, never a throw. A throw
+  // here would crash the build of any field that parses while typing.
+  if (!_isDigits(intDigits) ||
+      (fracDigits.isNotEmpty && !_isDigits(fracDigits))) {
+    return null;
+  }
 
   // Nine significant digits of pounds is beyond every cap the server
   // sets; more is a typing accident, refused rather than rounded.
@@ -148,7 +157,16 @@ String _normalize(String raw) {
   return null;
 }
 
-bool _isFraction(String s) => s.length == 1 || s.length == 2;
+bool _isFraction(String s) =>
+    (s.length == 1 || s.length == 2) && _isDigits(s);
+
+bool _isDigits(String s) {
+  if (s.isEmpty) return false;
+  for (final c in s.runes) {
+    if (c < 0x30 || c > 0x39) return false;
+  }
+  return true;
+}
 
 /// The digits of [text] read as thousands groups separated by [sep]:
 /// a first group of one to three digits, then groups of exactly three.
@@ -158,6 +176,12 @@ String? _thousandsDigits(String text, String sep) {
   if (text.isEmpty) return null;
   final groups = text.split(sep);
   if (groups.first.isEmpty || groups.first.length > 3) return null;
+  // A group holding the other separator ('1.0' in '1.0,000.50') is not a
+  // thousands group: joining it would build '1.0000' and int.parse would
+  // throw instead of the amount being refused.
+  for (final g in groups) {
+    if (!_isDigits(g)) return null;
+  }
   for (final g in groups.skip(1)) {
     if (g.length != 3) return null;
   }

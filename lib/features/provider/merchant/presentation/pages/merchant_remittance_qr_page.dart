@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 
@@ -32,8 +33,15 @@ class _MerchantRemittanceQrPageState
   }
 
   Future<void> _create() async {
-    final amount = double.tryParse(_amountController.text.trim());
-    if (amount == null || amount <= 0 || _busy) return;
+    if (_busy) return;
+    // The shared money parser, like every other amount field: a grouped
+    // amount ('1,000') reads as typed, and a refused amount says so
+    // instead of silently doing nothing or passing three decimals on.
+    final amount = parseMoneyAmount(_amountController.text);
+    if (amount == null) {
+      setState(() => _error = AppLocalizations.of(context).enterValidAmount);
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;

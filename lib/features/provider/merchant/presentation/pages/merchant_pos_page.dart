@@ -159,8 +159,13 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
       ];
       final discount = parseMoneyAmount(_discountCtrl.text, allowZero: true);
       final tendered = parseMoneyAmount(_tenderedCtrl.text, allowZero: true);
+      // The cash-received field only exists for a cash sale; validating
+      // its stale text on a transfer sale would block the sale over a
+      // field the cashier can no longer see to correct.
       if ((_discountCtrl.text.trim().isNotEmpty && discount == null) ||
-          (_tenderedCtrl.text.trim().isNotEmpty && tendered == null)) {
+          (_paymentMethod == 'cash' &&
+              _tenderedCtrl.text.trim().isNotEmpty &&
+              tendered == null)) {
         ScaffoldMessenger.of(
           context,
         ).showTrackedSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));

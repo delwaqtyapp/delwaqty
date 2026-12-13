@@ -6573,6 +6573,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bookingErrorRetry => 'An error occurred. Please try again.';
 
   @override
+  String get bookingSlotPassed =>
+      'This time has already passed. Choose a later time.';
+
+  @override
+  String get bookingSlotTaken =>
+      'This time was just booked. Choose another time.';
+
+  @override
+  String get bookingProviderUnavailable =>
+      'This provider isn\'t taking bookings right now. Choose another provider.';
+
+  @override
+  String get reservationsUnavailable =>
+      'This restaurant isn\'t taking table reservations right now.';
+
+  @override
   String get reservations => 'Reservations';
 
   @override

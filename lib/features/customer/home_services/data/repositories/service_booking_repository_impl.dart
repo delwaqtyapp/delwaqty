@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:delwaqty/core/errors/booking_refusal.dart';
 import 'package:delwaqty/core/errors/commission_rate_reporting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -126,7 +127,7 @@ class ServiceBookingRepositoryImpl implements ServiceBookingRepository {
     );
     final map = res as Map<String, dynamic>;
     if (map['ok'] != true) {
-      throw StateError('create_service_booking: ${map['code']}');
+      throw BookingRefusal('${map['code']}');
     }
     return ServiceBooking.fromJson(
       Map<String, dynamic>.from(map['booking'] as Map),

@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/errors/booking_refusal.dart';
+import 'package:delwaqty/core/errors/booking_refusal_text.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -51,6 +53,14 @@ class _RestaurantReservationPageState
   final _specialRequestsController = TextEditingController();
   bool _isSubmitting = false;
 
+  ({String merchantId, DateTime date, int partySize, String? branchId})
+  get _slotsKey => (
+    merchantId: widget.merchantId,
+    date: _selectedDate,
+    partySize: _partySize,
+    branchId: _selectedBranch?.id,
+  );
+
   @override
   void dispose() {
     _specialRequestsController.dispose();
@@ -62,14 +72,7 @@ class _RestaurantReservationPageState
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final branchesAsync = ref.watch(_branchesProvider(widget.merchantId));
-    final slotsAsync = ref.watch(
-      _slotsProvider((
-        merchantId: widget.merchantId,
-        date: _selectedDate,
-        partySize: _partySize,
-        branchId: _selectedBranch?.id,
-      )),
-    );
+    final slotsAsync = ref.watch(_slotsProvider(_slotsKey));
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.reserveATable)),
@@ -492,7 +495,16 @@ class _RestaurantReservationPageState
       }
     } catch (e) {
       if (mounted) {
-        AppSnackbar.error(context, message: AppLocalizations.of(context).error);
+        final l10n = AppLocalizations.of(context);
+        AppSnackbar.error(
+          context,
+          message: bookingRefusalText(e, l10n, fallback: l10n.error),
+        );
+        if (e is BookingRefusal &&
+            (e.code == 'SLOT_TAKEN' || e.code == 'PAST_SLOT')) {
+          setState(() => _selectedSlot = null);
+          ref.invalidate(_slotsProvider(_slotsKey));
+        }
       }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);

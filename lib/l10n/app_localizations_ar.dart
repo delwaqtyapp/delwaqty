@@ -6530,6 +6530,19 @@ class AppLocalizationsAr extends AppLocalizations {
   String get bookingErrorRetry => 'حدث خطأ. حاول مرة أخرى.';
 
   @override
+  String get bookingSlotPassed => 'هذا الموعد مضى. اختر موعدًا لاحقًا.';
+
+  @override
+  String get bookingSlotTaken => 'هذا الموعد اتحجز للتو. اختر موعدًا آخر.';
+
+  @override
+  String get bookingProviderUnavailable =>
+      'مقدم الخدمة لا يستقبل حجوزات الآن. اختر مقدم خدمة آخر.';
+
+  @override
+  String get reservationsUnavailable => 'المطعم لا يستقبل حجز طاولات الآن.';
+
+  @override
   String get reservations => 'الحجوزات';
 
   @override

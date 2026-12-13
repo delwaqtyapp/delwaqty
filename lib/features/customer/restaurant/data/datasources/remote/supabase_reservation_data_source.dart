@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/core/errors/booking_refusal.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/entities/reservation.dart';
 
@@ -8,9 +9,15 @@ final supabaseReservationDataSourceProvider =
       return SupabaseReservationDataSource(ref.watch(supabaseClientProvider));
     });
 
+String reservationInstantParam(DateTime t) => t.toUtc().toIso8601String();
+
+DateTime parseReservationInstant(String raw) => DateTime.parse(raw).toLocal();
+
 class SupabaseReservationDataSource {
-  SupabaseReservationDataSource(this._client);
+  SupabaseReservationDataSource(this._client, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
   final SupabaseClient _client;
+  final DateTime Function() _clock;
 
   String? get _userId => _client.auth.currentUser?.id;
 
@@ -20,7 +27,7 @@ class SupabaseReservationDataSource {
     merchantId: row['merchant_id'] as String,
     branchId: row['branch_id'] as String?,
     partySize: row['party_size'] as int,
-    reservationTime: DateTime.parse(row['reservation_time'] as String),
+    reservationTime: parseReservationInstant(row['reservation_time'] as String),
     specialRequests: row['special_requests'] as String?,
     tableNumber: row['table_number'] as String?,
     durationMinutes: row['duration_minutes'] as int? ?? 120,
@@ -28,7 +35,7 @@ class SupabaseReservationDataSource {
       (s) => s.name == row['status'],
       orElse: () => ReservationStatus.pending,
     ),
-    createdAt: DateTime.parse(row['created_at'] as String),
+    createdAt: parseReservationInstant(row['created_at'] as String),
   );
 
   Future<List<Reservation>> getReservations(
@@ -81,7 +88,9 @@ class SupabaseReservationDataSource {
       'create_reservation',
       params: {
         'p_merchant_id': reservation.merchantId,
-        'p_reservation_time': reservation.reservationTime.toIso8601String(),
+        'p_reservation_time': reservationInstantParam(
+          reservation.reservationTime,
+        ),
         'p_party_size': reservation.partySize,
         'p_special_requests': reservation.specialRequests,
         'p_branch_id': reservation.branchId,
@@ -91,7 +100,7 @@ class SupabaseReservationDataSource {
     );
     final map = res as Map<String, dynamic>;
     if (map['ok'] != true) {
-      throw Exception('create_reservation: ${map['code']}');
+      throw BookingRefusal('${map['code']}');
     }
     return _fromRow(Map<String, dynamic>.from(map['reservation'] as Map));
   }
@@ -119,7 +128,7 @@ class SupabaseReservationDataSource {
     final update = <String, dynamic>{};
     if (partySize != null) update['party_size'] = partySize;
     if (reservationTime != null) {
-      update['reservation_time'] = reservationTime.toIso8601String();
+      update['reservation_time'] = reservationInstantParam(reservationTime);
     }
     if (specialRequests != null) update['special_requests'] = specialRequests;
     if (tableNumber != null) update['table_number'] = tableNumber;
@@ -162,14 +171,15 @@ class SupabaseReservationDataSource {
         .from('reservations')
         .select()
         .eq('merchant_id', merchantId)
-        .gte('reservation_time', dayStart.toIso8601String())
-        .lt('reservation_time', dayEnd.toIso8601String())
+        .gte('reservation_time', reservationInstantParam(dayStart))
+        .lt('reservation_time', reservationInstantParam(dayEnd))
         .not('status', 'eq', 'cancelled');
     if (branchId != null) query = query.eq('branch_id', branchId);
     final data = await query;
     final bookedTimes = (data as List)
-        .map((r) => DateTime.parse(r['reservation_time'] as String))
+        .map((r) => parseReservationInstant(r['reservation_time'] as String))
         .toList();
+    final now = _clock();
     final slots = <ReservationSlot>[];
     for (var hour = 10; hour < 23; hour++) {
       for (var minute = 0; minute < 60; minute += 30) {
@@ -188,7 +198,7 @@ class SupabaseReservationDataSource {
             time: slotTime,
             tableNumber: 'T${hour - 10}-${minute == 0 ? "A" : "B"}',
             capacity: partySize,
-            isAvailable: !isBooked,
+            isAvailable: !isBooked && slotTime.isAfter(now),
           ),
         );
       }

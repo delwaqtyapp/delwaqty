@@ -12554,6 +12554,30 @@ abstract class AppLocalizations {
   /// **'An error occurred. Please try again.'**
   String get bookingErrorRetry;
 
+  /// No description provided for @bookingSlotPassed.
+  ///
+  /// In en, this message translates to:
+  /// **'This time has already passed. Choose a later time.'**
+  String get bookingSlotPassed;
+
+  /// No description provided for @bookingSlotTaken.
+  ///
+  /// In en, this message translates to:
+  /// **'This time was just booked. Choose another time.'**
+  String get bookingSlotTaken;
+
+  /// No description provided for @bookingProviderUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This provider isn\'t taking bookings right now. Choose another provider.'**
+  String get bookingProviderUnavailable;
+
+  /// No description provided for @reservationsUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This restaurant isn\'t taking table reservations right now.'**
+  String get reservationsUnavailable;
+
   /// No description provided for @reservations.
   ///
   /// In en, this message translates to:

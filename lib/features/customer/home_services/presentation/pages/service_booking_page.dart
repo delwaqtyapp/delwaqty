@@ -1,3 +1,4 @@
+import 'package:delwaqty/core/errors/booking_refusal_text.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:flutter/material.dart';
@@ -30,6 +31,15 @@ final _providersProvider =
       final repo = ref.watch(serviceBookingRepositoryProvider);
       return repo.getProviders(categoryType: type);
     });
+
+bool isServiceSlotInFuture(DateTime date, TimeOfDay time, DateTime now) =>
+    DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    ).isAfter(now);
 
 class ServiceBookingPage extends ConsumerStatefulWidget {
   const ServiceBookingPage({
@@ -143,6 +153,16 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
       return;
     }
 
+    if (!isServiceSlotInFuture(_selectedDate, _selectedTime, DateTime.now())) {
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(
+          content: Text(l10n.bookingSlotPassed),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       barrierColor: kGlassBarrierColor,
@@ -195,7 +215,9 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
-            content: Text(l10n.bookingErrorRetry),
+            content: Text(
+              bookingRefusalText(e, l10n, fallback: l10n.bookingErrorRetry),
+            ),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );

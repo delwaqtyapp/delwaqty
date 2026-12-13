@@ -253,4 +253,39 @@ void main() {
     expect(find.text('Retry'), findsNothing);
     expect(find.text('No results found'), findsNothing);
   });
+
+  testWidgets('stale failure does not overwrite a newer settled search', (
+    tester,
+  ) async {
+    final places = _BlockingPlaces();
+    await pumpPicker(tester, places);
+    await tester.enterText(find.byType(TextField).first, 'Nahia');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(places.pending, hasLength(1));
+
+    // Customer edits the query; the newer search settles first.
+    await tester.enterText(find.byType(TextField).first, 'Giza');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(places.pending, hasLength(2));
+    places.pending[1].complete(const []);
+    await tester.pumpAndSettle();
+    expect(find.text('No results found'), findsOneWidget);
+
+    // The older search now fails; its completion is stale.
+    places.pending[0].completeError(Exception('places unavailable'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('No results found'),
+      findsOneWidget,
+      reason: 'the newer settled result must survive the stale completion',
+    );
+    expect(
+      find.text('Something went wrong. Please try again.'),
+      findsNothing,
+    );
+    expect(find.text('Retry'), findsNothing);
+  });
 }

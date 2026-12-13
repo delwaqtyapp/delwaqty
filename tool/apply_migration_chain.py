@@ -54,6 +54,17 @@ CLI_APPLIED_RE = re.compile(r"^(\d+)_[^/]*\.sql$")
 
 DEFAULT_TARGET = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 
+# What the build depends on, declared where the build lives. Every function in the chain
+# pins its own search_path to public, pg_temp, and the baseline installs pgcrypto and
+# uuid-ossp into schema extensions (000_baseline.sql:21-22), so a DDL expression that
+# names one of those functions unqualified resolves only if extensions is on the path.
+# supabase/config.toml already says this for the Supabase CLI (extra_search_path =
+# ["public", "extensions"]); psql reads no such file, so the runner says it here. Without
+# this line a database built from empty dies at supabase/migrations/340_cashier_core.sql:156,
+# "function gen_random_bytes(integer) does not exist", while every environment we have
+# builds fine - which is the shape of defect that only shows up on the build nobody runs.
+SEARCH_PATH_DECLARATION = "SET search_path = public, extensions, pg_temp;\n"
+
 LEDGER_BOOTSTRAP = (
     "CREATE SCHEMA IF NOT EXISTS supabase_migrations;\n"
     "CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (\n"
@@ -133,7 +144,7 @@ def record_statement(migration):
 
 def script_for(migrations):
     """(the one script psql runs, how many files carry their own transaction)."""
-    parts = [LEDGER_BOOTSTRAP]
+    parts = [SEARCH_PATH_DECLARATION, LEDGER_BOOTSTRAP]
     total = len(migrations)
     own = 0
     for index, migration in enumerate(migrations, 1):

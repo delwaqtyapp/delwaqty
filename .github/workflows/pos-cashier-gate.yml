@@ -1,0 +1,127 @@
+name: POS cashier gate
+
+# WHY THIS EXISTS
+#
+# The Windows cashier's build and tests live in pos-windows.yml as the `pr-check` job, which
+# only starts on pull requests that touch pos/**. That makes it useful and unrequireable at the
+# same time: a required status context that is never created does not fail, it stays pending
+# forever, so requiring `pr-check` would freeze every PR that touches no pos/ files.
+#
+# This workflow always runs on every pull request and always reports one context, so it can be
+# required. When pos/** changed it builds the cashier and runs its Pos.Core tests and reports
+# their result. When pos/** did not change it reports success and says so, in the summary and
+# in the job's own log, rather than implying the cashier was tested.
+#
+# The required context is the `gate` job below. Once it is required, the `pr-check` job in
+# pos-windows.yml is redundant and should be removed in a follow-up, after the protection change
+# is in place, so there is never a window with no cashier job at all.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pos-cashier-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changed:
+    name: pos/ changed?
+    runs-on: ubuntu-latest
+    outputs:
+      pos: ${{ steps.filter.outputs.pos }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether this PR touches the cashier
+        id: filter
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # --no-renames on purpose: with rename detection on, a file moved out of pos/ is
+          # listed only at its destination, so deleting cashier code would read as "no pos/
+          # change" and the gate would go green without building anything. With it off, a
+          # move is a delete plus an add and the pos/ side is listed.
+          files="$(git diff --name-only --no-renames "$BASE...$HEAD")"
+          echo "changed files:"
+          printf '%s\n' "$files" | sed -n '1,40p'
+          # No pipeline for the match: under `set -o pipefail`, `grep -q` exiting early
+          # sends SIGPIPE to the writer and the pipeline returns 141, so a successful match
+          # can fail the job. A case statement has no such failure mode.
+          touched=false
+          while IFS= read -r f; do
+            case "$f" in
+              pos/*|.github/workflows/pos-windows.yml|tool/publish_cashier.py|tool/test_publish_cashier.py) touched=true; break ;;
+            esac
+          done <<< "$files"
+          if [ "$touched" = "true" ]; then
+            echo "pos=true" >> "$GITHUB_OUTPUT"
+            echo "this PR touches the cashier"
+          else
+            echo "pos=false" >> "$GITHUB_OUTPUT"
+            echo "this PR does not touch the cashier"
+          fi
+
+  cashier:
+    name: cashier build and Pos.Core tests
+    needs: changed
+    if: needs.changed.outputs.pos == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Unit tests (Pos.Core)
+        run: dotnet test pos/Delwaqty.Pos.Core.Tests/Delwaqty.Pos.Core.Tests.csproj -c Release --nologo
+      - name: Build the WPF cashier (net8.0-windows)
+        run: dotnet build pos/Delwaqty.Pos.Wpf/Delwaqty.Pos.Wpf.csproj -c Release -f net8.0-windows --nologo
+
+  gate:
+    # This is the context to require on master. Its name states what a green means, because the
+    # same name has to cover both cases: a run that built and tested the cashier, and a run that
+    # had nothing to build.
+    name: POS cashier (built and tested, or no pos/ change)
+    needs: [changed, cashier]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report what this green means
+        env:
+          POS: ${{ needs.changed.outputs.pos }}
+          CHANGED_RESULT: ${{ needs.changed.result }}
+          RESULT: ${{ needs.cashier.result }}
+        run: |
+          set -euo pipefail
+          # A gate that goes green when the job deciding what to check has failed is a
+          # check-shaped object: an empty `pos` output is not "no pos/ changes", it is
+          # "the file list could not be computed".
+          if [ "${CHANGED_RESULT}" != "success" ]; then
+            echo "::error::could not determine whether this PR touches the cashier (changed job: ${CHANGED_RESULT})"
+            exit 1
+          fi
+          if [ "$POS" = "true" ]; then
+            if [ "$RESULT" != "success" ]; then
+              echo "::error::the cashier build or its Pos.Core tests did not pass ($RESULT)"
+              exit 1
+            fi
+            line="pos/** changed: the cashier was built and its Pos.Core tests ran."
+          else
+            line="no pos/** change: nothing was built and nothing was tested."
+          fi
+          echo "$line"
+          {
+            echo "### POS cashier gate"
+            echo ""
+            echo "$line"
+          } >> "$GITHUB_STEP_SUMMARY"

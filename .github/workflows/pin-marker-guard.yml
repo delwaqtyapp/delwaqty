@@ -1,0 +1,46 @@
+name: Pin markers
+
+# A migration that pins a function body refuses to run unless the body is the
+# one it was written against, and it proves that by looking for a comment marker
+# inside the live definition. Three times in one day that marker was a string
+# nobody had ever written - '417 v2: idempotent retry', '1022 owner-only', and an
+# md5 of a body a later migration had replaced - and each one aborted the
+# migration on the first database it met. None of them needed a database to
+# catch: the marker either occurs in the tree or it does not.
+#
+# WHAT THIS CHECKS. The migrations this pull request adds or changes. For each
+# body pin that sits before the file's own definition of the function it pins,
+# the pinned marker must appear in a migration numbered below it. Pins that come
+# after the file's own rewrite are post-conditions on its own edit and are out
+# of scope; so are 'already applied' checks, which name the file's own work.
+#
+# WHAT IT DOES NOT CHECK. The legacy tree. The same shape is used legitimately
+# all over it, and a whole-tree version of this rule reports 24 false positives
+# on master - a check nobody would keep. It also does not check md5 or length
+# pins, which are a hash of a body rather than a string in the tree; the tool
+# says so in its own header rather than implying coverage it does not have.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pin-markers:
+    name: Every pinned marker is a string somebody wrote
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch the base branch
+        run: git fetch --no-tags origin "${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
+
+      - name: Self-test the classifier
+        run: python3 tool/check_pin_markers.py --self-test
+
+      - name: Check the migrations this PR changes
+        run: python3 tool/check_pin_markers.py --changed-from "origin/${{ github.base_ref }}"

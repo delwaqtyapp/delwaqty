@@ -473,9 +473,37 @@ done
 
 Both loops page until a short page, so the listing is complete up to 2000 open PRs and 1000 changed files per PR. Past either cap it is silently short, which is the failure that looks like good news: if you ever see either cap, the number comes from the guard's job rather than from this command.
 
-Take the highest number on live master plus one, and skip anything that list shows. Numbers are assigned at merge time, so a PR that says "this is 820" is saying what the file is called today, not what it will be called on master.
+**The issues API has a window; one issue does not.** `gh issue list` returns 100 per page, so a body read off a listing is only as good as the window it came from - on 2026-12-10 two reads lost a body to that window. Read one issue by its number instead:
 
-If two PRs claim one number, neither keeps it: the later merge renumbers. Where there is a choice, renumber the file whose own body does not mention its number - moving a file is a rename, editing a self-reference is a change to a reviewed file. `tool/check_migration_numbers.py` refuses two files under one number in the same tree, and deliberately does not fire on a number below master's high-water mark, because that one the merge-time rule settles.
+```bash
+gh issue view <number> --repo delwaqtyapp/delwaqty --json number,title,state,author,createdAt,labels,body
+```
+
+That is a direct read of that issue: no window, no pagination, and it is the stable form. The same holds for one pull request (`gh pr view <number>`). The caps above apply to listings, never to a by-number read.
+
+**A field that does not exist is not `false`.** `gh pr view --json merged` does not exist - the tool fails and lists the fields it has (`mergedAt`, `mergedBy`, `mergeCommit`, `state`). The boolean `merged` exists only on the REST representation, where a merged pull request reports `"state": "closed"` **and** `"merged": true`. So a payload showing `state: closed` together with `merged: false` cannot be that pull request's own REST object. A reader that treats a missing or stale field as `false` turns "I could not tell you" into "no". Read the pair (`state`, `mergedAt`) or read ancestry (`git merge-base --is-ancestor <head> origin/master`), and when a field lookup fails, report the failed read rather than a value.
+
+**The keeper assigns the number before any file is named.** `docs/MIGRATION_NUMBERS.md` is the reserved list: it carries a row for every number from 1002 up, with the lane, the file or branch, and the state. Ask the keeper for a number and it allocates one; then name your file after the number you were given. A PR that adds a migration carries its ledger row.
+
+A number once reserved is held until it lands or is released. Do not work out "the highest number on live master plus one" yourself, and do not renumber at merge time: master's visible top is not the top of the reserved list, because a reservation is not a file yet, and on 2026-12-10 two lanes working from that rule picked 1314 within a minute of each other. The merge-time-renumber sentence that stood here has been removed for that reason, and must not be restored as a tidy-up: a number is allocated by a person, not by an absence in the tree.
+
+If two files do meet at one number, the lane that arrived second renames its own file to the number the keeper allocates, in its own PR - the merge never does it. `tool/check_number_free.py` refuses a pull request that names a number the ledger does not record for it. `tool/check_migration_numbers.py` refuses two files under one number inside one tree, and deliberately does not fire on a number below master's high-water mark, because a single tree cannot see another branch's claim. `tool/check_ledger_merge_coverage.py` refuses a ledger row that was dropped or renumbered on the way to master.
+
+### Taking a pre-image pin
+
+A pin must come from the body the applier runs, not from a file. Two things make the file text something else. The tree may not create the function at all: if there is no `create or replace function` for the name anywhere in `supabase/migrations`, the file cannot contain the body and the pin must come from the applied chain, full stop. And a later migration may splice the body the tree does have: where a later file touches the function, the applied body is longer than any file says, and a `create or replace` in the tree does not help, because the pin has to match the last thing that touched it, not the last thing that created it. `cancel_order` on 2026-12-10 is the worked case - `503_admin_order_hardening.sql` is the last file in the tree that writes it, `652_thread_region_into_permission_checks.sql` splices a region check into both of its permission branches, and the applied body is 4490 characters where 503's text is 4312, 178 apart, with two `/* 652 */` markers inside the body as the evidence.
+
+A pin also asserts the body at the position the migration runs, not the body at master. A migration in the middle of the chain pins what the chain leaves just before it, and later migrations legitimately change that body, so comparing every pin in the tree against master's chain reports mismatches that are correct and expected. Only a patch cut at master's head is answerable against master's chain.
+
+A pin also has an owner: only a pin written on an added line of a patch is that patch's to satisfy. A pin that already sits in the tree belongs to the migration that carries it and is judged at that position. The worked case, 2026-12-10: a pin of `captain_report_customer_refused` at md5 `39ef09af` length 6068 stands at line 624 of `1234_order_refund_invariant.sql`, and its own exception text names 1229 as the pinner. It is correct at 1229's position, irrelevant at master's, and it was reported as a defect in a patch that does not contain the string at all.
+
+So build a database from the chain and read the pin out of it:
+
+    psql "$DB" -X -qAt -c "select md5(prosrc), length(prosrc) from pg_proc where oid = 'public.cancel_order(uuid,text)'::regprocedure"
+    psql "$DB" -X -qAt -c "select pg_get_functiondef('public.cancel_order(uuid,text)'::regprocedure)" > cancel_order.def
+    sha256sum cancel_order.def
+
+Record the md5, the length and the sha256 of the definition file in the migration header, and give the definition file to whoever reviews the pin. A pin taken from a file is a guess about the database; a pin taken from the database is a fact about it. When the two disagree the database wins, and the disagreement is worth reporting on its own, because it means a splice is doing something a static read cannot see.
 
 ### The number decides what has already run
 

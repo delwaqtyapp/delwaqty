@@ -43,6 +43,7 @@ itself, or a start script that stopped calling the chain tool, fails here.
 
 import argparse
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -50,23 +51,28 @@ from pathlib import Path
 NUMBER_RE = re.compile(r"^(\d+)([A-Za-z]*)_")
 
 MERGE_RULE = """
-Migration numbers are assigned at merge time, by whoever merges, in merge order:
-the highest number on live master plus one, skipping numbers already claimed by
-open PRs. Same rule as ADRs, for the same reason.
+Migration numbers are allocated by the keeper before any file is named. The
+reserved list is docs/MIGRATION_NUMBERS.md: one row per number from 1002 up, with
+its lane, its file or branch, and its state. Ask for a number and name your file
+after the one you were given. A number once reserved is held until it lands or is
+released.
 
-There is no allocation list to read. Nothing records a number as promised to a
-PR in advance, and an allocation is not a thing anyone holds: a number is
-claimed by a pushed migration file on an open PR, and assigned at the merge. To
-find what is claimed today, list the migration files on open PRs (the command in
-CONTRIBUTING's "Migration numbers" section) and skip those.
+The rule this text used to state - "assigned at merge time, by whoever merges, the
+highest number on live master plus one" - is gone and must not be restored.
+Master's visible top is not the top of the reserved list, because a reservation is
+not a file yet: on 2026-12-10 two lanes working from it picked 1314 within a
+minute of each other, and a lane that reads only the tree cannot see a number
+another lane already holds.
 
-A PR body that says "this is 820" is telling you what the file is called today,
-not what it will be called on master - the rename is part of the merge. Two open
-PRs claiming one number is not a conflict to resolve; neither keeps it.
+If you are reading this, your PR is holding a number that is not yours. Take the
+number the keeper allocates in its place and rename your own file. The merge does
+not renumber anything, and editing a file to make a merge work is the defect this
+check exists to catch.
 
 This guard fires only on two files that would both exist in supabase/migrations
 after the merge. A file numbered below master's high-water mark is not a
-duplicate and is not reported.
+duplicate and is not reported; the reservation check, tool/check_number_free.py,
+is the one that reads the ledger.
 """
 
 
@@ -163,7 +169,22 @@ def render(key):
     return f"{number}{letters}" if letters else str(number)
 
 
+def tree_sha(path):
+    """The commit this run read, or '' when the tree is not a git checkout."""
+    try:
+        p = subprocess.run(("git", "-C", str(path), "rev-parse", "HEAD"),
+                           capture_output=True, text=True)
+    except OSError:
+        return ""
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+
 def check(directory, out=sys.stdout, root=None):
+    print(
+        "migration number guard: read the tree at %s"
+        % (tree_sha(root or directory) or "no git tree at %s" % (root or directory)),
+        file=out,
+    )
     if not sorted(Path(directory).glob("*.sql")):
         print(
             "migration number guard: no .sql file was found under %s, so nothing was "

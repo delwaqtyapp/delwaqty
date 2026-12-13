@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "purpose": "Durable memory of the full-platform review. Managed by tool/review_guard.py. Never hand-edit, never delete, never reset.",
- "updated_at": "2026-12-13T00:44:16Z",
+ "updated_at": "2026-12-13T10:30:13Z",
  "files": {
   "android/app/src/admin/res/drawable-hdpi/ic_launcher_foreground.png": {
    "blob": "959a778c5902e22c81d8f89bccf13f08909f287b",
@@ -870,6 +870,13 @@
    "at": "2026-12-13",
    "head": "c4755cd",
    "note": "binary asset (image/font/media); not reviewable as text"
+  },
+  "docs/triage/2026-12-13-open-prs.md": {
+   "blob": "dd41295497f7d4a8c1a0944fed533f254ca6971c",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "rebased or updated PRs need fresh verdicts at the new head; removed the nonexistent --carry-from option"
   },
   "fonts/Cairo-300.ttf": {
    "blob": "974ddcdbe9affdd21c329144eac842755b01db62",
@@ -1752,6 +1759,13 @@
    "head": "4cb95c0",
    "note": "code+security review GO; added trigger behaviour tests, empty-list CHECK, 25-resolve assertion"
   },
+  "supabase/migrations/1378_order_payment_methods_owner_only.sql": {
+   "blob": "d057175a22e941e29e4b2164e9fe9088778c47f3",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "1378: order_payment_methods added to the owner-only fields of guard_platform_settings_owner_fields (1317 body otherwise verbatim); rollback restores the 1317 body; pgTAP: non-owner country admin refused, owner allowed"
+  },
   "supabase/rollback/1376_invoker_plpgsql_search_path_rollback.sql": {
    "blob": "d7a21dc65071c271d8e8ad83e3ae733a5dda2bbb",
    "status": "fixed",
@@ -1766,6 +1780,13 @@
    "head": "b2208b2",
    "note": "1376 pins search_path on invoker plpgsql functions; 1377 cash-only switch for customer orders, scope test added"
   },
+  "supabase/rollback/1378_order_payment_methods_owner_only_rollback.sql": {
+   "blob": "3063c75761a814cc3dcd025eb3093521577ef3c7",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "1378: order_payment_methods added to the owner-only fields of guard_platform_settings_owner_fields (1317 body otherwise verbatim); rollback restores the 1317 body; pgTAP: non-owner country admin refused, owner allowed"
+  },
   "supabase/tests/1376_invoker_plpgsql_search_path_test.sql": {
    "blob": "472d55fc839e80f0d1d247633ddfad0eab849fbc",
    "status": "fixed",
@@ -1779,6 +1800,13 @@
    "at": "2026-12-13",
    "head": "4cb95c0",
    "note": "code+security review GO; added trigger behaviour tests, empty-list CHECK, 25-resolve assertion"
+  },
+  "supabase/tests/1378_order_payment_methods_owner_only_test.sql": {
+   "blob": "3654401ac75e5552dfbe6eebecf6ec4aca7e800b",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "1378: order_payment_methods added to the owner-only fields of guard_platform_settings_owner_fields (1317 body otherwise verbatim); rollback restores the 1317 body; pgTAP: non-owner country admin refused, owner allowed"
   },
   "test/features/admin/member_management/goldens/member_capability_editor_ar_dark.png": {
    "blob": "c1867aa307ef604a64d64f3f47c5041c9060ed30",
@@ -3018,6 +3046,20 @@
    "at": "2026-12-13",
    "head": "c4755cd",
    "note": "binary asset (image/font/media); not reviewable as text"
+  },
+  "tool/review_guard.py": {
+   "blob": "2c5dede43b160732d4592f54589b06d4adfe8ce2",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "mark holds an exclusive lock across load, state write and REVIEW_LOG append; files hashed from working-tree content (assume-unchanged/skip-worktree no longer hide edits); show and mark normalise paths to repo-relative POSIX and refuse paths outside the repo; tests against a scratch repo"
+  },
+  "tool/test_review_guard.py": {
+   "blob": "01f2729104d114962c945ba94095163f0fba714d",
+   "status": "fixed",
+   "at": "2026-12-13",
+   "head": "1422f04",
+   "note": "mark holds an exclusive lock across load, state write and REVIEW_LOG append; files hashed from working-tree content (assume-unchanged/skip-worktree no longer hide edits); show and mark normalise paths to repo-relative POSIX and refuse paths outside the repo; tests against a scratch repo"
   },
   "web/favicon.png": {
    "blob": "33adb1ded81bf6c000eedf2ca38513a89943c9e9",

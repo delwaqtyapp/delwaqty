@@ -54,6 +54,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       final isAuthRoute =
           state.matchedLocation == '/login' ||
           state.matchedLocation == '/register' ||
+          state.matchedLocation == '/email-confirmation' ||
           state.matchedLocation == '/forgot-password' ||
           state.matchedLocation == '/terms' ||
           state.matchedLocation == resetPasswordRoute;

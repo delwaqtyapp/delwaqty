@@ -38,7 +38,7 @@ image 110-120, full real data), bottom padding 90→120, subtle cinematics (fade
 4. Commit sprint 173 + push + SESSION_STATUS + Arabic report to user (remind: place real image).
 
 ## Constraints all agents
-- ADR-044/075: NO Blur/BackdropFilter in new code, gradients only, RepaintBoundary OK.
+- ADR-044/075: NO Blur/BackdropFilter in new code, gradients only, RepaintBoundary OK. — Blur half SUPERSEDED for the glass language, see ADR-204 (owner instruction 2026-12-06, glass on every screen; GlassCard as-is). GRADIENTS clause UNCHANGED: nothing here unlocks gradients anywhere.
 - No flat giant color blocks; hero overlay = soft lavender gradient 8-18% only for readability.
 - All text maxLines + ellipsis; no overflow; single quotes; trailing commas; no comments.
 - Never touch `.arb`/`app_colors`/`premium_search_field` (shared) or the other agent's files.

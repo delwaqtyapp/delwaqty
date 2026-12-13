@@ -9,6 +9,17 @@
 [extend]
 useDefault = true
 
+# Provider-style sk- API keys, matched on shape rather than on a keyword
+# beside the value. generic-api-key only fires when a keyword it knows sits
+# next to the secret, and "Bearer" is not one of them, so a token introduced
+# as `Bearer sk-...` never fired and was reported as a near miss.
+[[rules]]
+id = "sk-prefixed-api-key"
+description = "sk- prefixed API key (OpenRouter, OmniRoute, OpenAI style)"
+regex = '''\bsk-(?:or-v1-)?[A-Za-z0-9][A-Za-z0-9_-]{14,}\b'''
+entropy = 3.0
+keywords = ["sk-"]
+
 [allowlist]
 description = "Supabase publishable anon key, and the m415/m623 pgTAP idempotency fixtures (neither is a secret)"
 regexes = ['''^m(415|623)[a-z0-9-]*$''', '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ0dG5sa213aG9yamFtemVtd2RhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQxODc4MzgsImV4cCI6MjA5OTc2MzgzOH0.IsksTaJz-k9Gbc-6f7Is6HxWd0wOZRhSGpYI00gYkH4''']

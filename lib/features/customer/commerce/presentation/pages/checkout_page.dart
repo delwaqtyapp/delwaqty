@@ -987,6 +987,12 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       return;
     }
     setState(() => _isPlacing = true);
+    // Walk defect D5: invalidations after the awaits below used the
+    // widget's ref; leaving checkout mid-order disposed it, the
+    // invalidate threw, and the throw skipped the placed cart's clear.
+    // The container outlives the widget, so invalidation and clearing
+    // complete whether or not this page is still mounted.
+    final container = ProviderScope.containerOf(context);
 
     try {
       final orderRepo = ref.read(orderRepositoryProvider);
@@ -1041,7 +1047,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               if (!groupPersisted && groupId != null) {
                 groupPersisted = true;
                 await cartNotifier.setCheckoutGroupId(groupId);
-                ref.invalidate(persistedCheckoutGroupIdProvider);
+                container.invalidate(persistedCheckoutGroupIdProvider);
               }
               // The store's order exists; its cart must not survive a retry.
               await cartNotifier.clear(merchantId: cart.merchantId);
@@ -1065,7 +1071,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   backgroundColor: cs.error,
                 ),
               );
-              ref.invalidate(_platformCreditProvider);
+              container.invalidate(_platformCreditProvider);
               return;
             }
           }
@@ -1083,7 +1089,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
             freshGroupRetried = true;
             groupPersisted = false;
             await cartNotifier.setCheckoutGroupId(null);
-            ref.invalidate(persistedCheckoutGroupIdProvider);
+            container.invalidate(persistedCheckoutGroupIdProvider);
             groupId = _newCheckoutGroupId();
             continue;
           }
@@ -1093,11 +1099,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       // Every store placed: the checkout is over and the group dies with
       // it (the carts are already gone).
       await cartNotifier.setCheckoutGroupId(null);
-      ref.invalidate(persistedCheckoutGroupIdProvider);
+      container.invalidate(persistedCheckoutGroupIdProvider);
 
       if (!mounted) return;
       // The gift was spent server-side; drop the cached balance.
-      ref.invalidate(_platformCreditProvider);
+      container.invalidate(_platformCreditProvider);
       if (placedOrderIds.isEmpty) {
         // Every store was already placed by an earlier attempt (each hit
         // MERCHANT_ALREADY_IN_GROUP): nothing new to show, so a neutral
@@ -1309,9 +1315,12 @@ class _PaymentOptionTile extends StatelessWidget {
         : (isDark
               ? AppColors.brandPurpleDeep.withValues(alpha: 0.12)
               : AppColors.surfaceLight);
+    // Walk defect D4: `selected` alone never produced a checked state, so
+    // the chosen method carried no aria-checked on web and a screen reader
+    // could not tell which payment method was active. A radio in a
+    // mutually exclusive group is the honest shape: checked + group.
     return Semantics(
-      button: true,
-      selected: selected,
+      checked: selected,
       inMutuallyExclusiveGroup: true,
       label: subtitle == null ? label : '$label, $subtitle',
       child: Material(

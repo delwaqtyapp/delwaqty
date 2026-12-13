@@ -629,8 +629,24 @@ class _Expression:
         self._find_declarations()
 
     def _find_declarations(self) -> None:
-        """NAME [type] := <expression>;  in the DECLARE section, by token span."""
+        """NAME [type] := <expression>;  in the DECLARE section, by token span.
+
+        The := scan below is the original one. Beside it, an assignment or
+        declaration default at a statement start - `v_a = 'a'`,
+        `v_a text DEFAULT 'a'`, `v_a v_b%TYPE := 'a'`, a quoted name - records
+        its plain name the same way, so an anchor spelled with any of them
+        resolves like the := spelling instead of refusing as undeclared. Only
+        a statement start records: the `=` of `IF v_a = 'a'` is a comparison
+        and must not declare anything.
+        """
         for i, token in enumerate(self.toks):
+            if _at_statement_start(self.toks, i):
+                rhs = _assign_rhs(self.toks, i)
+                if (rhs is not None and token.kind in (WORD, QUOTED_IDENT)
+                        and _target_end(self.toks, i) == i + 1):
+                    name = (token.value if token.kind == QUOTED_IDENT
+                            else token.value.lower())
+                    self.declared.setdefault(name, (rhs, self._statement_end(rhs)))
             if not (token.kind == PUNCT and token.value == ":="):
                 continue
             # `v_anchor text := ...` and `c_pre_md5 constant text := ...`: the declared
@@ -669,8 +685,13 @@ class _Expression:
             if token.kind in (LITERAL, STRING_TOKEN):
                 parts.append(token.value)
                 i += 1
-            elif token.kind == WORD:
-                declared = self.declared.get(token.value.lower())
+            elif token.kind in (WORD, QUOTED_IDENT):
+                # A quoted name is the same variable its declaration spelled:
+                # exact first, then the folded form an unquoted declaration
+                # recorded.
+                declared = self.declared.get(token.value)
+                if declared is None:
+                    declared = self.declared.get(token.value.lower())
                 if declared is None:
                     raise SqlBodyError(
                         "cannot read %r as a value: it is not a literal, a string or a "
@@ -782,27 +803,110 @@ _NOT_VARIABLES = frozenset(("case", "when", "then", "else", "end", "and", "or", 
                             "localtimestamp", "current_user", "session_user", "user"))
 
 
-def _assign_rhs(toks: Sequence[Token], outer: int) -> Optional[int]:
-    """Index just past the := of the assignment starting at `outer`, or None.
+# Statement starters that are never an assignment target: a statement starting
+# with one of these compares, selects, updates or calls, however a `=` or a
+# `:=` later in it reads. `IF v_src = ...` and `UPDATE t SET body = ...` are
+# the shapes this guards: the walk lands on IF or UPDATE, and the `=` inside
+# them must not be read back as an assignment to IF or UPDATE.
+_STATEMENT_WORDS = _NOT_TYPE_WORDS | frozenset((
+    "update", "insert", "delete", "with", "for", "while", "values", "set",
+    "create", "drop", "alter", "grant", "revoke", "commit", "rollback", "do"))
 
-    Two shapes assign: `v_src := ...` and a declaration default, `v_src text := ...`,
-    where the type sits between the variable and the :=. Reading only the first
-    shape missed every declaration default and reported its rewrites as zero pairs.
-    The type run is words, a qualified name, array brackets, and a parenthesised
-    size like varchar(10); a "(" holding anything else is a call, and a statement
-    keyword ends the run, so `IF v_x THEN` and `EXECUTE replace(...)` never read
-    as declarations.
+
+def _at_statement_start(toks: Sequence[Token], index: int) -> bool:
+    """True when toks[index] opens a statement: start, after `;`, after an opener."""
+    if index == 0:
+        return True
+    prev = toks[index - 1]
+    if prev.kind == PUNCT and prev.value == ";":
+        return True
+    return prev.kind == WORD and prev.value.lower() in _OPENERS
+
+
+def _match_bracket(toks: Sequence[Token], index: int) -> Optional[int]:
+    """Index of the ']' that closes the '[' at `index`, or None."""
+    depth = 0
+    for i in range(index, len(toks)):
+        if toks[i].kind == PUNCT:
+            if toks[i].value == "[":
+                depth += 1
+            elif toks[i].value == "]":
+                depth -= 1
+                if depth == 0:
+                    return i
+    return None
+
+
+def _target_end(toks: Sequence[Token], outer: int) -> Optional[int]:
+    """Index just past the assignment target starting at `outer`, or None.
+
+    A target is a name - word or quoted - followed by field and subscript
+    steps: `rec.body`, `rec."body"`, `arr[1]`, `arr[1][2]`, `arr[v_i]`. The
+    subscript is consumed whole, balanced, so an `=` inside it compares and
+    never assigns, and a digit subscript reads like a variable one.
     """
-    if toks[outer].kind != WORD:
+    if toks[outer].kind not in (WORD, QUOTED_IDENT):
         return None
-    if (outer + 1 < len(toks) and toks[outer + 1].kind == PUNCT
-            and toks[outer + 1].value == ":="):
-        return outer + 2
+    i = outer + 1
+    while i < len(toks) and i <= outer + 16:
+        token = toks[i]
+        if (token.kind == PUNCT and token.value == "." and i + 1 < len(toks)
+                and toks[i + 1].kind in (WORD, QUOTED_IDENT)):
+            i += 2
+            continue
+        if token.kind == PUNCT and token.value == "[":
+            close = _match_bracket(toks, i)
+            if close is None:
+                return None
+            i = close + 1
+            continue
+        break
+    return i
+
+
+def _assign_rhs(toks: Sequence[Token], outer: int) -> Optional[int]:
+    """Index just past the operator of the assignment at `outer`, or None.
+
+    The spellings that assign: `v_src := ...`, `v_src = ...`, a quoted or
+    subscripted target under either operator, and a declaration default,
+    `v_src text := ...` or `v_src text DEFAULT ...`, where the type sits
+    between the variable and the operator. Reading only `v_src :=` missed
+    every other spelling and reported its rewrites as zero pairs - the same
+    answer a clean block reports.
+
+    `=` assigns only at a statement start, directly after the target. The
+    walk lands on the enclosing statement, so a comparison's `=` sits inside
+    a statement starting with IF, WHILE, WHEN, RETURN or UPDATE, and those
+    starters are refused as targets before any operator is read; a `=` after
+    a type run is not an assignment either, so `UPDATE t SET body = ...`
+    never reads as one. The type run is words and quoted names, a qualified
+    name, a %TYPE or %ROWTYPE anchor, array brackets, a COLLATE name, and a
+    parenthesised size like varchar(10); a "(" holding anything else is a
+    call, and a statement keyword ends the run, so `IF v_x THEN` and
+    `EXECUTE replace(...)` never read as declarations.
+    """
+    token = toks[outer]
+    if token.kind == WORD:
+        if token.value.lower() in _STATEMENT_WORDS:
+            return None
+    elif token.kind != QUOTED_IDENT:
+        return None
+    end = _target_end(toks, outer)
+    if end is None or end >= len(toks):
+        return None
+    if toks[end].kind == PUNCT and toks[end].value == ":=":
+        return end + 1
+    if toks[end].kind == PUNCT and toks[end].value == "=":
+        return end + 1 if _at_statement_start(toks, outer) else None
+    if end != outer + 1:
+        return None
     words = 0
     i = outer + 1
-    while i < len(toks) and i <= outer + 12:
+    while i < len(toks) and i <= outer + 24:
         token = toks[i]
         if token.kind == PUNCT and token.value == ":=":
+            return i + 1 if words else None
+        if _is_word(token, "default"):
             return i + 1 if words else None
         if token.kind == WORD:
             if token.value.lower() in _NOT_TYPE_WORDS:
@@ -810,8 +914,29 @@ def _assign_rhs(toks: Sequence[Token], outer: int) -> Optional[int]:
             words += 1
             i += 1
             continue
-        if token.kind == PUNCT and token.value in (".", "[", "]"):
+        if token.kind == QUOTED_IDENT:
+            words += 1
             i += 1
+            continue
+        if token.kind == PUNCT and token.value == ".":
+            i += 1
+            continue
+        if token.kind == PUNCT and token.value == "%":
+            if (i + 1 < len(toks) and toks[i + 1].kind == WORD
+                    and toks[i + 1].value.lower() in ("type", "rowtype")):
+                words += 1
+                i += 2
+                continue
+            return None
+        if token.kind == PUNCT and token.value == "[":
+            close = _match_bracket(toks, i)
+            if close is None:
+                return None
+            if any(toks[j].kind != PUNCT
+                   or not (toks[j].value == "," or toks[j].value.isdigit())
+                   for j in range(i + 1, close)):
+                return None
+            i = close + 1
             continue
         if token.kind == PUNCT and token.value == "(":
             try:
@@ -863,7 +988,15 @@ def _source_is_variable(toks: Sequence[Token], call_open: int) -> bool:
     start, end = args[0]
     for i in range(start, end):
         token = toks[i]
-        if token.kind != WORD or token.value.lower() in _NOT_VARIABLES:
+        # A quoted name is a variable reference exactly as a word is - the
+        # first-argument check already reads it so, and the two checks must
+        # not disagree: quoting the body variable moved a deep wrap from
+        # refusal to silence while they did. The exclusions below still
+        # apply: a quoted type after ::, a quoted function name before "(",
+        # and a quoted schema before "." are not the variable.
+        if token.kind == WORD and token.value.lower() in _NOT_VARIABLES:
+            continue
+        if token.kind not in (WORD, QUOTED_IDENT):
             continue
         prev = toks[i - 1] if i > 0 else None
         nxt = toks[i + 1] if i + 1 < end else None
@@ -945,12 +1078,19 @@ def _refuse_branch_rewrite(toks: Sequence[Token], call_open: int, text: str, var
 
 def _refuse_wrapped_rewrite(toks: Sequence[Token], call_open: int, text: str,
                             wrapper: Optional[Token], var: str):
+    # The wrapper names a call only when it is one: a parenthesised right-hand
+    # side reaches here with the assignment operator in front of its "(",
+    # and "wrapped in :=()" would name a call that is not there.
+    if (wrapper is not None and wrapper.kind == WORD
+            and wrapper.value.lower() not in ("then", "else", "default")):
+        wrapped = "%s()" % wrapper.value
+    else:
+        wrapped = "parentheses"
     raise SqlBodyError(
-        "the replace() at %s is wrapped in %s() inside a statement assigned to "
+        "the replace() at %s is wrapped in %s inside a statement assigned to "
         "%r, which this module cannot read as a rewrite; write it as a plain "
         "%r statement or pin the result yourself"
-        % (_line_col(text, toks[call_open - 1].start),
-           wrapper.value if wrapper is not None else "another call",
+        % (_line_col(text, toks[call_open - 1].start), wrapped,
            var, "%s := replace(%s, ...)" % (var, var)))
 
 
@@ -1023,7 +1163,8 @@ def _rewrite_target(toks: Sequence[Token], call_open: int, text: str = "") -> Op
                 break
             head = _match_paren(toks, head + 1) + 1
         if head < len(toks) and toks[head].kind == PUNCT and toks[head].value == ";":
-            return toks[start].value.lower()
+            target = toks[start]
+            return target.value if target.kind == QUOTED_IDENT else target.value.lower()
         raise SqlBodyError(
             "the replace() at %s is assigned to %r, but the right-hand side is not a plain "
             "replace() chain: it continues with %r. This module cannot read that as a "

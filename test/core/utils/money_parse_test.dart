@@ -83,6 +83,28 @@ void main() {
       expect(parseMoneyAmount('0,50'), 0.5);
       expect(parseMoneyAmount('0,5'), 0.5);
     });
+    test('leading-zero first group refused in every grouping path', () {
+      // Sibling of security HOLD 7679598494 on #1932: the ambiguous
+      // shape was refused, but the multi-group and mixed-separator
+      // paths still read a first group starting with 0 as thousands,
+      // so '0,500,000' read as 500000 and '0,500.50' as 500.50. A
+      // thousands grouping never starts with 0.
+      for (final s in [
+        '0,500,000',
+        '01,200,000',
+        '0,500.50',
+        '0.500,50',
+        '01,200.50',
+        '٠٬٥٠٠٬٠٠٠',
+      ]) {
+        expect(parseMoneyAmount(s), isNull, reason: s);
+      }
+      // Controls: zero inside later groups is a real thousands amount.
+      expect(parseMoneyAmount('1,050'), 1050);
+      expect(parseMoneyAmount('1,050,000'), 1050000);
+      expect(parseMoneyAmount('1,000.50'), 1000.50);
+      expect(parseMoneyAmount('10,500'), 10500);
+    });
     test('zero, negatives, junk and exponents are refused', () {
       for (final s in ['', '0', '0,00', '-5', 'abc', '1e9', 'NaN', '+5']) {
         expect(parseMoneyAmount(s), isNull, reason: s);

@@ -8,7 +8,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
-import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 
@@ -128,7 +127,7 @@ void main() {
     final logoImage = tester.widget<Image>(logoFinder);
     expect(
       (logoImage.image as AssetImage).assetName,
-      Assets.egypt.delwaqtyLogoMark.path,
+      'assets/branding/logo_icon.webp',
     );
   });
 

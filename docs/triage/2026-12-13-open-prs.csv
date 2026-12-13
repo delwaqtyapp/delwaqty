@@ -1,0 +1,755 @@
+pr,group,kind,mergeable_state,verdict_at_head,created,title
+73,H_dependency_bumps,meta,behind,no_verdict,2026-11-26,chore(deps): bump actions/setup-node from 4 to 7
+74,H_dependency_bumps,meta,behind,no_verdict,2026-11-26,chore(deps): bump actions/checkout from 4 to 7
+114,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-11-27,"Play build: no OTA / no REQUEST_INSTALL_PACKAGES, enable R8 minify+shrink"
+193,B_drafts_diagnostics,product,dirty,no_verdict,2026-11-29,DRAFT: releases repo split (build 21) - do not merge before build 20 is out
+356,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-01,"585 v3: profile-photos storage policies, path-scoped (products/storefront/profile_photos)"
+513,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"feat(cashier): today's sales history in the mobile POS (694, part 1)"
+518,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,677: deliveries view counts the same deliveries as the dashboard (R4-01)
+519,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,707: reject negative product and addon prices (R4-M01)
+520,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(search): V1-010 see-all opens a real search results page, not the cart"
+523,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,OTA client reads versions.json directly on web
+524,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,fix(merchant): V1-002 first product defaults stock to 50 instead of 0
+525,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"678: platform_settings direct writes are permission-checked (R4-08, V1-025)"
+529,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,fix(merchant): V1-047/v3-003 new stores start unrated (0); address-less shops never show open
+531,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,R4-M02: merchant entitlements / settlement screen (730)
+532,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,fix(pos): typed search submit never opens quick-create (R4-C08)
+533,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,677: indebted captains see the platform receiving-account numbers (R4-CAP-04)
+535,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,R4-M05: merchant can remove the store logo / cover (731)
+536,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,fix(merchant): V1-211 failed gallery write is never silent (own error + compensating delete)
+537,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"724: cash return/refund flow — no cash refund except a return, customer bears both delivery costs (R4-05)"
+539,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,fix(customer): tracking driver card reads the real ride state (R4-03)
+540,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,fix: let a country admin sanction and verify members with no region (ADM-001)
+541,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,fix(pos): cap cart line quantity at 50 per line (R4-C09)
+544,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,678: the captain gets a debts screen — open debts with due dates (R4-CAP-05)
+545,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,fix: add the merchant-suspension RPC the admin app was missing (ADM-004)
+546,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,fix: pending top-up list crashes with a SQL GROUP BY error (ADM-003)
+547,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(db): order delivery estimates are the flat 15 EGP (R4-10, 717)"
+548,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,R4-M06: stock has one rule — zero stock means not available (732)
+549,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,fix: open three owner-only gates to the admins who hold the code (ADM-006 + ADM-007 + ADM-009)
+551,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(chat): a direct-update close stamps close time and unassigns (R4-08, 683)"
+552,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,fix: tell the caller the truth (ADM-008 + ADM-011 + ADM-012 + ADM-013 + ADM-015)
+553,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"725: promo codes POSTPONED until after launch — server flag-gated, UI hidden behind the same flag"
+555,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,679: a captain cancel tells the customer the captain cancelled (R4-CAP-06)
+557,G_product_unreviewed,product,behind,no_verdict,2026-12-04,fix(provider): top-up receiving-account card unwraps the nested receiver shape (R4-02)
+558,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(admin): top-up pages show the account to send the money to (R4-02, 679)"
+560,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(customer): order notifications speak the app language (R4-02, 713)"
+561,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,720: merchant delivery-zones screen + merchant write policies (R4-M03)
+563,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(admin): glass menu entries navigate with push, not go (W-fix follow-up)"
+564,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"R4-M07: one cancel notification, in the customer's language (709)"
+566,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,R4-M08: storefront save no longer sends admin-managed fields
+567,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,feat(pos): reprint a receipt from the shift sales list (R4-C05)
+568,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,680: a withdrawal request carries the payment data (R4-CAP-07)
+569,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,R4-M09: the shop orders counter is maintained by the delivery transition (733)
+570,G_product_unreviewed,product,behind,no_verdict,2026-12-04,fix(auth): forgot-password uses the single email regex (W-fix follow-up)
+572,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(admin): member file shows the member's real region, not the scope root (R4-04, 680)"
+573,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,R4-M10: a double-confirm is refused and says so (734)
+574,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(admin): drivers filter matches the driver row, not only the account role (R4-05, 723)"
+575,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,681: a problem report stops being a black hole (R4-CAP-08)
+576,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,R4-M11: the merchant can see and change auto-accept (712)
+578,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(admin): default permission template promises no owner-only codes (R4-06, 719)"
+579,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,683: the completion message shows the net earnings (R4-CAP-10)
+580,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(admin): work-requests list without a filter means all (R4-07, 749)"
+581,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,684: a delivery chat can be closed by anyone in it (R4-CAP-11)
+582,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"685: a delivery offer stays open 45 seconds, not 20 (R4-CAP-12)"
+583,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(admin): live-tracking map reads driver_locations, not the empty location_updates (R4-10)"
+585,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"686: notifications arrive in Arabic, with real reasons (R4-CAP-13)"
+586,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,688: the trips counter moves when a trip is earned (R4-CAP-14)
+587,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"R4-08: stock-aware catalog visibility, hide zero-stock and test products (migration 715)"
+588,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,714: admin dispatch UI + admin_assign_order_driver RPC
+589,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(driver): a captain with no ratings sees ""no rating yet"", not 0.0 (R4-CAP-15)"
+590,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,R4-07: order-chat close and decline notifications link to the order (migration 722)
+591,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,716: captain sees why he gets zero orders (dispatch readiness)
+592,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,718: captain's money agrees across screens; debts and settlement visible
+594,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(admin): blank stored app name is repaired and can never render empty (R4-11, 748)"
+598,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(customer): show real open/closed from weekly hours, guard checkout, translate MERCHANT_CLOSED"
+599,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-04,docs: cashier first-password operator guide + Round 4 owner-question decisions
+600,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,fix(pos): R4-C08 (cashier) quick-create stock-field validation
+602,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,design: redesign admin receiving-wallets screen (owner-flagged)
+604,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,fix(customer): pin wide bottom nav to viewport bottom (T2)
+605,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(web): gate first paint on webfonts, fix Cairo preload 404 (T5 / W-008)"
+606,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,fix(customer): router waits for auth restore before deciding (T3/T4)
+607,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-04,"fix(chat): batch B1 — empty-text + voice-duration guards, real file types, newest-50 pagination, voice URL re-mint (685, 686)"
+608,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-04,test(customer): T7 widget probe — confirming the clear-cart dialog empties the cart
+615,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"H2: offers go live only after admin approval (ADR-166, migration 745)"
+616,G_product_unreviewed,product,behind,no_verdict,2026-12-05,[PRESERVATION] Admin redesign P1: shell + floating sidebar + Overview (NOT ready to merge)
+617,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"Ready-order close fix by merchant and admin (ADR-175, migration 750)"
+618,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-05,"Workspace backup 2026-12-05: settlement design, org files, scripts (preservation — do NOT merge)"
+619,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"Automatic offer discount applied at checkout (ADR-176, migration 751)"
+621,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,[PRESERVATION] Admin redesign P2: money screens (NOT ready to merge)
+622,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,[PRESERVATION] Admin redesign P3: admin ops screens (NOT ready to merge)
+623,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,[PRESERVATION] Admin redesign P4: services-bar images + banners + offers queue (NOT ready to merge)
+624,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,[PRESERVATION] Admin redesign P5: merchant discount % + demo-shop removal (NOT ready to merge)
+626,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,Preservation: Weekly Market (سوق الأسبوع) — migration 756 / ADR-183 [DO NOT MERGE]
+627,G_product_unreviewed,product,behind,no_verdict,2026-12-05,Preservation: Scheduled orders — migration 754 / ADR-180 [DO NOT MERGE]
+628,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,Preservation: Top-rated in your area — migration 755 / ADR-181 [DO NOT MERGE]
+630,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"fix(ui): currency labels, honest loading states, image decode sizes"
+631,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,758: scope POS and shop data to the admin's region
+632,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,771: stamp orders.branch_id at insert for single-branch shops
+633,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,770: a POS sale charges the merchant commission wallet
+634,G_product_unreviewed,product,behind,no_verdict,2026-12-05,772: coupon reconciliation on a cash order
+635,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"773+774: an inactive chat room is a closed room, and a cancelled order leaves the dispatch queue"
+636,I_stacked_on_other_branch,product,dirty,no_verdict,2026-12-05,"778: a cash order can be refunded, and 778 owns the final merchant_statement"
+637,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,777: page the merchant statement instead of truncating it at 2000 rows
+638,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,779: admin rides UPDATE needs ORDER_DISPATCH and follows the ride's region
+639,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,"766: one permission vocabulary with aliases, finance codes labelled appointment-only, and the owner appointment-right UI"
+641,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,785/787: validated merchant product write path + order acceptance timer
+643,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,"792: push retry with backoff, vault token, captain-at-merchant and captain-at-customer notifications"
+650,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,feat(pos): the receipt prints the shop's own daily invoice number
+651,I_stacked_on_other_branch,product,clean,no_verdict,2026-12-05,feat(pos): the printer is chosen once and the receipt is set for an 80mm roll
+653,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"783: refuse a duplicate top-up reference, and a top-up that would overdraw the wallet"
+654,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"784: queue top-ups for review instead of rejecting them, and expire stale ones"
+657,I_stacked_on_other_branch,product,clean,no_verdict,2026-12-05,feat(pos): an item can be created while the till has no connection
+659,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"800: a coupon says who funded it, and settlement prices commission and credit off that"
+660,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,767: a delegate who holds the appointment grant can appoint
+661,G_product_unreviewed,product,behind,no_verdict,2026-12-05,799: a delivery order requires the customer location
+662,I_stacked_on_other_branch,product,unstable,no_verdict,2026-12-05,"802: top-up reference lifecycle, expiry gate, and an exit from under_review"
+663,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,feat(driver): multi-stop route plan for a captain carrying several orders
+665,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,feat(dispatch): raise the same-merchant carry cap from 3 to 6 (805)
+668,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,"768: close a complaint, read the delivery room, show the room as taken"
+669,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,"feat(dispatch): door refusal, goods return, redelivery, and the captain 10 EGP (806, part A)"
+670,G_product_unreviewed,product,behind,no_verdict,2026-12-05,fix(customer): cancel stays available while the order is still in the shop
+671,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,780: a no-code delivery reaches the customer and the admin list
+672,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,"781: the proof read gate needs a permission, the merchant, and a log"
+674,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,782: the merchant sees how each delivery was closed
+675,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,"793: a refund names who bears it, and it adjusts that party"
+677,B_drafts_diagnostics,product,unstable,no_verdict,2026-12-05,807: notification failure record (stacked on 792)
+679,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,"534: the fixture admin is a real admin, and the 767 mutator leaves the loop"
+682,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,"813: admin order recovery — list/detail, force-cancel with a reason, reassign, offers"
+683,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-05,tests: 415 and 418 report the value they saw instead of a column error
+684,I_stacked_on_other_branch,product,dirty,no_verdict,2026-12-05,fix(pos): startup stops stalling on calls that had to resume on the UI thread
+687,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,816: the platform coupon debt is recorded at completion and paid at the next settlement
+689,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,fix(security): move the audit-gates pair to 837 and 838 after the 803 double-claim
+690,G_product_unreviewed,product,behind,no_verdict,2026-12-05,817: a cash order's delivery fee is never paid out twice
+691,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,818: a rejected payout puts the commissions back in the queue
+692,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"823: the merchant credit is not a cash concept, and an approved payout can be paid"
+693,G_product_unreviewed,product,behind,no_verdict,2026-12-05,826: wallet ledger rows name their owner
+694,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"820: one commission-rate store - read, write, list, guard and sweep in one migration"
+696,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"819: the payout path pays by id, in one currency, approved, recorded"
+697,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"822: a coupon names who funded it, and the payout reads that"
+702,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,828: the no-scan penalty requires an issued trip token
+704,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,Captain accept gate (833): plain Arabic sentences for the three refusals
+708,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-05,feat(remit): read the shop's and captain's cash obligations from 833
+710,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,841 + 844: drop the dead SETTLE arm; lint permission codes against _valid_permission()
+711,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"842: drop assign_order_manual (owner-only, uncalled, superseded by 813)"
+713,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,843: driver_locations_select drops its dead DELIVERY_LOCATION_VIEW arm; remove the uncalled direct-read provider
+715,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,feat(cashier): the 12-month plan is 840 EGP (852)
+718,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"859: a captain's ID photo needs DRIVER_VERIFY, not document viewing"
+719,J_stale_conflicting_unreviewed,tests_only,dirty,no_verdict,2026-12-05,845: test the admin region scope rules directly
+723,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"846: scope required on every admin region writer, no default in the UI"
+727,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,862: the delivery-price PRICE_TOO_LATE guard spoke a vocabulary orders never holds
+728,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,Work requests: disable approve for area_admin until their screens exist
+732,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,866: identity-documents bucket created by a migration
+734,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,847: admin_roles display-only; admin_effective_permissions reports the real set
+741,G_product_unreviewed,product,behind,no_verdict,2026-12-05,884: drop the flat default permission list so nobody reaches for it
+745,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,881: one commission base (gross goods) and one commission resolver
+747,G_product_unreviewed,product,behind,no_verdict,2026-12-05,882: arm the obligation sweeps on pg_cron behind a switch that ships off
+748,G_product_unreviewed,product,behind,no_verdict,2026-12-05,883: the money messages read the way a captain talks
+751,B_drafts_diagnostics,tests_only,behind,no_verdict,2026-12-05,pgTAP: make 449_seed re-runnable and assert it
+752,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,886: the captain remits the cash he is holding
+754,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"901: one commission resolver, reading both rate tables at every scope"
+760,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,"902: record the level a settlement resolved at, and surface a fallback behind a configured row (889)"
+768,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,897: a live settlement hold survives an Ops recompute
+771,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-05,fix: four decision RPCs refuse a NULL decision instead of acting on it
+774,J_stale_conflicting_unreviewed,tests_only,dirty,no_verdict,2026-12-05,"tests: drain three quarantined files (417 fixture grant, two booking-transition walks)"
+778,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-05,"rollback coverage: check every rollback, not the two names someone typed"
+779,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-05,ci: record the secret scan's existing findings as a baseline
+797,J_stale_conflicting_unreviewed,tests_only,dirty,no_verdict,2026-12-06,tests: drain the six cashier-team quarantine files (ceiling 33 -> 27)
+799,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-06,"docs: move the rollback-writing rules into Rollbacks, and record that a green pgTAP check may not have run"
+807,G_product_unreviewed,product,behind,stale_verdict,2026-12-06,904: the remittance scan locks its order set before the captain's insurance account
+823,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,"886: the hierarchy gate on role, supervisor, suspend and the two permission RPCs"
+826,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,911: a top-up request is not a wallet credit until money arrived
+827,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,"913: one lock order for the handoff, the insurance pair and the commission"
+829,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"errors: an admin refusal reads as a sentence, not as the code"
+830,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-06,"test: a NULL read is not an assertion - check it, and lint the shape"
+831,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-06,"tool: db_parity with the money invariant - full tool from master, because the author's branch never reached the remote"
+832,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-06,"publish: each artefact carries its own commit, and each build gets its own tag"
+833,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"916: the insurance switch is the owner alone, and the log records the transition"
+834,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"920: a captain can dispute an insurance charge, and the owner decides it"
+835,G_product_unreviewed,product,behind,no_verdict,2026-12-06,914: open-order fee and unreturned-order settlement (owner rules 1 and 5)
+838,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,"915: the screen that pulls the customer's delivery code, and the record of every pull"
+839,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-06,"migration numbers: answer ""is this number free in flight"", not ""is this tree consistent"""
+840,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"tour: the fourth step promises an address saved once, not points the app never awards"
+842,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"glass: the token set as code, and the canvas that makes glass read as glass"
+844,G_product_unreviewed,product,behind,no_verdict,2026-12-06,749: the order row before the obligation in both settle paths
+845,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"894: confirm_handoff takes the global lock order, and the header says which one"
+846,G_product_unreviewed,product,behind,no_verdict,2026-12-06,877: the header names the insurance pair's place in 894's order correctly
+847,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"tour: capture the app's own windows, and capture the proof dialog plus its refusal"
+849,G_product_unreviewed,product,behind,no_verdict,2026-12-06,896: the assignment guard cannot refuse an unassigned order
+850,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"insurance: read the disabled answer as a refusal, not an acceptance"
+851,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"922: the void gate stops treating ""no owner"" as ""you are the owner"""
+854,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,"923: an OTP request is charged to the requester, not to the number"
+855,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-06,backup: nightly dump to R2 with a passphrase a restore can reach
+864,I_stacked_on_other_branch,product,dirty,no_verdict,2026-12-06,925: a money refusal stops answering ok:true
+867,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-06,"rollback gate: coverage is a statement, not a mention, and an EXECUTE is read before it is trusted"
+869,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"927: a disputed obligation can be decided, and the queue shows the wait"
+870,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-06,"base guard: a reusable workflow pinned to master, because pull_request_target cannot start here"
+872,G_product_unreviewed,product,behind,no_verdict,2026-12-06,PROBE (do not merge): 914 + 927 against one schema
+874,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-06,ci: the migration-number guard and the harness suites report on every pull request
+875,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-06,"backup: discrete connection values and a passphrase, so a vault fill can supply them"
+879,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,"ci: a job that actually runs the two-session races, and an exclusion list that says where"
+880,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-06,"ci: three pull-request workflows that cancelled nothing, so their runs queued"
+881,J_stale_conflicting_unreviewed,tests_only,dirty,no_verdict,2026-12-06,"pgTAP: 426 replays a pre-556 policy body, so it takes the read back in its own transaction"
+884,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"910 rollback: drop only the objects 910 created, from the indexes through the views"
+887,G_product_unreviewed,product,behind,no_verdict,2026-12-06,943: production records its deletes
+888,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-06,ci: base-branch guard moves to a new path so its registration is fresh
+890,I_stacked_on_other_branch,product,dirty,no_verdict,2026-12-06,974: the user-level wallet index learns reference_type
+892,G_product_unreviewed,product,behind,no_verdict,2026-12-06,928: the merchant's wallet headline stops inferring and stops counting memos
+898,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-06,"harness: prove a rollback restores the pre-state, not just that it runs"
+900,G_product_unreviewed,product,behind,no_verdict,2026-12-06,948: the seven settlement gates lock the account row before they authorize
+905,J_stale_conflicting_unreviewed,tests_only,dirty,no_verdict,2026-12-06,"test: seven catch-all handlers assert the failure stage, not that something failed"
+906,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-06,Close the seven findings on the build-path change
+907,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-06,ci: guard the public tree against new credentials and personal identifiers
+908,G_product_unreviewed,product,behind,no_verdict,2026-12-06,918: drop five read-own insurance policies that can never fire
+910,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,admin: the delivery-policy dialog stops guessing 'delivery' from a select it cannot read
+913,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,918: finalize_driver_earnings settles driver earnings only
+914,G_product_unreviewed,product,behind,no_verdict,2026-12-06,947: apply the trigger-guard and cash-audit ACL revokes 424a never got to run
+915,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"919: fence off finalize_driver_earnings (revoke EXECUTE, do not drop)"
+917,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,"961: a payout request is gated on the merchant's region, not on whoever approves it"
+918,G_product_unreviewed,product,behind,no_verdict,2026-12-06,962: record the settlement authority gaps as schema comments
+919,J_stale_conflicting_unreviewed,tests_only,dirty,no_verdict,2026-12-06,quarantine: drain five tests and drop the ceiling to 25
+920,G_product_unreviewed,product,behind,no_verdict,2026-12-06,957: update_my_provider_profile refuses a move into another region
+921,G_product_unreviewed,product,behind,no_verdict,2026-12-06,963: admin profile earnings = platform commission on the admin's own regions
+922,G_product_unreviewed,product,behind,no_verdict,2026-12-06,960: the checkout total is checked on the server before the wallet is debited
+923,G_product_unreviewed,product,behind,no_verdict,2026-12-06,964: the checkout total guard becomes mandatory
+924,J_stale_conflicting_unreviewed,tests_only,dirty,no_verdict,2026-12-06,"pgTAP: re-pin 443, 424 and 425 to the bodies the tree installs (quarantine 30 -> 27)"
+925,J_stale_conflicting_unreviewed,tests_only,dirty,no_verdict,2026-12-06,"pgTAP: 400's POS fixture gets a cashier licence, wallet_integrity seeds through the ledger (quarantine 30 -> 28)"
+926,J_stale_conflicting_unreviewed,tests_only,dirty,no_verdict,2026-12-06,"pgTAP: 551 asserts the email lookup is service_role-only, not that authenticated keeps it (quarantine 30 -> 29)"
+927,G_product_unreviewed,product,behind,no_verdict,2026-12-06,965: the fulfillment setter checks MERCHANT_EDIT against the store's region
+928,J_stale_conflicting_unreviewed,tests_only,dirty,no_verdict,2026-12-06,"pgTAP: 444 detects the advertising type, orders_rides asserts the ride insert is refused (quarantine 30 -> 28)"
+936,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-06,"tool: a reusable PostgreSQL harness, so the next lane does not rebuild one"
+941,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"946: default admin region scope to self, and stop 860 from aborting over it"
+942,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-06,test(cashier): the five signature assertions say what they can prove
+943,G_product_unreviewed,product,behind,no_verdict,2026-12-06,864: refuse instead of no-oping when the grant cannot be revoked
+944,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-06,"docs: record 851 as a deliberate deferral, not an omission"
+945,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-06,docs: replace the 2026-11-25 applied-state section with the 2026-12-06 measurement
+947,G_product_unreviewed,product,behind,no_verdict,2026-12-06,971: the trigger-guard and cash-audit-helper ACLs that never ran
+948,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,"987 (was 968): a shop's money region is the shop's, and a merchant cannot move it"
+949,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-06,"894: delete the assertion block that could never run, and record the coverage it was standing in for"
+951,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-06,"749: assert which level answered a commission rate, and prove it can fail"
+952,I_stacked_on_other_branch,product,unstable,no_verdict,2026-12-06,"975: an admin activates a shop, and the creation paths stop asserting it"
+953,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"976: a direct payment follows its order, and refuses to name a payee nobody has"
+955,G_product_unreviewed,product,behind,no_verdict,2026-12-06,973: drop the 24 RLS policies that can never fire
+957,J_stale_conflicting_unreviewed,tests_only,dirty,no_verdict,2026-12-06,968 fixtures: give every active shop in the test suite a delivery pin
+959,G_product_unreviewed,product,behind,no_verdict,2026-12-06,978: delete attribution on the money tables and the migration registry
+965,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"tool(cron): catch an unschedule of a job another migration created, across files"
+966,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-06,docs: the migration runbook
+967,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,customer: remove the wallet from the customer app
+970,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,980: an offline debt payment carries how the money arrived
+971,I_stacked_on_other_branch,product,unstable,no_verdict,2026-12-06,"977: refused goods come back to the shelf, or go to a second customer"
+972,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,"admin payouts: a ""No region set"" chip on rows with no finance region"
+973,D_approved_needs_rebase,product,dirty,go_1,2026-12-06,signup: the invite code sits behind one link instead of a sixth field
+976,J_stale_conflicting_unreviewed,tests_only,dirty,no_verdict,2026-12-06,"pgtap: three quarantined files repaired, and the ceiling lowered to match"
+983,J_stale_conflicting_unreviewed,product,dirty,stale_verdict,2026-12-06,"Inventory: one truth for stock per batch and per place, the writer doors, and the board the merchant screen reads"
+990,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-06,"pos: the catalogue import contract, and one template per shop type"
+991,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,pos: sell meat and vegetables by the kilo from the catalogue
+992,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-06,pos: the offline sign-in and staff-file tradeoff
+996,G_product_unreviewed,product,behind,no_verdict,2026-12-06,977: an insurance payout settles the obligation it pays
+997,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"978: cancellation records the refund obligation, and the review door"
+998,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,admin products: a rename stops touching a product's stock
+999,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"refund: the cash line says what happened, not what a wallet would have"
+1000,G_product_unreviewed,product,behind,no_verdict,2026-12-06,1003: a refund settled in cash is recorded as settled in cash
+1001,G_product_unreviewed,product,behind,no_verdict,2026-12-06,"delivery policy dialog: the helper sentence is readable at 2x, and the selector label fits"
+1003,G_product_unreviewed,product,behind,no_verdict,2026-12-06,pos(wallet): let the supply wallet survive the largest font size on a 320dp screen
+1004,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-06,pos(wallet): show bank transfer among the shop's receiving accounts
+1005,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-06,"apply_migration: accept-blob, prove_target by project, and a verify that probes objects"
+1024,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,"docs: a pin that matches no database is a fabricated pin, not a stale one"
+1042,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,ci: refuse an apply that would strand a migration below the high-water
+1043,G_product_unreviewed,product,behind,no_verdict,2026-12-07,DEPENDENCIES.txt: the ALLOCATIONS block - who holds which number
+1044,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,guard: refuse a declared dependency on a higher-numbered file
+1046,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,"1002: an admin reads only its own regions, on the twenty merchant surfaces"
+1049,G_product_unreviewed,product,behind,no_verdict,2026-12-07,"signup: a failed sign-up says what to do next instead of ""try later"""
+1051,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,admin: the delivery-policy dialog reads the store's type from the row it was handed
+1052,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,POS returns: a return after settlement credits the commission back at the next payout
+1061,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-07,"harness suites: run 907, the insurance reassign harness"
+1062,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,"1016: a wallet checkout switch, off, that the client and the server both read"
+1064,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,"Record when 894, 896 and 907 must reach production"
+1065,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,"wallet top-up: one switch, answered by the server, that closes every entry point"
+1067,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,"984: the rollback asks what the install replaced, not what the ledger says ran"
+1069,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,1080: a pushed sale refuses a line that is not a sale
+1070,G_product_unreviewed,product,behind,no_verdict,2026-12-07,1026: a correcting commission row can name the settlement it changes
+1071,G_product_unreviewed,product,behind,no_verdict,2026-12-07,1007: _ops_scope_region refuses an ambiguous root
+1072,G_product_unreviewed,product,behind,no_verdict,2026-12-07,"1029: a payout is grouped by member and currency, not by member alone"
+1073,G_product_unreviewed,product,behind,no_verdict,2026-12-07,1027: a commission row cannot name a settlement that does not exist
+1074,G_product_unreviewed,product,behind,no_verdict,2026-12-07,1028: a settlement cannot be deleted or truncated
+1076,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,"1030: the merchant ledger is append-only, with the demo purge as a named exception"
+1077,G_product_unreviewed,product,behind,no_verdict,2026-12-07,"1032: a merchant amount is two decimals, refused rather than rounded"
+1078,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-07,auth edge timing: make the delay dominate the call
+1079,G_product_unreviewed,product,behind,no_verdict,2026-12-07,"1031: the commission buckets are a partition of the total, by reference_type"
+1080,D_approved_needs_rebase,product,dirty,go_1,2026-12-07,"1055: a payout is debited when the money moves, and one door per pot"
+1082,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-07,"check_rollback_file: follow the header's rollback claim, and count both ways"
+1084,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,docs: the dead-base sweep's thirteen open findings
+1085,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,"gap job: print characters and bytes labelled, and refuse to compare a missing function"
+1086,G_product_unreviewed,product,behind,no_verdict,2026-12-07,1033: cashier_sync_push refuses an op that names another merchant's product
+1089,E_hold_findings_open,product,behind,hold_at_head,2026-12-07,1116: a non-admin never evaluates the region guard
+1090,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-07,"Rollback advice: keep the registry row, re-apply forward"
+1091,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,"Record that a rollback happened, where the applier can see it"
+1092,J_stale_conflicting_unreviewed,product,dirty,stale_verdict,2026-12-07,1154: the member scope guard
+1093,G_product_unreviewed,product,behind,no_verdict,2026-12-07,l10n: the minimum order label
+1094,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,docs: how to review a migration
+1095,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,refused sync ops: design note and the way back into the queue
+1098,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,1037: a shift close can carry the override that was recorded before it
+1102,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,1024: a refund is bounded by what is left of the invoice
+1103,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,tool/open_allocations.txt: the allocation list as it actually stands
+1105,G_product_unreviewed,product,behind,no_verdict,2026-12-07,1046: finalize_driver_earnings takes the payout and the rows it settles from one statement
+1106,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,1047: an insurance acceptance carries its policy
+1108,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,signup: the photo stays clear behind the middle of the card
+1109,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,1049: remove a redundant anon SELECT grant on public.order_items
+1111,G_product_unreviewed,product,behind,no_verdict,2026-12-07,"pos: a close carries the order value it was queued at, so the gate can count refusals since it"
+1112,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,"docs: the 878 apply plan, and the three things that must be true first"
+1113,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,"1048: captain withdrawal caps, 5000 per request and 10000 per Cairo day, approval owner only"
+1115,G_product_unreviewed,product,behind,no_verdict,2026-12-07,1045: compensations counts only money the merchant can withdraw
+1116,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,home: the discovery card stops overflowing at 320dp
+1120,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,ci: two informational workflows stop firing on every PR
+1121,I_stacked_on_other_branch,product,clean,no_verdict,2026-12-07,pos: the close screen says which bill is missing and whose job it is to fix it
+1122,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,"tool/apply_migration_chain.py: the resume builds its script from the files still owed, in one function the test calls"
+1123,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,tool: a pin must name a string somebody wrote
+1125,I_stacked_on_other_branch,product,clean,no_verdict,2026-12-07,admin: a region scope header on the merchants list
+1126,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-07,"984 rollback: keep the registry row, record the rollback, go forward"
+1127,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-07,check_rollback_file: a rollback file may not delete the registry row
+1128,G_product_unreviewed,product,behind,no_verdict,2026-12-07,1051: revoke client EXECUTE on the uncapped cash-payout pair
+1129,G_product_unreviewed,product,behind,no_verdict,2026-12-07,"1052: a commission top-up is two decimals, refused rather than rounded"
+1130,G_product_unreviewed,product,behind,no_verdict,2026-12-07,"deps: 985 declares 958, the body its guard pins"
+1132,B_drafts_diagnostics,product,behind,no_verdict,2026-12-07,"pos: every refused op says who can clear it, and the ones nobody can offer nothing"
+1133,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,apply_migration: ask the target registry before a declaration it cannot satisfy
+1134,B_drafts_diagnostics,meta,behind,no_verdict,2026-12-07,"chain applier: registry gate, three-set model, and a recorded stop point"
+1135,B_drafts_diagnostics,meta,behind,no_verdict,2026-12-07,chain: resume a stopped run instead of dying on the first applied file
+1136,B_drafts_diagnostics,meta,behind,no_verdict,2026-12-07,"docs: the applier gates, and the deployment guide with its pin-needs-schema section"
+1138,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,ci: a manual-only entry point for the chain pre-image capture
+1139,I_stacked_on_other_branch,product,dirty,no_verdict,2026-12-07,"1081: exactly one root region, and the four payout bypasses say what they mean"
+1140,G_product_unreviewed,product,behind,no_verdict,2026-12-07,"1082: the till's type list comes from the constraint, and an unknown type is refused"
+1141,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,"deps: 1022 requires 971, which until now it said nowhere"
+1142,B_drafts_diagnostics,product,behind,no_verdict,2026-12-07,"offline registration: a shop with no network, and the claim that binds it"
+1143,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-07,shape_dump: make the committed tool able to dump production
+1144,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,ci: a requireable POS cashier gate that always reports
+1145,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-07,apply_migration_chain: refuse a target that is not established as disposable
+1146,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,tool: map every function a migration pins to the migration that created it
+1147,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,"docs: the files production is missing below its own high-water, and the rule that makes the list valid"
+1148,B_drafts_diagnostics,product,behind,hold_at_head,2026-12-07,"1083-1084: a device credential for an unclaimed shop, and the claim that binds it"
+1150,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,ci: refuse a migration numbered at or below the tree's highest
+1152,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,"renumber 760 to 1095: below the tree's highest, and the move is safe in the later direction"
+1153,G_product_unreviewed,product,behind,no_verdict,2026-12-07,"875: the guard names the object that is missing, not a file and a number"
+1154,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,tool: repair a shape-dump load that lost tables to the dump's own ordering
+1157,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,"1097: a captain's withdrawal is approved by the region's financial admin, and by the owner only while there is none"
+1158,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-07,rollbacks: re-apply the search_path hardening the restored bodies reset
+1160,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,rollback: the conventions a file in this directory has to follow
+1161,G_product_unreviewed,product,behind,no_verdict,2026-12-07,tool: a migration that writes rows it did not create must declare the assumption
+1162,I_stacked_on_other_branch,meta,unstable,no_verdict,2026-12-07,"ci: run the row-assumption checker, with the baseline on the command line"
+1163,G_product_unreviewed,product,behind,no_verdict,2026-12-07,"906: record the production measurement, and say the numbers are a date not a gate"
+1164,G_product_unreviewed,product,behind,no_verdict,2026-12-07,985: backfill the sales already in the payment gap
+1165,I_stacked_on_other_branch,meta,unstable,no_verdict,2026-12-07,"rollbacks: the eighth function is in 547, and the pg_temp predicate is tightened"
+1166,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,ci: run the declared-dependency gate on the database the chain just built
+1167,I_stacked_on_other_branch,meta,unstable,no_verdict,2026-12-07,"rollbacks: each postcheck asserts the signature it restored, not the name"
+1173,I_stacked_on_other_branch,product,unstable,no_verdict,2026-12-07,wallet: the balance and the quick-action labels keep their size and their line at large text
+1176,I_stacked_on_other_branch,product,dirty,no_verdict,2026-12-07,1036: the insurance debit is gated by its own ledger row
+1179,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,"chore: remove scripts/sprint_commit.sh, a helper that cannot work"
+1180,G_product_unreviewed,product,behind,stale_verdict,2026-12-07,1092/1093: carry 788 and 875 above the applied high-water mark
+1183,G_product_unreviewed,product,behind,no_verdict,2026-12-07,1098: drivers.user_id is NOT NULL in the tree
+1184,G_product_unreviewed,product,behind,no_verdict,2026-12-07,deps: say how to resolve the conflict every migration PR causes here
+1186,B_drafts_diagnostics,meta,behind,no_verdict,2026-12-07,ci: a sizing pass that runs every rollback against the chain
+1191,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,"shape_dump: carry column-level grants, and stop the docstring claiming more than the dump does"
+1192,I_stacked_on_other_branch,meta,unstable,no_verdict,2026-12-07,shape_dump: revoke and replay function grants (stacked on #1191)
+1194,I_stacked_on_other_branch,meta,unstable,no_verdict,2026-12-07,"shape_dump: stop writing counts into prose, and point at the count the artifact measures (stacked on #1192)"
+1195,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-07,"docs: a rollback keeps its registry row, and the applier trusts the row rather than a database check"
+1197,G_product_unreviewed,product,behind,no_verdict,2026-12-07,"1040: the level-aware default permission set, verbatim from 875 (pgTAP verdict)"
+1202,F_one_go_needs_second,product,behind,go_1,2026-12-07,1034: a product does not open with stock nobody counted
+1206,G_product_unreviewed,product,behind,no_verdict,2026-12-07,admin: the panel shows which refusal the server raised (surfaces 1035)
+1208,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,1020: pos_create_sale answers a replay before it re-checks whether the shop may sell
+1209,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,"tool/count_test_assertions: count the asserts that exist, not the ones that start a line"
+1210,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,"CONTRIBUTING: how to read a failing pgTAP line, and the stale pgTAP section"
+1212,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,"receipts: the count badge in Arabic, and the money a captain is still holding"
+1216,B_drafts_diagnostics,product,behind,no_verdict,2026-12-07,1226: the sync push refuses a sale whose payments do not equal its total
+1219,J_stale_conflicting_unreviewed,tests_only,dirty,stale_verdict,2026-12-07,"tests: the refund lanes stay disjoint, and the day a migration joins them this goes red"
+1220,J_stale_conflicting_unreviewed,product,dirty,stale_verdict,2026-12-07,"1122: a confirmed handoff side can still report, and a stuck handoff announces itself"
+1225,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,"docs: 03_DATABASE.md says it is a July 2026 snapshot, and stops claiming 14.5"
+1227,D_approved_needs_rebase,product,dirty,go_1,2026-12-07,fix(home): the discovery card fits a 320dp screen
+1230,F_one_go_needs_second,product,behind,go_1,2026-12-07,glass dialog: actions reflow instead of breaking a word
+1231,K_process_docs_unreviewed,meta,behind,stale_verdict,2026-12-07,ci: a generated-files drift gate that covers codegen and the localizations
+1233,J_stale_conflicting_unreviewed,product,dirty,stale_verdict,2026-12-07,pos: the money parse is culture-dependent (red first)
+1234,E_hold_findings_open,meta,behind,hold_at_head,2026-12-07,"restore: the ordered runner for a production restore, currently missing"
+1236,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,"docs: factory registry, work queue, authority table, PROJECT_MAP, queue exit check"
+1238,G_product_unreviewed,product,behind,no_verdict,2026-12-07,fix: the delivery address field shows the address from its start
+1240,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,1119: refused goods return and redelivery (renumbered from 977)
+1242,G_product_unreviewed,product,behind,no_verdict,2026-12-07,1121: insurance payout settles the obligation (renumbered from 977)
+1243,G_product_unreviewed,product,behind,no_verdict,2026-12-07,1127: cancel refund obligation (renumbered from 978 via 1120)
+1244,B_drafts_diagnostics,product,behind,no_verdict,2026-12-07,"1129: the offline debt payment carries its instrument, on 1115's body"
+1248,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-07,cashier: a refused sale can be put back in the queue (red first)
+1250,K_process_docs_unreviewed,meta,behind,stale_verdict,2026-12-07,"tool: a body pin is checked against the tree, not only at apply time"
+1252,F_one_go_needs_second,product,behind,go_1,2026-12-07,cashier: the entry refusals carry a code and speak the shop's language
+1253,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,docs(adr): the owner repair list must offer the requeue
+1255,I_stacked_on_other_branch,meta,unstable,no_verdict,2026-12-07,Check that a pin declares the file that supplies its body
+1256,B_drafts_diagnostics,product,unstable,go_1,2026-12-07,"cashier: payments equal the total exactly, in both directions"
+1261,J_stale_conflicting_unreviewed,meta,dirty,stale_verdict,2026-12-07,"ci: assert every held file including the five roots, and fail when the gate examines nothing"
+1264,J_stale_conflicting_unreviewed,meta,dirty,no_verdict,2026-12-07,"ci: put a ceiling on Test and Analyze & Format, set from a measured green"
+1266,G_product_unreviewed,product,behind,stale_verdict,2026-12-07,"cashier: the till offers the pharmacy shop type, and stops offering juice_shop"
+1268,J_stale_conflicting_unreviewed,product,dirty,stale_verdict,2026-12-07,"cashier: a product sold by weight is rung in kilos, because the product says so"
+1269,B_drafts_diagnostics,product,dirty,stale_verdict,2026-12-07,"1141: the pharmacy merchant type on the server, so the till can offer it"
+1270,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-07,tool: a shape runner that cannot silently wipe a restore
+1271,J_stale_conflicting_unreviewed,product,dirty,no_verdict,2026-12-07,"cashier: a weight line moves grams (ADR-206, cut as 1142)"
+1272,J_stale_conflicting_unreviewed,product,dirty,stale_verdict,2026-12-07,"theme: the glass field is one token, and every panel reads it"
+1273,D_approved_needs_rebase,product,dirty,go_1,2026-12-07,"customer: a pharmacy directory with name, phone and a call button"
+1275,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-08,"cashier: the returns window is one rule, and the till can search for the invoice (Core half)"
+1277,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-08,"pgtap: a definer-indirection detector, section 9 and its section 10 fixtures"
+1279,G_product_unreviewed,product,dirty,no_verdict,2026-12-08,"pos: a sale carries its shift's client op id, so the server can resolve it offline"
+1285,G_product_unreviewed,product,dirty,no_verdict,2026-12-08,"fix(driver): the captain reads the currency, not its ISO code"
+1286,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-08,docs: date production's migration high-water snapshot
+1288,B_drafts_diagnostics,tests_only,behind,no_verdict,2026-12-08,"test(cashier): 1153's shift resolution test, written to fail before the fix"
+1289,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-08,ci: companion checks so pr-check and Harness suites can be required
+1291,G_product_unreviewed,product,behind,no_verdict,2026-12-08,ui: reservation chips fit the label at one line at every scale
+1292,G_product_unreviewed,product,dirty,no_verdict,2026-12-08,"ui: extract DriverContactActions, with a test that fails on the old Row"
+1293,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-08,tool: the chain docstring overstates the per-file transaction
+1294,G_product_unreviewed,product,dirty,no_verdict,2026-12-08,fix: the checkout address line stays pinned once the app chose it
+1295,G_product_unreviewed,product,behind,no_verdict,2026-12-08,"refactor(pos): move the payment-entry rules out of the dialog, where nothing could test them"
+1296,D_approved_needs_rebase,product,dirty,go_1,2026-12-08,feat(merchant): show the customer cash the captain is holding
+1300,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-08,tool: report workflow steps that call a file not in the tree
+1302,D_approved_needs_rebase,product,dirty,go_1,2026-12-08,fix(money): one culture-independent parser for every money box
+1304,F_one_go_needs_second,tests_only,behind,go_1,2026-12-08,test: a narrow-Arabic guard that fails when the text scale never reaches the tree
+1305,F_one_go_needs_second,tests_only,behind,go_1,2026-12-08,pos: a walk-in sale of more stock than the shelf holds must refuse (test only)
+1307,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-08,docs: the shape of a check that cannot fail
+1310,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-08,"tool: one migration-number guard, four rules, and a control that names the rules that ran"
+1311,I_stacked_on_other_branch,product,unstable,no_verdict,2026-12-08,fix(customer): order tracking writes money with the shared formatter
+1312,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-08,"docs: three rollback failure modes, each named to the file that produced it"
+1313,I_stacked_on_other_branch,product,clean,go_1,2026-12-08,"fix(customer): wallet, ride receipt and refund status write money with the formatter"
+1317,F_one_go_needs_second,meta,behind,go_1,2026-12-08,derive_chain_holdout: the refusal names the line that declared it
+1321,F_one_go_needs_second,tests_only,behind,go_1,2026-12-08,"Test the dark GlassCard composite, not only the tokens it is made from"
+1323,D_approved_needs_rebase,product,dirty,go_1,2026-12-08,1173: a waived obligation is not money the captain holds
+1326,D_approved_needs_rebase,product,dirty,go_1,2026-12-08,Every link in the app reads as struck through at 2x Arabic text
+1333,K_process_docs_unreviewed,meta,behind,stale_verdict,2026-12-08,test(tool): prove the returns-chain hold-out is a transitive closure
+1335,I_stacked_on_other_branch,product,unstable,no_verdict,2026-12-08,1055: the payout queue row carries the number the door will enforce
+1338,B_drafts_diagnostics,product,behind,go_1,2026-12-08,1055: the payout row and dialog show the cap the door will enforce
+1340,G_product_unreviewed,product,dirty,stale_verdict,2026-12-08,"guards: 11 files above the ceiling refuse with RAISE, not ASSERT (65 statements)"
+1342,C_ready_two_go,product,behind,go_2,2026-12-08,fix(wallet): a top-up cannot be sent for an amount that is not a number
+1349,I_stacked_on_other_branch,product,unstable,no_verdict,2026-12-08,money: every figure a merchant reads carries its piastres (merchant slice)
+1351,G_product_unreviewed,product,dirty,no_verdict,2026-12-08,"Merchant lookup fails closed: a failed lookup is unknown, never open"
+1358,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"ADR-207: a landed migration or rollback is never edited, and every new rollback takes the applier's lock"
+1368,F_one_go_needs_second,product,behind,go_1,2026-12-09,"The insurance switch refusals read as the switch being closed, and a guard so the next code cannot ship unread"
+1370,D_approved_needs_rebase,meta,dirty,go_1,2026-12-09,start_local_db: find the port holder on docker's side and refuse an identical retry
+1372,F_one_go_needs_second,meta,behind,go_1,2026-12-09,"ci: check the migration-number ledger against the tree, both directions"
+1373,F_one_go_needs_second,product,behind,go_1,2026-12-09,1257: shut the money-table doors a client role can still open
+1375,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,test: a from-scratch rebuild test that refuses instead of passing
+1376,G_product_unreviewed,product,behind,no_verdict,2026-12-09,"fix: the cashier keys default is qualified, and a postcheck proves it"
+1378,C_ready_two_go,meta,behind,go_2,2026-12-09,"ci: the rollback runner reads psql in C, and both tools pin READ COMMITTED"
+1381,C_ready_two_go,meta,behind,go_2,2026-12-09,sqlbody: statement walk stops at block keywords; unfollowable replace() refuses
+1382,G_product_unreviewed,product,dirty,stale_verdict,2026-12-09,"merchant stock: search by name, Arabic name and barcode, add-photo tile (replaces #1287)"
+1385,K_process_docs_unreviewed,meta,dirty,stale_verdict,2026-12-09,merge gate: the verdict-lanes check judges verdicts only
+1387,D_approved_needs_rebase,product,dirty,go_2,2026-12-09,1262: release a zero-amount insurance hold instead of aborting the settlement
+1390,D_approved_needs_rebase,product,dirty,go_2,2026-12-09,"pos: the catalogue import runner - parse, validate, preview, apply"
+1393,G_product_unreviewed,product,dirty,no_verdict,2026-12-09,"pos: products.unit, the sku index, and the widened cashier_sync_pull (1264)"
+1394,F_one_go_needs_second,meta,behind,go_1,2026-12-09,"gate: the .NET cashier is money by path, with a mutant behind the entry"
+1395,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,ci(gate): the fifty-run flake loop moves to a nightly
+1396,G_product_unreviewed,product,behind,no_verdict,2026-12-09,wallet: put the customer wallet behind a switch that is off
+1397,C_ready_two_go,product,behind,go_2,2026-12-09,1265: revoke EXECUTE on wallet_topup from authenticated and anon
+1399,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,ADR-204: a stale forward reference in a landed migration is corrected outside it
+1401,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,tool: a report of migration references with no file behind them
+1402,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"ci: build web the way the app is built, codegen first"
+1403,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,docs: how a build gets its staging configuration
+1405,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"tool: report migrations that ship no rollback (52 create objects, 111 replace-only)"
+1407,G_product_unreviewed,product,dirty,no_verdict,2026-12-09,chore(migrations): renumber the 18 never-landed files above the 1023 mark
+1408,G_product_unreviewed,product,behind,no_verdict,2026-12-09,cart: the summary rows hold at 320dp with 2x text
+1409,G_product_unreviewed,product,behind,no_verdict,2026-12-09,checkout: the summary labels stop ending in an ellipsis
+1410,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,docs: heads the merge gate cannot clear
+1412,G_product_unreviewed,product,behind,no_verdict,2026-12-09,"tool: reconcile a migration that is present but unrecorded, and compare content"
+1413,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-09,1235 test: both merchant insurance refusals report failure
+1414,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-09,749 test: the QR excess path still books the merchant excess with the insurance switch ON
+1416,G_product_unreviewed,product,dirty,no_verdict,2026-12-09,checkout: refuse an order whose total is not the one the customer was shown
+1417,G_product_unreviewed,product,behind,no_verdict,2026-12-09,1270: stop the default privileges granting client writes
+1418,D_approved_needs_rebase,product,dirty,go_2,2026-12-09,"sync: read the server figures invariant, and refuse rather than write a zero"
+1419,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,chain runner: put extensions on the search path the build runs under
+1421,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"roles: the two roles a restore needs, with their attributes and an assertion"
+1422,G_product_unreviewed,product,dirty,no_verdict,2026-12-09,"r2 public images: origin is configuration, and the image gate is 1269 (rebased onto master)"
+1423,D_approved_needs_rebase,product,dirty,go_2,2026-12-09,1271: both insurance switches answer false when the settings row is missing
+1425,I_stacked_on_other_branch,product,unstable,go_2,2026-12-09,"import: one table of refusals, and a test that reads every one of them"
+1426,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"source-assert: refuse a pinned hash, allow a hash compared within the test"
+1427,G_product_unreviewed,product,dirty,stale_verdict,2026-12-09,1272: a refunded order resolves the captain's carried shortfall by why it was refunded
+1430,I_stacked_on_other_branch,meta,dirty,no_verdict,2026-12-09,merge gate: a lane's latest GO at a head replaces its earlier ones
+1431,I_stacked_on_other_branch,meta,unstable,no_verdict,2026-12-09,merge gate: a verdict comment writes the required check
+1432,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-09,1256: measure the arbiter contract of the new partial index (test only)
+1433,G_product_unreviewed,product,dirty,no_verdict,2026-12-09,admin_upsert_product must not zero stock it was not told about
+1434,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-09,"pos stock: the two missing tests, each with a mutant that turns it red"
+1435,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-09,"985: record the deferred half of the void reversal as untested, and how to test it"
+1436,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"CONTRIBUTING: how to clear a red verdict-lanes check, and what a nudge cannot fix"
+1438,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-09,"merge gate: an unverdicted money head is a refusal, not nothing-to-judge"
+1439,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,1241: a rollback that refuses and says why
+1442,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"start_local_db: remove the project network by name, and do not retry an attempt that changes nothing"
+1444,D_approved_needs_rebase,meta,dirty,go_2,2026-12-09,"merge gate: order check runs by started_at, not completed_at"
+1445,G_product_unreviewed,product,dirty,stale_verdict,2026-12-09,"1274: arrival evidence, merchant cancel penalty, door refusal money rules"
+1446,I_stacked_on_other_branch,meta,unstable,go_1,2026-12-09,"merge gate: a verdict names the diff, not only the head"
+1449,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"ADR-172: the referral waiver landed as 941 with its kill-switch off, not 727 with it on"
+1450,G_product_unreviewed,product,behind,no_verdict,2026-12-09,"945 header: name which half is the fix, so the handler is not removed as redundant"
+1451,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,docs(adr): point four stale migration references at what the tree actually holds
+1452,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,Secret scan: add a rule for the sk- API key shape
+1453,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-09,"983: the walk-in sale's over-stock case, with its control"
+1454,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,LESSONS: a harness that cannot tell 'the test passed' from 'the test was not there'
+1455,G_product_unreviewed,product,behind,no_verdict,2026-12-09,1277: drop the four-argument merchant_stop_remittance wrapper
+1456,G_product_unreviewed,product,behind,no_verdict,2026-12-09,1276: assert the default-ACL invariant instead of performing a revoke
+1457,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,ci: a marker check must name a marker its own file writes
+1459,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,docs: a direct auth.users delete leaves a live-looking public.users profile
+1461,G_product_unreviewed,product,behind,no_verdict,2026-12-09,1278: the stock lane's admin door resolves scope from the merchant's region
+1462,G_product_unreviewed,product,behind,no_verdict,2026-12-09,"1279: the rest of the stock lane's admin doors, and the one that cannot be scoped"
+1463,K_process_docs_unreviewed,meta,dirty,stale_verdict,2026-12-09,"merge executor: the scope gate, the migration high-water, and the merge record"
+1465,D_approved_needs_rebase,product,dirty,go_2,2026-12-09,"1280: the refusal records why, and the merchant pays the fee when the fault is his"
+1466,K_process_docs_unreviewed,meta,dirty,stale_verdict,2026-12-09,"gate: no verdict is a failure, not neutral, and a verdict clears it in place"
+1469,G_product_unreviewed,product,behind,no_verdict,2026-12-09,1281: pos_customers.is_active becomes settable through the same scoped door
+1471,G_product_unreviewed,product,behind,no_verdict,2026-12-09,1283: the purge clears the pos_sale commissions it orphans
+1472,I_stacked_on_other_branch,tests_only,unstable,no_verdict,2026-12-09,"1282: a sale to an inactive customer is refused, with two mutants against the live body"
+1474,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"Migration ledger v133: 1276-1281, the 912 correction, and the grant-provenance rule"
+1475,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,docs: verification notes are not migration records; default ACL census on production
+1476,D_approved_needs_rebase,meta,dirty,go_1,2026-12-09,verdict-lanes: a head nobody signed must not post neutral
+1477,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,check_rollback_coverage: 604's baseline entry names the two gaps the checker computes
+1478,E_hold_findings_open,product,behind,hold_at_head,2026-12-09,"1284: REFERENCES and TRIGGER defaults, per schema"
+1480,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,chain: set the session search_path before the first file
+1481,G_product_unreviewed,product,behind,no_verdict,2026-12-09,fix(app): collect the fee on customer-refused rides (app half of 1274)
+1482,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-09,"ci(merge-gate): key the concurrency group by event and head, and mark cancelled runs"
+1483,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,fix(publish): refuse a short sha instead of reading it as no runs
+1485,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-09,ci(merge-gate): bind APPROVED BY to the comment author
+1487,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,ci: fail a pull request that makes an existing call arity ambiguous
+1488,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-09,"test(1235): the keeper's re-cut, both merchant insurance refusals report failure"
+1489,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-09,"test(906): check C measures the default-ACL shape, not a fixed list"
+1491,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"docs: backup coverage 6-9 December, what removed it and what did not replace it"
+1492,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,harness: a restore proof that runs the same steps on the artefact and on a rehearsal
+1493,G_product_unreviewed,tests_only,dirty,no_verdict,2026-12-09,guard: fail loudly if net or realtime enters the exposed schema set
+1495,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"The commission base is not recorded on the row, and a derived column would relabel history"
+1497,C_ready_two_go,product,behind,go_2,2026-12-09,1287: a per-schema REFERENCES/TRIGGER revoke for the client roles
+1498,D_approved_needs_rebase,product,dirty,go_1,2026-12-09,1288: retire the 5% delivery-commission setting (merchant_wallet_settings.delivery_commission_pct)
+1500,K_process_docs_unreviewed,meta,dirty,stale_verdict,2026-12-09,ci(protection-audit): an audit that fails on what it cannot see
+1501,G_product_unreviewed,product,dirty,stale_verdict,2026-12-09,"checkout/cart at 320dp 2x: the clipped total, the totals bar, and the cart title"
+1504,K_process_docs_unreviewed,meta,behind,stale_verdict,2026-12-09,"ci(pr-verdict): neutral when nothing has been judged, red only for a judgement"
+1506,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"backup: the restore proof compares against the counts the dump recorded, and can run"
+1507,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-09,ci(merge-gate): a signature that does not count says why
+1509,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,docs(contributing): four rules for reading a check before trusting it
+1511,D_approved_needs_rebase,meta,dirty,go_2,2026-12-09,"ci(merge-gate): an unjudged head is a failure, not a neutral"
+1512,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-09,ci(gate): a pull request cannot switch off the gate that judges it
+1513,G_product_unreviewed,product,behind,no_verdict,2026-12-09,fix(1291): the compensations bucket map is re-runnable above the high-water mark
+1514,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,ci(migrations): a claimed predecessor must name a path and a blob that exist (v2)
+1515,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"ci(migrations): no unqualified extension-schema call in DDL, with a list that fails both ways"
+1516,G_product_unreviewed,product,dirty,no_verdict,2026-12-09,"shop: the offer card fits at 2x, and the four futures below the merchant are observed"
+1517,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,docs(agents): the paste-able command that proves a SQL test file before the PR
+1519,K_process_docs_unreviewed,meta,behind,stale_verdict,2026-12-09,CONTRIBUTING: a head with no CI runs was never judged
+1520,G_product_unreviewed,product,behind,no_verdict,2026-12-09,"home: let the ""are you in?"" yes pill grow with its label"
+1523,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-09,"docs(gate): the rule for a merge-commit merge, written before the code"
+1524,F_one_go_needs_second,tests_only,behind,go_1,2026-12-09,test: 1235's merchant insurance refusals report failure
+1525,D_approved_needs_rebase,meta,dirty,go_1,2026-12-09,"ci(gate): a merge-commit head is signed by its parents, and ""no verdict"" is not ""a verdict on another tree"""
+1527,D_approved_needs_rebase,product,dirty,go_2,2026-12-09,theme: the app font reaches the app bar and chips
+1536,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"verdict guard: absent PRODUCED BY is a refusal, not a skip"
+1547,I_stacked_on_other_branch,product,unstable,no_verdict,2026-12-09,"shop: the shop page's empty, failed and loading states each get their own panel"
+1548,K_process_docs_unreviewed,meta,dirty,stale_verdict,2026-12-09,"register: the protection window for the merge-gate fix, recorded before it opens"
+1550,D_approved_needs_rebase,meta,dirty,go_2,2026-12-09,ci: the merge gate reads the head's own verdicts (supersedes #1429)
+1551,G_product_unreviewed,product,behind,no_verdict,2026-12-09,"checkout: the totals bar holds at 320dp, and the driver status reads as text"
+1552,C_ready_two_go,product,behind,go_2,2026-12-09,340: qualify gen_random_bytes with the extensions schema in the one default that did not
+1556,F_one_go_needs_second,meta,behind,go_1,2026-12-09,Seven rollbacks: their refusals raise instead of asserting (31 sites)
+1559,C_ready_two_go,meta,behind,go_2,2026-12-09,"ADR-205: the cashier stock screens: four tabs, two rules, and the batch picker"
+1562,F_one_go_needs_second,product,behind,go_1,2026-12-09,fix(auth): the confirmation address keeps its words together
+1564,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"docs: PRODUCED BY is the bare lane name, not name <email>"
+1569,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-09,"ci: every workflow run block is parsed as shell, so a dead step cannot pass as a live one"
+1570,C_ready_two_go,product,behind,go_2,2026-12-09,"1294: a guard that refuses to create a table under a client-granting default, and a detector that names it"
+1572,G_product_unreviewed,product,dirty,no_verdict,2026-12-10,Maps proxy edge function (step 1 of Maps REST → backend)
+1573,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,"docs: 1290 keeps the profile's grants by replacing it, and a drop would lose them unseen"
+1575,G_product_unreviewed,product,behind,no_verdict,2026-12-10,Maps REST -> backend: client switch (step 3)
+1579,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,ci: the gate judges a head when a verdict is posted
+1582,G_product_unreviewed,product,behind,no_verdict,2026-12-10,fix(customer): retry on four dead-end error states
+1585,G_product_unreviewed,product,behind,stale_verdict,2026-12-10,Email confirmation: full page replacing the register dialog
+1587,G_product_unreviewed,product,behind,no_verdict,2026-12-10,fix(customer/admin): retry on the remaining two dead-end error states (#1581 + radar)
+1589,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,"ci: build the schema census on a chain-built database, with a 17.x guard"
+1590,G_product_unreviewed,product,behind,no_verdict,2026-12-10,tool: fail on invisible characters in user-facing strings
+1593,F_one_go_needs_second,meta,behind,go_1,2026-12-10,"docs: migration ledger v154, the first version of this file in the repository"
+1598,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,"ci(backup): a second scheduled attempt, and it writes nothing if today's dump exists"
+1599,I_stacked_on_other_branch,meta,unstable,no_verdict,2026-12-10,"ci(verdict): re-read the head before publishing, so a comment cannot paint another head"
+1600,K_process_docs_unreviewed,meta,dirty,stale_verdict,2026-12-10,"probe: gate publication path (throwaway, do not merge)"
+1605,H_dependency_bumps,meta,behind,no_verdict,2026-12-10,chore(deps): bump actions/download-artifact from 4.3.0 to 8.0.2
+1606,H_dependency_bumps,meta,behind,no_verdict,2026-12-10,chore(deps): bump actions/setup-dotnet from 4.3.1 to 6.1.0
+1607,H_dependency_bumps,meta,behind,no_verdict,2026-12-10,chore(deps): bump actions/cache from 4 to 6
+1608,C_ready_two_go,product,behind,go_2,2026-12-10,fix(maps): send the certificate the APK is actually signed with
+1613,D_approved_needs_rebase,product,dirty,go_1,2026-12-10,"1275: a merchant penalty gets a way to be collected, and a refusal stops being a trip"
+1615,D_approved_needs_rebase,meta,dirty,go_2,2026-12-10,CI: concurrency key includes the head sha
+1616,K_process_docs_unreviewed,meta,behind,stale_verdict,2026-12-10,docs: the migration numbers ledger
+1617,D_approved_needs_rebase,meta,dirty,go_1,2026-12-10,backup: encrypt every dump to the offline key and the CI key
+1620,G_product_unreviewed,product,dirty,stale_verdict,2026-12-10,theme: the app font reaches the app bar and chips
+1621,E_hold_findings_open,product,behind,hold_at_head,2026-12-10,fix(cart): carry the merchant delivery fee so cart total matches checkout
+1623,K_process_docs_unreviewed,meta,dirty,stale_verdict,2026-12-10,"docs(register): CEO decisions — review lanes, coordinator delivery, #1570 signature"
+1624,D_approved_needs_rebase,product,dirty,go_1,2026-12-10,"1298: one default selling unit per product, the rule production already enforces"
+1625,G_product_unreviewed,product,behind,stale_verdict,2026-12-10,"fix(payouts): '1,000' is 1000 EGP, not 1 EGP"
+1626,D_approved_needs_rebase,product,dirty,go_1,2026-12-10,"1299: drop production's UNIQUE (product_id, unit_kind) - AWAITING WINDOW AND RESTORE PROOF"
+1628,D_approved_needs_rebase,product,dirty,go_1,2026-12-10,fix(pos): SaleLine Name/Qty/UnitPrice are properties so the cart grid can bind them
+1631,F_one_go_needs_second,meta,behind,go_1,2026-12-10,"ci: the backup archive keeps 14 nights and 6 weeks, and proves it before deleting"
+1634,G_product_unreviewed,product,dirty,no_verdict,2026-12-10,fix(pos): cart total refreshes after a cell edit (CellEditEnding)
+1635,K_process_docs_unreviewed,meta,dirty,stale_verdict,2026-12-10,merge gate: a verdict carries across a base merge that touched nothing it covers
+1636,G_product_unreviewed,product,behind,no_verdict,2026-12-10,"chore(sql): a real message id leaves the 749 comments, and the 749 bodies keep theirs"
+1637,F_one_go_needs_second,meta,behind,go_1,2026-12-10,"ci: the assert count is a gate against a checked-in baseline, and a passing assert file names its cases"
+1639,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,"ci: assert every held file, including the five roots, and fail when the gate examines nothing"
+1640,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,ci: publish the failing test names where a lane without a token can read them
+1643,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,backup: the manifest carries the three figures the restore proof compares
+1644,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,tool: one command that prints the queue state as of one instant
+1645,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,"docs: production's schema provenance, and production's measured high-water"
+1646,G_product_unreviewed,product,dirty,no_verdict,2026-12-10,"fix(customer): the discount reads right in Arabic, the offers speak Arabic, rows that continue say so"
+1647,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,"register: eight entries - the settlement attribution, the widening, the debt row, the ACL gap, 1285, the remittance window and the two returns rulings"
+1648,G_product_unreviewed,product,behind,no_verdict,2026-12-10,"fix(insurance): switching insurance off moves no money, and the test proves it"
+1649,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,"gate: registry v5, checker identity v2, and the rollback-review note"
+1650,G_product_unreviewed,product,behind,no_verdict,2026-12-10,"pos: the first-run README tells the truth, screenshots capture the app, the licence badge counts days"
+1651,G_product_unreviewed,product,behind,no_verdict,2026-12-10,"fix(money): a top-up amount must be a number, in the tables and in the four bodies that take one"
+1652,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,"ci: the verdict is advisory, the gate groups by head, and a cancelled gate re-runs itself"
+1653,G_product_unreviewed,product,behind,no_verdict,2026-12-10,1297: authenticated cannot update the twelve privileged columns of public.users
+1654,F_one_go_needs_second,product,behind,go_1,2026-12-10,"1302: admin table writes are owner-only, and reads are row-scoped"
+1655,E_hold_findings_open,product,behind,hold_at_head,2026-12-10,"1303: an admin with no region runs nothing, and promotion must name a region"
+1657,G_product_unreviewed,product,behind,no_verdict,2026-12-10,"1305: appointment gate stops auditing, role-change rows record both roles and the reason"
+1658,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,ci(pos): a pos/** pull request compiles the cashier
+1660,G_product_unreviewed,product,dirty,no_verdict,2026-12-10,fix(customer): the offers rail grows with its text so the price is never cut off
+1661,G_product_unreviewed,product,dirty,no_verdict,2026-12-10,1306: drop the narrow product_selling_units kind check so a weight or money row can be written
+1662,E_hold_findings_open,product,dirty,hold_at_head,2026-12-10,"Admin promotion: one branch-then-confirm flow, scoped pickers, REGION_REQUIRED as a sentence"
+1663,G_product_unreviewed,product,dirty,no_verdict,2026-12-10,"Applier: gap fills are opt-in and recorded, the txn lint parses, and a new table in public cannot land unprotected"
+1664,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-10,"test: assert the public owner, and print UNPROVEN rather than passing when the role is absent"
+1665,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-10,"test: an unassigned admin is in scope of nothing, asserted on every head"
+1666,F_one_go_needs_second,meta,behind,go_1,2026-12-10,"ci: a rollback is executed, not only parsed"
+1667,B_drafts_diagnostics,tests_only,behind,no_verdict,2026-12-10,"DIAGNOSTIC, MUST NOT MERGE: carried shortfall is closed by confirm_handoff (red test)"
+1669,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-10,test: a walk-in sale is refused when the batch is expired
+1670,K_process_docs_unreviewed,meta,dirty,stale_verdict,2026-12-10,gate: refuse a pull request that declares itself unmergeable
+1672,E_hold_findings_open,product,dirty,hold_at_head,2026-12-10,1315: the money RPCs refuse NaN and infinity
+1673,E_hold_findings_open,meta,behind,hold_at_head,2026-12-10,holdout: `requires none` means no requirement
+1674,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,applier: run the invariant asserts after the last applied migration
+1675,F_one_go_needs_second,product,behind,go_1,2026-12-10,fix(settlement): confirm_handoff must not settle a carried shortfall
+1676,B_drafts_diagnostics,product,behind,no_verdict,2026-12-10,"MUTANT, MUST NOT MERGE: 1316's carried-shortfall guard can never fire"
+1679,K_process_docs_unreviewed,meta,dirty,stale_verdict,2026-12-10,"gate: read every comment page, and stop a fenced GO from answering a HOLD (A11, A12)"
+1680,F_one_go_needs_second,product,behind,go_1,2026-12-10,numbers: a migration at or above 1297 carries its reservation in the same commit
+1682,D_approved_needs_rebase,meta,dirty,go_1,2026-12-10,gate: the step summary wrote the head sha as a command substitution
+1683,D_approved_needs_rebase,meta,dirty,go_2,2026-12-10,gate: the step summary names the head instead of executing it
+1686,G_product_unreviewed,product,behind,stale_verdict,2026-12-10,fix(1325): a dispute ruling cannot write off a carried shortfall
+1688,E_hold_findings_open,meta,behind,hold_at_head,2026-12-10,"rollback: enforce the standard on the files that already exist, as a queue"
+1689,E_hold_findings_open,meta,behind,hold_at_head,2026-12-10,tool: add start-harness.sh - client-path staging harness runner (update.googleapis.com documented in-script)
+1690,G_product_unreviewed,product,behind,no_verdict,2026-12-10,fix(1321): the admin code refuses a carried shortfall on its own mark
+1693,G_product_unreviewed,product,dirty,no_verdict,2026-12-10,driver: complete button gets explicit 328x56dp size (frames)
+1695,G_product_unreviewed,product,dirty,no_verdict,2026-12-10,"ui: RTL sign placement and a shared EdgeFade for the 33 horizontal scrollers (#1577, #1578, #1580)"
+1696,F_one_go_needs_second,product,behind,go_1,2026-12-10,maps: log the Google geocoding status instead of discarding it silently
+1698,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,"PR verdict: a stale HOLD says both, so re-posting it does not read as the fix"
+1699,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,"tests: the generated SQL stops setting ON_ERROR_STOP, and the caller states its choice"
+1700,K_process_docs_unreviewed,meta,behind,stale_verdict,2026-12-10,applier: refuse a batch that would strand a lower unapplied migration
+1701,G_product_unreviewed,product,behind,stale_verdict,2026-12-10,pos(merchant): an untracked stock is not a zero stock
+1702,B_drafts_diagnostics,tests_only,behind,no_verdict,2026-12-10,red run: the untracked-stock test against the unfixed body (never merge)
+1703,I_stacked_on_other_branch,product,unstable,no_verdict,2026-12-10,1332: a reopen records only a closure that happened
+1707,G_product_unreviewed,product,behind,no_verdict,2026-12-10,refusal codes: a baseline with a ratchet in both directions
+1708,D_approved_needs_rebase,product,dirty,go_1,2026-12-10,"the merchant stock screen says how many products it is not showing, and can search the ones it has"
+1709,G_product_unreviewed,product,dirty,no_verdict,2026-12-10,the till's colours come from the theme
+1710,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,"Gate: accept a verdict as a comment or a review object, and match the signer to the lanes allowed to sign"
+1712,E_hold_findings_open,product,dirty,hold_at_head,2026-12-10,"1340: a paged, searchable inventory read, so product 1,001 is reachable rather than only announced"
+1713,I_stacked_on_other_branch,product,unstable,no_verdict,2026-12-10,pos: the import refusal guard asks what the argument is (depends on #1425)
+1715,G_product_unreviewed,product,behind,no_verdict,2026-12-10,"1342: a missing insurance_settings row must read as OFF, not as NULL"
+1717,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,"docs(adr): a requirement no client can satisfy is refused by a check, not by a sentence"
+1718,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,ci(gate): a comment run reconciles the live verdicts instead of exiting silently
+1719,G_product_unreviewed,product,behind,no_verdict,2026-12-10,"cart: price in whole piastres, and one widget that formats money"
+1720,G_product_unreviewed,product,dirty,no_verdict,2026-12-10,"theme: a filled button whose label can be read, in both themes"
+1721,G_product_unreviewed,product,dirty,no_verdict,2026-12-10,Remove referral UI from register and profile (no flag)
+1723,G_product_unreviewed,product,behind,no_verdict,2026-12-10,docs: three headers that state their own execution and are wrong
+1724,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,ci(gate): a refused verdict write fails the job instead of printing that it landed
+1725,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,"ci(gate): never cancel our own run, because a cancelled suite is not counted"
+1726,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,"ci(gate): read the required contexts from the baseline, not a second list"
+1727,G_product_unreviewed,product,behind,no_verdict,2026-12-10,"admin role dialog: set a server-supplied address LTR, broken at the @"
+1729,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,"ci(secret scan): scan the commits this event added, and fail when the window is empty"
+1731,K_process_docs_unreviewed,meta,behind,stale_verdict,2026-12-10,docs(status): redact the two remaining key fragments
+1732,G_product_unreviewed,product,dirty,no_verdict,2026-12-10,"1333: take the obligation before the queue, in both admin doors"
+1733,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-10,"test(money): every figure formatMoney prints is Latin digits, in both app locales"
+1735,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-10,"test: no table in public is owned by supabase_admin, with one named exception"
+1736,G_product_unreviewed,product,dirty,no_verdict,2026-12-10,"1340: paged, searchable merchant inventory read, one jsonb row"
+1738,G_product_unreviewed,product,behind,no_verdict,2026-12-10,1346: drop the leftover two-value unit_kind check from product_selling_units
+1739,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,sqlbody: refuse when a name has two signatures and no arity is given
+1740,E_hold_findings_open,product,dirty,hold_at_head,2026-12-10,"1347: confirm_handoff owns the global lock order, and a carried shortfall is not payable by it"
+1742,C_ready_two_go,product,behind,go_2,2026-12-10,"1294: table default ACL guard (re-cut onto master, supersedes #1570)"
+1745,B_drafts_diagnostics,product,behind,no_verdict,2026-12-10,"MUTANT, MUST NOT MERGE: 1347 carry predicate disabled (replaces #1676 as the #1675 proof)"
+1747,G_product_unreviewed,product,behind,no_verdict,2026-12-10,handoff: the two 1347 refusal codes reach the merchant in his own language
+1748,G_product_unreviewed,product,behind,no_verdict,2026-12-10,captain: a held delivery fee stops being a promise
+1750,G_product_unreviewed,product,dirty,no_verdict,2026-12-10,"1350: a merchant can appeal a penalty and an admin can waive it, without the file's own transaction"
+1751,D_approved_needs_rebase,meta,dirty,go_2,2026-12-10,lanes: register the merchant/admin screens lane so #1748 can be signed
+1753,D_approved_needs_rebase,meta,dirty,go_1,2026-12-10,"gate: one verdict reader, and it is merge_gate.sh's"
+1754,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,lane push route: a patch becomes a branch under the lane that wrote it
+1755,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,"lanes: register CEO development team as a producer, not an approver"
+1756,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,"AGENTS.md: the rules four closed PRs wrote, and push by sha"
+1757,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,"ci: a refusal annotates its own sentence, and the pgTAP step says what it does"
+1758,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-10,"docs(backup): the owner check that a stored dump opens, with the script"
+1759,E_hold_findings_open,meta,behind,hold_at_head,2026-12-10,"ledger guard: the head branch decides whose number it is, and every checker names its tree"
+1760,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,Publish the verdict-lanes check run into the suite the gate is running in
+1761,E_hold_findings_open,product,dirty,hold_at_head,2026-12-10,1357: a subjectless client cannot take the users.role self-update branch
+1762,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,"lanes: register `muse lane` as a producer, so a muse-produced change can be signed at all"
+1763,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,"gate: a lane's latest verdict is its latest edit, not its highest comment id"
+1766,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-10,"gate: a money-path change the security lane produced can pass, with its rationale"
+1767,K_process_docs_unreviewed,meta,behind,stale_verdict,2026-12-10,"gate: three Founder fixes - version-named approvals, re-approval on head move, one PR per lane"
+1772,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-11,"ci: add a manual-only update-goldens job, split out of #1764"
+1775,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-11,"merge-gate: keep `edited`, skip only the body-only edit"
+1776,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-11,"gate: say why a capped revert check cannot be cleared, and make the suite prove it ran"
+1777,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-11,"infra(backup): a watchdog on a scheduler that is not GitHub's, not deployed"
+1778,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-11,fix(alarm): read only a dump stamp as the newest dump
+1779,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-11,gate: the step summary names the head it judged
+1781,G_product_unreviewed,product,dirty,no_verdict,2026-12-11,"1122: the handoff deadlock fix, carried onto current master, with the follow-up cron scheduled once"
+1782,G_product_unreviewed,product,dirty,no_verdict,2026-12-11,1092: carry 788's recipient contact gate above the applied high-water
+1783,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-11,"gate: name every verdict the gate subtracts, and the approval a refusal lost"
+1784,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-11,"apply_migration: report the tree's holes, and refuse a run that has not read them"
+1785,G_product_unreviewed,product,behind,no_verdict,2026-12-11,"1344: five guards that do not guard, and a schema-wide check for the next one"
+1786,E_hold_findings_open,meta,dirty,hold_at_head,2026-12-11,"gate: the merchant direct-payment tree is money by path, and MONEY_RPCS is re-measured"
+1787,G_product_unreviewed,product,behind,no_verdict,2026-12-11,"Carry five money-path migrations above the high-water: 1349, 1348, 1346, 1347, 1345"
+1788,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-11,"sqlbody: name the files the sweep cannot see, and sweep the rollbacks too"
+1790,G_product_unreviewed,product,behind,no_verdict,2026-12-11,feat(work-with-us): the fourth door explains the role and asks why
+1791,G_product_unreviewed,product,behind,no_verdict,2026-12-11,fix(theme): secondary text clears AA on the lavender surfaces
+1792,G_product_unreviewed,product,behind,no_verdict,2026-12-11,fix(auth): the primary action's label clears AA on the gradient
+1793,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-11,publish: a run that published nothing says so in the run list
+1794,G_product_unreviewed,product,behind,no_verdict,2026-12-11,1361: the recipient-role step of the audience derivation covers every role users.role may hold
+1795,G_product_unreviewed,product,behind,no_verdict,2026-12-11,theme: the app bar title and the chip labels carry the theme's font family
+1796,E_hold_findings_open,meta,dirty,hold_at_head,2026-12-11,"docs: R14 - a carried acceptance names the head it was verified at, and what changed since"
+1798,D_approved_needs_rebase,meta,dirty,go_2,2026-12-11,"lanes: remove a signing right granted to make a merge go through, and give the blocked lane only the producer entry it needs"
+1799,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-11,"sqlbody: resolve by name and arity, and refuse an ambiguous name"
+1800,G_product_unreviewed,product,dirty,no_verdict,2026-12-11,"1333: the race harness identifies its loser, and the SQL parse check reads supabase/harness"
+1801,G_product_unreviewed,product,behind,no_verdict,2026-12-11,"theme: textMuted measured on the lavender surfaces, and the admin greys join the token"
+1802,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-11,"id_verification goldens: 320x830, so the rejected state is inside the frame"
+1803,C_ready_two_go,product,behind,go_2,2026-12-11,wallet: close the top-up door behind a flag
+1804,D_approved_needs_rebase,meta,dirty,go_2,2026-12-11,gate: carry a verdict across a rebase only when the change is byte-identical
+1806,G_product_unreviewed,product,behind,no_verdict,2026-12-11,stock: no count given is not zero
+1807,G_product_unreviewed,product,dirty,no_verdict,2026-12-11,checkout: two refusals stop telling the customer something untrue
+1808,G_product_unreviewed,product,behind,no_verdict,2026-12-11,"1362: a new product starts untracked, in both create paths and on the board"
+1809,G_product_unreviewed,product,behind,no_verdict,2026-12-11,1363: the offline push refuses a sale line of zero or less
+1810,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-11,gate: the step summary heading stops running the head sha as a command
+1811,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-11,"AGENTS.md: record what this team actually follows, and correct R3"
+1813,G_product_unreviewed,product,behind,no_verdict,2026-12-11,fix(customer): truthful merchant empty-state messages
+1814,G_product_unreviewed,product,dirty,no_verdict,2026-12-11,"1345 off the re-cut 1344, and the source-assertion rule learns what a pin is"
+1815,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-11,"ci: cancel a superseded merge-gate-tests run, and move the flake loop to nightly"
+1816,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-11,guard: the audited allowlist is pinned by a digest
+1817,G_product_unreviewed,product,behind,no_verdict,2026-12-11,feat(work-with-us): area-admin fourth option (مدير تشغيل منطقة) with why field
+1820,G_product_unreviewed,product,dirty,no_verdict,2026-12-11,"pos: an item published with no count stays untracked, not a tracked zero"
+1821,G_product_unreviewed,product,behind,no_verdict,2026-12-11,"promotion: the REGION_REQUIRED refusal reaches the screen as a sentence, and the flow's two steps are rendered"
+1822,G_product_unreviewed,product,dirty,no_verdict,2026-12-11,cancel confirm: the label takes the ink its fill is paired with
+1827,A_already_in_master,product,behind,no_verdict,2026-12-11,fix(auth): signup with a session no longer fails on the revoked profile insert
+1828,G_product_unreviewed,product,behind,no_verdict,2026-12-11,1364: a feature flag must be a boolean before it opens a permission gate
+1829,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-11,"gate: a verdict is a parsed record, not text that looks like one"
+1832,D_approved_needs_rebase,meta,dirty,go_1,2026-12-11,gate: one named substitute may approve a security-authored money change
+1833,C_ready_two_go,meta,behind,go_2,2026-12-11,ci: the informational workflows cancel a superseded run instead of queueing it
+1834,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-11,"guard(gate): a checker for the echo-backtick class, red on master until #1810 lands"
+1836,G_product_unreviewed,product,behind,no_verdict,2026-12-11,1365: the two anon-readable storefront views agree on hidden merchants
+1837,G_product_unreviewed,product,behind,no_verdict,2026-12-11,1367: the referral RPCs stop being callable by a signed-in client
+1838,F_one_go_needs_second,meta,behind,go_1,2026-12-11,Register design lane in tool/lanes.txt (unblocks #1831/#1835)
+1839,F_one_go_needs_second,meta,behind,go_1,2026-12-11,ci: the five push-triggered workflows cancel their superseded runs
+1840,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-11,diagnostic: format bisect a for #1711 (not for merge)
+1841,B_drafts_diagnostics,product,dirty,no_verdict,2026-12-11,diagnostic: format bisect b for #1711 (not for merge)
+1842,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-11,"gate, backup and verdict: five fail-closed fixes, rebuilt on 42c761b2b"
+1857,G_product_unreviewed,product,dirty,no_verdict,2026-12-11,fix(customer): empty delivery zones no longer claim delivery unavailable
+1859,G_product_unreviewed,product,dirty,no_verdict,2026-12-11,"fix(pos): gate catalogue/stock mutations on cashier licence (import, bulk price, stock count, add product)"
+1861,K_process_docs_unreviewed,meta,dirty,no_verdict,2026-12-11,"docs(pos): correct nine stale cashier doc claims (OTA, staff sign-in, returns README, stock, Win7, support number)"
+1864,G_product_unreviewed,product,dirty,no_verdict,2026-12-11,fix(pos): re-importing the same file picture is unchanged; name unknown CSV columns in import preview
+1865,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-11,chore(release): bump internal build code to 28 + sync OTA template
+1873,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-12,"test(1353): pin owner-only gate shape, level comparison and rank vocabulary"
+1874,G_product_unreviewed,product,behind,no_verdict,2026-12-12,fix(drawer): render unread badge on drawer entries (support chat)
+1875,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-12,"qa: prepare tip sub-cent/cancelled guards and batch cap/ready guards (r21, no migration number)"
+1877,E_hold_findings_open,product,dirty,hold_at_head,2026-12-12,"Remove referral UI from register and profile, no flag (re-cut of #1721)"
+1879,G_product_unreviewed,product,dirty,no_verdict,2026-12-12,cashier import: name filled unknown columns in preview instead of dropping them silently
+1880,G_product_unreviewed,product,dirty,no_verdict,2026-12-12,cashier import: name filled duplicate header columns in preview instead of ignoring them silently
+1881,G_product_unreviewed,product,behind,no_verdict,2026-12-12,"fix(customer): show dropoff handoff code and phone-share from pickedUp, not only inTransit"
+1882,G_product_unreviewed,product,behind,no_verdict,2026-12-12,fix(customer): stamp out-for-delivery timeline step from the linked ride start
+1884,G_product_unreviewed,product,behind,no_verdict,2026-12-12,docs(home): correct stale support-chat drawer comment
+1886,G_product_unreviewed,product,dirty,no_verdict,2026-12-12,Cashier import consolidation: unknown + duplicate columns + medicine/category gate
+1888,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-12,test(customer): pin every order-tracking driver/refresh predicate state
+1891,I_stacked_on_other_branch,product,dirty,no_verdict,2026-12-12,test(pos): grocery fixtures after MedicineGate brand layer (fixes pr-check on #1883)
+1895,G_product_unreviewed,tests_only,behind,no_verdict,2026-12-12,test(customer): pickedUp shows on tracking page without manual reload
+1900,K_process_docs_unreviewed,meta,behind,no_verdict,2026-12-12,chore(release): bump internal build code to 28 + sync OTA template (re-cut on current master)
+1901,G_product_unreviewed,product,dirty,no_verdict,2026-12-12,"1355: pharmacy license gate, server fail-closed (PR-1)"
+1903,G_product_unreviewed,product,dirty,no_verdict,2026-12-12,"feat(pos): pharmacy licence gate on the cashier — licensed pharmacy only, with approved proof (PR-2)"
+1905,C_ready_two_go,product,behind,go_3,2026-12-12,"1366: close the six 1355 server gaps R1-R6 (storefront, merchants reads, category mirror, staff sale, push replay, grant visibility)"
+1907,G_product_unreviewed,product,dirty,stale_verdict,2026-12-12,"1375: delivery fee single source - admin pricing, 15 floor, merchant pricing authority removed"
+1917,D_approved_needs_rebase,product,dirty,go_2,2026-12-12,feat(penalties): 1375 ack deadline escalates silent penalties to admin review
+1918,H_dependency_bumps,meta,behind,no_verdict,2026-12-12,chore(deps): bump the flutter-packages group across 1 directory with 27 updates
+1920,C_ready_two_go,product,unstable,go_3,2026-12-12,"fix: typed money amounts read thousands commas as grouping, never as decimals (defect #3)"
+1922,C_ready_two_go,product,behind,go_2,2026-12-12,"fix: cart line and payment semantics, checkout unmount safety, visible map-search failure (walk D3-D6)"
+1924,D_approved_needs_rebase,meta,dirty,go_3,2026-12-12,"ci: confirm staging function deploys non-interactively (--yes, --remote)"
+1925,C_ready_two_go,meta,unstable,go_3,2026-12-12,ci: land Build web workflow on master with staging defines and artifact upload

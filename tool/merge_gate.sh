@@ -2,7 +2,9 @@
 # merge_gate.sh - the merge gate, as a file in the tree so it has a history and a test.
 #
 # A verdict is a comment whose body, after fenced blocks and blockquotes are removed, opens with
-# VERDICT: GO|HOLD|NO-GO (optionally after a HEAD: line). Text inside a fence or a quote is never
+# a field block - HEAD / APPROVED BY / PRODUCED BY / SCOPE / COVERS lines in any order - carrying
+# a VERDICT: GO|HOLD|NO-GO line inside that block. Prose before the VERDICT line ends the block:
+# a verdict quoted or discussed in prose is not a verdict. Text inside a fence or a quote is never
 # a verdict, because a reviewer quoting someone else has not approved anything.
 #
 # WHAT A VERDICT PROVES, AND WHAT IT ONLY ASSERTS. APPROVED BY and PRODUCED BY are read as text in
@@ -219,6 +221,19 @@ lane_canon() {
   printf '%s' "$key"
 }
 
+# newer <seq> <id> <seq2> <id2> -> 0 when the first verdict is the later one.
+# A verdict's place in the order is the later of its creation and its last edit, and the comment id
+# breaks a tie. Ordering by the comment id alone let a lane edit an earlier comment into a NO-GO and
+# be overruled by its own later GO: the id never moves, so a changed mind could not win, and the
+# winning-verdict table printed the id as though the edit had been considered. Ordering by
+# created_at alone picks an arbitrary winner when two verdicts share a second. The pair is the order
+# a reviewer's words are actually in.
+newer() {
+  if [ "$1" -gt "$3" ]; then return 0; fi
+  if [ "$1" -eq "$3" ] && [ "$2" -gt "$4" ]; then return 0; fi
+  return 1
+}
+
 # canon_set <raw list joined by " | "> -> the distinct lanes it names, joined by " | ".
 canon_set() {
   if [ "$MUTANT" = "raw_producer_compare" ]; then printf '%s' "$1"; return 0; fi
@@ -355,6 +370,31 @@ lane_registered_any() { # <list joined by " | "> [approver|producer]
   return 1
 }
 
+# lane_registered_naive <one producer part> -> 0 when that spelling
+# norm-matches a registry entry as written. Mutant only: this is the naive reader
+# naive_lane_registry stands for, and it must bypass lane_canon entirely. lane_registered is not
+# that reader any more - it canonicalises both sides through lane_fold, so `db lane` matches the
+# registry's `Delwaqty DB lane` under it exactly as under the live rule and the mutant kills
+# nothing (measured on 4be5c8e9: zdb green with the mutant on). Here the entry is read as written
+# and the comparison is norm() alone - case and runs of spaces, no delwaqty prefix dropped, no
+# trailing ` lane` dropped, no hyphen folded, no alias - so `db lane` does not match
+# `Delwaqty DB lane` and zdb goes red, which is the whole point of the case. Alias lines are not
+# entries and are skipped; producers-only entries count, as they do for a producer in
+# lane_registered.
+lane_registered_naive() {
+  local want sec e
+  [ -r "$LANE_LIST" ] || return 1
+  while IFS= read -r want; do
+    want=$(norm "$want"); [ -n "$want" ] || continue
+    while IFS=$'\t' read -r sec e; do
+      [ -n "$e" ] || continue
+      [ "$sec" = "aliases" ] && continue
+      [ "$(norm "$e")" = "$want" ] && return 0
+    done < <(lane_section_entries)
+  done < <(printf '%s\n' "$1" | tr '|' '\n')
+  return 1
+}
+
 # approver_lanes <APPROVED BY value> -> the distinct lanes it names, one per line, each canonicalised.
 # A GO names one approving lane. A composite - `cashier-lane | code reviewer` - was accepted because
 # the registry check is satisfied by one part, and it was never subtracted because the producer keys
@@ -390,30 +430,44 @@ money_paths_hit() {
 # than ~20 files. Capture first, then test; no pipe, so nothing can be cut off.
 is_money() { [ -n "$(money_paths_hit "$@")" ]; }
 
-# verdict_of <body> -> GO|HOLD|NOGO|OTHER, reading only the comment's own opening lines.
+# verdict_of <body> -> GO|HOLD|NOGO|OTHER, reading only the comment's own opening field block.
+# The block is the opening non-empty lines that are verdict fields (HEAD, APPROVED BY, PRODUCED BY,
+# SCOPE, COVERS) plus the VERDICT line among them, in any order. This reader used to accept only
+# VERDICT first, or HEAD then VERDICT, while producers_at_head(), gos_at_head(), the workflow's
+# has-GO read and tool/check_pr_verdict.py all read the fields in any order - so a trio written
+# APPROVED BY / HEAD / PRODUCED BY / VERDICT (measured on #1831 at ab3492fd, comments 7624069439,
+# 7624077522, 7624084171) counted as a producer naming the head and as no approver at all, and the
+# head read REFUSED instead of signed. One block, any order, is the shape every reader now agrees
+# on. Prose before the VERDICT line still ends it: a comment discussing a verdict is not one.
 verdict_of() {
-  local cleaned first v
+  local cleaned line v seen=0
   cleaned=$(printf '%s\n' "$1" | awk '
     /^[[:space:]]*```/ { f = !f; next }
     f == 1 { next }
     /^[[:space:]]*>/ { next }
     { print }')
-  first=$(printf '%s\n' "$cleaned" | awk 'NF{print; exit}')
-  case "$first" in
-    HEAD:*)
-      first=$(printf '%s\n' "$cleaned" | awk 'NF{c++; if(c==2){print; exit}}') ;;
-  esac
-  case "$first" in
-    VERDICT:*)
-      v=$(norm "${first#VERDICT:}")
-      case "$v" in
-        go*) echo GO ;;
-        hold*) echo HOLD ;;
-        no-go*|nogo*|"no go"*) echo NOGO ;;
-        *) echo OTHER ;;
-      esac ;;
-    *) echo OTHER ;;
-  esac
+  while IFS= read -r line; do
+    case "$line" in *[![:space:]]*) ;; *) continue ;; esac
+    seen=$((seen+1)); [ "$seen" -le 6 ] || break
+    case "$line" in
+      VERDICT:*)
+        v=$(norm "${line#VERDICT:}")
+        case "$v" in
+          go*) echo GO ;;
+          hold*) echo HOLD ;;
+          no-go*|nogo*|"no go"*) echo NOGO ;;
+          *) echo OTHER ;;
+        esac
+        return ;;
+      HEAD:*|APPROVED\ BY:*|PRODUCED\ BY:*|SCOPE:*|COVERS:*)
+        # The old rule, as a mutant: only a HEAD line may precede the VERDICT line.
+        if [ "$MUTANT" = "verdict_field_order" ]; then
+          case "$line" in HEAD:*) [ "$seen" -eq 1 ] || { echo OTHER; return; } ;; *) echo OTHER; return ;; esac
+        fi ;;
+      *) echo OTHER; return ;;
+    esac
+  done <<<"$cleaned"
+  echo OTHER
 }
 
 field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own opening lines
@@ -463,8 +517,35 @@ gate() {
   # 0a. an unregistered producer is a refusal, never "no lane conflict". The two-lane rule subtracts
   # the producing lane from the approving set by name, so a producer outside the registry subtracts
   # nothing and two unrelated lane names carry a money change whose producer nobody can look up.
-  if [ "$MUTANT" != "no_lane_registry" ] && ! lane_registered_any "$produced_raw"; then
-    echo "REFUSED: PRODUCED BY '$produced_raw' is not a registered lane (tool/lanes.txt). The gate subtracts the producing lane by name, so an unregistered producer subtracts nothing and the two-lane rule can be satisfied by lanes approving work nobody can attribute."
+  local preg_ok=1 preg_bad=""
+  if [ "$MUTANT" = "producer_any_registered" ]; then
+    lane_registered_any "$produced_raw" && preg_ok=1 || preg_ok=0
+  else
+    # Every producer named at the head must be a registered lane, not just one of them. This test
+    # used to ask lane_registered_any of the whole union, so one registered name laundered every
+    # unregistered one beside it: a GO naming `ci lane` plus a GO naming `ghost lane` passed, the
+    # ghost subtracted nobody, and the lane that produced the change approved its own work.
+    # lanes.txt's own header says a PRODUCED BY value that is not on the list is a refusal; the
+    # union test is how that promise was broken. The same line closed a second defect: the union
+    # check ran lane_registered on the raw captured producer, so `ci lane\r` from a CRLF verdict was
+    # unregistered and the head was refused for it. Validating each part strips the carriage return
+    # first. Two defects, one line, and the line was only visible once there was one place to look.
+    while IFS= read -r p; do
+      p=$(printf '%s' "$p" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+      [ -n "$p" ] || continue
+      # naive_lane_registry applies the naive reader per part instead: each part must norm-match a
+      # registry entry as written, with no canonicalisation. That is the rule zdb exists to catch -
+      # `DB lane` is refused because the registry lists only `Delwaqty DB lane` - while the live
+      # per-part lane_registered check canonicalises both spellings to the same lane.
+      if [ "$MUTANT" = "naive_lane_registry" ]; then
+        lane_registered_naive "$p" || { preg_ok=0; preg_bad=$p; }
+      else
+        lane_registered "$p" || { preg_ok=0; preg_bad=$p; }
+      fi
+    done < <(printf '%s\n' "$produced_raw" | tr '|' '\n')
+  fi
+  if [ "$MUTANT" != "no_lane_registry" ] && [ "$preg_ok" = 0 ]; then
+    echo "REFUSED: PRODUCED BY names '${preg_bad:-$produced_raw}', which is not a registered lane (tool/lanes.txt). Every producer named at a head is subtracted by name, so an unregistered one subtracts nothing and the two-lane rule can be satisfied by lanes approving work nobody can attribute. A registered name beside it does not make it a lane."
     fails=$((fails+1))
   fi
 
@@ -542,29 +623,41 @@ gate() {
   # answerable afterwards. It also makes the one unsafe direction visible: deleting a comment can
   # only remove the newest verdict, so a lane that deletes its latest GO reverts to an older one, and
   # a log naming the comment ids makes that a deliberate, visible act rather than a silent one.
-  local -A win_id=() win_kind=() win_prod=()
-  local wi wtotal wb wv wh wl wid wkey
+  local -A win_id=() win_seq=() win_kind=() win_prod=()
+  local wi wtotal wb wv wh wl wid wkey vseq vat vup
   wtotal=$(jq 'length' "$dir/comments.json")
+  # One parse of the verdicts, written once and read by every rule below. The HOLD path used to run
+  # its own regexes over raw bodies, so a GO quoted inside a fence answered a HOLD and a verdict
+  # written through the web form kept a trailing carriage return on its lane. One reader, one set
+  # of lessons: verdict_of, field_of and names_tree are the only things that decide what a comment
+  # says.
+  : > "$dir/verdicts.tsv"
   for ((wi=0; wi<wtotal; wi++)); do
     wb=$(jq -r --argjson i "$wi" '.[$i].body // ""' "$dir/comments.json")
     wv=$(verdict_of "$wb")
     [ "$wv" = "OTHER" ] && continue
-    if [ "$MUTANT" != "global_supersede" ]; then
-      wh=$(field_of "$wb" "HEAD" | tr -d ' ')
-      names_tree "$wh" "$head" || continue
-    fi
+    vat=$(jq -r --argjson i "$wi" '.[$i].at // 1' "$dir/comments.json")
+    vup=$(jq -r --argjson i "$wi" '(.[$i].up // .[$i].at) // 1' "$dir/comments.json")
+    if [ "$MUTANT" = "order_by_created" ]; then vseq=$vat; elif [ "$vat" -gt "$vup" ]; then vseq=$vat; else vseq=$vup; fi
+    wh=$(field_of "$wb" "HEAD" | tr -d ' ')
     wl=$(norm "$(field_of "$wb" "APPROVED BY")")
     wkey=$(lane_canon "$wl")
-    [ -n "$wkey" ] || continue
     wid=$(jq -r --argjson i "$wi" '(.[$i].id // ($i + 1))' "$dir/comments.json")
-    if [ -z "${win_id[$wkey]:-}" ] || [ "${wid:-0}" -gt "${win_id[$wkey]}" ]; then
-      win_id[$wkey]=$wid; win_kind[$wkey]=$wv; win_prod[$wkey]=$(field_of "$wb" "PRODUCED BY")
-    fi
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$vseq" "$wid" "$wv" "$wkey" "$wh" "$(field_of "$wb" "PRODUCED BY")" >> "$dir/verdicts.tsv"
   done
+  while IFS=$'\t' read -r vseq wid wv wkey wh _wp; do
+    [ -n "$wkey" ] || continue
+    if [ "$MUTANT" != "global_supersede" ]; then
+      names_tree "$wh" "$head" || continue
+    fi
+    if [ -z "${win_id[$wkey]:-}" ] || newer "$vseq" "$wid" "${win_seq[$wkey]}" "${win_id[$wkey]}"; then
+      win_id[$wkey]=$wid; win_seq[$wkey]=$vseq; win_kind[$wkey]=$wv; win_prod[$wkey]=$_wp
+    fi
+  done < "$dir/verdicts.tsv"
   if [ "${#win_id[@]}" -gt 0 ]; then
-    echo "winning verdict per lane at this head (lane | comment id | verdict | PRODUCED BY):"
+    echo "winning verdict per lane at this head (lane | comment id | order | verdict | PRODUCED BY):"
     while IFS= read -r wkey; do
-      printf '  %s | %s | %s | %s\n' "$wkey" "${win_id[$wkey]}" "${win_kind[$wkey]}" "${win_prod[$wkey]:-not stated}"
+      printf '  %s | %s | %s | %s | %s\n' "$wkey" "${win_id[$wkey]}" "${win_seq[$wkey]}" "${win_kind[$wkey]}" "${win_prod[$wkey]:-not stated}"
     done < <(printf '%s\n' "${!win_id[@]}" | sort)
   fi
 
@@ -572,10 +665,13 @@ gate() {
   local idx n total go_lanes=() hold_lanes=() l
   total=$(jq 'length' "$dir/comments.json")
   for ((idx=0; idx<total; idx++)); do
-    local body v lane ch cid lane_key
+    local body v lane ch cid lane_key vseq vat vup
     local -a apart=()
     body=$(jq -r --argjson i "$idx" '.[$i].body // ""' "$dir/comments.json")
     cid=$(jq -r --argjson i "$idx" '(.[$i].id // ($i + 1))' "$dir/comments.json")
+    vat=$(jq -r --argjson i "$idx" '.[$i].at // 1' "$dir/comments.json")
+    vup=$(jq -r --argjson i "$idx" '(.[$i].up // .[$i].at) // 1' "$dir/comments.json")
+    if [ "$MUTANT" = "order_by_created" ]; then vseq=$vat; elif [ "$vat" -gt "$vup" ]; then vseq=$vat; else vseq=$vup; fi
     v=$(verdict_of "$body")
     lane=$(norm "$(field_of "$body" "APPROVED BY")")
     # The approving set is compared against a canonical producer, so the lane a GO names is
@@ -606,7 +702,7 @@ gate() {
           local praw pcanon
           praw=$(field_of "$body" "PRODUCED BY")
           if [ "$MUTANT" = "raw_producer_field" ]; then pcanon=$praw; else pcanon=$(canon_set "$praw"); fi
-          if [ "$MUTANT" != "no_supersede" ] && [ -n "$nkey" ] && [ "${win_id[$nkey]:-}" != "$cid" ]; then
+          if [ "$MUTANT" != "no_supersede" ] && [ -n "$nkey" ] && { [ "${win_id[$nkey]:-}" != "$cid" ] || [ "${win_seq[$nkey]:-}" != "$vseq" ]; }; then
             echo "SUPERSEDED: GO comment $cid names APPROVED BY '$lane', and that lane's latest verdict at this head is comment ${win_id[$nkey]} (${win_kind[$nkey]}). Only a lane's latest verdict at this head counts, so this GO approves nothing and its PRODUCED BY is not subtracted from anyone."
           # The test is on the canonical set, not on the raw string: an empty field and a field that
           # canonicalises to nothing are the same thing, and `PRODUCED BY: |` is non-empty while
@@ -639,7 +735,7 @@ gate() {
             go_lanes+=("$lane_key")
           fi
         fi ;;
-      HOLD) hold_lanes+=("$lane|$cid") ;;
+      HOLD) hold_lanes+=("$lane|$cid|$vseq") ;;
       NOGO)
         # A NO-GO that names no head cannot be superseded and cannot be ignored. The reduction is
         # built from verdicts that name this head, so a headless NO-GO never enters it: the lane's
@@ -647,11 +743,11 @@ gate() {
         # by SUPERSEDED - the GO stayed counted and the gate reported PASS. It is refused instead,
         # and the message names the missing field so the lane can re-post.
         if [ -z "$ch" ] && [ "$MUTANT" != "no_headless_nogo" ]; then
-          echo "REFUSED: NO-GO comment $cid names APPROVED BY '$lane' and carries no HEAD: line, so the gate cannot tell which head it judges. A NO-GO that names no head is neither superseded nor ignored: re-post it with a HEAD: line naming the head it is about."
+          echo "REFUSED: NO-GO comment $cid names APPROVED BY '$lane' and carries no HEAD: line, so the gate cannot tell which head it judges. A NO-GO that names no head is neither superseded nor ignored, and it is refused before the supersede test runs, so a fresh comment beside it does not clear this: edit that comment or delete it and post the NO-GO with a HEAD: line naming the head it is about."
           fails=$((fails+1))
         elif [ -n "$ch" ] && ! names_tree "$ch" "$head"; then
           : # a NO-GO that names another head is not a verdict about this one, the same as a GO
-        elif [ "$MUTANT" != "no_supersede" ] && [ -n "$nkey" ] && [ "${win_id[$nkey]:-}" != "$cid" ]; then
+        elif [ "$MUTANT" != "no_supersede" ] && [ -n "$nkey" ] && { [ "${win_id[$nkey]:-}" != "$cid" ] || [ "${win_seq[$nkey]:-}" != "$vseq" ]; }; then
           echo "SUPERSEDED: NO-GO comment $cid names APPROVED BY '$lane', and that lane's latest verdict at this head is comment ${win_id[$nkey]} (${win_kind[$nkey]}). A lane's later GO at the same head withdraws its own NO-GO."
         else
           echo "REFUSED: a lane posted VERDICT: NO-GO, which approves nothing"; fails=$((fails+1))
@@ -738,10 +834,10 @@ gate() {
   # full one does. A gate that refuses a properly answered HOLD teaches people to distrust a refusal,
   # and every other refusal here is real.
   if [ "$MUTANT" != "no_sticky_hold" ]; then
-    local entry hlane hat answer hkey
+    local entry hlane hat answer hkey hcid hseq
     for entry in "${hold_lanes[@]:-}"; do
       [ -n "$entry" ] || continue
-      hlane=${entry%%|*}; hat=${entry##*|}
+      hlane=${entry%%|*}; hat=${entry#*|}; hcid=${hat%%|*}; hseq=${entry##*|}
       if [ -z "$hlane" ]; then
         echo "REFUSED: a HOLD carries no lane, so it cannot be answered. Ask the holder to name itself in APPROVED BY."
         fails=$((fails+1)); continue
@@ -754,23 +850,35 @@ gate() {
       # `cashier team` answered a HOLD from `cashier-lane` and a distinct registered lane could clear
       # another lane's veto - both names are on the registry, and one canonical key beginning with
       # the other is all the bypass needed.
-      answer=$(jq -r --argjson cid "$hat" --arg head "$head" --arg mut "$MUTANT" '
-        def names_head($h):
-          if $mut == "strict_head" then . == $h
-          else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
-            | (($s | length) >= 7) and ($h | startswith($s))
-          end;
-        [ .[] | select((.id // 0) > $cid) | (.body // "") as $b
-          | select(($b|test("(?m)^VERDICT:\\s*GO")) or ($b|test("(?m)^HEAD:.*\\nVERDICT:\\s*GO")))
-          | select((([$b | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | names_head($head)))
-          | ([$b | scan("(?im)^APPROVED BY:[ ]*(.+)")] | (.[0][0] // ""))
-        ] | .[]' "$dir/comments.json" 2>/dev/null | while IFS= read -r glane; do
-          if [ "$MUTANT" = "prefix_hold_lane" ]; then
-            case "$(lane_canon "$glane")" in "$hkey"*) echo answered ;; esac
-          elif [ "$(lane_canon "$glane")" = "$hkey" ]; then
-            echo answered
-          fi
-        done | grep -c answered || true)
+      answer=0
+      local gseq gid gkind gkey ghead
+      if [ "$MUTANT" = "hold_raw_reader" ]; then
+        # The regression this case exists to catch: a second reader, matching raw bodies instead of
+        # parsed verdicts. Under it a GO quoted inside a fence answers the HOLD it quotes, and a
+        # CRLF verdict cannot answer anything because its lane keeps the carriage return.
+        answer=$(jq -r --argjson cid "$hcid" --arg head "$head" '
+          def names_head($h):
+            ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
+              | (($s | length) >= 7) and ($h | startswith($s));
+          [ .[] | select((.id // 0) > $cid) | (.body // "") as $b
+            | select(($b|test("(?m)^VERDICT:\\s*GO")) or ($b|test("(?m)^HEAD:.*\\nVERDICT:\\s*GO")))
+            | select((([$b | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | names_head($head)))
+            | ([$b | scan("(?im)^APPROVED BY:[ ]*(.+)")] | (.[0][0] // ""))
+          ] | .[]' "$dir/comments.json" 2>/dev/null | while IFS= read -r glane; do
+            if [ "$(lane_canon "$glane")" = "$hkey" ]; then echo answered; fi
+          done | grep -c answered || true)
+      else
+      while IFS=$'\t' read -r gseq gid gkind gkey ghead _gp; do
+        [ "$gkind" = "GO" ] || continue
+        newer "$gseq" "$gid" "$hseq" "$hcid" || continue
+        names_tree "$ghead" "$head" || continue
+        if [ "$MUTANT" = "prefix_hold_lane" ]; then
+          case "$gkey" in "$hkey"*) answer=1; break ;; esac
+        elif [ "$gkey" = "$hkey" ]; then
+          answer=1; break
+        fi
+      done < "$dir/verdicts.tsv"
+      fi
       if [ "${answer:-0}" = 0 ]; then
         echo "REFUSED: $hlane posted a HOLD and has not posted a GO of its own naming this head since. Another lane's GO does not answer it, and neither does a GO at an older head."
         fails=$((fails+1))
@@ -838,21 +946,35 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
     if [ "${nco:-0}" -ne 1 ]; then
       echo "REFUSED: the 'gate' job in $wf has ${nco:-0} actions/checkout steps. A second checkout is a second tree, and the registry is read from whichever tree the job runs in"; bad=1
     fi
-    nref=$(printf '%s\n' "$gjob" | grep -cE '^[[:space:]]+ref:[[:space:]]*\$\{\{[[:space:]]*steps\.base\.outputs\.sha[[:space:]]*\}\}[[:space:]]*$' || true)
-    if [ "${nref:-0}" -ne 1 ]; then
-      echo "REFUSED: the checkout in the 'gate' job of $wf does not pin ref: \${{ steps.base.outputs.sha }}. The registry and this script are read from that checkout, so a checkout of any other commit lets a pull request extend the registry that judges it"; bad=1
+    # The invariant, and the only thing this case is about: the code that judges a pull request
+    # comes from a commit the pull request cannot write to. Two refs reach one - the pull request's
+    # base commit, or the default branch - and both are master's trust domain. Any other ref is a
+    # tree a pull request can influence, which is what zab, zac and zad refuse one at a time.
+    #
+    # This used to name one mechanism, ref: ${{ steps.base.outputs.sha }}, and the effect was that a
+    # gate fix reached no open pull request at all: every run checked out its own base and executed
+    # the rule that base carried. Measured on 2026-12-10: a clean pull request with no verdict-lanes
+    # run was re-triggered, the run started and completed success, and it published nothing, because
+    # its base predates the placeholder rule. The assertion was so literal that the freeze read as
+    # intent. The invariant is what was meant; the literal was one way of reaching it.
+    nref_base=$(printf '%s\n' "$gjob" | grep -cE '^[[:space:]]+ref:[[:space:]]*\$\{\{[[:space:]]*steps\.base\.outputs\.sha[[:space:]]*\}\}[[:space:]]*$' || true)
+    nref_default=$(printf '%s\n' "$gjob" | grep -cE '^[[:space:]]+ref:[[:space:]]*\$\{\{[[:space:]]*github\.event\.repository\.default_branch[[:space:]]*\}\}[[:space:]]*$' || true)
+    if [ "$(( ${nref_base:-0} + ${nref_default:-0} ))" -ne 1 ]; then
+      echo "REFUSED: the checkout in the 'gate' job of $wf pins neither ref: \${{ steps.base.outputs.sha }} nor ref: \${{ github.event.repository.default_branch }}. The code judging a pull request has to come from a commit the pull request cannot write to, and those are the two ways this file may reach one"; bad=1
     fi
-    # The ref is pinned to an output, so the output is what matters. A step that resolves the base
-    # from a head makes the pinned ref a checkout of the head, with every rule above still satisfied.
-    base=$(printf '%s\n' "$gjob" | awk '/id:[[:space:]]*base[[:space:]]*$/{f=1} f&&/^      - /{exit} f{print}')
-    if [ -z "$base" ]; then
-      echo "REFUSED: the 'gate' job in $wf has no step with id: base, so the ref it checks out is an output nothing produces"; bad=1
-    else
-      if ! printf '%s\n' "$base" | grep -q '\.base\.sha'; then
-        echo "REFUSED: the step that resolves the base in $wf does not read .base.sha, so what it resolves is not the base"; bad=1
-      fi
-      if printf '%s\n' "$base" | grep -qE '\.head\.sha|pull_request\.head'; then
-        echo "REFUSED: the step that resolves the base in $wf reads a head. The checkout is pinned to this step's output, so a base resolved from a head is a checkout of the head"; bad=1
+    if [ "${nref_base:-0}" -eq 1 ]; then
+      # The ref is pinned to an output, so the output is what matters. A step that resolves the base
+      # from a head makes the pinned ref a checkout of the head, with every rule above still satisfied.
+      base=$(printf '%s\n' "$gjob" | awk '/id:[[:space:]]*base[[:space:]]*$/{f=1} f&&/^      - /{exit} f{print}')
+      if [ -z "$base" ]; then
+        echo "REFUSED: the 'gate' job in $wf pins the base output and has no step with id: base, so the ref it checks out is an output nothing produces"; bad=1
+      else
+        if ! printf '%s\n' "$base" | grep -q '\.base\.sha'; then
+          echo "REFUSED: the step that resolves the base in $wf does not read .base.sha, so what it resolves is not the base"; bad=1
+        fi
+        if printf '%s\n' "$base" | grep -qE '\.head\.sha|pull_request\.head'; then
+          echo "REFUSED: the step that resolves the base in $wf reads a head. The checkout is pinned to this step's output, so a base resolved from a head is a checkout of the head"; bad=1
+        fi
       fi
     fi
   fi
@@ -875,7 +997,7 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
     echo "REFUSED: $script does not read its registry from the directory it lives in, so the registry and the script can come from different trees"; bad=1
   fi
 
-  if [ "$bad" = 0 ]; then echo "anchored: the gate job reads the registry and the script from the pull request's base commit"; fi
+  if [ "$bad" = 0 ]; then echo "anchored: the gate job reads the script and the registry from a commit the pull request cannot write to (its base commit, or the default branch)"; fi
   return "$bad"
 }
 
@@ -968,6 +1090,21 @@ APPROVED BY: security reviewer
   run_case "o client change with no money RPC, one lane" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "p client change naming a money RPC, both lanes" 0 "$tmp/client.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
   run_case "q a fenced block inside a comment is not a verdict" 2 "$tmp/money.json" "CI lane" "" "$tmp/q.json" "" "needs two distinct APPROVED BY values"
+  # The #1831 shape: the opening field block in APPROVED BY / HEAD / PRODUCED BY / VERDICT order.
+  # Every other reader accepted it; verdict_of alone read OTHER, so the producer counted and no
+  # approver did. zfo is that trio on a non-money diff; zfp is the control that prose before the
+  # VERDICT line is still not a verdict, however the fields around it are ordered.
+  w "$(cmt "APPROVED BY: code reviewer
+HEAD: $head
+PRODUCED BY: CI lane
+VERDICT: GO" 2)" > "$tmp/zfo.json"
+  run_case "zfo verdict fields in any order in the opening block" 0 "$tmp/code.json" "CI lane" "" "$tmp/zfo.json" "" "GATE PASS"
+  w "$(cmt "APPROVED BY: code reviewer
+HEAD: $head
+PRODUCED BY: CI lane
+Reviewed, and the verdict is below.
+VERDICT: GO" 2)" > "$tmp/zfp.json"
+  run_case "zfp prose before the VERDICT line is not a verdict" 4 "$tmp/code.json" "CI lane" "" "$tmp/zfp.json" "" "no GO naming the head"
   run_case "r VERDICT: NO-GO refuses" 2 "$tmp/money.json" "CI lane" "" "$tmp/r.json" "" "NO-GO"
   run_case "s empty file list refuses" 2 "$tmp/empty.json" "CI lane" "" "$tmp/a.json" "" "changed-file list is empty"
   run_case "t same-lane GO at an older head clears nothing" 2 "$tmp/money.json" "CI lane" "" "$tmp/t.json" "" "posted a HOLD"
@@ -1308,6 +1445,30 @@ APPROVED BY: cashier-lane" 3)" > "$tmp/zp8.json"
   w "$(cmt "$(body "$head" HOLD 'cashier-lane' 'ci lane')" 1)" \
     "$(cmt "$(body "$head" GO 'cashier team' 'ci lane')" 3)" > "$tmp/zpf.json"
   run_case "zpf a lane whose key begins with the holder's does not answer a HOLD" 2 "$tmp/code.json" "ci lane" "" "$tmp/zpf.json" "" "posted a HOLD"
+  # The HOLD answer is read from the parsed verdicts, not from the raw body. Two shapes prove it:
+  # a GO quoted inside a fence is text, not a verdict, so it answers nothing; and a verdict written
+  # through the web form, every line CRLF, still clears the HOLD its lane posted.
+  fenced_go=$(printf 'Discussing the earlier verdict:\n\n```\nVERDICT: GO\nHEAD: %s\nAPPROVED BY: security reviewer\nPRODUCED BY: ci lane\n```\n' "$head")
+  w "$(cmt "$(body "$head" HOLD 'security reviewer' 'ci lane')" 1)" \
+    "$(jq -nc --arg b "$fenced_go" '{author:"delwaqtyapp", body:$b, at:5, id:5}')" > "$tmp/hold_fenced.json"
+  run_case "zpf2 a GO quoted inside a fence does not answer the HOLD it quotes" 2 "$tmp/code.json" "ci lane" "" "$tmp/hold_fenced.json" "" "posted a HOLD"
+  crlf_go=$(printf 'HEAD: %s\r\nVERDICT: GO\r\nAPPROVED BY: security reviewer\r\nPRODUCED BY: ci lane\r\n' "$head")
+  w "$(cmt "$(body "$head" HOLD 'security reviewer' 'ci lane')" 1)" \
+    "$(jq -nc --arg b "$crlf_go" '{author:"delwaqtyapp", body:$b, at:5, id:5}')" > "$tmp/hold_crlf.json"
+  run_case "zpf3 a CRLF GO from the holding lane answers the HOLD" 0 "$tmp/code.json" "ci lane" "" "$tmp/hold_crlf.json"
+  # A lane that edits an earlier comment into a NO-GO has changed its mind, and the edit must win
+  # over its own later GO. Ordering by the comment id alone let the stale yes stand: the id never
+  # moves, so the NO-GO was superseded by a GO that came after it in time and before it in id.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 2)" \
+    "$(jq -nc --arg b "$(body "$head" GO 'security reviewer' 'ci lane')" '{author:"delwaqtyapp", body:$b, at:9, up:9, id:9}')" \
+    "$(jq -nc --arg b "$(body "$head" NOGO 'security reviewer' 'ci lane')" '{author:"delwaqtyapp", body:$b, at:3, up:99, id:3}')" > "$tmp/edited_nogo.json"
+  run_case "zpg3 an earlier comment edited into a NO-GO overrules the lane's later GO" 2 "$tmp/money.json" "ci lane" "" "$tmp/edited_nogo.json" "" "posted VERDICT: NO-GO"
+  # One registered producer beside an unregistered one. The union test asked whether ANY name in it
+  # was registered, so `ci lane` laundered `ghost lane`, the ghost subtracted nobody, and the two
+  # approvals stood on a producer nobody can look up.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'security reviewer' 'ghost lane')" 3)" > "$tmp/ghost_producer.json"
+  run_case "zpg4 a registered producer beside a ghost lane is still a refusal" 2 "$tmp/money.json" "ci lane | ghost lane" "" "$tmp/ghost_producer.json" "" "is not a registered lane"
   # A NO-GO that names no head is refused, not superseded. The lane's own GO at this head wins the
   # reduction, so before this the headless NO-GO printed SUPERSEDED, the GO stayed counted, and the
   # gate reported PASS on a money path.
@@ -1348,16 +1509,30 @@ PRODUCED BY: |" 2)" \
     printf '%s\n' "$out" | sed 's/^/      /'
   }
   local GW="$root/.github/workflows/merge-gate.yml" GS="$root/tool/merge_gate.sh"
-  anchor_case "zaa the real merge-gate.yml reads its rules from the pull request's base commit" 0 "$GW" "$GS"
-  sed 's/steps\.base\.outputs\.sha/github.event.pull_request.head.sha/' "$GW" > "$tmp/wf_head.yml"
+  anchor_case "zaa the gate code comes from a commit the pull request cannot write to" 0 "$GW" "$GS"
+  sed 's/github\.event\.repository\.default_branch/github.event.pull_request.head.sha/; s/steps\.base\.outputs\.sha/github.event.pull_request.head.sha/' "$GW" > "$tmp/wf_head.yml"
   anchor_case "zab a checkout of the pull request head is refused" 1 "$tmp/wf_head.yml" "$GS"
-  sed 's/steps\.base\.outputs\.sha/github.sha/' "$GW" > "$tmp/wf_sha.yml"
-  anchor_case "zac a checkout of the event's sha instead of the resolved base is refused" 1 "$tmp/wf_sha.yml" "$GS"
+  sed 's/github\.event\.repository\.default_branch/github.sha/; s/steps\.base\.outputs\.sha/github.sha/' "$GW" > "$tmp/wf_sha.yml"
+  anchor_case "zac a checkout of the event's sha instead of a commit the pull request cannot write is refused" 1 "$tmp/wf_sha.yml" "$GS"
   sed 's|^      - uses: actions/checkout@v4$|      - uses: actions/checkout@v4\n      - uses: actions/checkout@v4|' "$GW" > "$tmp/wf_two.yml"
   anchor_case "zad a second checkout in the gate job is refused" 1 "$tmp/wf_two.yml" "$GS"
   sed 's/^  gate:$/  not-gate:/' "$GW" > "$tmp/wf_nogate.yml"
   anchor_case "zae a workflow with no gate job is refused" 1 "$tmp/wf_nogate.yml" "$GS"
-  sed 's/\.base\.sha/.head.sha/' "$GW" > "$tmp/wf_basehead.yml"
+  # zah tests the base-output mechanism, which this file no longer uses, so the mutation needs a
+  # variant that does. The rule - a base resolved from a head is not the base - is still a rule
+  # about that mechanism, and it is tested on a workflow that pins the output rather than on one
+  # where the mutation would be a no-op and the case would pass for having changed nothing.
+  awk '/^      - uses: actions\/checkout@v4$/ && !done {
+         print "      - name: Resolve the base this gate runs from";
+         print "        id: base";
+         print "        env:";
+         print "          EVENT_BASE: ${{ github.event.pull_request.base.sha }}";
+         print "        run: |";
+         print "          echo \"sha=$EVENT_BASE\" >> \"$GITHUB_OUTPUT\"";
+         done=1 }
+       { print }' "$GW" | awk 'BEGIN{n=0} /^          ref: \$\{\{ github\.event\.repository\.default_branch \}\}$/ { n++; if (n==1) { print "          ref: ${{ steps.base.outputs.sha }}"; next } } { print }' > "$tmp/wf_base.yml"
+  anchor_case "zaa2 the same file with the base output pinned is anchored too" 0 "$tmp/wf_base.yml" "$GS"
+  sed 's/\.base\.sha/.head.sha/' "$tmp/wf_base.yml" > "$tmp/wf_basehead.yml"
   anchor_case "zah a base resolved from a head is refused, though the ref line is unchanged" 1 "$tmp/wf_basehead.yml" "$GS"
   cp "$GS" "$tmp/script_env.sh"; printf 'LANE_LIST="${LANES_FILE:-$LANE_LIST}"\n' >> "$tmp/script_env.sh"
   anchor_case "zaf a registry path taken from the environment is refused" 1 "$GW" "$tmp/script_env.sh"
@@ -1484,6 +1659,24 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
+  # zpub1: the summary and the exit code must come from ONE gate run. The old code called
+  # judge_head twice, so the two halves could describe different runs and each run paid the API cost
+  # twice. The counter is a file the stub appends to, not a text comparison: asserting that the text
+  # matches would pass on two calls that happened to agree, which is exactly the case that hides the
+  # bug. The stub also returns a distinctive status and body, so the rc and the summary are shown to
+  # have come from the same invocation.
+  pubdir=$(mktemp -d); pubcalls="$pubdir/calls"; pubsum="$pubdir/summary"
+  : > "$pubcalls"; : > "$pubsum"
+  pout=$( ( judge_head() { printf '%s\n' "STUB JUDGE OUTPUT"; printf '%s\n' "call" >> "$pubcalls"; return 2; }
+            GITHUB_STEP_SUMMARY="$pubsum" publish_run "$pubdir" 42 "deadbeef" ) 2>&1 )
+  prc=$?
+  pn=$(wc -l < "$pubcalls" | tr -d ' ')
+  if [ "$pn" = 1 ] && [ "$prc" = 2 ] && grep -q 'STUB JUDGE OUTPUT' "$pubsum" && grep -q 'deadbeef' "$pubsum" && ! grep -q 'command not found' "$pubsum"; then
+    pass=$((pass+1)); echo "PASS  zpub1 the summary and the exit code come from one gate run"
+  else
+    failn=$((failn+1)); echo "FAIL  zpub1 judge_head ran $pn time(s) with status $prc; the summary must come from the run that set the status"
+  fi
+  rm -rf "$pubdir"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -1511,6 +1704,7 @@ mutations() {
   }
   mutate no_security l
   mutate no_lane_registry z4
+  mutate naive_lane_registry zdb
   mutate no_sticky_hold d
   mutate no_money_paths a
   # zc1 alone: removing the cancellation guard must publish on a superseded run and leave zc2 (a
@@ -1521,6 +1715,9 @@ mutations() {
   # run that died, not a run with nothing to do. zc7 stays green, which is what separates "could not
   # decide" from "decided".
   mutate error_reads_as_skip zc5 zc6
+  # zpub1 alone: a second judge_head call is the defect, and the case counts calls rather than
+  # comparing text.
+  mutate double_judge_run zpub1
   mutate no_rpc_rule n
   mutate no_staleness u
   mutate no_master_revert u2 u3 u4 u5
@@ -1536,7 +1733,7 @@ mutations() {
   mutate producer_from_any_head zg
   mutate strict_head zi zj zk zm
   mutate normed_hold_lane zl
-  mutate no_cr_strip zn znb
+  mutate no_cr_strip zn znb zpf3
   mutate no_cr_producer_strip zo zob
   # The rules the registry work added on 2026-12-10: an approver must be a registered lane, the
   # producer and the approver are keyed the same way, and the workflow that runs the gate is
@@ -1553,6 +1750,9 @@ mutations() {
   mutate global_supersede zpc
   mutate prefix_hold_lane zpf
   mutate no_headless_nogo zpg
+  mutate order_by_created zpg3
+  mutate producer_any_registered zpg4
+  mutate hold_raw_reader zpf2 zpf3
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
   mutate no_harness_required zctx6
@@ -1561,6 +1761,7 @@ mutations() {
   mutate baseline_missing_ok zctx4
   mutate self_written_required zctx1
   mutate no_anchoring zab zac zad zae zaf zag
+  mutate verdict_field_order zfo
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -1838,7 +2039,7 @@ live() {
      '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
-    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]' \
+    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), up:((.updated_at // .created_at)|fromdateiso8601), id:(.id // 0)} ]' \
     > "$dir/comments.json"
 
   api "$api/commits/$head/check-runs?per_page=100" |
@@ -1848,11 +2049,28 @@ live() {
 
   # The verdict decision - nothing to judge, who produced this head, whether the verdicts disagree
   # about it - is made by judge_head(), the same function the self-test's run_case() calls.
-  local rc; judge_head "$dir"; rc=$?
-  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at `$head`"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-  fi
+  local rc; publish_run "$dir" "$n" "$head"; rc=$?
   rm -rf "$dir"
+  return $rc
+}
+
+# publish_run <dir> <pr number> <head> -> prints the judgement, writes the step summary, returns the
+# judgement's status.
+# ONE call to judge_head, captured once, used for both halves. It used to be called twice - once for
+# rc, once inside the command substitution that filled GITHUB_STEP_SUMMARY - so the summary and the
+# exit code could describe two different runs of the gate, and every run paid the API cost twice on a
+# budget that has already refused a reviewer's comment. The summary line itself is master's: master
+# already dropped the backticks that made `$head` inside them a command (the head sha executed as a
+# program, "command not found", a summary naming no tree), so the head is interpolated here from a
+# variable into that same line, with no backticks put back.
+publish_run() {
+  local dir=$1 n=$2 head=$3 out rc
+  if [ "$MUTANT" = "double_judge_run" ]; then judge_head "$dir" >/dev/null 2>&1; fi
+  out=$(judge_head "$dir" 2>&1); rc=$?
+  printf '%s\n' "$out"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    { printf '## merge gate: #%s at %s\n' "$n" "$head"; echo '```'; printf '%s\n' "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+  fi
   return $rc
 }
 

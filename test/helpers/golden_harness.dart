@@ -13,7 +13,7 @@ Future<void> loadGoldenFonts({
 }) async {
   final cairo = FontLoader('Cairo');
   for (final w in cairoWeights) {
-    cairo.addFont(rootBundle.load('assets/fonts/Cairo-$w.ttf'));
+    cairo.addFont(rootBundle.load('fonts/Cairo-$w.ttf'));
   }
   await cairo.load();
   if (materialIcons) {

@@ -4227,6 +4227,7 @@
   "permMerchantEdit": "عدّل بيانات التجار",
   "permMerchantApprove": "وافق على التجار",
   "permMerchantSuspend": "أوقف التجار",
+  "permPharmacyLicenseApprove": "وافق على تراخيص الصيدليات",
   "permDriverView": "شوف السواقين",
   "permDriverApprove": "وافق على السواقين",
   "permDriverVerify": "وثّق السواقين",

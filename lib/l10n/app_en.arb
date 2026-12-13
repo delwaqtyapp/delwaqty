@@ -4415,6 +4415,7 @@
   "permMerchantEdit": "Edit merchants",
   "permMerchantApprove": "Approve merchants",
   "permMerchantSuspend": "Suspend merchants",
+  "permPharmacyLicenseApprove": "Approve pharmacy licenses",
   "permDriverView": "See drivers",
   "permDriverApprove": "Approve drivers",
   "permDriverVerify": "Verify drivers",

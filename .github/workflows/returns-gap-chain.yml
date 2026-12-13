@@ -338,6 +338,11 @@ jobs:
               # Named by its full signature, so an overload cannot answer for it.
               1356_pharmacy_license_admin_list.sql)
                 echo "case when position('_pharmacy_license_can_decide' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_list_pharmacy_licenses(text,integer)')), '')) > 0 then 'admin_list_pharmacy_licenses lists only shops the caller may decide' end" ;;
+              # 1366's claim is that the six doors 1355 left open are shut, so it is
+              # certified by the backstop trigger and the one medicine definition:
+              # if either is missing, the file ran and a sale door stayed open.
+              1366_pharmacy_license_gaps.sql)
+                echo "case when to_regprocedure('public._product_is_medicine(uuid,boolean,text,text,text)') is not null and exists (select 1 from pg_trigger where tgname = 'pos_sales_medicine_guard' and not tgisinternal) then 'the pharmacy gaps backstop guards pos_sales' end" ;;
               *)
                 echo "" ;;
             esac

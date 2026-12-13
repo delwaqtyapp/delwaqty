@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Cron reschedule guard: a migration that unschedules a job by name and then
-schedules the same name again gives that job a new jobid with an empty run
+"""Cron reschedule guard: a migration that unschedules a cron job by name and
+then schedules the same name again gives that job a new jobid with an empty run
 history on every re-apply.
 
 Why this exists, in one line of evidence. 749_settlement_fix.sql:4268 runs
@@ -20,23 +20,23 @@ files, not a reason to rewrite applied ones.
 
 WHAT IT FLAGS
 
-One file that does both of these for the same job name:
-
-  unschedule: cron.unschedule(jobid) ... jobname = 'N'   (the four real hits)
-              cron.unschedule('N')
-              DELETE FROM cron.job WHERE jobname = 'N'
-  schedule:   cron.schedule('N', ...)
-              cron.schedule_in_database('N', ...)
-              INSERT INTO cron.job ... jobname = 'N'
-
-  * unconditional: no IF / IF EXISTS guard around the unschedule statement.
-    Fails the build.
-  * guarded: the unschedule sits inside an IF or behind an IF EXISTS test.
-    Printed as a warning, does not fail. A guarded pair still resets the history
-    on re-apply, so it is worth seeing, but it is not the shape this guard
+  * same file: an unschedule of job name N and a schedule of the same N later in
+    the same file. unconditional (no IF / IF EXISTS guard around the unschedule)
+    fails the build; guarded prints a warning and does not fail, because a
+    guarded pair still resets the history but is not the shape this guard
     refuses.
-  * schedule-then-unschedule of the same name in one file leaves the job dead at
-    the end of the file. Fails the build.
+  * cross-file: the unschedule names a job that another migration schedules, and
+    this file does not schedule it again. That is the common shape in this tree -
+    219, 222, 376, 487, 790 and 791 all create jobs by name - so the guard builds
+    a name-to-creating-file index from the same scan and reports the file and
+    line that created the job. Unconditional fails, guarded warns.
+  * dead: the file schedules N and unschedules it with nothing after, so the job
+    is gone when the file ends. Fails the build.
+
+The unschedule forms it reads: cron.unschedule(jobid) ... jobname = 'N' (the four
+real hits), cron.unschedule('N'), and DELETE FROM cron.job WHERE jobname = 'N'.
+The schedule forms: cron.schedule('N', ...), cron.schedule_in_database('N', ...)
+and INSERT INTO cron.job ... jobname = 'N'.
 
 WHAT IT DOES NOT COVER - read this before trusting a green run
 
@@ -45,13 +45,14 @@ WHAT IT DOES NOT COVER - read this before trusting a green run
   * A guard more than four lines above the unschedule statement is not seen, so a
     pair inside a long IF body can be classified unconditional. That direction
     fails loudly (a question for a reviewer), which is the safe direction.
-  * cron.alter_job, a job renamed between the two statements, and a job created
-    in one migration and rescheduled in another are all out of scope. The
-    cross-file case is the more common one in this tree and this guard does not
-    read it.
+  * cron.alter_job, and a job renamed between the two statements, are out of
+    scope.
+  * The index only sees jobs scheduled inside supabase/migrations. A job created
+    by hand on production is invisible to it.
   * Rollback files are not scanned. A rollback that unschedules is doing its job.
   * A green run means: no unconditional same-name unschedule-then-schedule pair
-    in the files scanned. It does not mean a job is safe to re-apply.
+    and no unconditional cross-file reschedule in the files scanned. It does not
+    mean a job is safe to re-apply.
 
 ALLOWLIST
 
@@ -60,7 +61,9 @@ entries, one per line, followed by a tab and the reason. A hit is cleared by
 content, not by line number, so adding a line above an audited statement does not
 break the entry and does not teach anyone to re-pin without looking. Each entry
 clears one occurrence in that path: two identical statements need two entries, so
-a copy of an audited statement in a new file is still reported.
+a copy of an audited statement in a new file is still reported. The entry is keyed
+on the unschedule statement, so it clears that statement whichever way the guard
+found it (same file, cross-file or dead).
 
 USAGE
 
@@ -124,49 +127,90 @@ def guarded(lines, index):
     return any(re.search(r"\bif\b", re.sub(r"--.*$", "", line), re.I) for line in window)
 
 
-def scan_file(path):
-    """Returns a list of findings for one file."""
+def migration_files(root):
+    directory = os.path.join(root, MIGRATIONS)
+    if not os.path.isdir(directory):
+        raise SystemExit("cron reschedule guard: %s does not exist" % directory)
+    for name in sorted(os.listdir(directory)):
+        if name.endswith(".sql") and not name.endswith("_rollback.sql"):
+            yield name, os.path.join(directory, name)
+
+
+def index_schedules(root):
+    """Maps every scheduled job name to the (file, line) pairs that schedule it."""
+    index = {}
+    for name, path in migration_files(root):
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            lines = handle.read().splitlines()
+        for number, line in enumerate(lines, 1):
+            bare = re.sub(r"--.*$", "", line)
+            for pattern in SCHEDULE:
+                for match in pattern.finditer(bare):
+                    index.setdefault(match.group(1), []).append((name, number))
+    return index
+
+
+def scan_file(path, index=None):
+    """Returns findings for one file, one per unschedule statement."""
     with open(path, "r", encoding="utf-8", errors="replace") as handle:
         lines = handle.read().splitlines()
+    index = index or {}
+    filename = os.path.basename(path)
     unschedules = {}
     schedules = {}
-    for index, line in enumerate(lines):
+    for position, line in enumerate(lines):
         bare = re.sub(r"--.*$", "", line)
         for pattern in UNSCHEDULE:
             for match in pattern.finditer(bare):
-                unschedules.setdefault(match.group(1), []).append(index)
+                unschedules.setdefault(match.group(1), []).append(position)
         for pattern in SCHEDULE:
             for match in pattern.finditer(bare):
-                schedules.setdefault(match.group(1), []).append(index)
+                schedules.setdefault(match.group(1), []).append(position)
 
     findings = []
-    for name in sorted(set(unschedules) & set(schedules)):
-        for index in unschedules[name]:
-            start, end = statement_bounds(lines, index)
-            later = [i for i in schedules[name] if i > index]
-            earlier = [i for i in schedules[name] if i < index]
-            if not later and earlier:
+    for name in sorted(unschedules):
+        for position in unschedules[name]:
+            start, end = statement_bounds(lines, position)
+            statement = normalise("\n".join(lines[start:end + 1]))
+            later = [i for i in schedules.get(name, []) if i > position]
+            earlier = [i for i in schedules.get(name, []) if i < position]
+            if later:
+                findings.append(
+                    {
+                        "kind": "guarded" if guarded(lines, position) else "unconditional",
+                        "name": name,
+                        "line": position + 1,
+                        "why": "unschedules '%s' at line %d and schedules the same name at line %d"
+                        % (name, position + 1, later[0] + 1),
+                        "statement": statement,
+                    }
+                )
+                continue
+            if earlier:
                 findings.append(
                     {
                         "kind": "dead",
                         "name": name,
-                        "line": index + 1,
+                        "line": position + 1,
                         "why": "schedules '%s' at line %d and unschedules it at line %d, "
-                        "so the job is gone when the file ends" % (name, earlier[0] + 1, index + 1),
-                        "statement": normalise("\n".join(lines[start:end + 1])),
+                        "so the job is gone when the file ends" % (name, earlier[0] + 1, position + 1),
+                        "statement": statement,
                     }
                 )
                 continue
-            findings.append(
-                {
-                    "kind": "guarded" if guarded(lines, index) else "unconditional",
-                    "name": name,
-                    "line": index + 1,
-                    "why": "unschedules '%s' at line %d and schedules the same name at line %d"
-                    % (name, index + 1, later[0] + 1),
-                    "statement": normalise("\n".join(lines[start:end + 1])),
-                }
-            )
+            elsewhere = [(f, n) for f, n in index.get(name, []) if f != filename]
+            if elsewhere:
+                creator, created_at = elsewhere[0]
+                findings.append(
+                    {
+                        "kind": "guarded" if guarded(lines, position) else "unconditional",
+                        "name": name,
+                        "line": position + 1,
+                        "why": "unschedules '%s', which %s:%d schedules, and does not schedule it again"
+                        % (name, creator, created_at),
+                        "statement": statement,
+                    }
+                )
     return findings
 
 
@@ -187,11 +231,11 @@ def load_allowlist(path):
 
 
 def key_for(filename, statement):
-    """Allowlist key: the migration's own path plus the statement's sha1.
+    """Allowlist key: the migration's path plus the statement's sha1.
 
-    Keyed on the file name under supabase/migrations, not on the path the scan
-    was given, so the same entry holds whether the tree is scanned from its root,
-    from a parent directory or from an absolute path.
+    Keyed on the file name under supabase/migrations, not on the path the scan was
+    given, so the same entry holds whether the tree is scanned from its root, from
+    a parent directory or from an absolute path.
     """
     digest = hashlib.sha1(statement.encode("utf-8")).hexdigest()
     return "%s:%s" % (MIGRATIONS.replace(os.sep, "/") + "/" + filename, digest)
@@ -201,15 +245,10 @@ def scan(root, allowlist_path):
     """Returns (failures, warnings, allowlisted_count, files_scanned)."""
     failures, warnings, cleared, scanned = [], [], 0, 0
     remaining = dict(load_allowlist(allowlist_path))
-    directory = os.path.join(root, MIGRATIONS)
-    if not os.path.isdir(directory):
-        raise SystemExit("cron reschedule guard: %s does not exist" % directory)
-    for name in sorted(os.listdir(directory)):
-        if not name.endswith(".sql") or name.endswith("_rollback.sql"):
-            continue
-        path = os.path.join(directory, name)
+    index = index_schedules(root)
+    for name, path in migration_files(root):
         scanned += 1
-        for finding in scan_file(path):
+        for finding in scan_file(path, index):
             if finding["kind"] == "guarded":
                 warnings.append((path, finding))
                 continue
@@ -257,7 +296,6 @@ def self_test():
             "END\n$c$;\n"
         )
         write("900_unconditional.sql", real)
-        # Guarded: the unschedule sits behind an IF EXISTS test.
         write(
             "901_guarded.sql",
             "-- 901: guarded reschedule.\n"
@@ -268,7 +306,6 @@ def self_test():
             "  PERFORM cron.schedule('guarded-job', '*/5 * * * *', $q$SELECT 1$q$);\n"
             "END\n$c$;\n",
         )
-        # Schedule only, and unschedule only: neither is a pair.
         write(
             "902_schedule_only.sql",
             "SELECT cron.schedule('fresh-job', '0 * * * *', 'SELECT 1');\n",
@@ -277,14 +314,13 @@ def self_test():
             "903_unschedule_only.sql",
             "SELECT cron.unschedule('retired-job');\n",
         )
-        # Dead: scheduled first, unscheduled after, nothing left running.
         write(
             "904_dead.sql",
             "SELECT cron.schedule('dead-job', '0 * * * *', 'SELECT 1');\n"
             "SELECT cron.unschedule('dead-job');\n",
         )
-        # A copy of the audited statement in another file: the allowlist entry
-        # for 900 must not clear this one.
+        # A copy of the audited statement in another file: the allowlist entry for
+        # 900 must not clear this one.
         write(
             "905_copy.sql",
             "DO $c$\nBEGIN\n"
@@ -292,30 +328,50 @@ def self_test():
             "  PERFORM cron.schedule('wallet-sweep', '*/10 * * * *', $q$SELECT 1$q$);\n"
             "END\n$c$;\n",
         )
+        # The cross-file shape: 906 creates a job, 907 retires it by name without
+        # scheduling it again. This is the common shape in the real tree.
+        write(
+            "906_creates.sql",
+            "SELECT cron.schedule('legacy-job', '0 3 * * *', 'SELECT 1');\n",
+        )
+        write(
+            "907_retires.sql",
+            "DO $c$\nBEGIN\n"
+            "  PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'legacy-job';\n"
+            "END\n$c$;\n",
+        )
 
         failures, warnings, cleared, scanned = scan(tmp, allowlist)
         got = sorted((os.path.basename(p), f["kind"]) for p, f in failures)
-        assert scanned == 6, "expected 6 files scanned, got %d" % scanned
+        assert scanned == 8, "expected 8 files scanned, got %d" % scanned
         assert ("900_unconditional.sql", "unconditional") in got, (
             "the planted unconditional pair was not flagged: %r" % (got,)
         )
         assert ("904_dead.sql", "dead") in got, "the schedule-then-unschedule file was not flagged"
         assert ("905_copy.sql", "unconditional") in got, "a copy of an unlisted statement was not flagged"
-        assert not any(name in ("901_guarded.sql", "902_schedule_only.sql", "903_unschedule_only.sql")
-                       for name, _ in got), "a guarded or single-sided file failed the guard: %r" % (got,)
+        assert ("907_retires.sql", "unconditional") in got, (
+            "the cross-file reschedule was not flagged: %r" % (got,)
+        )
+        cross = [f for p, f in failures if os.path.basename(p) == "907_retires.sql"][0]
+        assert "906_creates.sql:1" in cross["why"], (
+            "the cross-file finding does not name the creating file: %r" % (cross["why"],)
+        )
+        assert not any(
+            name in ("901_guarded.sql", "902_schedule_only.sql", "903_unschedule_only.sql", "906_creates.sql")
+            for name, _ in got
+        ), "a guarded or single-sided file failed the guard: %r" % (got,)
         assert [os.path.basename(p) for p, _ in warnings] == ["901_guarded.sql"], (
             "the guarded pair was not reported as a warning: %r" % (warnings,)
         )
 
-        # Now allowlist the real statement and confirm it clears exactly one hit.
+        # Allowlist the real statement and confirm it clears exactly one hit.
         real_statement = None
         for path, finding in failures:
             if os.path.basename(path) == "900_unconditional.sql":
                 real_statement = finding["statement"]
         assert real_statement, "could not recover the planted statement for the allowlist test"
         with open(allowlist, "w", encoding="utf-8") as handle:
-            handle.write("%s\t%s\n" % (key_for("900_unconditional.sql", real_statement),
-                                         "self-test"))
+            handle.write("%s\t%s\n" % (key_for("900_unconditional.sql", real_statement), "self-test"))
         failures, warnings, cleared, scanned = scan(tmp, allowlist)
         got = sorted((os.path.basename(p), f["kind"]) for p, f in failures)
         assert cleared == 1, "the allowlist entry did not clear exactly one hit (cleared %d)" % cleared
@@ -329,10 +385,7 @@ def self_test():
         # A modified allowlisted statement must fail again. The allowlist key is
         # the unschedule statement, so the edit has to reach that statement - a
         # changed schedule line alone leaves the audited act identical.
-        write(
-            "900_unconditional.sql",
-            real.replace("'wallet-sweep'", "'wallet-sweep-renamed'"),
-        )
+        write("900_unconditional.sql", real.replace("'wallet-sweep'", "'wallet-sweep-renamed'"))
         failures, _, _, _ = scan(tmp, allowlist)
         got = sorted((os.path.basename(p), f["kind"]) for p, f in failures)
         assert ("900_unconditional.sql", "unconditional") in got, (

@@ -2,6 +2,20 @@
 -- the captain who owes the platform nothing. One scenario, four phases, because it is one bug:
 -- if it passes for the suspension and not for the warning, the predicate is in the wrong place.
 -- Run after 830. Fixtures rolled back.
+--
+-- THE LADDER, as 914 leaves it, so the phases can be read without reverse-engineering the
+-- timings. Rung one: the overdue reminder (_obligation_reminder_sweep) stamps
+-- reminded_overdue_at once the obligation is past due. Rung two: the ops complaint is filed at
+-- due_at + settlement_escalation_hours, and 914 makes that rung consult the reminder record, so
+-- the complaint waits one more escalation window when no reminder has gone out at all - a
+-- stopped reminder sweep delays escalation by one window, not for ever. Rung three: the
+-- suspension total counts only obligations that have already produced their complaint
+-- (escalated_at IS NOT NULL), so a debt suspends on the run that files its complaint, never on
+-- an earlier one. 914 adds no separate window between the complaint and the suspension.
+--
+-- Phases A and B are merchant debt, which does nothing at any rung. Phases C and D are the
+-- captain's own debt and walk all three rungs in order, asserting the state between each: a
+-- phase that only checked the end state would still pass if the reminder rung were deleted.
 BEGIN;
 
 DO $$
@@ -64,8 +78,29 @@ BEGIN
 
   -- PHASE C: the control. 900 EGP owed to the PLATFORM, 25 hours overdue: the sweep must still
   -- warn and complain, so the predicate filters merchant debt only, not the captain's own.
+  --
+  -- The ladder is walked, not skipped. 914 makes the complaint rung consult the reminder record,
+  -- with a floor of one more escalation window under it: a captain is complained about once the
+  -- reminder actually went out, or one window later if the reminder sweep never ran. So the
+  -- overdue reminder goes out first, as it does in production, and the complaint follows at the
+  -- 24h rung on this same run. Calling the escalation sweep on a debt with no reminder at all
+  -- would test the stopped-sweep floor, which is a different case from the one this phase is
+  -- about.
   INSERT INTO public.driver_obligations(driver_id, kind, amount, currency, owed_to, status, due_at)
     VALUES (dr, 'commission', 900, 'EGP', 'platform', 'open', now() - interval '25 hours');
+
+  PERFORM public._obligation_reminder_sweep();
+  IF NOT EXISTS (
+    SELECT 1 FROM public.driver_obligations
+     WHERE driver_id = dr AND owed_to = 'platform' AND kind = 'commission'
+       AND amount = 900 AND reminded_overdue_at IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'C: the overdue reminder never stamped the platform debt, so this phase would not be testing the rung it names';
+  END IF;
+  -- Rung two has not happened yet. Asserting it here is the point: if a later change files the
+  -- complaint without ever consulting the reminder, this line is what catches it.
+  SELECT count(*) INTO n FROM public.complaints WHERE respondent_id = du AND category = 'settlement_overdue';
+  IF n <> 0 THEN RAISE EXCEPTION 'C: the complaint was filed before the escalation sweep ran (%)', n; END IF;
 
   PERFORM public._settlement_escalation_sweep();
 
@@ -76,11 +111,29 @@ BEGIN
   SELECT settlement_suspended_until INTO v_susp FROM public.drivers WHERE id = dr;
   IF v_susp IS NOT NULL THEN RAISE EXCEPTION 'C: 900 of platform debt suspended the captain'; END IF;
 
-  -- PHASE D: 1900 owed to the platform. Suspension must still fire.
+  -- PHASE D: 1900 owed to the platform. Suspension must still fire. Same ladder as C: the
+  -- reminder goes out, the complaint follows, and only then does the debt count toward the
+  -- suspension total, which 914 also requires to be already complained about.
   INSERT INTO public.driver_obligations(driver_id, kind, amount, currency, owed_to, status, due_at)
     VALUES (dr, 'commission', 1000, 'EGP', 'platform', 'open', now() - interval '25 hours');
 
+  PERFORM public._obligation_reminder_sweep();
+  IF NOT EXISTS (
+    SELECT 1 FROM public.driver_obligations
+     WHERE driver_id = dr AND owed_to = 'platform' AND kind = 'commission'
+       AND amount = 1000 AND reminded_overdue_at IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'D: the overdue reminder never stamped the second platform debt';
+  END IF;
+  SELECT count(*) INTO n FROM public.complaints WHERE respondent_id = du AND category = 'settlement_overdue';
+  IF n <> 1 THEN RAISE EXCEPTION 'D: expected only C''s complaint before the sweep, found %', n; END IF;
+  SELECT settlement_suspended_until INTO v_susp FROM public.drivers WHERE id = dr;
+  IF v_susp IS NOT NULL THEN RAISE EXCEPTION 'D: the captain was suspended before his second complaint was filed, until %', v_susp; END IF;
+
   PERFORM public._settlement_escalation_sweep();
+
+  SELECT count(*) INTO n FROM public.complaints WHERE respondent_id = du AND category = 'settlement_overdue';
+  IF n <> 2 THEN RAISE EXCEPTION 'D: the second platform debt did not produce its complaint (%)', n; END IF;
 
   SELECT settlement_suspended_until INTO v_susp FROM public.drivers WHERE id = dr;
   IF v_susp IS NULL THEN RAISE EXCEPTION 'D: 1900 of platform debt did not suspend the captain'; END IF;

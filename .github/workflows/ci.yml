@@ -600,6 +600,13 @@ jobs:
         # applier that applies the same rule: inspecting the command list it builds
         # is a test of a test, and it stays green with main() deleted. No database.
         run: python3 tool/test_restore_recipe.py
+      - name: Review guard tests
+        # The review memory is resumable only if a record is never lost and a changed
+        # file is never called done: mark holds its lock across the whole
+        # read-modify-write, files are hashed from the working tree even when git is
+        # told to ignore an edit (assume-unchanged, skip-worktree), and show and mark
+        # read a path the same way. Runs the guard against a scratch repository.
+        run: python3 tool/test_review_guard.py
       - name: Mark the start of the test run
         if: ${{ needs.changes.outputs.dart != 'false' }}
         # The upload below must carry only what this run wrote. A marker taken

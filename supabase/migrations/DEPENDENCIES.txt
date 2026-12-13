@@ -330,3 +330,10 @@
 # refuses on any other shape) and reads _749_trip_token_ok. On any
 # earlier state a precondition is absent and the file refuses.
 1375 requires 217 471 503 614 630 749
+
+# Why 1378 requires 1317 1377: it re-issues guard_platform_settings_owner_fields()
+# from the body 1317 leaves live, adding a block that reads
+# platform_settings.order_payment_methods, the column 1377 creates. On a target
+# without 1377 the body would fail at the first INSERT or UPDATE of the row, and
+# the file's own precondition refuses before that.
+1378 requires 1317 1377

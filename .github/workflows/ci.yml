@@ -347,6 +347,17 @@ jobs:
         run: |
           python3 tool/check_self_test_coverage.py --self-test
           python3 tool/check_self_test_coverage.py
+      - name: Staging edge-function inventory checker
+        # 2026-12-11: five of the eight repository functions were absent from
+        # staging and nothing was red, because no job deployed or listed
+        # them. .github/workflows/staging-edge-functions.yml now deploys and
+        # verifies on master; this step proves its checker can fail (missing
+        # function, verify_jwt mismatch, production ref, a disabled function
+        # still deployed) on every PR, before the workflow ever runs.
+        # --list reads the tree only, no network.
+        run: |
+          python3 tool/check_staging_edge_functions.py --self-test
+          python3 tool/check_staging_edge_functions.py --list
       - name: Rule table names a check
         # Section 0 of AGENTS.md is the only place that says which rules are
         # real, and it is written by hand. R9 in that table forbids a row that
@@ -589,6 +600,13 @@ jobs:
         # applier that applies the same rule: inspecting the command list it builds
         # is a test of a test, and it stays green with main() deleted. No database.
         run: python3 tool/test_restore_recipe.py
+      - name: Review guard tests
+        # The review memory is resumable only if a record is never lost and a changed
+        # file is never called done: mark holds its lock across the whole
+        # read-modify-write, files are hashed from the working tree even when git is
+        # told to ignore an edit (assume-unchanged, skip-worktree), and show and mark
+        # read a path the same way. Runs the guard against a scratch repository.
+        run: python3 tool/test_review_guard.py
       - name: Mark the start of the test run
         if: ${{ needs.changes.outputs.dart != 'false' }}
         # The upload below must carry only what this run wrote. A marker taken

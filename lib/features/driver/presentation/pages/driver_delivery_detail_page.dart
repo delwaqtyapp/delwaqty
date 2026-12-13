@@ -30,6 +30,7 @@ import 'package:delwaqty/features/customer/ride/presentation/widgets/ride_map.da
 import 'package:delwaqty/features/driver/driver_module.dart';
 import 'package:delwaqty/features/driver/presentation/widgets/cash_collection_card.dart';
 import 'package:delwaqty/features/driver/presentation/widgets/customer_refused_button.dart';
+import 'package:delwaqty/features/driver/presentation/pages/captain_pickup_qr_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/maps/maps_service.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
@@ -82,11 +83,40 @@ class _DriverDeliveryDetailPageState
       builder: (_) => const DeliveryHandoffInputDialog(pickup: true),
     );
     if (otp == null || otp.length != 6) return;
-    await _run(
-      () => ref
-          .read(deliveryRepositoryProvider)
-          .startDelivery(order.id, driverId, otp),
+    // 1375: at a shop with an active cashier device the server refuses the
+    // OTP start; the captain is told why and taken straight to the pickup QR
+    // the cashier scans, instead of being left with a refusal and no way on.
+    Object? useCashierQr;
+    await _run(() async {
+      final repo = ref.read(deliveryRepositoryProvider);
+      try {
+        await repo.startDelivery(order.id, driverId, otp);
+      } catch (e) {
+        if (!isUseCashierQrScanError(e)) rethrow;
+        useCashierQr = e;
+      }
+    });
+    if (useCashierQr == null) return;
+    if (!mounted) return;
+    final message = appErrorText(context, useCashierQr);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showTrackedSnackBar(SnackBar(content: Text(message)));
+    await _openPickupQr(order.id);
+  }
+
+  /// Opens the captain's pickup QR (1375). The page closes with true once the
+  /// cashier's scan has started the delivery; the order is refreshed either
+  /// way, since the captain may also have backed out after a scan.
+  Future<void> _openPickupQr(String rideId) async {
+    final started = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => CaptainPickupQrPage(rideId: rideId)),
     );
+    if (!mounted) return;
+    ref.invalidate(deliveryOrderByIdProvider(rideId));
+    if (started != true) return;
+    final message = AppLocalizations.of(context).pickupQrStarted;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showTrackedSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _confirmAndCancel(DeliveryOrder order) async {
@@ -661,6 +691,14 @@ class _DriverDeliveryDetailPageState
                           ? null
                           : () => _startWithOtp(driverId, order),
                       child: Text(l10n.startDelivery),
+                    ),
+                  // 1375: at a shop with a till, the cashier scans this QR
+                  // to start the delivery; the server refuses the OTP path
+                  // there, so the QR is the way in.
+                  if (status == 'matched' || status == 'arrived')
+                    FilledButton(
+                      onPressed: _busy ? null : () => _openPickupQr(order.id),
+                      child: Text(l10n.pickupQrShow),
                     ),
                   if (status == 'inTrip')
                     FilledButton(

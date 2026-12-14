@@ -26,6 +26,23 @@ const _proven = CustomerRefusedResult(
   code: 'DELIVERY_PROVEN',
   deliveryProven: true,
 );
+// 1344: the trip is recorded and the fee waits on a decision. Nothing was paid.
+const _held = CustomerRefusedResult(
+  code: 'OK',
+  recorded: true,
+  feeCollected: true,
+  deliveryFeeKept: 15,
+  captainCompensation: 15,
+  captainFeeHeld: true,
+);
+const _paid = CustomerRefusedResult(
+  code: 'OK',
+  recorded: true,
+  feeCollected: true,
+  deliveryFeeKept: 15,
+  captainCompensation: 15,
+  captainFeePaid: true,
+);
 
 void main() {
   testWidgets('the note is sent and the recorded answer stays on the screen', (
@@ -163,5 +180,116 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'تأكيد'));
     await tester.pumpAndSettle();
     expect(find.textContaining('اتسجل'), findsOneWidget);
+  });
+
+  testWidgets('a held fee promises nothing the platform may not pay', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(CustomerRefusedButton(onReport: (note) async => _held)),
+    );
+    await tester.tap(find.text('Customer refused the delivery'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('held pending a decision'), findsOneWidget);
+    // The defect this guards: the paid sentence says the fee is counted and the
+    // platform pays it. On a held fee that is a promise the platform has not
+    // made, and the captain only learns otherwise when the money is missing.
+    // "is counted for you", not "counted for you": the held sentence itself
+    // says the fee is *not* counted yet, and the finder has to tell them apart.
+    expect(find.textContaining('is counted for you'), findsNothing);
+    expect(find.textContaining('the platform pays it'), findsNothing);
+    // The report still reads as done, and is not offered again.
+    expect(find.text('Customer refused the delivery'), findsNothing);
+    expect(find.textContaining('Could not'), findsNothing);
+  });
+
+  testWidgets('a paid fee keeps the sentence that is true', (tester) async {
+    await tester.pumpWidget(
+      _app(CustomerRefusedButton(onReport: (note) async => _paid)),
+    );
+    await tester.tap(find.text('Customer refused the delivery'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('counted for you'), findsOneWidget);
+    expect(find.textContaining('held pending a decision'), findsNothing);
+  });
+
+  testWidgets(
+    'an answer with neither flag keeps the old line (pinned default)',
+    (tester) async {
+      // Until 1344 is installed the server sends neither flag. That path is
+      // unchanged on purpose: this case stays green under the control that turns
+      // the held case red, so it pins the default rather than proving the fix.
+      await tester.pumpWidget(
+        _app(
+          CustomerRefusedButton(
+            onReport: (note) async => const CustomerRefusedResult(
+              code: 'OK',
+              recorded: true,
+              captainCompensation: 15,
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Customer refused the delivery'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('counted for you'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a held fee reads as held in Arabic too', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        CustomerRefusedButton(onReport: (note) async => _held),
+        locale: const Locale('ar'),
+      ),
+    );
+    await tester.tap(find.text('العميل رفض الاستلام'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'تأكيد'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('متحجّزة'), findsOneWidget);
+    expect(find.textContaining('بتتحسب لك والمنصة بتدفعها'), findsNothing);
+  });
+
+  group('the answer row carries the two flags', () {
+    test('captain_fee_held is a state, not an amount', () {
+      final held = CustomerRefusedResult.fromRow(const {
+        'ok': true,
+        'code': 'OK',
+        'captain_compensation': 15,
+        'captain_fee_paid': false,
+        'captain_fee_held': true,
+      });
+      expect(held.captainFeeHeld, isTrue);
+      expect(held.captainFeePaid, isFalse);
+      expect(held.recorded, isTrue);
+    });
+
+    test('captain_fee_paid is read, and an absent pair stays false', () {
+      final paid = CustomerRefusedResult.fromRow(const {
+        'ok': true,
+        'code': 'OK',
+        'captain_fee_paid': true,
+        'captain_fee_held': false,
+      });
+      expect(paid.captainFeePaid, isTrue);
+      expect(paid.captainFeeHeld, isFalse);
+
+      final old = CustomerRefusedResult.fromRow(const {
+        'ok': true,
+        'code': 'OK',
+        'captain_compensation': 15,
+      });
+      expect(old.captainFeePaid, isFalse);
+      expect(old.captainFeeHeld, isFalse);
+    });
   });
 }

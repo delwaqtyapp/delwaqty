@@ -8645,6 +8645,164 @@ class AppLocalizationsAr extends AppLocalizations {
       'رسوم التوصيل مسعّرة من المنصة لهذا المحل. تغييرها من إعدادات سعر التوصيل.';
 
   @override
+  String get adminPricingModeTitle =>
+      'وضع أجرة التوصيل';
+
+  @override
+  String adminPricingModeCurrent(String mode) {
+    return 'الوضع الحالي: $mode';
+  }
+
+  @override
+  String get adminPricingModeManual =>
+      'يدوي';
+
+  @override
+  String get adminPricingModeAuto =>
+      'تلقائي (مسافة الطريق)';
+
+  @override
+  String get adminPricingModeManualHint =>
+      'الأجرة تأتي من القواعد التالية، أو الأجرة الافتراضية عند عدم وجود قاعدة مطابقة.';
+
+  @override
+  String get adminPricingModeAutoHint =>
+      'الأجرة تُحسب من مسافة الطريق بالسعر التلقائي التالي.';
+
+  @override
+  String get adminPricingDefaultPrice =>
+      'الأجرة الافتراضية (جنيه)';
+
+  @override
+  String get adminPricingConfirmModeTitle =>
+      'تغيير وضع أجرة التوصيل؟';
+
+  @override
+  String get adminPricingConfirmModeManual =>
+      'الطلبات الجديدة ستستخدم القواعد اليدوية والأجرة الافتراضية.';
+
+  @override
+  String get adminPricingConfirmModeAuto =>
+      'الطلبات الجديدة ستُسعّر من مسافة الطريق.';
+
+  @override
+  String get adminPricingActiveSection =>
+      'مفعّل الآن';
+
+  @override
+  String get adminPricingRulesTitle =>
+      'قواعد التسعير اليدوي';
+
+  @override
+  String get adminPricingPrecedence =>
+      'الأسبقية: محل بعينه > مكان/قرية/مدينة/مركز > محافظة > الأجرة الافتراضية. الحد الأدنى للأجرة 15 جنيهًا دائمًا.';
+
+  @override
+  String get adminPricingScopeShop =>
+      'محل بعينه';
+
+  @override
+  String get adminPricingScopeRegion =>
+      'منطقة';
+
+  @override
+  String get adminPricingSearchShopHint =>
+      'ابحث عن محل بالاسم';
+
+  @override
+  String get adminPricingSearchRegionHint =>
+      'ابحث عن منطقة بالاسم';
+
+  @override
+  String get adminPricingSearchEmpty =>
+      'لا توجد نتائج';
+
+  @override
+  String get adminPricingRuleAmount =>
+      'أجرة التوصيل (جنيه)';
+
+  @override
+  String get adminPricingAddRule =>
+      'إضافة قاعدة';
+
+  @override
+  String get adminPricingNoRules =>
+      'لا توجد قواعد يدوية بعد. الأجرة الافتراضية تسري على كل الطلبات.';
+
+  @override
+  String get adminPricingRuleInactive =>
+      'غير مفعّلة';
+
+  @override
+  String adminPricingAmountEgp(String amount) {
+    return '$amount جنيه';
+  }
+
+  @override
+  String get adminPricingDeleteRuleTitle =>
+      'حذف هذه القاعدة؟';
+
+  @override
+  String adminPricingDeleteRuleBody(String name) {
+    return 'طلبات $name سترجع إلى القاعدة التالية في الأسبقية، أو الأجرة الافتراضية.';
+  }
+
+  @override
+  String get adminPricingRuleSaved =>
+      'تم حفظ القاعدة';
+
+  @override
+  String get adminPricingRuleDeleted =>
+      'تم حذف القاعدة';
+
+  @override
+  String get adminPricingSelectTarget =>
+      'اختر محلًا أو منطقة أولًا';
+
+  @override
+  String get adminPricingAmountInvalid =>
+      'أدخل أجرة بين 15 و500 جنيه';
+
+  @override
+  String get adminPricingAutoTitle =>
+      'التسعير التلقائي';
+
+  @override
+  String get adminPricingAutoFormula =>
+      'الأجرة = max(15, رسوم البداية + سعر الكيلومتر × مسافة الطريق بالكم)';
+
+  @override
+  String get adminPricingExampleDistance =>
+      'مسافة مثال (كم)';
+
+  @override
+  String adminPricingPreviewFare(String km, String fare) {
+    return 'الأجرة لمسافة $km كم: $fare جنيه';
+  }
+
+  @override
+  String get adminPricingAutoInvalid =>
+      'أدخل أرقامًا صحيحة. رسوم البداية حتى 500، وسعر الكيلومتر حتى 50.';
+
+  @override
+  String deliveryFeeFrom(String amount) {
+    return 'يبدأ من $amount';
+  }
+
+  @override
+  String get deliveryFeeCalculating => 'جارٍ حساب رسوم التوصيل…';
+
+  @override
+  String get deliveryFeeUnavailable => 'تعذر حساب رسوم التوصيل';
+
+  @override
+  String get deliveryFeePickLocation => 'اختر موقع التوصيل لعرض الرسوم';
+
+  @override
+  String get deliveryFeeUpdatedReviewTotal =>
+      'اتغيّرت رسوم التوصيل. راجع الإجمالي الجديد وبعدين أكّد الطلب.';
+
+  @override
   String get merchantMinOrderHelper => 'أقل قيمة طلب المتجر بيقبلها.';
 
   @override
@@ -9571,11 +9729,38 @@ class AppLocalizationsAr extends AppLocalizations {
   String get adminPricingPerKm => 'سعر الكيلومتر';
 
   @override
+  String get adminPricingPerKg => 'سعر الكيلوجرام';
+
+  @override
+  String get adminPricingMinFee => 'الحد الأدنى للأجرة';
+
+  @override
+  String get adminPricingPriorityX => 'معامل الأولوية';
+
+  @override
+  String get adminPricingExpressX => 'معامل السريع';
+
+  @override
+  String get adminPricingActive => 'مفعّل';
+
+  @override
   String get adminPricingSaved => 'تم حفظ التسعير';
+
+  @override
+  String get adminPricingInvalid =>
+      'أدخل أرقامًا صحيحة. رسوم البداية والحد الأدنى حتى 500، وسعر الكيلومتر والكيلوجرام حتى 50، والمعاملات بين 1 و3.';
 
   @override
   String get adminPricingReadOnly =>
       'تعديل الأسعار متاح لمديري مستوى الدولة والمالك فقط. يمكنك عرضها هنا.';
+
+  @override
+  String get adminPricingNotSaved =>
+      'لم يتم الحفظ. ليس لديك صلاحية تعديل تسعير التوصيل.';
+
+  @override
+  String get adminPricingDisableWarning =>
+      'إيقاف هذا الخيار يمنع الطلبات الجديدة من هذا النوع حتى يتم تفعيله مرة أخرى.';
 
   @override
   String adminPricingConfirmTitle(String service) {
@@ -9583,147 +9768,16 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String adminPricingConfirmSample(String fare) {
+    return 'سعر تقريبي لـ 5 كم و1 كجم عادي: $fare';
+  }
+
+  @override
+  String get adminPricingConfirmOff =>
+      'سيتم إيقاف هذه الخدمة وسيتم منع الطلبات الجديدة.';
+
+  @override
   String get adminPricingConfirmNewOnly => 'يسري على الطلبات الجديدة فقط.';
-
-  @override
-  String get adminPricingModeTitle =>
-      'وضع أجرة التوصيل';
-
-  @override
-  String adminPricingModeCurrent(String mode) {
-    return 'الوضع الحالي: $mode';
-  }
-
-  @override
-  String get adminPricingModeManual =>
-      'يدوي';
-
-  @override
-  String get adminPricingModeAuto =>
-      'تلقائي (مسافة الطريق)';
-
-  @override
-  String get adminPricingModeManualHint =>
-      'الأجرة تأتي من القواعد التالية، أو الأجرة الافتراضية عند عدم وجود قاعدة مطابقة.';
-
-  @override
-  String get adminPricingModeAutoHint =>
-      'الأجرة تُحسب من مسافة الطريق بالسعر التلقائي التالي.';
-
-  @override
-  String get adminPricingDefaultPrice =>
-      'الأجرة الافتراضية (جنيه)';
-
-  @override
-  String get adminPricingConfirmModeTitle =>
-      'تغيير وضع أجرة التوصيل؟';
-
-  @override
-  String get adminPricingConfirmModeManual =>
-      'الطلبات الجديدة ستستخدم القواعد اليدوية والأجرة الافتراضية.';
-
-  @override
-  String get adminPricingConfirmModeAuto =>
-      'الطلبات الجديدة ستُسعّر من مسافة الطريق.';
-
-  @override
-  String get adminPricingActiveSection =>
-      'مفعّل الآن';
-
-  @override
-  String get adminPricingRulesTitle =>
-      'قواعد التسعير اليدوي';
-
-  @override
-  String get adminPricingPrecedence =>
-      'الأسبقية: محل بعينه > مكان/قرية/مدينة/مركز > محافظة > الأجرة الافتراضية. الحد الأدنى للأجرة 15 جنيهًا دائمًا.';
-
-  @override
-  String get adminPricingScopeShop =>
-      'محل بعينه';
-
-  @override
-  String get adminPricingScopeRegion =>
-      'منطقة';
-
-  @override
-  String get adminPricingSearchShopHint =>
-      'ابحث عن محل بالاسم';
-
-  @override
-  String get adminPricingSearchRegionHint =>
-      'ابحث عن منطقة بالاسم';
-
-  @override
-  String get adminPricingSearchEmpty =>
-      'لا توجد نتائج';
-
-  @override
-  String get adminPricingRuleAmount =>
-      'أجرة التوصيل (جنيه)';
-
-  @override
-  String get adminPricingAddRule =>
-      'إضافة قاعدة';
-
-  @override
-  String get adminPricingNoRules =>
-      'لا توجد قواعد يدوية بعد. الأجرة الافتراضية تسري على كل الطلبات.';
-
-  @override
-  String get adminPricingRuleInactive =>
-      'غير مفعّلة';
-
-  @override
-  String adminPricingAmountEgp(String amount) {
-    return '$amount جنيه';
-  }
-
-  @override
-  String get adminPricingDeleteRuleTitle =>
-      'حذف هذه القاعدة؟';
-
-  @override
-  String adminPricingDeleteRuleBody(String name) {
-    return 'طلبات $name سترجع إلى القاعدة التالية في الأسبقية، أو الأجرة الافتراضية.';
-  }
-
-  @override
-  String get adminPricingRuleSaved =>
-      'تم حفظ القاعدة';
-
-  @override
-  String get adminPricingRuleDeleted =>
-      'تم حذف القاعدة';
-
-  @override
-  String get adminPricingSelectTarget =>
-      'اختر محلًا أو منطقة أولًا';
-
-  @override
-  String get adminPricingAmountInvalid =>
-      'أدخل أجرة بين 15 و500 جنيه';
-
-  @override
-  String get adminPricingAutoTitle =>
-      'التسعير التلقائي';
-
-  @override
-  String get adminPricingAutoFormula =>
-      'الأجرة = max(15, رسوم البداية + سعر الكيلومتر × مسافة الطريق بالكم)';
-
-  @override
-  String get adminPricingExampleDistance =>
-      'مسافة مثال (كم)';
-
-  @override
-  String adminPricingPreviewFare(String km, String fare) {
-    return 'الأجرة لمسافة $km كم: $fare جنيه';
-  }
-
-  @override
-  String get adminPricingAutoInvalid =>
-      'أدخل أرقامًا صحيحة. رسوم البداية حتى 500، وسعر الكيلومتر حتى 50.';
 
   @override
   String get loginSecurityTitle => 'الدخول والأمان';
@@ -13430,24 +13484,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get remittanceQrValidHint => 'الرمز صالح 10 دقايق وبيستخدم مرة واحدة.';
 
   @override
-  String deliveryFeeFrom(String amount) {
-    return 'يبدأ من $amount';
-  }
-
-  @override
-  String get deliveryFeeCalculating => 'جارٍ حساب رسوم التوصيل…';
-
-  @override
-  String get deliveryFeeUnavailable => 'تعذر حساب رسوم التوصيل';
-
-  @override
-  String get deliveryFeePickLocation => 'اختر موقع التوصيل لعرض الرسوم';
-
-  @override
-  String get deliveryFeeUpdatedReviewTotal =>
-      'اتغيّرت رسوم التوصيل. راجع الإجمالي الجديد وبعدين أكّد الطلب.';
-
-  @override
   String get pickupQrTitle => 'QR الاستلام للمحل';
 
   @override
@@ -13706,7 +13742,268 @@ class AppLocalizationsAr extends AppLocalizations {
   String get pharmacyLicenseAdminFailed => 'حصلت مشكلة. جرّب تاني';
 
   @override
+  String get merchantPenaltiesTitle => 'غرامات إلغاء بعد وصول الكابتن';
+
+  @override
+  String get merchantPenaltiesSubtitle =>
+      'غرامات الطلبات اللي اتلغت بعد وصول الكابتن. أكّد أو اعترض قبل انتهاء المهلة.';
+
+  @override
+  String get merchantPenaltiesEntryHint =>
+      'راجع الغرامات وأكّد أو اعترض قبل انتهاء المهلة';
+
+  @override
+  String get merchantPenaltiesEmpty => 'مفيش غرامات';
+
+  @override
+  String get merchantPenaltiesEmptyHint =>
+      'معندكش غرامات إلغاء بعد وصول الكابتن.';
+
+  @override
+  String get mpStatePendingAck => 'مستنية تأكيدك';
+
+  @override
+  String get mpStateDisputed => 'اعتراضك قيد مراجعة الإدارة';
+
+  @override
+  String get mpStateEscalated => 'قيد مراجعة الإدارة بعد انتهاء مهلة التأكيد';
+
+  @override
+  String get mpStateOutstanding => 'مستحقة — لسه ما اتحصّلتش';
+
+  @override
+  String get mpStateExecuted => 'اتنفذت';
+
+  @override
+  String get mpStateCollected => 'اتحصّلت';
+
+  @override
+  String get mpStateRejected => 'اترفضت';
+
+  @override
+  String get mpStateWaived => 'اتعفى عنها';
+
+  @override
+  String get mpAckButton => 'تأكيد الغرامة';
+
+  @override
+  String get mpObjectButton => 'اعتراض';
+
+  @override
+  String get mpAckConfirmTitle => 'تأكيد الغرامة دي؟';
+
+  @override
+  String get mpAckConfirmBody =>
+      'التأكيد بينفّذ الغرامة من محفظتك. لو مش موافق، اعترض بدل التأكيد.';
+
+  @override
+  String get mpObjectTitle => 'اعتراض على الغرامة';
+
+  @override
+  String get mpObjectNoteHint => 'سبب الاعتراض (هيوصل لمراجعة الإدارة)';
+
+  @override
+  String get mpObjectSubmit => 'إرسال الاعتراض';
+
+  @override
+  String mpDeadlineRemaining(Object hours, Object minutes) {
+    return 'متبقي $hours ساعة و$minutes دقيقة للتأكيد أو الاعتراض';
+  }
+
+  @override
+  String get mpDeadlinePassed => 'انتهت مهلة التأكيد';
+
+  @override
+  String mpOrderLabel(Object order) {
+    return 'طلب $order';
+  }
+
+  @override
+  String get mpRecordedAt => 'وقت التسجيل';
+
+  @override
+  String get mpReasonLabel => 'السبب';
+
+  @override
+  String get mpCodeExecuted => 'اتنفذت الغرامة';
+
+  @override
+  String get mpCodeDisputed => 'اعتراضك اتبعت لمراجعة الإدارة';
+
+  @override
+  String get mpCodeEscalatedObjectionRecorded =>
+      'اتسجّل اعتراضك وهيتراجع مع التصعيد';
+
+  @override
+  String get mpCodeInAdminReview => 'الغرامة قيد مراجعة الإدارة';
+
+  @override
+  String get mpCodeNotPending => 'الغرامة دي مش مستنية قرار دلوقتي';
+
+  @override
+  String get mpCodeGenericError => 'حصلت مشكلة، حاول تاني';
+
+  @override
+  String get adminMerchantPenaltiesTitle => 'مراجعة غرامات التاجر';
+
+  @override
+  String get adminMpFilterDisputed => 'اعتراضات';
+
+  @override
+  String get adminMpFilterEscalated => 'مصعّدة';
+
+  @override
+  String get adminMpFilterAll => 'الكل';
+
+  @override
+  String get adminMpEmpty => 'مفيش حاجة للمراجعة';
+
+  @override
+  String get adminMpEmptyHint => 'مفيش غرامات تاجر مطابقة للفلتر ده.';
+
+  @override
+  String get adminMpAccept => 'قبول الغرامة';
+
+  @override
+  String get adminMpReject => 'رفض الغرامة';
+
+  @override
+  String get adminMpDecisionNoteHint => 'ملحوظة القرار (اختياري)';
+
+  @override
+  String get adminMpDecisionDone => 'اتسجّل القرار';
+
+  @override
+  String get adminMpDecisionFailed => 'القرار ما اتسجّلش';
+
+  @override
+  String get adminMpTotalAmount => 'إجمالي الغرامة';
+
+  @override
+  String get adminMpCaptainShare => 'نصيب الكابتن';
+
+  @override
+  String get adminMpPlatformShare => 'نصيب المنصة';
+
+  @override
+  String get adminMpObjectionNote => 'ملحوظة الاعتراض';
+
+  @override
+  String get adminMpEscalationEvidence => 'أدلة التصعيد';
+
+  @override
+  String get adminMpAckDeadline => 'مهلة التأكيد تنتهي';
+
+  @override
+  String get adminMpObjectedAt => 'وقت الاعتراض';
+
+  @override
+  String get adminMpEscalatedAt => 'وقت التصعيد';
+
+  @override
+  String get adminMpAckTimeoutLabel => 'مهلة تأكيد التاجر (ساعات)';
+
+  @override
+  String adminMpAckTimeoutCurrent(Object hours) {
+    return 'المهلة الحالية: $hours ساعة';
+  }
+
+  @override
+  String get adminMpAckTimeoutUnknown => 'المهلة الحالية مش متظبطة';
+
+  @override
+  String get adminMpAckTimeoutHint => 'عدد الساعات، مثال 48';
+
+  @override
+  String get adminMpAckTimeoutSave => 'حفظ المهلة';
+
+  @override
+  String adminMpAckTimeoutSaved(Object hours) {
+    return 'اتحفظت المهلة: $hours ساعة';
+  }
+
+  @override
+  String get adminMpAckTimeoutInvalid => 'اكتب عدد ساعات صحيح';
+
+  @override
+  String get captainCompensationsTitle => 'تعويضات إلغاء بعد وصولك';
+
+  @override
+  String get captainCompensationsEmpty =>
+      'لسه مفيش تعويضات. لما تاجر يلغي بعد ما توصل، تعويضك هيظهر هنا.';
+
+  @override
+  String get capStatePendingAck => 'مستنية تأكيد التاجر';
+
+  @override
+  String get capStateDisputed => 'قيد مراجعة الإدارة';
+
+  @override
+  String get capStateEscalated =>
+      'قيد مراجعة الإدارة بعد انتهاء مهلة تأكيد التاجر';
+
+  @override
+  String get capStateOutstanding => 'اتأكدت — مستنية التحصيل';
+
+  @override
+  String get capStateExecuted => 'اتنفذت';
+
+  @override
+  String get capStateRejected => 'اترفضت';
+
+  @override
+  String get capStateWaived => 'اتعفى عن التاجر';
+
+  @override
+  String get adminMpMerchant => 'التاجر';
+
+  @override
+  String get adminMpAcceptedDistance => 'مسافة القبول';
+
+  @override
+  String get adminMpArrivalDistance => 'مسافة الوصول عند الإلغاء';
+
+  @override
+  String get adminMpEvidenceOrder => 'الطلب';
+
+  @override
+  String get adminMpEvidenceAmount => 'إجمالي الغرامة';
+
+  @override
+  String get adminMpEvidenceCaptainShare => 'نصيب الكابتن';
+
+  @override
+  String get adminMpEvidencePlatformShare => 'نصيب المنصة';
+
+  @override
+  String get adminMpEvidenceReason => 'سبب الإلغاء';
+
+  @override
+  String get adminMpEvidenceCreatedAt => 'وقت تسجيل الغرامة';
+
+  @override
+  String get adminMpEvidenceDeadline => 'مهلة التأكيد';
+
+  @override
+  String get adminMpEvidenceReminderAt => 'وقت التذكير';
+
+  @override
+  String get adminMpEvidenceEscalatedAt => 'وقت التصعيد';
+
+  @override
+  String get adminMpEvidenceNotifications => 'إشعارات وصلت التاجر';
+
+  @override
+  String adminMpEvidenceDistanceKm(String value) {
+    return '$value كم';
+  }
+
+  @override
+  String adminMpEvidenceDistanceM(String value) {
+    return '$value متر';
+  }
+
+  @override
   String get pharmacyLicenseAdminVersionChanged =>
       'الإثبات اتغيّر بعد ما شفته — راجعه من جديد قبل ما تقرر';
-
 }

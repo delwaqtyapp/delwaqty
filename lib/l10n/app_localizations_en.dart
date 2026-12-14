@@ -8724,6 +8724,165 @@ class AppLocalizationsEn extends AppLocalizations {
       'The delivery fee is priced by the platform for this store. Change it in Delivery pricing settings.';
 
   @override
+  String get adminPricingModeTitle =>
+      'Delivery fee mode';
+
+  @override
+  String adminPricingModeCurrent(String mode) {
+    return 'Current mode: $mode';
+  }
+
+  @override
+  String get adminPricingModeManual =>
+      'Manual';
+
+  @override
+  String get adminPricingModeAuto =>
+      'Automatic (road distance)';
+
+  @override
+  String get adminPricingModeManualHint =>
+      'The fee comes from the rules below, or the default fee when no rule matches.';
+
+  @override
+  String get adminPricingModeAutoHint =>
+      'The fee is calculated from the road distance with the automatic rate below.';
+
+  @override
+  String get adminPricingDefaultPrice =>
+      'Default delivery fee (EGP)';
+
+  @override
+  String get adminPricingConfirmModeTitle =>
+      'Change delivery fee mode?';
+
+  @override
+  String get adminPricingConfirmModeManual =>
+      'New orders will use the manual rules and the default fee.';
+
+  @override
+  String get adminPricingConfirmModeAuto =>
+      'New orders will be priced from the road distance.';
+
+  @override
+  String get adminPricingActiveSection =>
+      'Active now';
+
+  @override
+  String get adminPricingRulesTitle =>
+      'Manual pricing rules';
+
+  @override
+  String get adminPricingPrecedence =>
+      'Priority: specific shop > place/village/city/center > governorate > default fee. The minimum fee is always 15 EGP.';
+
+  @override
+  String get adminPricingScopeShop =>
+      'Specific shop';
+
+  @override
+  String get adminPricingScopeRegion =>
+      'Region';
+
+  @override
+  String get adminPricingSearchShopHint =>
+      'Search shops by name';
+
+  @override
+  String get adminPricingSearchRegionHint =>
+      'Search regions by name';
+
+  @override
+  String get adminPricingSearchEmpty =>
+      'No results';
+
+  @override
+  String get adminPricingRuleAmount =>
+      'Delivery fee (EGP)';
+
+  @override
+  String get adminPricingAddRule =>
+      'Add rule';
+
+  @override
+  String get adminPricingNoRules =>
+      'No manual rules yet. The default fee applies to every order.';
+
+  @override
+  String get adminPricingRuleInactive =>
+      'Inactive';
+
+  @override
+  String adminPricingAmountEgp(String amount) {
+    return '$amount EGP';
+  }
+
+  @override
+  String get adminPricingDeleteRuleTitle =>
+      'Delete this rule?';
+
+  @override
+  String adminPricingDeleteRuleBody(String name) {
+    return 'Orders for $name will fall back to the next rule in priority, or the default fee.';
+  }
+
+  @override
+  String get adminPricingRuleSaved =>
+      'Rule saved';
+
+  @override
+  String get adminPricingRuleDeleted =>
+      'Rule deleted';
+
+  @override
+  String get adminPricingSelectTarget =>
+      'Choose a shop or region first';
+
+  @override
+  String get adminPricingAmountInvalid =>
+      'Enter a fee between 15 and 500 EGP';
+
+  @override
+  String get adminPricingAutoTitle =>
+      'Automatic pricing';
+
+  @override
+  String get adminPricingAutoFormula =>
+      'Fee = max(15, base fee + per-km x road distance in km)';
+
+  @override
+  String get adminPricingExampleDistance =>
+      'Example distance (km)';
+
+  @override
+  String adminPricingPreviewFare(String km, String fare) {
+    return 'Fare for $km km: $fare EGP';
+  }
+
+  @override
+  String get adminPricingAutoInvalid =>
+      'Enter valid numbers. Base fee up to 500, per km up to 50.';
+
+  @override
+  String deliveryFeeFrom(String amount) {
+    return 'From $amount';
+  }
+
+  @override
+  String get deliveryFeeCalculating => 'Calculating delivery fee…';
+
+  @override
+  String get deliveryFeeUnavailable => 'Couldn\'t calculate the delivery fee';
+
+  @override
+  String get deliveryFeePickLocation =>
+      'Pick your delivery location to see the fee';
+
+  @override
+  String get deliveryFeeUpdatedReviewTotal =>
+      'The delivery fee changed. Please review the new total, then place your order.';
+
+  @override
   String get merchantMinOrderHelper =>
       'The lowest order value the shop accepts.';
 
@@ -9665,11 +9824,38 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminPricingPerKm => 'Per km';
 
   @override
+  String get adminPricingPerKg => 'Per kg';
+
+  @override
+  String get adminPricingMinFee => 'Minimum fee';
+
+  @override
+  String get adminPricingPriorityX => 'Priority multiplier';
+
+  @override
+  String get adminPricingExpressX => 'Express multiplier';
+
+  @override
+  String get adminPricingActive => 'Active';
+
+  @override
   String get adminPricingSaved => 'Pricing saved';
+
+  @override
+  String get adminPricingInvalid =>
+      'Enter valid numbers. Fees: base and minimum up to 500, per km and per kg up to 50. Multipliers between 1 and 3.';
 
   @override
   String get adminPricingReadOnly =>
       'Only country-level admins and the owner can edit prices. You can view them here.';
+
+  @override
+  String get adminPricingNotSaved =>
+      'Not saved. You do not have permission to change delivery pricing.';
+
+  @override
+  String get adminPricingDisableWarning =>
+      'Turning this off blocks new requests of this service type until it is turned on again.';
 
   @override
   String adminPricingConfirmTitle(String service) {
@@ -9677,147 +9863,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String adminPricingConfirmSample(String fare) {
+    return 'Sample fare for 5 km, 1 kg, standard: $fare';
+  }
+
+  @override
+  String get adminPricingConfirmOff =>
+      'This service will be turned off. New requests will be blocked.';
+
+  @override
   String get adminPricingConfirmNewOnly => 'Applies to new requests only.';
-
-  @override
-  String get adminPricingModeTitle =>
-      'Delivery fee mode';
-
-  @override
-  String adminPricingModeCurrent(String mode) {
-    return 'Current mode: $mode';
-  }
-
-  @override
-  String get adminPricingModeManual =>
-      'Manual';
-
-  @override
-  String get adminPricingModeAuto =>
-      'Automatic (road distance)';
-
-  @override
-  String get adminPricingModeManualHint =>
-      'The fee comes from the rules below, or the default fee when no rule matches.';
-
-  @override
-  String get adminPricingModeAutoHint =>
-      'The fee is calculated from the road distance with the automatic rate below.';
-
-  @override
-  String get adminPricingDefaultPrice =>
-      'Default delivery fee (EGP)';
-
-  @override
-  String get adminPricingConfirmModeTitle =>
-      'Change delivery fee mode?';
-
-  @override
-  String get adminPricingConfirmModeManual =>
-      'New orders will use the manual rules and the default fee.';
-
-  @override
-  String get adminPricingConfirmModeAuto =>
-      'New orders will be priced from the road distance.';
-
-  @override
-  String get adminPricingActiveSection =>
-      'Active now';
-
-  @override
-  String get adminPricingRulesTitle =>
-      'Manual pricing rules';
-
-  @override
-  String get adminPricingPrecedence =>
-      'Priority: specific shop > place/village/city/center > governorate > default fee. The minimum fee is always 15 EGP.';
-
-  @override
-  String get adminPricingScopeShop =>
-      'Specific shop';
-
-  @override
-  String get adminPricingScopeRegion =>
-      'Region';
-
-  @override
-  String get adminPricingSearchShopHint =>
-      'Search shops by name';
-
-  @override
-  String get adminPricingSearchRegionHint =>
-      'Search regions by name';
-
-  @override
-  String get adminPricingSearchEmpty =>
-      'No results';
-
-  @override
-  String get adminPricingRuleAmount =>
-      'Delivery fee (EGP)';
-
-  @override
-  String get adminPricingAddRule =>
-      'Add rule';
-
-  @override
-  String get adminPricingNoRules =>
-      'No manual rules yet. The default fee applies to every order.';
-
-  @override
-  String get adminPricingRuleInactive =>
-      'Inactive';
-
-  @override
-  String adminPricingAmountEgp(String amount) {
-    return '$amount EGP';
-  }
-
-  @override
-  String get adminPricingDeleteRuleTitle =>
-      'Delete this rule?';
-
-  @override
-  String adminPricingDeleteRuleBody(String name) {
-    return 'Orders for $name will fall back to the next rule in priority, or the default fee.';
-  }
-
-  @override
-  String get adminPricingRuleSaved =>
-      'Rule saved';
-
-  @override
-  String get adminPricingRuleDeleted =>
-      'Rule deleted';
-
-  @override
-  String get adminPricingSelectTarget =>
-      'Choose a shop or region first';
-
-  @override
-  String get adminPricingAmountInvalid =>
-      'Enter a fee between 15 and 500 EGP';
-
-  @override
-  String get adminPricingAutoTitle =>
-      'Automatic pricing';
-
-  @override
-  String get adminPricingAutoFormula =>
-      'Fee = max(15, base fee + per-km x road distance in km)';
-
-  @override
-  String get adminPricingExampleDistance =>
-      'Example distance (km)';
-
-  @override
-  String adminPricingPreviewFare(String km, String fare) {
-    return 'Fare for $km km: $fare EGP';
-  }
-
-  @override
-  String get adminPricingAutoInvalid =>
-      'Enter valid numbers. Base fee up to 500, per km up to 50.';
 
   @override
   String get loginSecurityTitle => 'Login and security';
@@ -13595,25 +13650,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The QR is valid for 10 minutes and single-use.';
 
   @override
-  String deliveryFeeFrom(String amount) {
-    return 'From $amount';
-  }
-
-  @override
-  String get deliveryFeeCalculating => 'Calculating delivery fee…';
-
-  @override
-  String get deliveryFeeUnavailable => 'Couldn\'t calculate the delivery fee';
-
-  @override
-  String get deliveryFeePickLocation =>
-      'Pick your delivery location to see the fee';
-
-  @override
-  String get deliveryFeeUpdatedReviewTotal =>
-      'The delivery fee changed. Please review the new total, then place your order.';
-
-  @override
   String get pickupQrTitle => 'Pickup QR for the shop';
 
   @override
@@ -13882,7 +13918,270 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pharmacyLicenseAdminFailed => 'Something went wrong. Try again';
 
   @override
+  String get merchantPenaltiesTitle => 'Captain-arrival cancellation fines';
+
+  @override
+  String get merchantPenaltiesSubtitle =>
+      'Fines for orders cancelled after the captain arrived. Confirm or object before the deadline.';
+
+  @override
+  String get merchantPenaltiesEntryHint =>
+      'Review fines and confirm or object before the deadline';
+
+  @override
+  String get merchantPenaltiesEmpty => 'No fines';
+
+  @override
+  String get merchantPenaltiesEmptyHint =>
+      'You have no captain-arrival cancellation fines.';
+
+  @override
+  String get mpStatePendingAck => 'Waiting for your confirmation';
+
+  @override
+  String get mpStateDisputed => 'Your objection is under admin review';
+
+  @override
+  String get mpStateEscalated =>
+      'Under admin review after the confirmation deadline passed';
+
+  @override
+  String get mpStateOutstanding => 'Outstanding — not collected yet';
+
+  @override
+  String get mpStateExecuted => 'Executed';
+
+  @override
+  String get mpStateCollected => 'Collected';
+
+  @override
+  String get mpStateRejected => 'Rejected';
+
+  @override
+  String get mpStateWaived => 'Waived';
+
+  @override
+  String get mpAckButton => 'Confirm fine';
+
+  @override
+  String get mpObjectButton => 'Object';
+
+  @override
+  String get mpAckConfirmTitle => 'Confirm this fine?';
+
+  @override
+  String get mpAckConfirmBody =>
+      'Confirming executes the fine from your wallet. You can object instead if you disagree.';
+
+  @override
+  String get mpObjectTitle => 'Object to this fine';
+
+  @override
+  String get mpObjectNoteHint => 'Why do you object? (sent to admin review)';
+
+  @override
+  String get mpObjectSubmit => 'Send objection';
+
+  @override
+  String mpDeadlineRemaining(Object hours, Object minutes) {
+    return '${hours}h ${minutes}m left to confirm or object';
+  }
+
+  @override
+  String get mpDeadlinePassed => 'The confirmation deadline has passed';
+
+  @override
+  String mpOrderLabel(Object order) {
+    return 'Order $order';
+  }
+
+  @override
+  String get mpRecordedAt => 'Recorded';
+
+  @override
+  String get mpReasonLabel => 'Reason';
+
+  @override
+  String get mpCodeExecuted => 'The fine was executed';
+
+  @override
+  String get mpCodeDisputed => 'Your objection was sent to admin review';
+
+  @override
+  String get mpCodeEscalatedObjectionRecorded =>
+      'Your objection was recorded and will be reviewed with the escalation';
+
+  @override
+  String get mpCodeInAdminReview => 'This fine is under admin review';
+
+  @override
+  String get mpCodeNotPending => 'This fine is not waiting for a decision now';
+
+  @override
+  String get mpCodeGenericError => 'Something went wrong. Please try again';
+
+  @override
+  String get adminMerchantPenaltiesTitle => 'Merchant fine review';
+
+  @override
+  String get adminMpFilterDisputed => 'Objections';
+
+  @override
+  String get adminMpFilterEscalated => 'Escalated';
+
+  @override
+  String get adminMpFilterAll => 'All';
+
+  @override
+  String get adminMpEmpty => 'Nothing to review';
+
+  @override
+  String get adminMpEmptyHint => 'No merchant fines match this filter.';
+
+  @override
+  String get adminMpAccept => 'Uphold fine';
+
+  @override
+  String get adminMpReject => 'Reject fine';
+
+  @override
+  String get adminMpDecisionNoteHint => 'Decision note (optional)';
+
+  @override
+  String get adminMpDecisionDone => 'Decision saved';
+
+  @override
+  String get adminMpDecisionFailed => 'The decision could not be saved';
+
+  @override
+  String get adminMpTotalAmount => 'Total fine';
+
+  @override
+  String get adminMpCaptainShare => 'Captain share';
+
+  @override
+  String get adminMpPlatformShare => 'Platform share';
+
+  @override
+  String get adminMpObjectionNote => 'Objection note';
+
+  @override
+  String get adminMpEscalationEvidence => 'Escalation evidence';
+
+  @override
+  String get adminMpAckDeadline => 'Ack deadline';
+
+  @override
+  String get adminMpObjectedAt => 'Objected at';
+
+  @override
+  String get adminMpEscalatedAt => 'Escalated at';
+
+  @override
+  String get adminMpAckTimeoutLabel => 'Merchant confirmation deadline (hours)';
+
+  @override
+  String adminMpAckTimeoutCurrent(Object hours) {
+    return 'Current deadline: $hours hours';
+  }
+
+  @override
+  String get adminMpAckTimeoutUnknown => 'Current deadline is not set';
+
+  @override
+  String get adminMpAckTimeoutHint => 'Hours, e.g. 48';
+
+  @override
+  String get adminMpAckTimeoutSave => 'Save deadline';
+
+  @override
+  String adminMpAckTimeoutSaved(Object hours) {
+    return 'Deadline saved: $hours hours';
+  }
+
+  @override
+  String get adminMpAckTimeoutInvalid => 'Enter a valid number of hours';
+
+  @override
+  String get captainCompensationsTitle => 'Cancellation compensations';
+
+  @override
+  String get captainCompensationsEmpty =>
+      'No compensations yet. When a merchant cancels after you arrive, your compensation appears here.';
+
+  @override
+  String get capStatePendingAck => 'Waiting for merchant confirmation';
+
+  @override
+  String get capStateDisputed => 'Under admin review';
+
+  @override
+  String get capStateEscalated =>
+      'Under admin review after the merchant deadline passed';
+
+  @override
+  String get capStateOutstanding => 'Confirmed — waiting for collection';
+
+  @override
+  String get capStateExecuted => 'Executed';
+
+  @override
+  String get capStateRejected => 'Rejected';
+
+  @override
+  String get capStateWaived => 'Merchant waived';
+
+  @override
+  String get adminMpMerchant => 'Merchant';
+
+  @override
+  String get adminMpAcceptedDistance => 'Accepted distance';
+
+  @override
+  String get adminMpArrivalDistance => 'Arrival distance at cancellation';
+
+  @override
+  String get adminMpEvidenceOrder => 'Order';
+
+  @override
+  String get adminMpEvidenceAmount => 'Penalty total';
+
+  @override
+  String get adminMpEvidenceCaptainShare => 'Captain share';
+
+  @override
+  String get adminMpEvidencePlatformShare => 'Platform share';
+
+  @override
+  String get adminMpEvidenceReason => 'Cancellation reason';
+
+  @override
+  String get adminMpEvidenceCreatedAt => 'Penalty recorded at';
+
+  @override
+  String get adminMpEvidenceDeadline => 'Ack deadline';
+
+  @override
+  String get adminMpEvidenceReminderAt => 'Reminder sent at';
+
+  @override
+  String get adminMpEvidenceEscalatedAt => 'Escalated at';
+
+  @override
+  String get adminMpEvidenceNotifications =>
+      'Notifications sent to the merchant';
+
+  @override
+  String adminMpEvidenceDistanceKm(String value) {
+    return '$value km';
+  }
+
+  @override
+  String adminMpEvidenceDistanceM(String value) {
+    return '$value m';
+  }
+
+  @override
   String get pharmacyLicenseAdminVersionChanged =>
       'The proof changed after you saw it — review it again before deciding';
-
 }

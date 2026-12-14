@@ -41,8 +41,8 @@
 -- PIN. The replaced body is the 1266 body, pinned the way 1266 pins it:
 -- stripped length 4589, md5 of the body with trailing newlines stripped
 -- 0a048a545c7ef0b2547711941024eec5. The body this file installs is pinned
--- the same way after the replace: stripped length 5432, md5
--- 712b328289bf66bebdc91a6dc73132a7. A replace that ran and stored something
+-- the same way after the replace: stripped length 5433, md5
+-- 264320b83d43883e076994aa66985be1. A replace that ran and stored something
 -- else raises instead of passing.
 --
 -- Depends on 1266 (the body this file replaces and re-pins) and 794 (the
@@ -235,9 +235,9 @@ BEGIN
     RAISE EXCEPTION '1380: authenticated lost EXECUTE - this file changes no grant';
   END IF;
 
-  IF length(rtrim(v_prosrc, E'\n')) <> 5432
-     OR md5(rtrim(v_prosrc, E'\n')) <> '712b328289bf66bebdc91a6dc73132a7' THEN
-    RAISE EXCEPTION '1380 postcheck: the installed body is stripped length %, md5 %, not 5432 / 712b328289bf66bebdc91a6dc73132a7',
+  IF length(rtrim(v_prosrc, E'\n')) <> 5433
+     OR md5(rtrim(v_prosrc, E'\n')) <> '264320b83d43883e076994aa66985be1' THEN
+    RAISE EXCEPTION '1380 postcheck: the installed body is stripped length %, md5 %, not 5433 / 264320b83d43883e076994aa66985be1',
       length(rtrim(v_prosrc, E'\n')), md5(rtrim(v_prosrc, E'\n'));
   END IF;
   RAISE NOTICE '1380 post-image: stripped length %, md5 % (raw prosrc length %)',

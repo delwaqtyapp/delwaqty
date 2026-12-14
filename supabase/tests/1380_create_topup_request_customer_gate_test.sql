@@ -13,6 +13,12 @@
 --      pending request each and notify the owner - the arms that can pass,
 --      so the test can tell a role refusal from a function that refuses
 --      everything.
+--   D  the table door: a direct INSERT as an authenticated customer is
+--      refused by RLS (42501) with zero rows, a profile-less caller the
+--      same, and payer direct inserts still land exactly one pending
+--      row each - plus the static policy state (the restricted
+--      topup_owner_insert is the only permissive INSERT door and no
+--      permissive UPDATE/ALL policy for authenticated/public survives).
 --   C  the red proof of the guard itself: the role predicate is evaluated
 --      the way the function evaluates it and shown true for the seeded
 --      customer and false for the seeded provider and driver, and the
@@ -240,5 +246,114 @@ BEGIN
   RAISE NOTICE 'C: the predicate separates customer from payer roles, and the installed body carries the refusal';
 END
 $c$;
+
+-- D: the table door -----------------------------------------------------------
+DO $d$
+DECLARE
+  u_customer  uuid := gen_random_uuid();
+  u_noprofile uuid := gen_random_uuid();
+  u_provider  uuid := gen_random_uuid();
+  u_merchant  uuid := gen_random_uuid();
+  v_pol       text;
+  v_refused   boolean;
+  n           int;
+BEGIN
+  -- Static policy state first: the restricted policy is the only door.
+  SELECT with_check INTO v_pol FROM pg_policies
+   WHERE schemaname = 'public' AND tablename = 'topup_requests'
+     AND policyname = 'topup_owner_insert';
+  IF v_pol IS NULL
+     OR position('pending' in v_pol) = 0
+     OR position('get_user_role' in v_pol) = 0
+     OR position('merchant' in v_pol) = 0
+     OR position('provider' in v_pol) = 0 THEN
+    RAISE EXCEPTION 'D: topup_owner_insert is not the restricted form: %', coalesce(v_pol, '<missing>');
+  END IF;
+  SELECT count(*) INTO n FROM pg_policies
+   WHERE schemaname = 'public' AND tablename = 'topup_requests'
+     AND permissive = 'PERMISSIVE'
+     AND cmd IN ('UPDATE','ALL')
+     AND roles && ARRAY['authenticated','public']::name[];
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'D: % permissive UPDATE/ALL policies for authenticated/public on topup_requests', n;
+  END IF;
+
+  INSERT INTO auth.users(id,email) VALUES
+    (u_customer,  u_customer::text  || '@example.invalid'),
+    (u_noprofile, u_noprofile::text || '@example.invalid'),
+    (u_provider,  u_provider::text  || '@example.invalid'),
+    (u_merchant,  u_merchant::text  || '@example.invalid');
+  INSERT INTO public.users(id,email,role) SELECT id, email, 'customer' FROM auth.users WHERE id = u_customer
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  INSERT INTO public.users(id,email,role) SELECT id, email, 'provider' FROM auth.users WHERE id = u_provider
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  INSERT INTO public.users(id,email,role) SELECT id, email, 'merchant' FROM auth.users WHERE id = u_merchant
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  -- u_noprofile deliberately gets no public.users row.
+
+  -- Customer direct INSERT: refused by RLS, zero rows.
+  PERFORM pg_temp.as_user(u_customer);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_refused := false;
+  BEGIN
+    INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
+    VALUES (u_customer, 25, 'pending', 'instapay');
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_refused := true;
+  END;
+  EXECUTE 'RESET ROLE';
+  IF NOT v_refused THEN
+    RAISE EXCEPTION 'D: a customer direct INSERT was not refused - the table door is open';
+  END IF;
+  SELECT count(*) INTO n FROM public.topup_requests WHERE account_id = u_customer;
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'D: customer direct INSERT wrote % row(s)', n;
+  END IF;
+
+  -- Profile-less direct INSERT: refused the same way.
+  PERFORM pg_temp.as_user(u_noprofile);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_refused := false;
+  BEGIN
+    INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
+    VALUES (u_noprofile, 25, 'pending', 'instapay');
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_refused := true;
+  END;
+  EXECUTE 'RESET ROLE';
+  IF NOT v_refused THEN
+    RAISE EXCEPTION 'D: a profile-less direct INSERT was not refused - the table door is open';
+  END IF;
+  SELECT count(*) INTO n FROM public.topup_requests WHERE account_id = u_noprofile;
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'D: profile-less direct INSERT wrote % row(s)', n;
+  END IF;
+
+  -- The arms that can pass: payer direct inserts still land.
+  PERFORM pg_temp.as_user(u_provider);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
+  VALUES (u_provider, 25, 'pending', 'instapay');
+  EXECUTE 'RESET ROLE';
+  SELECT count(*) INTO n FROM public.topup_requests
+   WHERE account_id = u_provider AND status = 'pending';
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'D: provider direct INSERT wrote % pending row(s), expected exactly 1', n;
+  END IF;
+
+  PERFORM pg_temp.as_user(u_merchant);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
+  VALUES (u_merchant, 25, 'pending', 'instapay');
+  EXECUTE 'RESET ROLE';
+  SELECT count(*) INTO n FROM public.topup_requests
+   WHERE account_id = u_merchant AND status = 'pending';
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'D: merchant direct INSERT wrote % pending row(s), expected exactly 1', n;
+  END IF;
+
+  RAISE NOTICE 'D: direct inserts are refused for customer and profile-less callers and still land for payers';
+END
+$d$;
 
 ROLLBACK;

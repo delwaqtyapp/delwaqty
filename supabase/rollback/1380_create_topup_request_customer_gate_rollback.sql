@@ -1,8 +1,9 @@
--- 1380 rollback: restore the 1266 body of create_topup_request
--- verbatim, lifting the customer refusal. Use only together with the
--- client flag flip (kWalletTopUpEnabled) and the wallet debit landing -
--- rolling this back alone reopens the server door while the client still
--- hides every entry.
+-- 1380 rollback: restore the 1266 body of create_topup_request and the
+-- 798 topup_owner_insert policy verbatim, lifting the customer refusal
+-- on both doors. Use only together with the client flag flip
+-- (kWalletTopUpEnabled) and the wallet debit landing - rolling this
+-- back alone reopens the server doors while the client still hides
+-- every entry.
 --
 -- The restored body is pinned to the 1266 post-image: stripped length
 -- 4589, md5 0a048a545c7ef0b2547711941024eec5.
@@ -12,6 +13,7 @@ SET LOCAL lock_timeout = '10s';
 DO $guard$
 DECLARE
   v_prosrc text;
+  v_pol    text;
 BEGIN
   SELECT p.prosrc INTO v_prosrc
     FROM pg_proc p
@@ -21,6 +23,12 @@ BEGIN
   END IF;
   IF position('TOPUP_DISABLED' in v_prosrc) = 0 THEN
     RAISE EXCEPTION '1380 rollback: the customer refusal is not in the body - nothing to roll back';
+  END IF;
+  SELECT with_check INTO v_pol FROM pg_policies
+   WHERE schemaname = 'public' AND tablename = 'topup_requests'
+     AND policyname = 'topup_owner_insert';
+  IF v_pol IS NULL OR position('get_user_role' in v_pol) = 0 THEN
+    RAISE EXCEPTION '1380 rollback: topup_owner_insert is not the 1380 restricted form (%) - nothing to roll back', coalesce(v_pol, '<missing>');
   END IF;
 END
 $guard$;
@@ -134,9 +142,24 @@ EXCEPTION
     RAISE;
 END;
 $function$;
+
+DROP POLICY IF EXISTS topup_owner_insert ON public.topup_requests;
+CREATE POLICY topup_owner_insert ON public.topup_requests
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    account_id = auth.uid()
+    AND status = 'pending'
+    AND reviewed_at IS NULL
+    AND reviewed_by IS NULL
+    AND receiver_admin_id IS NULL
+    AND receiver_wallet_snapshot IS NULL
+    AND rejection_reason IS NULL
+  );
+
 DO $post$
 DECLARE
   v_prosrc text;
+  v_pol    text;
 BEGIN
   SELECT p.prosrc INTO v_prosrc
     FROM pg_proc p
@@ -153,6 +176,16 @@ BEGIN
     RAISE EXCEPTION '1380 rollback postcheck: the restored body is stripped length %, md5 %, not the 1266 post-image 4589 / 0a048a545c7ef0b2547711941024eec5',
       length(rtrim(v_prosrc, E'\n')), md5(rtrim(v_prosrc, E'\n'));
   END IF;
-  RAISE NOTICE '1380 rollback: the 1266 body is restored verbatim';
+  SELECT with_check INTO v_pol FROM pg_policies
+   WHERE schemaname = 'public' AND tablename = 'topup_requests'
+     AND policyname = 'topup_owner_insert';
+  IF v_pol IS NULL
+     OR position('pending' in v_pol) = 0
+     OR position('reviewed_by' in v_pol) = 0
+     OR position('receiver_wallet_snapshot' in v_pol) = 0
+     OR position('get_user_role' in v_pol) > 0 THEN
+    RAISE EXCEPTION '1380 rollback postcheck: topup_owner_insert is not the restored 798 form: %', coalesce(v_pol, '<missing>');
+  END IF;
+  RAISE NOTICE '1380 rollback: the 1266 body and the 798 policy are restored verbatim';
 END
 $post$;

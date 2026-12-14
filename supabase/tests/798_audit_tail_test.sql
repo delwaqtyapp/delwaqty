@@ -86,9 +86,18 @@ BEGIN
     RAISE EXCEPTION '798 FAIL: a client could still forge receiver_wallet_snapshot';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-  -- T3 a plain pending request is still allowed
+  -- T3 a plain pending request: refused for the customer since 1380
+  -- closed customer top-up on the table door too (the payer allowlist on
+  -- topup_owner_insert), still allowed for a payer (the driver).
+  BEGIN
+    INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
+    VALUES (v_cust, 50, 'pending', 'instapay');
+    RAISE EXCEPTION '798 FAIL: a customer could still direct-insert a pending top-up after 1380';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  PERFORM pg_temp.as_user(v_drv);
   INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
-  VALUES (v_cust, 50, 'pending', 'instapay');
+  VALUES (v_drv, 50, 'pending', 'instapay');
   EXECUTE 'RESET ROLE';
 
   -- T4 a driver can no longer move their own settlement marker or status

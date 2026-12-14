@@ -16,13 +16,30 @@
 -- stop. A screen check is where a well-behaved client starts; the endpoint
 -- is the door.
 --
--- THE FIX. One role refusal, immediately after the auth check and before
--- the amount guard, the idempotency path, the INSERT and the owner
--- notification: read the caller's role from public.users.role (the way 794
--- reads it) and refuse 'customer' with TOPUP_DISABLED. A caller with no
--- profile row is refused too - fail closed. The refusal returns the same
--- jsonb shape as every other guard in this function ({ok:false, code:...}),
--- so no client release is needed for the code to mean something.
+-- THE SECOND DOOR. Closing the RPC alone would leave the table door open:
+-- 798's topup_owner_insert policy lets any authenticated caller INSERT a
+-- clean pending row directly (PostgREST), bypassing the role refusal, the
+-- proof-path ownership check, the receiver snapshot and the owner
+-- notification - and approve_topup_request would still approve it. The
+-- security re-review on #1803 (comment 7712061135) found this door open
+-- and held the merge on closing it in this same change.
+--
+-- THE FIX. Two refusals on the same predicate. In the RPC: one role
+-- refusal, immediately after the auth check and before the amount guard,
+-- the idempotency path, the INSERT and the owner notification - read the
+-- caller's role from public.users.role (the way 794 reads it) and refuse
+-- 'customer' with TOPUP_DISABLED; a caller with no profile row is refused
+-- too - fail closed. The refusal returns the same jsonb shape as every
+-- other guard in this function ({ok:false, code:...}), so no client
+-- release is needed for the code to mean something. On the table:
+-- topup_owner_insert keeps every 798 constraint and gains a payer
+-- allowlist - public.get_user_role(auth.uid()) must be merchant, driver,
+-- provider or delivery - so a customer or profile-less direct INSERT is
+-- refused by RLS (42501) while payer direct inserts keep working. The
+-- postcheck reads pg_policies and refuses if any other permissive
+-- INSERT/UPDATE/ALL policy for authenticated/public survives on the
+-- table, so the door cannot stay open through a policy this file did
+-- not name.
 --
 -- WHAT THIS DOES NOT CHANGE. Merchant, driver, provider and delivery
 -- funding of commission/insurance wallets goes through this same RPC and
@@ -45,9 +62,12 @@
 -- 264320b83d43883e076994aa66985be1. A replace that ran and stored something
 -- else raises instead of passing.
 --
--- Depends on 1266 (the body this file replaces and re-pins) and 794 (the
--- public.users.role read this guard follows). Rollback:
--- 1380_create_topup_request_customer_gate_rollback.sql restores the 1266 body verbatim.
+-- Depends on 1266 (the body this file replaces and re-pins), 794 (the
+-- public.users.role read this guard follows) and 798 (the
+-- topup_owner_insert policy form this file restricts, and the
+-- get_user_role self-read the policy calls). Rollback:
+-- 1380_create_topup_request_customer_gate_rollback.sql restores the 1266
+-- body and the 798 policy verbatim.
 
 SET LOCAL lock_timeout = '10s';
 
@@ -56,6 +76,8 @@ DECLARE
   v_prosrc text;
   v_len    int;
   v_md5    text;
+  v_pol    text;
+  v_extra  int;
 BEGIN
   SELECT p.prosrc INTO v_prosrc
     FROM pg_proc p
@@ -76,6 +98,33 @@ BEGIN
   END IF;
   IF position('TOPUP_DISABLED' in v_prosrc) > 0 THEN
     RAISE EXCEPTION '1380: the body already carries the customer refusal - nothing to do';
+  END IF;
+
+  -- The direct-INSERT door: the live policy must be the 798 form this
+  -- file restricts, and no other permissive write policy for
+  -- authenticated/public may exist beside it.
+  SELECT with_check INTO v_pol FROM pg_policies
+   WHERE schemaname = 'public' AND tablename = 'topup_requests'
+     AND policyname = 'topup_owner_insert';
+  IF v_pol IS NULL THEN
+    RAISE EXCEPTION '1380: topup_owner_insert is missing - re-pin';
+  END IF;
+  IF position('get_user_role' in v_pol) > 0 THEN
+    RAISE EXCEPTION '1380: topup_owner_insert already carries the payer allowlist - nothing to do';
+  END IF;
+  IF position('pending' in v_pol) = 0
+     OR position('reviewed_by' in v_pol) = 0
+     OR position('receiver_wallet_snapshot' in v_pol) = 0 THEN
+    RAISE EXCEPTION '1380: topup_owner_insert is not the 798 form (%); re-pin first', v_pol;
+  END IF;
+  SELECT count(*) INTO v_extra FROM pg_policies
+   WHERE schemaname = 'public' AND tablename = 'topup_requests'
+     AND permissive = 'PERMISSIVE'
+     AND cmd IN ('INSERT','UPDATE','ALL')
+     AND roles && ARRAY['authenticated','public']::name[]
+     AND policyname <> 'topup_owner_insert';
+  IF v_extra <> 0 THEN
+    RAISE EXCEPTION '1380: % other permissive write policy(ies) for authenticated/public on topup_requests - re-pin first', v_extra;
   END IF;
 END
 $guard$;
@@ -204,11 +253,29 @@ EXCEPTION
     RAISE;
 END;
 $function$;
+
+-- The table door: keep every 798 constraint, add the payer allowlist.
+DROP POLICY IF EXISTS topup_owner_insert ON public.topup_requests;
+CREATE POLICY topup_owner_insert ON public.topup_requests
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    account_id = auth.uid()
+    AND status = 'pending'
+    AND reviewed_at IS NULL
+    AND reviewed_by IS NULL
+    AND receiver_admin_id IS NULL
+    AND receiver_wallet_snapshot IS NULL
+    AND rejection_reason IS NULL
+    AND public.get_user_role(auth.uid()) IN ('merchant','driver','provider','delivery')
+  );
+
 DO $post$
 DECLARE
   v_prosrc text;
   v_secdef boolean;
   v_cfg    text[];
+  v_pol    text;
+  v_n      int;
 BEGIN
   SELECT p.prosrc, p.prosecdef, p.proconfig
     INTO v_prosrc, v_secdef, v_cfg
@@ -242,6 +309,40 @@ BEGIN
   END IF;
   RAISE NOTICE '1380 post-image: stripped length %, md5 % (raw prosrc length %)',
     length(rtrim(v_prosrc, E'\n')), md5(rtrim(v_prosrc, E'\n')), length(v_prosrc);
-  RAISE NOTICE '1380: create_topup_request refuses the customer role with TOPUP_DISABLED; payer roles untouched';
+
+  -- The table door is closed to the same callers the RPC refuses.
+  SELECT with_check INTO v_pol FROM pg_policies
+   WHERE schemaname = 'public' AND tablename = 'topup_requests'
+     AND policyname = 'topup_owner_insert';
+  IF v_pol IS NULL THEN
+    RAISE EXCEPTION '1380 postcheck: topup_owner_insert is gone after the replace';
+  END IF;
+  IF position('pending' in v_pol) = 0
+     OR position('reviewed_by' in v_pol) = 0
+     OR position('receiver_wallet_snapshot' in v_pol) = 0
+     OR position('get_user_role' in v_pol) = 0
+     OR position('merchant' in v_pol) = 0
+     OR position('driver' in v_pol) = 0
+     OR position('provider' in v_pol) = 0
+     OR position('delivery' in v_pol) = 0 THEN
+    RAISE EXCEPTION '1380 postcheck: topup_owner_insert is not the restricted form: %', v_pol;
+  END IF;
+  SELECT count(*) INTO v_n FROM pg_policies
+   WHERE schemaname = 'public' AND tablename = 'topup_requests'
+     AND permissive = 'PERMISSIVE'
+     AND cmd IN ('INSERT','ALL')
+     AND roles && ARRAY['authenticated','public']::name[];
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1380 postcheck: % permissive INSERT/ALL policies for authenticated/public on topup_requests, expected exactly 1 (topup_owner_insert)', v_n;
+  END IF;
+  SELECT count(*) INTO v_n FROM pg_policies
+   WHERE schemaname = 'public' AND tablename = 'topup_requests'
+     AND permissive = 'PERMISSIVE'
+     AND cmd IN ('UPDATE','ALL')
+     AND roles && ARRAY['authenticated','public']::name[];
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION '1380 postcheck: % permissive UPDATE/ALL policies for authenticated/public on topup_requests - a write door survives', v_n;
+  END IF;
+  RAISE NOTICE '1380: create_topup_request refuses the customer role with TOPUP_DISABLED and topup_owner_insert refuses customer/profile-less direct inserts; payer roles untouched';
 END
 $post$;

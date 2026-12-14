@@ -104,11 +104,6 @@ INSERT INTO public.regions(id, code, type, name_ar, name_en)
 INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
   SELECT ph_admin, '13870000-0000-0000-0000-0000000000aa', 'descendants', admin_id FROM zz1387
   ON CONFLICT DO NOTHING;
--- The proof document T5 submits: the decision binds the reviewed
--- version, so the storage object lands before the submit.
-INSERT INTO storage.objects(bucket_id, name, metadata)
-  SELECT 'pharmacy-licenses', 'pharmacy_licenses/' || ph_merchant::text || '/proof.pdf',
-         jsonb_build_object('eTag', 'etag-1387-1', 'size', 101) FROM zz1387;
 
 UPDATE public.platform_settings
    SET feature_flags = COALESCE(feature_flags, '{}'::jsonb)

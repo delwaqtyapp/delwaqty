@@ -505,7 +505,6 @@
   "zoneDeliveryFee": "Delivery: {fee} {currency}",
   "zoneMinOrder": "Min. order: {amount} {currency}",
   "estimatedDeliveryTime": "~{minutes} min",
-  "noDeliveryZones": "Delivery not available",
   "chooseOptions": "Choose options",
   "requiredOption": "Required",
   "optionalOption": "Optional",

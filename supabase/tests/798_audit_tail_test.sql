@@ -1,5 +1,15 @@
 -- Run after migration 798. Everything is rolled back.
 -- Findings 2, 4, 5, 6, 7 of the 2026-12-05 audit, tested as exploits.
+--
+-- 1380 note: finding 2's end state moved. 798 constrained the direct
+-- INSERT policy so a client could only file a pending, unreviewed
+-- request; 1380 then closed direct creation altogether (policy dropped,
+-- INSERT revoked from authenticated) because a direct row still
+-- bypassed create_topup_request's role refusal, proof-path ownership
+-- check, receiver snapshot and owner notification. T0 and T3 below
+-- assert the 1380 end state: the forgery refusals T1/T2 stand
+-- verbatim, and the legitimate creation T3 used to prove through the
+-- table is now proven through the RPC, the only creation door left.
 BEGIN;
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
@@ -60,15 +70,25 @@ DECLARE
   v_owner uuid := '8a23b719-a923-4a18-bd6e-04972097fb4b';
   v_pol   text;
   v_role  text;
+  v_j     jsonb;
   v_n     bigint;
   v_ts    timestamptz;
   v_view  public.service_providers_with_effective_pricing;
 BEGIN
-  -- T0 the policy carries the constraint
+  -- T0 the direct-insert door is closed (1380 end state for finding 2):
+  -- 798's constrained policy is gone and authenticated holds no INSERT,
+  -- so no client files a top-up except through create_topup_request.
   SELECT with_check INTO v_pol FROM pg_policies
    WHERE schemaname='public' AND tablename='topup_requests' AND policyname='topup_owner_insert';
-  ASSERT v_pol LIKE '%pending%' AND v_pol LIKE '%reviewed_by%' AND v_pol LIKE '%receiver_wallet_snapshot%',
-    format('798 FAIL: topup_owner_insert not constrained: %s', v_pol);
+  ASSERT v_pol IS NULL,
+    format('798 FAIL: topup_owner_insert is back - 1380 dropped it: %s', v_pol);
+  ASSERT NOT EXISTS (SELECT 1 FROM pg_policies
+                      WHERE schemaname='public' AND tablename='topup_requests'
+                        AND permissive='PERMISSIVE' AND cmd IN ('INSERT','ALL')
+                        AND roles && ARRAY['authenticated','anon','public']::name[]),
+    '798 FAIL: a permissive direct-insert policy is open on topup_requests';
+  ASSERT NOT has_table_privilege('authenticated', 'public.topup_requests', 'INSERT'),
+    '798 FAIL: authenticated holds INSERT on topup_requests again';
 
   -- T1 a forged approved top-up is refused (finding 2)
   PERFORM pg_temp.as_user(v_cust);
@@ -86,19 +106,26 @@ BEGIN
     RAISE EXCEPTION '798 FAIL: a client could still forge receiver_wallet_snapshot';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-  -- T3 a plain pending request: refused for the customer since 1380
-  -- closed customer top-up on the table door too (the payer allowlist on
-  -- topup_owner_insert), still allowed for a payer (the driver).
+  -- T3 a plain pending request can no longer be filed directly either
+  -- (1380): the table takes no client rows at all. The legitimate
+  -- creation 798 protected is proven through the RPC instead, by a
+  -- payer role the gate still serves.
   BEGIN
     INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
     VALUES (v_cust, 50, 'pending', 'instapay');
-    RAISE EXCEPTION '798 FAIL: a customer could still direct-insert a pending top-up after 1380';
+    RAISE EXCEPTION '798 FAIL: a client could still insert a top-up directly';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-  PERFORM pg_temp.as_user(v_drv);
-  INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
-  VALUES (v_drv, 50, 'pending', 'instapay');
   EXECUTE 'RESET ROLE';
+  ASSERT (SELECT count(*) FROM public.topup_requests WHERE account_id = v_cust) = 0,
+    '798 FAIL: a direct insert wrote a topup_requests row';
+  PERFORM pg_temp.as_user(v_drv);
+  v_j := public.create_topup_request(50::numeric);
+  ASSERT v_j->>'ok' = 'true',
+    format('798 FAIL: the RPC refused a payer top-up: %s', v_j::text);
+  ASSERT (SELECT count(*) FROM public.topup_requests
+           WHERE account_id = v_drv AND status = 'pending') = 1,
+    '798 FAIL: the RPC did not create exactly one pending request for the driver';
 
   -- T4 a driver can no longer move their own settlement marker or status
   -- (finding 4), while ordinary profile fields still update

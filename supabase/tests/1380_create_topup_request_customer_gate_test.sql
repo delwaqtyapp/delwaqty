@@ -13,12 +13,6 @@
 --      pending request each and notify the owner - the arms that can pass,
 --      so the test can tell a role refusal from a function that refuses
 --      everything.
---   D  the table door: a direct INSERT as an authenticated customer is
---      refused by RLS (42501) with zero rows, a profile-less caller the
---      same, and payer direct inserts still land exactly one pending
---      row each - plus the static policy state (the restricted
---      topup_owner_insert is the only permissive INSERT door and no
---      permissive UPDATE/ALL policy for authenticated/public survives).
 --   C  the red proof of the guard itself: the role predicate is evaluated
 --      the way the function evaluates it and shown true for the seeded
 --      customer and false for the seeded provider and driver, and the
@@ -26,6 +20,17 @@
 --      migration) carries no TOPUP_DISABLED at all - which is why the
 --      customer call in B could not have been refused before. If the
 --      predicate did not separate the roles, B would be proving nothing.
+--   D  the second door: direct INSERT on public.topup_requests. 798 left
+--      topup_owner_insert letting any authenticated caller file a clean
+--      pending row straight into the table, around the RPC refusal, the
+--      proof-path ownership check, the receiver snapshot and the owner
+--      notification. 1380 drops that policy and revokes INSERT from
+--      authenticated, anon and PUBLIC, so create_topup_request is the
+--      only creation door. D asserts the end state in pg_policies and
+--      the ACLs, then tries the inserts as the authenticated role:
+--      customer, profile-less and provider direct inserts are all
+--      refused 42501 and write nothing, while B's provider RPC arm
+--      proves the table still accepts the one legitimate door.
 --
 -- CI is the first execution of this numbered form.
 
@@ -86,10 +91,15 @@ DECLARE
   j          jsonb;
   n          int;
 BEGIN
+  -- u_noprofile gets no auth.users row on purpose: the on_auth_user_created
+  -- trigger would create a customer profile for a real signup, so a
+  -- profile-less caller (profile deleted, legacy auth row, trigger
+  -- failure) is modelled by a claims sub with no profile row at all -
+  -- the exact state the guard's NULL branch exists for. Seeding it
+  -- through auth.users would silently test the customer branch twice.
   INSERT INTO auth.users(id,email) VALUES
     (u_owner,    u_owner::text    || '@example.invalid'),
     (u_customer, u_customer::text || '@example.invalid'),
-    (u_noprofile, u_noprofile::text || '@example.invalid'),
     (u_provider, u_provider::text || '@example.invalid'),
     (u_driver,   u_driver::text   || '@example.invalid'),
     (u_merchant, u_merchant::text || '@example.invalid'),
@@ -106,7 +116,12 @@ BEGIN
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.users(id,email,role) SELECT id, email, 'delivery' FROM auth.users WHERE id = u_delivery
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
-  -- u_noprofile deliberately gets no public.users row.
+  -- u_noprofile deliberately gets no public.users row; prove it, so the
+  -- arm below cannot pass by quietly testing a trigger-made customer.
+  SELECT count(*) INTO n FROM public.users WHERE id = u_noprofile;
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'B: the no-profile fixture has a profile row - the NULL branch is not being tested';
+  END IF;
 
   -- The customer: refused, no row, no notification.
   PERFORM pg_temp.as_user(u_customer);
@@ -247,112 +262,117 @@ BEGIN
 END
 $c$;
 
--- D: the table door -----------------------------------------------------------
+-- D: the direct-INSERT door ---------------------------------------------------
 DO $d$
 DECLARE
   u_customer  uuid := gen_random_uuid();
   u_noprofile uuid := gen_random_uuid();
   u_provider  uuid := gen_random_uuid();
-  u_merchant  uuid := gen_random_uuid();
-  v_pol       text;
-  v_refused   boolean;
+  v_bad       text;
   n           int;
 BEGIN
-  -- Static policy state first: the restricted policy is the only door.
-  SELECT with_check INTO v_pol FROM pg_policies
-   WHERE schemaname = 'public' AND tablename = 'topup_requests'
-     AND policyname = 'topup_owner_insert';
-  IF v_pol IS NULL
-     OR position('pending' in v_pol) = 0
-     OR position('get_user_role' in v_pol) = 0
-     OR position('merchant' in v_pol) = 0
-     OR position('provider' in v_pol) = 0 THEN
-    RAISE EXCEPTION 'D: topup_owner_insert is not the restricted form: %', coalesce(v_pol, '<missing>');
-  END IF;
-  SELECT count(*) INTO n FROM pg_policies
+  -- D-static: the end state 1380 installs. No permissive INSERT or ALL
+  -- policy for authenticated, anon or PUBLIC; no INSERT privilege for
+  -- authenticated, anon or PUBLIC; RLS still on; the admin SELECT
+  -- policy untouched. Each check names what it looked at, so a door
+  -- reopened by a later migration fails here with the policy named.
+  SELECT string_agg(policyname || ' (' || cmd || ' to ' || array_to_string(roles, ',') || ')', '; ')
+    INTO v_bad
+    FROM pg_policies
    WHERE schemaname = 'public' AND tablename = 'topup_requests'
      AND permissive = 'PERMISSIVE'
-     AND cmd IN ('UPDATE','ALL')
-     AND roles && ARRAY['authenticated','public']::name[];
-  IF n <> 0 THEN
-    RAISE EXCEPTION 'D: % permissive UPDATE/ALL policies for authenticated/public on topup_requests', n;
+     AND cmd IN ('INSERT', 'ALL')
+     AND roles && ARRAY['authenticated', 'anon', 'public']::name[];
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'D: a direct-insert policy is still open on topup_requests: %', v_bad;
   END IF;
+  IF has_table_privilege('authenticated', 'public.topup_requests', 'INSERT') THEN
+    RAISE EXCEPTION 'D: authenticated still holds INSERT on topup_requests';
+  END IF;
+  IF has_table_privilege('anon', 'public.topup_requests', 'INSERT') THEN
+    RAISE EXCEPTION 'D: anon holds INSERT on topup_requests';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a
+              WHERE c.oid = 'public.topup_requests'::regclass
+                AND a.grantee = 0 AND a.privilege_type = 'INSERT') THEN
+    RAISE EXCEPTION 'D: PUBLIC holds INSERT on topup_requests';
+  END IF;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.topup_requests'::regclass) THEN
+    RAISE EXCEPTION 'D: row-level security is off on topup_requests';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies
+                  WHERE schemaname = 'public' AND tablename = 'topup_requests'
+                    AND policyname = 'topup_admin_region_select' AND cmd = 'SELECT') THEN
+    RAISE EXCEPTION 'D: the admin SELECT policy topup_admin_region_select is gone - 1380 must not touch reads';
+  END IF;
+  RAISE NOTICE 'D: no direct-insert policy or privilege remains; RLS on; admin reads untouched';
 
+  -- D-behaviour: the inserts themselves, as the authenticated role.
   INSERT INTO auth.users(id,email) VALUES
-    (u_customer,  u_customer::text  || '@example.invalid'),
-    (u_noprofile, u_noprofile::text || '@example.invalid'),
-    (u_provider,  u_provider::text  || '@example.invalid'),
-    (u_merchant,  u_merchant::text  || '@example.invalid');
+    (u_customer, u_customer::text || '@example.invalid'),
+    (u_provider, u_provider::text || '@example.invalid');
   INSERT INTO public.users(id,email,role) SELECT id, email, 'customer' FROM auth.users WHERE id = u_customer
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.users(id,email,role) SELECT id, email, 'provider' FROM auth.users WHERE id = u_provider
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
-  INSERT INTO public.users(id,email,role) SELECT id, email, 'merchant' FROM auth.users WHERE id = u_merchant
-  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
-  -- u_noprofile deliberately gets no public.users row.
+  -- u_noprofile: no auth row, no profile row (same fixture as B).
 
-  -- Customer direct INSERT: refused by RLS, zero rows.
+  -- A clean pending row straight into the table, as the customer.
   PERFORM pg_temp.as_user(u_customer);
   EXECUTE 'SET LOCAL ROLE authenticated';
-  v_refused := false;
   BEGIN
     INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
-    VALUES (u_customer, 25, 'pending', 'instapay');
-  EXCEPTION WHEN insufficient_privilege THEN
-    v_refused := true;
+    VALUES (u_customer, 50, 'pending', 'instapay');
+    RAISE EXCEPTION 'D: a customer inserted a top-up directly - the second door is open';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  -- The 798 forgery shape: approved, self-reviewed, forged snapshot.
+  BEGIN
+    INSERT INTO public.topup_requests(account_id, amount, status, reviewed_by, reviewed_at, receiver_wallet_snapshot, payment_method)
+    VALUES (u_customer, 12345, 'approved', u_customer, now(), '{"wallet":"attacker"}'::jsonb, 'instapay');
+    RAISE EXCEPTION 'D: a customer forged an approved top-up directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   EXECUTE 'RESET ROLE';
-  IF NOT v_refused THEN
-    RAISE EXCEPTION 'D: a customer direct INSERT was not refused - the table door is open';
-  END IF;
   SELECT count(*) INTO n FROM public.topup_requests WHERE account_id = u_customer;
   IF n <> 0 THEN
-    RAISE EXCEPTION 'D: customer direct INSERT wrote % row(s)', n;
+    RAISE EXCEPTION 'D: customer direct inserts wrote % topup_requests row(s)', n;
   END IF;
 
-  -- Profile-less direct INSERT: refused the same way.
+  -- No profile row: refused the same way.
   PERFORM pg_temp.as_user(u_noprofile);
   EXECUTE 'SET LOCAL ROLE authenticated';
-  v_refused := false;
   BEGIN
     INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
-    VALUES (u_noprofile, 25, 'pending', 'instapay');
-  EXCEPTION WHEN insufficient_privilege THEN
-    v_refused := true;
+    VALUES (u_noprofile, 50, 'pending', 'instapay');
+    RAISE EXCEPTION 'D: a profile-less caller inserted a top-up directly';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   EXECUTE 'RESET ROLE';
-  IF NOT v_refused THEN
-    RAISE EXCEPTION 'D: a profile-less direct INSERT was not refused - the table door is open';
-  END IF;
   SELECT count(*) INTO n FROM public.topup_requests WHERE account_id = u_noprofile;
   IF n <> 0 THEN
-    RAISE EXCEPTION 'D: profile-less direct INSERT wrote % row(s)', n;
+    RAISE EXCEPTION 'D: profile-less direct insert wrote % topup_requests row(s)', n;
   END IF;
 
-  -- The arms that can pass: payer direct inserts still land.
+  -- A payer directly: also refused. Direct creation bypasses the
+  -- proof-path ownership check, the receiver snapshot and the owner
+  -- notification for every role, so the RPC is the only door - and
+  -- B's provider arm proves that door still creates the request.
   PERFORM pg_temp.as_user(u_provider);
   EXECUTE 'SET LOCAL ROLE authenticated';
-  INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
-  VALUES (u_provider, 25, 'pending', 'instapay');
+  BEGIN
+    INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
+    VALUES (u_provider, 50, 'pending', 'instapay');
+    RAISE EXCEPTION 'D: a provider inserted a top-up directly - direct creation must stay closed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   EXECUTE 'RESET ROLE';
-  SELECT count(*) INTO n FROM public.topup_requests
-   WHERE account_id = u_provider AND status = 'pending';
-  IF n <> 1 THEN
-    RAISE EXCEPTION 'D: provider direct INSERT wrote % pending row(s), expected exactly 1', n;
+  SELECT count(*) INTO n FROM public.topup_requests WHERE account_id = u_provider;
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'D: provider direct insert wrote % topup_requests row(s)', n;
   END IF;
 
-  PERFORM pg_temp.as_user(u_merchant);
-  EXECUTE 'SET LOCAL ROLE authenticated';
-  INSERT INTO public.topup_requests(account_id, amount, status, payment_method)
-  VALUES (u_merchant, 25, 'pending', 'instapay');
-  EXECUTE 'RESET ROLE';
-  SELECT count(*) INTO n FROM public.topup_requests
-   WHERE account_id = u_merchant AND status = 'pending';
-  IF n <> 1 THEN
-    RAISE EXCEPTION 'D: merchant direct INSERT wrote % pending row(s), expected exactly 1', n;
-  END IF;
-
-  RAISE NOTICE 'D: direct inserts are refused for customer and profile-less callers and still land for payers';
+  RAISE NOTICE 'D: direct inserts are refused for customer, profile-less and provider callers; the RPC in B is the only creation door';
 END
 $d$;
 

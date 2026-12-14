@@ -55,6 +55,16 @@ BEGIN
   UPDATE public.users SET role = 'merchant' WHERE id = v_shop;
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
     VALUES (v_delegate, v_owner, true, v_owner), (v_admin, v_owner, true, v_owner);
+  -- 1382 G1: the queue gates on _pharmacy_license_can_decide,
+  -- which now demands region footprint (648/655). The shops carry
+  -- no coordinates (unresolved region), so the delegate needs an
+  -- assignment at all beside his unscoped grant.
+  INSERT INTO public.regions(id, code, type, name_ar, name_en)
+    VALUES ('13560000-0000-0000-0000-0000000000aa', 'T1356R', 'governorate', 'اختبار ١٣٥٦', 'T1356 root')
+    ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
+    VALUES (v_delegate, '13560000-0000-0000-0000-0000000000aa', 'descendants', v_owner)
+    ON CONFLICT DO NOTHING;
   -- the grant goes through the owner-only door, the way 1355's test
   -- grants it: a direct insert would bypass the vocabulary checks
   PERFORM set_config('request.jwt.claims',

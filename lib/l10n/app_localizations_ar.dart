@@ -8064,6 +8064,11 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String confirmWithdrawAmount(String amount, String currency) {
+    return 'هتسحب $amount $currency؟';
+  }
+
+  @override
   String get confirmBookingMessage => 'هل تريد تأكيد حجز هذه الخدمة؟';
 
   @override

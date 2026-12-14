@@ -8131,6 +8131,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String confirmWithdrawAmount(String amount, String currency) {
+    return 'Withdraw $amount $currency?';
+  }
+
+  @override
   String get confirmBookingMessage => 'Confirm booking this service?';
 
   @override

@@ -350,3 +350,10 @@
 # of the number is still required before this migration is applied
 # anywhere.
 1379 requires 359 471 614 706 749 835 1338 1375
+
+# 1364 re-issues auth_methods() from 467 and anchor-patches the
+# before_user_created_phone_guard body 388+467+472+476 compose (its
+# postcheck refuses unless the facebook branch and the legacy delegation
+# are both present). On an earlier state the anchor is absent and the
+# file refuses rather than half-closing the gate.
+1364 requires 388 467 472 476

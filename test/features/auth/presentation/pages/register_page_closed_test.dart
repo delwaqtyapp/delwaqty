@@ -30,8 +30,12 @@ void main() {
   testWidgets('closed: hides the form and shows the friendly message (EN)', (
     tester,
   ) async {
+    // google is passed explicitly: since 1364 AuthMethods defaults every
+    // method to false, so a bare `AuthMethods(email: false)` no longer means
+    // "Google is available". This case is about the card naming Google when
+    // the server actually said so.
     await tester.pumpWidget(
-      _app(() async => const AuthMethods(email: false), 'en'),
+      _app(() async => const AuthMethods(email: false, google: true), 'en'),
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('signup_closed_card')), findsOneWidget);
@@ -65,6 +69,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('signup_closed_card')), findsOneWidget);
     expect(find.byType(Form), findsNothing);
+    // ... and it recommends nothing: a failed lookup is not a yes. Before
+    // 1364 this card pointed at Google on a lookup it never got an answer for,
+    // and the server would then refuse that sign-up.
+    expect(find.textContaining('Google'), findsNothing);
   });
 
   testWidgets('open: shows the form and no closed card', (tester) async {

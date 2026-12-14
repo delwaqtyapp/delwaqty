@@ -13579,4 +13579,124 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get pharmacyLicenseAdminVersionChanged =>
       'الإثبات اتغيّر بعد ما شفته — راجعه من جديد قبل ما تقرر';
+
+  @override
+  String get typePharmacy => 'صيدلية';
+
+  @override
+  String get typeJuiceShop => 'عصير';
+
+  @override
+  String get typeFood => 'أكل جاهز';
+
+  @override
+  String get typeGeneral => 'محل عام';
+
+  @override
+  String get shopTypeRequestsTitle => 'طلبات أنواع المحلات';
+
+  @override
+  String get shopTypeRequestsSubtitle =>
+      'تجار كتبوا نشاطهم يدويًا وينتظرون قرار النوع';
+
+  @override
+  String get shopTypeCurrentType => 'النوع الحالي:';
+
+  @override
+  String get shopTypeRequestedActivity => 'النشاط المطلوب';
+
+  @override
+  String shopTypeRequestedNameValue(String name) {
+    return 'النشاط المطلوب: $name';
+  }
+
+  @override
+  String shopTypeSubmittedAt(String date) {
+    return 'أُرسل $date';
+  }
+
+  @override
+  String shopTypeReviewedAt(String date) {
+    return 'رُوجع $date';
+  }
+
+  @override
+  String shopTypeApprovedType(String type) {
+    return 'النوع المعتمد: $type';
+  }
+
+  @override
+  String shopTypeReviewNote(String note) {
+    return 'ملاحظة المراجعة: $note';
+  }
+
+  @override
+  String get shopTypeApproveTitle => 'اعتماد نوع المحل';
+
+  @override
+  String get shopTypeRejectTitle => 'رفض الطلب';
+
+  @override
+  String get shopTypeSearchType => 'ابحث عن نوع المحل';
+
+  @override
+  String get shopTypeNoTypeMatches => 'لا يوجد نوع مطابق لبحثك';
+
+  @override
+  String get shopTypeNoteOptional => 'ملاحظة (اختيارية)';
+
+  @override
+  String get shopTypePickTypeRequired => 'اختر نوع المحل للمتابعة';
+
+  @override
+  String get shopTypeConfirmApprove => 'تأكيد الموافقة';
+
+  @override
+  String get shopTypeConfirmReject => 'تأكيد الرفض';
+
+  @override
+  String get shopTypeApprovedDone => 'تمت الموافقة على الطلب';
+
+  @override
+  String get shopTypeRejectedDone => 'تم رفض الطلب';
+
+  @override
+  String get shopTypeEmptyPending => 'لا توجد طلبات أنواع محلات معلقة';
+
+  @override
+  String get shopTypeEmptyApproved => 'لا توجد طلبات معتمدة بعد';
+
+  @override
+  String get shopTypeEmptyRejected => 'لا توجد طلبات مرفوضة بعد';
+
+  @override
+  String get shopTypeUnavailableTitle => 'غير متاح بعد';
+
+  @override
+  String get shopTypeUnavailableBody =>
+      'طلبات أنواع المحلات لم تُفعَّل بعد. حاول مرة أخرى لاحقًا.';
+
+  @override
+  String get shopTypeLoadFailed => 'تعذّر تحميل طلبات أنواع المحلات';
+
+  @override
+  String get shopTypeLoadMore => 'تحميل المزيد';
+
+  @override
+  String get shopTypeNotCashierType =>
+      'هذا النوع غير صالح للكاشير. اختر نوعًا آخر.';
+
+  @override
+  String get shopTypeAlreadyDecided =>
+      'هذا الطلب حُسم بالفعل. تم تحديث القائمة.';
+
+  @override
+  String get shopTypeNotFound => 'هذا الطلب لم يعد موجودًا. تم تحديث القائمة.';
+
+  @override
+  String get shopTypeMerchantNotFound =>
+      'التاجر لم يعد موجودًا. تم تحديث القائمة.';
+
+  @override
+  String get shopTypeDecideFailed => 'تعذّر حفظ القرار. حاول مرة أخرى.';
 }

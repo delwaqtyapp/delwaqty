@@ -196,10 +196,7 @@ namespace Delwaqty.Pos.Core.Sales
             // retryable, so a plain refusal would be retried silently on
             // every launch instead of reported to the merchant once, by name.
             var licensed = PharmacyLicensed();
-            var isMedicine = product.IsMedicine ||
-                MedicineGate.NameDeclaresMedicine(product.Name) ||
-                MedicineGate.NameDeclaresMedicine(product.NameAr) ||
-                IsMedicineCategory(product.Category);
+            var isMedicine = IsMedicineProduct(product);
             if (!licensed && (MedicineGate.NameDeclaresMedicine(product.Name) ||
                 MedicineGate.NameDeclaresMedicine(product.NameAr)))
                 throw new PublishRefusalException(
@@ -319,6 +316,26 @@ namespace Delwaqty.Pos.Core.Sales
                                "pharmacy", "medicine", "medicines", "drug", "drugs" };
             foreach (var w in words) if (c.Contains(w)) return true;
             return false;
+        }
+
+        /// <summary>
+        /// Whether a catalogue product counts as medicine at the till: the
+        /// server flag, a name in either language that declares medicine
+        /// (brand names included), or a medicine category — the same arm
+        /// the publish door above and the import door read. The search row
+        /// carries this as the sale line's declaration, so a brand-named
+        /// product whose Arabic display name is generic ("Panadol Extra"
+        /// shown as مسكن عام) is refused at the till too: deriving the
+        /// row from the flag and category alone let the English name fall
+        /// away with the display name, and AddLine never saw it.
+        /// </summary>
+        public static bool IsMedicineProduct(RetailProduct product)
+        {
+            if (product == null) return false;
+            return product.IsMedicine ||
+                MedicineGate.NameDeclaresMedicine(product.Name) ||
+                MedicineGate.NameDeclaresMedicine(product.NameAr) ||
+                IsMedicineCategory(product.Category);
         }
     }
 }

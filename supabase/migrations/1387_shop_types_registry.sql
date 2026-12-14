@@ -183,6 +183,12 @@ BEGIN
      OR to_regprocedure('public.cashier_create_shop_with_type_request(text,text)') IS NULL THEN
     RAISE EXCEPTION 'shop_types_registry: 1381 request objects or catalog_categories missing - schema drift, aborting';
   END IF;
+  IF (SELECT count(*) FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'catalog_categories'
+         AND column_name IN ('name','name_ar','name_en','merchant_type','icon',
+                             'icon_name','color_code','sort_order','is_active','is_visible')) <> 10 THEN
+    RAISE EXCEPTION 'shop_types_registry: catalog_categories columns drifted from the shape the category sync writes, aborting';
+  END IF;
 END
 $pre$;
 
@@ -449,25 +455,32 @@ BEGIN
   -- category, so a newly approved type appears to customers with no
   -- app release. Anything else hides the chip; the shops themselves
   -- are untouched (1366's pharmacy hiding outranks this either way).
+  -- catalog_categories carries the legacy single-name shape beside the
+  -- localized columns (000_baseline: name NOT NULL, no updated_at), so
+  -- the sync writes both projections and never touches updated_at.
   IF v_st.surface = 'cashier' AND v_st.is_active AND v_st.customer_visible THEN
     UPDATE public.catalog_categories
-       SET name_ar = v_st.name_ar,
+       SET name = v_st.name_ar,
+           name_ar = v_st.name_ar,
            name_en = v_st.name_en,
+           icon = v_st.icon_name,
            icon_name = v_st.icon_name,
            color_code = v_st.color_code,
            sort_order = v_st.sort_order,
            is_active = true,
-           updated_at = now()
+           is_visible = true
      WHERE merchant_type = p_key;
     IF NOT FOUND THEN
       INSERT INTO public.catalog_categories
-        (name_ar, name_en, merchant_type, icon_name, color_code, sort_order, is_active)
+        (name, name_ar, name_en, merchant_type, icon, icon_name, color_code,
+         sort_order, is_active, is_visible)
       VALUES
-        (v_st.name_ar, v_st.name_en, p_key, v_st.icon_name, v_st.color_code, v_st.sort_order, true);
+        (v_st.name_ar, v_st.name_ar, v_st.name_en, p_key, v_st.icon_name,
+         v_st.icon_name, v_st.color_code, v_st.sort_order, true, true);
     END IF;
   ELSE
     UPDATE public.catalog_categories
-       SET is_active = false, updated_at = now()
+       SET is_active = false
      WHERE merchant_type = p_key;
   END IF;
 END;

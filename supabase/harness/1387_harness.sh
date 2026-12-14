@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # 1387 harness: proves T6 (the rollback contract) against the REAL
 # rollback file, on a throwaway clone of h435_template carried to the
-# full chain by tool/apply_migration_chain.py - the same builder the
-# pgTAP job uses, so the database under test is the database CI tests.
+# full chain by applying every migration above 430 in numeric order -
+# the same set, in the same order, that the pgTAP job's chain builder
+# applies, so the database under test is the database CI tests.
 #
 # Cases, in order:
 #   0. chain state: registry holds 46 seed rows (29 cashier / 17
@@ -84,9 +85,27 @@ assert_eq() { # assert_eq <label> <expected> <sql>
 }
 
 echo "== chain apply (431..1387 on the template clone)"
-python3 "$ROOT/tool/apply_migration_chain.py" --target "$URL" >/tmp/zz1387_chain.log 2>&1 \
-  || { tail -40 /tmp/zz1387_chain.log >&2; fail_case "chain apply failed"; }
-tail -3 /tmp/zz1387_chain.log
+# The template already carries every migration up to 430. Apply the
+# rest by path in numeric order, the way 445_harness.sh applies its
+# subset: tool/apply_migration_chain.py cannot continue a partial
+# database (its own-transaction files re-apply and collide with the
+# template), and no migration reads the applier registry.
+python3 - "$MIG" <<'PYEOF' > /tmp/zz1387_chain_list.txt
+import re, sys
+from pathlib import Path
+files = []
+for f in Path(sys.argv[1]).glob("*.sql"):
+    m = re.match(r"^(\d+)_[^/]*\.sql$", f.name)
+    if m and int(m.group(1)) > 430:
+        files.append((int(m.group(1)), f.name))
+for _n, name in sorted(files):
+    print(name)
+PYEOF
+while IFS= read -r f; do
+  psql "$URL" -X -q -v ON_ERROR_STOP=1 -f "$MIG/$f" >/tmp/zz1387_apply.log 2>&1 \
+    || { tail -40 /tmp/zz1387_apply.log >&2; fail_case "chain apply failed at $f"; }
+done < /tmp/zz1387_chain_list.txt
+echo "chain applied $(wc -l < /tmp/zz1387_chain_list.txt) migrations (431..1387)"
 
 echo "== case 0: registry state"
 assert_eq "46 seed rows" "46" \

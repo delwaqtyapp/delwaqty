@@ -95,7 +95,7 @@ END $rollback$;
 -- Customer chips for created types go dark; inherited types keep
 -- whatever category state they had.
 UPDATE public.catalog_categories
-   SET is_active = false, updated_at = now()
+   SET is_active = false
  WHERE merchant_type IN (SELECT key FROM public.shop_types WHERE created_via = 'admin_request');
 
 -- ─── restore the partition and the CHECK ─────────────────────────────

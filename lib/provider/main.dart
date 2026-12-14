@@ -181,7 +181,10 @@ Future<void> _initFirebase() async {
         storageBucket: FirebaseConfig.storageBucket,
       ),
     ).timeout(const Duration(seconds: 10));
-    if (FirebaseConfig.enableCrashlytics) {
+    // Crashlytics has no web implementation: on web recordError reaches
+    // the method channel and throws uncaught, so the debugPrint handler
+    // above stays in charge there (walk defect D5).
+    if (FirebaseConfig.enableCrashlytics && !kIsWeb) {
       FlutterError.onError =
           FirebaseCrashlytics.instance.recordFlutterFatalError;
     }

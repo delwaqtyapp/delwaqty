@@ -101,6 +101,21 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
   bool _isConfirming = false;
   bool _isSearching = false;
   List<_MapSearchHit> _searchHits = const [];
+
+  /// Walk defect D6: a search whose sources all failed (Places threw and
+  /// Nominatim answered non-200/threw, e.g. a 502) used to fall into
+  /// empty catch blocks and show nothing - indistinguishable from "no
+  /// such place". [_searchFailed] surfaces that as an error with retry;
+  /// [_searchSettled] marks a completed search so an answered-but-empty
+  /// result can say "no results" instead of staying silent.
+  bool _searchFailed = false;
+  bool _searchSettled = false;
+
+  /// Staleness guard for in-flight searches: bumped whenever the query
+  /// changes, is cleared, a hit is selected, or a new search starts, so a
+  /// search that completes after any of those cannot resurrect the
+  /// failure/no-results state or overwrite a newer search's hits.
+  int _searchGeneration = 0;
   String _resolvedAddress = '';
   double? _accuracyMeters;
   int _geocodeToken = 0;
@@ -135,24 +150,34 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
   }
 
   void _onSearchChanged(String query) {
+    _searchGeneration++;
     _searchDebounce?.cancel();
     final q = query.trim();
     if (q.length < 2) {
       setState(() {
         _searchHits = const [];
         _isSearching = false;
+        _searchFailed = false;
+        _searchSettled = false;
       });
       return;
     }
-    setState(() => _isSearching = true);
+    setState(() {
+      _isSearching = true;
+      _searchFailed = false;
+      _searchSettled = false;
+    });
     _searchDebounce = Timer(const Duration(milliseconds: 350), () {
       _performSearch(q);
     });
   }
 
   Future<void> _performSearch(String query) async {
+    final generation = ++_searchGeneration;
     final lang = Localizations.localeOf(context).languageCode;
     final hits = <_MapSearchHit>[];
+    var placesFailed = false;
+    var nominatimFailed = false;
     try {
       final places = ref.read(placesRepositoryProvider);
       final suggestions = await places.autocomplete(
@@ -170,7 +195,9 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
           ),
         );
       }
-    } catch (_) {}
+    } catch (_) {
+      placesFailed = true;
+    }
 
     if (hits.isEmpty) {
       try {
@@ -207,23 +234,34 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
               }
             }
           }
+        } else {
+          nominatimFailed = true;
         }
-      } catch (_) {}
+      } catch (_) {
+        nominatimFailed = true;
+      }
     }
 
-    if (!mounted) return;
+    if (!mounted || generation != _searchGeneration) return;
     setState(() {
       _searchHits = hits;
       _isSearching = false;
+      _searchSettled = true;
+      // Failed only when every source failed: one answered source with
+      // zero hits is "no results", not an outage.
+      _searchFailed = hits.isEmpty && placesFailed && nominatimFailed;
     });
   }
 
   Future<void> _selectSearchHit(_MapSearchHit hit) async {
     final lang = Localizations.localeOf(context).languageCode;
+    _searchGeneration++;
     FocusScope.of(context).unfocus();
     setState(() {
       _searchHits = const [];
       _isSearching = false;
+      _searchFailed = false;
+      _searchSettled = false;
     });
     double? lat = hit.lat;
     double? lng = hit.lng;
@@ -466,8 +504,13 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                             tooltip: l10n.clear,
                             icon: const Icon(Icons.clear_rounded, size: 18),
                             onPressed: () {
+                              _searchGeneration++;
                               _searchController.clear();
-                              setState(() => _searchHits = const []);
+                              setState(() {
+                                _searchHits = const [];
+                                _searchFailed = false;
+                                _searchSettled = false;
+                              });
                             },
                           )
                         : null,
@@ -535,6 +578,71 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                         );
                       },
                     ),
+                  ),
+                ),
+              if (_searchFailed)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: cs.outlineVariant),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.cloud_off_rounded, color: cs.error, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          AppLocalizations.of(context).somethingWentWrong,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          final q = _searchController.text.trim();
+                          if (q.length < 2) return;
+                          setState(() {
+                            _isSearching = true;
+                            _searchFailed = false;
+                            _searchSettled = false;
+                          });
+                          _performSearch(q);
+                        },
+                        child: Text(AppLocalizations.of(context).retry),
+                      ),
+                    ],
+                  ),
+                )
+              else if (_searchSettled &&
+                  _searchHits.isEmpty &&
+                  SmartMapPickerSheet.debugSearchHits == null)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: cs.outlineVariant),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.search_off_rounded,
+                        color: AppColors.brandPurple,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(AppLocalizations.of(context).noResults),
+                      ),
+                    ],
                   ),
                 ),
             ],

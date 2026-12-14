@@ -42,6 +42,17 @@
 -- legal then - would be told INVALID_QTY instead of "already done", and the op would sit in
 -- the queue forever. That regression is the reason this condition exists.
 --
+-- MEASURED ON THE RE-CUT'S CI RUN (2026-12-14), correcting the first cut's
+-- arithmetic: a negative line contributes 0 to the server total, not -100.
+-- The discount clamp LEAST(GREATEST(discount,0), v_unit * v_qty) gives -100
+-- for a -1 line at 100, so its line total is round(-100 - (-100)) = 0 and a
+-- 2-and--1 cart totals 200 on the server. The first cut's test case E paid
+-- 100 (the till's arithmetic) and was refused PAYMENT_SUM_SHORT before the
+-- insert - the same refusal the pre-1363 body gives that payload, since the
+-- clamp and the payment check are 1226's. Case E now pays the server total
+-- so the retry reaches the ON CONFLICT, which is the only shape in which
+-- the idempotency ordering can be observed.
+--
 -- ONE DOOR. A negative sale line enters here and nowhere else:
 --   - pos_create_sale refuses qty <= 0 already: 1000:228-231 raises INVALID_QTY.
 --   - pos_stock_apply's three helpers refuse p_qty <= 0 at 1239:302, 1239:364 and 1239:411.
@@ -86,7 +97,7 @@
 -- THE TWO PINS, both from `sqlbody.py chain` and both stated so a reader who finds one finds
 -- the other:
 --   pre-image, the chain-composed body this file replaces: 0690909db89173c0a0cc6e1964f94b93 / 46674 characters
---   post-image, the body this file installs:               1f387ee57a89c6c07a9840a9327dfb46 / 48205 characters
+--   post-image, the body this file installs:               d9bcff96d5517c57c89f75dea77eec7f / 48502 characters
 --
 -- RE-CUT ON MASTER 78b319ee (2026-12-14, Lane B G-batch). The first cut pinned the
 -- composition measured at 58cef3b12 (0073338caf026d143a9711a7512ef660 / 44956 ->
@@ -162,7 +173,7 @@ BEGIN
   END IF;
   -- Already this file's body: leave the block before the EXECUTE, which is the only way a
   -- no-op stays a no-op. A top-level CREATE after this block would run regardless.
-  IF v_md5 = '1f387ee57a89c6c07a9840a9327dfb46' THEN
+  IF v_md5 = 'd9bcff96d5517c57c89f75dea77eec7f' THEN
     RAISE NOTICE '1363: cashier_sync_push is already this body (% characters), nothing to do', v_len;
     RETURN;
   END IF;
@@ -483,12 +494,15 @@ BEGIN
           -- An op the server has already recorded is a duplicate first, and the ON CONFLICT on
           -- idempotency_key below answers a retry with ok/duplicate; refusing it here would
           -- turn a retry - including a retry of an op accepted before this file existed - into
-          -- an error the till cannot clear. That exception reaches the insert only for a retry
-          -- whose payments balance: the payment check between here and the insert refuses a
-          -- sale whose payments do not equal its total, so a bare negative line (total -100,
-          -- and no legal payment row that balances it) is refused there first. A mixed cart,
-          -- which is the shape this defect was found in, does reach the insert and does get the
-          -- duplicate answer.
+          -- an error the till cannot clear. The payment check between here and the insert still
+          -- runs on a retry, against the server's own total: a negative line contributes 0 to
+          -- that total, because its discount clamps to v_unit * v_qty (LEAST(0, -100) = -100,
+          -- so round(-100 - (-100)) = 0). A retry whose payments match the server total
+          -- therefore reaches the insert and gets the duplicate answer (test case E pays the
+          -- server total, 200, for a 2-and--1 cart); a retry whose payments do not match is
+          -- refused PAYMENT_SUM_* there, exactly as the body before this file refused it -
+          -- the clamp and the check order are 1226's, not this file's, so no retry that
+          -- could clear before this file is stuck by it.
           IF (v_qty IS NULL OR v_qty <= 0)
              AND NOT EXISTS (SELECT 1 FROM public.pos_sales s
                               WHERE s.merchant_id = p_merchant_id
@@ -1029,8 +1043,8 @@ $function$$ddl1363$;
   IF v_src IS NULL THEN
     RAISE EXCEPTION '1363 post-check: cashier_sync_push is missing after this file installed it';
   END IF;
-  IF v_md5 <> '1f387ee57a89c6c07a9840a9327dfb46' OR v_len <> 48205 THEN
-    v_bad := v_bad || format('the installed body is %s / %s, not 1f387ee57a89c6c07a9840a9327dfb46 / 48205', v_md5, v_len);
+  IF v_md5 <> 'd9bcff96d5517c57c89f75dea77eec7f' OR v_len <> 48502 THEN
+    v_bad := v_bad || format('the installed body is %s / %s, not d9bcff96d5517c57c89f75dea77eec7f / 48502', v_md5, v_len);
   END IF;
   v_hits := (length(v_src) - length(replace(v_src, 'INVALID_QTY: a sale line carries qty', '')))
             / length('INVALID_QTY: a sale line carries qty');

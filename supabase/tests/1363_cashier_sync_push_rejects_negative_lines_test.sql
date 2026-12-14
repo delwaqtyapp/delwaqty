@@ -172,16 +172,15 @@ BEGIN
   -- otherwise a till that retries its old queue after this migration upgrades is stuck with an
   -- op it can never clear.
   --
-  -- The payload is a MIXED cart (2 and -1, total 100), not a bare negative line, and the reason
-  -- is the one this case exists to catch. The duplicate decision is the ON CONFLICT on the
-  -- pos_sales insert, and the payment check runs ABOVE it: a sale whose payments do not equal
-  -- its total is refused PAYMENT_SUM_* before the insert. A bare -1 line totals -100, and the
-  -- only payment that balances it is a negative amount, which the same block refuses as
-  -- PAYMENT_NEGATIVE_AMOUNT. So a bare negative retry never reaches the duplicate check at all:
-  -- it would come back refused for its payments and this case would fail on the ASSERT below -
-  -- or, if the payment check ever moved, pass for a reason that has nothing to do with ordering.
-  -- A mixed cart totals 100 and pays 100, so it reaches the insert, which is the only shape in
-  -- which the ordering can be observed.
+  -- The payload is a MIXED cart (2 and -1) paying 200, and both numbers are the server's,
+  -- measured on CI (2026-12-14) after the first cut of this case paid 100 and was refused
+  -- PAYMENT_SUM_SHORT. The duplicate decision is the ON CONFLICT on the pos_sales insert,
+  -- and the payment check runs ABOVE it against the server-computed total. In that total a
+  -- negative line contributes 0, not -100: its discount clamps to v_unit * v_qty
+  -- (LEAST(0, -100) = -100), so its line total is round(-100 - (-100)) = 0 and the cart
+  -- totals 200. Paying 200 is therefore the only shape in which this retry reaches the
+  -- insert and the ordering can be observed; paying the till's 100 is refused on payments
+  -- first, exactly as the pre-1363 body refuses it (the clamp is 1226's).
   INSERT INTO public.pos_sales
     (merchant_id, cashier_user_id, items, subtotal, discount, total_amount,
      payment_method, idempotency_key, shift_id, created_offline_at, created_at)
@@ -200,7 +199,7 @@ BEGIN
       'items', jsonb_build_array(
         jsonb_build_object('product_id',v_p,'qty',2,'unit_price',100),
         jsonb_build_object('product_id',v_p,'qty',-1,'unit_price',100)),
-      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',200))))));
   ASSERT (v_r->'results'->0->>'ok')::boolean,
     format('1363 E: a retry of an op the server already recorded must be a duplicate, not a refusal: %s', v_r::text);
   ASSERT (v_r->'results'->0->>'duplicate')::boolean,

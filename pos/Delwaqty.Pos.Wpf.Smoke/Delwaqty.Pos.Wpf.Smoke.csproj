@@ -23,4 +23,15 @@
   <ItemGroup>
     <ProjectReference Include="..\Delwaqty.Pos.Wpf\Delwaqty.Pos.Wpf.csproj" />
   </ItemGroup>
+  <!-- ThemeManager loads its background photos by pack URI, which resolves
+       against this harness's own assembly (Application.ResourceAssembly is
+       already fixed to the entry assembly by the time Main runs). The import
+       window survived the missing resource because Main catches Apply's
+       throw; CreateShopWindow's constructor calls InitForStartup unguarded,
+       as it may in the real app where the resource exists. Link the two
+       photos so the pack URI resolves here too. -->
+  <ItemGroup>
+    <Resource Include="..\Delwaqty.Pos.Wpf\Assets\sale-bg-day.jpg" Link="Assets\sale-bg-day.jpg" />
+    <Resource Include="..\Delwaqty.Pos.Wpf\Assets\sale-bg.jpg" Link="Assets\sale-bg.jpg" />
+  </ItemGroup>
 </Project>

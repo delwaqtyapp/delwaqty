@@ -190,6 +190,7 @@ namespace Delwaqty.Pos.Wpf.Smoke
             Pump();
             win.UpdateLayout();
             Pump();
+            LogLayout(win);
 
             var nameBox = win.FindName("NameBox") as TextBox;
             var typeBox = win.FindName("TypeBox") as ComboBox;
@@ -269,13 +270,50 @@ namespace Delwaqty.Pos.Wpf.Smoke
             win.Close();
         }
 
-        /// <summary>True when the control's rendered box lies inside the window's own bounds.</summary>
+        /// <summary>True when the control's rendered box lies inside the window's own bounds.
+        /// Both corners are transformed and bounded: in a right-to-left layout the
+        /// element's (0,0) corner is its top-RIGHT, so a one-corner check reports
+        /// the right-hand button as clipped when it is fully on screen.</summary>
         private static bool Inside(Window window, FrameworkElement element)
         {
-            var topLeft = element.TransformToAncestor(window).Transform(new Point(0, 0));
-            return topLeft.X >= -1 && topLeft.Y >= -1 &&
-                topLeft.X + element.ActualWidth <= window.ActualWidth + 1 &&
-                topLeft.Y + element.ActualHeight <= window.ActualHeight + 1;
+            var transform = element.TransformToAncestor(window);
+            var a = transform.Transform(new Point(0, 0));
+            var b = transform.Transform(new Point(element.ActualWidth, element.ActualHeight));
+            var left = Math.Min(a.X, b.X);
+            var top = Math.Min(a.Y, b.Y);
+            var right = Math.Max(a.X, b.X);
+            var bottom = Math.Max(a.Y, b.Y);
+            return left >= -1 && top >= -1 &&
+                right <= window.ActualWidth + 1 &&
+                bottom <= window.ActualHeight + 1;
+        }
+
+        /// <summary>Layout diagnostics for the create-shop window: what the window
+        /// and each card child desire, so a sizing failure names its element.</summary>
+        private static void LogLayout(Window win)
+        {
+            Console.WriteLine("layout: window actual " + win.ActualWidth + "x" + win.ActualHeight +
+                " desired " + win.DesiredSize.Width + "x" + win.DesiredSize.Height);
+            var grid = win.Content as Grid;
+            if (grid == null) return;
+            foreach (UIElement child in grid.Children)
+            {
+                var fe = child as FrameworkElement;
+                if (fe != null)
+                    Console.WriteLine("layout: grid child " + fe.GetType().Name + " desired " +
+                        fe.DesiredSize.Width + "x" + fe.DesiredSize.Height + " actual " + fe.ActualWidth + "x" + fe.ActualHeight);
+                var border = child as Border;
+                var stack = border != null ? border.Child as StackPanel : null;
+                if (stack == null) continue;
+                foreach (UIElement item in stack.Children)
+                {
+                    var f = item as FrameworkElement;
+                    if (f != null)
+                        Console.WriteLine("layout: card child " + f.GetType().Name + " " + (f.Name ?? "") + " desired " +
+                            f.DesiredSize.Width + "x" + f.DesiredSize.Height + " actual " + f.ActualWidth + "x" + f.ActualHeight +
+                            " visibility " + f.Visibility);
+                }
+            }
         }
 
         private static void Expect(List<string> texts, string needle, string what, List<string> problems)

@@ -114,8 +114,8 @@ BEGIN
     'fee_collection', 'unrecorded', 'driver_id', dr);
   ASSERT NOT (v_old ? 'captain_fee_held') AND NOT (v_old ? 'captain_fee_paid'),
     '1386: the pre-1386 answer shape must carry neither flag key';
-  ASSERT NOT (jsonb_typeof(v_old->'captain_fee_held') = 'boolean'
-              AND (v_old->'captain_fee_held') = 'true'::jsonb),
+  ASSERT NOT coalesce(jsonb_typeof(v_old->'captain_fee_held') = 'boolean'
+              AND (v_old->'captain_fee_held') = 'true'::jsonb, false),
     '1386: the held predicate must be false on the pre-1386 answer shape';
   -- A both-true answer fails the exclusivity predicate every live answer passes.
   v_both := jsonb_build_object('captain_fee_paid', true, 'captain_fee_held', true);

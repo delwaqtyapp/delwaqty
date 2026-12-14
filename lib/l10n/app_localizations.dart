@@ -1019,7 +1019,7 @@ abstract class AppLocalizations {
   /// No description provided for @cafe.
   ///
   /// In en, this message translates to:
-  /// **'Caf�s & Drinks'**
+  /// **'Cafés & Drinks'**
   String get cafe;
 
   /// No description provided for @petShop.
@@ -6509,7 +6509,7 @@ abstract class AppLocalizations {
   /// No description provided for @typeCafe.
   ///
   /// In en, this message translates to:
-  /// **'Caf�'**
+  /// **'Café'**
   String get typeCafe;
 
   /// No description provided for @typePetShop.
@@ -25383,19 +25383,19 @@ abstract class AppLocalizations {
   /// No description provided for @shopTypeAlreadyDecided.
   ///
   /// In en, this message translates to:
-  /// **'This request was already decided. The list was refreshed.'**
+  /// **'This request was already decided and has been removed from the list.'**
   String get shopTypeAlreadyDecided;
 
   /// No description provided for @shopTypeNotFound.
   ///
   /// In en, this message translates to:
-  /// **'This request no longer exists. The list was refreshed.'**
+  /// **'This request no longer exists and has been removed from the list.'**
   String get shopTypeNotFound;
 
   /// No description provided for @shopTypeMerchantNotFound.
   ///
   /// In en, this message translates to:
-  /// **'The merchant no longer exists. The list was refreshed.'**
+  /// **'The merchant no longer exists, so this request has been removed from the list.'**
   String get shopTypeMerchantNotFound;
 
   /// No description provided for @shopTypeDecideFailed.

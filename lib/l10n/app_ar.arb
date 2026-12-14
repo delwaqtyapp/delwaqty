@@ -5478,8 +5478,8 @@
   "shopTypeLoadFailed": "تعذّر تحميل طلبات أنواع المحلات",
   "shopTypeLoadMore": "تحميل المزيد",
   "shopTypeNotCashierType": "هذا النوع غير صالح للكاشير. اختر نوعًا آخر.",
-  "shopTypeAlreadyDecided": "هذا الطلب حُسم بالفعل. تم تحديث القائمة.",
-  "shopTypeNotFound": "هذا الطلب لم يعد موجودًا. تم تحديث القائمة.",
-  "shopTypeMerchantNotFound": "التاجر لم يعد موجودًا. تم تحديث القائمة.",
+  "shopTypeAlreadyDecided": "هذا الطلب حُسم بالفعل وأُزيل من القائمة.",
+  "shopTypeNotFound": "هذا الطلب لم يعد موجودًا وأُزيل من القائمة.",
+  "shopTypeMerchantNotFound": "التاجر لم يعد موجودًا، فأُزيل هذا الطلب من القائمة.",
   "shopTypeDecideFailed": "تعذّر حفظ القرار. حاول مرة أخرى."
 }

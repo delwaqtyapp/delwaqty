@@ -7,7 +7,8 @@ import 'package:delwaqty/features/admin/shop_type_requests/domain/shop_type_requ
 /// and decodes the answer.
 abstract interface class ShopTypeRequestsRepository {
   /// One page of the queue in [status] ('pending', 'approved' or
-  /// 'rejected'), newest first, [limit] rows from [offset].
+  /// 'rejected'), oldest first — the server orders by created_at
+  /// ascending, a FIFO queue — [limit] rows from [offset].
   Future<List<ShopTypeRequest>> list({
     required String status,
     int limit = 50,

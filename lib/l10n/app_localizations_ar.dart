@@ -13688,14 +13688,14 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get shopTypeAlreadyDecided =>
-      'هذا الطلب حُسم بالفعل. تم تحديث القائمة.';
+      'هذا الطلب حُسم بالفعل وأُزيل من القائمة.';
 
   @override
-  String get shopTypeNotFound => 'هذا الطلب لم يعد موجودًا. تم تحديث القائمة.';
+  String get shopTypeNotFound => 'هذا الطلب لم يعد موجودًا وأُزيل من القائمة.';
 
   @override
   String get shopTypeMerchantNotFound =>
-      'التاجر لم يعد موجودًا. تم تحديث القائمة.';
+      'التاجر لم يعد موجودًا، فأُزيل هذا الطلب من القائمة.';
 
   @override
   String get shopTypeDecideFailed => 'تعذّر حفظ القرار. حاول مرة أخرى.';

@@ -162,5 +162,25 @@ void main() {
         matchesGoldenFile('goldens/shop_type_approve_dialog_$tag.png'),
       );
     });
+
+    // The dark dialog had no golden, which is how its selected
+    // icons shipped at 2.75:1 unnoticed.
+    testWidgets('approve dialog $tag dark', (tester) async {
+      setGoldenViewport(tester, size: const Size(390, 1000));
+      await tester.pumpWidget(_wrap(locale, dark: true));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('shopTypeApprove-req-1')),
+      );
+      await tester.tap(find.byKey(const Key('shopTypeApprove-req-1')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.byKey(const Key('shopTypeOption-grocery')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(AlertDialog),
+        matchesGoldenFile('goldens/shop_type_approve_dialog_${tag}_dark.png'),
+      );
+    });
   }
 }

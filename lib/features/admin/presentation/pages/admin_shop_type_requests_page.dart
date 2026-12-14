@@ -321,12 +321,22 @@ class _ShopTypeRequestCard extends StatelessWidget {
   final VoidCallback onApprove;
   final VoidCallback onReject;
 
+  /// Chip ink, brightness-aware: the chip paints its text in this
+  /// colour on a 12% tint of itself, so the fill colours that read
+  /// as accents fail as text (brandGold 2.01:1, brandTeal 2.22:1
+  /// in light). Light takes the darker text shades; dark keeps the
+  /// bright brand colours, which pass on the dark tint.
   Color _statusColor(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
     return switch (request.status) {
-      ShopTypeRequestStatus.approved => AppColors.brandTeal,
-      ShopTypeRequestStatus.rejected => Theme.of(context).colorScheme.error,
-      ShopTypeRequestStatus.pending => AppColors.brandGold,
-      ShopTypeRequestStatus.unknown => AppColors.textMuted,
+      ShopTypeRequestStatus.approved =>
+        dark ? AppColors.brandTeal : AppColors.brandTealTextLight,
+      ShopTypeRequestStatus.rejected => theme.colorScheme.error,
+      ShopTypeRequestStatus.pending =>
+        dark ? AppColors.brandGold : AppColors.warningTextLight,
+      ShopTypeRequestStatus.unknown =>
+        dark ? theme.colorScheme.onSurfaceVariant : AppColors.textMutedStrong,
     };
   }
 
@@ -376,7 +386,13 @@ class _ShopTypeRequestCard extends StatelessWidget {
               const SizedBox(width: AppSpacing.sm),
               AdminStatusChip(
                 label: shopTypeLabel(l10n, request.merchantType),
-                color: AppColors.brandViolet,
+                // brandViolet is the fill colour: as chip text on
+                // the dark tint it measures 2.74:1, so dark takes
+                // the foreground violet (7.28:1); light keeps the
+                // fill, which passes there (4.75:1).
+                color: theme.brightness == Brightness.dark
+                    ? AppColors.brandVioletForeground
+                    : AppColors.brandViolet,
                 icon: shopTypeIcon(request.merchantType),
               ),
             ],

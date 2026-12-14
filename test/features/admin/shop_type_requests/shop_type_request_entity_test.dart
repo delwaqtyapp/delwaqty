@@ -112,11 +112,40 @@ void main() {
       expect(cashierShopTypes.toSet(), hasLength(29));
     });
 
-    test('keeps the server spelling, petShop camelCase included', () {
-      expect(cashierShopTypes, contains('petShop'));
-      expect(cashierShopTypes, contains('juice_shop'));
-      expect(cashierShopTypes, contains('pharmacy'));
-      expect(cashierShopTypes, contains('general'));
+    test('pins the full server list literally, in order', () {
+      // The whole list, not samples: a single-code typo anywhere
+      // must fail here, not only at the server's refusal.
+      expect(cashierShopTypes, [
+        'grocery',
+        'supermarket',
+        'restaurant',
+        'cafe',
+        'bakery',
+        'sweets',
+        'butcher',
+        'meat',
+        'seafood',
+        'vegetables',
+        'fruits',
+        'dairy',
+        'spices',
+        'juice_shop',
+        'food',
+        'pharmacy',
+        'electronics',
+        'mobile',
+        'fashion',
+        'clothing',
+        'shoes',
+        'accessories',
+        'perfumes',
+        'flowers',
+        'petShop',
+        'furniture',
+        'home',
+        'advertising',
+        'general',
+      ]);
       expect(cashierShopTypes, isNot(contains('other')));
       expect(cashierShopTypes, isNot(contains('pet_shop')));
     });

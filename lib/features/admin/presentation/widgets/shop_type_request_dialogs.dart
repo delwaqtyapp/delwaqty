@@ -190,15 +190,19 @@ class _ShopTypeApproveDialogState extends State<_ShopTypeApproveDialog> {
                           key: Key('shopTypeOption-$code'),
                           leading: Icon(
                             shopTypeIcon(code),
+                            // primaryForeground: brandPurple in light,
+                            // the foreground violet in dark — the raw
+                            // brandPurple glyph measures 2.75:1 on
+                            // the dark surface.
                             color: selected
-                                ? AppColors.brandPurple
+                                ? theme.colorScheme.primaryForeground
                                 : theme.colorScheme.onSurfaceVariant,
                           ),
                           title: Text(shopTypeLabel(l10n, code)),
                           trailing: selected
-                              ? const Icon(
+                              ? Icon(
                                   Icons.check_circle_rounded,
-                                  color: AppColors.brandPurple,
+                                  color: theme.colorScheme.primaryForeground,
                                 )
                               : null,
                           selected: selected,
@@ -315,6 +319,9 @@ class _ShopTypeRejectDialogState extends State<_ShopTypeRejectDialog> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     return AlertDialog(
+      // Scrollable like the approve dialog, so a small-height
+      // surface cannot overflow the note field and actions.
+      scrollable: true,
       title: Text(l10n.shopTypeRejectTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,

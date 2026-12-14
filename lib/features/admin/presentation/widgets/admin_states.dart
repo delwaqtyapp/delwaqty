@@ -2,6 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
+/// Secondary text ink for the shared states: light keeps the exact
+/// grey it always rendered (4.83:1 on white); dark follows the
+/// theme, because the fixed grey measures 3.54:1 on the dark
+/// surface. Same brightness branch as AdminPageHeader.
+Color _adminStateMuted(BuildContext context) {
+  final theme = Theme.of(context);
+  return theme.brightness == Brightness.dark
+      ? theme.colorScheme.onSurfaceVariant
+      : const Color(0xFF6B7280);
+}
+
 /// Unified loading / error / empty states for admin data surfaces.
 class AdminLoadingState extends StatelessWidget {
   const AdminLoadingState({super.key, this.label = 'Loading…'});
@@ -20,7 +31,7 @@ class AdminLoadingState extends StatelessWidget {
             child: CircularProgressIndicator(strokeWidth: 3),
           ),
           const SizedBox(height: 12),
-          Text(label, style: const TextStyle(color: Color(0xFF6B7280))),
+          Text(label, style: TextStyle(color: _adminStateMuted(context))),
         ],
       ),
     );
@@ -48,7 +59,7 @@ class AdminEmptyState extends StatelessWidget {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFF6B7280)),
+            style: TextStyle(color: _adminStateMuted(context)),
           ),
         ],
       ),
@@ -73,7 +84,7 @@ class AdminErrorState extends StatelessWidget {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFF6B7280)),
+            style: TextStyle(color: _adminStateMuted(context)),
           ),
           if (onRetry != null) ...[
             const SizedBox(height: 12),

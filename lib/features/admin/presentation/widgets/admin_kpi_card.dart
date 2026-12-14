@@ -25,6 +25,17 @@ class AdminKpiCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The card surface follows the theme now, so the ink must too:
+    // light keeps the exact hex it always rendered; dark follows
+    // onSurface/onSurfaceVariant instead of navy on near-black.
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final valueColor = dark
+        ? theme.colorScheme.onSurface
+        : const Color(0xFF1A1035);
+    final labelColor = dark
+        ? theme.colorScheme.onSurfaceVariant
+        : const Color(0xFF6B7280);
     return AdminCard(
       padding: const EdgeInsets.all(22),
       child: Row(
@@ -54,10 +65,10 @@ class AdminKpiCard extends StatelessWidget {
                   child: Text(
                     value,
                     maxLines: 1,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.w800,
-                      color: Color(0xFF1A1035),
+                      color: valueColor,
                       height: 1.1,
                     ),
                   ),
@@ -70,9 +81,9 @@ class AdminKpiCard extends StatelessWidget {
                         label,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
-                          color: Color(0xFF6B7280),
+                          color: labelColor,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -85,8 +96,12 @@ class AdminKpiCard extends StatelessWidget {
                             : Icons.trending_down_rounded,
                         size: 15,
                         color: deltaUp
-                            ? AppColors.successLight
-                            : AppColors.errorLight,
+                            ? (dark
+                                  ? AppColors.successDark
+                                  : AppColors.successLight)
+                            : (dark
+                                  ? AppColors.errorDark
+                                  : AppColors.errorLight),
                       ),
                     ],
                   ],
@@ -115,15 +130,23 @@ class AdminInfoRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final valueColor = dark
+        ? theme.colorScheme.onSurface
+        : const Color(0xFF1A1035);
+    final labelColor = dark
+        ? theme.colorScheme.onSurfaceVariant
+        : const Color(0xFF6B7280);
     return Row(
       children: [
         if (icon != null) ...[
-          Icon(icon, size: 16, color: const Color(0xFF6B7280)),
+          Icon(icon, size: 16, color: labelColor),
           const SizedBox(width: 6),
         ],
         Text(
           label,
-          style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+          style: TextStyle(fontSize: 13, color: labelColor),
         ),
         const Spacer(),
         Flexible(
@@ -131,10 +154,10 @@ class AdminInfoRow extends ConsumerWidget {
             value,
             textAlign: TextAlign.end,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
-              color: Color(0xFF1A1035),
+              color: valueColor,
             ),
           ),
         ),

@@ -285,6 +285,64 @@ void main() {
     await drainSnackBar(tester);
   });
 
+  testWidgets('a decided row leaves the screen even when the reload fails', (
+    tester,
+  ) async {
+    final fake = FakeShopTypeRequestsRepository(
+      pages: {
+        'pending:0': [
+          pendingRequest(),
+          pendingRequest(id: 'req-2', merchantName: 'ShowMasr Store'),
+        ],
+      },
+    );
+    final l10n = await pumpPage(tester, fake);
+    expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
+
+    // The decision lands but the follow-up list read fails: the
+    // decided row must not stay on screen with live buttons.
+    fake.listError = Exception('socket closed');
+    await tester.tap(find.byKey(const Key('shopTypeApprove-req-1')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('shopTypeOption-grocery')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('shopTypeApproveConfirm')));
+    await settle(tester);
+
+    expect(fake.decisions, hasLength(1));
+    expect(find.byKey(const Key('shopTypeApprove-req-1')), findsNothing);
+    expect(find.byKey(const Key('shopTypeReject-req-1')), findsNothing);
+    expect(find.byKey(const Key('shopTypeApprove-req-2')), findsOneWidget);
+    // The failed reload announces itself first; the approval
+    // announcement queues behind it.
+    expect(find.text(l10n.shopTypeLoadFailed), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    expect(find.text(l10n.shopTypeApprovedDone), findsOneWidget);
+    await drainSnackBar(tester);
+  });
+
+  testWidgets('a forbidden refresh replaces the rows with the forbidden state',
+      (tester) async {
+    final fake = FakeShopTypeRequestsRepository(
+      pages: {
+        'pending:0': [pendingRequest()],
+      },
+    );
+    final l10n = await pumpPage(tester, fake);
+    expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
+
+    // Permission revoked mid-session: the next refresh is refused.
+    fake.listError = PostgrestException(message: 'Not authorized');
+    await tester.tap(find.byIcon(Icons.refresh_rounded));
+    await settle(tester);
+
+    expect(find.text(l10n.adminForbiddenTitle), findsOneWidget);
+    expect(find.byKey(const Key('shopTypeApprove-req-1')), findsNothing);
+    expect(find.byKey(const Key('shopTypeReject-req-1')), findsNothing);
+    expect(find.text('محل النور'), findsNothing);
+  });
+
   testWidgets('load more appends the next page and then ends', (tester) async {
     final firstPage = [
       for (var i = 0; i < 50; i++)

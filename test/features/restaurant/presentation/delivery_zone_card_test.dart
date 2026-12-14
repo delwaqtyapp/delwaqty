@@ -39,22 +39,23 @@ DeliveryZone _zone(String name, {required bool isActive}) => DeliveryZone(
   createdAt: DateTime(2026),
 );
 
-Widget _wrap(List<DeliveryZone> zones) {
+Widget _wrap(List<DeliveryZone> zones, {Locale locale = const Locale('en')}) {
   return ProviderScope(
     overrides: [
       deliveryZoneRepositoryProvider.overrideWithValue(
         _FakeZoneRepository(zones),
       ),
     ],
-    child: const MaterialApp(
-      localizationsDelegates: [
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: const [
         AppLocalizations.delegate,
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      supportedLocales: [Locale('en')],
-      home: Scaffold(body: DeliveryZoneCard(merchantId: 'm1')),
+      supportedLocales: const [Locale('en'), Locale('ar')],
+      home: const Scaffold(body: DeliveryZoneCard(merchantId: 'm1')),
     ),
   );
 }
@@ -91,6 +92,16 @@ void main() {
       await tester.pumpWidget(_wrap(const []));
       await tester.pumpAndSettle();
 
+      expect(find.text('Delivery not available'), findsNothing);
+    });
+
+    testWidgets('no zones at all (ar): no false unavailable claim', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_wrap(const [], locale: const Locale('ar')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('التوصيل غير متاح'), findsNothing);
       expect(find.text('Delivery not available'), findsNothing);
     });
 

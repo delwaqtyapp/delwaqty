@@ -146,19 +146,16 @@ void main() {
       setGoldenViewport(tester, size: const Size(390, 1000));
       await tester.pumpWidget(_wrap(locale));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('shopTypeApprove-req-1')),
+      );
       await tester.tap(find.byKey(const Key('shopTypeApprove-req-1')));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('shopTypeOption-perfumes')),
-        120,
-        scrollable: find
-            .descendant(
-              of: find.byType(AlertDialog),
-              matching: find.byType(Scrollable),
-            )
-            .last,
-      );
-      await tester.tap(find.byKey(const Key('shopTypeOption-perfumes')));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      // Grocery heads the picker list, so it is on screen without
+      // scrolling the dialog; selecting it shows the chosen state
+      // and enables the confirm button for the capture.
+      await tester.tap(find.byKey(const Key('shopTypeOption-grocery')));
       await tester.pumpAndSettle();
       await expectLater(
         find.byType(AlertDialog),

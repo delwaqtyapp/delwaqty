@@ -486,7 +486,6 @@
   "zoneDeliveryFee": "التوصيل: {fee} {currency}",
   "zoneMinOrder": "الحد الأدنى: {amount} {currency}",
   "estimatedDeliveryTime": "≈{minutes} دقيقة",
-  "noDeliveryZones": "التوصيل غير متاح",
   "chooseOptions": "اختر الخيارات",
   "requiredOption": "مطلوب",
   "optionalOption": "اختياري",

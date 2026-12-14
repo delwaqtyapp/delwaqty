@@ -322,26 +322,28 @@ void main() {
     await drainSnackBar(tester);
   });
 
-  testWidgets('a forbidden refresh replaces the rows with the forbidden state',
-      (tester) async {
-    final fake = FakeShopTypeRequestsRepository(
-      pages: {
-        'pending:0': [pendingRequest()],
-      },
-    );
-    final l10n = await pumpPage(tester, fake);
-    expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
+  testWidgets(
+    'a forbidden refresh replaces the rows with the forbidden state',
+    (tester) async {
+      final fake = FakeShopTypeRequestsRepository(
+        pages: {
+          'pending:0': [pendingRequest()],
+        },
+      );
+      final l10n = await pumpPage(tester, fake);
+      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
 
-    // Permission revoked mid-session: the next refresh is refused.
-    fake.listError = PostgrestException(message: 'Not authorized');
-    await tester.tap(find.byIcon(Icons.refresh_rounded));
-    await settle(tester);
+      // Permission revoked mid-session: the next refresh is refused.
+      fake.listError = PostgrestException(message: 'Not authorized');
+      await tester.tap(find.byIcon(Icons.refresh_rounded));
+      await settle(tester);
 
-    expect(find.text(l10n.adminForbiddenTitle), findsOneWidget);
-    expect(find.byKey(const Key('shopTypeApprove-req-1')), findsNothing);
-    expect(find.byKey(const Key('shopTypeReject-req-1')), findsNothing);
-    expect(find.text('محل النور'), findsNothing);
-  });
+      expect(find.text(l10n.adminForbiddenTitle), findsOneWidget);
+      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsNothing);
+      expect(find.byKey(const Key('shopTypeReject-req-1')), findsNothing);
+      expect(find.text('محل النور'), findsNothing);
+    },
+  );
 
   testWidgets('load more appends the next page and then ends', (tester) async {
     final firstPage = [

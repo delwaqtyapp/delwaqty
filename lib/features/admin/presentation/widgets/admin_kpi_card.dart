@@ -144,10 +144,7 @@ class AdminInfoRow extends ConsumerWidget {
           Icon(icon, size: 16, color: labelColor),
           const SizedBox(width: 6),
         ],
-        Text(
-          label,
-          style: TextStyle(fontSize: 13, color: labelColor),
-        ),
+        Text(label, style: TextStyle(fontSize: 13, color: labelColor)),
         const Spacer(),
         Flexible(
           child: Text(

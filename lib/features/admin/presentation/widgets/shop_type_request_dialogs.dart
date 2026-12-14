@@ -206,6 +206,11 @@ class _ShopTypeApproveDialogState extends State<_ShopTypeApproveDialog> {
                                 )
                               : null,
                           selected: selected,
+                          // The selected title takes selectedColor;
+                          // the default (colorScheme.primary) is the
+                          // fill violet in dark and fails as text on
+                          // primaryContainer.
+                          selectedColor: theme.colorScheme.primaryForeground,
                           selectedTileColor: theme.colorScheme.primaryContainer,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(

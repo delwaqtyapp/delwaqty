@@ -170,36 +170,42 @@ void main() {
       expect(items.map((r) => r.id), ['req-fresh']);
     });
 
-    test('a stale loadMore failure cannot restore the pre-refresh list',
-        () async {
-      final inner = FakeShopTypeRequestsRepository(
-        pages: {'pending:0': _fullPage('old')},
-      );
-      final repo = _GatedRepository(inner);
-      final container = ProviderContainer(
-        overrides: [shopTypeRequestsRepositoryProvider.overrideWithValue(repo)],
-      );
-      addTearDown(container.dispose);
-      container.listen(shopTypeRequestsProvider('pending'), (_, _) {});
-      await container.read(shopTypeRequestsProvider('pending').future);
+    test(
+      'a stale loadMore failure cannot restore the pre-refresh list',
+      () async {
+        final inner = FakeShopTypeRequestsRepository(
+          pages: {'pending:0': _fullPage('old')},
+        );
+        final repo = _GatedRepository(inner);
+        final container = ProviderContainer(
+          overrides: [
+            shopTypeRequestsRepositoryProvider.overrideWithValue(repo),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(shopTypeRequestsProvider('pending'), (_, _) {});
+        await container.read(shopTypeRequestsProvider('pending').future);
 
-      final gate = Completer<List<ShopTypeRequest>>();
-      repo.gates[50] = gate;
-      final notifier = container.read(
-        shopTypeRequestsProvider('pending').notifier,
-      );
-      final loadDone = notifier.loadMore();
+        final gate = Completer<List<ShopTypeRequest>>();
+        repo.gates[50] = gate;
+        final notifier = container.read(
+          shopTypeRequestsProvider('pending').notifier,
+        );
+        final loadDone = notifier.loadMore();
 
-      inner.pages['pending:0'] = [pendingRequest(id: 'req-fresh')];
-      await notifier.refresh();
+        inner.pages['pending:0'] = [pendingRequest(id: 'req-fresh')];
+        await notifier.refresh();
 
-      gate.completeError(Exception('socket closed'));
-      await loadDone;
+        gate.completeError(Exception('socket closed'));
+        await loadDone;
 
-      final state = container.read(shopTypeRequestsProvider('pending')).value!;
-      expect(state.items.map((r) => r.id), ['req-fresh']);
-      expect(state.transientError, isNull);
-    });
+        final state = container
+            .read(shopTypeRequestsProvider('pending'))
+            .value!;
+        expect(state.items.map((r) => r.id), ['req-fresh']);
+        expect(state.transientError, isNull);
+      },
+    );
   });
 
   group('decided rows leave the list even when the reload fails', () {
@@ -290,9 +296,7 @@ void main() {
       container.listen(shopTypeRequestsProvider('pending'), (_, _) {});
       await container.read(shopTypeRequestsProvider('pending').future);
 
-      fake.listError = PostgrestException(
-        message: 'Outside authorized region',
-      );
+      fake.listError = PostgrestException(message: 'Outside authorized region');
       await container
           .read(shopTypeRequestsProvider('pending').notifier)
           .loadMore();

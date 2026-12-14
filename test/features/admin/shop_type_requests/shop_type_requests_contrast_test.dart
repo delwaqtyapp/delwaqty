@@ -281,6 +281,15 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
 
     final theme = Theme.of(tester.element(find.byType(AlertDialog)));
+    // The selected tile's title takes ListTile.selectedColor.
+    final tile = tester.widget<ListTile>(
+      find.byKey(const Key('shopTypeOption-grocery')),
+    );
+    _expectAa(
+      tile.selectedColor!,
+      theme.colorScheme.primaryContainer,
+      'dialog selected title (dark)',
+    );
     final check = tester.widget<Icon>(find.byIcon(Icons.check_circle_rounded));
     // The selected tile paints primaryContainer behind the glyph.
     _expectAa(

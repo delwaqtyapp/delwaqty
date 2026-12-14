@@ -8724,6 +8724,161 @@ class AppLocalizationsEn extends AppLocalizations {
       'The delivery fee is priced by the platform for this store. Change it in Delivery pricing settings.';
 
   @override
+  String get adminPricingModeTitle =>
+      'Delivery fee mode';
+
+  @override
+  String adminPricingModeCurrent(String mode) {
+    return 'Current mode: $mode';
+  }
+
+  @override
+  String get adminPricingModeManual =>
+      'Manual';
+
+  @override
+  String get adminPricingModeAuto =>
+      'Automatic (road distance)';
+
+  @override
+  String get adminPricingModeManualHint =>
+      'The fee comes from the rules below, or the default fee when no rule matches.';
+
+  @override
+  String get adminPricingModeAutoHint =>
+      'The fee is calculated from the road distance with the automatic rate below.';
+
+  @override
+  String get adminPricingDefaultPrice =>
+      'Default delivery fee (EGP)';
+
+  @override
+  String get adminPricingConfirmModeTitle =>
+      'Change delivery fee mode?';
+
+  @override
+  String get adminPricingConfirmModeManual =>
+      'New orders will use the manual rules and the default fee.';
+
+  @override
+  String get adminPricingConfirmModeAuto =>
+      'New orders will be priced from the road distance.';
+
+  @override
+  String get adminPricingActiveSection =>
+      'Active now';
+
+  @override
+  String get adminPricingRulesTitle =>
+      'Manual pricing rules';
+
+  @override
+  String get adminPricingPrecedence =>
+      'Priority: specific shop > place/village/city/center > governorate > default fee. The minimum fee is always 15 EGP.';
+
+  @override
+  String get adminPricingScopeShop =>
+      'Specific shop';
+
+  @override
+  String get adminPricingScopeRegion =>
+      'Region';
+
+  @override
+  String get adminPricingSearchShopHint =>
+      'Search shops by name';
+
+  @override
+  String get adminPricingSearchRegionHint =>
+      'Search regions by name';
+
+  @override
+  String get adminPricingSearchEmpty =>
+      'No results';
+
+  @override
+  String get adminPricingRuleAmount =>
+      'Delivery fee (EGP)';
+
+  @override
+  String get adminPricingAddRule =>
+      'Add rule';
+
+  @override
+  String get adminPricingNoRules =>
+      'No manual rules yet. The default fee applies to every order.';
+
+  @override
+  String get adminPricingRuleInactive =>
+      'Inactive';
+
+  @override
+  String adminPricingAmountEgp(String amount) {
+    return '$amount EGP';
+  }
+
+  @override
+  String get adminPricingDeleteRuleTitle =>
+      'Delete this rule?';
+
+  @override
+  String adminPricingDeleteRuleBody(String name) {
+    return 'Orders for $name will fall back to the next rule in priority, or the default fee.';
+  }
+
+  @override
+  String get adminPricingRuleSaved =>
+      'Rule saved';
+
+  @override
+  String get adminPricingRuleDeleted =>
+      'Rule deleted';
+
+  @override
+  String get adminPricingSelectTarget =>
+      'Choose a shop or region first';
+
+  @override
+  String get adminPricingAmountInvalid =>
+      'Enter a fee between 15 and 500 EGP';
+
+  @override
+  String get adminPricingAutoTitle =>
+      'Automatic pricing';
+
+  @override
+  String get adminPricingAutoFormula =>
+      'Fee = max(15, base fee + per-km x road distance in km)';
+
+  @override
+  String get adminPricingExampleDistance =>
+      'Example distance (km)';
+
+  @override
+  String adminPricingPreviewFare(String km, String fare) {
+    return 'Fare for $km km: $fare EGP';
+  }
+
+  @override
+  String get adminPricingAutoInvalid =>
+      'Enter valid numbers. Base fee up to 500, per km up to 50.';
+
+  @override
+  String deliveryFeeFrom(String amount) {
+    return 'From $amount';
+  }
+
+  @override
+  String get deliveryFeeCalculating => 'Calculating delivery fee…';
+
+  @override
+  String get deliveryFeeUnavailable => 'Couldn\'t calculate the delivery fee';
+
+  @override
+  String get deliveryFeePickLocation =>
+      'Pick your delivery location to see the fee';
+
+  @override
   String get merchantMinOrderHelper =>
       'The lowest order value the shop accepts.';
 
@@ -9678,146 +9833,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminPricingConfirmNewOnly => 'Applies to new requests only.';
-
-  @override
-  String get adminPricingModeTitle =>
-      'Delivery fee mode';
-
-  @override
-  String adminPricingModeCurrent(String mode) {
-    return 'Current mode: $mode';
-  }
-
-  @override
-  String get adminPricingModeManual =>
-      'Manual';
-
-  @override
-  String get adminPricingModeAuto =>
-      'Automatic (road distance)';
-
-  @override
-  String get adminPricingModeManualHint =>
-      'The fee comes from the rules below, or the default fee when no rule matches.';
-
-  @override
-  String get adminPricingModeAutoHint =>
-      'The fee is calculated from the road distance with the automatic rate below.';
-
-  @override
-  String get adminPricingDefaultPrice =>
-      'Default delivery fee (EGP)';
-
-  @override
-  String get adminPricingConfirmModeTitle =>
-      'Change delivery fee mode?';
-
-  @override
-  String get adminPricingConfirmModeManual =>
-      'New orders will use the manual rules and the default fee.';
-
-  @override
-  String get adminPricingConfirmModeAuto =>
-      'New orders will be priced from the road distance.';
-
-  @override
-  String get adminPricingActiveSection =>
-      'Active now';
-
-  @override
-  String get adminPricingRulesTitle =>
-      'Manual pricing rules';
-
-  @override
-  String get adminPricingPrecedence =>
-      'Priority: specific shop > place/village/city/center > governorate > default fee. The minimum fee is always 15 EGP.';
-
-  @override
-  String get adminPricingScopeShop =>
-      'Specific shop';
-
-  @override
-  String get adminPricingScopeRegion =>
-      'Region';
-
-  @override
-  String get adminPricingSearchShopHint =>
-      'Search shops by name';
-
-  @override
-  String get adminPricingSearchRegionHint =>
-      'Search regions by name';
-
-  @override
-  String get adminPricingSearchEmpty =>
-      'No results';
-
-  @override
-  String get adminPricingRuleAmount =>
-      'Delivery fee (EGP)';
-
-  @override
-  String get adminPricingAddRule =>
-      'Add rule';
-
-  @override
-  String get adminPricingNoRules =>
-      'No manual rules yet. The default fee applies to every order.';
-
-  @override
-  String get adminPricingRuleInactive =>
-      'Inactive';
-
-  @override
-  String adminPricingAmountEgp(String amount) {
-    return '$amount EGP';
-  }
-
-  @override
-  String get adminPricingDeleteRuleTitle =>
-      'Delete this rule?';
-
-  @override
-  String adminPricingDeleteRuleBody(String name) {
-    return 'Orders for $name will fall back to the next rule in priority, or the default fee.';
-  }
-
-  @override
-  String get adminPricingRuleSaved =>
-      'Rule saved';
-
-  @override
-  String get adminPricingRuleDeleted =>
-      'Rule deleted';
-
-  @override
-  String get adminPricingSelectTarget =>
-      'Choose a shop or region first';
-
-  @override
-  String get adminPricingAmountInvalid =>
-      'Enter a fee between 15 and 500 EGP';
-
-  @override
-  String get adminPricingAutoTitle =>
-      'Automatic pricing';
-
-  @override
-  String get adminPricingAutoFormula =>
-      'Fee = max(15, base fee + per-km x road distance in km)';
-
-  @override
-  String get adminPricingExampleDistance =>
-      'Example distance (km)';
-
-  @override
-  String adminPricingPreviewFare(String km, String fare) {
-    return 'Fare for $km km: $fare EGP';
-  }
-
-  @override
-  String get adminPricingAutoInvalid =>
-      'Enter valid numbers. Base fee up to 500, per km up to 50.';
 
   @override
   String get loginSecurityTitle => 'Login and security';
@@ -13595,25 +13610,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The QR is valid for 10 minutes and single-use.';
 
   @override
-  String deliveryFeeFrom(String amount) {
-    return 'From $amount';
-  }
-
-  @override
-  String get deliveryFeeCalculating => 'Calculating delivery fee…';
-
-  @override
-  String get deliveryFeeUnavailable => 'Couldn\'t calculate the delivery fee';
-
-  @override
-  String get deliveryFeePickLocation =>
-      'Pick your delivery location to see the fee';
-
-  @override
-  String get deliveryFeeUpdatedReviewTotal =>
-      'The delivery fee changed. Please review the new total, then place your order.';
-
-  @override
   String get pickupQrTitle => 'Pickup QR for the shop';
 
   @override
@@ -14148,5 +14144,4 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pharmacyLicenseAdminVersionChanged =>
       'The proof changed after you saw it — review it again before deciding';
-
 }

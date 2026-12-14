@@ -8645,6 +8645,160 @@ class AppLocalizationsAr extends AppLocalizations {
       'رسوم التوصيل مسعّرة من المنصة لهذا المحل. تغييرها من إعدادات سعر التوصيل.';
 
   @override
+  String get adminPricingModeTitle =>
+      'وضع أجرة التوصيل';
+
+  @override
+  String adminPricingModeCurrent(String mode) {
+    return 'الوضع الحالي: $mode';
+  }
+
+  @override
+  String get adminPricingModeManual =>
+      'يدوي';
+
+  @override
+  String get adminPricingModeAuto =>
+      'تلقائي (مسافة الطريق)';
+
+  @override
+  String get adminPricingModeManualHint =>
+      'الأجرة تأتي من القواعد التالية، أو الأجرة الافتراضية عند عدم وجود قاعدة مطابقة.';
+
+  @override
+  String get adminPricingModeAutoHint =>
+      'الأجرة تُحسب من مسافة الطريق بالسعر التلقائي التالي.';
+
+  @override
+  String get adminPricingDefaultPrice =>
+      'الأجرة الافتراضية (جنيه)';
+
+  @override
+  String get adminPricingConfirmModeTitle =>
+      'تغيير وضع أجرة التوصيل؟';
+
+  @override
+  String get adminPricingConfirmModeManual =>
+      'الطلبات الجديدة ستستخدم القواعد اليدوية والأجرة الافتراضية.';
+
+  @override
+  String get adminPricingConfirmModeAuto =>
+      'الطلبات الجديدة ستُسعّر من مسافة الطريق.';
+
+  @override
+  String get adminPricingActiveSection =>
+      'مفعّل الآن';
+
+  @override
+  String get adminPricingRulesTitle =>
+      'قواعد التسعير اليدوي';
+
+  @override
+  String get adminPricingPrecedence =>
+      'الأسبقية: محل بعينه > مكان/قرية/مدينة/مركز > محافظة > الأجرة الافتراضية. الحد الأدنى للأجرة 15 جنيهًا دائمًا.';
+
+  @override
+  String get adminPricingScopeShop =>
+      'محل بعينه';
+
+  @override
+  String get adminPricingScopeRegion =>
+      'منطقة';
+
+  @override
+  String get adminPricingSearchShopHint =>
+      'ابحث عن محل بالاسم';
+
+  @override
+  String get adminPricingSearchRegionHint =>
+      'ابحث عن منطقة بالاسم';
+
+  @override
+  String get adminPricingSearchEmpty =>
+      'لا توجد نتائج';
+
+  @override
+  String get adminPricingRuleAmount =>
+      'أجرة التوصيل (جنيه)';
+
+  @override
+  String get adminPricingAddRule =>
+      'إضافة قاعدة';
+
+  @override
+  String get adminPricingNoRules =>
+      'لا توجد قواعد يدوية بعد. الأجرة الافتراضية تسري على كل الطلبات.';
+
+  @override
+  String get adminPricingRuleInactive =>
+      'غير مفعّلة';
+
+  @override
+  String adminPricingAmountEgp(String amount) {
+    return '$amount جنيه';
+  }
+
+  @override
+  String get adminPricingDeleteRuleTitle =>
+      'حذف هذه القاعدة؟';
+
+  @override
+  String adminPricingDeleteRuleBody(String name) {
+    return 'طلبات $name سترجع إلى القاعدة التالية في الأسبقية، أو الأجرة الافتراضية.';
+  }
+
+  @override
+  String get adminPricingRuleSaved =>
+      'تم حفظ القاعدة';
+
+  @override
+  String get adminPricingRuleDeleted =>
+      'تم حذف القاعدة';
+
+  @override
+  String get adminPricingSelectTarget =>
+      'اختر محلًا أو منطقة أولًا';
+
+  @override
+  String get adminPricingAmountInvalid =>
+      'أدخل أجرة بين 15 و500 جنيه';
+
+  @override
+  String get adminPricingAutoTitle =>
+      'التسعير التلقائي';
+
+  @override
+  String get adminPricingAutoFormula =>
+      'الأجرة = max(15, رسوم البداية + سعر الكيلومتر × مسافة الطريق بالكم)';
+
+  @override
+  String get adminPricingExampleDistance =>
+      'مسافة مثال (كم)';
+
+  @override
+  String adminPricingPreviewFare(String km, String fare) {
+    return 'الأجرة لمسافة $km كم: $fare جنيه';
+  }
+
+  @override
+  String get adminPricingAutoInvalid =>
+      'أدخل أرقامًا صحيحة. رسوم البداية حتى 500، وسعر الكيلومتر حتى 50.';
+
+  @override
+  String deliveryFeeFrom(String amount) {
+    return 'يبدأ من $amount';
+  }
+
+  @override
+  String get deliveryFeeCalculating => 'جارٍ حساب رسوم التوصيل…';
+
+  @override
+  String get deliveryFeeUnavailable => 'تعذر حساب رسوم التوصيل';
+
+  @override
+  String get deliveryFeePickLocation => 'اختر موقع التوصيل لعرض الرسوم';
+
+  @override
   String get merchantMinOrderHelper => 'أقل قيمة طلب المتجر بيقبلها.';
 
   @override
@@ -9584,146 +9738,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminPricingConfirmNewOnly => 'يسري على الطلبات الجديدة فقط.';
-
-  @override
-  String get adminPricingModeTitle =>
-      'وضع أجرة التوصيل';
-
-  @override
-  String adminPricingModeCurrent(String mode) {
-    return 'الوضع الحالي: $mode';
-  }
-
-  @override
-  String get adminPricingModeManual =>
-      'يدوي';
-
-  @override
-  String get adminPricingModeAuto =>
-      'تلقائي (مسافة الطريق)';
-
-  @override
-  String get adminPricingModeManualHint =>
-      'الأجرة تأتي من القواعد التالية، أو الأجرة الافتراضية عند عدم وجود قاعدة مطابقة.';
-
-  @override
-  String get adminPricingModeAutoHint =>
-      'الأجرة تُحسب من مسافة الطريق بالسعر التلقائي التالي.';
-
-  @override
-  String get adminPricingDefaultPrice =>
-      'الأجرة الافتراضية (جنيه)';
-
-  @override
-  String get adminPricingConfirmModeTitle =>
-      'تغيير وضع أجرة التوصيل؟';
-
-  @override
-  String get adminPricingConfirmModeManual =>
-      'الطلبات الجديدة ستستخدم القواعد اليدوية والأجرة الافتراضية.';
-
-  @override
-  String get adminPricingConfirmModeAuto =>
-      'الطلبات الجديدة ستُسعّر من مسافة الطريق.';
-
-  @override
-  String get adminPricingActiveSection =>
-      'مفعّل الآن';
-
-  @override
-  String get adminPricingRulesTitle =>
-      'قواعد التسعير اليدوي';
-
-  @override
-  String get adminPricingPrecedence =>
-      'الأسبقية: محل بعينه > مكان/قرية/مدينة/مركز > محافظة > الأجرة الافتراضية. الحد الأدنى للأجرة 15 جنيهًا دائمًا.';
-
-  @override
-  String get adminPricingScopeShop =>
-      'محل بعينه';
-
-  @override
-  String get adminPricingScopeRegion =>
-      'منطقة';
-
-  @override
-  String get adminPricingSearchShopHint =>
-      'ابحث عن محل بالاسم';
-
-  @override
-  String get adminPricingSearchRegionHint =>
-      'ابحث عن منطقة بالاسم';
-
-  @override
-  String get adminPricingSearchEmpty =>
-      'لا توجد نتائج';
-
-  @override
-  String get adminPricingRuleAmount =>
-      'أجرة التوصيل (جنيه)';
-
-  @override
-  String get adminPricingAddRule =>
-      'إضافة قاعدة';
-
-  @override
-  String get adminPricingNoRules =>
-      'لا توجد قواعد يدوية بعد. الأجرة الافتراضية تسري على كل الطلبات.';
-
-  @override
-  String get adminPricingRuleInactive =>
-      'غير مفعّلة';
-
-  @override
-  String adminPricingAmountEgp(String amount) {
-    return '$amount جنيه';
-  }
-
-  @override
-  String get adminPricingDeleteRuleTitle =>
-      'حذف هذه القاعدة؟';
-
-  @override
-  String adminPricingDeleteRuleBody(String name) {
-    return 'طلبات $name سترجع إلى القاعدة التالية في الأسبقية، أو الأجرة الافتراضية.';
-  }
-
-  @override
-  String get adminPricingRuleSaved =>
-      'تم حفظ القاعدة';
-
-  @override
-  String get adminPricingRuleDeleted =>
-      'تم حذف القاعدة';
-
-  @override
-  String get adminPricingSelectTarget =>
-      'اختر محلًا أو منطقة أولًا';
-
-  @override
-  String get adminPricingAmountInvalid =>
-      'أدخل أجرة بين 15 و500 جنيه';
-
-  @override
-  String get adminPricingAutoTitle =>
-      'التسعير التلقائي';
-
-  @override
-  String get adminPricingAutoFormula =>
-      'الأجرة = max(15, رسوم البداية + سعر الكيلومتر × مسافة الطريق بالكم)';
-
-  @override
-  String get adminPricingExampleDistance =>
-      'مسافة مثال (كم)';
-
-  @override
-  String adminPricingPreviewFare(String km, String fare) {
-    return 'الأجرة لمسافة $km كم: $fare جنيه';
-  }
-
-  @override
-  String get adminPricingAutoInvalid =>
-      'أدخل أرقامًا صحيحة. رسوم البداية حتى 500، وسعر الكيلومتر حتى 50.';
 
   @override
   String get loginSecurityTitle => 'الدخول والأمان';
@@ -13430,24 +13444,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get remittanceQrValidHint => 'الرمز صالح 10 دقايق وبيستخدم مرة واحدة.';
 
   @override
-  String deliveryFeeFrom(String amount) {
-    return 'يبدأ من $amount';
-  }
-
-  @override
-  String get deliveryFeeCalculating => 'جارٍ حساب رسوم التوصيل…';
-
-  @override
-  String get deliveryFeeUnavailable => 'تعذر حساب رسوم التوصيل';
-
-  @override
-  String get deliveryFeePickLocation => 'اختر موقع التوصيل لعرض الرسوم';
-
-  @override
-  String get deliveryFeeUpdatedReviewTotal =>
-      'اتغيّرت رسوم التوصيل. راجع الإجمالي الجديد وبعدين أكّد الطلب.';
-
-  @override
   String get pickupQrTitle => 'QR الاستلام للمحل';
 
   @override
@@ -13970,5 +13966,4 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get pharmacyLicenseAdminVersionChanged =>
       'الإثبات اتغيّر بعد ما شفته — راجعه من جديد قبل ما تقرر';
-
 }

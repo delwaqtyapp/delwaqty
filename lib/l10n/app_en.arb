@@ -5700,6 +5700,7 @@
   "deliveryFeeCalculating": "Calculating delivery fee…",
   "deliveryFeeUnavailable": "Couldn't calculate the delivery fee",
   "deliveryFeePickLocation": "Pick your delivery location to see the fee",
+  "deliveryFeeUpdatedReviewTotal": "The delivery fee changed. Please review the new total, then place your order.",
   "pickupQrTitle": "Pickup QR for the shop",
   "pickupQrShow": "Show pickup QR to the shop",
   "pickupQrCreate": "Create pickup QR",

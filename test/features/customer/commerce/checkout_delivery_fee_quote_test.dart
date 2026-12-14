@@ -446,6 +446,47 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('an expired quote cannot place an order at the stale fee: '
+      'the tap re-quotes and a moved fee needs a fresh confirmation', (
+    tester,
+  ) async {
+    // The customer dwells past the server quote's 10-minute life: the
+    // fee confirmed on screen is 30, but by tap time the server
+    // resolves 40 (1383 test N4 charges the fresh fee once a quote
+    // lapses). The tap must re-quote, place nothing against the
+    // stale 130 total, and show 140 for a fresh confirmation.
+    var serverFee = 30.0;
+    final resolver = _FakeResolver((quote) async => serverFee);
+    final orderRepo = _RecordingOrderRepository();
+    await pumpCheckout(tester, resolver: resolver, orderRepo: orderRepo);
+    expect(find.text('130 EGP'), findsWidgets);
+
+    serverFee = 40;
+    await tester.tap(find.text('Place Order'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(orderRepo.calls, 0);
+    expect(find.text('140 EGP'), findsWidgets);
+    expect(find.text('130 EGP'), findsNothing);
+    expect(
+      find.text(
+        'The delivery fee changed. Please review the new total, then place your order.',
+      ),
+      findsWidgets,
+    );
+
+    // Let the notice expire, then confirm the new total.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Place Order'));
+    await tester.pumpAndSettle();
+    expect(orderRepo.calls, 1);
+
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   test('the quote key carries the destination: a new pin re-quotes', () async {
     final resolver = _FakeResolver((quote) async => quote.latitude);
     final container = ProviderContainer(

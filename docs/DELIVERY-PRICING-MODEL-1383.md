@@ -88,7 +88,10 @@ fee = round(GREATEST(15, minimum_fee, base_fee + per_km * km))
   order still reaches the customer. The raw resolver is not
   client-executable — preview goes through the bounded quote RPC
   only, so preview abuse can neither spend Google quota without
-  bound nor hold database connections.
+  bound nor hold database connections. A quote lives 10 minutes,
+  so checkout re-quotes at the place-order tap: the fresh quote
+  caps the charge at once, and if its fee moved, nothing is placed
+  until the customer confirms the new total on screen.
 - The server value is bounded by a safety window with tolerances:
   accepted when `road_km >= haversine - max(0.05 km, 1% of
   haversine)` and `road_km <= max(3 × haversine, haversine + 2 km)`;
@@ -165,7 +168,11 @@ the column on every write; `admin_save_merchant_delivery_policy`,
 refuse a fee distinct from the resolved base price
 (`DELIVERY_FEE_FIXED` / 42501); pricing rules are writable only
 through admin RPCs gated by `SETTINGS_EDIT` at platform scope (RLS on,
-no client policy). The merchant also has no distance authority: the
+no client policy), and the `food_delivery` row of `delivery_pricing`
+— the automatic rate's charge source — refuses direct client writes
+behind the same gate (guard trigger; server writes pass, other
+service rows keep their editing path). The merchant also has no
+distance authority: the
 road distance comes from the server's own Google fetch, and the
 distance cache and failure log are definer-only. Reading the rules
 list (`admin_list_delivery_pricing_rules`) and the pricing config is

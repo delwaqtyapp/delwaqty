@@ -2,8 +2,8 @@
 -- Restores the pre-1383 bodies by reversing each anchored surgery (the
 -- 706 2-arg delivery_price_propose is recreated verbatim), the 726
 -- merchants_public shape, and drops the pricing rules, the resolver,
--- the mirror and the reader last (the view and bodies stop calling
--- them first).
+-- the food_delivery write guard, the mirror and the reader last (the
+-- view and bodies stop calling them first).
 --
 -- What rollback does NOT restore:
 --   * merchants.delivery_fee values. 1383 backfilled every row to its
@@ -554,6 +554,8 @@ END
 $rb1383setter$;
 
 -- ─── 2'/3'/4'. drop rules, resolver, mirror, reader ──────────────────────
+DROP TRIGGER IF EXISTS trg_guard_delivery_pricing_food_row ON public.delivery_pricing;
+DROP FUNCTION IF EXISTS public.guard_delivery_pricing_food_row();
 DROP TRIGGER IF EXISTS trg_delivery_pricing_rules_mirror ON public.delivery_pricing_rules;
 DROP TRIGGER IF EXISTS trg_platform_settings_pricing_mirror ON public.platform_settings;
 DROP TRIGGER IF EXISTS trg_delivery_pricing_mirror ON public.delivery_pricing;

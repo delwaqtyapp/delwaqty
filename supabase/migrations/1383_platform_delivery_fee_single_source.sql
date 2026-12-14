@@ -567,6 +567,53 @@ $fn$;
 REVOKE ALL ON FUNCTION public.admin_set_delivery_auto_rate(numeric, numeric) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_set_delivery_auto_rate(numeric, numeric) TO authenticated, service_role;
 
+-- The food_delivery row is the google_auto charge source, but the 356
+-- table policy ("delivery_pricing admin manage", FOR ALL to any
+-- country admin) lets that row be written directly over PostgREST,
+-- bypassing the deliberate SETTINGS_EDIT grant, the RPC's 15 pin and
+-- the audit row (security F1, 2026-12-15). This guard applies the
+-- RPC gate to client writes of this row only, in the 706
+-- guard_delivery_pricing shape: server writes (auth.uid() IS NULL:
+-- migrations, jobs, service role) pass, and other service_type rows
+-- keep their existing editing path untouched.
+CREATE OR REPLACE FUNCTION public.guard_delivery_pricing_food_row()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $fn$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.service_type = 'food_delivery' THEN
+      PERFORM public._delivery_pricing_admin_gate();
+    END IF;
+    RETURN NEW;
+  ELSIF TG_OP = 'UPDATE' THEN
+    IF NEW.service_type = 'food_delivery'
+       OR OLD.service_type = 'food_delivery' THEN
+      PERFORM public._delivery_pricing_admin_gate();
+    END IF;
+    RETURN NEW;
+  ELSE
+    IF OLD.service_type = 'food_delivery' THEN
+      PERFORM public._delivery_pricing_admin_gate();
+    END IF;
+    RETURN OLD;
+  END IF;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.guard_delivery_pricing_food_row() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS trg_guard_delivery_pricing_food_row ON public.delivery_pricing;
+CREATE TRIGGER trg_guard_delivery_pricing_food_row
+  BEFORE INSERT OR UPDATE OR DELETE ON public.delivery_pricing
+  FOR EACH ROW EXECUTE FUNCTION public.guard_delivery_pricing_food_row();
+
 -- ─── 3. the resolver ─────────────────────────────────────────────────────
 -- Manual scoped resolution: shop rule > deepest region rule on the
 -- destination chain > admin default. Region scopes key on the delivery
@@ -2460,6 +2507,22 @@ BEGIN
      OR position('_delivery_pricing_admin_gate'
        in pg_get_functiondef('public.admin_list_delivery_pricing_rules()'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '1383: admin_list_delivery_pricing_rules is not gated as an admin read list';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgrelid = 'public.delivery_pricing'::regclass
+                    AND tgname = 'trg_guard_delivery_pricing_food_row'
+                    AND NOT tgisinternal
+                    AND tgfoid = to_regprocedure('public.guard_delivery_pricing_food_row()')
+                    AND (tgtype & 31) = 31) THEN
+    RAISE EXCEPTION '1383: the food_delivery pricing guard trigger is missing or is not BEFORE INSERT/UPDATE/DELETE';
+  END IF;
+  IF position('_delivery_pricing_admin_gate'
+       in pg_get_functiondef('public.guard_delivery_pricing_food_row()'::regprocedure)) = 0
+     OR position('food_delivery'
+       in pg_get_functiondef('public.guard_delivery_pricing_food_row()'::regprocedure)) = 0
+     OR position('auth.uid() IS NULL'
+       in pg_get_functiondef('public.guard_delivery_pricing_food_row()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1383: the food_delivery pricing guard does not apply the admin gate to client writes';
   END IF;
 END
 $post1383$;

@@ -24917,6 +24917,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pick your delivery location to see the fee'**
   String get deliveryFeePickLocation;
+
+  /// No description provided for @deliveryFeeUpdatedReviewTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'The delivery fee changed. Please review the new total, then place your order.'**
+  String get deliveryFeeUpdatedReviewTotal;
   /// No description provided for @pickupQrTitle.
   ///
   /// In en, this message translates to:

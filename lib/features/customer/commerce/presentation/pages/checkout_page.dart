@@ -1081,6 +1081,13 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     // still loading or failed, there is no total to confirm. The action
     // bar already disables the button in those states; this keeps a
     // programmatic call from placing an order against an unquoted total.
+    // A server quote lives 10 minutes (1383) and an expired one no
+    // longer caps the charge, so the tap re-quotes every store below
+    // before placing: the fresh quote is stored server-side at once,
+    // and a moved fee places nothing - the screen re-renders with the
+    // new total for a fresh confirmation. Re-quoting at the tap (not
+    // tracking expires_at here) keeps the server the only clock.
+    final confirmedFees = <String, double>{};
     for (final cart in carts) {
       final quote = ref.read(
         deliveryFeeQuoteProvider((
@@ -1090,6 +1097,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         )),
       );
       if (!quote.hasValue || quote.isLoading) return;
+      confirmedFees[cart.merchantId] = quote.value!;
     }
     setState(() => _isPlacing = true);
     // Walk defect D5: invalidations after the awaits below used the
@@ -1100,6 +1108,37 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final container = ProviderScope.containerOf(context);
 
     try {
+      // Re-quote at the tap (see confirmedFees above): an expired
+      // quote must never place an order at its stale fee.
+      var feeMoved = false;
+      for (final cart in carts) {
+        final request = (
+          merchantId: cart.merchantId,
+          latitude: _deliveryLocation!.latitude,
+          longitude: _deliveryLocation!.longitude,
+        );
+        container.invalidate(deliveryFeeQuoteProvider(request));
+        final double freshFee;
+        try {
+          freshFee = await container.read(
+            deliveryFeeQuoteProvider(request).future,
+          );
+        } catch (_) {
+          // The provider now holds the failure, so the screen shows
+          // the fee-retry state; placing against the stale total is
+          // the one thing that must not happen.
+          return;
+        }
+        if (freshFee != confirmedFees[cart.merchantId]) feeMoved = true;
+      }
+      if (feeMoved) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.deliveryFeeUpdatedReviewTotal)),
+        );
+        return;
+      }
       final orderRepo = ref.read(orderRepositoryProvider);
       final cartNotifier = ref.read(cartProvider.notifier);
       final flagOn = await ref.read(multiStoreCartEnabledProvider.future);

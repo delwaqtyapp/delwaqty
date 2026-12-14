@@ -70,6 +70,12 @@
 --      negative-cached (one log, no re-fetch); quotes are
 --      rate-limited per user; the raw resolver is not
 --      client-executable and the quotes table is locked.
+--   O. the food_delivery pricing row is not directly writable by a
+--      country admin without the deliberate SETTINGS_EDIT grant
+--      (security F1, 2026-12-15): direct UPDATE/DELETE/INSERT are
+--      refused by the guard trigger and the row does not move,
+--      other service rows keep their editing path, and
+--      admin_set_delivery_auto_rate still lands and audits.
 BEGIN;
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
@@ -1221,6 +1227,93 @@ BEGIN
     'N8: the moved-price quote did not charge 18: ' || r::text;
   PERFORM pg_temp.as_user(t.owner_id);
   PERFORM public.admin_set_delivery_pricing('manual', 15);
+END $t$;
+
+-- O: the food_delivery row cannot be written directly by a country
+-- admin without the deliberate SETTINGS_EDIT grant (security F1,
+-- 2026-12-15). The 356 FOR ALL policy admits him to the table, so
+-- without the 1383 guard his UPDATE below lands (minimum_fee 500,
+-- no audit row) - that is the red this section proves first.
+RESET ROLE;
+SELECT pg_temp.no_user();
+INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
+  SELECT adm_id, reg_gov_id, 'descendants', owner_id FROM t1383;
+INSERT INTO public.delivery_pricing(service_type, base_fee, per_km, per_kg, minimum_fee, priority_multiplier, express_multiplier, currency, is_active)
+  VALUES ('food_delivery', 10, 1, 0, 15, 1, 1.5, 'EGP', true)
+  ON CONFLICT (service_type) DO UPDATE SET base_fee = 10, per_km = 1, minimum_fee = 15, is_active = true;
+INSERT INTO public.delivery_pricing(service_type, base_fee, per_km, per_kg, minimum_fee, priority_multiplier, express_multiplier, currency, is_active)
+  VALUES ('courier', 12, 2, 0, 10, 1, 1.5, 'EGP', true)
+  ON CONFLICT (service_type) DO UPDATE SET base_fee = 12, is_active = true;
+SET LOCAL ROLE authenticated;
+DO $t$
+DECLARE t record; v jsonb; v_a0 int; v_a1 int; v_fee numeric;
+BEGIN
+  SELECT * INTO t FROM t1383;
+  ASSERT public._is_country_admin_uid(t.adm_id),
+    'O: harness: the read admin is not a country admin';
+  PERFORM pg_temp.as_user(t.adm_id);
+  PERFORM pg_temp.assert_ctx(t.adm_id, 'authenticated');
+  ASSERT NOT public.admin_can_edit_delivery_pricing(),
+    'O: harness: the country admin passes the write gate';
+  BEGIN
+    UPDATE public.delivery_pricing SET minimum_fee = 500
+     WHERE service_type = 'food_delivery';
+    RAISE EXCEPTION 'ZZ1383 O: a country admin without SETTINGS_EDIT updated the food_delivery row directly';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM NOT LIKE '%SETTINGS_EDIT%' THEN
+      RAISE EXCEPTION 'O: wrong direct-update refusal: % (%)', SQLERRM, SQLSTATE;
+    END IF;
+  END;
+  BEGIN
+    DELETE FROM public.delivery_pricing WHERE service_type = 'food_delivery';
+    RAISE EXCEPTION 'ZZ1383 O: a country admin without SETTINGS_EDIT deleted the food_delivery row directly';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM NOT LIKE '%SETTINGS_EDIT%' THEN
+      RAISE EXCEPTION 'O: wrong direct-delete refusal: % (%)', SQLERRM, SQLSTATE;
+    END IF;
+  END;
+  SELECT minimum_fee INTO v_fee FROM public.delivery_pricing
+   WHERE service_type = 'food_delivery';
+  ASSERT v_fee = 15, 'O: a refused direct write moved the food_delivery row';
+  -- Other service rows keep their existing editing path.
+  UPDATE public.delivery_pricing SET base_fee = 13
+   WHERE service_type = 'courier';
+  SELECT base_fee INTO v_fee FROM public.delivery_pricing
+   WHERE service_type = 'courier';
+  ASSERT v_fee = 13, 'O: the guard blocked a courier row write it does not scope';
+  -- INSERT is guarded too: the owner removes the row (the gate
+  -- passes him), the country admin cannot recreate it directly,
+  -- and the RPC recreates it with its audit row.
+  PERFORM pg_temp.as_user(t.owner_id);
+  DELETE FROM public.delivery_pricing WHERE service_type = 'food_delivery';
+  PERFORM pg_temp.as_user(t.adm_id);
+  BEGIN
+    INSERT INTO public.delivery_pricing(service_type, base_fee, per_km, per_kg, minimum_fee, priority_multiplier, express_multiplier, currency, is_active)
+      VALUES ('food_delivery', 10, 1, 0, 500, 1, 1.5, 'EGP', true);
+    RAISE EXCEPTION 'ZZ1383 O: a country admin without SETTINGS_EDIT inserted the food_delivery row directly';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM NOT LIKE '%SETTINGS_EDIT%' THEN
+      RAISE EXCEPTION 'O: wrong direct-insert refusal: % (%)', SQLERRM, SQLSTATE;
+    END IF;
+  END;
+  PERFORM set_config('role', 'none', true);
+  SELECT count(*) INTO v_a0 FROM public.audit_log
+   WHERE action = 'DELIVERY_AUTO_RATE_SET' AND resource = 'delivery_pricing'
+     AND resource_id = 'food_delivery' AND actor = t.owner_id;
+  PERFORM set_config('role', 'authenticated', true);
+  PERFORM pg_temp.as_user(t.owner_id);
+  v := public.admin_set_delivery_auto_rate(12, 2);
+  ASSERT (v->>'ok')::boolean AND (v->>'minimum_fee')::numeric = 15,
+    'O: the RPC did not recreate the food_delivery row: ' || v::text;
+  PERFORM set_config('role', 'none', true);
+  SELECT count(*) INTO v_a1 FROM public.audit_log
+   WHERE action = 'DELIVERY_AUTO_RATE_SET' AND resource = 'delivery_pricing'
+     AND resource_id = 'food_delivery' AND actor = t.owner_id;
+  ASSERT v_a1 = v_a0 + 1, 'O: the RPC rate set wrote no audit row';
+  SELECT base_fee INTO v_fee FROM public.delivery_pricing
+   WHERE service_type = 'food_delivery';
+  ASSERT v_fee = 12, 'O: the RPC rate did not land on the food_delivery row';
+  PERFORM set_config('role', 'authenticated', true);
 END $t$;
 
 RESET ROLE;

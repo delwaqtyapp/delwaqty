@@ -1,8 +1,10 @@
 -- Run after 941. Fixtures rolled back.
 --
 -- 1367 UPDATE: authenticated no longer holds EXECUTE on register_referral(text),
--- referral_status() or get_or_create_referral_code(). This file used to call
--- all three as that role. What the RPCs do is still what sections A-C verify,
+-- referral_status(), get_or_create_referral_code() or
+-- referral_free_delivery_enabled(). This file used to call all four as that
+-- role (the fourth at one ASSERT under SET LOCAL ROLE authenticated - the
+-- first cut wrapped three and missed it, which CI caught). What the RPCs do is still what sections A-C verify,
 -- so they are reached through t941x wrappers owned by the test role (defined
 -- below); the claim that a client cannot call them directly is 1367's own
 -- claim, and supabase/tests/1367_referral_rpcs_revoke_test.sql is where it is
@@ -93,8 +95,12 @@ CREATE FUNCTION t941x.code() RETURNS text
   LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $w$
   SELECT public.get_or_create_referral_code()
 $w$;
+CREATE FUNCTION t941x.free_delivery() RETURNS boolean
+  LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $w$
+  SELECT public.referral_free_delivery_enabled()
+$w$;
 GRANT USAGE ON SCHEMA t941x TO authenticated;
-GRANT EXECUTE ON FUNCTION t941x.status(), t941x.register(text), t941x.code() TO authenticated;
+GRANT EXECUTE ON FUNCTION t941x.status(), t941x.register(text), t941x.code(), t941x.free_delivery() TO authenticated;
 DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   v_driver uuid; v_paid numeric;
   v_res jsonb; v_oid uuid; v_n int; i int; v_loop_inv uuid;
@@ -136,7 +142,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   -- waived delivery, so merging this must not change what a real checkout
   -- costs. Assert the shipped default before anything turns it on, otherwise
   -- everything below would be testing a feature that is live by accident.
-  ASSERT public.referral_free_delivery_enabled() IS NOT TRUE,
+  ASSERT t941x.free_delivery() IS NOT TRUE,
     '941: the feature must ship off - a waived fee pays the captain nothing today';
   -- C and D need the waiver to be reachable, so the flag goes on here for the
   -- rest of the file. The whole thing rolls back, so the shipped default

@@ -14,11 +14,18 @@
          admin approval instead of storing a type the staff gates refuse. -->
 
     <Grid>
-        <Rectangle Fill="{DynamicResource SaleBg}" Stretch="UniformToFill">
-            <Rectangle.Effect>
+        <!-- A Border, not a Rectangle: a Rectangle filled with the photo brush
+             reports the photo's natural height as its desired size, which
+             pinned this SizeToContent window at 788px in both states (the
+             card stretched, the window never grew or shrank with its
+             content). A Border with no child desires nothing, so the card
+             alone sizes the window and the photo fills whatever height the
+             content needs. -->
+        <Border Background="{DynamicResource SaleBg}">
+            <Border.Effect>
                 <BlurEffect Radius="16" KernelType="Gaussian"/>
-            </Rectangle.Effect>
-        </Rectangle>
+            </Border.Effect>
+        </Border>
 
         <Border Margin="14" CornerRadius="22" BorderThickness="1.5" Padding="22,18"
                 Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource GlassBorder}">

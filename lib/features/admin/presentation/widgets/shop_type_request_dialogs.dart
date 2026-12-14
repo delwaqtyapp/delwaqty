@@ -109,12 +109,16 @@ class _ShopTypeApproveDialogState extends State<_ShopTypeApproveDialog> {
     super.dispose();
   }
 
+  void _cancel() {
+    Navigator.of(context).pop(ShopTypeDecisionOutcome.cancelled);
+  }
+
   List<String> _filteredTypes(AppLocalizations l10n) {
     final query = _searchController.text.trim().toLowerCase();
     if (query.isEmpty) return cashierShopTypes;
     return cashierShopTypes.where((code) {
-      return code.toLowerCase().contains(query) ||
-          shopTypeLabel(l10n, code).toLowerCase().contains(query);
+      final label = shopTypeLabel(l10n, code).toLowerCase();
+      return code.toLowerCase().contains(query) || label.contains(query);
     }).toList();
   }
 
@@ -242,11 +246,7 @@ class _ShopTypeApproveDialogState extends State<_ShopTypeApproveDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: _busy
-              ? null
-              : () => Navigator.of(
-                  context,
-                ).pop(ShopTypeDecisionOutcome.cancelled),
+          onPressed: _busy ? null : _cancel,
           child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
         ),
         FilledButton(
@@ -284,6 +284,10 @@ class _ShopTypeRejectDialogState extends State<_ShopTypeRejectDialog> {
   void dispose() {
     _noteController.dispose();
     super.dispose();
+  }
+
+  void _cancel() {
+    Navigator.of(context).pop(ShopTypeDecisionOutcome.cancelled);
   }
 
   Future<void> _confirm() async {
@@ -340,11 +344,7 @@ class _ShopTypeRejectDialogState extends State<_ShopTypeRejectDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: _busy
-              ? null
-              : () => Navigator.of(
-                  context,
-                ).pop(ShopTypeDecisionOutcome.cancelled),
+          onPressed: _busy ? null : _cancel,
           child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
         ),
         FilledButton(

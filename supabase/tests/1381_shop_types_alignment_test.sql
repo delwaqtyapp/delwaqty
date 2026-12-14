@@ -546,6 +546,109 @@ BEGIN
 END $$;
 RESET ROLE;
 
+-- H3: the unplaced case (security HOLD 7711250972, B1 residual). A shop
+-- with no coordinates resolves to a NULL region. The list gate must equal
+-- the decide gate for it too: neither the region admin nor a schema-legal
+-- scope='self' admin AT the root (the actor whose 371 disjunct passes on
+-- _ops_scope_region(NULL)=root) may see the unplaced pending request, and
+-- decide refuses both as outside their region. The owner sees it and can
+-- decide it. Without the _admin_write_scope conjunct in the list WHERE,
+-- the self-at-root admin's list carries the row and the NOT-contains
+-- assertion below fails - that leak is what this case measures.
+CREATE TEMP TABLE th3 (
+  unplaced_user uuid, self_root_admin uuid,
+  shop uuid, req uuid);
+INSERT INTO th3 (unplaced_user, self_root_admin)
+VALUES (gen_random_uuid(), gen_random_uuid());
+
+INSERT INTO auth.users(id, email)
+  SELECT unplaced_user, 'ztypes.h3unplaced@example.invalid' FROM th3
+  UNION ALL SELECT self_root_admin, 'ztypes.h3root@example.invalid' FROM th3;
+UPDATE public.users SET account_status = 'active'
+ WHERE id IN (SELECT unplaced_user FROM th3);
+UPDATE public.users SET role = 'admin', account_status = 'active', verification_status = 'approved'
+ WHERE id IN (SELECT self_root_admin FROM th3);
+INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
+  SELECT self_root_admin, (SELECT admin_id FROM tcast), true, (SELECT admin_id FROM tcast) FROM th3;
+INSERT INTO public.admin_region_assignments(admin_id, region_id, created_by, scope)
+  SELECT self_root_admin,
+         (SELECT id FROM public.regions WHERE parent_region_id IS NULL ORDER BY created_at LIMIT 1),
+         (SELECT admin_id FROM tcast), 'self' FROM th3;
+INSERT INTO public.admin_permission_grants(admin_id, permission, granted_by)
+  SELECT self_root_admin, 'MERCHANT_EDIT', (SELECT admin_id FROM tcast) FROM th3;
+GRANT SELECT, UPDATE ON th3 TO PUBLIC;
+
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT unplaced_user FROM th3)::text, true);
+  r := public.cashier_create_shop_with_type_request('محل بلا مكان', 'نشاط بلا مكان');
+  ASSERT (r->>'ok')::boolean, 'H3: unplaced request create refused: ' || r::text;
+  UPDATE th3 SET shop = (r->>'shop_id')::uuid, req = (r->>'type_request_id')::uuid;
+END $$;
+RESET ROLE;
+
+-- The shop stays unplaced: no coordinates were ever set for it.
+DO $$
+DECLARE t record;
+BEGIN
+  SELECT * INTO t FROM th3;
+  ASSERT public._merchant_region_id(t.shop) IS NULL,
+    'H3: harness assumption broken - the unplaced shop resolved to a region';
+END $$;
+
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+  t record;
+  t2 record;
+BEGIN
+  SELECT * INTO t FROM th3;
+  SELECT * INTO t2 FROM th2;
+
+  -- The region admin: invisible in the list, refused by decide.
+  PERFORM set_config('request.jwt.claim.sub', t2.region_admin::text, true);
+  r := public.admin_list_shop_type_requests('pending', 200, 0);
+  ASSERT NOT (r @> jsonb_build_array(jsonb_build_object('id', t.req))),
+    'H3: the region admin sees an unplaced pending request - the list scope leaked: ' || r::text;
+  BEGIN
+    PERFORM public.admin_decide_shop_type_request(t.req, true, 'meat', 'ztypes h3 region');
+    RAISE EXCEPTION 'ztypes sentinel: a region admin decided an unplaced request';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'Outside authorized region' THEN
+      RAISE EXCEPTION 'H3: wrong refusal for the region admin: % (%)', SQLERRM, SQLSTATE;
+    END IF;
+  END;
+
+  -- The self-at-root admin: the B1-residual actor. Invisible, refused.
+  PERFORM set_config('request.jwt.claim.sub', t.self_root_admin::text, true);
+  r := public.admin_list_shop_type_requests('pending', 200, 0);
+  ASSERT NOT (r @> jsonb_build_array(jsonb_build_object('id', t.req))),
+    'H3: a self-at-root admin sees an unplaced pending request - list scope exceeds decide scope: ' || r::text;
+  BEGIN
+    PERFORM public.admin_decide_shop_type_request(t.req, true, 'meat', 'ztypes h3 root');
+    RAISE EXCEPTION 'ztypes sentinel: a self-at-root admin decided an unplaced request';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'Outside authorized region' THEN
+      RAISE EXCEPTION 'H3: wrong refusal for the self-at-root admin: % (%)', SQLERRM, SQLSTATE;
+    END IF;
+  END;
+
+  -- The owner sees the unplaced request and can decide it.
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM tcast)::text, true);
+  r := public.admin_list_shop_type_requests('pending', 200, 0);
+  ASSERT r @> jsonb_build_array(jsonb_build_object('id', t.req)),
+    'H3: the owner lost the unplaced pending request: ' || r::text;
+  r := public.admin_decide_shop_type_request(t.req, true, 'meat', 'ztypes h3 owner');
+  ASSERT r->>'status' = 'approved' AND r->>'type' = 'meat',
+    'H3: the owner could not decide the unplaced request: ' || r::text;
+
+  RAISE NOTICE 'H3: unplaced requests are invisible and undecidable for scoped admins, owner-only';
+END $$;
+RESET ROLE;
+
 -- I: the table is RPC-written; owners read only their own requests
 SET LOCAL ROLE authenticated;
 DO $$

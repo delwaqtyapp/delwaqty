@@ -1,7 +1,7 @@
 <Window x:Class="Delwaqty.Pos.Wpf.CreateShopWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="متجرك" Height="470" Width="520" FlowDirection="RightToLeft"
+        Title="متجرك" Width="520" SizeToContent="Height" FlowDirection="RightToLeft"
         WindowStartupLocation="CenterScreen" ResizeMode="NoResize" FontSize="15"
         Background="{DynamicResource StatusBg}">
 

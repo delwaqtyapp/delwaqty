@@ -360,3 +360,10 @@
 # inside 1355's block after this file; the re-cut keeps those anchors
 # present exactly once in the body it installs.
 1363 requires 1115 1242 1252 1355
+
+# 1364 re-issues auth_methods() from 467 and anchor-patches the
+# before_user_created_phone_guard body 388+467+472+476 compose (its
+# postcheck refuses unless the facebook branch and the legacy delegation
+# are both present). On an earlier state the anchor is absent and the
+# file refuses rather than half-closing the gate.
+1364 requires 388 467 472 476

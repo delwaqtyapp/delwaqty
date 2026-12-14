@@ -28,13 +28,23 @@ final requireProviderDocumentsProvider = FutureProvider<bool>((ref) async {
 });
 
 /// Which signup/login buttons the server currently offers
-/// (platform_settings.feature_flags.auth_methods). Defaults to Google only,
-/// so any failure never shows a method that may be off.
+/// (platform_settings.feature_flags.auth_methods).
+///
+/// EVERY METHOD DEFAULTS TO FALSE (1364), and the reason is that an unknown answer is not an
+/// answer. If the RPC fails, returns something that is not a map, or omits a key, the server has
+/// told us nothing - so this class says nothing is available and the UI recommends nothing. It
+/// used to default google to true and read an omitted key as true, which turned every failure into
+/// a recommendation to sign up with Google, and the server would then refuse that sign-up.
+///
+/// This class describes SIGN-UP availability. Sign-in is not gated by it and must not be: an
+/// existing Google account still signs in when the RPC failed, because before_user_created only
+/// runs when a user is created. The welcome page's Google button therefore stays unconditional;
+/// do not gate it on this class.
 class AuthMethods {
   const AuthMethods({
     this.email = false,
     this.facebook = false,
-    this.google = true,
+    this.google = false,
   });
   final bool email;
   final bool facebook;
@@ -48,7 +58,7 @@ final authMethodsProvider = FutureProvider<AuthMethods>((ref) async {
     return AuthMethods(
       email: r['email'] == true,
       facebook: r['facebook'] == true,
-      google: r['google'] != false,
+      google: r['google'] == true,
     );
   } catch (_) {
     return const AuthMethods();

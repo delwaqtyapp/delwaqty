@@ -99,8 +99,11 @@ CREATE FUNCTION t941x.free_delivery() RETURNS boolean
   LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $w$
   SELECT public.referral_free_delivery_enabled()
 $w$;
-GRANT USAGE ON SCHEMA t941x TO authenticated;
-GRANT EXECUTE ON FUNCTION t941x.status(), t941x.register(text), t941x.code(), t941x.free_delivery() TO authenticated;
+-- service_role too: section C reads status between fixture inserts it writes
+-- as service_role, and a wrapper only authenticated can reach would fail
+-- there with permission denied for schema t941x (CI caught exactly that).
+GRANT USAGE ON SCHEMA t941x TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION t941x.status(), t941x.register(text), t941x.code(), t941x.free_delivery() TO authenticated, service_role;
 DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   v_driver uuid; v_paid numeric;
   v_res jsonb; v_oid uuid; v_n int; i int; v_loop_inv uuid;

@@ -271,7 +271,7 @@ lib/l10n/app_ar.arb:5397:1b4cc62a9dc08c492a59de9861170706cb5fa542
 lib/l10n/app_ar.arb:5398:1cd586e3c9bbcbe93ce9c8bab37240a13bab938a
 lib/l10n/app_ar.arb:5399:177c7d88857fb02a195f6492d6d903b03f297d5d
 lib/l10n/app_ar.arb:5400:1f2b940b79569d38c9eb173bb822252d96588a25
-lib/l10n/app_ar.arb:5401:ccd28520ed041d054a9f3673e075671072b9e92e
+lib/l10n/app_ar.arb:5444:2595272f1afe9b853e42da29404c34b8f040f0d4
 lib/l10n/app_en.arb:5650:4d0f6b2c8e10adef539aa7da3f1db5cb1a097eaf
 lib/l10n/app_en.arb:5651:817498d5d38a172ec5fc5e3b5eefd07eb12f0bc6
 lib/l10n/app_en.arb:5652:af14c2061c6e1981e605300d166454a52a5821f2
@@ -320,7 +320,7 @@ lib/l10n/app_en.arb:5694:30795ba3a404bcca80022a7c9351560721f7768c
 lib/l10n/app_en.arb:5695:e36c6c65964a55377af91a23a4b9da4ce904f5a9
 lib/l10n/app_en.arb:5696:097bb0f66a3cdd7901b115e1504eaa87885463fa
 lib/l10n/app_en.arb:5697:823ac350b7234d56f69a6e07d631b2a1b41abd57
-lib/l10n/app_en.arb:5698:404a766bb5f739f0b9b51ac9dcf975c4a0bb92e4
+lib/l10n/app_en.arb:5751:f64cf0c7f67793fdc96dcaa2a732deb03f70273e
 lib/l10n/app_localizations.dart:24717:7c6eb7f4130561af47abf0f4bcc65fc036173a60
 lib/l10n/app_localizations.dart:24720:35596c589f61af331077387cca1f447fbc561c29
 lib/l10n/app_localizations.dart:24721:1af5e929dd864cb7b648829a564dcf0ec660d100
@@ -618,3 +618,15 @@ lib/l10n/app_localizations.dart:21929:a6bec22e2538a06cc6cd8669458eaeb1e019d3a8
 lib/l10n/app_localizations.dart:21930:5e719ff4440a8d7b32e62c29da36402f05b4380c
 lib/l10n/app_localizations_en.dart:11839:ac63954ed97d2b55f9f4e448ecf893f9a7ff9574
 lib/l10n/app_localizations_ar.dart:11720:f6d31a857d7494d3f62075db3f63b8d9cfa5956a
+lib/features/admin/shop_type_requests/domain/shop_type_request.dart:129:98cfd792c6a07624a2910bb875ee0cff26e3d6b7
+lib/features/admin/presentation/widgets/shop_type_label.dart:7:f611f37ece25817e9a8bbc899729002df8f0489b
+lib/features/admin/presentation/widgets/shop_type_label.dart:31:919037ad7d92297669fcc767e69d1c1a8cce3b2c
+lib/features/admin/presentation/widgets/shop_type_label.dart:73:289202143d2fa24915127eee1f4ea0b2ed1c47c8
+lib/l10n/app_ar.arb:5445:4590a74799a3cac0b361a67d0deccc7454b626c2
+lib/l10n/app_en.arb:5752:a468b371a18ac75e6d1c5b77f08be0689319bfea
+lib/l10n/app_localizations.dart:25197:1faacb1f01b026bd09280245ffe70e9e20915c73
+lib/l10n/app_localizations.dart:25200:8cf835b706d73dd9fd7fe9e8f0d8b432dfaa60a2
+lib/l10n/app_localizations.dart:25201:4d1b01fc84d2457c1938be3d777aef0f8fe50e1a
+lib/l10n/app_localizations_ar.dart:13584:8752afbadcfa7ee9900e055543b9aa66d3aecb54
+lib/l10n/app_localizations_en.dart:13759:0d67c4a9344765dded9240d6b305bd21f8434f1c
+test/features/admin/shop_type_requests/shop_type_request_entity_test.dart:118:7a5ff0cd5e01df9744dcd66d6388335544544d95

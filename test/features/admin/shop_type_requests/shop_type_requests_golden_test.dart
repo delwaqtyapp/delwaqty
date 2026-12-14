@@ -149,7 +149,7 @@ void main() {
       await tester.tap(find.byKey(const Key('shopTypeApprove-req-1')));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.byKey(const Key('shopTypeOption-pharmacy')),
+        find.byKey(const Key('shopTypeOption-perfumes')),
         120,
         scrollable: find
             .descendant(
@@ -158,7 +158,7 @@ void main() {
             )
             .last,
       );
-      await tester.tap(find.byKey(const Key('shopTypeOption-pharmacy')));
+      await tester.tap(find.byKey(const Key('shopTypeOption-perfumes')));
       await tester.pumpAndSettle();
       await expectLater(
         find.byType(AlertDialog),

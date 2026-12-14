@@ -96,13 +96,13 @@ void main() {
         'request_id': '11111111-1111-1111-1111-111111111111',
         'status': 'approved',
         'merchant_id': '22222222-2222-2222-2222-222222222222',
-        'type': 'pharmacy',
+        'type': 'perfumes',
       });
 
       expect(result.requestId, '11111111-1111-1111-1111-111111111111');
       expect(result.status, ShopTypeRequestStatus.approved);
       expect(result.merchantId, '22222222-2222-2222-2222-222222222222');
-      expect(result.type, 'pharmacy');
+      expect(result.type, 'perfumes');
     });
   });
 

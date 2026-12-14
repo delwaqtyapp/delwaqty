@@ -176,7 +176,7 @@ void main() {
     expect(confirm.onPressed, isNull);
     expect(find.text(l10n.shopTypePickTypeRequired), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('shopTypeOption-pharmacy')));
+    await tester.tap(find.byKey(const Key('shopTypeOption-grocery')));
     await settle(tester);
 
     final confirmAfter = tester.widget<FilledButton>(
@@ -204,10 +204,10 @@ void main() {
 
     await tester.tap(find.byKey(const Key('shopTypeApprove-req-1')));
     await settle(tester);
-    await tester.enterText(find.byKey(const Key('shopTypeSearch')), 'صيد');
+    await tester.enterText(find.byKey(const Key('shopTypeSearch')), 'عط');
     await settle(tester);
 
-    expect(find.byKey(const Key('shopTypeOption-pharmacy')), findsOneWidget);
+    expect(find.byKey(const Key('shopTypeOption-perfumes')), findsOneWidget);
     expect(find.byKey(const Key('shopTypeOption-grocery')), findsNothing);
   });
 
@@ -218,7 +218,7 @@ void main() {
       pages: {
         'pending:0': [pendingRequest()],
       },
-      decideError: PostgrestException(message: 'Not a cashier type: pharmacy'),
+      decideError: PostgrestException(message: 'Not a cashier type: grocery'),
     );
     final l10n = await pumpPage(tester, fake);
 

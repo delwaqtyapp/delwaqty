@@ -8879,6 +8879,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Pick your delivery location to see the fee';
 
   @override
+  String get deliveryFeeUpdatedReviewTotal =>
+      'The delivery fee changed. Please review the new total, then place your order.';
+
+  @override
   String get merchantMinOrderHelper =>
       'The lowest order value the shop accepts.';
 

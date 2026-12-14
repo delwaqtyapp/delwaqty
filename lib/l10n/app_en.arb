@@ -3183,6 +3183,7 @@
   "deliveryFeeCalculating": "Calculating delivery fee…",
   "deliveryFeeUnavailable": "Couldn't calculate the delivery fee",
   "deliveryFeePickLocation": "Pick your delivery location to see the fee",
+  "deliveryFeeUpdatedReviewTotal": "The delivery fee changed. Please review the new total, then place your order.",
   "merchantMinOrderHelper": "The lowest order value the shop accepts.",
   "@merchantMinOrderHelper": {
     "description": "Merchant storefront: min order helper"

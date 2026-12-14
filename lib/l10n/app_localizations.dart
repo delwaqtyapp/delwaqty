@@ -16657,6 +16657,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pick your delivery location to see the fee'**
   String get deliveryFeePickLocation;
+
+  /// No description provided for @deliveryFeeUpdatedReviewTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'The delivery fee changed. Please review the new total, then place your order.'**
+  String get deliveryFeeUpdatedReviewTotal;
   /// Merchant storefront: min order helper
   ///
   /// In en, this message translates to:

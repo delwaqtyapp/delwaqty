@@ -8799,6 +8799,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get deliveryFeePickLocation => 'اختر موقع التوصيل لعرض الرسوم';
 
   @override
+  String get deliveryFeeUpdatedReviewTotal =>
+      'اتغيّرت رسوم التوصيل. راجع الإجمالي الجديد وبعدين أكّد الطلب.';
+
+  @override
   String get merchantMinOrderHelper => 'أقل قيمة طلب المتجر بيقبلها.';
 
   @override

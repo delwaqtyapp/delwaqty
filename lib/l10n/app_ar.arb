@@ -3091,6 +3091,7 @@
   "deliveryFeeCalculating": "جارٍ حساب رسوم التوصيل…",
   "deliveryFeeUnavailable": "تعذر حساب رسوم التوصيل",
   "deliveryFeePickLocation": "اختر موقع التوصيل لعرض الرسوم",
+  "deliveryFeeUpdatedReviewTotal": "اتغيّرت رسوم التوصيل. راجع الإجمالي الجديد وبعدين أكّد الطلب.",
   "merchantMinOrderHelper": "أقل قيمة طلب المتجر بيقبلها.",
   "@merchantMinOrderHelper": {
     "description": "Merchant storefront: min order helper"

@@ -9,8 +9,11 @@
 -- dead code. The guard now counts only true evidence: a verified arrival,
 -- or a recorded acceptance/arrival distance or position.
 --
--- This file runs both rollbacks (1339 first - its doors and views sit on
--- 1338's table - then 1338) against a database whose only ride carries
+-- This file runs the rollbacks in chain order (1386 first - it patches
+-- both refusal bodies this chain installs, and its rollback restores the
+-- 1384 bodies; then 1384, whose rollback restores the bodies 1339's
+-- rollback pins; then 1339, whose doors and views sit on 1338's table;
+-- then 1338) against a database whose only ride carries
 -- the column defaults: verified false, no distances, no positions. That
 -- ride is the counter-case: with the old guard the 1338 rollback refuses
 -- here and this file fails; with the fixed guard the undo completes. The

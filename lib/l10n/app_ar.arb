@@ -2556,41 +2556,17 @@
   "uploadProductPhoto": "رفع صورة المنتج",
   "productImagesTitle": "صور المنتج",
   "productImagesCount": "{count} من {max}",
-  "@productImagesCount": {
-    "placeholders": {
-      "count": {
-        "type": "String"
-      },
-      "max": {
-        "type": "String"
-      }
-    }
-  },
+  "@productImagesCount": {"placeholders": {"count": {"type": "String"}, "max": {"type": "String"}}},
   "productImagesHint": "اضغط مطولًا واسحب لترتيب الصور. الصورة الأولى هي الرئيسية.",
   "productImagesLoadFailed": "تعذر تحميل صور هذا المنتج. أعد المحاولة قبل تعديلها.",
   "productImagesAdd": "إضافة صور",
   "productImagesMainBadge": "رئيسية",
   "productImagesRemove": "حذف الصورة",
   "productImagesLimit": "يمكنك إضافة حتى {max} صور لكل منتج.",
-  "@productImagesLimit": {
-    "placeholders": {
-      "max": {
-        "type": "String"
-      }
-    }
-  },
+  "@productImagesLimit": {"placeholders": {"max": {"type": "String"}}},
   "productImagesFormats": "JPG أو PNG أو WebP، حتى 5 ميجا للصورة. يتم تصغير الصور تلقائيًا لتحميل أسرع على الهواتف القديمة.",
   "productGalleryPhotoLabel": "صورة {n} من {total}",
-  "@productGalleryPhotoLabel": {
-    "placeholders": {
-      "n": {
-        "type": "String"
-      },
-      "total": {
-        "type": "String"
-      }
-    }
-  },
+  "@productGalleryPhotoLabel": {"placeholders": {"n": {"type": "String"}, "total": {"type": "String"}}},
   "toggleProductAvailability": "تغيير حالة التوفر",
   "startOrderDelivery": "بدء التوصيل للعميل",
   "orderCustomerPhone": "هاتف العميل",
@@ -3372,12 +3348,8 @@
   "returnCashBackHint": "سعر البضاعة: {goods} ج.م. تكلفة التوصيل الأصلي ({delivery} ج.م) لا تُسترد، وتُخصم تكلفة توصيل الإرجاع من المبلغ المسترد.",
   "@returnCashBackHint": {
     "placeholders": {
-      "goods": {
-        "type": "String"
-      },
-      "delivery": {
-        "type": "String"
-      }
+      "goods": {"type": "String"},
+      "delivery": {"type": "String"}
     }
   },
   "returnFoodNotAllowed": "لا يمكن إرجاع الطعام والشراب.",
@@ -4392,44 +4364,17 @@
   "capEditorLoadFailedTitle": "مقدرناش نحمّل الصلاحيات",
   "capEditorLoadFailedBody": "اتأكد من النت وحاول تاني.",
   "capEditorScopeArea": "التغييرات هتتطبق على: {area}",
-  "@capEditorScopeArea": {
-    "placeholders": {
-      "area": {
-        "type": "String"
-      }
-    }
-  },
+  "@capEditorScopeArea": {"placeholders": {"area": {"type": "String"}}},
   "capEditorScopeAll": "التغييرات هتتطبق في كل المناطق",
   "capEditorSave": "حفظ التغييرات ({count})",
-  "@capEditorSave": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@capEditorSave": {"placeholders": {"count": {"type": "int"}}},
   "capEditorSaveNone": "مفيش تغييرات",
   "capEditorDiscard": "تجاهل",
   "capEditorSaved": "اتحدّثت الصلاحيات",
   "capEditorPartial": "{failed} من {total} تغييرات اترفضت. الباقي اتحفظ.",
-  "@capEditorPartial": {
-    "placeholders": {
-      "failed": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
+  "@capEditorPartial": {"placeholders": {"failed": {"type": "int"}, "total": {"type": "int"}}},
   "capEditorPending": "{count} لسه متحفظتش",
-  "@capEditorPending": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@capEditorPending": {"placeholders": {"count": {"type": "int"}}},
   "capEditorLeaveTitle": "تخرج من غير حفظ؟",
   "capEditorLeaveBody": "التغييرات اللي لسه متحفظتش هتضيع.",
   "capEditorLeaveYes": "اخرج",
@@ -5349,13 +5294,7 @@
   "supplyReceiptsRefreshFailed": "آخر تحديث فشل. اللي ظاهر هو آخر قراءة ناجحة.",
   "supplyReceiptsPayerCounter": "كاشير",
   "supplyReceiptsCaptainName": "كابتن {name}",
-  "@supplyReceiptsCaptainName": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
+  "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},
   "adminPayoutCapsUnknown": "تعذر قراءة حد السحب، لذا فإن حد هذه الموافقة غير معروف.",
   "reversalReasonRequired": "سبب إلغاء الرفض (مطلوب)",
   "@reversalReasonRequired": {
@@ -5375,32 +5314,11 @@
   "remittanceExtUnauthenticated": "سجّل دخولك تانى وحاول مرة أخرى.",
   "remittanceExtFailed": "حصلت مشكلة وما اتنفذش الطلب. حاول مرة أخرى.",
   "remittanceDueOverdue": "الميعاد كان {due} وعدى",
-  "@remittanceDueOverdue": {
-    "placeholders": {
-      "due": {
-        "type": "String"
-      }
-    }
-  },
+  "@remittanceDueOverdue": {"placeholders": {"due": {"type": "String"}}},
   "remittanceDueBy": "التسليم قبل {due}",
-  "@remittanceDueBy": {
-    "placeholders": {
-      "due": {
-        "type": "String"
-      }
-    }
-  },
+  "@remittanceDueBy": {"placeholders": {"due": {"type": "String"}}},
   "remittanceDueByMinutes": "التسليم قبل {due} · باقى {minutes} دقيقة",
-  "@remittanceDueByMinutes": {
-    "placeholders": {
-      "due": {
-        "type": "String"
-      },
-      "minutes": {
-        "type": "int"
-      }
-    }
-  },
+  "@remittanceDueByMinutes": {"placeholders": {"due": {"type": "String"}, "minutes": {"type": "int"}}},
   "remittanceExtGrantConfirmTitle": "الموافقة على تمديد ساعة؟",
   "remittanceExtRequestConfirmTitle": "طلب تمديد ساعة من المحل؟",
   "remittanceExtGrantConfirmBody": "الكابتن هياخد ساعة زيادة على ميعاد تسليم الكاش. الميعاد الجديد هيظهر هنا بعد الموافقة.",
@@ -5413,21 +5331,9 @@
   "remittanceCashMerchantHint": "الكابتن يسلّم الكاش فى ساعتين. لو طلب ساعة زيادة، الموافقة منك هنا قبل ما الميعاد يعدى.",
   "remittanceCashDriverHint": "سلّم كاش المحل فى ساعتين. لو محتاج ساعة زيادة، اطلبها من المحل قبل ما الميعاد يعدى.",
   "remittanceCaptainName": "الكابتن: {name}",
-  "@remittanceCaptainName": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
+  "@remittanceCaptainName": {"placeholders": {"name": {"type": "String"}}},
   "remittanceShopName": "المحل: {name}",
-  "@remittanceShopName": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
+  "@remittanceShopName": {"placeholders": {"name": {"type": "String"}}},
   "remittanceOverdueMerchant": "الميعاد عدى، فمفيش تمديد. الكابتن مش هياخد شغل جديد لحد ما يسلّم.",
   "remittanceOverdueDriver": "الميعاد عدى، فمفيش تمديد. سلّم الكاش للمحل عشان ترجع تاخد شغل.",
   "remittanceExtNotRequested": "الكابتن ما طلبش تمديد على الالتزام ده.",
@@ -5615,20 +5521,8 @@
   "adminMpEvidenceEscalatedAt": "وقت التصعيد",
   "adminMpEvidenceNotifications": "إشعارات وصلت التاجر",
   "adminMpEvidenceDistanceKm": "{value} كم",
-  "@adminMpEvidenceDistanceKm": {
-    "placeholders": {
-      "value": {
-        "type": "String"
-      }
-    }
-  },
+  "@adminMpEvidenceDistanceKm": {"placeholders": {"value": {"type": "String"}}},
   "adminMpEvidenceDistanceM": "{value} متر",
-  "@adminMpEvidenceDistanceM": {
-    "placeholders": {
-      "value": {
-        "type": "String"
-      }
-    }
-  },
+  "@adminMpEvidenceDistanceM": {"placeholders": {"value": {"type": "String"}}},
   "pharmacyLicenseAdminVersionChanged": "الإثبات اتغيّر بعد ما شفته — راجعه من جديد قبل ما تقرر"
 }

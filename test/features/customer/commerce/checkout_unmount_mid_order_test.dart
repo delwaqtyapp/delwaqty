@@ -161,6 +161,13 @@ void main() {
           cartProvider.overrideWith(() => cart),
           multiStoreCartEnabledProvider.overrideWith((ref) async => true),
           orderRepositoryProvider.overrideWithValue(orderRepo),
+          // 1383: the Place Order bar confirms the quoted total, so the
+          // button only reads Place Order once every store's fee quote
+          // has landed. This test's subject is the D5 unmount clearing,
+          // so the quote is stubbed settled, as in the other checkout
+          // tests; without it the dead test backend fails the quote and
+          // the bar shows Retry instead.
+          deliveryFeeQuoteProvider.overrideWith((ref, quote) async => 10),
         ],
         child: const MaterialApp(
           locale: Locale('en'),

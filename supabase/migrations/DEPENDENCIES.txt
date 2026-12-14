@@ -384,6 +384,28 @@
 # header.
 1361 requires 550
 
+# 1380 replaces the 1266 create_topup_request body and re-pins it (pre-image
+# 4589 / 0a048a545c7ef0b2547711941024eec5); the customer refusal reads
+# public.users.role the way 794 reads it, and the direct-INSERT door is
+# closed by dropping the 798 topup_owner_insert policy (pinned as the
+# pre-image) and revoking INSERT from authenticated, anon and PUBLIC.
+# Number issued by the acting DB keeper 2026-12-14 (DB-KEEPER-LEDGER.md).
+1380 requires 1266 794 798
+
+# 1381 replaces the 796 cashier_create_shop body and re-pins it (pre-image
+# 4d431d7a1ef120029ee7a5127b4af2ef / 2570); the type gate calls the
+# is_cashier_type body 1207 installed, and the admin list/decide scope
+# helpers mirror 1035's declared deps (356/655). Number issued by the
+# acting DB keeper 2026-12-14 (DB-KEEPER-LEDGER.md).
+1381 requires 796 1207 356 655
+
+# 1386 anchor-patches both captain_report_customer_refused bodies the chain
+# leaves live (1338's 2-arg body; 1338's 3-arg body as 1339's replace leaves
+# it) to report captain_fee_paid / captain_fee_held, and reads the
+# refusal_fee_collection column 1338 adds for the ALREADY_REPORTED answer.
+# Its pre-pins refuse any other body, so on a target without 1339 the 3-arg
+# pin refuses rather than patching a body that still books 'trip'.
+1386 requires 1338 1339
 # 1385 qualifies the _cashier_keys license-key default with its schema
 # (extensions.gen_random_bytes); 340 created the table with the
 # unqualified form and is applied on production, so the fix rides a new

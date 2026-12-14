@@ -1,9 +1,12 @@
 -- Run after 796. Synthetic fixtures, rolled back. DISPOSABLE-DATABASE-ONLY.
 --
 -- cashier_create_shop is the only way an account names its own shop, and the
--- till's whole linking path rests on four promises: one shop per account, the
--- same id on a retry, pending and closed so no customer can see it, and no shop
--- at all for an account the platform has suspended.
+-- till's whole linking path rests on five promises: one shop per account, the
+-- same id on a retry, pending and closed so no customer can see it, no shop
+-- at all for an account the platform has suspended, and a type the cashier
+-- is not sold for refused by name - never silently stored as 'general'
+-- (the shop-types alignment; the full type matrix lives in
+-- shop_types_alignment_test.sql).
 --
 -- Every expected refusal asserts the intended reason, not just "an error".
 --
@@ -95,7 +98,9 @@ BEGIN
     '796 j: the refused call still created a shop';
 END $$;
 
--- 6: an unknown type falls back instead of failing the whole call
+-- 6: an unknown type is refused by name and creates nothing. The silent
+-- fallback to 'general' this section used to pin hid every mis-typed shop;
+-- the alignment migration replaces it with a loud TYPE_NOT_CASHIER.
 SET LOCAL ROLE authenticated;
 DO $$
 DECLARE
@@ -105,18 +110,16 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
 
   r := public.cashier_create_shop('محل', 'not_a_real_type');
-  ASSERT (r->>'ok')::boolean, '796 k: an unknown type failed the whole call: ' || r::text;
-  PERFORM set_config('z796.other_shop', r->>'shop_id', true);
+  ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'TYPE_NOT_CASHIER',
+    '796 k: an unknown type was not refused loudly: ' || r::text;
 END $$;
 RESET ROLE;
 
 DO $$
-DECLARE
-  v_type text;
 BEGIN
-  SELECT type INTO v_type FROM public.merchants
-   WHERE id = current_setting('z796.other_shop')::uuid;
-  ASSERT v_type = 'general', '796 l: an unknown type must fall back to general, got ' || coalesce(v_type, 'null');
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchants
+                      WHERE owner_user_id = current_setting('z796.other')::uuid),
+    '796 l: the refused type still created a shop';
 END $$;
 
 -- 7: a suspended account names nothing

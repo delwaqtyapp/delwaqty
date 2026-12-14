@@ -1,7 +1,8 @@
 using System;
-using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
+using Delwaqty.Pos.Core.Accounts;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -10,7 +11,10 @@ namespace Delwaqty.Pos.Wpf
     /// merchant is a standalone buyer: the till sells on the device and uploads
     /// nothing. This asks for the two things the platform needs - the shop name
     /// (it is what the receipt prints) and its type - calls cashier_create_shop,
-    /// and lets the caller re-resolve the shop.
+    /// and lets the caller re-resolve the shop. A shop whose activity is not in
+    /// the list writes it instead: cashier_create_shop_with_type_request creates
+    /// the shop as 'general' so it can sell, and records the written activity
+    /// as a type request for the admin to approve.
     ///
     /// "بعدين" is a real choice, not a dead end: the till still opens, the badge
     /// says it is not linked, and the same screen comes back next launch. Nothing
@@ -20,6 +24,10 @@ namespace Delwaqty.Pos.Wpf
     {
         private readonly AccountContext _accounts;
         private bool _busy;
+        // Set when the shop was created through the type-request path: the
+        // window stays open one beat so the owner reads that the request was
+        // recorded, and the create button becomes the way out.
+        private bool _done;
 
         /// <summary>
         /// The shop id cashier_create_shop answered with. The caller uses THIS instead
@@ -39,40 +47,32 @@ namespace Delwaqty.Pos.Wpf
             // ShowDialog would return, and the completion below would set DialogResult
             // on a closed window, which throws on the UI thread and takes the till down.
             Closing += (s, e) => { if (_busy) e.Cancel = true; };
-            TypeBox.ItemsSource = ShopTypes;
+            TypeBox.ItemsSource = ShopTypes.All;
             TypeBox.SelectedIndex = 0;
             NameBox.Focus();
         }
 
-        /// <summary>The shop types the cashier is sold for; the server maps anything
-        /// else to 'general'. Value = merchants.type, label = what the shop reads.</summary>
-        public sealed class ShopType
-        {
-            public string Value { get; set; }
-            public string Label { get; set; }
-            public override string ToString() { return Label; }
-        }
+        // The type list itself lives in Delwaqty.Pos.Core.Accounts.ShopTypes,
+        // pinned by ShopTypesTests against the server's is_cashier_type.
 
-        private static readonly List<ShopType> ShopTypes = new List<ShopType>
+        private void TypeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            new ShopType { Value = "grocery", Label = "بقالة" },
-            new ShopType { Value = "supermarket", Label = "سوبر ماركت" },
-            new ShopType { Value = "restaurant", Label = "مطعم" },
-            new ShopType { Value = "cafe", Label = "كافيه" },
-            new ShopType { Value = "bakery", Label = "مخبز" },
-            new ShopType { Value = "sweets", Label = "حلواني" },
-            new ShopType { Value = "butcher", Label = "جزارة" },
-            new ShopType { Value = "vegetables", Label = "خضار وفاكهة" },
-            new ShopType { Value = "dairy", Label = "ألبان" },
-            new ShopType { Value = "spices", Label = "عطارة" },
-            new ShopType { Value = "juice_shop", Label = "عصير" },
-            new ShopType { Value = "general", Label = "محل عام" },
-            new ShopType { Value = "other", Label = "حاجة تانية" },
-        };
+            var type = TypeBox.SelectedItem as ShopType;
+            var asking = type != null && type.IsTypeRequest;
+            RequestLabel.Visibility = asking ? Visibility.Visible : Visibility.Collapsed;
+            RequestBorder.Visibility = asking ? Visibility.Visible : Visibility.Collapsed;
+            if (asking) RequestBox.Focus();
+        }
 
         private async void Create_Click(object sender, RoutedEventArgs e)
         {
             if (_busy) return;
+            if (_done)
+            {
+                DialogResult = true;
+                Close();
+                return;
+            }
             var name = (NameBox.Text ?? "").Trim();
             if (name.Length < 2)
             {
@@ -81,6 +81,14 @@ namespace Delwaqty.Pos.Wpf
                 return;
             }
             var type = TypeBox.SelectedItem as ShopType;
+            var asking = type != null && type.IsTypeRequest;
+            var requested = (RequestBox.Text ?? "").Trim();
+            if (asking && requested.Length < 2)
+            {
+                MessageText.Text = "اكتب نوع نشاطك (حرفين على الأقل).";
+                RequestBox.Focus();
+                return;
+            }
             _busy = true;
             CreateButton.IsEnabled = false;
             LaterButton.IsEnabled = false;
@@ -88,7 +96,9 @@ namespace Delwaqty.Pos.Wpf
             string error;
             try
             {
-                var made = await _accounts.CreateShopAsync(name, type == null ? "general" : type.Value);
+                var made = asking
+                    ? await _accounts.CreateShopWithTypeRequestAsync(name, requested)
+                    : await _accounts.CreateShopAsync(name, type == null ? "general" : type.Value);
                 CreatedShopId = made == null ? null : made.ShopId;
                 error = made == null ? "UNEXPECTED_ANSWER" : made.Error;
             }
@@ -104,6 +114,19 @@ namespace Delwaqty.Pos.Wpf
             }
             if (error == null)
             {
+                if (asking)
+                {
+                    // The shop exists and can sell; the written activity is a
+                    // request now, not a type. Say so before closing, so the
+                    // owner is not left thinking the type was stored as-is.
+                    _done = true;
+                    MessageText.Text = "متجرك اتعمل وبيقدر يبيع دلوقتي. طلب نوع «" + requested +
+                        "» وصل للإدارة، وهيتفعّل على متجرك بعد الموافقة.";
+                    CreateButton.Content = "تمام";
+                    LaterButton.Visibility = Visibility.Collapsed;
+                    CreateButton.Focus();
+                    return;
+                }
                 DialogResult = true;
                 Close();
                 return;
@@ -120,6 +143,10 @@ namespace Delwaqty.Pos.Wpf
                 return "اكتب اسم المتجر (حرفين على الأقل).";
             if (reason.IndexOf("ACCOUNT_NOT_ACTIVE", StringComparison.Ordinal) >= 0)
                 return "الحساب مش مفعّل. كلّم الدعم.";
+            if (reason.IndexOf("TYPE_NOT_CASHIER", StringComparison.Ordinal) >= 0)
+                return "نوع النشاط ده مش متاح للكاشير. اختار نوع تاني من القائمة أو «حاجة تانية».";
+            if (reason.IndexOf("REQUESTED_TYPE_REQUIRED", StringComparison.Ordinal) >= 0)
+                return "اكتب نوع نشاطك (حرفين على الأقل).";
             return "تعذر إنشاء المتجر. اتأكد إن النت شغال وجرّب تاني، أو اضغط «بعدين».";
         }
 

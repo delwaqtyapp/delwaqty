@@ -29,7 +29,8 @@ namespace Delwaqty.Pos.Core.Accounts
         /// <summary>"حاجة تانية": not a type. The shop writes its activity and
         /// the server records a type request for admin approval; the shop
         /// itself is created as 'general' so it can sell while it waits.</summary>
-        public static readonly ShopType TypeRequest = null;
+        public static readonly ShopType TypeRequest =
+            new ShopType { Value = null, Label = "حاجة تانية", IsTypeRequest = true };
 
         public static IReadOnlyList<ShopType> CashierTypes { get; } = new List<ShopType>
         {
@@ -40,12 +41,28 @@ namespace Delwaqty.Pos.Core.Accounts
             new ShopType { Value = "bakery", Label = "مخبز" },
             new ShopType { Value = "sweets", Label = "حلواني" },
             new ShopType { Value = "butcher", Label = "جزارة" },
-            new ShopType { Value = "vegetables", Label = "خضار وفاكهة" },
+            new ShopType { Value = "meat", Label = "لحوم" },
+            new ShopType { Value = "seafood", Label = "أسماك" },
+            new ShopType { Value = "vegetables", Label = "خضار" },
+            new ShopType { Value = "fruits", Label = "فاكهة" },
             new ShopType { Value = "dairy", Label = "ألبان" },
             new ShopType { Value = "spices", Label = "عطارة" },
             new ShopType { Value = "juice_shop", Label = "عصير" },
+            new ShopType { Value = "food", Label = "أكل جاهز" },
+            new ShopType { Value = "pharmacy", Label = "صيدلية" },
+            new ShopType { Value = "electronics", Label = "إلكترونيات" },
+            new ShopType { Value = "mobile", Label = "موبايل" },
+            new ShopType { Value = "fashion", Label = "فاشون" },
+            new ShopType { Value = "clothing", Label = "ملابس" },
+            new ShopType { Value = "shoes", Label = "أحذية" },
+            new ShopType { Value = "accessories", Label = "إكسسوارات" },
+            new ShopType { Value = "perfumes", Label = "عطور" },
+            new ShopType { Value = "flowers", Label = "زهور" },
+            new ShopType { Value = "petShop", Label = "مستلزمات حيوانات" },
+            new ShopType { Value = "furniture", Label = "أثاث" },
+            new ShopType { Value = "home", Label = "أدوات منزلية" },
+            new ShopType { Value = "advertising", Label = "إعلانات" },
             new ShopType { Value = "general", Label = "محل عام" },
-            new ShopType { Value = "other", Label = "حاجة تانية" },
         };
 
         /// <summary>What the screen shows: every cashier type, then the request entry.</summary>
@@ -54,7 +71,7 @@ namespace Delwaqty.Pos.Core.Accounts
         private static IReadOnlyList<ShopType> BuildAll()
         {
             var all = new List<ShopType>(CashierTypes);
-            if (TypeRequest != null) all.Add(TypeRequest);
+            all.Add(TypeRequest);
             return all;
         }
 

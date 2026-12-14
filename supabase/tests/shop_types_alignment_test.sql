@@ -419,7 +419,7 @@ DECLARE
   v_shop uuid := current_setting('ztypes.requester_shop')::uuid;
 BEGIN
   PERFORM set_config('request.jwt.claim.sub', (SELECT requester FROM tcast)::text, true);
-  ASSERT (SELECT count(*) FROM public.shop_type_requests) = 1,
+  ASSERT (SELECT count(id) FROM public.shop_type_requests) = 1,
     'I: an owner must see exactly their own requests';
   ASSERT EXISTS (SELECT 1 FROM public.shop_type_requests WHERE merchant_id = v_shop),
     'I: the owner cannot see their own request';

@@ -42,19 +42,19 @@
 -- operator decision, not a silent drop.
 -- Agent: arrival-penalty lane
 
--- 1375 lands on top of this file: it re-emits admin_decide_merchant_penalty
+-- 1384 lands on top of this file: it re-emits admin_decide_merchant_penalty
 -- and admin_list_merchant_penalties and recreates the pending-review view,
--- so running this undo under it would restore 1338-era bodies over 1375's
+-- so running this undo under it would restore 1338-era bodies over 1384's
 -- and strand its deadline machinery on a decision door that no longer
--- knows 'escalated'. Detected first, before anything moves; 1375's sweep
+-- knows 'escalated'. Detected first, before anything moves; 1384's sweep
 -- is proof it has landed.
-DO $pre1375$
+DO $pre1384$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
               WHERE n.nspname = 'public' AND p.proname = '_merchant_penalty_ack_sweep') THEN
-    RAISE EXCEPTION '1339 rollback: 1375 is still installed (_merchant_penalty_ack_sweep); run 1375''s rollback first';
+    RAISE EXCEPTION '1339 rollback: 1384 is still installed (_merchant_penalty_ack_sweep); run 1384''s rollback first';
   END IF;
-END $pre1375$;
+END $pre1384$;
 
 DO $data_guard$
 DECLARE v_fee_rows bigint := 0; v_settled bigint := 0; v_disputed bigint := 0;

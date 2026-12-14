@@ -986,6 +986,10 @@ void main() {
     expect(parseWalletAmount('-5'), isNull);
     expect(parseWalletAmount('1e9'), isNull);
     expect(parseWalletAmount(''), isNull);
+    expect(parseWalletAmount('1,000'), 1000);
+    expect(parseWalletAmount('١٬٠٠٠'), 1000);
+    expect(parseWalletAmount('1,000,000'), 1000000);
+    expect(parseWalletAmount('12,345'), isNull);
   });
   testWidgets('customer quote acceptance sends the displayed quote and total', (
     t,

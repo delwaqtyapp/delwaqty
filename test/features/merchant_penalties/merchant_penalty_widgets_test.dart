@@ -72,7 +72,7 @@ void main() {
       // The decision is the admin's now: no acknowledgement affordance.
       expect(find.text('تأكيد الغرامة'), findsNothing);
       // But the merchant's objection is recorded on the row being
-      // decided (1375), so the objection action must stay reachable.
+      // decided (1384), so the objection action must stay reachable.
       expect(find.text('اعتراض'), findsOneWidget);
       await tester.tap(find.text('اعتراض'));
       await tester.pumpAndSettle();
@@ -234,7 +234,7 @@ void main() {
             },
           ];
         }
-        // Server contract (1375): a recorded accept answers EXECUTED.
+        // Server contract (1384): a recorded accept answers EXECUTED.
         return {'ok': true, 'code': 'EXECUTED'};
       },
       readAckTimeoutHours: () async => 12,

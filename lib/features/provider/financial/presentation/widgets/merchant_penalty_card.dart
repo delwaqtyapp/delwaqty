@@ -268,7 +268,7 @@ class _MerchantPenaltyCardState extends State<MerchantPenaltyCard> {
             ],
             // After escalation the decision is the admin's, but the
             // merchant's objection is still recorded on the row being
-            // decided (1375) - the objection action stays reachable;
+            // decided (1384) - the objection action stays reachable;
             // acknowledgement does not.
             if (penalty.state == 'escalated') ...[
               const SizedBox(height: 12),

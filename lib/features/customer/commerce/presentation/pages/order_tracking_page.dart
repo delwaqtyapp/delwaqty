@@ -50,6 +50,42 @@ bool orderTrackingShowsDriver(OrderStatus status) => const {
   OrderStatus.inTransit,
 }.contains(status);
 
+/// The dropoff handoff code and the phone-share offer show once the
+/// captain has the order: pickedUp as well as inTransit. Gating both on
+/// inTransit alone hid the recipient code (and the number-sharing choice)
+/// for the whole pickedUp step, even though the server already allows the
+/// dropoff code while the ride is matched/arrived/inTrip and the captain
+/// side offers number sharing for every live order.
+bool orderTrackingShowsHandoffAndPhoneShare(OrderStatus status) =>
+    status == OrderStatus.pickedUp || status == OrderStatus.inTransit;
+
+/// When the out-for-delivery step happened. The orders row the customer
+/// reads carries no picked-up stamp; the server stamps the linked ride's
+/// started_at and picked_up_at in the same update when the captain takes
+/// the order, and started_at is already in the columns this page selects,
+/// so it is the pickup time shown on the timeline. Null before pickup (or
+/// with no linked ride) keeps the step unstamped rather than inventing one.
+DateTime? orderTrackingOutForDeliveryTimestamp(
+  OrderStatus status,
+  DateTime? rideStartedAt,
+) => switch (status) {
+  OrderStatus.pickedUp ||
+  OrderStatus.inTransit ||
+  OrderStatus.delivered => rideStartedAt,
+  _ => null,
+};
+
+/// Timeline stamps are read from TIMESTAMPTZ columns, so Dart hands them
+/// over as UTC values, while the customer reads the timeline in device
+/// time. Convert to local before formatting, or Cairo sees every step two
+/// hours behind and the date flips near midnight.
+String orderTrackingFormatTimestamp(DateTime dt) {
+  final local = dt.toLocal();
+  final hour = local.hour.toString().padLeft(2, '0');
+  final minute = local.minute.toString().padLeft(2, '0');
+  return '${local.day}/${local.month}/${local.year} $hour:$minute';
+}
+
 /// Live refresh runs while the order can still change; delivered and
 /// cancelled are terminal, so polling them would only burn battery/data.
 bool orderTrackingNeedsLiveRefresh(OrderStatus? status) =>
@@ -124,7 +160,7 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
                   _DriverSection(orderId: order.id),
                   const SizedBox(height: AppSpacing.d16),
                 ],
-                if (order.status == OrderStatus.inTransit) ...[
+                if (orderTrackingShowsHandoffAndPhoneShare(order.status)) ...[
                   DeliveryHandoffButton(orderId: order.id, pickup: false),
                   const SizedBox(height: AppSpacing.d16),
                 ],
@@ -149,7 +185,7 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
                       ref.invalidate(_orderFutureProvider(widget.orderId)),
                 ),
                 const SizedBox(height: 24),
-                if (order.status == OrderStatus.inTransit)
+                if (orderTrackingShowsHandoffAndPhoneShare(order.status))
                   PhoneSharePrompt(orderId: order.id),
                 OrderChatButtons(order: order),
                 // Cash handoff (migration 392): after the captain collected
@@ -210,19 +246,23 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
   }
 }
 
-class _TimelineSection extends StatelessWidget {
+class _TimelineSection extends ConsumerWidget {
   const _TimelineSection({required this.order, required this.pulseAnimation});
 
   final Order order;
   final Animation<double> pulseAnimation;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    final steps = _buildSteps(l10n, order);
+    final linked = ref.watch(orderDeliveryRideProvider(order.id)).value;
+    final ride = linked == null
+        ? null
+        : ref.watch(deliveryTripStreamProvider(linked.id)).value;
+    final steps = _buildSteps(l10n, order, ride?.startedAt);
     final currentStatusIndex = _getCurrentStepIndex(order.status);
 
     return AnimatedFadeIn(
@@ -301,7 +341,11 @@ class _TimelineSection extends StatelessWidget {
     );
   }
 
-  List<_TimelineStepData> _buildSteps(AppLocalizations l10n, Order order) {
+  List<_TimelineStepData> _buildSteps(
+    AppLocalizations l10n,
+    Order order,
+    DateTime? rideStartedAt,
+  ) {
     return [
       _TimelineStepData(
         title: l10n.orderConfirmed,
@@ -325,6 +369,10 @@ class _TimelineSection extends StatelessWidget {
         title: l10n.outForDelivery,
         icon: Icons.local_shipping_outlined,
         filledIcon: Icons.local_shipping,
+        timestamp: orderTrackingOutForDeliveryTimestamp(
+          order.status,
+          rideStartedAt,
+        ),
       ),
       _TimelineStepData(
         title: l10n.delivered,
@@ -465,11 +513,7 @@ class _TimelineStep extends StatelessWidget {
     );
   }
 
-  String _formatTimestamp(DateTime dt) {
-    final hour = dt.hour.toString().padLeft(2, '0');
-    final minute = dt.minute.toString().padLeft(2, '0');
-    return '${dt.day}/${dt.month}/${dt.year} $hour:$minute';
-  }
+  String _formatTimestamp(DateTime dt) => orderTrackingFormatTimestamp(dt);
 }
 
 class _TimelineStepData {

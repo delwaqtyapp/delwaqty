@@ -1,4 +1,4 @@
--- Rollback for 1375_merchant_penalty_ack_timeout_escalation.sql.
+-- Rollback for 1384_merchant_penalty_ack_timeout_escalation.sql.
 -- Restores the 1338/1339 state machine: no acknowledgement deadline, no
 -- escalation, no sweep. Rolling back reopens Q-17 (a silent merchant's
 -- penalty waits forever); it exists so the migration can be undone, not
@@ -17,7 +17,7 @@ DECLARE v_n integer;
 BEGIN
   SELECT count(*) INTO v_n FROM public.merchant_penalties WHERE state = 'escalated';
   IF v_n > 0 THEN
-    RAISE EXCEPTION '1375 rollback: % escalated penalties still await an admin decision; decide them before rolling back', v_n;
+    RAISE EXCEPTION '1384 rollback: % escalated penalties still await an admin decision; decide them before rolling back', v_n;
   END IF;
 END;
 $guard$;
@@ -501,7 +501,7 @@ BEGIN$lit$;
        WHERE p.order_id = p_order_id AND p.kind = 'cancel_after_captain_arrival';
     END IF;
 
-    -- 1375: the deadline the trigger stamped at birth, read back so the
+    -- 1384: the deadline the trigger stamped at birth, read back so the
     -- notification below names the same deadline the sweep will enforce.
     SELECT p.ack_deadline_at INTO v_ack_deadline FROM public.merchant_penalties p
      WHERE p.id = v_penalty_id;$lit$;
@@ -527,21 +527,21 @@ BEGIN
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.proname = 'merchant_cancel_order_after_arrival';
   IF v_def IS NULL THEN
-    RAISE EXCEPTION '1375 rollback: merchant_cancel_order_after_arrival is missing';
+    RAISE EXCEPTION '1384 rollback: merchant_cancel_order_after_arrival is missing';
   END IF;
   IF position('v_ack_deadline' IN v_def) = 0 THEN
-    RAISE NOTICE '1375 rollback: deadline patch already absent';
+    RAISE NOTICE '1384 rollback: deadline patch already absent';
     RETURN;
   END IF;
   v_n := (length(v_def) - length(replace(v_def, c_decl_new, ''))) / length(c_decl_new);
-  IF v_n <> 1 THEN RAISE EXCEPTION '1375 rollback: declaration anchor occurs % times (want 1)', v_n; END IF;
+  IF v_n <> 1 THEN RAISE EXCEPTION '1384 rollback: declaration anchor occurs % times (want 1)', v_n; END IF;
   v_n := (length(v_def) - length(replace(v_def, c_read_new, ''))) / length(c_read_new);
-  IF v_n <> 1 THEN RAISE EXCEPTION '1375 rollback: deadline-read anchor occurs % times (want 1)', v_n; END IF;
+  IF v_n <> 1 THEN RAISE EXCEPTION '1384 rollback: deadline-read anchor occurs % times (want 1)', v_n; END IF;
   v_n := (length(v_def) - length(replace(v_def, c_note_new, ''))) / length(c_note_new);
-  IF v_n <> 1 THEN RAISE EXCEPTION '1375 rollback: notification anchor occurs % times (want 1)', v_n; END IF;
+  IF v_n <> 1 THEN RAISE EXCEPTION '1384 rollback: notification anchor occurs % times (want 1)', v_n; END IF;
   v_new := replace(replace(replace(v_def, c_decl_new, c_decl_old), c_read_new, c_read_old), c_note_new, c_note_old);
   IF v_new = v_def THEN
-    RAISE EXCEPTION '1375 rollback: merchant_cancel_order_after_arrival body was not changed';
+    RAISE EXCEPTION '1384 rollback: merchant_cancel_order_after_arrival body was not changed';
   END IF;
   EXECUTE v_new;
 END;

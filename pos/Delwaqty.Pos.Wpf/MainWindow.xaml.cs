@@ -783,6 +783,12 @@ namespace Delwaqty.Pos.Wpf
             new LowStockWindow(_products) { Owner = this }.ShowDialog();
         }
 
+        /// <summary>1375: platform orders at the till — start preparing, scan the captain QR.</summary>
+        private void Orders_Click(object sender, RoutedEventArgs e)
+        {
+            new OrdersWindow(_sync, _state.MerchantId, EnsureSession) { Owner = this }.ShowDialog();
+        }
+
         private async void PriceChange_Click(object sender, RoutedEventArgs e)
         {
             if (!await EnsureSellingAllowedAsync()) return; // price mutation: license-gated

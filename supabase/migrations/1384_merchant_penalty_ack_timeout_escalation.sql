@@ -1,4 +1,4 @@
--- 1375: the merchant penalty acknowledgement gets a deadline, and silence
+-- 1384: the merchant penalty acknowledgement gets a deadline, and silence
 -- escalates instead of hanging forever.
 --
 -- THE OPEN QUESTION (Q-17). 1338/1339 built the founder's 2026-12-12 11:26
@@ -58,10 +58,13 @@
 -- 'outstanding'), and it does not apply itself to production - application
 -- is the DB keeper's channel, as with 1338/1339.
 --
--- Rollback: rollback/1375_merchant_penalty_ack_timeout_escalation_rollback.sql
+-- Rollback: rollback/1384_merchant_penalty_ack_timeout_escalation_rollback.sql
 -- (refuses while escalated rows exist; an admin decides them first).
 --
--- DEPENDENCIES: 1375 requires 1338 1339
+-- DEPENDENCIES: 1384 requires 1338 1339
+-- Number 1384 issued by the acting DB keeper registry (2026-12-14,
+-- #1933 comment 7711565382). The file first claimed 1375, which the
+-- applied 1375_cashier_order_status_authority holds.
 
 -- ─────────── 1. the deadline setting ───────────
 ALTER TABLE public.platform_settings
@@ -69,7 +72,7 @@ ALTER TABLE public.platform_settings
   CHECK (penalty_ack_timeout_hours BETWEEN 1 AND 720);
 
 COMMENT ON COLUMN public.platform_settings.penalty_ack_timeout_hours IS
-  '1375: hours a merchant has to acknowledge or object to a penalty before it escalates to admin review. Default 48 (team decision 2026-12-12). Changing it moves only penalties born after the change; each penalty keeps the deadline stamped at its birth.';
+  '1384: hours a merchant has to acknowledge or object to a penalty before it escalates to admin review. Default 48 (team decision 2026-12-12). Changing it moves only penalties born after the change; each penalty keeps the deadline stamped at its birth.';
 
 CREATE OR REPLACE FUNCTION public._penalty_ack_timeout_hours()
  RETURNS integer
@@ -120,7 +123,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION public.admin_set_penalty_ack_timeout(integer) IS
-  '1375: sets the merchant penalty acknowledgement deadline in hours (1..720). SETTINGS_EDIT at platform scope only (the 672/706 pair), audited; a guard trigger holds the same pair against direct table writes. Penalties already born keep the deadline stamped at their birth.';
+  '1384: sets the merchant penalty acknowledgement deadline in hours (1..720). SETTINGS_EDIT at platform scope only (the 672/706 pair), audited; a guard trigger holds the same pair against direct table writes. Penalties already born keep the deadline stamped at their birth.';
 
 REVOKE ALL ON FUNCTION public.admin_set_penalty_ack_timeout(integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_set_penalty_ack_timeout(integer) TO authenticated, postgres, service_role;
@@ -215,9 +218,9 @@ CREATE INDEX IF NOT EXISTS merchant_penalties_escalated_idx
   WHERE state = 'escalated';
 
 COMMENT ON INDEX public.merchant_penalties_pending_deadline_idx IS
-  '1375: the ack sweep queue - pending penalties by deadline, oldest first.';
+  '1384: the ack sweep queue - pending penalties by deadline, oldest first.';
 COMMENT ON INDEX public.merchant_penalties_escalated_idx IS
-  '1375: the escalated half of the admin review queue, oldest escalation first.';
+  '1384: the escalated half of the admin review queue, oldest escalation first.';
 
 -- ─────────── 3. the sweep: remind once, escalate on silence ───────────
 -- Idempotent by construction, the 1237 shape: the reminder rung stamps
@@ -362,7 +365,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION public._merchant_penalty_ack_sweep() IS
-  '1375: reminds a merchant once inside the last 12 hours of his acknowledgement deadline and escalates a penalty whose deadline passed in silence to admin review with a frozen evidence snapshot. Moves no money; idempotent by stamp and state guard.';
+  '1384: reminds a merchant once inside the last 12 hours of his acknowledgement deadline and escalates a penalty whose deadline passed in silence to admin review with a frozen evidence snapshot. Moves no money; idempotent by stamp and state guard.';
 
 REVOKE ALL ON FUNCTION public._merchant_penalty_ack_sweep() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._merchant_penalty_ack_sweep() TO postgres, service_role;
@@ -549,7 +552,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_EXECUTED',
                               'penalty_id', v_row.id, 'state', v_row.state);
   END IF;
-  -- 1375: after escalation the decision is the admin's, but the merchant's
+  -- 1384: after escalation the decision is the admin's, but the merchant's
   -- objection is still recorded - once - on the row being decided.
   IF v_row.state = 'escalated' THEN
     IF v_row.objected_at IS NOT NULL THEN
@@ -689,7 +692,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_DISPUTED',
                               'penalty_id', v_row.id, 'state', v_row.state);
   END IF;
-  -- 1375: an escalated penalty reaches this door by silence, not by
+  -- 1384: an escalated penalty reaches this door by silence, not by
   -- objection; the reject message and the audit name the route honestly.
   v_was_escalated := v_row.state = 'escalated';
 
@@ -743,7 +746,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION public.admin_decide_merchant_penalty(uuid, text, text) IS
-  '1375: the admin decision on a disputed or escalated merchant penalty. Accept executes it exactly once (captain credited, debt outstanding); reject records the decision and moves no money. Refuses non-admins, parties, out-of-scope admins, penalties still inside their acknowledgement deadline, and second decisions by name.';
+  '1384: the admin decision on a disputed or escalated merchant penalty. Accept executes it exactly once (captain credited, debt outstanding); reject records the decision and moves no money. Refuses non-admins, parties, out-of-scope admins, penalties still inside their acknowledgement deadline, and second decisions by name.';
 
 REVOKE ALL ON FUNCTION public.admin_decide_merchant_penalty(uuid, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_decide_merchant_penalty(uuid, text, text) TO authenticated, postgres, service_role;
@@ -847,7 +850,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION public.admin_list_merchant_penalties(text, integer) IS
-  '1375: the admin penalty queue by state (disputed by default; ''review'' is disputed + escalated together), region-scoped as 1339 left it, with the evidence, the merchant objection, and the escalation snapshot the decision rests on. Non-admins see an empty list.';
+  '1384: the admin penalty queue by state (disputed by default; ''review'' is disputed + escalated together), region-scoped as 1339 left it, with the evidence, the merchant objection, and the escalation snapshot the decision rests on. Non-admins see an empty list.';
 
 REVOKE ALL ON FUNCTION public.admin_list_merchant_penalties(text, integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_list_merchant_penalties(text, integer) TO authenticated, postgres, service_role;
@@ -885,7 +888,7 @@ SELECT p.id,
  WHERE p.state IN ('disputed', 'escalated');
 
 COMMENT ON VIEW public.merchant_penalties_pending_review IS
-  '1375: every merchant penalty under admin review - objected to, or escalated after the acknowledgement deadline passed in silence - with the objection or the frozen escalation evidence and how long it has waited.';
+  '1384: every merchant penalty under admin review - objected to, or escalated after the acknowledgement deadline passed in silence - with the objection or the frozen escalation evidence and how long it has waited.';
 
 REVOKE ALL ON public.merchant_penalties_pending_review FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.merchant_penalties_pending_review TO service_role;
@@ -917,7 +920,7 @@ BEGIN$lit$;
        WHERE p.order_id = p_order_id AND p.kind = 'cancel_after_captain_arrival';
     END IF;
 
-    -- 1375: the deadline the trigger stamped at birth, read back so the
+    -- 1384: the deadline the trigger stamped at birth, read back so the
     -- notification below names the same deadline the sweep will enforce.
     SELECT p.ack_deadline_at INTO v_ack_deadline FROM public.merchant_penalties p
      WHERE p.id = v_penalty_id;$lit$;
@@ -939,27 +942,27 @@ BEGIN
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.proname = 'merchant_cancel_order_after_arrival';
   IF v_def IS NULL THEN
-    RAISE EXCEPTION '1375: public.merchant_cancel_order_after_arrival does not exist; nothing to patch';
+    RAISE EXCEPTION '1384: public.merchant_cancel_order_after_arrival does not exist; nothing to patch';
   END IF;
   IF position('v_ack_deadline' IN v_def) > 0 THEN
-    RAISE NOTICE '1375: merchant_cancel_order_after_arrival already names the deadline, skipped';
+    RAISE NOTICE '1384: merchant_cancel_order_after_arrival already names the deadline, skipped';
     RETURN;
   END IF;
   v_n := (length(v_def) - length(replace(v_def, c_decl_old, ''))) / length(c_decl_old);
   IF v_n <> 1 THEN
-    RAISE EXCEPTION '1375: declaration anchor occurs % times (want 1) - body drifted, re-pin', v_n;
+    RAISE EXCEPTION '1384: declaration anchor occurs % times (want 1) - body drifted, re-pin', v_n;
   END IF;
   v_n := (length(v_def) - length(replace(v_def, c_read_old, ''))) / length(c_read_old);
   IF v_n <> 1 THEN
-    RAISE EXCEPTION '1375: deadline-read anchor occurs % times (want 1) - body drifted, re-pin', v_n;
+    RAISE EXCEPTION '1384: deadline-read anchor occurs % times (want 1) - body drifted, re-pin', v_n;
   END IF;
   v_n := (length(v_def) - length(replace(v_def, c_note_old, ''))) / length(c_note_old);
   IF v_n <> 1 THEN
-    RAISE EXCEPTION '1375: notification anchor occurs % times (want 1) - body drifted, re-pin', v_n;
+    RAISE EXCEPTION '1384: notification anchor occurs % times (want 1) - body drifted, re-pin', v_n;
   END IF;
   v_new := replace(replace(replace(v_def, c_decl_old, c_decl_new), c_read_old, c_read_new), c_note_old, c_note_new);
   IF v_new = v_def THEN
-    RAISE EXCEPTION '1375: merchant_cancel_order_after_arrival body was not changed';
+    RAISE EXCEPTION '1384: merchant_cancel_order_after_arrival body was not changed';
   END IF;
   EXECUTE v_new;
 END;
@@ -978,13 +981,13 @@ BEGIN
   -- The setting exists and reads inside its bounds.
   v_hours := public._penalty_ack_timeout_hours();
   IF v_hours IS NULL OR v_hours < 1 OR v_hours > 720 THEN
-    RAISE EXCEPTION '1375 postcheck: penalty ack timeout reads % (want 1..720)', v_hours;
+    RAISE EXCEPTION '1384 postcheck: penalty ack timeout reads % (want 1..720)', v_hours;
   END IF;
 
   -- The timer is registered.
   SELECT count(*) INTO v_job FROM cron.job WHERE jobname = 'merchant-penalty-ack-sweep' AND active;
   IF v_job <> 1 THEN
-    RAISE EXCEPTION '1375 postcheck: merchant-penalty-ack-sweep cron job missing or inactive (count %)', v_job;
+    RAISE EXCEPTION '1384 postcheck: merchant-penalty-ack-sweep cron job missing or inactive (count %)', v_job;
   END IF;
 
   BEGIN
@@ -992,15 +995,15 @@ BEGIN
       SELECT x, x::text || '@example.invalid'
         FROM unnest(ARRAY[v_mid, v_oid]) x;
     INSERT INTO public.users(id, email, role, full_name, phone)
-      SELECT x, x::text || '@example.invalid', 'customer', '1375 postcheck',
+      SELECT x, x::text || '@example.invalid', 'customer', '1384 postcheck',
              '+2010928' || lpad((row_number() over ())::text, 5, '0')
         FROM unnest(ARRAY[v_mid, v_oid]) x ON CONFLICT (id) DO NOTHING;
     INSERT INTO public.merchants(id, owner_user_id, name, status, is_open, delivery_fee, min_order,
                                  latitude, longitude)
-      VALUES (v_mid, v_mid, '1375 postcheck shop', 'active', true, 20, 20, 30.0, 31.0);
+      VALUES (v_mid, v_mid, '1384 postcheck shop', 'active', true, 20, 20, 30.0, 31.0);
     INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, status,
                               payment_status, payment_method, subtotal, delivery_fee, total_amount)
-      VALUES (v_oid, v_oid, v_mid, '1375 postcheck shop', 'cancelled',
+      VALUES (v_oid, v_oid, v_mid, '1384 postcheck shop', 'cancelled',
               'pending', 'cash', 100, 20, 120);
 
     -- The trigger stamps a deadline on a penalty born without one.
@@ -1009,16 +1012,16 @@ BEGIN
       VALUES (v_mid, v_oid, 'cancel_after_captain_arrival', 20, 15, 5, 'pending_ack')
       RETURNING id, ack_deadline_at INTO v_pid, v_deadline;
     IF v_deadline IS NULL THEN
-      RAISE EXCEPTION '1375 postcheck: a pending penalty was born with no ack deadline';
+      RAISE EXCEPTION '1384 postcheck: a pending penalty was born with no ack deadline';
     END IF;
     IF v_deadline <= now() THEN
-      RAISE EXCEPTION '1375 postcheck: a newborn penalty deadline % is not in the future', v_deadline;
+      RAISE EXCEPTION '1384 postcheck: a newborn penalty deadline % is not in the future', v_deadline;
     END IF;
 
     -- An escalated row without its stamp and evidence is unrepresentable.
     BEGIN
       UPDATE public.merchant_penalties SET state = 'escalated' WHERE id = v_pid;
-      RAISE EXCEPTION '1375 postcheck: merchant_penalties accepted an escalated row with no stamp or evidence';
+      RAISE EXCEPTION '1384 postcheck: merchant_penalties accepted an escalated row with no stamp or evidence';
     EXCEPTION WHEN check_violation THEN
       NULL;
     END;
@@ -1030,10 +1033,10 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM public.merchant_penalties
                     WHERE id = v_pid AND state = 'escalated'
                       AND escalated_at IS NOT NULL AND escalation_evidence IS NOT NULL) THEN
-      RAISE EXCEPTION '1375 postcheck: the sweep did not escalate a past-deadline penalty';
+      RAISE EXCEPTION '1384 postcheck: the sweep did not escalate a past-deadline penalty';
     END IF;
     IF EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = v_oid) THEN
-      RAISE EXCEPTION '1375 postcheck: escalation moved money (an earning row exists)';
+      RAISE EXCEPTION '1384 postcheck: escalation moved money (an earning row exists)';
     END IF;
 
     -- A second sweep is a no-op on the escalated row.
@@ -1041,12 +1044,12 @@ BEGIN
     IF (SELECT count(*) FROM public.notifications
          WHERE data->>'penalty_id' = v_pid::text
            AND data->>'event' = 'cancel_after_arrival_escalated') <> 1 THEN
-      RAISE EXCEPTION '1375 postcheck: a repeated sweep re-escalated or re-notified';
+      RAISE EXCEPTION '1384 postcheck: a repeated sweep re-escalated or re-notified';
     END IF;
 
-    RAISE EXCEPTION '1375 postcheck rollback';
+    RAISE EXCEPTION '1384 postcheck rollback';
   EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM <> '1375 postcheck rollback' THEN
+    IF SQLERRM <> '1384 postcheck rollback' THEN
       RAISE;
     END IF;
   END;

@@ -46,7 +46,7 @@ class MerchantPenaltiesAdminApi {
     int limit = 50,
   }) async {
     final result = await _call('admin_list_merchant_penalties', {
-      // Server contract (1375): 'review' reads disputed + escalated
+      // Server contract (1384): 'review' reads disputed + escalated
       // together; a null p_state would match no state at all.
       'p_state': state ?? 'review',
       'p_limit': limit,

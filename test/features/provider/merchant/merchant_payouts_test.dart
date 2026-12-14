@@ -16,6 +16,26 @@ void main() {
         expect(parsePayoutAmount(s), isNull, reason: s);
       }
     });
+    test('reads a thousands separator as thousands, not a decimal point', () {
+      expect(parsePayoutAmount('1,000'), 1000);
+      expect(parsePayoutAmount('2,500'), 2500);
+      expect(parsePayoutAmount('10,000'), 10000);
+      expect(parsePayoutAmount('1,200'), 1200);
+      expect(parsePayoutAmount('1,000,000'), 1000000);
+      expect(parsePayoutAmount('1,000.50'), 1000.50);
+      expect(parsePayoutAmount('1.000,50'), 1000.50);
+    });
+    test('reads Arabic-Indic digits and Arabic separators', () {
+      expect(parsePayoutAmount('١٠٠٠'), 1000);
+      expect(parsePayoutAmount('١٬٠٠٠'), 1000);
+      expect(parsePayoutAmount('١٢٫٢٥'), 12.25);
+      expect(parsePayoutAmount('١٬٢٠٠٫٥٠'), 1200.50);
+    });
+    test('rejects ambiguous separator shapes instead of collapsing them', () {
+      for (final s in ['12,345', '1,234', '12,34,56', '1 000', '12,', '0,00']) {
+        expect(parsePayoutAmount(s), isNull, reason: s);
+      }
+    });
   });
 
   group('unwrapPayoutResult', () {

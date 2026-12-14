@@ -11,6 +11,7 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart';
@@ -24,26 +25,12 @@ import 'package:delwaqty/features/provider/merchant/presentation/widgets/pending
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/remittance_extensions.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-/// Parses a typed amount. Accepts Arabic-Indic and Persian digits and the
-/// Arabic decimal separator. Returns null unless finite, positive and sane.
-num? parseWalletAmount(String raw) {
-  final b = StringBuffer();
-  for (final r in raw.trim().runes) {
-    if (r >= 0x660 && r <= 0x669) {
-      b.write(r - 0x660); // Arabic-Indic digits
-    } else if (r >= 0x6F0 && r <= 0x6F9) {
-      b.write(r - 0x6F0); // Persian digits
-    } else if (r == 0x66B || r == 0x2C || r == 0x60C) {
-      b.write('.'); // Arabic decimal separator, comma, Arabic comma
-    } else {
-      b.writeCharCode(r);
-    }
-  }
-  final text = b.toString();
-  if (!RegExp(r'^\d{1,6}(\.\d{1,2})?$').hasMatch(text)) return null;
-  final v = num.parse(text);
-  return v > 0 && v.isFinite ? v : null;
-}
+/// Parses a typed top-up amount with the shared money rules in
+/// money_parse.dart: Arabic-Indic and Persian digits and the Arabic
+/// separators read as typed, a thousands group reads as thousands
+/// (`1,000` is 1000; this field used to refuse it), and an ambiguous
+/// shape returns null for the invalid-amount message.
+num? parseWalletAmount(String raw) => parseMoneyAmount(raw);
 
 /// The merchant's prepaid commission account: balance, lock state, history
 /// and top-up requests. Money moves only through the server RPCs.

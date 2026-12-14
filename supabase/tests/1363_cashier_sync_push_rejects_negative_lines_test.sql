@@ -26,7 +26,9 @@
 --
 -- Every "nothing was written" assertion counts ALL movement rows for the product, not just
 -- kind = 'sale'. A count filtered to one kind passes on a function that writes some other
--- kind, which is the failure mode a refusal test exists to catch.
+-- kind, which is the failure mode a refusal test exists to catch. The counts are
+-- baseline-relative (v_moves0, captured after the fixture): creating the product writes
+-- its own opening movement, so an absolute zero would fail on the fixture, not the op.
 --
 -- Cut, not executed: written on a machine with no Postgres. The fixture is 1115's shape (an
 -- owner, a licensed merchant, a product with stock, one open shift, the jwt claim set), and
@@ -47,6 +49,7 @@ DECLARE
   v_r     jsonb;
   v_reason text;
   v_n     int;
+  v_moves0 int;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (v_owner, 'z1363.cashier@example.invalid');
   INSERT INTO public.users(id, email, role) VALUES (v_owner, 'z1363.cashier@example.invalid', 'merchant')
@@ -66,6 +69,13 @@ BEGIN
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 10,
     '1363: the fixture product must start at 10';
 
+  -- Movement assertions below are baseline-relative: creating the fixture
+  -- product writes its own opening stock movement (the stock-ledger triggers
+  -- record the initial 10), so "the refused op wrote nothing" means the count
+  -- is still this baseline, not zero. The first cut of this test asserted
+  -- zero and CI caught it on its first execution.
+  SELECT count(*) INTO v_moves0 FROM public.pos_stock_moves WHERE product_id = v_p;
+
   -- ── A. a negative line ───────────────────────────────────────────────────
   v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
     'type','sale','op_id',v_op,'created_offline_at',v_t0,
@@ -81,7 +91,7 @@ BEGIN
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 10,
     format('1363 A: the refused negative line moved the stock to %s',
            (SELECT stock_quantity FROM public.products WHERE id = v_p));
-  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = 0,
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = v_moves0,
     format('1363 A: the refused negative line wrote %s stock movement(s) of any kind',
            (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p));
   ASSERT (SELECT count(*) FROM public.pos_sales WHERE merchant_id = v_m) = 0,
@@ -102,7 +112,7 @@ BEGIN
            coalesce(v_reason,'null'));
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 10,
     '1363 B: the refused zero line moved the stock';
-  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = 0,
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = v_moves0,
     format('1363 B: the refused zero line wrote %s stock movement(s) of any kind',
            (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p));
   ASSERT (SELECT count(*) FROM public.pos_sales WHERE merchant_id = v_m) = 0,
@@ -120,15 +130,13 @@ BEGIN
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 8,
     format('1363 C: the sale of two must leave 8, found %s',
            (SELECT stock_quantity FROM public.products WHERE id = v_p));
-  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = 1,
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = v_moves0 + 1,
     format('1363 C: the sale must write exactly one movement of any kind, found %s',
            (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p));
-  ASSERT (SELECT kind FROM public.pos_stock_moves WHERE product_id = v_p) = 'sale',
-    format('1363 C: the movement must be a sale, found %s',
-           (SELECT kind FROM public.pos_stock_moves WHERE product_id = v_p));
-  ASSERT (SELECT qty FROM public.pos_stock_moves WHERE product_id = v_p) = -2,
-    format('1363 C: the movement must carry -2, found %s',
-           (SELECT qty FROM public.pos_stock_moves WHERE product_id = v_p));
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves
+           WHERE product_id = v_p AND kind = 'sale' AND qty = -2) = 1,
+    format('1363 C: the sale must write exactly one sale movement of -2, found %s sale movement(s)',
+           (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p AND kind = 'sale'));
 
   -- ── D. the shape the defect was found in: a mixed cart ───────────────────
   -- qty 2 and qty -1 in one op. Before 1363 the -1 line added one back and the movement was
@@ -150,7 +158,7 @@ BEGIN
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 8,
     format('1363 D: the refused mixed cart moved the stock to %s, expected 8 - the +2 line of the same op must not survive the refusal',
            (SELECT stock_quantity FROM public.products WHERE id = v_p));
-  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = 1,
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = v_moves0 + 1,
     format('1363 D: the refused mixed cart wrote a movement, total is %s of any kind',
            (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p));
   ASSERT (SELECT count(*) FROM public.pos_sales WHERE merchant_id = v_m) = 1,
@@ -200,7 +208,7 @@ BEGIN
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 8,
     format('1363 E: the duplicate retry moved the stock to %s',
            (SELECT stock_quantity FROM public.products WHERE id = v_p));
-  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = 1,
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = v_moves0 + 1,
     '1363 E: the duplicate retry wrote a movement';
 
   -- ── F. a line that carries no qty at all ─────────────────────────────────
@@ -220,7 +228,7 @@ BEGIN
     format('1363 F: a NULL qty must be refused with the same token, got %s', coalesce(v_reason,'null'));
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 8,
     '1363 F: the refused NULL-qty line moved the stock';
-  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = 1,
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = v_moves0 + 1,
     '1363 F: the refused NULL-qty line wrote a movement';
   ASSERT (SELECT count(*) FROM public.pos_sales WHERE merchant_id = v_m) = 2,
     '1363 F: the refused NULL-qty line wrote a sale row';

@@ -23,3 +23,4 @@
 985_pos_credit_sale.sql	statement	1	predates R11; adjacent read that asserts exactly one row, so the conversion is INTO STRICT
 609_platform_review_residuals.sql	literal	8	two function bodies spliced into place, each carrying a ROW_COUNT read directly after its INSERT, plus the anchor checks that locate them in the live definition
 1001_return_stock_rowcount.sql	literal	2	anchor text this migration searches for in a function body, not a body it installs
+1363_cashier_sync_push_rejects_negative_lines.sql	statement	2	re-emit of the chain-composed cashier_sync_push body: the read is 1252's, directly adjacent to its INSERT ON CONFLICT (the 1115 entry's site, carried by the composition), and the second site is this file's post-check literal asserting that line survived the re-emit; converting the read here would fork the installed body from the chain composition 1366 anchor-patches, so the conversion stays with the 1115/1252 entries

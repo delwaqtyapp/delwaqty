@@ -392,16 +392,22 @@ class _ShopTypeRequestCard extends StatelessWidget {
             children: [
               Text(l10n.shopTypeCurrentType, style: mutedStyle),
               const SizedBox(width: AppSpacing.sm),
-              AdminStatusChip(
-                label: shopTypeLabel(l10n, request.merchantType),
-                // brandViolet is the fill colour: as chip text on
-                // the dark tint it measures 2.74:1, so dark takes
-                // the foreground violet (7.28:1); light keeps the
-                // fill, which passes there (4.75:1).
-                color: theme.brightness == Brightness.dark
-                    ? AppColors.brandVioletForeground
-                    : AppColors.brandViolet,
-                icon: shopTypeIcon(request.merchantType),
+              // Flexible so the longest type label ("Advertising
+              // & Promotion") ellipsises inside its chip instead
+              // of overflowing the row at narrow widths or large
+              // text scales.
+              Flexible(
+                child: AdminStatusChip(
+                  label: shopTypeLabel(l10n, request.merchantType),
+                  // brandViolet is the fill colour: as chip text on
+                  // the dark tint it measures 2.74:1, so dark takes
+                  // the foreground violet (7.28:1); light keeps the
+                  // fill, which passes there (4.75:1).
+                  color: theme.brightness == Brightness.dark
+                      ? AppColors.brandVioletForeground
+                      : AppColors.brandViolet,
+                  icon: shopTypeIcon(request.merchantType),
+                ),
               ),
             ],
           ),

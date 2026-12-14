@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_shop_type_requests_page.dart';
 import 'package:delwaqty/features/admin/presentation/providers/shop_type_requests_providers.dart';
+import 'package:delwaqty/features/admin/shop_type_requests/data/shop_type_requests_repository.dart';
 import 'package:delwaqty/features/admin/shop_type_requests/domain/shop_type_request.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -16,9 +19,43 @@ import 'shop_type_requests_fakes.dart';
 /// refusal) is driven deterministically. If the page stopped
 /// distinguishing "not available yet" from a generic failure, or
 /// the approve dialog sent a decision without a type, these fail.
+/// A repository whose list answers can be held open per offset, so
+/// a widget test can land a decide refusal between a refresh's
+/// start and its completion.
+class _GatedRepository implements ShopTypeRequestsRepository {
+  _GatedRepository(this._inner);
+
+  final FakeShopTypeRequestsRepository _inner;
+  final Map<int, Completer<List<ShopTypeRequest>>> gates = {};
+
+  @override
+  Future<List<ShopTypeRequest>> list({
+    required String status,
+    int limit = 50,
+    int offset = 0,
+  }) {
+    final gate = gates[offset];
+    if (gate != null) return gate.future;
+    return _inner.list(status: status, limit: limit, offset: offset);
+  }
+
+  @override
+  Future<ShopTypeDecisionResult> decide({
+    required String requestId,
+    required bool approve,
+    String? type,
+    String? note,
+  }) => _inner.decide(
+    requestId: requestId,
+    approve: approve,
+    type: type,
+    note: note,
+  );
+}
+
 void main() {
   Widget wrap(
-    FakeShopTypeRequestsRepository fake, {
+    ShopTypeRequestsRepository fake, {
     Locale locale = const Locale('ar'),
   }) {
     return ProviderScope(
@@ -51,7 +88,7 @@ void main() {
 
   Future<AppLocalizations> pumpPage(
     WidgetTester tester,
-    FakeShopTypeRequestsRepository fake, {
+    ShopTypeRequestsRepository fake, {
     Locale locale = const Locale('ar'),
   }) async {
     tester.view.physicalSize = const Size(1200, 1400);
@@ -373,6 +410,60 @@ void main() {
   });
 
   testWidgets(
+    'a decide refusal during an in-flight refresh is not undone '
+    'by the refresh succeeding',
+    (tester) async {
+      final inner = FakeShopTypeRequestsRepository(
+        pages: {
+          'pending:0': [pendingRequest()],
+        },
+        decideError: PostgrestException(message: 'Not authorized'),
+      );
+      final repo = _GatedRepository(inner);
+      final l10n = await pumpPage(tester, repo);
+      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
+
+      // The toolbar refresh starts; its list call is held open.
+      final gate = Completer<List<ShopTypeRequest>>();
+      repo.gates[0] = gate;
+      await tester.tap(find.byTooltip(l10n.refresh));
+      await settle(tester);
+      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
+
+      // Permission is revoked mid-flight: the decide is refused,
+      // the dialog closes and the forbidden state replaces the
+      // rows.
+      await tester.tap(find.byKey(const Key('shopTypeApprove-req-1')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('shopTypeOption-grocery')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('shopTypeApproveConfirm')));
+      await settle(tester);
+      expect(find.text(l10n.adminForbiddenTitle), findsOneWidget);
+      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsNothing);
+
+      // The older refresh now completes with success rows. Its
+      // list call predates the refusal, so the refused rows must
+      // not return with live approve/reject buttons.
+      gate.complete([pendingRequest()]);
+      await settle(tester);
+      expect(find.text(l10n.adminForbiddenTitle), findsOneWidget);
+      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsNothing);
+      expect(find.byKey(const Key('shopTypeReject-req-1')), findsNothing);
+      expect(find.text('محل النور'), findsNothing);
+
+      // A refresh started after the refusal recovers the rows.
+      repo.gates.remove(0);
+      inner.decideError = null;
+      await tester.tap(find.byTooltip(l10n.refresh));
+      await settle(tester);
+      expect(find.text(l10n.adminForbiddenTitle), findsNothing);
+      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
+      await drainSnackBar(tester);
+    },
+  );
+
+  testWidgets(
     'forbidden retry failing generically stays forbidden, then recovers',
     (tester) async {
       final fake = FakeShopTypeRequestsRepository(
@@ -405,6 +496,35 @@ void main() {
       await settle(tester);
 
       expect(find.text(l10n.adminForbiddenTitle), findsNothing);
+      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'the longest current-type label does not overflow a narrow card',
+    (tester) async {
+      final fake = FakeShopTypeRequestsRepository(
+        pages: {
+          'pending:0': [
+            pendingRequest(
+              merchantName: 'Ad Shop',
+              merchantType: 'advertising',
+            ),
+          ],
+        },
+      );
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(wrap(fake, locale: const Locale('en')));
+      await settle(tester);
+
+      // Without the Flexible + ellipsis on the current-type row,
+      // "Advertising & Promotion" overflows the card at 320px
+      // and the framework reports a RenderFlex overflow.
+      expect(tester.takeException(), isNull);
+      expect(find.text('Advertising & Promotion'), findsOneWidget);
       expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
     },
   );

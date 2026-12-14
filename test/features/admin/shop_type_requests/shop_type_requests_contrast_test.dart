@@ -197,6 +197,38 @@ void main() {
       }
     });
 
+    testWidgets('progress spinner passes AA ($mode)', (tester) async {
+      await _pump(tester, const AdminLoadingState(), dark: dark);
+      final theme = Theme.of(tester.element(find.byType(AdminLoadingState)));
+      final colorScheme = theme.colorScheme;
+      // The spinner arc is a glyph stroke, not a fill: the theme
+      // must paint it primaryForeground (#1764), not the fill
+      // violet, which measured 3.01:1 on the dark surface and
+      // 2.20:1 on a disabled button container.
+      final spinnerColor = theme.progressIndicatorTheme.color!;
+      expect(spinnerColor, colorScheme.primaryForeground);
+      _expectAa(
+        spinnerColor,
+        colorScheme.surface,
+        'spinner on surface ($mode)',
+      );
+      // The dialog busy spinners sit on the disabled FilledButton
+      // container: onSurface at 12% over the surface.
+      final disabledContainer = Color.alphaBlend(
+        colorScheme.onSurface.withValues(alpha: 0.12),
+        colorScheme.surface,
+      );
+      _expectAa(
+        spinnerColor,
+        disabledContainer,
+        'spinner on disabled button container ($mode)',
+      );
+      if (!dark) {
+        // Light is unchanged: primaryForeground is primary there.
+        expect(spinnerColor, colorScheme.primary);
+      }
+    });
+
     testWidgets('queue chips pass AA on their tints ($mode)', (tester) async {
       final unknown = ShopTypeRequest(
         id: 'req-unknown',

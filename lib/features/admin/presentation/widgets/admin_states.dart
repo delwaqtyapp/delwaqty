@@ -128,12 +128,21 @@ class AdminStatusChip extends StatelessWidget {
             Icon(icon, size: 14, color: color),
             const SizedBox(width: 5),
           ],
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: color,
+          // Flexible + ellipsis: a chip placed in a bounded row
+          // (e.g. the current-type row) shrinks its label instead
+          // of overflowing; in an unbounded row the loose fit
+          // keeps the label at its intrinsic width.
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
             ),
           ),
         ],

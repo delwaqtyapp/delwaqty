@@ -74,6 +74,29 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
   /// newer list with its captured snapshot.
   int _generation = 0;
 
+  /// Bumped by every forbidden write (see [_landForbidden]). A
+  /// load whose list call was issued before the refusal landed
+  /// must not resurrect the refused rows when it completes
+  /// successfully afterwards: the refusal is the server's last
+  /// authoritative answer until a load issued after it succeeds.
+  /// Kept apart from [_generation] because a refresh bumps the
+  /// generation at its start, before any answer lands — build()
+  /// must tell "a refresh started" apart from "a refusal landed".
+  int _forbiddenSeq = 0;
+
+  /// Lands a forbidden answer as the state, invalidating every
+  /// older in-flight success write: the generation bump makes a
+  /// stale refresh/load-more drop its write, and the forbidden
+  /// sequence bump makes an in-flight build() re-throw this
+  /// refusal instead of returning its older rows. A load started
+  /// after this write captures the new counters and still
+  /// recovers on success.
+  void _landForbidden(Object error) {
+    _generation++;
+    _forbiddenSeq++;
+    state = AsyncError(error, StackTrace.current);
+  }
+
   ShopTypeRequestsRepository get _repo =>
       ref.read(shopTypeRequestsRepositoryProvider);
 
@@ -95,18 +118,66 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
             _isForbidden(shopTypeRequestErrorOf(previousError))
         ? previousError
         : null;
+    final generationAtStart = _generation;
+    final forbiddenSeqAtStart = _forbiddenSeq;
     try {
       final items = await _repo.list(
         status: status,
         limit: pageSize,
         offset: 0,
       );
+      if (_forbiddenSeq != forbiddenSeqAtStart) {
+        // A forbidden answer landed while this build was in
+        // flight (the toolbar refresh and the row actions stay
+        // tappable during the initial/Retry load). This build's
+        // list call was issued before that refusal, so returning
+        // its rows would resurrect refused, actionable rows over
+        // the server's last authoritative answer. Re-throw the
+        // refusal that landed. A refusal that already existed at
+        // build start does not move the sequence, so the Retry
+        // recovery — pre-existing forbidden plus a successful
+        // rebuild returns the rows — keeps working.
+        final landed = state;
+        if (landed is AsyncData<ShopTypeRequestsState>) {
+          // A load issued after the refusal already recovered
+          // the rows; its answer is newer than this build's.
+          return landed.value;
+        }
+        final landedError = state.error;
+        if (landedError != null &&
+            _isForbidden(shopTypeRequestErrorOf(landedError))) {
+          throw landedError;
+        }
+        throw stickyForbidden ??
+            StateError('forbidden landed during build without an error state');
+      }
+      if (generationAtStart != _generation) {
+        // A refresh or a row removal landed a newer data state
+        // while this build was in flight; its rows are newer
+        // than this build's, so keep them instead of overwriting
+        // with the older snapshot. When nothing has landed yet
+        // (a refresh still in flight), this build's success is
+        // the latest landed answer and returns normally.
+        final landed = state;
+        if (landed is AsyncData<ShopTypeRequestsState>) return landed.value;
+      }
       return ShopTypeRequestsState(
         items: items,
         hasMore: items.length >= pageSize,
       );
     } catch (e) {
-      if (stickyForbidden != null && !_isForbidden(shopTypeRequestErrorOf(e))) {
+      if (_isForbidden(shopTypeRequestErrorOf(e))) {
+        // This build's own refusal is a new authoritative answer:
+        // invalidate older in-flight success writes (a refresh
+        // issued during the build) the same way a landed refusal
+        // does. The sticky re-throw below is not a new refusal,
+        // so it must not invalidate a recovery load issued after
+        // the original one.
+        _generation++;
+        _forbiddenSeq++;
+        rethrow;
+      }
+      if (stickyForbidden != null) {
         throw stickyForbidden;
       }
       rethrow;
@@ -131,8 +202,11 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
         offset: 0,
       );
       // Riverpod 3 throws on state/ref use after disposal (a tab
-      // switch disposes this bucket), and a newer refresh or row
-      // removal owns the state now — drop this write either way.
+      // switch disposes this bucket), and a newer refresh, row
+      // removal or forbidden answer owns the state now — the
+      // forbidden write bumps the generation too, so a refresh
+      // whose list call predates a refusal drops its success
+      // instead of resurrecting the refused rows.
       if (!ref.mounted || generation != _generation) return;
       state = AsyncData(
         ShopTypeRequestsState(items: items, hasMore: items.length >= pageSize),
@@ -145,7 +219,7 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
           previousError != null &&
           _isForbidden(shopTypeRequestErrorOf(previousError));
       if (_isForbidden(error)) {
-        state = AsyncError(e, StackTrace.current);
+        _landForbidden(e);
       } else if (wasForbidden) {
         // Keep the forbidden error state untouched: the page
         // keeps showing the refusal, and only a successful load
@@ -185,9 +259,10 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
       // flight: appending the stale page would resurrect rows the
       // refresh already replaced. The generation check drops it.
       if (!ref.mounted || generation != _generation) return;
-      // A forbidden answer landed while this page was in flight
-      // (a decide refusal does not bump the generation): appending
-      // would resurrect the refused rows, so drop the write.
+      // A forbidden answer landed while this page was in flight:
+      // its write bumps the generation (checked above), and this
+      // error check is the second barrier — appending would
+      // resurrect the refused rows, so drop the write.
       if (state.hasError) return;
       final latest = state.value;
       if (latest == null) return;
@@ -202,7 +277,7 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
       if (!ref.mounted || generation != _generation) return;
       final error = shopTypeRequestErrorOf(e);
       if (_isForbidden(error)) {
-        state = AsyncError(e, StackTrace.current);
+        _landForbidden(e);
         return;
       }
       final previousError = state.error;
@@ -272,7 +347,7 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
       final error = shopTypeRequestErrorOf(e);
       if (!ref.mounted) return error;
       if (_isForbidden(error)) {
-        state = AsyncError(e, StackTrace.current);
+        _landForbidden(e);
       } else if (shopTypeRequestErrorNeedsRefresh(error)) {
         _removeRow(request.id);
         await refresh();

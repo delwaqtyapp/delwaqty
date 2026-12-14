@@ -398,3 +398,11 @@
 # helpers mirror 1035's declared deps (356/655). Number issued by the
 # acting DB keeper 2026-12-14 (DB-KEEPER-LEDGER.md).
 1381 requires 796 1207 356 655
+
+# 1386 anchor-patches both captain_report_customer_refused bodies the chain
+# leaves live (1338's 2-arg body; 1338's 3-arg body as 1339's replace leaves
+# it) to report captain_fee_paid / captain_fee_held, and reads the
+# refusal_fee_collection column 1338 adds for the ALREADY_REPORTED answer.
+# Its pre-pins refuse any other body, so on a target without 1339 the 3-arg
+# pin refuses rather than patching a body that still books 'trip'.
+1386 requires 1338 1339

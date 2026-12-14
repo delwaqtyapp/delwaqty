@@ -9,8 +9,10 @@
 -- dead code. The guard now counts only true evidence: a verified arrival,
 -- or a recorded acceptance/arrival distance or position.
 --
--- This file runs both rollbacks (1339 first - its doors and views sit on
--- 1338's table - then 1338) against a database whose only ride carries
+-- This file runs the rollbacks in chain order (1386 first - it patches
+-- both refusal bodies this chain installs, and its rollback restores the
+-- bodies 1339's rollback pins - then 1339, whose doors and views sit on
+-- 1338's table, then 1338) against a database whose only ride carries
 -- the column defaults: verified false, no distances, no positions. That
 -- ride is the counter-case: with the old guard the 1338 rollback refuses
 -- here and this file fails; with the fixed guard the undo completes. The
@@ -66,7 +68,9 @@ BEGIN
     '1338 H6: the acknowledgement door is missing before the rollback';
 END $$;
 
--- ── the rollbacks, run for real: 1339's doors and views first, then 1338 ──
+-- ── the rollbacks, run for real, newest first: 1386's body patches, then
+-- 1339's doors and views, then 1338 ──
+\i supabase/rollback/1386_captain_fee_server_flags_rollback.sql
 \i supabase/rollback/1339_merchant_penalty_collection_and_refusal_earning_type_rollback.sql
 \i supabase/rollback/1338_arrival_penalty_and_door_refusal_rollback.sql
 

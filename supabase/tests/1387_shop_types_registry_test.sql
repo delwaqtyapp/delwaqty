@@ -43,14 +43,14 @@ CREATE TEMP TABLE zz1387 (
   staff_owner uuid, staff_cashier uuid, staff_merchant uuid,
   staff_branch uuid, staff_product uuid, sugar_cashier uuid,
   ph_owner uuid, ph_merchant uuid, ph_customer uuid,
-  req_id uuid, sugar_shop uuid
+  req_id uuid, sugar_shop uuid, ph_admin uuid
 );
 INSERT INTO zz1387 SELECT gen_random_uuid(), gen_random_uuid(),
   gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
   gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
   gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
   gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
-  gen_random_uuid();
+  gen_random_uuid(), gen_random_uuid();
 
 CREATE TEMP TABLE zz1387_types (type text PRIMARY KEY, uid uuid NOT NULL, shop uuid);
 INSERT INTO zz1387_types (type, uid)
@@ -76,6 +76,8 @@ INSERT INTO auth.users(id, email)
   UNION ALL SELECT ph_customer, 'zz1387.phcustomer@example.invalid' FROM zz1387;
 INSERT INTO auth.users(id, email, raw_user_meta_data)
   SELECT admin_id, 'zz1387.admin@example.invalid', '{"user_type":"owner"}'::jsonb FROM zz1387;
+INSERT INTO auth.users(id, email)
+  SELECT ph_admin, 'zz1387.phadmin@example.invalid' FROM zz1387;
 
 UPDATE public.users SET account_status = 'active'
  WHERE id IN (SELECT uid FROM zz1387_types)
@@ -86,6 +88,27 @@ UPDATE public.users SET account_status = 'active'
               UNION SELECT ph_customer FROM zz1387);
 UPDATE public.users SET role = 'owner', user_type = 'owner', verification_status = 'approved'
  WHERE id IN (SELECT admin_id FROM zz1387);
+-- The pharmacy delegate: PHARMACY_LICENSE_APPROVE is owner-only to
+-- grant and self-grants are refused, so the owner grants it to this
+-- second admin, who decides (the 1355 pattern). The 1382 decide
+-- predicate also demands region footprint; the fixture merchant
+-- carries no coordinates, so an assignment at all is what the
+-- delegate needs beside his unscoped grant.
+UPDATE public.users SET role = 'admin', account_status = 'active'
+ WHERE id IN (SELECT ph_admin FROM zz1387);
+INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
+  SELECT ph_admin, admin_id, true, admin_id FROM zz1387;
+INSERT INTO public.regions(id, code, type, name_ar, name_en)
+  VALUES ('13870000-0000-0000-0000-0000000000aa', 'T1387R', 'governorate', 'اختبار ١٣٨٧', 'T1387 root')
+  ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
+  SELECT ph_admin, '13870000-0000-0000-0000-0000000000aa', 'descendants', admin_id FROM zz1387
+  ON CONFLICT DO NOTHING;
+-- The proof document T5 submits: the decision binds the reviewed
+-- version, so the storage object lands before the submit.
+INSERT INTO storage.objects(bucket_id, name, metadata)
+  SELECT 'pharmacy-licenses', 'pharmacy_licenses/' || ph_merchant::text || '/proof.pdf',
+         jsonb_build_object('eTag', 'etag-1387-1', 'size', 101) FROM zz1387;
 
 UPDATE public.platform_settings
    SET feature_flags = COALESCE(feature_flags, '{}'::jsonb)
@@ -583,7 +606,10 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', (SELECT admin_id FROM zz1387), 'role', 'authenticated')::text, true);
-  PERFORM public.grant_admin_permission((SELECT admin_id FROM zz1387), 'PHARMACY_LICENSE_APPROVE', NULL);
+  PERFORM public.grant_admin_permission((SELECT ph_admin FROM zz1387), 'PHARMACY_LICENSE_APPROVE', NULL);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT ph_admin FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT ph_admin FROM zz1387), 'role', 'authenticated')::text, true);
   r := public.merchant_pharmacy_license_state((SELECT ph_merchant FROM zz1387));
   v_sub := (r->>'submitted_at')::timestamptz;
   v_doc := r->>'document_path';

@@ -1,4 +1,4 @@
--- Rollback for <number>_shop_types_alignment: the type gate goes back to
+-- Rollback for 1381_shop_types_alignment: the type gate goes back to
 -- 796's whitelist and silent fallback, and the type-request objects leave
 -- the schema.
 --

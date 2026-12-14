@@ -106,7 +106,7 @@
 -- needs its own alignment.
 --
 -- No top-level BEGIN/COMMIT: the applier wraps the batch.
--- Rollback: rollback/<number>_shop_types_alignment_rollback.sql (draft
+-- Rollback: rollback/1381_shop_types_alignment_rollback.sql (draft
 -- alongside this file in the lane report).
 
 DO $pre$

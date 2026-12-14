@@ -2852,12 +2852,6 @@ abstract class AppLocalizations {
   /// **'~{minutes} min'**
   String estimatedDeliveryTime(Object minutes);
 
-  /// No description provided for @noDeliveryZones.
-  ///
-  /// In en, this message translates to:
-  /// **'Delivery not available'**
-  String get noDeliveryZones;
-
   /// No description provided for @chooseOptions.
   ///
   /// In en, this message translates to:
@@ -23105,6 +23099,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This refusal was already reported. Nothing else was done.'**
   String get customerRefusedAlready;
+
+  /// No description provided for @customerRefusedFeeHeld.
+  ///
+  /// In en, this message translates to:
+  /// **'Reported. Your delivery fee is held pending a decision, so it is not counted for you yet.'**
+  String get customerRefusedFeeHeld;
 
   /// No description provided for @customerRefusedDeliveryProven.
   ///

@@ -1463,9 +1463,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get noDeliveryZones => 'Delivery not available';
-
-  @override
   String get chooseOptions => 'Choose options';
 
   @override
@@ -12491,6 +12488,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get customerRefusedAlready =>
       'This refusal was already reported. Nothing else was done.';
+
+  @override
+  String get customerRefusedFeeHeld =>
+      'Reported. Your delivery fee is held pending a decision, so it is not counted for you yet.';
 
   @override
   String get customerRefusedDeliveryProven =>

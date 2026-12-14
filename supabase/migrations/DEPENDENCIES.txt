@@ -350,3 +350,36 @@
 # of the number is still required before this migration is applied
 # anywhere.
 1379 requires 359 471 614 706 749 835 1338 1375
+
+# 1363 re-emits the cashier_sync_push body the chain leaves live at its
+# number: 1115's body as 1242 and 1252 anchor-patch it and as 1355 then
+# anchor-patches it (the v_med declaration and the medicine refusal
+# after FOREIGN_PRODUCT). Its guard pins that composition by md5 and
+# length, so on a target without 1355 the pin refuses rather than
+# re-emitting a body that drops the medicine gate. 1366 anchor-patches
+# inside 1355's block after this file; the re-cut keeps those anchors
+# present exactly once in the body it installs.
+1363 requires 1115 1242 1252 1355
+
+# 1364 re-issues auth_methods() from 467 and anchor-patches the
+# before_user_created_phone_guard body 388+467+472+476 compose (its
+# postcheck refuses unless the facebook branch and the legacy delegation
+# are both present). On an earlier state the anchor is absent and the
+# file refuses rather than half-closing the gate.
+1364 requires 388 467 472 476
+
+# 1365 re-creates merchant_storefront, the view 448/449 leave live, and
+# asserts the merchants_public shape 726 leaves (23 columns, total_orders,
+# security_barrier, demo predicate; 1355 re-creates it with the same
+# properties plus the pharmacy exclusion). 1366, numbered above it,
+# accepts this file's definition as a pre-image - apply order, declared
+# there; this file refuses a live view already carrying 1366's predicate.
+1365 requires 448 449 726
+
+# 1361 re-emits _notification_audience_for (000_baseline) widening its
+# recipient-role step to every value users_role_check allows. Its pre-image
+# pin is the baseline body (550 changes configuration only) and its guard
+# refuses unless 550's search_path hardening is already configured, so on a
+# target without 550 it refuses rather than installing over an unhardened
+# header.
+1361 requires 550

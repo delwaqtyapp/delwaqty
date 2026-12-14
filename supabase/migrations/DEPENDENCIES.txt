@@ -384,6 +384,14 @@
 # header.
 1361 requires 550
 
+# 1380 replaces the 1266 create_topup_request body and re-pins it (pre-image
+# 4589 / 0a048a545c7ef0b2547711941024eec5); the customer refusal reads
+# public.users.role the way 794 reads it, and the direct-INSERT door is
+# closed by dropping the 798 topup_owner_insert policy (pinned as the
+# pre-image) and revoking INSERT from authenticated, anon and PUBLIC.
+# Number issued by the acting DB keeper 2026-12-14 (DB-KEEPER-LEDGER.md).
+1380 requires 1266 794 798
+
 # 1381 replaces the 796 cashier_create_shop body and re-pins it (pre-image
 # 4d431d7a1ef120029ee7a5127b4af2ef / 2570); the type gate calls the
 # is_cashier_type body 1207 installed, and the admin list/decide scope
@@ -398,6 +406,22 @@
 # Its pre-pins refuse any other body, so on a target without 1339 the 3-arg
 # pin refuses rather than patching a body that still books 'trip'.
 1386 requires 1338 1339
+# 1385 qualifies the _cashier_keys license-key default with its schema
+# (extensions.gen_random_bytes); 340 created the table with the
+# unqualified form and is applied on production, so the fix rides a new
+# number as an ALTER instead of an in-place edit (acting DB keeper
+# ruling 2026-12-14, DB-KEEPER-LEDGER.md).
+1385 requires 340
+# 1382 pins the _pharmacy_license_can_decide body 1355 leaves live
+# (md5+length) and folds the 648/655 footprint into it through the
+# 358 _region_in_scope body and the 554 _region_within body;
+# anchor-patches the baseline search bodies whose client closure
+# 588 leaves live (asserted, not reopened); installs the 1366
+# medicine-definition bodies verbatim when 1366 is absent so the
+# search exclusion reads one definition in both states, without
+# installing 1366's guards; and trigger-closes the events table
+# 1355 leaves live. On any earlier state a pin or anchor refuses.
+1382 requires 358 554 588 1355
 
 # 1387 makes shop_types the source of truth: its pre-image pins are the
 # 1207 CHECK and is_cashier_type body, the 445 is_simple_service_type

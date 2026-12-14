@@ -96,6 +96,12 @@ BEGIN
     VALUES (v_region, 'T1366R', 'governorate', 'اختبار ١٣٦٦ جذر', 'T1366 root');
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
     VALUES (v_admin_plain, v_region, 'descendants', v_owner);
+  -- 1382 G1: the decide predicate demands region footprint
+  -- (648/655). The shops carry no coordinates (unresolved
+  -- region), so the granted decider needs an assignment at all
+  -- beside his unscoped grant.
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
+    VALUES (v_admin, v_region, 'descendants', v_owner);
   ASSERT public._is_country_admin_uid(v_admin_plain),
     '1366 fixture: plain admin must read as country-scoped';
 

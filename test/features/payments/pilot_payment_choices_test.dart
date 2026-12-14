@@ -9,6 +9,7 @@ import 'package:delwaqty/features/customer/commerce/domain/repositories/order_re
 import 'package:delwaqty/features/customer/commerce/presentation/pages/checkout_page.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
+import 'package:delwaqty/features/customer/wallet/wallet_flags.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,7 +21,8 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 /// rendered screen — not on the source text. The trial is cash-only: the
 /// wallet tile was removed, and a wallet debit can only be refused by the
 /// server (INSUFFICIENT_WALLET_BALANCE), which the checkout must answer
-/// with a readable top-up message, never a generic error.
+/// readably, never with a generic error: the neutral cash sentence while
+/// top-up is off, the top-up message with its action once it is on.
 ///
 /// These tests deliberately do NOT grep checkout_page.dart: a source grep
 /// passes when a tile is built by a helper in another file, fails on a
@@ -142,6 +144,7 @@ void main() {
     WidgetTester tester, {
     String locale = 'en',
     OrderRepository? orderRepo,
+    bool topUpEnabled = false,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -151,6 +154,7 @@ void main() {
           cartProvider.overrideWith(_OneCart.new),
           if (orderRepo != null)
             orderRepositoryProvider.overrideWithValue(orderRepo),
+          walletTopUpEnabledProvider.overrideWith((_) => topUpEnabled),
           multiStoreCartEnabledProvider.overrideWith((_) async => true),
           persistedCheckoutGroupIdProvider.overrideWith((_) async => null),
         ],
@@ -192,12 +196,12 @@ void main() {
     );
 
     testWidgets(
-      'a wallet debit refused by the server is answered with the readable '
-      'top-up message, not a generic error ($locale)',
+      'a wallet debit refused by the server is answered with the neutral '
+      'cash sentence while top-up is off ($locale)',
       (tester) async {
         // The wallet tile is gone, so a wallet debit can only reach the
         // server if the balance dropped after the pre-send check — the
-        // exact case the checkout maps to the top-up message.
+        // exact case the checkout answers here.
         final orderRepo = _ScriptedOrderRepository([
           Exception('INSUFFICIENT_WALLET_BALANCE: balance too low'),
         ]);
@@ -213,11 +217,58 @@ void main() {
         await tester.tap(find.text(l10n.placeOrder));
         await tester.pumpAndSettle();
 
-        // The checkout refuses: it stays on the page, shows the message
-        // the customer can read, and offers the Top Up action.
+        // The checkout refuses: it stays on the page and shows the message
+        // the customer can read.
         expect(orderRepo.calls, 1);
         expect(find.text(l10n.placeOrder), findsOneWidget);
+        // Top-up is off (wallet_flags.dart): "top up first" would send the
+        // customer to a door that does not exist, so the snackbar says
+        // wallet payment is not available and names cash instead — and
+        // offers no Top Up action.
+        expect(find.text(l10n.checkoutWalletNotAvailable), findsOneWidget);
+        expect(find.text(l10n.walletPaymentFailed), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(SnackBar),
+            matching: find.text(l10n.topUp),
+          ),
+          findsNothing,
+        );
+
+        // Flush the snackbar's tracking timer so the tree disposes cleanly.
+        await tester.pump(const Duration(seconds: 1));
+      },
+    );
+
+    testWidgets(
+      'with top-up on, the same refusal answers with the top-up message '
+      'and its action ($locale)',
+      (tester) async {
+        // Negative control: the flag, not the test setup, decides the
+        // sentence. The top-up wording and action return with the door.
+        final orderRepo = _ScriptedOrderRepository([
+          Exception('INSUFFICIENT_WALLET_BALANCE: balance too low'),
+        ]);
+        await pumpCheckout(
+          tester,
+          locale: locale,
+          orderRepo: orderRepo,
+          topUpEnabled: true,
+        );
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(CheckoutPage)),
+        );
+        await tester.scrollUntilVisible(
+          find.text(l10n.placeOrder),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text(l10n.placeOrder));
+        await tester.pumpAndSettle();
+
+        expect(orderRepo.calls, 1);
         expect(find.text(l10n.walletPaymentFailed), findsOneWidget);
+        expect(find.text(l10n.checkoutWalletNotAvailable), findsNothing);
         expect(
           find.descendant(
             of: find.byType(SnackBar),

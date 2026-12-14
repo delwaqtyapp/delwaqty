@@ -15,6 +15,7 @@ import 'package:delwaqty/features/customer/location/presentation/providers/locat
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/location/presentation/widgets/smart_map_picker_sheet.dart';
+import 'package:delwaqty/features/customer/wallet/wallet_flags.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -1131,21 +1132,33 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       }
       // The server debits the wallet at create_order (migration 623), so
       // a balance that dropped after the pre-send check surfaces here as
-      // INSUFFICIENT_WALLET_BALANCE: show the top-up message + action,
-      // never the generic error. The same code is mapped to this message
-      // in app_error_text.dart (checkoutErrorMessage), so any caller
-      // rendering checkoutErrorText gets it too; this branch only adds
-      // the Top Up action, which a string cannot carry.
+      // INSUFFICIENT_WALLET_BALANCE: answer it readably, never with the
+      // generic error. The sentence follows the top-up switch (the same
+      // mapping lives in app_error_text.dart, checkoutErrorMessage, so any
+      // caller rendering checkoutErrorText gets it too): "top up first"
+      // only while the top-up door is open, otherwise the neutral
+      // sentence that names cash. This branch only adds the Top Up
+      // action, which a string cannot carry.
       if (_createOrderErrorHasCode(e, 'INSUFFICIENT_WALLET_BALANCE')) {
+        final topUpEnabled = ref.read(walletTopUpEnabledProvider);
         ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
-            content: Text(l10n.walletPaymentFailed),
-            backgroundColor: cs.error,
-            action: SnackBarAction(
-              label: l10n.topUp,
-              textColor: AppColors.surfaceLight,
-              onPressed: () => context.push('/wallet/topup'),
+            content: Text(
+              topUpEnabled
+                  ? l10n.walletPaymentFailed
+                  : l10n.checkoutWalletNotAvailable,
             ),
+            backgroundColor: cs.error,
+            // The action leads to the top-up flow, so it follows the same
+            // switch as the wallet's own entries: no door to a balance that
+            // nothing can spend.
+            action: topUpEnabled
+                ? SnackBarAction(
+                    label: l10n.topUp,
+                    textColor: AppColors.surfaceLight,
+                    onPressed: () => context.push('/wallet/topup'),
+                  )
+                : null,
           ),
         );
         return;

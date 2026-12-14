@@ -1,7 +1,9 @@
 import 'package:delwaqty/core/errors/error_handler.dart';
 import 'package:delwaqty/core/errors/exceptions.dart';
+import 'package:delwaqty/features/customer/wallet/wallet_flags.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// The single place where an exception becomes text a person reads.
 ///
@@ -223,7 +225,11 @@ String appErrorMessage(AppLocalizations l10n, Object? error) {
 /// an optional detail ("INSUFFICIENT_STOCK <product>", "BELOW_MIN_ORDER 100").
 /// Map them to actionable localized sentences instead of the generic
 /// "something went wrong" (UI review: the snackbar hid the real cause).
-String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
+String checkoutErrorMessage(
+  AppLocalizations l10n,
+  Object? error, {
+  bool walletTopUpEnabled = false,
+}) {
   final raw = (_readStringField(error, 'message') ?? error.toString());
   final match = RegExp(
     r'(COMMISSION_RATE_MISSING|IDEMPOTENCY_MISMATCH|RECIPIENT_PHONE_REQUIRED|RECIPIENT_NAME_REQUIRED|INSUFFICIENT_STOCK|STOCK_RECORDS_INCOMPLETE|PRODUCT_UNAVAILABLE|PRODUCT_NOT_FOUND|MERCHANT_NOT_FOUND|EMPTY_CART|TOO_MANY_ITEMS|INVALID_QUANTITY|BELOW_MIN_ORDER|COUPON_[A-Z_]+|MISSING_DELIVERY_LOCATION|DELIVERY_OUT_OF_ZONE|MERCHANT_LOCATION_MISSING|ACCOUNT_SUSPENDED|INVALID_PAYMENT_METHOD|REQUIRED_MODIFIER_MISSING|MODIFIER_MAX_EXCEEDED|WALLET_PAYMENT_NOT_AVAILABLE|INSUFFICIENT_WALLET_BALANCE|CARD_PAYMENT_NOT_AVAILABLE)\b\s*([^\n]*)',
@@ -272,10 +278,15 @@ String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
       return l10n.checkoutWalletNotAvailable;
     case 'INSUFFICIENT_WALLET_BALANCE':
       // The server debits the wallet at create_order (migration 623), so
-      // a balance that dropped after the pre-send check raises this code:
-      // the top-up message, not the generic error. The checkout catch
-      // adds the Top Up action next to it.
-      return l10n.walletPaymentFailed;
+      // a balance that dropped after the pre-send check raises this code.
+      // "Top up first" is only honest while the top-up door is open; with
+      // it closed the neutral sentence names cash instead. The default
+      // (false) keeps any caller without the flag on the honest sentence.
+      // The checkout catch adds the Top Up action next to the top-up
+      // sentence.
+      return walletTopUpEnabled
+          ? l10n.walletPaymentFailed
+          : l10n.checkoutWalletNotAvailable;
     case 'CARD_PAYMENT_NOT_AVAILABLE':
       return l10n.checkoutCardNotAvailable;
     case 'REQUIRED_MODIFIER_MISSING':
@@ -290,7 +301,14 @@ String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
 
 /// Convenience wrapper for call sites that hold a [BuildContext].
 String checkoutErrorText(BuildContext context, Object? error) =>
-    checkoutErrorMessage(AppLocalizations.of(context), error);
+    checkoutErrorMessage(
+      AppLocalizations.of(context),
+      error,
+      walletTopUpEnabled: ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(walletTopUpEnabledProvider),
+    );
 
 /// Convenience wrapper for call sites that hold a [BuildContext].
 String appErrorText(BuildContext context, Object? error) =>

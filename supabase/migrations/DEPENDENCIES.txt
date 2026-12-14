@@ -384,6 +384,13 @@
 # header.
 1361 requires 550
 
+# 1381 replaces the 796 cashier_create_shop body and re-pins it (pre-image
+# 4d431d7a1ef120029ee7a5127b4af2ef / 2570); the type gate calls the
+# is_cashier_type body 1207 installed, and the admin list/decide scope
+# helpers mirror 1035's declared deps (356/655). Number issued by the
+# acting DB keeper 2026-12-14 (DB-KEEPER-LEDGER.md).
+1381 requires 796 1207 356 655
+
 # 1386 anchor-patches both captain_report_customer_refused bodies the chain
 # leaves live (1338's 2-arg body; 1338's 3-arg body as 1339's replace leaves
 # it) to report captain_fee_paid / captain_fee_held, and reads the

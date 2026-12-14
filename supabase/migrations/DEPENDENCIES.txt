@@ -383,3 +383,10 @@
 # target without 550 it refuses rather than installing over an unhardened
 # header.
 1361 requires 550
+
+# 1385 qualifies the _cashier_keys license-key default with its schema
+# (extensions.gen_random_bytes); 340 created the table with the
+# unqualified form and is applied on production, so the fix rides a new
+# number as an ALTER instead of an in-place edit (acting DB keeper
+# ruling 2026-12-14, DB-KEEPER-LEDGER.md).
+1385 requires 340

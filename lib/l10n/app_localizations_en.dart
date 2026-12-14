@@ -13755,6 +13755,270 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pharmacyLicenseAdminFailed => 'Something went wrong. Try again';
 
   @override
+  String get merchantPenaltiesTitle => 'Captain-arrival cancellation fines';
+
+  @override
+  String get merchantPenaltiesSubtitle =>
+      'Fines for orders cancelled after the captain arrived. Confirm or object before the deadline.';
+
+  @override
+  String get merchantPenaltiesEntryHint =>
+      'Review fines and confirm or object before the deadline';
+
+  @override
+  String get merchantPenaltiesEmpty => 'No fines';
+
+  @override
+  String get merchantPenaltiesEmptyHint =>
+      'You have no captain-arrival cancellation fines.';
+
+  @override
+  String get mpStatePendingAck => 'Waiting for your confirmation';
+
+  @override
+  String get mpStateDisputed => 'Your objection is under admin review';
+
+  @override
+  String get mpStateEscalated =>
+      'Under admin review after the confirmation deadline passed';
+
+  @override
+  String get mpStateOutstanding => 'Outstanding — not collected yet';
+
+  @override
+  String get mpStateExecuted => 'Executed';
+
+  @override
+  String get mpStateCollected => 'Collected';
+
+  @override
+  String get mpStateRejected => 'Rejected';
+
+  @override
+  String get mpStateWaived => 'Waived';
+
+  @override
+  String get mpAckButton => 'Confirm fine';
+
+  @override
+  String get mpObjectButton => 'Object';
+
+  @override
+  String get mpAckConfirmTitle => 'Confirm this fine?';
+
+  @override
+  String get mpAckConfirmBody =>
+      'Confirming executes the fine from your wallet. You can object instead if you disagree.';
+
+  @override
+  String get mpObjectTitle => 'Object to this fine';
+
+  @override
+  String get mpObjectNoteHint => 'Why do you object? (sent to admin review)';
+
+  @override
+  String get mpObjectSubmit => 'Send objection';
+
+  @override
+  String mpDeadlineRemaining(Object hours, Object minutes) {
+    return '${hours}h ${minutes}m left to confirm or object';
+  }
+
+  @override
+  String get mpDeadlinePassed => 'The confirmation deadline has passed';
+
+  @override
+  String mpOrderLabel(Object order) {
+    return 'Order $order';
+  }
+
+  @override
+  String get mpRecordedAt => 'Recorded';
+
+  @override
+  String get mpReasonLabel => 'Reason';
+
+  @override
+  String get mpCodeExecuted => 'The fine was executed';
+
+  @override
+  String get mpCodeDisputed => 'Your objection was sent to admin review';
+
+  @override
+  String get mpCodeEscalatedObjectionRecorded =>
+      'Your objection was recorded and will be reviewed with the escalation';
+
+  @override
+  String get mpCodeInAdminReview => 'This fine is under admin review';
+
+  @override
+  String get mpCodeNotPending => 'This fine is not waiting for a decision now';
+
+  @override
+  String get mpCodeGenericError => 'Something went wrong. Please try again';
+
+  @override
+  String get adminMerchantPenaltiesTitle => 'Merchant fine review';
+
+  @override
+  String get adminMpFilterDisputed => 'Objections';
+
+  @override
+  String get adminMpFilterEscalated => 'Escalated';
+
+  @override
+  String get adminMpFilterAll => 'All';
+
+  @override
+  String get adminMpEmpty => 'Nothing to review';
+
+  @override
+  String get adminMpEmptyHint => 'No merchant fines match this filter.';
+
+  @override
+  String get adminMpAccept => 'Uphold fine';
+
+  @override
+  String get adminMpReject => 'Reject fine';
+
+  @override
+  String get adminMpDecisionNoteHint => 'Decision note (optional)';
+
+  @override
+  String get adminMpDecisionDone => 'Decision saved';
+
+  @override
+  String get adminMpDecisionFailed => 'The decision could not be saved';
+
+  @override
+  String get adminMpTotalAmount => 'Total fine';
+
+  @override
+  String get adminMpCaptainShare => 'Captain share';
+
+  @override
+  String get adminMpPlatformShare => 'Platform share';
+
+  @override
+  String get adminMpObjectionNote => 'Objection note';
+
+  @override
+  String get adminMpEscalationEvidence => 'Escalation evidence';
+
+  @override
+  String get adminMpAckDeadline => 'Ack deadline';
+
+  @override
+  String get adminMpObjectedAt => 'Objected at';
+
+  @override
+  String get adminMpEscalatedAt => 'Escalated at';
+
+  @override
+  String get adminMpAckTimeoutLabel => 'Merchant confirmation deadline (hours)';
+
+  @override
+  String adminMpAckTimeoutCurrent(Object hours) {
+    return 'Current deadline: $hours hours';
+  }
+
+  @override
+  String get adminMpAckTimeoutUnknown => 'Current deadline is not set';
+
+  @override
+  String get adminMpAckTimeoutHint => 'Hours, e.g. 48';
+
+  @override
+  String get adminMpAckTimeoutSave => 'Save deadline';
+
+  @override
+  String adminMpAckTimeoutSaved(Object hours) {
+    return 'Deadline saved: $hours hours';
+  }
+
+  @override
+  String get adminMpAckTimeoutInvalid => 'Enter a valid number of hours';
+
+  @override
+  String get captainCompensationsTitle => 'Cancellation compensations';
+
+  @override
+  String get captainCompensationsEmpty =>
+      'No compensations yet. When a merchant cancels after you arrive, your compensation appears here.';
+
+  @override
+  String get capStatePendingAck => 'Waiting for merchant confirmation';
+
+  @override
+  String get capStateDisputed => 'Under admin review';
+
+  @override
+  String get capStateEscalated =>
+      'Under admin review after the merchant deadline passed';
+
+  @override
+  String get capStateOutstanding => 'Confirmed — waiting for collection';
+
+  @override
+  String get capStateExecuted => 'Executed';
+
+  @override
+  String get capStateRejected => 'Rejected';
+
+  @override
+  String get capStateWaived => 'Merchant waived';
+
+  @override
+  String get adminMpMerchant => 'Merchant';
+
+  @override
+  String get adminMpAcceptedDistance => 'Accepted distance';
+
+  @override
+  String get adminMpArrivalDistance => 'Arrival distance at cancellation';
+
+  @override
+  String get adminMpEvidenceOrder => 'Order';
+
+  @override
+  String get adminMpEvidenceAmount => 'Penalty total';
+
+  @override
+  String get adminMpEvidenceCaptainShare => 'Captain share';
+
+  @override
+  String get adminMpEvidencePlatformShare => 'Platform share';
+
+  @override
+  String get adminMpEvidenceReason => 'Cancellation reason';
+
+  @override
+  String get adminMpEvidenceCreatedAt => 'Penalty recorded at';
+
+  @override
+  String get adminMpEvidenceDeadline => 'Ack deadline';
+
+  @override
+  String get adminMpEvidenceReminderAt => 'Reminder sent at';
+
+  @override
+  String get adminMpEvidenceEscalatedAt => 'Escalated at';
+
+  @override
+  String get adminMpEvidenceNotifications =>
+      'Notifications sent to the merchant';
+
+  @override
+  String adminMpEvidenceDistanceKm(String value) {
+    return '$value km';
+  }
+
+  @override
+  String adminMpEvidenceDistanceM(String value) {
+    return '$value m';
+  }
+
+  @override
   String get pharmacyLicenseAdminVersionChanged =>
       'The proof changed after you saw it — review it again before deciding';
 }

@@ -129,19 +129,16 @@ void main() {
 
   group('formatShopTypeRequestDate', () {
     test('null formats as empty', () {
-      expect(formatShopTypeRequestDate(null, 'en'), '');
+      expect(formatShopTypeRequestDate(null), '');
     });
 
     test('formats the local wall clock, never raw UTC text', () {
       final utc = DateTime.utc(2026, 12, 14, 10, 30);
-      final expected = DateFormat(
-        'yyyy-MM-dd HH:mm',
-        'en',
-      ).format(utc.toLocal());
-      expect(formatShopTypeRequestDate(utc, 'en'), expected);
+      final expected = DateFormat('yyyy-MM-dd HH:mm').format(utc.toLocal());
+      expect(formatShopTypeRequestDate(utc), expected);
       // The raw server text must not survive into the UI.
-      expect(formatShopTypeRequestDate(utc, 'en'), isNot(contains('T')));
-      expect(formatShopTypeRequestDate(utc, 'en'), isNot(contains('Z')));
+      expect(formatShopTypeRequestDate(utc), isNot(contains('T')));
+      expect(formatShopTypeRequestDate(utc), isNot(contains('Z')));
     });
   });
 }

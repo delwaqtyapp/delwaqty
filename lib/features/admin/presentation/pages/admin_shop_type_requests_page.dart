@@ -343,7 +343,6 @@ class _ShopTypeRequestCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final localeName = Localizations.localeOf(context).toLanguageTag();
     final mutedStyle = AppTextStyles.bodySmall.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
@@ -402,7 +401,7 @@ class _ShopTypeRequestCard extends StatelessWidget {
               const SizedBox(width: AppSpacing.xs),
               Text(
                 l10n.shopTypeSubmittedAt(
-                  formatShopTypeRequestDate(request.createdAt, localeName),
+                  formatShopTypeRequestDate(request.createdAt),
                 ),
                 style: mutedStyle,
               ),
@@ -432,7 +431,7 @@ class _ShopTypeRequestCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.sm),
             Text(
               l10n.shopTypeReviewedAt(
-                formatShopTypeRequestDate(request.reviewedAt, localeName),
+                formatShopTypeRequestDate(request.reviewedAt),
               ),
               style: mutedStyle,
             ),

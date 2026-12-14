@@ -224,11 +224,12 @@ bool shopTypeRequestErrorNeedsRefresh(ShopTypeRequestError error) {
       error == ShopTypeRequestError.merchantNotFound;
 }
 
-/// Formats a server timestamp for the admin's clock. The server
-/// sends UTC; the admin reads Cairo local time, so the value is
-/// converted with [DateTime.toLocal] before formatting — raw UTC is
-/// never shown (the #1940 lesson).
-String formatShopTypeRequestDate(DateTime? value, String localeName) {
+/// Formats a server timestamp for the admin's clock, with the same
+/// tool the other admin queues use: convert to local time, then
+/// 'yyyy-MM-dd HH:mm'. The server sends UTC; the admin reads Cairo
+/// local time, so the value is converted with [DateTime.toLocal]
+/// before formatting — raw UTC is never shown (the #1940 lesson).
+String formatShopTypeRequestDate(DateTime? value) {
   if (value == null) return '';
-  return DateFormat('yyyy-MM-dd HH:mm', localeName).format(value.toLocal());
+  return DateFormat('yyyy-MM-dd HH:mm').format(value.toLocal());
 }

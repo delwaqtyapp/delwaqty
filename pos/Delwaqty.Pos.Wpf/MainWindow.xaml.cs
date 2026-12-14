@@ -38,10 +38,12 @@ namespace Delwaqty.Pos.Wpf
             public string DisplayStock { get; set; }
             public string Barcode { get; set; }
             public decimal Price;
-            /// <summary>1355: this row is medicine — the server flag, or a
-            /// medicine category on a plain-named row. The sale line carries
-            /// it as its declaration, so the category-only item the name gate
-            /// cannot see is refused at the till too.</summary>
+            /// <summary>1355: this row counts as medicine — the server flag,
+            /// a name in either language that declares medicine (brand names
+            /// included), or a medicine category. The sale line carries it
+            /// as its declaration, so the category-only item the name gate
+            /// cannot see, and the brand-named item whose Arabic display
+            /// name is generic, are both refused at the till too.</summary>
             public bool IsMedicine;
         }
 
@@ -350,8 +352,7 @@ namespace Delwaqty.Pos.Wpf
                     DisplayStock = h.Product.Stock.HasValue ? h.Product.Stock.Value.ToString("0.##") : "-",
                     Barcode = h.Product.Barcode,
                     Price = h.Product.Price,
-                    IsMedicine = h.Product.IsMedicine ||
-                        ProductCreator.IsMedicineCategory(h.Product.Category),
+                    IsMedicine = ProductCreator.IsMedicineProduct(h.Product),
                 });
             }
             return rows;

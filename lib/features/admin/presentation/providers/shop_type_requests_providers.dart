@@ -83,11 +83,34 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
 
   @override
   Future<ShopTypeRequestsState> build() async {
-    final items = await _repo.list(status: status, limit: pageSize, offset: 0);
-    return ShopTypeRequestsState(
-      items: items,
-      hasMore: items.length >= pageSize,
-    );
+    // A forbidden answer is sticky until a load actually succeeds.
+    // On a rebuild (the page's Retry invalidates this provider)
+    // the framework carries the previous error on the loading
+    // state; capture it so a generic build failure cannot
+    // downgrade the refusal into an error page over retained,
+    // actionable rows.
+    final previousError = state.error;
+    final stickyForbidden =
+        previousError != null &&
+            _isForbidden(shopTypeRequestErrorOf(previousError))
+        ? previousError
+        : null;
+    try {
+      final items = await _repo.list(
+        status: status,
+        limit: pageSize,
+        offset: 0,
+      );
+      return ShopTypeRequestsState(
+        items: items,
+        hasMore: items.length >= pageSize,
+      );
+    } catch (e) {
+      if (stickyForbidden != null && !_isForbidden(shopTypeRequestErrorOf(e))) {
+        throw stickyForbidden;
+      }
+      rethrow;
+    }
   }
 
   /// Re-reads the first page. A failed refresh keeps the rows on
@@ -95,6 +118,10 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
   /// instead of replacing the queue with an error page — except a
   /// forbidden answer, which replaces the list with the forbidden
   /// state: rows the server just refused must not stay actionable.
+  /// Forbidden is sticky until a load actually succeeds: while the
+  /// state carries a forbidden refusal, a generic failure (a
+  /// dropped socket, say) leaves the refusal in place instead of
+  /// restoring the refused rows through the transient path.
   Future<void> refresh() async {
     final generation = ++_generation;
     try {
@@ -113,10 +140,21 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
     } catch (e) {
       if (!ref.mounted || generation != _generation) return;
       final error = shopTypeRequestErrorOf(e);
-      final current = state.value;
-      if (_isForbidden(error) || current == null) {
+      final previousError = state.error;
+      final wasForbidden =
+          previousError != null &&
+          _isForbidden(shopTypeRequestErrorOf(previousError));
+      if (_isForbidden(error)) {
+        state = AsyncError(e, StackTrace.current);
+      } else if (wasForbidden) {
+        // Keep the forbidden error state untouched: the page
+        // keeps showing the refusal, and only a successful load
+        // brings rows back.
+        return;
+      } else if (state.value == null) {
         state = AsyncError(e, StackTrace.current);
       } else {
+        final current = state.value!;
         state = AsyncData(
           current.copyWith(
             loadingMore: false,
@@ -129,6 +167,10 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
   }
 
   Future<void> loadMore() async {
+    // Rows retained under an error state are not actionable, so
+    // load-more only ever runs from a data state. Without this,
+    // the loadingMore write below would resurrect refused rows.
+    if (state.hasError) return;
     final current = state.value;
     if (current == null || current.loadingMore || !current.hasMore) return;
     final generation = _generation;
@@ -143,6 +185,10 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
       // flight: appending the stale page would resurrect rows the
       // refresh already replaced. The generation check drops it.
       if (!ref.mounted || generation != _generation) return;
+      // A forbidden answer landed while this page was in flight
+      // (a decide refusal does not bump the generation): appending
+      // would resurrect the refused rows, so drop the write.
+      if (state.hasError) return;
       final latest = state.value;
       if (latest == null) return;
       state = AsyncData(
@@ -157,6 +203,13 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
       final error = shopTypeRequestErrorOf(e);
       if (_isForbidden(error)) {
         state = AsyncError(e, StackTrace.current);
+        return;
+      }
+      final previousError = state.error;
+      if (previousError != null &&
+          _isForbidden(shopTypeRequestErrorOf(previousError))) {
+        // Forbidden is sticky: keep the refusal instead of
+        // restoring refused rows through the transient path.
         return;
       }
       final latest = state.value;
@@ -178,9 +231,13 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
   /// resurrecting it.
   void _removeRow(String requestId) {
     if (!ref.mounted) return;
+    _generation++;
+    // Under an error state the retained rows are not on screen;
+    // writing AsyncData here would resurrect them. The follow-up
+    // refresh decides what shows next.
+    if (state.hasError) return;
     final current = state.value;
     if (current == null) return;
-    _generation++;
     state = AsyncData(
       current.copyWith(
         items: current.items.where((r) => r.id != requestId).toList(),

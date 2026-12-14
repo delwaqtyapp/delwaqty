@@ -334,4 +334,138 @@ void main() {
       expect(state.hasError, isTrue);
     });
   });
+
+  group('forbidden is sticky until a load succeeds', () {
+    test(
+      'a generic refresh failure after forbidden keeps the refusal',
+      () async {
+        final fake = FakeShopTypeRequestsRepository(
+          pages: {
+            'pending:0': [pendingRequest()],
+          },
+        );
+        final container = ProviderContainer(
+          overrides: [
+            shopTypeRequestsRepositoryProvider.overrideWithValue(fake),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(shopTypeRequestsProvider('pending'), (_, _) {});
+        await container.read(shopTypeRequestsProvider('pending').future);
+        final notifier = container.read(
+          shopTypeRequestsProvider('pending').notifier,
+        );
+
+        fake.listError = PostgrestException(message: 'Not authorized');
+        await notifier.refresh();
+        var state = container.read(shopTypeRequestsProvider('pending'));
+        expect(state.hasError, isTrue);
+        expect(
+          shopTypeRequestErrorOf(state.error!),
+          ShopTypeRequestError.forbidden,
+        );
+
+        // The refusal is the server's last authoritative answer.
+        // A generic failure must not restore the refused rows
+        // through the transient path.
+        fake.listError = Exception('socket closed');
+        await notifier.refresh();
+        state = container.read(shopTypeRequestsProvider('pending'));
+        expect(state.hasError, isTrue);
+        expect(
+          shopTypeRequestErrorOf(state.error!),
+          ShopTypeRequestError.forbidden,
+        );
+
+        // Only a load that actually succeeds ends the refusal.
+        fake.listError = null;
+        await notifier.refresh();
+        state = container.read(shopTypeRequestsProvider('pending'));
+        expect(state.hasError, isFalse);
+        expect(state.value!.items.single.id, 'req-1');
+      },
+    );
+
+    test(
+      'a rebuild failing generically after forbidden keeps the refusal',
+      () async {
+        final fake = FakeShopTypeRequestsRepository(
+          pages: {
+            'pending:0': [pendingRequest()],
+          },
+        );
+        final container = ProviderContainer(
+          overrides: [
+            shopTypeRequestsRepositoryProvider.overrideWithValue(fake),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(shopTypeRequestsProvider('pending'), (_, _) {});
+        await container.read(shopTypeRequestsProvider('pending').future);
+
+        fake.listError = PostgrestException(message: 'Not authorized');
+        await container
+            .read(shopTypeRequestsProvider('pending').notifier)
+            .refresh();
+        expect(
+          container.read(shopTypeRequestsProvider('pending')).hasError,
+          isTrue,
+        );
+
+        // The page's Retry invalidates the provider; the rebuild
+        // fails generically while the refused rows are retained
+        // on the error state.
+        fake.listError = Exception('socket closed');
+        container.invalidate(shopTypeRequestsProvider('pending'));
+        await expectLater(
+          container.read(shopTypeRequestsProvider('pending').future),
+          throwsA(isA<PostgrestException>()),
+        );
+        final state = container.read(shopTypeRequestsProvider('pending'));
+        expect(state.hasError, isTrue);
+        expect(
+          shopTypeRequestErrorOf(state.error!),
+          ShopTypeRequestError.forbidden,
+        );
+
+        fake.listError = null;
+        container.invalidate(shopTypeRequestsProvider('pending'));
+        final recovered = await container.read(
+          shopTypeRequestsProvider('pending').future,
+        );
+        expect(recovered.items.single.id, 'req-1');
+      },
+    );
+
+    test('loadMore after forbidden cannot resurrect rows', () async {
+      final fake = FakeShopTypeRequestsRepository(
+        pages: {'pending:0': _fullPage('req')},
+      );
+      final container = ProviderContainer(
+        overrides: [shopTypeRequestsRepositoryProvider.overrideWithValue(fake)],
+      );
+      addTearDown(container.dispose);
+      container.listen(shopTypeRequestsProvider('pending'), (_, _) {});
+      await container.read(shopTypeRequestsProvider('pending').future);
+      final notifier = container.read(
+        shopTypeRequestsProvider('pending').notifier,
+      );
+
+      fake.listError = PostgrestException(message: 'Not authorized');
+      await notifier.refresh();
+      expect(
+        container.read(shopTypeRequestsProvider('pending')).hasError,
+        isTrue,
+      );
+
+      fake.listError = Exception('socket closed');
+      await notifier.loadMore();
+      final state = container.read(shopTypeRequestsProvider('pending'));
+      expect(state.hasError, isTrue);
+      expect(
+        shopTypeRequestErrorOf(state.error!),
+        ShopTypeRequestError.forbidden,
+      );
+    });
+  });
 }

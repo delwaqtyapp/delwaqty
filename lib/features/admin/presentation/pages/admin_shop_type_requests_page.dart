@@ -227,17 +227,18 @@ class _AdminShopTypeRequestsPageState
           error == ShopTypeRequestError.outsideRegion) {
         return _ShopTypeForbiddenState(onRetry: _retry);
       }
-      if (async.value == null) {
-        return switch (error) {
-          ShopTypeRequestError.unavailable => _ShopTypeUnavailableState(
-            onRetry: _retry,
-          ),
-          _ => AdminErrorState(
-            message: l10n.shopTypeLoadFailed,
-            onRetry: _retry,
-          ),
-        };
-      }
+      // Any other AsyncError is a build failure (the initial
+      // load, or a Retry rebuild). Transient refresh and
+      // load-more failures arrive as AsyncData carrying a
+      // transientError instead, so an AsyncError never falls
+      // through to retained rows: rows from a refused state
+      // stay hidden behind the error state.
+      return switch (error) {
+        ShopTypeRequestError.unavailable => _ShopTypeUnavailableState(
+          onRetry: _retry,
+        ),
+        _ => AdminErrorState(message: l10n.shopTypeLoadFailed, onRetry: _retry),
+      };
     }
     final data = async.value;
     if (data != null) {

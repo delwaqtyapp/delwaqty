@@ -345,6 +345,70 @@ void main() {
     },
   );
 
+  testWidgets('forbidden survives a generic refresh failure', (tester) async {
+    final fake = FakeShopTypeRequestsRepository(
+      pages: {
+        'pending:0': [pendingRequest()],
+      },
+    );
+    final l10n = await pumpPage(tester, fake);
+    expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
+
+    fake.listError = PostgrestException(message: 'Not authorized');
+    await tester.tap(find.byTooltip(l10n.refresh));
+    await settle(tester);
+    expect(find.text(l10n.adminForbiddenTitle), findsOneWidget);
+
+    // The server's last authoritative answer is the refusal. A
+    // generic failure on the next refresh must not bring the
+    // refused rows back with live buttons.
+    fake.listError = Exception('socket closed');
+    await tester.tap(find.byTooltip(l10n.refresh));
+    await settle(tester);
+
+    expect(find.text(l10n.adminForbiddenTitle), findsOneWidget);
+    expect(find.byKey(const Key('shopTypeApprove-req-1')), findsNothing);
+    expect(find.byKey(const Key('shopTypeReject-req-1')), findsNothing);
+    expect(find.text('محل النور'), findsNothing);
+  });
+
+  testWidgets(
+    'forbidden retry failing generically stays forbidden, then recovers',
+    (tester) async {
+      final fake = FakeShopTypeRequestsRepository(
+        pages: {
+          'pending:0': [pendingRequest()],
+        },
+      );
+      final l10n = await pumpPage(tester, fake);
+      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
+
+      fake.listError = PostgrestException(message: 'Not authorized');
+      await tester.tap(find.byTooltip(l10n.refresh));
+      await settle(tester);
+      expect(find.text(l10n.adminForbiddenTitle), findsOneWidget);
+
+      // Retry rebuilds the provider; the rebuild fails generically
+      // while the refused rows are retained on the error state.
+      fake.listError = Exception('socket closed');
+      await tester.tap(find.widgetWithText(OutlinedButton, l10n.retry));
+      await settle(tester);
+
+      expect(find.text(l10n.adminForbiddenTitle), findsOneWidget);
+      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsNothing);
+      expect(find.byKey(const Key('shopTypeReject-req-1')), findsNothing);
+      expect(find.text('محل النور'), findsNothing);
+
+      // A load that actually succeeds ends the refusal.
+      fake.listError = null;
+      await tester.tap(find.widgetWithText(OutlinedButton, l10n.retry));
+      await settle(tester);
+
+      expect(find.text(l10n.adminForbiddenTitle), findsNothing);
+      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
+    },
+  );
+
   testWidgets('load more appends the next page and then ends', (tester) async {
     final firstPage = [
       for (var i = 0; i < 50; i++)

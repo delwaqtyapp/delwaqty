@@ -1,6 +1,7 @@
--- 1380 rollback: restore the 1266 body of create_topup_request and the
--- 798 topup_owner_insert policy verbatim, lifting the customer refusal
--- on both doors. Use only together with the client flag flip
+-- 1380 rollback: restore the 1266 body of create_topup_request, the
+-- 798 topup_owner_insert policy verbatim and the INSERT grant to
+-- authenticated, lifting the customer refusal on both doors. Use only
+-- together with the client flag flip
 -- (kWalletTopUpEnabled) and the wallet debit landing - rolling this
 -- back alone reopens the server doors while the client still hides
 -- every entry.
@@ -27,8 +28,11 @@ BEGIN
   SELECT with_check INTO v_pol FROM pg_policies
    WHERE schemaname = 'public' AND tablename = 'topup_requests'
      AND policyname = 'topup_owner_insert';
-  IF v_pol IS NULL OR position('get_user_role' in v_pol) = 0 THEN
-    RAISE EXCEPTION '1380 rollback: topup_owner_insert is not the 1380 restricted form (%) - nothing to roll back', coalesce(v_pol, '<missing>');
+  IF v_pol IS NOT NULL THEN
+    RAISE EXCEPTION '1380 rollback: topup_owner_insert exists (%) - not the 1380 end state, nothing to roll back', v_pol;
+  END IF;
+  IF has_table_privilege('authenticated', 'public.topup_requests', 'INSERT') THEN
+    RAISE EXCEPTION '1380 rollback: authenticated still holds INSERT on topup_requests - not the 1380 end state';
   END IF;
 END
 $guard$;
@@ -155,6 +159,7 @@ CREATE POLICY topup_owner_insert ON public.topup_requests
     AND receiver_wallet_snapshot IS NULL
     AND rejection_reason IS NULL
   );
+GRANT INSERT ON public.topup_requests TO authenticated;
 
 DO $post$
 DECLARE
@@ -186,6 +191,9 @@ BEGIN
      OR position('get_user_role' in v_pol) > 0 THEN
     RAISE EXCEPTION '1380 rollback postcheck: topup_owner_insert is not the restored 798 form: %', coalesce(v_pol, '<missing>');
   END IF;
-  RAISE NOTICE '1380 rollback: the 1266 body and the 798 policy are restored verbatim';
+  IF NOT has_table_privilege('authenticated', 'public.topup_requests', 'INSERT') THEN
+    RAISE EXCEPTION '1380 rollback postcheck: authenticated does not hold INSERT - the restored policy would leave the door shut';
+  END IF;
+  RAISE NOTICE '1380 rollback: the 1266 body, the 798 policy and the INSERT grant are restored';
 END
 $post$;

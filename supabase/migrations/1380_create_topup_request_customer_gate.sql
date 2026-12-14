@@ -63,11 +63,11 @@
 -- else raises instead of passing.
 --
 -- Depends on 1266 (the body this file replaces and re-pins), 794 (the
--- public.users.role read this guard follows) and 798 (the
--- topup_owner_insert policy form this file restricts, and the
--- get_user_role self-read the policy calls). Rollback:
--- 1380_create_topup_request_customer_gate_rollback.sql restores the 1266
--- body and the 798 policy verbatim.
+-- public.users.role read this guard follows), 798 (the
+-- topup_owner_insert policy form this file drops) and 367 (the
+-- topup_admin_region_select policy the postcheck asserts untouched).
+-- Rollback: 1380_create_topup_request_customer_gate_rollback.sql
+-- restores the 1266 body, the 798 policy and the INSERT grant.
 
 SET LOCAL lock_timeout = '10s';
 
@@ -107,10 +107,7 @@ BEGIN
    WHERE schemaname = 'public' AND tablename = 'topup_requests'
      AND policyname = 'topup_owner_insert';
   IF v_pol IS NULL THEN
-    RAISE EXCEPTION '1380: topup_owner_insert is missing - re-pin';
-  END IF;
-  IF position('get_user_role' in v_pol) > 0 THEN
-    RAISE EXCEPTION '1380: topup_owner_insert already carries the payer allowlist - nothing to do';
+    RAISE EXCEPTION '1380: topup_owner_insert is missing - the direct-insert door is already closed or drifted; re-pin';
   END IF;
   IF position('pending' in v_pol) = 0
      OR position('reviewed_by' in v_pol) = 0
@@ -121,10 +118,10 @@ BEGIN
    WHERE schemaname = 'public' AND tablename = 'topup_requests'
      AND permissive = 'PERMISSIVE'
      AND cmd IN ('INSERT','UPDATE','ALL')
-     AND roles && ARRAY['authenticated','public']::name[]
+     AND roles && ARRAY['authenticated','anon','public']::name[]
      AND policyname <> 'topup_owner_insert';
   IF v_extra <> 0 THEN
-    RAISE EXCEPTION '1380: % other permissive write policy(ies) for authenticated/public on topup_requests - re-pin first', v_extra;
+    RAISE EXCEPTION '1380: % other permissive write policy(ies) for authenticated/anon/public on topup_requests - re-pin first', v_extra;
   END IF;
 END
 $guard$;
@@ -254,20 +251,9 @@ EXCEPTION
 END;
 $function$;
 
--- The table door: keep every 798 constraint, add the payer allowlist.
+-- The table door: closed outright. The RPC is the only creation door.
 DROP POLICY IF EXISTS topup_owner_insert ON public.topup_requests;
-CREATE POLICY topup_owner_insert ON public.topup_requests
-  FOR INSERT TO authenticated
-  WITH CHECK (
-    account_id = auth.uid()
-    AND status = 'pending'
-    AND reviewed_at IS NULL
-    AND reviewed_by IS NULL
-    AND receiver_admin_id IS NULL
-    AND receiver_wallet_snapshot IS NULL
-    AND rejection_reason IS NULL
-    AND public.get_user_role(auth.uid()) IN ('merchant','driver','provider','delivery')
-  );
+REVOKE INSERT ON public.topup_requests FROM authenticated, anon, PUBLIC;
 
 DO $post$
 DECLARE
@@ -310,39 +296,36 @@ BEGIN
   RAISE NOTICE '1380 post-image: stripped length %, md5 % (raw prosrc length %)',
     length(rtrim(v_prosrc, E'\n')), md5(rtrim(v_prosrc, E'\n')), length(v_prosrc);
 
-  -- The table door is closed to the same callers the RPC refuses.
-  SELECT with_check INTO v_pol FROM pg_policies
-   WHERE schemaname = 'public' AND tablename = 'topup_requests'
-     AND policyname = 'topup_owner_insert';
-  IF v_pol IS NULL THEN
-    RAISE EXCEPTION '1380 postcheck: topup_owner_insert is gone after the replace';
-  END IF;
-  IF position('pending' in v_pol) = 0
-     OR position('reviewed_by' in v_pol) = 0
-     OR position('receiver_wallet_snapshot' in v_pol) = 0
-     OR position('get_user_role' in v_pol) = 0
-     OR position('merchant' in v_pol) = 0
-     OR position('driver' in v_pol) = 0
-     OR position('provider' in v_pol) = 0
-     OR position('delivery' in v_pol) = 0 THEN
-    RAISE EXCEPTION '1380 postcheck: topup_owner_insert is not the restricted form: %', v_pol;
-  END IF;
-  SELECT count(*) INTO v_n FROM pg_policies
+  -- The table door is closed: mirror the test's D-static assertions.
+  SELECT string_agg(policyname || ' (' || cmd || ' to ' || array_to_string(roles, ',') || ')', '; ')
+    INTO v_pol
+    FROM pg_policies
    WHERE schemaname = 'public' AND tablename = 'topup_requests'
      AND permissive = 'PERMISSIVE'
      AND cmd IN ('INSERT','ALL')
-     AND roles && ARRAY['authenticated','public']::name[];
-  IF v_n <> 1 THEN
-    RAISE EXCEPTION '1380 postcheck: % permissive INSERT/ALL policies for authenticated/public on topup_requests, expected exactly 1 (topup_owner_insert)', v_n;
+     AND roles && ARRAY['authenticated','anon','public']::name[];
+  IF v_pol IS NOT NULL THEN
+    RAISE EXCEPTION '1380 postcheck: a direct-insert policy is still open on topup_requests: %', v_pol;
   END IF;
-  SELECT count(*) INTO v_n FROM pg_policies
-   WHERE schemaname = 'public' AND tablename = 'topup_requests'
-     AND permissive = 'PERMISSIVE'
-     AND cmd IN ('UPDATE','ALL')
-     AND roles && ARRAY['authenticated','public']::name[];
-  IF v_n <> 0 THEN
-    RAISE EXCEPTION '1380 postcheck: % permissive UPDATE/ALL policies for authenticated/public on topup_requests - a write door survives', v_n;
+  IF has_table_privilege('authenticated', 'public.topup_requests', 'INSERT') THEN
+    RAISE EXCEPTION '1380 postcheck: authenticated still holds INSERT on topup_requests';
   END IF;
-  RAISE NOTICE '1380: create_topup_request refuses the customer role with TOPUP_DISABLED and topup_owner_insert refuses customer/profile-less direct inserts; payer roles untouched';
+  IF has_table_privilege('anon', 'public.topup_requests', 'INSERT') THEN
+    RAISE EXCEPTION '1380 postcheck: anon holds INSERT on topup_requests';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a
+              WHERE c.oid = 'public.topup_requests'::regclass
+                AND a.grantee = 0 AND a.privilege_type = 'INSERT') THEN
+    RAISE EXCEPTION '1380 postcheck: PUBLIC holds INSERT on topup_requests';
+  END IF;
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.topup_requests'::regclass) THEN
+    RAISE EXCEPTION '1380 postcheck: row-level security is off on topup_requests';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies
+                  WHERE schemaname = 'public' AND tablename = 'topup_requests'
+                    AND policyname = 'topup_admin_region_select' AND cmd = 'SELECT') THEN
+    RAISE EXCEPTION '1380 postcheck: the admin SELECT policy topup_admin_region_select is gone - reads must stay untouched';
+  END IF;
+  RAISE NOTICE '1380: create_topup_request refuses the customer role with TOPUP_DISABLED and no direct-insert policy or privilege remains on topup_requests; the RPC is the only creation door';
 END
 $post$;

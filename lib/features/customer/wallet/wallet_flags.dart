@@ -21,7 +21,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// the repository stay in place for the wallet-accounting follow-up.
 ///
 /// Set true in the same change that lands the wallet debit; the entry returns
-/// everywhere with no other edit.
+/// everywhere with no other edit. That change must also: correct faqAnswer4
+/// (it promises instant credit, but top-up is a manual owner review),
+/// restore the wallet sentence in tosSection4Body (removed while no screen
+/// could spend a balance), and lift the server-side customer refusal in
+/// create_topup_request.
 const bool kWalletTopUpEnabled = false;
 
 /// [kWalletTopUpEnabled] as a provider, so a test can prove both branches:

@@ -367,3 +367,11 @@
 # are both present). On an earlier state the anchor is absent and the
 # file refuses rather than half-closing the gate.
 1364 requires 388 467 472 476
+
+# 1365 re-creates merchant_storefront, the view 448/449 leave live, and
+# asserts the merchants_public shape 726 leaves (23 columns, total_orders,
+# security_barrier, demo predicate; 1355 re-creates it with the same
+# properties plus the pharmacy exclusion). 1366, numbered above it,
+# accepts this file's definition as a pre-image - apply order, declared
+# there; this file refuses a live view already carrying 1366's predicate.
+1365 requires 448 449 726

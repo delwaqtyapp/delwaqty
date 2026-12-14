@@ -1,0 +1,709 @@
+-- Suite for migration 1387 (shop-types registry, phase 2).
+-- DISPOSABLE-DATABASE-ONLY. Synthetic fixtures, rolled back.
+--
+-- Red-before-green: this file landed first, alone, and failed on the
+-- pre-1387 server - every section names the bad state it plants and the
+-- refusal that must replace it. On master 294d6e1b (1381 applied):
+--   * 'petshop' is refused as TYPE_NOT_CASHIER with no spelling hint (T1
+--     wants UNKNOWN_SHOP_TYPE + did_you_mean petShop);
+--   * there is no shop_types registry, no shop_types_list, and a type
+--     outside the 46 cannot be stored at all (T2/T4);
+--   * approval into a brand-new type is refused by name (T4 wants the
+--     registry row, the flip and the customer category in one decision).
+-- With 1387 applied the same assertions are the green state.
+--
+-- Sections map to the design's T1-T10 (shop-types-registry-design
+-- 2026-12-14, section 5):
+--   T1 unknown spelling refused loudly, hint names the real key
+--   T2 the offered list is the registry list; every live cashier type
+--      creates a shop the 445 staff gates accept
+--   T3 an 'other'-typed shop sells nothing through the staff gates;
+--      the 1381 request path (shop sells as 'general' while pending)
+--      is the merged phase-1 behaviour and is pinned as-is
+--   T4 full cycle: request -> approval creates the type -> list, shop,
+--      staff shift, customer category, default units, preset
+--   T5 registry flags cannot open the pharmacy surfaces (1355/1366)
+--   T6 rollback refuses over post-registry shops, then restores 1207
+--   T7 writes are RPC-only; reads are public; owners see only their own
+--   T8 server half: a stale client list meets loud refusals, never a
+--      silent store (the POS offline half is phase B, ShopTypesTests)
+--   T9 the two partition functions answer exactly as before on the 46
+--   T10 presets apply only to their type and re-apply as a no-op
+--
+-- Owner-sale reading for T3 (design asked for the path to be read
+-- first): pos_create_sale (1000) carries no is_cashier_type gate - it
+-- gates on license and merchant status - so an owner POS sale is not
+-- type-gated today, before or after 1387. The staff gates are the
+-- type-gated sale path and T3 proves them. Changing pos_create_sale
+-- is outside this migration's design boundary (money paths unchanged).
+BEGIN;
+
+CREATE TEMP TABLE zz1387 (
+  admin_id uuid, refused uuid, requester uuid, sugar_owner uuid,
+  staff_owner uuid, staff_cashier uuid, staff_merchant uuid,
+  staff_branch uuid, staff_product uuid,
+  ph_owner uuid, ph_merchant uuid, ph_customer uuid
+);
+INSERT INTO zz1387 SELECT gen_random_uuid(), gen_random_uuid(),
+  gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+  gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+  gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+  gen_random_uuid();
+
+CREATE TEMP TABLE zz1387_types (type text PRIMARY KEY, uid uuid NOT NULL, shop uuid);
+INSERT INTO zz1387_types (type, uid)
+SELECT t, gen_random_uuid() FROM unnest(ARRAY[
+  'food','restaurant','cafe','juice_shop','bakery','sweets','grocery',
+  'supermarket','pharmacy','fruits','vegetables','butcher','meat','seafood',
+  'dairy','spices','general','electronics','mobile','fashion','clothing',
+  'shoes','accessories','perfumes','flowers','petShop','furniture','home',
+  'advertising']) AS t;
+
+GRANT SELECT ON zz1387 TO authenticated, anon;
+GRANT SELECT, UPDATE ON zz1387_types TO authenticated;
+
+INSERT INTO auth.users(id, email)
+  SELECT uid, 'zz1387.' || lower(type) || '@example.invalid' FROM zz1387_types
+  UNION ALL SELECT refused, 'zz1387.refused@example.invalid' FROM zz1387
+  UNION ALL SELECT requester, 'zz1387.requester@example.invalid' FROM zz1387
+  UNION ALL SELECT sugar_owner, 'zz1387.sugar@example.invalid' FROM zz1387
+  UNION ALL SELECT staff_owner, 'zz1387.staffowner@example.invalid' FROM zz1387
+  UNION ALL SELECT staff_cashier, 'zz1387.cashier@example.invalid' FROM zz1387
+  UNION ALL SELECT ph_owner, 'zz1387.phowner@example.invalid' FROM zz1387
+  UNION ALL SELECT ph_customer, 'zz1387.phcustomer@example.invalid' FROM zz1387;
+INSERT INTO auth.users(id, email, raw_user_meta_data)
+  SELECT admin_id, 'zz1387.admin@example.invalid', '{"user_type":"owner"}'::jsonb FROM zz1387;
+
+UPDATE public.users SET account_status = 'active'
+ WHERE id IN (SELECT uid FROM zz1387_types)
+    OR id IN (SELECT refused FROM zz1387 UNION SELECT requester FROM zz1387
+              UNION SELECT sugar_owner FROM zz1387 UNION SELECT staff_owner FROM zz1387
+              UNION SELECT staff_cashier FROM zz1387 UNION SELECT ph_owner FROM zz1387
+              UNION SELECT ph_customer FROM zz1387);
+UPDATE public.users SET role = 'owner', user_type = 'owner', verification_status = 'approved'
+ WHERE id IN (SELECT admin_id FROM zz1387);
+
+UPDATE public.platform_settings
+   SET feature_flags = COALESCE(feature_flags, '{}'::jsonb)
+     || '{"cashier_mode_mobile":true,"staff_accounts":true,"merchant_presets":true}'::jsonb
+ WHERE id = 'default';
+
+-- ─── S0: objects, grants, registry shape ─────────────────────────────
+DO $$
+BEGIN
+  ASSERT to_regclass('public.shop_types') IS NOT NULL, 'S0: shop_types missing';
+  ASSERT to_regclass('public.shop_type_presets') IS NOT NULL, 'S0: shop_type_presets missing';
+  ASSERT to_regprocedure('public.shop_types_list(text)') IS NOT NULL, 'S0: shop_types_list missing';
+  ASSERT to_regprocedure('public.admin_upsert_shop_type(text,text,text,text,text,text,integer,boolean,boolean,text,text[],text,text[])') IS NOT NULL,
+    'S0: admin_upsert_shop_type missing';
+  ASSERT to_regprocedure('public.admin_upsert_shop_type_preset(text,text,jsonb,boolean)') IS NOT NULL,
+    'S0: admin_upsert_shop_type_preset missing';
+  ASSERT to_regprocedure('public.admin_decide_shop_type_request(uuid,boolean,text,text,text,text,text,text,integer,text[],text,text[],text,boolean)') IS NOT NULL,
+    'S0: extended admin_decide_shop_type_request missing';
+  ASSERT (SELECT count(*) FROM public.shop_types WHERE created_via = 'seed') = 46,
+    'S0: registry must carry the 46 inherited keys';
+  ASSERT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conname = 'merchants_type_fkey'
+                    AND conrelid = 'public.merchants'::regclass AND contype = 'f'),
+    'S0: merchants.type must reference the registry';
+  ASSERT NOT EXISTS (SELECT 1 FROM pg_constraint
+                      WHERE conname = 'merchants_type_check'
+                        AND conrelid = 'public.merchants'::regclass),
+    'S0: the written CHECK must be gone';
+  ASSERT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.shop_types'::regclass),
+    'S0: shop_types must have row security on';
+  ASSERT NOT has_table_privilege('anon', 'public.shop_types', 'INSERT'),
+    'S0: anon must not write shop_types';
+  ASSERT NOT has_table_privilege('authenticated', 'public.shop_types', 'UPDATE'),
+    'S0: authenticated must not write shop_types directly';
+  ASSERT has_table_privilege('anon', 'public.shop_types', 'SELECT'),
+    'S0: the catalog is public to read';
+  ASSERT public._valid_permission('SHOP_TYPES_MANAGE'), 'S0: SHOP_TYPES_MANAGE must be valid';
+  ASSERT public._owner_only_permission('SHOP_TYPES_MANAGE'),
+    'S0: SHOP_TYPES_MANAGE must be owner-only to grant';
+  ASSERT (SELECT gate_kind FROM public.shop_types WHERE key = 'pharmacy') = 'pharmacy_license',
+    'S0: pharmacy must declare its gate';
+  ASSERT (SELECT customer_visible FROM public.shop_types WHERE key = 'pharmacy') = false,
+    'S0: pharmacy seed must not claim customer visibility';
+END $$;
+
+-- ─── T9: the partition answers exactly as 1207/445 did ───────────────
+DO $$
+DECLARE
+  t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY[
+    'food','restaurant','cafe','juice_shop','bakery','sweets','grocery',
+    'supermarket','pharmacy','fruits','vegetables','butcher','meat','seafood',
+    'dairy','spices','general','electronics','mobile','fashion','clothing',
+    'shoes','accessories','perfumes','flowers','petShop','furniture','home',
+    'advertising'] LOOP
+    ASSERT public.is_cashier_type(t), 'T9: ' || t || ' must stay a cashier type';
+    ASSERT NOT public.is_simple_service_type(t), 'T9: ' || t || ' must not be simple-service';
+  END LOOP;
+  FOREACH t IN ARRAY ARRAY[
+    'service','home_services','plumbing','electrical','cleaning','handyman',
+    'carpentry','ac_maintenance','painting','pest_control',
+    'appliance_repair','doctor','clinic','other','gas','carwash','fitness'] LOOP
+    ASSERT public.is_simple_service_type(t), 'T9: ' || t || ' must stay simple-service';
+    ASSERT NOT public.is_cashier_type(t), 'T9: ' || t || ' must not be cashier';
+  END LOOP;
+  ASSERT NOT public.is_cashier_type(NULL), 'T9: NULL fails closed';
+  ASSERT NOT public.is_simple_service_type(NULL), 'T9: NULL fails closed';
+  ASSERT NOT public.is_cashier_type('bogus'), 'T9: unknown fails closed';
+  ASSERT NOT public.is_simple_service_type('bogus'), 'T9: unknown fails closed';
+  ASSERT NOT public.is_cashier_type('petshop'), 'T9: petshop is not petShop';
+  ASSERT (SELECT count(*) FROM public.shop_types WHERE surface = 'cashier') = 29,
+    'T9: registry cashier count must be 29';
+  ASSERT (SELECT count(*) FROM public.shop_types WHERE surface = 'simple_service') = 17,
+    'T9: registry simple-service count must be 17';
+END $$;
+
+-- ─── T1: unknown spellings are refused loudly, with the hint ─────────
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+  v_owner uuid := (SELECT refused FROM zz1387);
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+
+  r := public.cashier_create_shop('محل حيوانات', 'petshop');
+  ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'UNKNOWN_SHOP_TYPE',
+    'T1: petshop must be UNKNOWN_SHOP_TYPE: ' || r::text;
+  ASSERT r->>'did_you_mean' = 'petShop',
+    'T1: the hint must name petShop: ' || r::text;
+
+  r := public.cashier_create_shop('محل', 'zz_no_such_type');
+  ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'UNKNOWN_SHOP_TYPE',
+    'T1: a garbage type must be UNKNOWN_SHOP_TYPE: ' || r::text;
+  ASSERT r->'did_you_mean' = 'null'::jsonb,
+    'T1: garbage gets no hint: ' || r::text;
+
+  r := public.cashier_create_shop('محل', 'other');
+  ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'TYPE_NOT_CASHIER',
+    'T1: other is known but not cashier: ' || r::text;
+  r := public.cashier_create_shop('محل', 'plumbing');
+  ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'TYPE_NOT_CASHIER',
+    'T1: plumbing is known but not cashier: ' || r::text;
+
+  r := public.cashier_create_shop('محل حيوانات', 'petShop');
+  ASSERT (r->>'ok')::boolean AND (r->>'created')::boolean,
+    'T1: petShop spelled right must create: ' || r::text;
+  ASSERT r->'shop_type'->>'key' = 'petShop',
+    'T1: the reply must carry the type bundle: ' || r::text;
+END $$;
+RESET ROLE;
+DO $$
+BEGIN
+  ASSERT (SELECT count(*) FROM public.merchants
+           WHERE owner_user_id = (SELECT refused FROM zz1387)) = 1,
+    'T1: refused calls created shops';
+  ASSERT (SELECT type FROM public.merchants
+           WHERE owner_user_id = (SELECT refused FROM zz1387)) = 'petShop',
+    'T1: the one shop is not stored as petShop';
+END $$;
+
+-- T1/T8: deactivation refuses new shops loudly; reactivation restores
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT admin_id FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.admin_upsert_shop_type('flowers', 'cashier', 'زهور', 'Flowers',
+    'local_florist', '#E91E63', 24, false, true, 'none',
+    ARRAY['piece','pack'], NULL, ARRAY['piece','kg','g','litre','pack']);
+  ASSERT (r->>'ok')::boolean, 'T8: deactivation failed: ' || r::text;
+
+  PERFORM set_config('request.jwt.claim.sub', (SELECT sugar_owner FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT sugar_owner FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.cashier_create_shop('محل زهور', 'flowers');
+  ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'SHOP_TYPE_INACTIVE',
+    'T8: a deactivated type must refuse loudly: ' || r::text;
+  ASSERT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.shop_types_list('cashier')) e
+                      WHERE e->>'key' = 'flowers'),
+    'T8: a deactivated type must leave the offered list';
+
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT admin_id FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.admin_upsert_shop_type('flowers', 'cashier', 'زهور', 'Flowers',
+    'local_florist', '#E91E63', 24, true, true, 'none',
+    ARRAY['piece','pack'], NULL, ARRAY['piece','kg','g','litre','pack']);
+  ASSERT (r->>'ok')::boolean, 'T8: reactivation failed: ' || r::text;
+END $$;
+RESET ROLE;
+
+-- ─── T2: the offered list is the registry; every type creates ────────
+DO $$
+DECLARE
+  v_diff int;
+BEGIN
+  SELECT count(*) INTO v_diff FROM (
+    (SELECT key FROM public.shop_types WHERE surface = 'cashier' AND is_active
+     EXCEPT SELECT e->>'key' FROM jsonb_array_elements(public.shop_types_list('cashier')) e)
+    UNION ALL
+    (SELECT e->>'key' FROM jsonb_array_elements(public.shop_types_list('cashier')) e
+     EXCEPT SELECT key FROM public.shop_types WHERE surface = 'cashier' AND is_active)
+  ) d;
+  ASSERT v_diff = 0, 'T2: shop_types_list(cashier) differs from the registry by ' || v_diff;
+  ASSERT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.shop_types_list('cashier')) e
+                      WHERE e->>'key' = 'other'),
+    'T2: other must not be an offered cashier type';
+  ASSERT EXISTS (SELECT 1 FROM jsonb_array_elements(public.shop_types_list('cashier')) e
+                  WHERE e->>'key' = 'petShop' AND e->>'name_ar' <> ''),
+    'T2: list rows must carry the bundle (name_ar)';
+END $$;
+
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+  t record;
+BEGIN
+  FOR t IN SELECT type, uid FROM zz1387_types ORDER BY type LOOP
+    PERFORM set_config('request.jwt.claim.sub', t.uid::text, true);
+    PERFORM set_config('request.jwt.claims',
+      jsonb_build_object('sub', t.uid, 'role', 'authenticated')::text, true);
+    r := public.cashier_create_shop('محل ' || t.type, t.type);
+    ASSERT (r->>'ok')::boolean, 'T2: create refused for ' || t.type || ': ' || r::text;
+    ASSERT r->'shop_type'->>'key' = t.type,
+      'T2: bundle key mismatch for ' || t.type || ': ' || r::text;
+    UPDATE zz1387_types SET shop = (r->>'shop_id')::uuid WHERE type = t.type;
+  END LOOP;
+END $$;
+RESET ROLE;
+DO $$
+DECLARE
+  bad text;
+BEGIN
+  SELECT string_agg(tt.type || ' stored as ' || coalesce(m.type, 'null'), ', ')
+    INTO bad
+    FROM zz1387_types tt LEFT JOIN public.merchants m ON m.id = tt.shop
+   WHERE m.type IS DISTINCT FROM tt.type;
+  ASSERT bad IS NULL, 'T2: shops stored under the wrong type: ' || bad;
+  ASSERT (SELECT bool_and(public.is_cashier_type(m.type))
+            FROM zz1387_types tt JOIN public.merchants m ON m.id = tt.shop),
+    'T2: a created shop fails is_cashier_type, so the 445 gates would refuse it';
+END $$;
+
+-- ─── T3: an 'other' shop sells nothing through the staff gates ───────
+INSERT INTO public.merchants(id, name, owner_user_id, type, status)
+  SELECT staff_merchant, 'zz1387-other-shop', staff_owner, 'other', 'active' FROM zz1387;
+INSERT INTO public.branches(id, merchant_id, name, is_primary)
+  SELECT staff_branch, staff_merchant, 'zz1387-b1', true FROM zz1387;
+INSERT INTO public.products(id, merchant_id, name, name_ar, price, stock_quantity)
+  SELECT staff_product, staff_merchant, 'zz1387-tea', 'شاي', 25, 100 FROM zz1387;
+INSERT INTO public.merchant_staff(merchant_id, user_id, username, full_name, role, branch_id, is_active, must_change_password)
+  SELECT staff_merchant, staff_cashier, 'zz1387cashier', 'Cashier', 'cashier', staff_branch, true, false FROM zz1387;
+
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT staff_cashier FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT staff_cashier FROM zz1387), 'role', 'authenticated')::text, true);
+  BEGIN PERFORM public.staff_shift_open(0, gen_random_uuid());
+    RAISE EXCEPTION 'zz1387 sentinel: shift opened on an other-type shop';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz1387 sentinel:%' THEN RAISE; END IF;
+    ASSERT SQLERRM = 'staff sales need a cashier-type shop', 'T3 wrong error: ' || SQLERRM; END;
+  BEGIN PERFORM public.staff_create_walk_in_sale(
+    format('[{"product_id":"%s","qty":1}]', (SELECT staff_product FROM zz1387))::jsonb,
+    '[{"method":"cash","amount":25}]'::jsonb, gen_random_uuid());
+    RAISE EXCEPTION 'zz1387 sentinel: staff sale on an other-type shop';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz1387 sentinel:%' THEN RAISE; END IF;
+    ASSERT SQLERRM = 'staff sales need a cashier-type shop', 'T3 wrong error: ' || SQLERRM; END;
+END $$;
+RESET ROLE;
+UPDATE public.merchants SET type = 'general' WHERE id = (SELECT staff_merchant FROM zz1387);
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT staff_cashier FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT staff_cashier FROM zz1387), 'role', 'authenticated')::text, true);
+  PERFORM public.staff_shift_open(50, gen_random_uuid());
+  PERFORM public.staff_shift_close(50);
+END $$;
+RESET ROLE;
+
+-- T3: the 1381 request path stays: sellable 'general' shop + pending request
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT requester FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT requester FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.cashier_create_shop_with_type_request('محل عصير قصب', 'عصير قصب');
+  ASSERT (r->>'ok')::boolean AND r->>'type_request_status' = 'pending',
+    'T3: request path failed: ' || r::text;
+END $$;
+RESET ROLE;
+DO $$
+BEGIN
+  ASSERT (SELECT m.type FROM public.merchants m
+           WHERE m.owner_user_id = (SELECT requester FROM zz1387)) = 'general',
+    'T3: request shop must stay general while pending (1381)';
+  ASSERT EXISTS (SELECT 1 FROM public.shop_type_requests r
+                  JOIN public.merchants m ON m.id = r.merchant_id
+                 WHERE m.owner_user_id = (SELECT requester FROM zz1387)
+                   AND r.status = 'pending' AND r.requested_name = 'عصير قصب'),
+    'T3: pending request row missing';
+END $$;
+
+-- ─── T4: approval creates the type end to end ────────────────────────
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+  v_req uuid;
+  v_shop uuid;
+BEGIN
+  SELECT r.id, r.merchant_id INTO v_req, v_shop
+    FROM public.shop_type_requests r
+    JOIN public.merchants m ON m.id = r.merchant_id
+   WHERE m.owner_user_id = (SELECT requester FROM zz1387) AND r.status = 'pending';
+
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT admin_id FROM zz1387), 'role', 'authenticated')::text, true);
+
+  -- A new key without its name bundle is refused and stays pending.
+  BEGIN
+    PERFORM public.admin_decide_shop_type_request(v_req, true, 'sugarcane_juice', 'zz1387');
+    RAISE EXCEPTION 'zz1387 sentinel: bundle-less new type approved';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz1387 sentinel:%' THEN RAISE; END IF;
+    ASSERT SQLERRM LIKE 'UNKNOWN_SHOP_TYPE%', 'T4 wrong error: ' || SQLERRM; END;
+
+  r := public.admin_decide_shop_type_request(v_req, true, 'sugarcane_juice', 'zz1387 approve',
+    'عصير قصب', 'Sugarcane juice', 'local_drink', '#7CB342', 55,
+    ARRAY['weight','money','piece'], NULL, ARRAY['piece','kg','g','litre','pack'], 'none', true);
+  ASSERT r->>'status' = 'approved' AND r->>'type' = 'sugarcane_juice',
+    'T4: approval failed: ' || r::text;
+END $$;
+RESET ROLE;
+DO $$
+DECLARE
+  v_shop uuid;
+BEGIN
+  SELECT m.id INTO v_shop FROM public.merchants m
+   WHERE m.owner_user_id = (SELECT requester FROM zz1387);
+  ASSERT (SELECT type FROM public.merchants WHERE id = v_shop) = 'sugarcane_juice',
+    'T4: shop not flipped to the new type';
+  ASSERT EXISTS (SELECT 1 FROM public.shop_types
+                  WHERE key = 'sugarcane_juice' AND surface = 'cashier'
+                    AND created_via = 'admin_request'
+                    AND default_unit_kinds = ARRAY['weight','money','piece']),
+    'T4: registry row for the new type is wrong';
+  ASSERT EXISTS (SELECT 1 FROM jsonb_array_elements(public.shop_types_list('cashier')) e
+                  WHERE e->>'key' = 'sugarcane_juice'),
+    'T4: new type missing from the offered list';
+  ASSERT EXISTS (SELECT 1 FROM public.catalog_categories
+                  WHERE merchant_type = 'sugarcane_juice' AND is_active
+                    AND name_ar = 'عصير قصب'),
+    'T4: customer category for the new type missing';
+  ASSERT public.is_cashier_type('sugarcane_juice'),
+    'T4: new type must pass the staff-gate predicate';
+END $$;
+
+-- T4: a second shop is born with the new type; its staff can work
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT sugar_owner FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT sugar_owner FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.cashier_create_shop('عصير قصب تاني', 'sugarcane_juice');
+  ASSERT (r->>'ok')::boolean AND (r->>'created')::boolean,
+    'T4: second sugarcane shop refused: ' || r::text;
+  ASSERT r->'shop_type'->'default_unit_kinds' = '["weight","money","piece"]'::jsonb,
+    'T4: bundle must carry the default units: ' || r::text;
+END $$;
+RESET ROLE;
+INSERT INTO public.branches(id, merchant_id, name, is_primary)
+  SELECT gen_random_uuid(), m.id, 'zz1387-sugar-b1', true
+    FROM public.merchants m WHERE m.owner_user_id = (SELECT requester FROM zz1387);
+INSERT INTO public.merchant_staff(merchant_id, user_id, username, full_name, role, branch_id, is_active, must_change_password)
+  SELECT m.id, z.staff_cashier, 'zz1387sugar', 'Cashier', 'cashier', b.id, true, false
+    FROM public.merchants m JOIN public.branches b ON b.merchant_id = m.id, zz1387 z
+   WHERE m.owner_user_id = (SELECT requester FROM zz1387);
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT staff_cashier FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT staff_cashier FROM zz1387), 'role', 'authenticated')::text, true);
+  PERFORM public.staff_shift_open(10, gen_random_uuid());
+  PERFORM public.staff_shift_close(10);
+END $$;
+RESET ROLE;
+
+-- ─── T10: presets bind to their type, re-apply is a no-op ────────────
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+  v_sugar uuid;
+  v_grocery uuid;
+  v_cafe uuid;
+BEGIN
+  SELECT m.id INTO v_sugar FROM public.merchants m
+   WHERE m.owner_user_id = (SELECT requester FROM zz1387);
+  SELECT shop INTO v_grocery FROM zz1387_types WHERE type = 'grocery';
+  SELECT shop INTO v_cafe FROM zz1387_types WHERE type = 'cafe';
+
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT admin_id FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.admin_upsert_shop_type_preset('sugarcane', 'sugarcane_juice',
+    '{"products":[{"key":"cane_cup","name":"Sugarcane cup","name_ar":"كوب قصب","price":15}],"groups":[]}'::jsonb, true);
+  ASSERT (r->>'ok')::boolean, 'T10: preset upsert failed: ' || r::text;
+  r := public.admin_upsert_shop_type('sugarcane_juice', 'cashier', 'عصير قصب',
+    'Sugarcane juice', 'local_drink', '#7CB342', 55, true, true, 'none',
+    ARRAY['weight','money','piece'], 'sugarcane', ARRAY['piece','kg','g','litre','pack']);
+  ASSERT (r->>'ok')::boolean, 'T10: type preset link failed: ' || r::text;
+
+  PERFORM set_config('request.jwt.claim.sub', (SELECT requester FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT requester FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.merchant_apply_preset('sugarcane', v_sugar);
+  ASSERT (r->>'products_inserted')::int = 1, 'T10: preset insert failed: ' || r::text;
+  r := public.merchant_apply_preset('sugarcane', v_sugar);
+  ASSERT (r->>'products_inserted')::int = 0 AND (r->>'products_existing')::int = 1,
+    'T10: re-apply must be a no-op: ' || r::text;
+
+  BEGIN PERFORM public.merchant_apply_preset('sugarcane', v_grocery);
+    RAISE EXCEPTION 'zz1387 sentinel: sugarcane preset applied to a grocery';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz1387 sentinel:%' THEN RAISE; END IF;
+    ASSERT SQLERRM IN ('preset does not match this shop type',
+                       'Merchant not found or not owned by caller')
+       OR SQLERRM LIKE '%not owned%' OR SQLERRM LIKE '%not found%',
+      'T10 wrong error: ' || SQLERRM; END;
+
+  PERFORM set_config('request.jwt.claim.sub', (SELECT uid FROM zz1387_types WHERE type = 'grocery')::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT uid FROM zz1387_types WHERE type = 'grocery'), 'role', 'authenticated')::text, true);
+  BEGIN PERFORM public.merchant_apply_preset('sugarcane', v_grocery);
+    RAISE EXCEPTION 'zz1387 sentinel: sugarcane preset applied to a grocery by its owner';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz1387 sentinel:%' THEN RAISE; END IF;
+    ASSERT SQLERRM = 'preset does not match this shop type', 'T10 wrong error: ' || SQLERRM; END;
+  BEGIN PERFORM public.merchant_apply_preset('zz_no_preset', v_grocery);
+    RAISE EXCEPTION 'zz1387 sentinel: unknown preset applied';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz1387 sentinel:%' THEN RAISE; END IF;
+    ASSERT SQLERRM = 'unknown preset', 'T10 wrong error: ' || SQLERRM; END;
+
+  PERFORM set_config('request.jwt.claim.sub', (SELECT uid FROM zz1387_types WHERE type = 'cafe')::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT uid FROM zz1387_types WHERE type = 'cafe'), 'role', 'authenticated')::text, true);
+  r := public.merchant_apply_preset('cafe', v_cafe);
+  ASSERT (r->>'products_inserted')::int = 6, 'T10: migrated cafe preset must insert 6: ' || r::text;
+  r := public.merchant_apply_preset('cafe', v_cafe);
+  ASSERT (r->>'products_inserted')::int = 0 AND (r->>'products_existing')::int = 6,
+    'T10: cafe re-apply must be a no-op: ' || r::text;
+END $$;
+RESET ROLE;
+
+-- ─── T5: registry flags cannot open the pharmacy surfaces ────────────
+INSERT INTO public.merchants(id, owner_user_id, name, type, status, is_open)
+  SELECT ph_merchant, ph_owner, 'zz1387 pharmacy', 'pharmacy', 'active', true FROM zz1387;
+INSERT INTO storage.objects(bucket_id, name, metadata)
+  SELECT 'pharmacy-licenses', 'pharmacy_licenses/' || ph_merchant::text || '/proof.pdf',
+         jsonb_build_object('eTag', 'etag-1387-1', 'size', 101) FROM zz1387;
+-- Plant the bad state: the registry claims the pharmacy is visible and ungated.
+UPDATE public.shop_types SET customer_visible = true, gate_kind = 'none' WHERE key = 'pharmacy';
+
+SET LOCAL ROLE anon;
+DO $$
+DECLARE v_n int;
+BEGIN
+  SELECT count(*) INTO v_n FROM public.merchant_storefront
+   WHERE id = (SELECT ph_merchant FROM zz1387);
+  ASSERT v_n = 0, 'T5: anon sees a pharmacy in merchant_storefront despite 1366';
+END $$;
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE v_n int;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT ph_customer FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT ph_customer FROM zz1387), 'role', 'authenticated')::text, true);
+  SELECT count(*) INTO v_n FROM public.merchant_storefront
+   WHERE id = (SELECT ph_merchant FROM zz1387);
+  ASSERT v_n = 0, 'T5: a customer sees a pharmacy in merchant_storefront despite 1366';
+END $$;
+RESET ROLE;
+DO $$
+DECLARE v_err text;
+BEGIN
+  BEGIN
+    INSERT INTO public.products(merchant_id, name, name_ar, category, price, stock_quantity)
+      SELECT ph_merchant, 'zz1387 med', 'دواء', 'pharmacy', 60, 20 FROM zz1387;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
+  END;
+  ASSERT v_err LIKE '%PHARMACY_LICENSE_REQUIRED%',
+    'T5: medicine insert without a license was not refused (err: ' || coalesce(v_err, 'none') || ')';
+END $$;
+
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+  v_sub timestamptz;
+  v_doc text;
+  v_etag text;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT ph_owner FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT ph_owner FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.submit_pharmacy_license((SELECT ph_merchant FROM zz1387), 'LIC-1387',
+    'pharmacy_licenses/' || (SELECT ph_merchant FROM zz1387)::text || '/proof.pdf');
+  ASSERT (r->>'ok')::boolean, 'T5: license submit failed: ' || r::text;
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT admin_id FROM zz1387), 'role', 'authenticated')::text, true);
+  PERFORM public.grant_admin_permission((SELECT admin_id FROM zz1387), 'PHARMACY_LICENSE_APPROVE', NULL);
+  r := public.merchant_pharmacy_license_state((SELECT ph_merchant FROM zz1387));
+  v_sub := (r->>'submitted_at')::timestamptz;
+  v_doc := r->>'document_path';
+  v_etag := r->>'document_etag';
+  r := public.decide_pharmacy_license((SELECT ph_merchant FROM zz1387), true, NULL, NULL,
+    v_sub, v_doc, v_etag);
+  ASSERT (r->>'ok')::boolean AND r->>'status' = 'approved',
+    'T5: license approval failed: ' || r::text;
+END $$;
+RESET ROLE;
+DO $$
+DECLARE v_n int;
+BEGIN
+  ASSERT public._pharmacy_license_approved((SELECT ph_merchant FROM zz1387)),
+    'T5: approved pharmacy must pass the license gate';
+  INSERT INTO public.products(merchant_id, name, name_ar, category, price, stock_quantity)
+    SELECT ph_merchant, 'zz1387 med', 'دواء', 'pharmacy', 60, 20 FROM zz1387;
+  SELECT count(*) INTO v_n FROM public.products
+   WHERE merchant_id = (SELECT ph_merchant FROM zz1387) AND category = 'pharmacy';
+  ASSERT v_n = 1, 'T5: licensed medicine insert did not land';
+END $$;
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE v_n int;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT ph_customer FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT ph_customer FROM zz1387), 'role', 'authenticated')::text, true);
+  SELECT count(*) INTO v_n FROM public.merchant_storefront
+   WHERE id = (SELECT ph_merchant FROM zz1387);
+  ASSERT v_n = 0, 'T5: a customer sees even a licensed pharmacy in merchant_storefront';
+END $$;
+RESET ROLE;
+UPDATE public.shop_types SET customer_visible = false, gate_kind = 'pharmacy_license'
+ WHERE key = 'pharmacy';
+
+-- ─── T7: writes are RPC-only, reads are public ───────────────────────
+SET LOCAL ROLE anon;
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO public.shop_types(key, surface, name_ar, name_en)
+    VALUES ('zz_anon_type', 'cashier', 'x', 'x');
+    RAISE EXCEPTION 'zz1387 sentinel: anon inserted a shop type';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+            WHEN raise_exception THEN IF SQLERRM LIKE 'zz1387 sentinel:%' THEN RAISE; END IF; RAISE;
+  END;
+  ASSERT jsonb_array_length(public.shop_types_list('cashier')) > 0,
+    'T7: anon must read the live catalog';
+END $$;
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE v_req uuid;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT ph_customer FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT ph_customer FROM zz1387), 'role', 'authenticated')::text, true);
+  BEGIN
+    PERFORM public.admin_upsert_shop_type('zz_customer_type', 'cashier', 'x', 'x',
+      NULL, NULL, 0, true, true, 'none', ARRAY['piece'], NULL, ARRAY['piece']);
+    RAISE EXCEPTION 'zz1387 sentinel: a customer upserted a shop type';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz1387 sentinel:%' THEN RAISE; END IF;
+    ASSERT SQLERRM = 'Not authorized', 'T7 wrong error: ' || SQLERRM; END;
+  SELECT r.id INTO v_req FROM public.shop_type_requests r LIMIT 1;
+  BEGIN
+    PERFORM public.admin_decide_shop_type_request(v_req, true, 'grocery', 'zz1387');
+    RAISE EXCEPTION 'zz1387 sentinel: a customer decided a type request';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'zz1387 sentinel:%' THEN RAISE; END IF;
+    ASSERT SQLERRM = 'Not authorized', 'T7 wrong error: ' || SQLERRM; END;
+  ASSERT (SELECT count(*) FROM public.shop_type_requests) = 0,
+    'T7: a customer reads other owners'' requests';
+END $$;
+RESET ROLE;
+
+-- ─── T6: rollback refuses over new-type shops, then restores ─────────
+DO $$
+DECLARE
+  v_bad text;
+BEGIN
+  -- The rollback file's own guard predicate, planted state first: a
+  -- sugarcane_juice merchant exists, so the guard must name it. The
+  -- harness (1387_harness.sh) runs the file itself for both cases.
+  SELECT string_agg(m.id::text || ' (' || m.type || ')', ', ') INTO v_bad
+    FROM public.merchants m
+   WHERE m.type NOT IN (
+     'food','restaurant','grocery','supermarket','pharmacy','electronics',
+     'fashion','flowers','bakery','general','fruits','meat','seafood',
+     'sweets','clothing','shoes','mobile','furniture','home','cafe',
+     'petShop','fitness','gas','carwash','perfumes','spices','dairy',
+     'accessories','butcher','vegetables','service','home_services',
+     'plumbing','electrical','cleaning','handyman','carpentry',
+     'ac_maintenance','painting','pest_control','appliance_repair',
+     'doctor','clinic','other','juice_shop','advertising');
+  ASSERT v_bad IS NOT NULL AND v_bad LIKE '%sugarcane_juice%',
+    'T6: guard predicate must see the post-registry shop';
+END $$;
+
+UPDATE public.merchants SET type = 'general' WHERE type = 'sugarcane_juice';
+DELETE FROM public.products WHERE preset_source = 'sugarcane';
+DELETE FROM public.shop_type_presets WHERE preset_key = 'sugarcane';
+UPDATE public.shop_types SET preset_key = NULL WHERE key = 'sugarcane_juice';
+DELETE FROM public.shop_types WHERE key = 'sugarcane_juice';
+DELETE FROM public.catalog_categories WHERE merchant_type = 'sugarcane_juice';
+
+\ir ../rollback/1387_shop_types_registry_rollback.sql
+
+DO $$
+DECLARE
+  v_def text;
+  v_src text;
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO v_def FROM pg_constraint
+   WHERE conname = 'merchants_type_check' AND conrelid = 'public.merchants'::regclass;
+  ASSERT v_def = 'CHECK ((type = ANY (ARRAY[''food''::text, ''restaurant''::text, ''grocery''::text, ''supermarket''::text, ''pharmacy''::text, ''electronics''::text, ''fashion''::text, ''flowers''::text, ''bakery''::text, ''general''::text, ''fruits''::text, ''meat''::text, ''seafood''::text, ''sweets''::text, ''clothing''::text, ''shoes''::text, ''mobile''::text, ''furniture''::text, ''home''::text, ''cafe''::text, ''petShop''::text, ''fitness''::text, ''gas''::text, ''carwash''::text, ''perfumes''::text, ''spices''::text, ''dairy''::text, ''accessories''::text, ''butcher''::text, ''vegetables''::text, ''service''::text, ''home_services''::text, ''plumbing''::text, ''electrical''::text, ''cleaning''::text, ''handyman''::text, ''carpentry''::text, ''ac_maintenance''::text, ''painting''::text, ''pest_control''::text, ''appliance_repair''::text, ''doctor''::text, ''clinic''::text, ''other''::text, ''juice_shop''::text, ''advertising''::text])))',
+    'T6: rollback must restore the 1207 CHECK verbatim, got: ' || coalesce(v_def, 'null');
+  ASSERT public.is_cashier_type('petShop'), 'T6: petShop must classify after rollback';
+  ASSERT NOT public.is_cashier_type('sugarcane_juice'), 'T6: new type must not classify after rollback';
+  ASSERT to_regclass('public.shop_types') IS NULL, 'T6: shop_types must be dropped';
+  ASSERT to_regclass('public.shop_type_requests') IS NOT NULL,
+    'T6: 1381 request table must survive a 1387 rollback';
+  ASSERT NOT public._valid_permission('SHOP_TYPES_MANAGE'),
+    'T6: SHOP_TYPES_MANAGE must leave the vocabulary';
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = 'public.cashier_create_shop(text, text)'::regprocedure;
+  ASSERT md5(v_src) = '98e08ceaa4d48c3b686351beda95acc4' AND length(v_src) = 2778,
+    'T6: cashier_create_shop must return to the 1381 body';
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = 'public.merchant_apply_preset(text, uuid)'::regprocedure;
+  ASSERT md5(v_src) = 'f9a642abd5ff6592503fdcbc7ea30857' AND length(v_src) = 4628,
+    'T6: merchant_apply_preset must return to the 446 body';
+END $$;
+
+ROLLBACK;

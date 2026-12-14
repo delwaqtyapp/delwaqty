@@ -11838,6 +11838,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get permPharmacyLicenseApprove => 'Approve pharmacy licenses';
 
   @override
+  String get permShopTypesManage => 'Manage shop types';
+
+  @override
   String get permDriverView => 'See drivers';
 
   @override

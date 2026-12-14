@@ -390,3 +390,12 @@
 # helpers mirror 1035's declared deps (356/655). Number issued by the
 # acting DB keeper 2026-12-14 (DB-KEEPER-LEDGER.md).
 1381 requires 796 1207 356 655
+
+# 1387 makes shop_types the source of truth: its pre-image pins are the
+# 1207 CHECK and is_cashier_type body, the 445 is_simple_service_type
+# body, the 446 preset bodies, the 1366 _valid_permission body and the
+# 1381 cashier_create_shop / decide bodies; the registry validates
+# selling units against 704's vocabulary and declares (never
+# re-implements) the 1355/1366 pharmacy gate. Number issued by the
+# acting DB keeper 2026-12-14 (issue #1933, comment 7713649509).
+1387 requires 445 446 704 1207 1355 1366 1381

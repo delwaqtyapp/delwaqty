@@ -21924,6 +21924,12 @@ abstract class AppLocalizations {
   /// **'Approve pharmacy licenses'**
   String get permPharmacyLicenseApprove;
 
+  /// No description provided for @permShopTypesManage.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage shop types'**
+  String get permShopTypesManage;
+
   /// No description provided for @permDriverView.
   ///
   /// In en, this message translates to:

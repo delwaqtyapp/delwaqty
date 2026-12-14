@@ -20,8 +20,11 @@
 --   C. 'fruits' stores as 'fruits' and 'vegetables' as 'vegetables': two
 --      types, two shops, no merged label.
 --   D. 'petShop' keeps its camelCase spelling; 'petshop' is refused.
---   E. a strange value is refused loudly with TYPE_NOT_CASHIER and creates
---      nothing - never silently stored as 'general'.
+--   E. a strange value is refused loudly and creates nothing - never
+--      silently stored as 'general'. Since 1387 the refusal vocabulary
+--      splits: UNKNOWN_SHOP_TYPE for a spelling the registry does not
+--      know (with a did_you_mean hint), TYPE_NOT_CASHIER for a known
+--      simple-service type.
 --   F. "حاجة تانية" is a request, not a type: the shop is created as
 --      'general' so it can sell, and the written activity is recorded as a
 --      pending type request. A retry returns the same shop and the same
@@ -97,13 +100,13 @@ BEGIN
     'A: cashier_create_shop_with_type_request missing';
   ASSERT to_regprocedure('public.admin_list_shop_type_requests(text,integer,integer)') IS NOT NULL,
     'A: admin_list_shop_type_requests missing';
-  ASSERT to_regprocedure('public.admin_decide_shop_type_request(uuid,boolean,text,text)') IS NOT NULL,
+  ASSERT to_regprocedure('public.admin_decide_shop_type_request(uuid,boolean,text,text,text,text,text,text,integer,text[],text,text[],text,boolean)') IS NOT NULL,
     'A: admin_decide_shop_type_request missing';
   ASSERT NOT has_function_privilege('anon', 'public.cashier_create_shop_with_type_request(text,text)', 'EXECUTE'),
     'A: anon must not execute cashier_create_shop_with_type_request';
   ASSERT NOT has_function_privilege('anon', 'public.admin_list_shop_type_requests(text,integer,integer)', 'EXECUTE'),
     'A: anon must not execute admin_list_shop_type_requests';
-  ASSERT NOT has_function_privilege('anon', 'public.admin_decide_shop_type_request(uuid,boolean,text,text)', 'EXECUTE'),
+  ASSERT NOT has_function_privilege('anon', 'public.admin_decide_shop_type_request(uuid,boolean,text,text,text,text,text,text,integer,text[],text,text[],text,boolean)', 'EXECUTE'),
     'A: anon must not execute admin_decide_shop_type_request';
   ASSERT has_function_privilege('authenticated', 'public.cashier_create_shop_with_type_request(text,text)', 'EXECUTE'),
     'A: authenticated must execute cashier_create_shop_with_type_request';
@@ -167,14 +170,24 @@ DECLARE
   v_bad text;
 BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
-  FOREACH v_bad IN ARRAY ARRAY['petshop', 'not_a_real_type', 'other', 'plumbing',
-                               'GROCERY', ' fitness', ''] LOOP
+  -- 1387 vocabulary: a spelling the registry does not know is
+  -- UNKNOWN_SHOP_TYPE (with a did_you_mean hint when only the case
+  -- differs); a known simple-service type stays TYPE_NOT_CASHIER.
+  FOREACH v_bad IN ARRAY ARRAY['petshop', 'not_a_real_type', 'GROCERY', ''] LOOP
+    r := public.cashier_create_shop('محل', v_bad);
+    ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'UNKNOWN_SHOP_TYPE',
+      'E: value ' || quote_literal(v_bad) || ' was not refused as unknown: ' || r::text;
+  END LOOP;
+  r := public.cashier_create_shop('محل', 'petshop');
+  ASSERT r->>'did_you_mean' = 'petShop',
+    'E: the petshop hint must name petShop: ' || r::text;
+  FOREACH v_bad IN ARRAY ARRAY['other', 'plumbing', ' fitness'] LOOP
     r := public.cashier_create_shop('محل', v_bad);
     ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'TYPE_NOT_CASHIER',
       'E: value ' || quote_literal(v_bad) || ' was not refused loudly: ' || r::text;
   END LOOP;
   r := public.cashier_create_shop('محل', NULL);
-  ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'TYPE_NOT_CASHIER',
+  ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'UNKNOWN_SHOP_TYPE',
     'E: a NULL type was not refused loudly: ' || r::text;
 
   -- A refusal must not poison the account: a real type still works after it.
@@ -311,12 +324,14 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM tcast)::text, true);
 
   -- Approval into a value that is not a cashier type is refused, twice over:
-  -- an unknown slug and a simple-service type. The request stays pending.
+  -- an unknown slug without its creation bundle (1387: a new type is
+  -- created by the decision, but never without its names) and a
+  -- simple-service type. The request stays pending.
   BEGIN
     PERFORM public.admin_decide_shop_type_request(v_req2, true, 'medical_supplies', 'ztypes');
     RAISE EXCEPTION 'ztypes sentinel: approval into an unknown type succeeded';
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM <> 'Not a cashier type: medical_supplies' THEN
+    IF SQLERRM <> 'UNKNOWN_SHOP_TYPE: medical_supplies (a new type needs name_ar and name_en)' THEN
       RAISE EXCEPTION 'G: wrong refusal: % (%)', SQLERRM, SQLSTATE;
     END IF;
   END;

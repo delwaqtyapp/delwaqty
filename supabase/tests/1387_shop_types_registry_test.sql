@@ -41,14 +41,14 @@ BEGIN;
 CREATE TEMP TABLE zz1387 (
   admin_id uuid, refused uuid, requester uuid, sugar_owner uuid,
   staff_owner uuid, staff_cashier uuid, staff_merchant uuid,
-  staff_branch uuid, staff_product uuid,
+  staff_branch uuid, staff_product uuid, sugar_cashier uuid,
   ph_owner uuid, ph_merchant uuid, ph_customer uuid
 );
 INSERT INTO zz1387 SELECT gen_random_uuid(), gen_random_uuid(),
   gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
   gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
   gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
-  gen_random_uuid();
+  gen_random_uuid(), gen_random_uuid();
 
 CREATE TEMP TABLE zz1387_types (type text PRIMARY KEY, uid uuid NOT NULL, shop uuid);
 INSERT INTO zz1387_types (type, uid)
@@ -69,6 +69,7 @@ INSERT INTO auth.users(id, email)
   UNION ALL SELECT sugar_owner, 'zz1387.sugar@example.invalid' FROM zz1387
   UNION ALL SELECT staff_owner, 'zz1387.staffowner@example.invalid' FROM zz1387
   UNION ALL SELECT staff_cashier, 'zz1387.cashier@example.invalid' FROM zz1387
+  UNION ALL SELECT sugar_cashier, 'zz1387.sugarcashier@example.invalid' FROM zz1387
   UNION ALL SELECT ph_owner, 'zz1387.phowner@example.invalid' FROM zz1387
   UNION ALL SELECT ph_customer, 'zz1387.phcustomer@example.invalid' FROM zz1387;
 INSERT INTO auth.users(id, email, raw_user_meta_data)
@@ -78,7 +79,8 @@ UPDATE public.users SET account_status = 'active'
  WHERE id IN (SELECT uid FROM zz1387_types)
     OR id IN (SELECT refused FROM zz1387 UNION SELECT requester FROM zz1387
               UNION SELECT sugar_owner FROM zz1387 UNION SELECT staff_owner FROM zz1387
-              UNION SELECT staff_cashier FROM zz1387 UNION SELECT ph_owner FROM zz1387
+              UNION SELECT staff_cashier FROM zz1387 UNION SELECT sugar_cashier FROM zz1387
+              UNION SELECT ph_owner FROM zz1387
               UNION SELECT ph_customer FROM zz1387);
 UPDATE public.users SET role = 'owner', user_type = 'owner', verification_status = 'approved'
  WHERE id IN (SELECT admin_id FROM zz1387);
@@ -434,15 +436,15 @@ INSERT INTO public.branches(id, merchant_id, name, is_primary)
   SELECT gen_random_uuid(), m.id, 'zz1387-sugar-b1', true
     FROM public.merchants m WHERE m.owner_user_id = (SELECT requester FROM zz1387);
 INSERT INTO public.merchant_staff(merchant_id, user_id, username, full_name, role, branch_id, is_active, must_change_password)
-  SELECT m.id, z.staff_cashier, 'zz1387sugar', 'Cashier', 'cashier', b.id, true, false
+  SELECT m.id, z.sugar_cashier, 'zz1387sugar', 'Cashier', 'cashier', b.id, true, false
     FROM public.merchants m JOIN public.branches b ON b.merchant_id = m.id, zz1387 z
    WHERE m.owner_user_id = (SELECT requester FROM zz1387);
 SET LOCAL ROLE authenticated;
 DO $$
 BEGIN
-  PERFORM set_config('request.jwt.claim.sub', (SELECT staff_cashier FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claim.sub', (SELECT sugar_cashier FROM zz1387)::text, true);
   PERFORM set_config('request.jwt.claims',
-    jsonb_build_object('sub', (SELECT staff_cashier FROM zz1387), 'role', 'authenticated')::text, true);
+    jsonb_build_object('sub', (SELECT sugar_cashier FROM zz1387), 'role', 'authenticated')::text, true);
   PERFORM public.staff_shift_open(10, gen_random_uuid());
   PERFORM public.staff_shift_close(10);
 END $$;
@@ -682,13 +684,25 @@ DELETE FROM public.catalog_categories WHERE merchant_type = 'sugarcane_juice';
 
 DO $$
 DECLARE
-  v_def text;
-  v_src text;
+  v_err text;
 BEGIN
-  SELECT pg_get_constraintdef(oid) INTO v_def FROM pg_constraint
-   WHERE conname = 'merchants_type_check' AND conrelid = 'public.merchants'::regclass;
-  ASSERT v_def = 'CHECK ((type = ANY (ARRAY[''food''::text, ''restaurant''::text, ''grocery''::text, ''supermarket''::text, ''pharmacy''::text, ''electronics''::text, ''fashion''::text, ''flowers''::text, ''bakery''::text, ''general''::text, ''fruits''::text, ''meat''::text, ''seafood''::text, ''sweets''::text, ''clothing''::text, ''shoes''::text, ''mobile''::text, ''furniture''::text, ''home''::text, ''cafe''::text, ''petShop''::text, ''fitness''::text, ''gas''::text, ''carwash''::text, ''perfumes''::text, ''spices''::text, ''dairy''::text, ''accessories''::text, ''butcher''::text, ''vegetables''::text, ''service''::text, ''home_services''::text, ''plumbing''::text, ''electrical''::text, ''cleaning''::text, ''handyman''::text, ''carpentry''::text, ''ac_maintenance''::text, ''painting''::text, ''pest_control''::text, ''appliance_repair''::text, ''doctor''::text, ''clinic''::text, ''other''::text, ''juice_shop''::text, ''advertising''::text])))',
-    'T6: rollback must restore the 1207 CHECK verbatim, got: ' || coalesce(v_def, 'null');
+  -- Behaviour, not body text (R13): the restored CHECK refuses a
+  -- post-registry type and accepts the inherited spellings, the
+  -- restored 1381 gate refuses the new type by its old vocabulary,
+  -- and the restored 446 preset gate knows 'cafe' and nothing else.
+  -- The harness (1387_harness.sh) pins the restored bodies by md5
+  -- against the real rollback file.
+  ASSERT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conname = 'merchants_type_check'
+                    AND conrelid = 'public.merchants'::regclass),
+    'T6: rollback must restore merchants_type_check';
+  BEGIN
+    INSERT INTO public.merchants(id, owner_user_id, name, type, status)
+      SELECT gen_random_uuid(), refused, 'zz1387 post-rollback', 'sugarcane_juice', 'pending' FROM zz1387;
+  EXCEPTION WHEN check_violation THEN v_err := 'check_violation';
+  END;
+  ASSERT v_err = 'check_violation',
+    'T6: restored CHECK must refuse a post-registry type';
   ASSERT public.is_cashier_type('petShop'), 'T6: petShop must classify after rollback';
   ASSERT NOT public.is_cashier_type('sugarcane_juice'), 'T6: new type must not classify after rollback';
   ASSERT to_regclass('public.shop_types') IS NULL, 'T6: shop_types must be dropped';
@@ -696,14 +710,26 @@ BEGIN
     'T6: 1381 request table must survive a 1387 rollback';
   ASSERT NOT public._valid_permission('SHOP_TYPES_MANAGE'),
     'T6: SHOP_TYPES_MANAGE must leave the vocabulary';
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = 'public.cashier_create_shop(text, text)'::regprocedure;
-  ASSERT md5(v_src) = '98e08ceaa4d48c3b686351beda95acc4' AND length(v_src) = 2778,
-    'T6: cashier_create_shop must return to the 1381 body';
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = 'public.merchant_apply_preset(text, uuid)'::regprocedure;
-  ASSERT md5(v_src) = 'f9a642abd5ff6592503fdcbc7ea30857' AND length(v_src) = 4628,
-    'T6: merchant_apply_preset must return to the 446 body';
 END $$;
+
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT sugar_owner FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT sugar_owner FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.cashier_create_shop('محل بعد الرجوع', 'sugarcane_juice');
+  ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'TYPE_NOT_CASHIER',
+    'T6: restored 1381 gate must refuse the new type as TYPE_NOT_CASHIER: ' || r::text;
+  PERFORM set_config('request.jwt.claim.sub', (SELECT uid FROM zz1387_types WHERE type = 'juice_shop')::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT uid FROM zz1387_types WHERE type = 'juice_shop'), 'role', 'authenticated')::text, true);
+  r := public.merchant_apply_preset('cafe', (SELECT shop FROM zz1387_types WHERE type = 'juice_shop'));
+  ASSERT (r->>'products_inserted')::int = 6,
+    'T6: restored 446 preset must apply cafe to a juice shop: ' || r::text;
+END $$;
+RESET ROLE;
 
 ROLLBACK;

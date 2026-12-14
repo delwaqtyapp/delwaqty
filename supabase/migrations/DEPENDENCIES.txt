@@ -383,3 +383,9 @@
 # target without 550 it refuses rather than installing over an unhardened
 # header.
 1361 requires 550
+
+# 1380 replaces the 1266 create_topup_request body and re-pins it (pre-image
+# 4589 / 0a048a545c7ef0b2547711941024eec5); the customer refusal reads
+# public.users.role the way 794 reads it. Number issued by the acting DB
+# keeper 2026-12-14 (DB-KEEPER-LEDGER.md).
+1380 requires 1266 794

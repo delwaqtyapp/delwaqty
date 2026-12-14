@@ -458,6 +458,20 @@ class FinancialCenterPage extends ConsumerWidget {
                       }).toList(),
                     ),
             ),
+            const SizedBox(height: 18),
+            Card(
+              child: ListTile(
+                leading: const Icon(
+                  Icons.gavel_outlined,
+                  color: AppColors.brandPurple,
+                ),
+                title: Text(l10n.merchantPenaltiesTitle),
+                subtitle: Text(l10n.merchantPenaltiesEntryHint),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () =>
+                    context.push('/provider-financial-center/penalties'),
+              ),
+            ),
           ],
         ),
       ),

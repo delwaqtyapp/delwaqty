@@ -157,8 +157,10 @@ assert_eq "FK gone" "0" \
   "select count(*) from pg_constraint where conname='merchants_type_fkey' and conrelid='public.merchants'::regclass"
 assert_eq "registry dropped" "" \
   "select coalesce(to_regclass('public.shop_types')::text, '')"
-assert_eq "requests table survives" "public.shop_type_requests" \
-  "select to_regclass('public.shop_type_requests')::text"
+# Boolean, not the regclass text: its rendering follows search_path
+# ('shop_type_requests' here), so the text form is not the fact.
+assert_eq "requests table survives" "t" \
+  "select to_regclass('public.shop_type_requests') is not null"
 assert_eq "create_shop back to 1381 body" "98e08ceaa4d48c3b686351beda95acc4" \
   "select md5(prosrc) from pg_proc where oid='public.cashier_create_shop(text, text)'::regprocedure"
 assert_eq "petShop still cashier" "t" "select public.is_cashier_type('petShop')"

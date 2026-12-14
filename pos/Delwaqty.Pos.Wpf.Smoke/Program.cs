@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Delwaqty.Pos.Core.Accounts;
 using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Wpf;
 
@@ -138,6 +139,10 @@ namespace Delwaqty.Pos.Wpf.Smoke
                         Console.WriteLine("screenshot: " + errorShot + " (" + new FileInfo(errorShot).Length + " bytes)");
                     }
 
+                    window.Close();
+
+                    CreateShopSmoke(outDir, work, problems);
+
                     if (problems.Count > 0)
                     {
                         Console.WriteLine("SMOKE FAILED:");
@@ -145,8 +150,7 @@ namespace Delwaqty.Pos.Wpf.Smoke
                         return 1;
                     }
 
-                    Console.WriteLine("SMOKE PASSED: the import screen renders with its rows, its refusal and its picture warning, and the error state clears the partial-import choice.");
-                    window.Close();
+                    Console.WriteLine("SMOKE PASSED: the import screen renders with its rows, its refusal and its picture warning, the error state clears the partial-import choice, and the create-shop window grows to fit the type-request field and its success message without clipping its buttons.");
                     return 0;
                 }
             }
@@ -154,6 +158,161 @@ namespace Delwaqty.Pos.Wpf.Smoke
             {
                 Console.WriteLine("SMOKE CRASHED: " + ex);
                 return 2;
+            }
+        }
+
+
+        /// <summary>
+        /// The create-shop window in its two states (UI review on #1935): the
+        /// type-request field hidden, then shown with the success message after
+        /// a "حاجة تانية" creation. The window used to be a fixed 470px with
+        /// NoResize, so the field plus a wrapped message pushed the buttons
+        /// past the bottom edge; it now sizes to content, and this proves the
+        /// grown window still holds its buttons inside its own bounds. Both
+        /// states are rendered to PNGs the run uploads as artifacts.
+        ///
+        /// The success state is staged with the same property sets Create_Click
+        /// makes on its success branch (message text, button label, Later
+        /// collapsed): CI has no server to create a shop against, and the
+        /// layout under test is exactly those controls at those values.
+        /// </summary>
+        private static void CreateShopSmoke(string outDir, string work, List<string> problems)
+        {
+            var dataDir = Path.Combine(work, "account-data");
+            Directory.CreateDirectory(dataDir);
+            var accounts = new AccountContext(dataDir);
+            var win = new CreateShopWindow(accounts);
+            try { ThemeManager.Apply(win, true); } catch (Exception ex) { Console.WriteLine("theme: " + ex.Message); }
+            win.WindowStartupLocation = WindowStartupLocation.Manual;
+            win.Left = 40;
+            win.Top = 40;
+            win.Show();
+            Pump();
+            win.UpdateLayout();
+            Pump();
+            LogLayout(win);
+
+            var nameBox = win.FindName("NameBox") as TextBox;
+            var typeBox = win.FindName("TypeBox") as ComboBox;
+            var requestLabel = win.FindName("RequestLabel") as TextBlock;
+            var requestBorder = win.FindName("RequestBorder") as Border;
+            var requestBox = win.FindName("RequestBox") as TextBox;
+            var message = win.FindName("MessageText") as TextBlock;
+            var create = win.FindName("CreateButton") as Button;
+            var later = win.FindName("LaterButton") as Button;
+            if (nameBox == null || typeBox == null || requestLabel == null || requestBorder == null ||
+                requestBox == null || message == null || create == null || later == null)
+            {
+                problems.Add("the create-shop window is missing one of its named controls");
+                win.Close();
+                return;
+            }
+
+            // State 1: a listed type chosen, the request field hidden.
+            if (requestBorder.Visibility != Visibility.Collapsed)
+                problems.Add("the type-request field is showing before \"حاجة تانية\" is chosen");
+            if (requestLabel.Visibility != Visibility.Collapsed)
+                problems.Add("the type-request label is showing before \"حاجة تانية\" is chosen");
+            var texts = new List<string>();
+            Walk(win, texts);
+            Expect(texts, "اسم متجرك إيه؟", "the create-shop title", problems);
+            Expect(texts, "إنشاء المتجر", "the create button", problems);
+            var hiddenHeight = win.ActualHeight;
+            if (!Inside(win, create)) problems.Add("the create button is clipped with the request field hidden");
+            if (!Inside(win, later)) problems.Add("the later button is clipped with the request field hidden");
+            var hiddenShot = Path.Combine(outDir, "create-shop-window-field-hidden.png");
+            Save(win, hiddenShot);
+            Console.WriteLine("screenshot: " + hiddenShot + " (" + new FileInfo(hiddenShot).Length + " bytes)");
+
+            // State 2: "حاجة تانية" chosen through the real selection handler,
+            // then the success state Create_Click leaves behind.
+            ShopType asking = null;
+            foreach (var item in typeBox.Items)
+            {
+                var t = item as ShopType;
+                if (t != null && t.IsTypeRequest) asking = t;
+            }
+            if (asking == null)
+            {
+                problems.Add("the type list has no type-request entry");
+                win.Close();
+                return;
+            }
+            typeBox.SelectedItem = asking;
+            Pump();
+            win.UpdateLayout();
+            Pump();
+            if (requestBorder.Visibility != Visibility.Visible)
+                problems.Add("choosing \"حاجة تانية\" did not reveal the type-request field");
+
+            nameBox.Text = "محل تجريبي";
+            requestBox.Text = "حلويات شرقية";
+            message.Text = "متجرك اتعمل وبيقدر يبيع دلوقتي. طلب نوع «حلويات شرقية» وصل للإدارة، وهيتفعّل على متجرك بعد الموافقة.";
+            create.Content = "تمام";
+            later.Visibility = Visibility.Collapsed;
+            Pump();
+            win.UpdateLayout();
+            Pump();
+
+            texts.Clear();
+            Walk(win, texts);
+            Expect(texts, "وصل للإدارة", "the type-request success message", problems);
+            Expect(texts, "تمام", "the success-state button label", problems);
+            if (win.ActualHeight <= hiddenHeight)
+                problems.Add("the window did not grow for the request field and message (" +
+                    hiddenHeight + " -> " + win.ActualHeight + ")");
+            if (!Inside(win, create))
+                problems.Add("the create button is clipped with the request field and success message showing");
+            var successShot = Path.Combine(outDir, "create-shop-window-request-success.png");
+            Save(win, successShot);
+            Console.WriteLine("screenshot: " + successShot + " (" + new FileInfo(successShot).Length + " bytes)");
+
+            win.Close();
+        }
+
+        /// <summary>True when the control's rendered box lies inside the window's own bounds.
+        /// Both corners are transformed and bounded: in a right-to-left layout the
+        /// element's (0,0) corner is its top-RIGHT, so a one-corner check reports
+        /// the right-hand button as clipped when it is fully on screen.</summary>
+        private static bool Inside(Window window, FrameworkElement element)
+        {
+            var transform = element.TransformToAncestor(window);
+            var a = transform.Transform(new Point(0, 0));
+            var b = transform.Transform(new Point(element.ActualWidth, element.ActualHeight));
+            var left = Math.Min(a.X, b.X);
+            var top = Math.Min(a.Y, b.Y);
+            var right = Math.Max(a.X, b.X);
+            var bottom = Math.Max(a.Y, b.Y);
+            return left >= -1 && top >= -1 &&
+                right <= window.ActualWidth + 1 &&
+                bottom <= window.ActualHeight + 1;
+        }
+
+        /// <summary>Layout diagnostics for the create-shop window: what the window
+        /// and each card child desire, so a sizing failure names its element.</summary>
+        private static void LogLayout(Window win)
+        {
+            Console.WriteLine("layout: window actual " + win.ActualWidth + "x" + win.ActualHeight +
+                " desired " + win.DesiredSize.Width + "x" + win.DesiredSize.Height);
+            var grid = win.Content as Grid;
+            if (grid == null) return;
+            foreach (UIElement child in grid.Children)
+            {
+                var fe = child as FrameworkElement;
+                if (fe != null)
+                    Console.WriteLine("layout: grid child " + fe.GetType().Name + " desired " +
+                        fe.DesiredSize.Width + "x" + fe.DesiredSize.Height + " actual " + fe.ActualWidth + "x" + fe.ActualHeight);
+                var border = child as Border;
+                var stack = border != null ? border.Child as StackPanel : null;
+                if (stack == null) continue;
+                foreach (UIElement item in stack.Children)
+                {
+                    var f = item as FrameworkElement;
+                    if (f != null)
+                        Console.WriteLine("layout: card child " + f.GetType().Name + " " + (f.Name ?? "") + " desired " +
+                            f.DesiredSize.Width + "x" + f.DesiredSize.Height + " actual " + f.ActualWidth + "x" + f.ActualHeight +
+                            " visibility " + f.Visibility);
+                }
             }
         }
 

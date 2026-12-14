@@ -263,5 +263,141 @@ namespace Delwaqty.Pos.Core.Tests
                 try { Directory.Delete(dir, true); } catch { }
             }
         }
+
+        // R2 (resume-2029): the sale search row derived IsMedicine from
+        // the server flag and the category only, and the sale line
+        // carried the Arabic display name alone — so a brand medicine
+        // named in English with a generic Arabic display name ("Panadol
+        // Extra" shown as مسكن عام, is_medicine=false, generic category)
+        // rang as grocery at an unlicensed till. The product-level
+        // judgment now lives in Core (ProductCreator.IsMedicineProduct),
+        // reading both names, and the row carries it as the line's
+        // declaration.
+        [Theory]
+        [InlineData("Panadol Extra", "مسكن عام", "عام")]
+        [InlineData("Augmentin 1g", "صنف عام", null)]
+        [InlineData("صنف عام", "بنادول اكسترا", "عام")]
+        public void Brand_Product_With_Generic_Display_Name_Is_Refused_At_Sale(
+            string name, string nameAr, string category)
+        {
+            var product = new RetailProduct
+            {
+                Id = "p-brand",
+                Name = name,
+                NameAr = nameAr,
+                Category = category,
+                Price = 10m,
+                IsMedicine = false,
+            };
+            Assert.True(ProductCreator.IsMedicineProduct(product));
+            var sale = new SaleBuilder();
+            Assert.Throws<MedicineSaleRefusedException>(() => sale.AddLine(
+                new SaleLine
+                {
+                    ProductId = product.Id,
+                    // The till line carries the display name, exactly as
+                    // MainWindow.AddRow builds it.
+                    Name = product.NameAr ?? product.Name,
+                    Qty = 1,
+                    UnitPrice = product.Price,
+                    DeclaredMedicine = ProductCreator.IsMedicineProduct(product),
+                }));
+            Assert.Empty(sale.Lines);
+        }
+
+        [Fact]
+        public void Licensed_Pharmacy_May_Ring_Brand_Product_As_Medicine()
+        {
+            var product = new RetailProduct
+            {
+                Id = "p-brand",
+                Name = "Panadol Extra",
+                NameAr = "مسكن عام",
+                Category = "عام",
+                Price = 10m,
+            };
+            var sale = new SaleBuilder { PharmacyLicensedProvider = () => true };
+            sale.AddLine(new SaleLine
+            {
+                ProductId = product.Id,
+                Name = product.NameAr ?? product.Name,
+                Qty = 1,
+                UnitPrice = product.Price,
+                DeclaredMedicine = ProductCreator.IsMedicineProduct(product),
+            });
+            sale.Close();
+            Assert.Single(sale.Lines);
+            Assert.True(sale.Lines[0].DeclaredMedicine);
+        }
+
+        [Fact]
+        public void Brand_Product_Rung_While_Licensed_Refuses_At_Close_If_License_Falls()
+        {
+            var product = new RetailProduct
+            {
+                Id = "p-brand",
+                Name = "Panadol Extra",
+                NameAr = "مسكن عام",
+                Category = "عام",
+                Price = 10m,
+            };
+            var licensed = true;
+            var sale = new SaleBuilder { PharmacyLicensedProvider = () => licensed };
+            sale.AddLine(new SaleLine
+            {
+                ProductId = product.Id,
+                Name = product.NameAr ?? product.Name,
+                Qty = 1,
+                UnitPrice = product.Price,
+                DeclaredMedicine = ProductCreator.IsMedicineProduct(product),
+            });
+            licensed = false;
+            Assert.Throws<MedicineSaleRefusedException>(() => sale.Close());
+        }
+
+        // The wider arm must not swallow grocery: plain names in both
+        // languages under a generic category still sell unlicensed.
+        [Theory]
+        [InlineData("Rice 5kg", "أرز عام", "عام")]
+        [InlineData("شاي ليبتون", null, "مشروبات")]
+        public void Generic_Product_Still_Sells_Unlicensed(
+            string name, string nameAr, string category)
+        {
+            var product = new RetailProduct
+            {
+                Id = "p-grocery",
+                Name = name,
+                NameAr = nameAr,
+                Category = category,
+                Price = 10m,
+            };
+            Assert.False(ProductCreator.IsMedicineProduct(product));
+            var sale = new SaleBuilder();
+            sale.AddLine(new SaleLine
+            {
+                ProductId = product.Id,
+                Name = product.NameAr ?? product.Name,
+                Qty = 1,
+                UnitPrice = product.Price,
+                DeclaredMedicine = ProductCreator.IsMedicineProduct(product),
+            });
+            Assert.Single(sale.Lines);
+        }
+
+        // The two arms the search row already read keep counting: the
+        // server flag and a medicine category, plain names or not.
+        [Fact]
+        public void Flag_Or_Category_Alone_Still_Counts_As_Medicine_Product()
+        {
+            Assert.True(ProductCreator.IsMedicineProduct(new RetailProduct
+            {
+                Name = "صنف عام", Category = "عام", IsMedicine = true,
+            }));
+            Assert.True(ProductCreator.IsMedicineProduct(new RetailProduct
+            {
+                Name = "صنف عام", Category = "صيدلية", IsMedicine = false,
+            }));
+            Assert.False(ProductCreator.IsMedicineProduct(null));
+        }
     }
 }

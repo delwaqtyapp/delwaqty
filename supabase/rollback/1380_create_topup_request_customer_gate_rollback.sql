@@ -1,7 +1,7 @@
 -- 1380 rollback: restore the 1266 body of create_topup_request, the
--- 798 topup_owner_insert policy verbatim and the INSERT grant to
--- authenticated, lifting the customer refusal on both doors. Use only
--- together with the client flag flip
+-- 798 topup_owner_insert policy and the authenticated INSERT grant
+-- verbatim - the exact pre-1380 state, lifting the customer refusal
+-- on both doors. Use only together with the client flag flip
 -- (kWalletTopUpEnabled) and the wallet debit landing - rolling this
 -- back alone reopens the server doors while the client still hides
 -- every entry.
@@ -29,10 +29,10 @@ BEGIN
    WHERE schemaname = 'public' AND tablename = 'topup_requests'
      AND policyname = 'topup_owner_insert';
   IF v_pol IS NOT NULL THEN
-    RAISE EXCEPTION '1380 rollback: topup_owner_insert exists (%) - not the 1380 end state, nothing to roll back', v_pol;
+    RAISE EXCEPTION '1380 rollback: topup_owner_insert exists (%) - the 1380 closed state is not live; nothing to roll back', v_pol;
   END IF;
   IF has_table_privilege('authenticated', 'public.topup_requests', 'INSERT') THEN
-    RAISE EXCEPTION '1380 rollback: authenticated still holds INSERT on topup_requests - not the 1380 end state';
+    RAISE EXCEPTION '1380 rollback: authenticated holds INSERT on topup_requests - the 1380 closed state is not live; nothing to roll back';
   END IF;
 END
 $guard$;
@@ -147,7 +147,8 @@ EXCEPTION
 END;
 $function$;
 
-DROP POLICY IF EXISTS topup_owner_insert ON public.topup_requests;
+-- The 798 policy verbatim, and the INSERT grant 798's pre-image held
+-- (798 header: authenticated holds INSERT on all columns).
 CREATE POLICY topup_owner_insert ON public.topup_requests
   FOR INSERT TO authenticated
   WITH CHECK (
@@ -188,12 +189,12 @@ BEGIN
      OR position('pending' in v_pol) = 0
      OR position('reviewed_by' in v_pol) = 0
      OR position('receiver_wallet_snapshot' in v_pol) = 0
-     OR position('get_user_role' in v_pol) > 0 THEN
+     OR position('auth.uid()' in v_pol) = 0 THEN
     RAISE EXCEPTION '1380 rollback postcheck: topup_owner_insert is not the restored 798 form: %', coalesce(v_pol, '<missing>');
   END IF;
   IF NOT has_table_privilege('authenticated', 'public.topup_requests', 'INSERT') THEN
-    RAISE EXCEPTION '1380 rollback postcheck: authenticated does not hold INSERT - the restored policy would leave the door shut';
+    RAISE EXCEPTION '1380 rollback postcheck: authenticated did not regain INSERT on topup_requests';
   END IF;
-  RAISE NOTICE '1380 rollback: the 1266 body, the 798 policy and the INSERT grant are restored';
+  RAISE NOTICE '1380 rollback: the 1266 body, the 798 policy and the authenticated INSERT grant are restored verbatim';
 END
 $post$;

@@ -281,10 +281,10 @@ BEGIN
     FROM pg_policies
    WHERE schemaname = 'public' AND tablename = 'topup_requests'
      AND permissive = 'PERMISSIVE'
-     AND cmd IN ('INSERT', 'ALL')
+     AND cmd IN ('INSERT', 'UPDATE', 'ALL')
      AND roles && ARRAY['authenticated', 'anon', 'public']::name[];
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION 'D: a direct-insert policy is still open on topup_requests: %', v_bad;
+    RAISE EXCEPTION 'D: a direct write policy is still open on topup_requests: %', v_bad;
   END IF;
   IF has_table_privilege('authenticated', 'public.topup_requests', 'INSERT') THEN
     RAISE EXCEPTION 'D: authenticated still holds INSERT on topup_requests';

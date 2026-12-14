@@ -24,36 +24,54 @@
 -- security re-review on #1803 (comment 7712061135) found this door open
 -- and held the merge on closing it in this same change.
 --
--- THE FIX. Two refusals on the same predicate. In the RPC: one role
--- refusal, immediately after the auth check and before the amount guard,
--- the idempotency path, the INSERT and the owner notification - read the
--- caller's role from public.users.role (the way 794 reads it) and refuse
--- 'customer' with TOPUP_DISABLED; a caller with no profile row is refused
--- too - fail closed. The refusal returns the same jsonb shape as every
--- other guard in this function ({ok:false, code:...}), so no client
--- release is needed for the code to mean something. On the table:
--- topup_owner_insert keeps every 798 constraint and gains a payer
--- allowlist - public.get_user_role(auth.uid()) must be merchant, driver,
--- provider or delivery - so a customer or profile-less direct INSERT is
--- refused by RLS (42501) while payer direct inserts keep working. The
--- postcheck reads pg_policies and refuses if any other permissive
--- INSERT/UPDATE/ALL policy for authenticated/public survives on the
--- table, so the door cannot stay open through a policy this file did
--- not name.
+-- THE FIX. Two refusals. In the RPC: one role refusal, immediately
+-- after the auth check and before the amount guard, the idempotency
+-- path, the INSERT and the owner notification - read the caller's role
+-- from public.users.role (the way 794 reads it) and refuse 'customer'
+-- with TOPUP_DISABLED; a caller with no profile row is refused too -
+-- fail closed. The refusal returns the same jsonb shape as every other
+-- guard in this function ({ok:false, code:...}), so no client release
+-- is needed for the code to mean something. On the table: the direct
+-- door is closed, not narrowed - topup_owner_insert is dropped and
+-- INSERT is revoked from authenticated, anon and PUBLIC, leaving
+-- create_topup_request the only creation path. Restricting the policy
+-- to payer roles was considered and rejected: a direct row bypasses
+-- the RPC's guards for every role - the 1266 NaN/Infinity amount
+-- predicate (the table CHECK amount > 0 does not fire on NaN), the
+-- proof-path ownership check (a payer could attach another user's
+-- transfer proof), the receiver snapshot and the owner notification.
+-- No client creates top-up requests directly: every app path calls
+-- the RPC (customer and provider data sources; admin approves by
+-- RPC), so closing the table door breaks no legitimate flow. The
+-- postcheck reads pg_policies and the table ACLs and refuses if any
+-- permissive INSERT/UPDATE/ALL policy or INSERT privilege for
+-- authenticated, anon or PUBLIC survives, so the door cannot stay
+-- open through a policy or grant this file did not name.
 --
 -- WHAT THIS DOES NOT CHANGE. Merchant, driver, provider and delivery
 -- funding of commission/insurance wallets goes through this same RPC and
 -- is untouched: the refusal is on the customer role only, and the RPC
 -- derives account_id from auth.uid(), so no payer path depends on the
--- customer branch. The signature, the grants (authenticated keeps EXECUTE -
--- the payer paths need it), SECURITY DEFINER, search_path, the 1266
--- NaN/Infinity predicate, the proof-path ownership check, the idempotency
--- path, the owner notifications and the EXCEPTION handler all stay.
+-- customer branch. The signature, the function grants (authenticated
+-- keeps EXECUTE - the payer paths need it), SECURITY DEFINER,
+-- search_path, the 1266 NaN/Infinity predicate, the proof-path
+-- ownership check, the idempotency path, the owner notifications and
+-- the EXCEPTION handler all stay. Reads are untouched: the admin
+-- SELECT policy (topup_admin_region_select) and every SELECT grant
+-- stay, and service_role and the table owner keep their access - the
+-- SECURITY DEFINER RPC writes as its owner, so payer creation through
+-- the RPC is unaffected by the table revoke.
 --
--- FLIP CONDITION. Lift this guard in the same change that flips
+-- FLIP CONDITION. Lift the RPC refusal in the same change that flips
 -- kWalletTopUpEnabled and lands the wallet debit at checkout (the client
--- records the full flip list in wallet_flags.dart). Until then a customer
--- request cannot be created, so none can be approved.
+-- records the full flip list in wallet_flags.dart). The table door
+-- does not flip with it: direct creation stays closed and the RPC
+-- remains the only creation path, because its guards (proof-path
+-- ownership, amount predicate, snapshot, notification) are the
+-- creation contract for every role. The rollback restores the 798
+-- policy and grant only to return to the exact pre-1380 state.
+-- Until the flip, a customer request cannot be created on either
+-- door, so none can be approved.
 --
 -- PIN. The replaced body is the 1266 body, pinned the way 1266 pins it:
 -- stripped length 4589, md5 of the body with trailing newlines stripped
@@ -63,11 +81,11 @@
 -- else raises instead of passing.
 --
 -- Depends on 1266 (the body this file replaces and re-pins), 794 (the
--- public.users.role read this guard follows), 798 (the
--- topup_owner_insert policy form this file drops) and 367 (the
--- topup_admin_region_select policy the postcheck asserts untouched).
--- Rollback: 1380_create_topup_request_customer_gate_rollback.sql
--- restores the 1266 body, the 798 policy and the INSERT grant.
+-- public.users.role read this guard follows) and 798 (the
+-- topup_owner_insert policy form this file pins as its pre-image,
+-- drops, and the rollback restores). Rollback:
+-- 1380_create_topup_request_customer_gate_rollback.sql restores the 1266
+-- body, the 798 policy and the authenticated INSERT grant verbatim.
 
 SET LOCAL lock_timeout = '10s';
 
@@ -101,18 +119,25 @@ BEGIN
   END IF;
 
   -- The direct-INSERT door: the live policy must be the 798 form this
-  -- file restricts, and no other permissive write policy for
-  -- authenticated/public may exist beside it.
+  -- file drops, authenticated must still hold the INSERT privilege
+  -- this file revokes, and no other permissive write policy for
+  -- authenticated, anon or PUBLIC may exist beside it. Anything else
+  -- is drift from the pinned pre-image and refuses loudly.
   SELECT with_check INTO v_pol FROM pg_policies
    WHERE schemaname = 'public' AND tablename = 'topup_requests'
      AND policyname = 'topup_owner_insert';
   IF v_pol IS NULL THEN
-    RAISE EXCEPTION '1380: topup_owner_insert is missing - the direct-insert door is already closed or drifted; re-pin';
+    RAISE EXCEPTION '1380: topup_owner_insert is missing - not the 798 pre-image; re-pin';
   END IF;
   IF position('pending' in v_pol) = 0
      OR position('reviewed_by' in v_pol) = 0
-     OR position('receiver_wallet_snapshot' in v_pol) = 0 THEN
+     OR position('receiver_wallet_snapshot' in v_pol) = 0
+     OR position('auth.uid()' in v_pol) = 0 THEN
     RAISE EXCEPTION '1380: topup_owner_insert is not the 798 form (%); re-pin first', v_pol;
+  END IF;
+  RAISE NOTICE '1380 pre-image: topup_owner_insert with_check %', v_pol;
+  IF NOT has_table_privilege('authenticated', 'public.topup_requests', 'INSERT') THEN
+    RAISE EXCEPTION '1380: authenticated does not hold INSERT on topup_requests - not the 798 pre-image; re-pin';
   END IF;
   SELECT count(*) INTO v_extra FROM pg_policies
    WHERE schemaname = 'public' AND tablename = 'topup_requests'
@@ -251,9 +276,13 @@ EXCEPTION
 END;
 $function$;
 
--- The table door: closed outright. The RPC is the only creation door.
-DROP POLICY IF EXISTS topup_owner_insert ON public.topup_requests;
-REVOKE INSERT ON public.topup_requests FROM authenticated, anon, PUBLIC;
+-- The table door: closed. The pre-guard proved the 798 policy is the
+-- live pre-image, so the plain DROP fails loudly if it vanished in
+-- between. The revoke takes the privilege with the policy, so the
+-- door stays shut even if a later migration recreates a policy
+-- without noticing the grant is gone.
+DROP POLICY topup_owner_insert ON public.topup_requests;
+REVOKE INSERT ON public.topup_requests FROM PUBLIC, anon, authenticated;
 
 DO $post$
 DECLARE
@@ -296,16 +325,21 @@ BEGIN
   RAISE NOTICE '1380 post-image: stripped length %, md5 % (raw prosrc length %)',
     length(rtrim(v_prosrc, E'\n')), md5(rtrim(v_prosrc, E'\n')), length(v_prosrc);
 
-  -- The table door is closed: mirror the test's D-static assertions.
-  SELECT string_agg(policyname || ' (' || cmd || ' to ' || array_to_string(roles, ',') || ')', '; ')
-    INTO v_pol
-    FROM pg_policies
+  -- The table door is closed: no policy, no privilege, RLS still on,
+  -- and the admin read path untouched.
+  SELECT with_check INTO v_pol FROM pg_policies
+   WHERE schemaname = 'public' AND tablename = 'topup_requests'
+     AND policyname = 'topup_owner_insert';
+  IF v_pol IS NOT NULL THEN
+    RAISE EXCEPTION '1380 postcheck: topup_owner_insert survived the drop: %', v_pol;
+  END IF;
+  SELECT count(*) INTO v_n FROM pg_policies
    WHERE schemaname = 'public' AND tablename = 'topup_requests'
      AND permissive = 'PERMISSIVE'
-     AND cmd IN ('INSERT','ALL')
+     AND cmd IN ('INSERT','UPDATE','ALL')
      AND roles && ARRAY['authenticated','anon','public']::name[];
-  IF v_pol IS NOT NULL THEN
-    RAISE EXCEPTION '1380 postcheck: a direct-insert policy is still open on topup_requests: %', v_pol;
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION '1380 postcheck: % permissive write policy(ies) for authenticated/anon/public on topup_requests - a direct door survives', v_n;
   END IF;
   IF has_table_privilege('authenticated', 'public.topup_requests', 'INSERT') THEN
     RAISE EXCEPTION '1380 postcheck: authenticated still holds INSERT on topup_requests';
@@ -324,8 +358,8 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies
                   WHERE schemaname = 'public' AND tablename = 'topup_requests'
                     AND policyname = 'topup_admin_region_select' AND cmd = 'SELECT') THEN
-    RAISE EXCEPTION '1380 postcheck: the admin SELECT policy topup_admin_region_select is gone - reads must stay untouched';
+    RAISE EXCEPTION '1380 postcheck: the admin SELECT policy topup_admin_region_select is gone - this file changes no read';
   END IF;
-  RAISE NOTICE '1380: create_topup_request refuses the customer role with TOPUP_DISABLED and no direct-insert policy or privilege remains on topup_requests; the RPC is the only creation door';
+  RAISE NOTICE '1380: create_topup_request refuses the customer role with TOPUP_DISABLED; direct inserts on topup_requests are closed for every client role; payer creation through the RPC untouched';
 END
 $post$;

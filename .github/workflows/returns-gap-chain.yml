@@ -349,6 +349,13 @@ jobs:
               # Named by its full signature, so an overload cannot answer for it.
               1356_pharmacy_license_admin_list.sql)
                 echo "case when position('_pharmacy_license_can_decide' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_list_pharmacy_licenses(text,integer)')), '')) > 0 then 'admin_list_pharmacy_licenses lists only shops the caller may decide' end" ;;
+              # 1363's claim is that a non-positive sale line is refused on the door
+              # the till writes through, so it is certified by that door's own body:
+              # if the refusal name is not in cashier_sync_push, the file ran and a
+              # negative line still walks the shelf up. Named by its full signature,
+              # so an overload cannot answer for it.
+              1363_cashier_sync_push_rejects_negative_lines.sql)
+                echo "case when position('INVALID_QTY: a sale line carries qty' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)')), '')) > 0 then 'cashier_sync_push refuses a non-positive sale line' end" ;;
               # 1366's claim is that the six doors 1355 left open are shut, so it is
               # certified by the backstop trigger and the one medicine definition:
               # if either is missing, the file ran and a sale door stayed open.

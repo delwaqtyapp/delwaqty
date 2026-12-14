@@ -1,0 +1,132 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Delwaqty.Pos.Core.Accounts;
+using Xunit;
+
+namespace Delwaqty.Pos.Core.Tests
+{
+    /// <summary>
+    /// Pins the create-shop type list against the server's partition.
+    /// public.is_cashier_type (migration 1207) is the authority: a value the
+    /// screen offers that the server does not classify as a cashier type is a
+    /// shop the staff gates refuse ('staff sales need a cashier-type shop',
+    /// 445), and a cashier type the screen hides is a buyer forced to store
+    /// the wrong type. The expected set below is transcribed from 1207's
+    /// is_cashier_type array; change both together or not at all.
+    /// </summary>
+    public class ShopTypesTests
+    {
+        // is_cashier_type, 1207:103-116. 29 values, 'petShop' camelCase.
+        private static readonly string[] ServerCashierTypes =
+        {
+            "food", "restaurant", "cafe", "juice_shop", "bakery", "sweets",
+            "grocery", "supermarket", "pharmacy", "fruits", "vegetables",
+            "butcher", "meat", "seafood", "dairy", "spices", "general",
+            "electronics", "mobile", "fashion", "clothing", "shoes",
+            "accessories", "perfumes", "flowers", "petShop", "furniture",
+            "home", "advertising",
+        };
+
+        // is_simple_service_type, 445:134-146. None of these may reach the
+        // cashier screen: the staff gates refuse every one of them.
+        private static readonly string[] SimpleServiceTypes =
+        {
+            "service", "home_services", "plumbing", "electrical", "cleaning",
+            "handyman", "carpentry", "ac_maintenance", "painting",
+            "pest_control", "appliance_repair", "doctor", "clinic", "other",
+            "gas", "carwash", "fitness",
+        };
+
+        [Fact]
+        public void The_Screen_Offers_Exactly_The_29_Cashier_Types()
+        {
+            var offered = ShopTypes.CashierTypes.Select(t => t.Value).ToList();
+            Assert.Equal(29, offered.Count);
+            Assert.Equal(
+                new HashSet<string>(ServerCashierTypes),
+                new HashSet<string>(offered));
+        }
+
+        [Fact]
+        public void No_Simple_Service_Type_Is_Offered()
+        {
+            var offered = new HashSet<string>(ShopTypes.CashierTypes.Select(t => t.Value));
+            foreach (var simple in SimpleServiceTypes)
+            {
+                Assert.False(offered.Contains(simple),
+                    "simple-service type '" + simple + "' must not be a cashier shop type");
+            }
+        }
+
+        [Fact]
+        public void Fruits_And_Vegetables_Are_Separate_Choices()
+        {
+            var fruits = ShopTypes.CashierTypes.SingleOrDefault(t => t.Value == "fruits");
+            var vegetables = ShopTypes.CashierTypes.SingleOrDefault(t => t.Value == "vegetables");
+            Assert.NotNull(fruits);
+            Assert.NotNull(vegetables);
+            Assert.NotEqual(fruits.Label, vegetables.Label);
+        }
+
+        [Fact]
+        public void PetShop_Keeps_Its_CamelCase_Spelling()
+        {
+            // The database value is 'petShop'. 'petshop' is a different string
+            // and the server refuses it; offering the wrong case would store
+            // nothing the shop chose.
+            Assert.Contains(ShopTypes.CashierTypes, t => t.Value == "petShop");
+            Assert.DoesNotContain(ShopTypes.CashierTypes, t => t.Value == "petshop");
+        }
+
+        [Fact]
+        public void Grocery_Stays_The_Default_Choice()
+        {
+            // CreateShopWindow selects index 0; the default a new buyer sees
+            // must not drift when the list grows.
+            Assert.Equal("grocery", ShopTypes.All[0].Value);
+        }
+
+        [Fact]
+        public void Every_Choice_Has_A_Unique_Value_And_A_Label()
+        {
+            var values = ShopTypes.CashierTypes.Select(t => t.Value).ToList();
+            Assert.Equal(values.Count, new HashSet<string>(values).Count);
+            Assert.All(ShopTypes.CashierTypes, t =>
+            {
+                Assert.False(string.IsNullOrWhiteSpace(t.Value));
+                Assert.False(string.IsNullOrWhiteSpace(t.Label));
+            });
+        }
+
+        [Fact]
+        public void Something_Else_Is_A_Request_Not_A_Type()
+        {
+            // "حاجة تانية" used to store merchants.type='other', a
+            // simple-service value the staff gates refuse. It is now a
+            // request the admin approves, and it carries no type value.
+            Assert.NotNull(ShopTypes.TypeRequest);
+            Assert.True(ShopTypes.TypeRequest.IsTypeRequest);
+            Assert.Null(ShopTypes.TypeRequest.Value);
+            Assert.Same(ShopTypes.TypeRequest, ShopTypes.All[ShopTypes.All.Count - 1]);
+            Assert.Equal(ShopTypes.CashierTypes.Count + 1, ShopTypes.All.Count);
+        }
+
+        [Fact]
+        public void IsCashierType_Matches_The_Server_Predicate()
+        {
+            foreach (var value in ServerCashierTypes)
+            {
+                Assert.True(ShopTypes.IsCashierType(value), value + " must be a cashier type");
+            }
+            foreach (var value in SimpleServiceTypes)
+            {
+                Assert.False(ShopTypes.IsCashierType(value), value + " must not be a cashier type");
+            }
+            Assert.False(ShopTypes.IsCashierType("petshop"));
+            Assert.False(ShopTypes.IsCashierType("GROCERY"));
+            Assert.False(ShopTypes.IsCashierType(""));
+            Assert.False(ShopTypes.IsCashierType(null));
+        }
+    }
+}

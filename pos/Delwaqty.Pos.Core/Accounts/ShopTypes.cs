@@ -1,0 +1,73 @@
+using System;
+using System.Collections.Generic;
+
+namespace Delwaqty.Pos.Core.Accounts
+{
+    /// <summary>One choice on the create-shop screen. Value = merchants.type,
+    /// label = what the shop reads. The request entry carries no value: it is
+    /// not a type, it asks the admin to approve one.</summary>
+    public sealed class ShopType
+    {
+        public string Value { get; set; }
+        public string Label { get; set; }
+        public bool IsTypeRequest { get; set; }
+        public override string ToString() { return Label; }
+    }
+
+    /// <summary>
+    /// The shop types the cashier is sold for. This list mirrors
+    /// public.is_cashier_type on the server (migration 1207): every value here
+    /// must be a cashier type there, spelled byte for byte ('petShop' is
+    /// camelCase in the database). The server is the authority - it refuses a
+    /// type it does not sell the cashier for with TYPE_NOT_CASHIER - so drift
+    /// between this list and the server surfaces as a refused creation the
+    /// shop can read, never as a shop silently stored under the wrong type.
+    /// ShopTypesTests pins the exact set.
+    /// </summary>
+    public static class ShopTypes
+    {
+        /// <summary>"حاجة تانية": not a type. The shop writes its activity and
+        /// the server records a type request for admin approval; the shop
+        /// itself is created as 'general' so it can sell while it waits.</summary>
+        public static readonly ShopType TypeRequest = null;
+
+        public static IReadOnlyList<ShopType> CashierTypes { get; } = new List<ShopType>
+        {
+            new ShopType { Value = "grocery", Label = "بقالة" },
+            new ShopType { Value = "supermarket", Label = "سوبر ماركت" },
+            new ShopType { Value = "restaurant", Label = "مطعم" },
+            new ShopType { Value = "cafe", Label = "كافيه" },
+            new ShopType { Value = "bakery", Label = "مخبز" },
+            new ShopType { Value = "sweets", Label = "حلواني" },
+            new ShopType { Value = "butcher", Label = "جزارة" },
+            new ShopType { Value = "vegetables", Label = "خضار وفاكهة" },
+            new ShopType { Value = "dairy", Label = "ألبان" },
+            new ShopType { Value = "spices", Label = "عطارة" },
+            new ShopType { Value = "juice_shop", Label = "عصير" },
+            new ShopType { Value = "general", Label = "محل عام" },
+            new ShopType { Value = "other", Label = "حاجة تانية" },
+        };
+
+        /// <summary>What the screen shows: every cashier type, then the request entry.</summary>
+        public static IReadOnlyList<ShopType> All { get; } = BuildAll();
+
+        private static IReadOnlyList<ShopType> BuildAll()
+        {
+            var all = new List<ShopType>(CashierTypes);
+            if (TypeRequest != null) all.Add(TypeRequest);
+            return all;
+        }
+
+        /// <summary>Client mirror of the server's is_cashier_type, for tests and
+        /// early validation. Ordinal: 'petshop' is not 'petShop'.</summary>
+        public static bool IsCashierType(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return false;
+            foreach (var type in CashierTypes)
+            {
+                if (string.Equals(type.Value, value, StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+    }
+}

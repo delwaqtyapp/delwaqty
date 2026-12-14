@@ -2637,6 +2637,7 @@
   "clearCartTitle": "إفراغ السلة؟",
   "clearCartConfirm": "هل أنت متأكد من إزالة جميع العناصر من السلة؟",
   "confirmTopUpMessage": "هل تريد شحن محفظتك بمبلغ {amount} {currency}؟",
+  "confirmWithdrawAmount": "هتسحب {amount} {currency}؟",
   "confirmBookingMessage": "هل تريد تأكيد حجز هذه الخدمة؟",
   "addressRequired": "يرجى إدخال عنوان التوصيل",
   "orderCancelled": "تم إلغاء الطلب",

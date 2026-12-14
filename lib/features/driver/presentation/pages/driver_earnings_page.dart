@@ -18,6 +18,8 @@ import 'package:delwaqty/features/customer/driver/presentation/providers/dispatc
 import 'package:delwaqty/features/driver/presentation/widgets/daily_target_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
+import 'package:delwaqty/shared/widgets/withdraw_confirm_dialog.dart';
 
 final _walletDetailProvider = FutureProvider.family<WalletDetail, String>((
   ref,
@@ -512,7 +514,7 @@ class _BalanceCard extends ConsumerWidget {
           title: Text(l10n.requestWithdrawal),
           content: TextField(
             controller: controller,
-            keyboardType: TextInputType.number,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: l10n.enterAmount,
               border: const OutlineInputBorder(),
@@ -525,7 +527,13 @@ class _BalanceCard extends ConsumerWidget {
             ),
             FilledButton(
               onPressed: () {
-                final v = double.tryParse(controller.text.trim());
+                final v = parseMoneyAmount(controller.text);
+                if (v == null) {
+                  ScaffoldMessenger.of(ctx).showTrackedSnackBar(
+                    SnackBar(content: Text(l10n.enterValidAmount)),
+                  );
+                  return;
+                }
                 Navigator.of(ctx).pop(v);
               },
               child: Text(l10n.requestWithdrawal),
@@ -551,6 +559,12 @@ class _BalanceCard extends ConsumerWidget {
       );
       return;
     }
+    final confirmed = await showWithdrawConfirmDialog(
+      context,
+      title: l10n.requestWithdrawal,
+      amount: amount,
+    );
+    if (!confirmed || !context.mounted) return;
     try {
       await ref
           .read(dispatchRepositoryProvider)

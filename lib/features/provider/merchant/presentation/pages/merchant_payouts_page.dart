@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
+import 'package:delwaqty/shared/widgets/withdraw_confirm_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// 1023: a cap rendered the way the rest of the payout copy renders money.
@@ -51,14 +53,12 @@ String payoutStatusLabel(AppLocalizations l10n, String status) =>
       _ => l10n.pending,
     };
 
-/// Parses a typed amount; null when it is not a positive number with at most
-/// two decimals.
-num? parsePayoutAmount(String text) {
-  final v = num.tryParse(text.trim().replaceAll(',', '.'));
-  if (v == null || v <= 0 || v.isNaN || v.isInfinite) return null;
-  if ((v * 100).round() != v * 100) return null;
-  return v;
-}
+/// Parses a typed payout amount; null when it names no positive amount
+/// with at most two decimals. The reading rules are the shared ones in
+/// money_parse.dart: a thousands separator reads as thousands (`1,000`
+/// is 1000, never 1), a decimal comma keeps working (`12,25` is 12.25),
+/// and an ambiguous shape is refused instead of collapsing.
+num? parsePayoutAmount(String text) => parseMoneyAmount(text);
 
 class MerchantPayoutsPage extends StatefulWidget {
   const MerchantPayoutsPage({super.key});
@@ -148,6 +148,12 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
       ),
     );
     if (amount == null || !mounted) return;
+    final confirmed = await showWithdrawConfirmDialog(
+      context,
+      title: l10n.payoutRequest,
+      amount: amount,
+    );
+    if (!confirmed || !mounted) return;
     setState(() => _busy = true);
     try {
       await _api.requestPayout(amount, idempotencyKey: key);

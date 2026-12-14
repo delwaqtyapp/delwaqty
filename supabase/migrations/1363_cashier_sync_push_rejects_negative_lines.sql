@@ -167,7 +167,7 @@ BEGIN
     RETURN;
   END IF;
   IF v_md5 <> '0690909db89173c0a0cc6e1964f94b93' OR v_len <> 46674 THEN
-    RAISE EXCEPTION '1363: cashier_sync_push is % / %, expected 0690909db89173c0a0cc6e1964f94b93 / 46674 (the chain composition at 1363's number, 1355's medicine gate included). Another migration has re-emitted this body since 1363 was re-cut; re-derive 1363 on the body that is now current instead of applying it blind', v_md5, v_len;
+    RAISE EXCEPTION '1363: cashier_sync_push is % / %, expected 0690909db89173c0a0cc6e1964f94b93 / 46674 (the chain composition at this number, the 1355 medicine gate included). Another migration has re-emitted this body since 1363 was re-cut; re-derive 1363 on the body that is now current instead of applying it blind', v_md5, v_len;
   END IF;
 
   EXECUTE $ddl1363$CREATE OR REPLACE FUNCTION public.cashier_sync_push(p_merchant_id uuid, p_ops jsonb, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text)

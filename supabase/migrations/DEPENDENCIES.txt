@@ -323,13 +323,13 @@
 # earlier state an anchor is absent and the file refuses.
 1374 requires 526 672 788 941
 
-# 1375 reads the cashier actor 471 and device registration 630 leave live,
+# 1383 reads the cashier actor 471 and device registration 630 leave live,
 # the order-status guard 503, and the ride->order sync 217; it
 # anchor-patches the start_trip pickup check 749 leaves live (614 body +
 # 706 price guard + 749 trip-token proof; whitespace-tolerant anchor,
 # refuses on any other shape) and reads _749_trip_token_ok. On any
 # earlier state a precondition is absent and the file refuses.
-1375 requires 217 471 503 614 630 749
+1383 requires 217 471 503 614 630 749
 
 # Why 1378 requires 1317 1377: it re-issues guard_platform_settings_owner_fields()
 # from the body 1317 leaves live, adding a block that reads
@@ -338,9 +338,9 @@
 # the file's own precondition refuses before that.
 1378 requires 1317 1377
 
-# 1379 swaps the start_trip guard text 1375 inserted (exact text, refuses
-# unless it is present once), re-issues 1375's cashier_start_delivery over a
-# shared handover function that reads the 1375 token table and the 614
+# 1379 swaps the start_trip guard text 1383 inserted (exact text, refuses
+# unless it is present once), re-issues 1383's cashier_start_delivery over a
+# shared handover function that reads the 1383 token table and the 614
 # operational gate and 706's delivery_price_status (the PRICE_NOT_AGREED
 # guard), and reads 471's staff flags and 359's owner check. The handover
 # records a matched ride's arrival with 1338's columns and haversine_km,
@@ -349,7 +349,7 @@
 # 1379 is the next after the 1378 high-water mark; DB keeper confirmation
 # of the number is still required before this migration is applied
 # anywhere.
-1379 requires 359 471 614 706 749 835 1338 1375
+1379 requires 359 471 614 706 749 835 1338 1383
 
 # 1363 re-emits the cashier_sync_push body the chain leaves live at its
 # number: 1115's body as 1242 and 1252 anchor-patch it and as 1355 then
@@ -383,3 +383,13 @@
 # target without 550 it refuses rather than installing over an unhardened
 # header.
 1361 requires 550
+
+# 1383 is the delivery-fee single source first carried as 1383 on PR
+# #1907; that number collided with the applied 1383 cashier migration,
+# so the DB keeper re-issued 1383 (2026-12-14, #1933 comment
+# 7711565382). It anchor-patches the bodies the listed migrations
+# leave live (admin pricing 706, create_order 788/941, the
+# merchants_public view 726 as 1355 re-creates it, direct payment
+# 528/532, merchant policy 592/1014, the multi-store guard 673) and
+# refuses on any other state.
+1383 requires 465 479 513 528 532 592 632 673 706 726 788 941 1014 1355

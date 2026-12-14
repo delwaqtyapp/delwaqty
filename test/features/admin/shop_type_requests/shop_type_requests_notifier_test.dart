@@ -449,170 +449,155 @@ void main() {
       },
     );
 
-    test(
-      'a decide refusal landing during an in-flight refresh keeps '
-      'the refusal when the refresh then succeeds',
-      () async {
-        final inner = FakeShopTypeRequestsRepository(
-          pages: {
-            'pending:0': [pendingRequest()],
-          },
-          decideError: PostgrestException(message: 'Not authorized'),
-        );
-        final repo = _GatedRepository(inner);
-        final container = ProviderContainer(
-          overrides: [
-            shopTypeRequestsRepositoryProvider.overrideWithValue(repo),
-          ],
-        );
-        addTearDown(container.dispose);
-        container.listen(shopTypeRequestsProvider('pending'), (_, _) {});
-        await container.read(shopTypeRequestsProvider('pending').future);
-        final notifier = container.read(
-          shopTypeRequestsProvider('pending').notifier,
-        );
+    test('a decide refusal landing during an in-flight refresh keeps '
+        'the refusal when the refresh then succeeds', () async {
+      final inner = FakeShopTypeRequestsRepository(
+        pages: {
+          'pending:0': [pendingRequest()],
+        },
+        decideError: PostgrestException(message: 'Not authorized'),
+      );
+      final repo = _GatedRepository(inner);
+      final container = ProviderContainer(
+        overrides: [shopTypeRequestsRepositoryProvider.overrideWithValue(repo)],
+      );
+      addTearDown(container.dispose);
+      container.listen(shopTypeRequestsProvider('pending'), (_, _) {});
+      await container.read(shopTypeRequestsProvider('pending').future);
+      final notifier = container.read(
+        shopTypeRequestsProvider('pending').notifier,
+      );
 
-        // The refresh's list call is issued first and held open.
-        final gate = Completer<List<ShopTypeRequest>>();
-        repo.gates[0] = gate;
-        final refreshDone = notifier.refresh();
+      // The refresh's list call is issued first and held open.
+      final gate = Completer<List<ShopTypeRequest>>();
+      repo.gates[0] = gate;
+      final refreshDone = notifier.refresh();
 
-        // The decide refusal lands while the refresh is in flight.
-        final error = await notifier.decide(
-          request: pendingRequest(),
-          approve: true,
-          type: 'grocery',
-        );
-        expect(error, ShopTypeRequestError.forbidden);
-        var state = container.read(shopTypeRequestsProvider('pending'));
-        expect(state.hasError, isTrue);
+      // The decide refusal lands while the refresh is in flight.
+      final error = await notifier.decide(
+        request: pendingRequest(),
+        approve: true,
+        type: 'grocery',
+      );
+      expect(error, ShopTypeRequestError.forbidden);
+      var state = container.read(shopTypeRequestsProvider('pending'));
+      expect(state.hasError, isTrue);
 
-        // The older refresh now completes with success rows. Its
-        // list call predates the refusal, so the refusal — the
-        // server's last authoritative answer — must stay: the
-        // refused rows must not come back actionable.
-        gate.complete([pendingRequest()]);
-        await refreshDone;
-        state = container.read(shopTypeRequestsProvider('pending'));
-        expect(state.hasError, isTrue);
-        expect(
-          shopTypeRequestErrorOf(state.error!),
-          ShopTypeRequestError.forbidden,
-        );
+      // The older refresh now completes with success rows. Its
+      // list call predates the refusal, so the refusal — the
+      // server's last authoritative answer — must stay: the
+      // refused rows must not come back actionable.
+      gate.complete([pendingRequest()]);
+      await refreshDone;
+      state = container.read(shopTypeRequestsProvider('pending'));
+      expect(state.hasError, isTrue);
+      expect(
+        shopTypeRequestErrorOf(state.error!),
+        ShopTypeRequestError.forbidden,
+      );
 
-        // A refresh started after the refusal still recovers on
-        // success (trigger A recovery stays).
-        repo.gates.remove(0);
-        await notifier.refresh();
-        state = container.read(shopTypeRequestsProvider('pending'));
-        expect(state.hasError, isFalse);
-        expect(state.value!.items.single.id, 'req-1');
-      },
-    );
+      // A refresh started after the refusal still recovers on
+      // success (trigger A recovery stays).
+      repo.gates.remove(0);
+      await notifier.refresh();
+      state = container.read(shopTypeRequestsProvider('pending'));
+      expect(state.hasError, isFalse);
+      expect(state.value!.items.single.id, 'req-1');
+    });
 
-    test(
-      'a loadMore refusal landing during an in-flight refresh keeps '
-      'the refusal when the refresh then succeeds',
-      () async {
-        final inner = FakeShopTypeRequestsRepository(
-          pages: {'pending:0': _fullPage('req')},
-        );
-        final repo = _GatedRepository(inner);
-        final container = ProviderContainer(
-          overrides: [
-            shopTypeRequestsRepositoryProvider.overrideWithValue(repo),
-          ],
-        );
-        addTearDown(container.dispose);
-        container.listen(shopTypeRequestsProvider('pending'), (_, _) {});
-        await container.read(shopTypeRequestsProvider('pending').future);
-        final notifier = container.read(
-          shopTypeRequestsProvider('pending').notifier,
-        );
+    test('a loadMore refusal landing during an in-flight refresh keeps '
+        'the refusal when the refresh then succeeds', () async {
+      final inner = FakeShopTypeRequestsRepository(
+        pages: {'pending:0': _fullPage('req')},
+      );
+      final repo = _GatedRepository(inner);
+      final container = ProviderContainer(
+        overrides: [shopTypeRequestsRepositoryProvider.overrideWithValue(repo)],
+      );
+      addTearDown(container.dispose);
+      container.listen(shopTypeRequestsProvider('pending'), (_, _) {});
+      await container.read(shopTypeRequestsProvider('pending').future);
+      final notifier = container.read(
+        shopTypeRequestsProvider('pending').notifier,
+      );
 
-        final gate = Completer<List<ShopTypeRequest>>();
-        repo.gates[0] = gate;
-        final refreshDone = notifier.refresh();
+      final gate = Completer<List<ShopTypeRequest>>();
+      repo.gates[0] = gate;
+      final refreshDone = notifier.refresh();
 
-        // loadMore starts after the refresh (same generation) and
-        // its page call is refused.
-        inner.listError = PostgrestException(message: 'Not authorized');
-        await notifier.loadMore();
-        var state = container.read(shopTypeRequestsProvider('pending'));
-        expect(state.hasError, isTrue);
-        expect(
-          shopTypeRequestErrorOf(state.error!),
-          ShopTypeRequestError.forbidden,
-        );
+      // loadMore starts after the refresh (same generation) and
+      // its page call is refused.
+      inner.listError = PostgrestException(message: 'Not authorized');
+      await notifier.loadMore();
+      var state = container.read(shopTypeRequestsProvider('pending'));
+      expect(state.hasError, isTrue);
+      expect(
+        shopTypeRequestErrorOf(state.error!),
+        ShopTypeRequestError.forbidden,
+      );
 
-        gate.complete([pendingRequest(id: 'req-fresh')]);
-        await refreshDone;
-        state = container.read(shopTypeRequestsProvider('pending'));
-        expect(state.hasError, isTrue);
-        expect(
-          shopTypeRequestErrorOf(state.error!),
-          ShopTypeRequestError.forbidden,
-        );
-      },
-    );
+      gate.complete([pendingRequest(id: 'req-fresh')]);
+      await refreshDone;
+      state = container.read(shopTypeRequestsProvider('pending'));
+      expect(state.hasError, isTrue);
+      expect(
+        shopTypeRequestErrorOf(state.error!),
+        ShopTypeRequestError.forbidden,
+      );
+    });
 
-    test(
-      'a refusal landing during a rebuild keeps the refusal when '
-      'the rebuild then succeeds',
-      () async {
-        final inner = FakeShopTypeRequestsRepository(
-          pages: {
-            'pending:0': [pendingRequest()],
-          },
-          decideError: PostgrestException(message: 'Not authorized'),
-        );
-        final repo = _GatedRepository(inner);
-        final container = ProviderContainer(
-          overrides: [
-            shopTypeRequestsRepositoryProvider.overrideWithValue(repo),
-          ],
-        );
-        addTearDown(container.dispose);
-        container.listen(shopTypeRequestsProvider('pending'), (_, _) {});
-        await container.read(shopTypeRequestsProvider('pending').future);
-        final notifier = container.read(
-          shopTypeRequestsProvider('pending').notifier,
-        );
+    test('a refusal landing during a rebuild keeps the refusal when '
+        'the rebuild then succeeds', () async {
+      final inner = FakeShopTypeRequestsRepository(
+        pages: {
+          'pending:0': [pendingRequest()],
+        },
+        decideError: PostgrestException(message: 'Not authorized'),
+      );
+      final repo = _GatedRepository(inner);
+      final container = ProviderContainer(
+        overrides: [shopTypeRequestsRepositoryProvider.overrideWithValue(repo)],
+      );
+      addTearDown(container.dispose);
+      container.listen(shopTypeRequestsProvider('pending'), (_, _) {});
+      await container.read(shopTypeRequestsProvider('pending').future);
+      final notifier = container.read(
+        shopTypeRequestsProvider('pending').notifier,
+      );
 
-        // The Retry rebuild starts and its list call is held open.
-        final gate = Completer<List<ShopTypeRequest>>();
-        repo.gates[0] = gate;
-        container.invalidate(shopTypeRequestsProvider('pending'));
-        container.read(shopTypeRequestsProvider('pending'));
+      // The Retry rebuild starts and its list call is held open.
+      final gate = Completer<List<ShopTypeRequest>>();
+      repo.gates[0] = gate;
+      container.invalidate(shopTypeRequestsProvider('pending'));
+      container.read(shopTypeRequestsProvider('pending'));
 
-        // A decide refusal lands during the rebuild's await.
-        final error = await notifier.decide(
-          request: pendingRequest(),
-          approve: false,
-        );
-        expect(error, ShopTypeRequestError.forbidden);
+      // A decide refusal lands during the rebuild's await.
+      final error = await notifier.decide(
+        request: pendingRequest(),
+        approve: false,
+      );
+      expect(error, ShopTypeRequestError.forbidden);
 
-        // The rebuild's older list call now succeeds. Returning
-        // its rows would resurrect the refused rows over the
-        // refusal that landed during the await.
-        gate.complete([pendingRequest()]);
-        await pumpEventQueue();
-        var state = container.read(shopTypeRequestsProvider('pending'));
-        expect(state.hasError, isTrue);
-        expect(
-          shopTypeRequestErrorOf(state.error!),
-          ShopTypeRequestError.forbidden,
-        );
+      // The rebuild's older list call now succeeds. Returning
+      // its rows would resurrect the refused rows over the
+      // refusal that landed during the await.
+      gate.complete([pendingRequest()]);
+      await pumpEventQueue();
+      var state = container.read(shopTypeRequestsProvider('pending'));
+      expect(state.hasError, isTrue);
+      expect(
+        shopTypeRequestErrorOf(state.error!),
+        ShopTypeRequestError.forbidden,
+      );
 
-        // The Retry recovery still works: a rebuild issued after
-        // the refusal that succeeds brings the rows back.
-        repo.gates.remove(0);
-        await rebuildAndSettle(container);
-        state = container.read(shopTypeRequestsProvider('pending'));
-        expect(state.hasError, isFalse);
-        expect(state.value!.items.single.id, 'req-1');
-      },
-    );
+      // The Retry recovery still works: a rebuild issued after
+      // the refusal that succeeds brings the rows back.
+      repo.gates.remove(0);
+      await rebuildAndSettle(container);
+      state = container.read(shopTypeRequestsProvider('pending'));
+      expect(state.hasError, isFalse);
+      expect(state.value!.items.single.id, 'req-1');
+    });
 
     test('loadMore after forbidden cannot resurrect rows', () async {
       final fake = FakeShopTypeRequestsRepository(

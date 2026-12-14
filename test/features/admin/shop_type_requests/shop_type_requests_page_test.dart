@@ -409,59 +409,56 @@ void main() {
     expect(find.text('محل النور'), findsNothing);
   });
 
-  testWidgets(
-    'a decide refusal during an in-flight refresh is not undone '
-    'by the refresh succeeding',
-    (tester) async {
-      final inner = FakeShopTypeRequestsRepository(
-        pages: {
-          'pending:0': [pendingRequest()],
-        },
-        decideError: PostgrestException(message: 'Not authorized'),
-      );
-      final repo = _GatedRepository(inner);
-      final l10n = await pumpPage(tester, repo);
-      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
+  testWidgets('a decide refusal during an in-flight refresh is not undone '
+      'by the refresh succeeding', (tester) async {
+    final inner = FakeShopTypeRequestsRepository(
+      pages: {
+        'pending:0': [pendingRequest()],
+      },
+      decideError: PostgrestException(message: 'Not authorized'),
+    );
+    final repo = _GatedRepository(inner);
+    final l10n = await pumpPage(tester, repo);
+    expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
 
-      // The toolbar refresh starts; its list call is held open.
-      final gate = Completer<List<ShopTypeRequest>>();
-      repo.gates[0] = gate;
-      await tester.tap(find.byTooltip(l10n.refresh));
-      await settle(tester);
-      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
+    // The toolbar refresh starts; its list call is held open.
+    final gate = Completer<List<ShopTypeRequest>>();
+    repo.gates[0] = gate;
+    await tester.tap(find.byTooltip(l10n.refresh));
+    await settle(tester);
+    expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
 
-      // Permission is revoked mid-flight: the decide is refused,
-      // the dialog closes and the forbidden state replaces the
-      // rows.
-      await tester.tap(find.byKey(const Key('shopTypeApprove-req-1')));
-      await settle(tester);
-      await tester.tap(find.byKey(const Key('shopTypeOption-grocery')));
-      await settle(tester);
-      await tester.tap(find.byKey(const Key('shopTypeApproveConfirm')));
-      await settle(tester);
-      expect(find.text(l10n.adminForbiddenTitle), findsOneWidget);
-      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsNothing);
+    // Permission is revoked mid-flight: the decide is refused,
+    // the dialog closes and the forbidden state replaces the
+    // rows.
+    await tester.tap(find.byKey(const Key('shopTypeApprove-req-1')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('shopTypeOption-grocery')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('shopTypeApproveConfirm')));
+    await settle(tester);
+    expect(find.text(l10n.adminForbiddenTitle), findsOneWidget);
+    expect(find.byKey(const Key('shopTypeApprove-req-1')), findsNothing);
 
-      // The older refresh now completes with success rows. Its
-      // list call predates the refusal, so the refused rows must
-      // not return with live approve/reject buttons.
-      gate.complete([pendingRequest()]);
-      await settle(tester);
-      expect(find.text(l10n.adminForbiddenTitle), findsOneWidget);
-      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsNothing);
-      expect(find.byKey(const Key('shopTypeReject-req-1')), findsNothing);
-      expect(find.text('محل النور'), findsNothing);
+    // The older refresh now completes with success rows. Its
+    // list call predates the refusal, so the refused rows must
+    // not return with live approve/reject buttons.
+    gate.complete([pendingRequest()]);
+    await settle(tester);
+    expect(find.text(l10n.adminForbiddenTitle), findsOneWidget);
+    expect(find.byKey(const Key('shopTypeApprove-req-1')), findsNothing);
+    expect(find.byKey(const Key('shopTypeReject-req-1')), findsNothing);
+    expect(find.text('محل النور'), findsNothing);
 
-      // A refresh started after the refusal recovers the rows.
-      repo.gates.remove(0);
-      inner.decideError = null;
-      await tester.tap(find.byTooltip(l10n.refresh));
-      await settle(tester);
-      expect(find.text(l10n.adminForbiddenTitle), findsNothing);
-      expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
-      await drainSnackBar(tester);
-    },
-  );
+    // A refresh started after the refusal recovers the rows.
+    repo.gates.remove(0);
+    inner.decideError = null;
+    await tester.tap(find.byTooltip(l10n.refresh));
+    await settle(tester);
+    expect(find.text(l10n.adminForbiddenTitle), findsNothing);
+    expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);
+    await drainSnackBar(tester);
+  });
 
   testWidgets(
     'forbidden retry failing generically stays forbidden, then recovers',

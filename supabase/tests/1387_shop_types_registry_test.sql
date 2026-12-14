@@ -42,13 +42,15 @@ CREATE TEMP TABLE zz1387 (
   admin_id uuid, refused uuid, requester uuid, sugar_owner uuid,
   staff_owner uuid, staff_cashier uuid, staff_merchant uuid,
   staff_branch uuid, staff_product uuid, sugar_cashier uuid,
-  ph_owner uuid, ph_merchant uuid, ph_customer uuid
+  ph_owner uuid, ph_merchant uuid, ph_customer uuid,
+  req_id uuid, sugar_shop uuid
 );
 INSERT INTO zz1387 SELECT gen_random_uuid(), gen_random_uuid(),
   gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
   gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
   gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
-  gen_random_uuid(), gen_random_uuid();
+  gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+  gen_random_uuid();
 
 CREATE TEMP TABLE zz1387_types (type text PRIMARY KEY, uid uuid NOT NULL, shop uuid);
 INSERT INTO zz1387_types (type, uid)
@@ -362,6 +364,16 @@ BEGIN
 END $$;
 
 -- ─── T4: approval creates the type end to end ────────────────────────
+-- Resolve the request/shop ids as postgres first: the authenticated
+-- role carries no SELECT on merchants, and the approval itself is
+-- what runs under that role below.
+UPDATE zz1387 SET
+  req_id = (SELECT r.id FROM public.shop_type_requests r
+             JOIN public.merchants m ON m.id = r.merchant_id
+            WHERE m.owner_user_id = (SELECT requester FROM zz1387)
+              AND r.status = 'pending'),
+  sugar_shop = (SELECT m.id FROM public.merchants m
+                 WHERE m.owner_user_id = (SELECT requester FROM zz1387));
 SET LOCAL ROLE authenticated;
 DO $$
 DECLARE
@@ -369,10 +381,8 @@ DECLARE
   v_req uuid;
   v_shop uuid;
 BEGIN
-  SELECT r.id, r.merchant_id INTO v_req, v_shop
-    FROM public.shop_type_requests r
-    JOIN public.merchants m ON m.id = r.merchant_id
-   WHERE m.owner_user_id = (SELECT requester FROM zz1387) AND r.status = 'pending';
+  v_req := (SELECT req_id FROM zz1387);
+  v_shop := (SELECT sugar_shop FROM zz1387);
 
   PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
   PERFORM set_config('request.jwt.claims',
@@ -459,8 +469,7 @@ DECLARE
   v_grocery uuid;
   v_cafe uuid;
 BEGIN
-  SELECT m.id INTO v_sugar FROM public.merchants m
-   WHERE m.owner_user_id = (SELECT requester FROM zz1387);
+  v_sugar := (SELECT sugar_shop FROM zz1387);
   SELECT shop INTO v_grocery FROM zz1387_types WHERE type = 'grocery';
   SELECT shop INTO v_cafe FROM zz1387_types WHERE type = 'cafe';
 

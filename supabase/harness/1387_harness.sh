@@ -101,8 +101,12 @@ for f in Path(sys.argv[1]).glob("*.sql"):
 for _n, name in sorted(files):
     print(name)
 PYEOF
+# One transaction per file, the applier's own shape: migrations are
+# written for a wrapped batch (504's CREATE TEMP TABLE ... ON COMMIT
+# DROP evaporates under autocommit), so a bare psql -f tests a
+# database the applier would never build.
 while IFS= read -r f; do
-  psql "$URL" -X -q -v ON_ERROR_STOP=1 -f "$MIG/$f" >/tmp/zz1387_apply.log 2>&1 \
+  psql "$URL" -X -q -1 -v ON_ERROR_STOP=1 -f "$MIG/$f" >/tmp/zz1387_apply.log 2>&1 \
     || { tail -40 /tmp/zz1387_apply.log >&2; fail_case "chain apply failed at $f"; }
 done < /tmp/zz1387_chain_list.txt
 echo "chain applied $(wc -l < /tmp/zz1387_chain_list.txt) migrations (431..1387)"
@@ -130,7 +134,7 @@ q "update public.users set account_status='active' where id='$OWNER'" >/dev/null
 q "insert into public.shop_types(key, surface, name_ar, name_en, created_via) values ('zz1387_new', 'cashier', 'جديد', 'New', 'admin_request')" >/dev/null
 q "insert into public.merchants(id, owner_user_id, name, type, status) values ('$SHOP', '$OWNER', 'zz1387 harness shop', 'zz1387_new', 'active')" >/dev/null
 
-if psql "$URL" -X -q -v ON_ERROR_STOP=1 -f "$ROLLBACK" >/tmp/zz1387_rb1.log 2>&1; then
+if psql "$URL" -X -q -1 -v ON_ERROR_STOP=1 -f "$ROLLBACK" >/tmp/zz1387_rb1.log 2>&1; then
   fail_case "rollback succeeded over a post-registry shop; the refusal did not fire"
 fi
 grep -q "$SHOP" /tmp/zz1387_rb1.log \
@@ -144,7 +148,7 @@ assert_eq "registry intact after refused rollback" "47" \
 echo "== case 2: rollback restores the pre-1387 state"
 q "update public.merchants set type='general' where id='$SHOP'" >/dev/null
 q "delete from public.shop_types where key='zz1387_new'" >/dev/null
-psql "$URL" -X -q -v ON_ERROR_STOP=1 -f "$ROLLBACK" >/tmp/zz1387_rb2.log 2>&1 \
+psql "$URL" -X -q -1 -v ON_ERROR_STOP=1 -f "$ROLLBACK" >/tmp/zz1387_rb2.log 2>&1 \
   || { cat /tmp/zz1387_rb2.log >&2; fail_case "rollback failed on a clean database"; }
 echo "ok: rollback applied"
 assert_eq "CHECK restored" "1" \
@@ -161,7 +165,7 @@ assert_eq "petShop still cashier" "t" "select public.is_cashier_type('petShop')"
 assert_eq "SHOP_TYPES_MANAGE gone" "f" "select public._valid_permission('SHOP_TYPES_MANAGE')"
 
 echo "== case 3: 1387 re-applies on the restored pre-image"
-psql "$URL" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1387_shop_types_registry.sql" >/tmp/zz1387_reapply.log 2>&1 \
+psql "$URL" -X -q -1 -v ON_ERROR_STOP=1 -f "$MIG/1387_shop_types_registry.sql" >/tmp/zz1387_reapply.log 2>&1 \
   || { cat /tmp/zz1387_reapply.log >&2; fail_case "1387 did not re-apply after rollback"; }
 echo "ok: re-applied"
 assert_eq "registry back" "46" "select count(*) from public.shop_types"

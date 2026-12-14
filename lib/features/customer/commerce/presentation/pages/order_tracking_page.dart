@@ -75,6 +75,17 @@ DateTime? orderTrackingOutForDeliveryTimestamp(
   _ => null,
 };
 
+/// Timeline stamps are read from TIMESTAMPTZ columns, so Dart hands them
+/// over as UTC values, while the customer reads the timeline in device
+/// time. Convert to local before formatting, or Cairo sees every step two
+/// hours behind and the date flips near midnight.
+String orderTrackingFormatTimestamp(DateTime dt) {
+  final local = dt.toLocal();
+  final hour = local.hour.toString().padLeft(2, '0');
+  final minute = local.minute.toString().padLeft(2, '0');
+  return '${local.day}/${local.month}/${local.year} $hour:$minute';
+}
+
 /// Live refresh runs while the order can still change; delivered and
 /// cancelled are terminal, so polling them would only burn battery/data.
 bool orderTrackingNeedsLiveRefresh(OrderStatus? status) =>
@@ -502,11 +513,7 @@ class _TimelineStep extends StatelessWidget {
     );
   }
 
-  String _formatTimestamp(DateTime dt) {
-    final hour = dt.hour.toString().padLeft(2, '0');
-    final minute = dt.minute.toString().padLeft(2, '0');
-    return '${dt.day}/${dt.month}/${dt.year} $hour:$minute';
-  }
+  String _formatTimestamp(DateTime dt) => orderTrackingFormatTimestamp(dt);
 }
 
 class _TimelineStepData {

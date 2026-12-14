@@ -76,6 +76,16 @@ BEGIN
   UPDATE public.users SET role = 'merchant' WHERE id IN (v_shop, v_stranger);
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
     VALUES (v_admin, v_owner, true, v_owner), (v_admin2, v_owner, true, v_owner);
+  -- 1382 G1: the decide predicate demands region footprint (the
+  -- 648/655 row rule). These merchants carry no coordinates, so
+  -- their region is unresolved and the delegate needs an
+  -- assignment at all (655 NULL arm) beside his unscoped grant.
+  INSERT INTO public.regions(id, code, type, name_ar, name_en)
+    VALUES ('13550000-0000-0000-0000-0000000000aa', 'T1355R', 'governorate', 'اختبار ١٣٥٥', 'T1355 root')
+    ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
+    VALUES (v_admin, '13550000-0000-0000-0000-0000000000aa', 'descendants', v_owner)
+    ON CONFLICT DO NOTHING;
 
   INSERT INTO public.merchants(id, owner_user_id, name, type, status)
     VALUES (v_mer, v_shop, '1355 test shop', 'grocery', 'active'),

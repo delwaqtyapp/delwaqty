@@ -1,22 +1,29 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:delwaqty/features/customer/wallet/wallet_flags.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-class HelpCenterPage extends StatelessWidget {
+class HelpCenterPage extends ConsumerWidget {
   const HelpCenterPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final cs = context.colorScheme;
+    // Question 4 asks how to add money to the wallet and answers with the
+    // Top Up action. While top-up is off there is no such action, so the
+    // question has no true answer and is not shown at all - the same reason
+    // the tile is not drawn rather than greyed. It returns with the flag.
+    final topUpEnabled = ref.watch(walletTopUpEnabledProvider);
 
     final faqs = [
       (q: l10n.faqQuestion1, a: l10n.faqAnswer1),
       (q: l10n.faqQuestion2, a: l10n.faqAnswer2),
       (q: l10n.faqQuestion3, a: l10n.faqAnswer3),
-      (q: l10n.faqQuestion4, a: l10n.faqAnswer4),
+      if (topUpEnabled) (q: l10n.faqQuestion4, a: l10n.faqAnswer4),
       (q: l10n.faqQuestion5, a: l10n.faqAnswer5),
       (q: l10n.faqQuestion6, a: l10n.faqAnswer6),
     ];

@@ -2024,6 +2024,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get topUpToGetStarted => 'Top up your wallet to get started';
 
   @override
+  String get walletNoActivity => 'Your wallet has no activity yet.';
+
+  @override
   String get selectAmount => 'Select Amount';
 
   @override
@@ -3441,7 +3444,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tosSection4Body =>
-      'When you place an order through Delwaqty, you agree to pay the total amount shown at checkout, including the item price, delivery fee, service fee, and any applicable taxes. Payments are made in cash to the delivery courier, or from your Delwaqty wallet balance. Prices may vary based on location, demand, and promotional offers. Refunds are subject to our refund policy.';
+      'When you place an order through Delwaqty, you agree to pay the total amount shown at checkout, including the item price, delivery fee, service fee, and any applicable taxes. Payments are made in cash to the delivery courier on delivery. Prices may vary based on location, demand, and promotional offers. Refunds are subject to our refund policy.';
 
   @override
   String get tosSection5Title => '5. Delivery & Services';
@@ -3531,7 +3534,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get faqAnswer1 =>
-      'Simply browse restaurants or stores near you, add items to your cart, confirm your delivery address, and tap Place Order. You pay in cash to the courier on delivery, or from your Delwaqty wallet balance.';
+      'Simply browse restaurants or stores near you, add items to your cart, confirm your delivery address, and tap Place Order. You pay in cash to the courier on delivery.';
 
   @override
   String get faqQuestion2 => 'How to track my order?';

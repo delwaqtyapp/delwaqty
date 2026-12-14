@@ -375,3 +375,11 @@
 # accepts this file's definition as a pre-image - apply order, declared
 # there; this file refuses a live view already carrying 1366's predicate.
 1365 requires 448 449 726
+
+# 1361 re-emits _notification_audience_for (000_baseline) widening its
+# recipient-role step to every value users_role_check allows. Its pre-image
+# pin is the baseline body (550 changes configuration only) and its guard
+# refuses unless 550's search_path hardening is already configured, so on a
+# target without 550 it refuses rather than installing over an unhardened
+# header.
+1361 requires 550

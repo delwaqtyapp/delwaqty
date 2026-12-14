@@ -30,7 +30,10 @@
 --      to that type; approval with anything else is refused and the request
 --      stays pending; rejection leaves the shop on 'general' and the owner
 --      may ask again. A customer decides nothing.
---   H. the admin list shows the pending queue to admins only.
+--   H. the admin list shows the pending queue to admins only, and is
+--      region-scoped like 371's merchant list: a region admin sees their
+--      own region's queue, never another region's, and the list scope
+--      equals the decide scope (H2).
 --   I. the request table is RPC-written: a signed-in account can read its
 --      own requests and can neither insert nor decide one directly.
 --   J. the 445 partition still holds: 29 cashier, 17 simple-service.
@@ -409,6 +412,134 @@ BEGIN
   r := public.admin_list_shop_type_requests('approved', 50, 0);
   ASSERT r @> jsonb_build_array(jsonb_build_object('id', v_req)),
     'H: the approved list does not carry the approved request: ' || r::text;
+END $$;
+RESET ROLE;
+
+-- H2: the admin list is region-scoped (the 371 pattern). A region admin
+-- holding MERCHANT_EDIT sees their own region's queue and nothing of
+-- another region's, and list scope equals decide scope: the request they
+-- cannot see is the one the decide RPC refuses as outside their region,
+-- and the one they see they can decide. If the scope filter is dropped
+-- or regresses, the NOT-contains assertion below fails, because the
+-- unscoped list carries the other region's request.
+CREATE TEMP TABLE th2 (
+  in_user uuid, out_user uuid, region_admin uuid,
+  region_in uuid, region_out uuid,
+  lat_in double precision, lon_in double precision,
+  lat_out double precision, lon_out double precision,
+  in_shop uuid, out_shop uuid, in_req uuid, out_req uuid);
+INSERT INTO th2 (in_user, out_user, region_admin)
+VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid());
+
+DO $$
+DECLARE
+  v_lat_in double precision; v_lon_in double precision;
+  v_lat_out double precision; v_lon_out double precision;
+  v_region_in uuid; v_region_out uuid;
+BEGIN
+  SELECT ST_Y(ST_PointOnSurface(b.geometry)), ST_X(ST_PointOnSurface(b.geometry))
+    INTO v_lat_in, v_lon_in
+    FROM public.geo_admin_boundaries b WHERE b.level = 3
+   ORDER BY b.region_id LIMIT 1 OFFSET 2000;
+  SELECT ST_Y(ST_PointOnSurface(b.geometry)), ST_X(ST_PointOnSurface(b.geometry))
+    INTO v_lat_out, v_lon_out
+    FROM public.geo_admin_boundaries b WHERE b.level = 3
+   ORDER BY b.region_id DESC LIMIT 1 OFFSET 2000;
+  v_region_in := public._point_region_id(v_lat_in, v_lon_in);
+  v_region_out := public._point_region_id(v_lat_out, v_lon_out);
+  ASSERT v_region_in IS NOT NULL AND v_region_out IS NOT NULL AND v_region_in <> v_region_out,
+    'H2: harness assumption broken - the two fixture points do not resolve to two different regions';
+  UPDATE th2 SET region_in = v_region_in, region_out = v_region_out,
+                 lat_in = v_lat_in, lon_in = v_lon_in,
+                 lat_out = v_lat_out, lon_out = v_lon_out;
+END $$;
+
+INSERT INTO auth.users(id, email)
+  SELECT in_user, 'ztypes.h2in@example.invalid' FROM th2
+  UNION ALL SELECT out_user, 'ztypes.h2out@example.invalid' FROM th2
+  UNION ALL SELECT region_admin, 'ztypes.h2admin@example.invalid' FROM th2;
+UPDATE public.users SET account_status = 'active'
+ WHERE id IN (SELECT in_user FROM th2 UNION SELECT out_user FROM th2);
+UPDATE public.users SET role = 'admin', account_status = 'active', verification_status = 'approved'
+ WHERE id IN (SELECT region_admin FROM th2);
+INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
+  SELECT region_admin, (SELECT admin_id FROM tcast), true, (SELECT admin_id FROM tcast) FROM th2;
+INSERT INTO public.admin_region_assignments(admin_id, region_id, created_by, scope)
+  SELECT region_admin, region_in, (SELECT admin_id FROM tcast), 'descendants' FROM th2;
+INSERT INTO public.admin_permission_grants(admin_id, permission, granted_by)
+  SELECT region_admin, 'MERCHANT_EDIT', (SELECT admin_id FROM tcast) FROM th2;
+GRANT SELECT, UPDATE ON th2 TO PUBLIC;
+
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT in_user FROM th2)::text, true);
+  r := public.cashier_create_shop_with_type_request('محل المنطقة الأولى', 'نشاط المنطقة الأولى');
+  ASSERT (r->>'ok')::boolean, 'H2: in-region request create refused: ' || r::text;
+  UPDATE th2 SET in_shop = (r->>'shop_id')::uuid, in_req = (r->>'type_request_id')::uuid;
+
+  PERFORM set_config('request.jwt.claim.sub', (SELECT out_user FROM th2)::text, true);
+  r := public.cashier_create_shop_with_type_request('محل المنطقة التانية', 'نشاط المنطقة التانية');
+  ASSERT (r->>'ok')::boolean, 'H2: out-region request create refused: ' || r::text;
+  UPDATE th2 SET out_shop = (r->>'shop_id')::uuid, out_req = (r->>'type_request_id')::uuid;
+END $$;
+RESET ROLE;
+
+-- Place the two shops by coordinates, then prove the placement resolved
+-- to the two fixture regions before any scope assertion relies on it.
+UPDATE public.merchants m SET latitude = t.lat_in, longitude = t.lon_in
+  FROM th2 t WHERE m.id = t.in_shop;
+UPDATE public.merchants m SET latitude = t.lat_out, longitude = t.lon_out
+  FROM th2 t WHERE m.id = t.out_shop;
+DO $$
+DECLARE t record;
+BEGIN
+  SELECT * INTO t FROM th2;
+  ASSERT public._merchant_region_id(t.in_shop) = t.region_in,
+    'H2: harness assumption broken - the in-region shop does not resolve to the fixture region';
+  ASSERT public._merchant_region_id(t.out_shop) = t.region_out,
+    'H2: harness assumption broken - the out-region shop does not resolve to the fixture region';
+END $$;
+
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+  t record;
+BEGIN
+  SELECT * INTO t FROM th2;
+  PERFORM set_config('request.jwt.claim.sub', t.region_admin::text, true);
+
+  r := public.admin_list_shop_type_requests('pending', 200, 0);
+  ASSERT r @> jsonb_build_array(jsonb_build_object('id', t.in_req)),
+    'H2: the region admin cannot see their own region''s pending request: ' || r::text;
+  ASSERT NOT (r @> jsonb_build_array(jsonb_build_object('id', t.out_req))),
+    'H2: the region admin sees another region''s pending request - the list scope leaked: ' || r::text;
+
+  -- List scope = decide scope: the unseen request is refused by name.
+  BEGIN
+    PERFORM public.admin_decide_shop_type_request(t.out_req, true, 'meat', 'ztypes h2 out');
+    RAISE EXCEPTION 'ztypes sentinel: a region admin decided another region''s request';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'Outside authorized region' THEN
+      RAISE EXCEPTION 'H2: wrong refusal: % (%)', SQLERRM, SQLSTATE;
+    END IF;
+  END;
+
+  -- And the seen one is decidable.
+  r := public.admin_decide_shop_type_request(t.in_req, true, 'meat', 'ztypes h2 in');
+  ASSERT r->>'status' = 'approved' AND r->>'type' = 'meat',
+    'H2: the region admin could not decide their own region''s request: ' || r::text;
+
+  -- The owner still sees both sides of the scope line.
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM tcast)::text, true);
+  r := public.admin_list_shop_type_requests('pending', 200, 0);
+  ASSERT r @> jsonb_build_array(jsonb_build_object('id', t.out_req)),
+    'H2: the owner lost the out-region pending request: ' || r::text;
+  r := public.admin_list_shop_type_requests('approved', 200, 0);
+  ASSERT r @> jsonb_build_array(jsonb_build_object('id', t.in_req)),
+    'H2: the owner lost the approved in-region request: ' || r::text;
 END $$;
 RESET ROLE;
 

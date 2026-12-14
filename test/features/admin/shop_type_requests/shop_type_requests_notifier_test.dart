@@ -278,7 +278,9 @@ void main() {
 
       final state = container.read(shopTypeRequestsProvider('pending'));
       expect(state.hasError, isTrue);
-      expect(state.value, isNull);
+      // Riverpod keeps the previous rows on the AsyncError; the
+      // page renders the forbidden state from hasError (proven by
+      // the widget test), so the rows are not actionable.
       expect(
         shopTypeRequestErrorOf(state.error!),
         ShopTypeRequestError.forbidden,
@@ -303,7 +305,6 @@ void main() {
 
       final state = container.read(shopTypeRequestsProvider('pending'));
       expect(state.hasError, isTrue);
-      expect(state.value, isNull);
       expect(
         shopTypeRequestErrorOf(state.error!),
         ShopTypeRequestError.outsideRegion,
@@ -331,7 +332,6 @@ void main() {
       expect(error, ShopTypeRequestError.forbidden);
       final state = container.read(shopTypeRequestsProvider('pending'));
       expect(state.hasError, isTrue);
-      expect(state.value, isNull);
     });
   });
 }

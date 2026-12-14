@@ -217,24 +217,31 @@ class _AdminShopTypeRequestsPageState
 
   Widget _buildBody(AsyncValue<ShopTypeRequestsState> async) {
     final l10n = AppLocalizations.of(context);
+    if (async.hasError) {
+      final error = shopTypeRequestErrorOf(async.error!);
+      // A forbidden answer replaces the list even mid-session:
+      // Riverpod keeps the previous rows on the AsyncError, so
+      // this check must come before the data branch or refused
+      // rows would stay actionable.
+      if (error == ShopTypeRequestError.forbidden ||
+          error == ShopTypeRequestError.outsideRegion) {
+        return _ShopTypeForbiddenState(onRetry: _retry);
+      }
+      if (async.value == null) {
+        return switch (error) {
+          ShopTypeRequestError.unavailable => _ShopTypeUnavailableState(
+            onRetry: _retry,
+          ),
+          _ => AdminErrorState(
+            message: l10n.shopTypeLoadFailed,
+            onRetry: _retry,
+          ),
+        };
+      }
+    }
     final data = async.value;
     if (data != null) {
       return _buildList(data);
-    }
-    if (async.hasError) {
-      final error = shopTypeRequestErrorOf(async.error!);
-      return switch (error) {
-        ShopTypeRequestError.unavailable => _ShopTypeUnavailableState(
-          onRetry: _retry,
-        ),
-        ShopTypeRequestError.forbidden => _ShopTypeForbiddenState(
-          onRetry: _retry,
-        ),
-        ShopTypeRequestError.outsideRegion => _ShopTypeForbiddenState(
-          onRetry: _retry,
-        ),
-        _ => AdminErrorState(message: l10n.shopTypeLoadFailed, onRetry: _retry),
-      };
     }
     return const AdminLoadingState();
   }

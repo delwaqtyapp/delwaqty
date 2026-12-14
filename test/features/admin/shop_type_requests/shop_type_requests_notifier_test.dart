@@ -52,6 +52,21 @@ List<ShopTypeRequest> _fullPage(String prefix) => [
   for (var i = 0; i < 50; i++) pendingRequest(id: '$prefix-$i'),
 ];
 
+/// Invalidates the pending bucket and waits for the rebuild to
+/// settle. Reading the provider after invalidating flushes the
+/// element so the rebuild actually runs; awaiting `.future`
+/// alone does not drive it in a bare container.
+Future<void> rebuildAndSettle(ProviderContainer container) async {
+  final settled = Completer<void>();
+  final sub = container.listen(shopTypeRequestsProvider('pending'), (_, next) {
+    if (!next.isLoading && !settled.isCompleted) settled.complete();
+  });
+  container.invalidate(shopTypeRequestsProvider('pending'));
+  container.read(shopTypeRequestsProvider('pending'));
+  await settled.future;
+  sub.close();
+}
+
 void main() {
   group('disposal mid-flight (Riverpod 3 mounted guards)', () {
     test('a refresh completing after disposal does not throw', () async {
@@ -416,23 +431,20 @@ void main() {
         // fails generically while the refused rows are retained
         // on the error state.
         fake.listError = Exception('socket closed');
-        container.invalidate(shopTypeRequestsProvider('pending'));
-        await expectLater(
-          container.read(shopTypeRequestsProvider('pending').future),
-          throwsA(isA<PostgrestException>()),
-        );
+        await rebuildAndSettle(container);
         final state = container.read(shopTypeRequestsProvider('pending'));
         expect(state.hasError, isTrue);
+        expect(state.error, isA<PostgrestException>());
         expect(
           shopTypeRequestErrorOf(state.error!),
           ShopTypeRequestError.forbidden,
         );
 
         fake.listError = null;
-        container.invalidate(shopTypeRequestsProvider('pending'));
-        final recovered = await container.read(
-          shopTypeRequestsProvider('pending').future,
-        );
+        await rebuildAndSettle(container);
+        final recovered = container
+            .read(shopTypeRequestsProvider('pending'))
+            .value!;
         expect(recovered.items.single.id, 'req-1');
       },
     );

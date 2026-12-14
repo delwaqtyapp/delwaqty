@@ -431,27 +431,30 @@ CREATE TEMP TABLE th2 (
 INSERT INTO th2 (in_user, out_user, region_admin)
 VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid());
 
+-- Self-contained regions, the 969 pattern: two synthetic level-3 areas
+-- under the root with their own boundaries, so the case does not depend
+-- on how many real boundaries the test database happens to seed.
 DO $$
 DECLARE
-  v_lat_in double precision; v_lon_in double precision;
-  v_lat_out double precision; v_lon_out double precision;
-  v_region_in uuid; v_region_out uuid;
+  v_root uuid;
+  v_region_in uuid := gen_random_uuid();
+  v_region_out uuid := gen_random_uuid();
 BEGIN
-  SELECT ST_Y(ST_PointOnSurface(b.geometry)), ST_X(ST_PointOnSurface(b.geometry))
-    INTO v_lat_in, v_lon_in
-    FROM public.geo_admin_boundaries b WHERE b.level = 3
-   ORDER BY b.region_id LIMIT 1 OFFSET 2000;
-  SELECT ST_Y(ST_PointOnSurface(b.geometry)), ST_X(ST_PointOnSurface(b.geometry))
-    INTO v_lat_out, v_lon_out
-    FROM public.geo_admin_boundaries b WHERE b.level = 3
-   ORDER BY b.region_id DESC LIMIT 1 OFFSET 2000;
-  v_region_in := public._point_region_id(v_lat_in, v_lon_in);
-  v_region_out := public._point_region_id(v_lat_out, v_lon_out);
-  ASSERT v_region_in IS NOT NULL AND v_region_out IS NOT NULL AND v_region_in <> v_region_out,
-    'H2: harness assumption broken - the two fixture points do not resolve to two different regions';
+  SELECT id INTO v_root FROM public.regions
+   WHERE parent_region_id IS NULL ORDER BY created_at LIMIT 1;
+  ASSERT v_root IS NOT NULL, 'H2: harness assumption broken - no root region';
+  INSERT INTO public.regions(id, code, type, name_ar, name_en, parent_region_id) VALUES
+    (v_region_in, 'ZZ1935A', 'area', '1935أ', 'zz1935A', v_root),
+    (v_region_out, 'ZZ1935B', 'area', '1935ب', 'zz1935B', v_root);
+  INSERT INTO public.geo_admin_boundaries(region_id, level, geometry, source, source_ref) VALUES
+    (v_region_in, 3, ST_Multi(ST_GeomFromText('POLYGON((11.9 11.9,12.1 11.9,12.1 12.1,11.9 12.1,11.9 11.9))', 4326)), 'zz1935', 'zz1935-a'),
+    (v_region_out, 3, ST_Multi(ST_GeomFromText('POLYGON((21.9 21.9,22.1 21.9,22.1 22.1,21.9 22.1,21.9 21.9))', 4326)), 'zz1935', 'zz1935-b');
+  ASSERT public._point_region_id(12.0, 12.0) = v_region_in
+     AND public._point_region_id(22.0, 22.0) = v_region_out,
+    'H2: harness assumption broken - the fixture points do not resolve to the fixture regions';
   UPDATE th2 SET region_in = v_region_in, region_out = v_region_out,
-                 lat_in = v_lat_in, lon_in = v_lon_in,
-                 lat_out = v_lat_out, lon_out = v_lon_out;
+                 lat_in = 12.0, lon_in = 12.0,
+                 lat_out = 22.0, lon_out = 22.0;
 END $$;
 
 INSERT INTO auth.users(id, email)

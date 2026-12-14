@@ -113,6 +113,55 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Missing_Selection_Is_Refused_Not_Stored_As_General()
+        {
+            // The old client fell back to 'general' when nothing was
+            // selected, storing a type nobody picked - the client twin of
+            // 796's silent server fallback. A missing choice must resolve
+            // as missing so the screen refuses it in words.
+            string value;
+            Assert.Equal(ShopTypes.Choice.Missing,
+                ShopTypes.ResolveChoice(null, out value));
+            Assert.Null(value);
+
+            Assert.Equal(ShopTypes.Choice.Missing,
+                ShopTypes.ResolveChoice(
+                    new ShopType { Value = null, Label = "بلا قيمة" }, out value));
+            Assert.Null(value);
+
+            Assert.Equal(ShopTypes.Choice.Missing,
+                ShopTypes.ResolveChoice(
+                    new ShopType { Value = "", Label = "فارغ" }, out value));
+            Assert.Null(value);
+        }
+
+        [Fact]
+        public void General_Only_Resolves_When_General_Was_Chosen()
+        {
+            string value;
+            var general = ShopTypes.CashierTypes.Single(t => t.Value == "general");
+            Assert.Equal(ShopTypes.Choice.CashierType,
+                ShopTypes.ResolveChoice(general, out value));
+            Assert.Equal("general", value);
+
+            foreach (var type in ShopTypes.CashierTypes)
+            {
+                Assert.Equal(ShopTypes.Choice.CashierType,
+                    ShopTypes.ResolveChoice(type, out value));
+                Assert.Equal(type.Value, value);
+            }
+        }
+
+        [Fact]
+        public void The_Request_Entry_Resolves_As_A_Request_With_No_Value()
+        {
+            string value;
+            Assert.Equal(ShopTypes.Choice.TypeRequest,
+                ShopTypes.ResolveChoice(ShopTypes.TypeRequest, out value));
+            Assert.Null(value);
+        }
+
+        [Fact]
         public void IsCashierType_Matches_The_Server_Predicate()
         {
             foreach (var value in ServerCashierTypes)

@@ -80,12 +80,15 @@ namespace Delwaqty.Pos.Wpf
                 NameBox.Focus();
                 return;
             }
-            var type = TypeBox.SelectedItem as ShopType;
-            var asking = type != null && type.IsTypeRequest;
-            if (!asking && (type == null || string.IsNullOrEmpty(type.Value)))
+            string typeValue;
+            var choice = ShopTypes.ResolveChoice(
+                TypeBox.SelectedItem as ShopType, out typeValue);
+            var asking = choice == ShopTypes.Choice.TypeRequest;
+            if (choice == ShopTypes.Choice.Missing)
             {
                 // No silent 'general': a missing choice is refused here,
                 // in words, instead of stored as a type nobody picked.
+                // ShopTypes.ResolveChoice is pinned by ShopTypesTests.
                 MessageText.Text = "اختار نوع النشاط من القائمة.";
                 TypeBox.Focus();
                 return;
@@ -106,7 +109,7 @@ namespace Delwaqty.Pos.Wpf
             {
                 var made = asking
                     ? await _accounts.CreateShopWithTypeRequestAsync(name, requested)
-                    : await _accounts.CreateShopAsync(name, type.Value);
+                    : await _accounts.CreateShopAsync(name, typeValue);
                 CreatedShopId = made == null ? null : made.ShopId;
                 error = made == null ? "UNEXPECTED_ANSWER" : made.Error;
             }

@@ -75,6 +75,32 @@ namespace Delwaqty.Pos.Core.Accounts
             return all;
         }
 
+        /// <summary>What the create-shop screen's current selection means.
+        /// Missing is refused in words on the screen, never stored as a
+        /// type nobody picked: the old client fell back to 'general'
+        /// silently when the selection was empty, the same defect the
+        /// server's alignment migration removes from cashier_create_shop.</summary>
+        public enum Choice
+        {
+            Missing,
+            CashierType,
+            TypeRequest,
+        }
+
+        /// <summary>Resolve the screen's selection. A cashier type yields
+        /// its value; the request entry yields no value; no selection - or
+        /// a valueless entry that is not the request entry - is Missing,
+        /// so the screen refuses instead of inventing 'general'.</summary>
+        public static Choice ResolveChoice(ShopType selected, out string typeValue)
+        {
+            typeValue = null;
+            if (selected == null) return Choice.Missing;
+            if (selected.IsTypeRequest) return Choice.TypeRequest;
+            if (string.IsNullOrEmpty(selected.Value)) return Choice.Missing;
+            typeValue = selected.Value;
+            return Choice.CashierType;
+        }
+
         /// <summary>Client mirror of the server's is_cashier_type, for tests and
         /// early validation. Ordinal: 'petshop' is not 'petShop'.</summary>
         public static bool IsCashierType(string value)

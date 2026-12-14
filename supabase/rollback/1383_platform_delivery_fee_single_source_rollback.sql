@@ -130,6 +130,7 @@ DO $rb1383dc$
 DECLARE
   v_oid oid := to_regprocedure('public._cashier_order_dispatch_core(uuid)');
   v_def text;
+  v_src text;
   v_fare_new text := '      COALESCE(NULLIF(v_order.delivery_fee, 0), public.resolve_delivery_fee(v_order.merchant_id, v_order.delivery_latitude::double precision, v_order.delivery_longitude::double precision)), -- 1383: the fare is the fee the customer paid (F2: a stored fee stands); the resolver only when a pre-1383 order stored no fee';
   v_fare_old text := '      GREATEST(COALESCE(v_order.delivery_fee, v_merchant.delivery_fee, 20), 15),';
 BEGIN
@@ -141,7 +142,9 @@ BEGIN
     RAISE NOTICE '1383 rollback: dispatch core is not patched';
     RETURN;
   END IF;
-  EXECUTE replace(pg_get_functiondef(v_oid), v_fare_new, v_fare_old);
+  v_src := pg_get_functiondef(v_oid);
+  v_src := replace(v_src, v_fare_new, v_fare_old);
+  EXECUTE v_src;
   SELECT p.prosrc INTO v_def FROM pg_proc p WHERE p.oid = v_oid;
   IF position('v_merchant.delivery_fee, 20' in v_def) = 0 THEN
     RAISE EXCEPTION '1383 rollback: dispatch fare was not restored';
@@ -171,7 +174,8 @@ BEGIN
   IF (length(v_def) - length(replace(v_def, v_fee_new, ''))) / length(v_fee_new) <> 1 THEN
     RAISE EXCEPTION '1383 rollback: delivery_price_accept cap anchor not found exactly once - body drifted, re-pin';
   END IF;
-  v_new := replace(pg_get_functiondef(v_oid), v_new_anchor, v_old);
+  v_new := pg_get_functiondef(v_oid);
+  v_new := replace(v_new, v_new_anchor, v_old);
   v_new := replace(v_new, v_fee_new, v_fee_old);
   EXECUTE v_new;
   SELECT p.prosrc INTO v_def FROM pg_proc p WHERE p.oid = v_oid;
@@ -476,7 +480,8 @@ BEGIN
     RAISE NOTICE '1383 rollback: direct_payment_context is not patched';
     RETURN;
   END IF;
-  v_new := replace(pg_get_functiondef(v_oid), v_new_anchor, v_old);
+  v_new := pg_get_functiondef(v_oid);
+  v_new := replace(v_new, v_new_anchor, v_old);
   EXECUTE v_new;
   SELECT p.prosrc INTO v_def FROM pg_proc p WHERE p.oid = v_oid;
   IF position('resolved_delivery_fee' in v_def) > 0 THEN
@@ -511,7 +516,8 @@ BEGIN
     RAISE NOTICE '1383 rollback: owner_set_direct_payment_limits is not patched';
     RETURN;
   END IF;
-  v_new := replace(pg_get_functiondef(v_oid), v_new_anchor, v_old);
+  v_new := pg_get_functiondef(v_oid);
+  v_new := replace(v_new, v_new_anchor, v_old);
   EXECUTE v_new;
   SELECT p.prosrc INTO v_def FROM pg_proc p WHERE p.oid = v_oid;
   IF position('DELIVERY_FEE_FIXED' in v_def) > 0 THEN
@@ -529,6 +535,7 @@ DO $rb1383setter$
 DECLARE
   v_oid oid := to_regprocedure('public.admin_set_delivery_pricing(text,numeric)');
   v_def text;
+  v_src text;
   v_new text := E'    -- 1383: 15 EGP is the binding minimum in every offer (owner 2026-12-12).\n    IF p_price IS NULL OR p_price < 15 OR p_price > 500 THEN\n      RAISE EXCEPTION \'invalid_price: must be between 15 and 500 EGP\';';
   v_old text := E'    IF p_price IS NULL OR p_price < 0 OR p_price > 500 THEN\n      RAISE EXCEPTION \'invalid_price: must be between 0 and 500 EGP\';';
 BEGIN
@@ -540,7 +547,9 @@ BEGIN
     RAISE NOTICE '1383 rollback: admin_set_delivery_pricing is not patched';
     RETURN;
   END IF;
-  EXECUTE replace(pg_get_functiondef(v_oid), v_new, v_old);
+  v_src := pg_get_functiondef(v_oid);
+  v_src := replace(v_src, v_new, v_old);
+  EXECUTE v_src;
 END
 $rb1383setter$;
 

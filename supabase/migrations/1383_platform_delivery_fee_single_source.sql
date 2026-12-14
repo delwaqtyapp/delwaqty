@@ -268,6 +268,7 @@ DO $apply1383setter$
 DECLARE
   v_oid oid := to_regprocedure('public.admin_set_delivery_pricing(text,numeric)');
   v_def text;
+  v_src text;
   v_old text := E'    IF p_price IS NULL OR p_price < 0 OR p_price > 500 THEN\n      RAISE EXCEPTION \'invalid_price: must be between 0 and 500 EGP\';';
   v_new text := E'    -- 1383: 15 EGP is the binding minimum in every offer (owner 2026-12-12).\n    IF p_price IS NULL OR p_price < 15 OR p_price > 500 THEN\n      RAISE EXCEPTION \'invalid_price: must be between 15 and 500 EGP\';';
 BEGIN
@@ -282,7 +283,9 @@ BEGIN
   IF (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old) <> 1 THEN
     RAISE EXCEPTION '1383 A0: admin_set_delivery_pricing price anchor not found exactly once - body drifted, re-pin';
   END IF;
-  EXECUTE replace(pg_get_functiondef(v_oid), v_old, v_new);
+  v_src := pg_get_functiondef(v_oid);
+  v_src := replace(v_src, v_old, v_new);
+  EXECUTE v_src;
 END
 $apply1383setter$;
 
@@ -1749,7 +1752,8 @@ BEGIN
   IF (length(v_def) - length(replace(v_def, v_fare_old, ''))) / length(v_fare_old) <> 1 THEN
     RAISE EXCEPTION '1383 A0: dispatch fare anchor not found exactly once - body drifted, re-pin';
   END IF;
-  v_new := replace(pg_get_functiondef(v_oid), v_fare_old, v_fare_new);
+  v_new := pg_get_functiondef(v_oid);
+  v_new := replace(v_new, v_fare_old, v_fare_new);
   EXECUTE v_new;
   SELECT p.prosrc INTO v_def FROM pg_proc p WHERE p.oid = v_oid;
   IF position('public.resolve_delivery_fee(' in v_def) = 0 THEN
@@ -1787,7 +1791,8 @@ BEGIN
   IF (length(v_def) - length(replace(v_def, v_fee_old, ''))) / length(v_fee_old) <> 1 THEN
     RAISE EXCEPTION '1383 A0: delivery_price_accept fee anchor not found exactly once - body drifted, re-pin';
   END IF;
-  v_new := replace(pg_get_functiondef(v_oid), v_old, v_new_anchor);
+  v_new := pg_get_functiondef(v_oid);
+  v_new := replace(v_new, v_old, v_new_anchor);
   v_new := replace(v_new, v_fee_old, v_fee_new);
   EXECUTE v_new;
   SELECT p.prosrc INTO v_def FROM pg_proc p WHERE p.oid = v_oid;
@@ -2172,7 +2177,8 @@ BEGIN
   IF (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old) <> 1 THEN
     RAISE EXCEPTION '1383 A0: direct-limits anchor not found exactly once - body drifted, re-pin';
   END IF;
-  v_new := replace(pg_get_functiondef(v_oid), v_old, v_new_anchor);
+  v_new := pg_get_functiondef(v_oid);
+  v_new := replace(v_new, v_old, v_new_anchor);
   EXECUTE v_new;
   SELECT p.prosrc INTO v_def FROM pg_proc p WHERE p.oid = v_oid;
   IF position('DELIVERY_FEE_FIXED' in v_def) = 0 THEN
@@ -2229,7 +2235,8 @@ BEGIN
   IF (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old) <> 1 THEN
     RAISE EXCEPTION '1383 A0: direct-context anchor not found exactly once - body drifted, re-pin';
   END IF;
-  v_new := replace(pg_get_functiondef(v_oid), v_old, v_new_anchor);
+  v_new := pg_get_functiondef(v_oid);
+  v_new := replace(v_new, v_old, v_new_anchor);
   EXECUTE v_new;
   SELECT p.prosrc INTO v_def FROM pg_proc p WHERE p.oid = v_oid;
   IF position('resolved_delivery_fee' in v_def) = 0 THEN

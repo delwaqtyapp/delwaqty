@@ -139,6 +139,10 @@ void main() {
           cartProvider.overrideWith(_OneCart.new),
           orderRepositoryProvider.overrideWithValue(orderRepo),
           multiStoreCartEnabledProvider.overrideWith((_) async => false),
+          // 1383: the fee quote is orthogonal to location gating;
+          // stand in a settled quote so placement reaches the
+          // location checks this file pins.
+          deliveryFeeQuoteProvider.overrideWith((ref, quote) async => 10),
         ],
         child: MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -231,6 +235,10 @@ void main() {
           cartProvider.overrideWith(_OneCart.new),
           orderRepositoryProvider.overrideWithValue(orderRepo),
           multiStoreCartEnabledProvider.overrideWith((_) async => false),
+          // 1383: the fee quote is orthogonal to location gating;
+          // stand in a settled quote so placement reaches the
+          // location checks this file pins.
+          deliveryFeeQuoteProvider.overrideWith((ref, quote) async => 10),
           checkoutSavedAddressesProvider.overrideWith(
             (_) async => [
               {
@@ -292,6 +300,10 @@ void main() {
           cartProvider.overrideWith(_OneCart.new),
           orderRepositoryProvider.overrideWithValue(orderRepo),
           multiStoreCartEnabledProvider.overrideWith((_) async => false),
+          // 1383: the fee quote is orthogonal to location gating;
+          // stand in a settled quote so placement reaches the
+          // location checks this file pins.
+          deliveryFeeQuoteProvider.overrideWith((ref, quote) async => 10),
           checkoutSavedAddressesProvider.overrideWith((_) => addresses.future),
         ],
         child: const MaterialApp(

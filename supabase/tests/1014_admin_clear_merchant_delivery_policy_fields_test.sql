@@ -68,10 +68,10 @@ BEGIN
   SELECT * INTO t FROM tnnn;
   PERFORM pg_temp.as_user(t.owner_id);
   PERFORM pg_temp.assert_ctx(t.owner_id, 'authenticated');
-  r := public.admin_save_merchant_delivery_policy(t.m_id, NULL::text, 25::numeric, NULL::numeric, NULL::integer, 'zznnn set fee clear time', ARRAY['delivery_time_min']::text[]);
-  ASSERT (r->>'delivery_fee')::numeric = 25, 'C: the fee did not land';
+  r := public.admin_save_merchant_delivery_policy(t.m_id, NULL::text, NULL::numeric, 25::numeric, NULL::integer, 'zznnn set min clear time', ARRAY['delivery_time_min']::text[]);
+  ASSERT (r->>'delivery_fee')::numeric = 15, 'C: the fee moved off the platform price';
   ASSERT r->>'delivery_time_min' IS NULL, 'C: the time was not cleared';
-  ASSERT r->>'min_order' IS NULL, 'C: min_order came back';
+  ASSERT (r->>'min_order')::numeric = 25, 'C: the min_order did not land';
 END $t$;
 
 RESET ROLE;
@@ -79,7 +79,7 @@ SELECT pg_temp.no_user();
 DO $t$
 BEGIN
   ASSERT EXISTS(SELECT 1 FROM public.merchants m, tnnn t WHERE m.id=t.m_id
-    AND m.delivery_fee=25 AND m.min_order IS NULL AND m.delivery_time_min IS NULL),
+    AND m.delivery_fee=15 AND m.min_order=25 AND m.delivery_time_min IS NULL),
     'B/C: the stored row is not what the two saves returned';
   ASSERT (SELECT count(*) FROM public.audit_log a, tnnn t WHERE a.resource_id=t.m_id::text
     AND a.action='MERCHANT_DELIVERY_POLICY_UPDATE') = 2, 'B/C: expected two policy audit rows';
@@ -97,7 +97,7 @@ BEGIN
     PERFORM public.admin_save_merchant_delivery_policy(t.m_id, NULL::text, 501::numeric, NULL::numeric, NULL::integer, 'zznnn bad fee', ARRAY['min_order']::text[]);
     RAISE EXCEPTION 'ZZ1014 D: an out-of-range fee with a clear was accepted';
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM <> 'Delivery fee must be between 0 and 500' THEN RAISE EXCEPTION 'D: wrong refusal: % (%)', SQLERRM, SQLSTATE; END IF;
+    IF SQLERRM NOT LIKE 'DELIVERY_FEE_FIXED%' THEN RAISE EXCEPTION 'D: wrong refusal: % (%)', SQLERRM, SQLSTATE; END IF;
   END;
 END $t$;
 
@@ -172,7 +172,7 @@ SELECT pg_temp.no_user();
 DO $t$
 BEGIN
   ASSERT EXISTS(SELECT 1 FROM public.merchants m, tnnn t WHERE m.id=t.m_id
-    AND m.delivery_fee=25 AND m.min_order IS NULL AND m.delivery_time_min IS NULL),
+    AND m.delivery_fee=15 AND m.min_order=25 AND m.delivery_time_min IS NULL),
     'D/E/F/G: a refused call changed the merchant';
   ASSERT (SELECT count(*) FROM public.audit_log a, tnnn t WHERE a.resource_id=t.m_id::text
     AND a.action IN ('MERCHANT_FULFILLMENT_TYPE_UPDATE','MERCHANT_DELIVERY_POLICY_UPDATE')) = 2,

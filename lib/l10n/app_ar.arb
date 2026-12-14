@@ -3046,6 +3046,10 @@
   "@merchantDeliveryFeeHelper": {
     "description": "Merchant storefront: delivery fee helper"
   },
+  "deliveryFeeFixedPlatformHelper": "رسوم التوصيل مسعّرة من المنصة لهذا المحل. تغييرها من إعدادات سعر التوصيل.",
+  "@deliveryFeeFixedPlatformHelper": {
+    "description": "Admin delivery-policy dialog: fixed platform delivery fee helper"
+  },
   "merchantMinOrderHelper": "أقل قيمة طلب المتجر بيقبلها.",
   "@merchantMinOrderHelper": {
     "description": "Merchant storefront: min order helper"
@@ -3454,20 +3458,56 @@
   "adminDeliveryPricingNote": "التغييرات تسري على طلبات التوصيل الجديدة فقط. الطلبات الحالية تحتفظ بسعرها.",
   "adminPricingBaseFee": "رسوم البداية",
   "adminPricingPerKm": "سعر الكيلومتر",
-  "adminPricingPerKg": "سعر الكيلوجرام",
-  "adminPricingMinFee": "الحد الأدنى للأجرة",
-  "adminPricingPriorityX": "معامل الأولوية",
-  "adminPricingExpressX": "معامل السريع",
-  "adminPricingActive": "مفعّل",
   "adminPricingSaved": "تم حفظ التسعير",
-  "adminPricingInvalid": "أدخل أرقامًا صحيحة. رسوم البداية والحد الأدنى حتى 500، وسعر الكيلومتر والكيلوجرام حتى 50، والمعاملات بين 1 و3.",
   "adminPricingReadOnly": "تعديل الأسعار متاح لمديري مستوى الدولة والمالك فقط. يمكنك عرضها هنا.",
-  "adminPricingNotSaved": "لم يتم الحفظ. ليس لديك صلاحية تعديل تسعير التوصيل.",
-  "adminPricingDisableWarning": "إيقاف هذا الخيار يمنع الطلبات الجديدة من هذا النوع حتى يتم تفعيله مرة أخرى.",
   "adminPricingConfirmTitle": "حفظ تسعير {service}؟",
-  "adminPricingConfirmSample": "سعر تقريبي لـ 5 كم و1 كجم عادي: {fare}",
-  "adminPricingConfirmOff": "سيتم إيقاف هذه الخدمة وسيتم منع الطلبات الجديدة.",
   "adminPricingConfirmNewOnly": "يسري على الطلبات الجديدة فقط.",
+  "adminPricingModeTitle": "وضع أجرة التوصيل",
+  "adminPricingModeCurrent": "الوضع الحالي: {mode}",
+  "adminPricingModeManual": "يدوي",
+  "adminPricingModeAuto": "تلقائي (مسافة الطريق)",
+  "adminPricingModeManualHint": "الأجرة تأتي من القواعد التالية، أو الأجرة الافتراضية عند عدم وجود قاعدة مطابقة.",
+  "adminPricingModeAutoHint": "الأجرة تُحسب من مسافة الطريق بالسعر التلقائي التالي.",
+  "adminPricingDefaultPrice": "الأجرة الافتراضية (جنيه)",
+  "adminPricingConfirmModeTitle": "تغيير وضع أجرة التوصيل؟",
+  "adminPricingConfirmModeManual": "الطلبات الجديدة ستستخدم القواعد اليدوية والأجرة الافتراضية.",
+  "adminPricingConfirmModeAuto": "الطلبات الجديدة ستُسعّر من مسافة الطريق.",
+  "adminPricingActiveSection": "مفعّل الآن",
+  "adminPricingRulesTitle": "قواعد التسعير اليدوي",
+  "adminPricingPrecedence": "الأسبقية: محل بعينه > مكان/قرية/مدينة/مركز > محافظة > الأجرة الافتراضية. الحد الأدنى للأجرة 15 جنيهًا دائمًا.",
+  "adminPricingScopeShop": "محل بعينه",
+  "adminPricingScopeRegion": "منطقة",
+  "adminPricingSearchShopHint": "ابحث عن محل بالاسم",
+  "adminPricingSearchRegionHint": "ابحث عن منطقة بالاسم",
+  "adminPricingSearchEmpty": "لا توجد نتائج",
+  "adminPricingRuleAmount": "أجرة التوصيل (جنيه)",
+  "adminPricingAddRule": "إضافة قاعدة",
+  "adminPricingNoRules": "لا توجد قواعد يدوية بعد. الأجرة الافتراضية تسري على كل الطلبات.",
+  "adminPricingRuleInactive": "غير مفعّلة",
+  "adminPricingAmountEgp": "{amount} جنيه",
+  "adminPricingDeleteRuleTitle": "حذف هذه القاعدة؟",
+  "adminPricingDeleteRuleBody": "طلبات {name} سترجع إلى القاعدة التالية في الأسبقية، أو الأجرة الافتراضية.",
+  "adminPricingRuleSaved": "تم حفظ القاعدة",
+  "adminPricingRuleDeleted": "تم حذف القاعدة",
+  "adminPricingSelectTarget": "اختر محلًا أو منطقة أولًا",
+  "adminPricingAmountInvalid": "أدخل أجرة بين 15 و500 جنيه",
+  "adminPricingAutoTitle": "التسعير التلقائي",
+  "adminPricingAutoFormula": "الأجرة = max(15, رسوم البداية + سعر الكيلومتر × مسافة الطريق بالكم)",
+  "adminPricingExampleDistance": "مسافة مثال (كم)",
+  "adminPricingPreviewFare": "الأجرة لمسافة {km} كم: {fare} جنيه",
+  "adminPricingAutoInvalid": "أدخل أرقامًا صحيحة. رسوم البداية حتى 500، وسعر الكيلومتر حتى 50.",
+  "@adminPricingModeCurrent": {
+    "placeholders": { "mode": { "type": "String" } }
+  },
+  "@adminPricingAmountEgp": {
+    "placeholders": { "amount": { "type": "String" } }
+  },
+  "@adminPricingDeleteRuleBody": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "@adminPricingPreviewFare": {
+    "placeholders": { "km": { "type": "String" }, "fare": { "type": "String" } }
+  },
   "loginSecurityTitle": "الدخول والأمان",
   "showSavedPassword": "إظهار كلمة المرور المحفوظة",
   "savedPasswordTitle": "كلمة المرور المحفوظة",
@@ -3484,13 +3524,6 @@
   "@adminPricingConfirmTitle": {
     "placeholders": {
       "service": {
-        "type": "String"
-      }
-    }
-  },
-  "@adminPricingConfirmSample": {
-    "placeholders": {
-      "fare": {
         "type": "String"
       }
     }
@@ -5355,6 +5388,11 @@
   "remittanceAmountHint": "عدّ الكاش اللي الكابتن سلّمه واكتب المبلغ الفعلي، وبعدين اعرض الرمز عشان الكابتن يمسحه.",
   "remittanceCreateQr": "إنشاء رمز التسليم",
   "remittanceQrValidHint": "الرمز صالح 10 دقايق وبيستخدم مرة واحدة.",
+  "deliveryFeeFrom": "يبدأ من {amount}",
+  "@deliveryFeeFrom": {"placeholders": {"amount": {"type": "String"}}},
+  "deliveryFeeCalculating": "جارٍ حساب رسوم التوصيل…",
+  "deliveryFeeUnavailable": "تعذر حساب رسوم التوصيل",
+  "deliveryFeePickLocation": "اختر موقع التوصيل لعرض الرسوم",
   "pickupQrTitle": "QR الاستلام للمحل",
   "pickupQrShow": "اعرض QR الاستلام للمحل",
   "pickupQrCreate": "إنشاء QR الاستلام",

@@ -20,12 +20,8 @@ class _FakeAuth extends AuthStateNotifier {
   AuthState build() => const AuthState.unauthenticated();
 }
 
-class _NoLocation extends UserLocationNotifier {
-  @override
-  Future<UserLocation?> build() async => null;
-}
-
-/// A fixed GPS fix: the page prefills address + delivery pin from it.
+/// A fixed GPS fix: the page prefills address + delivery pin from it, and
+/// the fee quote is requested for exactly this destination.
 class _FixedLocation extends UserLocationNotifier {
   @override
   Future<UserLocation?> build() async => const UserLocation(
@@ -246,8 +242,9 @@ void main() {
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
-    // Unreachable on purpose: the fee/ETA providers fail fast and the page
-    // falls back to the cart's own delivery fee.
+    // Unreachable on purpose: every other provider fails fast. The fee
+    // quote is overridden per test with the fee create_order charges in
+    // the scenario (10 here), so the summary confirms the quoted total.
     await Supabase.initialize(url: 'http://127.0.0.1:1', anonKey: 'anon');
   });
 
@@ -256,8 +253,9 @@ void main() {
       ProviderScope(
         overrides: [
           authStateProvider.overrideWith(_FakeAuth.new),
-          userLocationProvider.overrideWith(_NoLocation.new),
+          userLocationProvider.overrideWith(_FixedLocation.new),
           cartProvider.overrideWith(_OneCart.new),
+          deliveryFeeQuoteProvider.overrideWith((ref, quote) async => 10),
           multiStoreCartEnabledProvider.overrideWith((_) async => true),
           persistedCheckoutGroupIdProvider.overrideWith((_) async => groupId),
         ],
@@ -304,8 +302,9 @@ void main() {
       ProviderScope(
         overrides: [
           authStateProvider.overrideWith(_FakeAuth.new),
-          userLocationProvider.overrideWith(_NoLocation.new),
+          userLocationProvider.overrideWith(_FixedLocation.new),
           cartRepositoryProvider.overrideWithValue(cartRepo),
+          deliveryFeeQuoteProvider.overrideWith((ref, quote) async => 10),
           multiStoreCartEnabledProvider.overrideWith((_) async => true),
         ],
         child: const MaterialApp(
@@ -374,6 +373,7 @@ void main() {
           userLocationProvider.overrideWith(_FixedLocation.new),
           cartRepositoryProvider.overrideWithValue(cartRepo),
           orderRepositoryProvider.overrideWithValue(orderRepo),
+          deliveryFeeQuoteProvider.overrideWith((ref, quote) async => 10),
           multiStoreCartEnabledProvider.overrideWith((_) async => true),
         ],
         child: const MaterialApp(
@@ -419,6 +419,7 @@ void main() {
           userLocationProvider.overrideWith(_FixedLocation.new),
           cartProvider.overrideWith(_OneCart.new),
           orderRepositoryProvider.overrideWithValue(orderRepo),
+          deliveryFeeQuoteProvider.overrideWith((ref, quote) async => 10),
           multiStoreCartEnabledProvider.overrideWith((_) async => false),
         ],
         child: const MaterialApp(

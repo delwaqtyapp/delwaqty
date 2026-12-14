@@ -5872,6 +5872,5 @@
   "adminMpEvidenceDistanceKm": "{value} km",
   "@adminMpEvidenceDistanceKm": {"placeholders": {"value": {"type": "String"}}},
   "adminMpEvidenceDistanceM": "{value} m",
-  "@adminMpEvidenceDistanceM": {"placeholders": {"value": {"type": "String"}}},
-  "pharmacyLicenseAdminVersionChanged": "The proof changed after you saw it — review it again before deciding"
+  "@adminMpEvidenceDistanceM": {"placeholders": {"value": {"type": "String"}}}
 }

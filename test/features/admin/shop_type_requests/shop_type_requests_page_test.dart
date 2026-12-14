@@ -55,6 +55,19 @@ class _GatedRepository implements ShopTypeRequestsRepository {
 }
 
 void main() {
+  setUpAll(() async {
+    // Real Cairo metrics for the narrow-card overflow test: the
+    // default test font is far wider, so every row would
+    // overflow at 320px and the test could not tell the type
+    // row from the rest. Loaded once up front (same weights as
+    // the golden suite) so the system-fonts relayout callback
+    // cannot land after a test has disposed its tree.
+    await loadGoldenFonts(
+      cairoWeights: const [400, 500, 600, 700],
+      materialIcons: true,
+    );
+  });
+
   Widget wrap(
     ShopTypeRequestsRepository fake, {
     Locale locale = const Locale('ar'),
@@ -511,20 +524,22 @@ void main() {
           ],
         },
       );
-      // Real font metrics: the default test font is far wider
-      // than Cairo, so every row would overflow at 320px and the
-      // test could not tell the type row from the rest.
-      await loadGoldenFonts(cairoWeights: const [400, 700]);
-      tester.view.physicalSize = const Size(320, 900);
+      // 390px at text scale 1.5: the longest label overflows
+      // the unfixed row here (it fits at scale 1.0, which is
+      // why the goldens never caught it).
+      tester.view.physicalSize = const Size(390, 900);
       tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpWidget(wrap(fake, locale: const Locale('en')));
       await settle(tester);
 
       // Without the Flexible + ellipsis on the current-type row,
-      // "Advertising & Promotion" overflows the card at 320px
-      // and the framework reports a RenderFlex overflow.
+      // "Advertising & Promotion" overflows the card at this
+      // width and scale, and the framework reports a RenderFlex
+      // overflow.
       expect(tester.takeException(), isNull);
       expect(find.text('Advertising & Promotion'), findsOneWidget);
       expect(find.byKey(const Key('shopTypeApprove-req-1')), findsOneWidget);

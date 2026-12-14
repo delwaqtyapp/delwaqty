@@ -5565,6 +5565,5 @@
   "adminMpEvidenceDistanceKm": "{value} كم",
   "@adminMpEvidenceDistanceKm": {"placeholders": {"value": {"type": "String"}}},
   "adminMpEvidenceDistanceM": "{value} متر",
-  "@adminMpEvidenceDistanceM": {"placeholders": {"value": {"type": "String"}}},
-  "pharmacyLicenseAdminVersionChanged": "الإثبات اتغيّر بعد ما شفته — راجعه من جديد قبل ما تقرر"
+  "@adminMpEvidenceDistanceM": {"placeholders": {"value": {"type": "String"}}}
 }

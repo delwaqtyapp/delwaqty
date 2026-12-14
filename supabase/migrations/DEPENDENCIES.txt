@@ -412,3 +412,13 @@
 # number as an ALTER instead of an in-place edit (acting DB keeper
 # ruling 2026-12-14, DB-KEEPER-LEDGER.md).
 1385 requires 340
+# 1382 pins the _pharmacy_license_can_decide body 1355 leaves live
+# (md5+length) and folds the 648/655 footprint into it through the
+# 358 _region_in_scope body and the 554 _region_within body;
+# anchor-patches the baseline search bodies whose client closure
+# 588 leaves live (asserted, not reopened); installs the 1366
+# medicine-definition bodies verbatim when 1366 is absent so the
+# search exclusion reads one definition in both states, without
+# installing 1366's guards; and trigger-closes the events table
+# 1355 leaves live. On any earlier state a pin or anchor refuses.
+1382 requires 358 554 588 1355

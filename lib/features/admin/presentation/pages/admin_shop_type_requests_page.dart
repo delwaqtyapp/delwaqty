@@ -429,11 +429,16 @@ class _ShopTypeRequestCard extends StatelessWidget {
                 color: theme.colorScheme.onSurfaceVariant,
               ),
               const SizedBox(width: AppSpacing.xs),
-              Text(
-                l10n.shopTypeSubmittedAt(
-                  formatShopTypeRequestDate(request.createdAt),
+              // Flexible so the submitted line wraps instead of
+              // overflowing the row at narrow widths or large
+              // text scales.
+              Flexible(
+                child: Text(
+                  l10n.shopTypeSubmittedAt(
+                    formatShopTypeRequestDate(request.createdAt),
+                  ),
+                  style: mutedStyle,
                 ),
-                style: mutedStyle,
               ),
             ],
           ),

@@ -12,6 +12,7 @@ import 'package:delwaqty/features/admin/shop_type_requests/data/shop_type_reques
 import 'package:delwaqty/features/admin/shop_type_requests/domain/shop_type_request.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
+import '../../../helpers/golden_harness.dart';
 import 'shop_type_requests_fakes.dart';
 
 /// Behaviour tests for the queue page. The repository is faked at
@@ -510,6 +511,10 @@ void main() {
           ],
         },
       );
+      // Real font metrics: the default test font is far wider
+      // than Cairo, so every row would overflow at 320px and the
+      // test could not tell the type row from the rest.
+      await loadGoldenFonts(cairoWeights: const [400, 700]);
       tester.view.physicalSize = const Size(320, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);

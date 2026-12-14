@@ -58,6 +58,16 @@
 DO $pre$
 DECLARE v_md5 text; v_len integer;
 BEGIN
+  -- 1384 lands on top of 1339, and it is detected first, before anything is
+  -- restored: it patches merchant_cancel_order_after_arrival in place and
+  -- re-emits four bodies this file pins by md5 on the way in, so on a
+  -- 1384-landed database this undo would restore most bodies and then
+  -- refuse at a pin - the half-undone state the 1339 detection exists to
+  -- prevent, one layer up. 1384's sweep is proof it has landed.
+  IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+              WHERE n.nspname = 'public' AND p.proname = '_merchant_penalty_ack_sweep') THEN
+    RAISE EXCEPTION '1338 rollback: 1384 is still installed (_merchant_penalty_ack_sweep); run 1384''s rollback first';
+  END IF;
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = to_regprocedure('public.captain_report_customer_refused(uuid,text,boolean)');
   IF v_md5 IS NULL THEN

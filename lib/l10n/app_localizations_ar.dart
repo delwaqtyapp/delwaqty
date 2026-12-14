@@ -13583,6 +13583,268 @@ class AppLocalizationsAr extends AppLocalizations {
   String get pharmacyLicenseAdminFailed => 'حصلت مشكلة. جرّب تاني';
 
   @override
+  String get merchantPenaltiesTitle => 'غرامات إلغاء بعد وصول الكابتن';
+
+  @override
+  String get merchantPenaltiesSubtitle =>
+      'غرامات الطلبات اللي اتلغت بعد وصول الكابتن. أكّد أو اعترض قبل انتهاء المهلة.';
+
+  @override
+  String get merchantPenaltiesEntryHint =>
+      'راجع الغرامات وأكّد أو اعترض قبل انتهاء المهلة';
+
+  @override
+  String get merchantPenaltiesEmpty => 'مفيش غرامات';
+
+  @override
+  String get merchantPenaltiesEmptyHint =>
+      'معندكش غرامات إلغاء بعد وصول الكابتن.';
+
+  @override
+  String get mpStatePendingAck => 'مستنية تأكيدك';
+
+  @override
+  String get mpStateDisputed => 'اعتراضك قيد مراجعة الإدارة';
+
+  @override
+  String get mpStateEscalated => 'قيد مراجعة الإدارة بعد انتهاء مهلة التأكيد';
+
+  @override
+  String get mpStateOutstanding => 'مستحقة — لسه ما اتحصّلتش';
+
+  @override
+  String get mpStateExecuted => 'اتنفذت';
+
+  @override
+  String get mpStateCollected => 'اتحصّلت';
+
+  @override
+  String get mpStateRejected => 'اترفضت';
+
+  @override
+  String get mpStateWaived => 'اتعفى عنها';
+
+  @override
+  String get mpAckButton => 'تأكيد الغرامة';
+
+  @override
+  String get mpObjectButton => 'اعتراض';
+
+  @override
+  String get mpAckConfirmTitle => 'تأكيد الغرامة دي؟';
+
+  @override
+  String get mpAckConfirmBody =>
+      'التأكيد بينفّذ الغرامة من محفظتك. لو مش موافق، اعترض بدل التأكيد.';
+
+  @override
+  String get mpObjectTitle => 'اعتراض على الغرامة';
+
+  @override
+  String get mpObjectNoteHint => 'سبب الاعتراض (هيوصل لمراجعة الإدارة)';
+
+  @override
+  String get mpObjectSubmit => 'إرسال الاعتراض';
+
+  @override
+  String mpDeadlineRemaining(Object hours, Object minutes) {
+    return 'متبقي $hours ساعة و$minutes دقيقة للتأكيد أو الاعتراض';
+  }
+
+  @override
+  String get mpDeadlinePassed => 'انتهت مهلة التأكيد';
+
+  @override
+  String mpOrderLabel(Object order) {
+    return 'طلب $order';
+  }
+
+  @override
+  String get mpRecordedAt => 'وقت التسجيل';
+
+  @override
+  String get mpReasonLabel => 'السبب';
+
+  @override
+  String get mpCodeExecuted => 'اتنفذت الغرامة';
+
+  @override
+  String get mpCodeDisputed => 'اعتراضك اتبعت لمراجعة الإدارة';
+
+  @override
+  String get mpCodeEscalatedObjectionRecorded =>
+      'اتسجّل اعتراضك وهيتراجع مع التصعيد';
+
+  @override
+  String get mpCodeInAdminReview => 'الغرامة قيد مراجعة الإدارة';
+
+  @override
+  String get mpCodeNotPending => 'الغرامة دي مش مستنية قرار دلوقتي';
+
+  @override
+  String get mpCodeGenericError => 'حصلت مشكلة، حاول تاني';
+
+  @override
+  String get adminMerchantPenaltiesTitle => 'مراجعة غرامات التاجر';
+
+  @override
+  String get adminMpFilterDisputed => 'اعتراضات';
+
+  @override
+  String get adminMpFilterEscalated => 'مصعّدة';
+
+  @override
+  String get adminMpFilterAll => 'الكل';
+
+  @override
+  String get adminMpEmpty => 'مفيش حاجة للمراجعة';
+
+  @override
+  String get adminMpEmptyHint => 'مفيش غرامات تاجر مطابقة للفلتر ده.';
+
+  @override
+  String get adminMpAccept => 'قبول الغرامة';
+
+  @override
+  String get adminMpReject => 'رفض الغرامة';
+
+  @override
+  String get adminMpDecisionNoteHint => 'ملحوظة القرار (اختياري)';
+
+  @override
+  String get adminMpDecisionDone => 'اتسجّل القرار';
+
+  @override
+  String get adminMpDecisionFailed => 'القرار ما اتسجّلش';
+
+  @override
+  String get adminMpTotalAmount => 'إجمالي الغرامة';
+
+  @override
+  String get adminMpCaptainShare => 'نصيب الكابتن';
+
+  @override
+  String get adminMpPlatformShare => 'نصيب المنصة';
+
+  @override
+  String get adminMpObjectionNote => 'ملحوظة الاعتراض';
+
+  @override
+  String get adminMpEscalationEvidence => 'أدلة التصعيد';
+
+  @override
+  String get adminMpAckDeadline => 'مهلة التأكيد تنتهي';
+
+  @override
+  String get adminMpObjectedAt => 'وقت الاعتراض';
+
+  @override
+  String get adminMpEscalatedAt => 'وقت التصعيد';
+
+  @override
+  String get adminMpAckTimeoutLabel => 'مهلة تأكيد التاجر (ساعات)';
+
+  @override
+  String adminMpAckTimeoutCurrent(Object hours) {
+    return 'المهلة الحالية: $hours ساعة';
+  }
+
+  @override
+  String get adminMpAckTimeoutUnknown => 'المهلة الحالية مش متظبطة';
+
+  @override
+  String get adminMpAckTimeoutHint => 'عدد الساعات، مثال 48';
+
+  @override
+  String get adminMpAckTimeoutSave => 'حفظ المهلة';
+
+  @override
+  String adminMpAckTimeoutSaved(Object hours) {
+    return 'اتحفظت المهلة: $hours ساعة';
+  }
+
+  @override
+  String get adminMpAckTimeoutInvalid => 'اكتب عدد ساعات صحيح';
+
+  @override
+  String get captainCompensationsTitle => 'تعويضات إلغاء بعد وصولك';
+
+  @override
+  String get captainCompensationsEmpty =>
+      'لسه مفيش تعويضات. لما تاجر يلغي بعد ما توصل، تعويضك هيظهر هنا.';
+
+  @override
+  String get capStatePendingAck => 'مستنية تأكيد التاجر';
+
+  @override
+  String get capStateDisputed => 'قيد مراجعة الإدارة';
+
+  @override
+  String get capStateEscalated =>
+      'قيد مراجعة الإدارة بعد انتهاء مهلة تأكيد التاجر';
+
+  @override
+  String get capStateOutstanding => 'اتأكدت — مستنية التحصيل';
+
+  @override
+  String get capStateExecuted => 'اتنفذت';
+
+  @override
+  String get capStateRejected => 'اترفضت';
+
+  @override
+  String get capStateWaived => 'اتعفى عن التاجر';
+
+  @override
+  String get adminMpMerchant => 'التاجر';
+
+  @override
+  String get adminMpAcceptedDistance => 'مسافة القبول';
+
+  @override
+  String get adminMpArrivalDistance => 'مسافة الوصول عند الإلغاء';
+
+  @override
+  String get adminMpEvidenceOrder => 'الطلب';
+
+  @override
+  String get adminMpEvidenceAmount => 'إجمالي الغرامة';
+
+  @override
+  String get adminMpEvidenceCaptainShare => 'نصيب الكابتن';
+
+  @override
+  String get adminMpEvidencePlatformShare => 'نصيب المنصة';
+
+  @override
+  String get adminMpEvidenceReason => 'سبب الإلغاء';
+
+  @override
+  String get adminMpEvidenceCreatedAt => 'وقت تسجيل الغرامة';
+
+  @override
+  String get adminMpEvidenceDeadline => 'مهلة التأكيد';
+
+  @override
+  String get adminMpEvidenceReminderAt => 'وقت التذكير';
+
+  @override
+  String get adminMpEvidenceEscalatedAt => 'وقت التصعيد';
+
+  @override
+  String get adminMpEvidenceNotifications => 'إشعارات وصلت التاجر';
+
+  @override
+  String adminMpEvidenceDistanceKm(String value) {
+    return '$value كم';
+  }
+
+  @override
+  String adminMpEvidenceDistanceM(String value) {
+    return '$value متر';
+  }
+
+  @override
   String get pharmacyLicenseAdminVersionChanged =>
       'الإثبات اتغيّر بعد ما شفته — راجعه من جديد قبل ما تقرر';
 }

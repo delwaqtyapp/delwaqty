@@ -50,6 +50,15 @@ bool orderTrackingShowsDriver(OrderStatus status) => const {
   OrderStatus.inTransit,
 }.contains(status);
 
+/// The dropoff handoff code and the phone-share offer show once the
+/// captain has the order: pickedUp as well as inTransit. Gating both on
+/// inTransit alone hid the recipient code (and the number-sharing choice)
+/// for the whole pickedUp step, even though the server already allows the
+/// dropoff code while the ride is matched/arrived/inTrip and the captain
+/// side offers number sharing for every live order.
+bool orderTrackingShowsHandoffAndPhoneShare(OrderStatus status) =>
+    status == OrderStatus.pickedUp || status == OrderStatus.inTransit;
+
 /// When the out-for-delivery step happened. The orders row the customer
 /// reads carries no picked-up stamp; the server stamps the linked ride's
 /// started_at and picked_up_at in the same update when the captain takes
@@ -140,7 +149,7 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
                   _DriverSection(orderId: order.id),
                   const SizedBox(height: AppSpacing.d16),
                 ],
-                if (order.status == OrderStatus.inTransit) ...[
+                if (orderTrackingShowsHandoffAndPhoneShare(order.status)) ...[
                   DeliveryHandoffButton(orderId: order.id, pickup: false),
                   const SizedBox(height: AppSpacing.d16),
                 ],
@@ -165,7 +174,7 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
                       ref.invalidate(_orderFutureProvider(widget.orderId)),
                 ),
                 const SizedBox(height: 24),
-                if (order.status == OrderStatus.inTransit)
+                if (orderTrackingShowsHandoffAndPhoneShare(order.status))
                   PhoneSharePrompt(orderId: order.id),
                 OrderChatButtons(order: order),
                 // Cash handoff (migration 392): after the captain collected

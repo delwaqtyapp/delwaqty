@@ -285,4 +285,12 @@ class ShopTypeRequestsNotifier extends AsyncNotifier<ShopTypeRequestsState> {
 final shopTypeRequestsProvider = AsyncNotifierProvider.autoDispose
     .family<ShopTypeRequestsNotifier, ShopTypeRequestsState, String>(
       ShopTypeRequestsNotifier.new,
+      // No automatic retry: every build failure here is an
+      // authoritative server answer (forbidden, not-yet-deployed)
+      // or a failure the admin retries explicitly from the error
+      // state. Riverpod's default retry would re-ask the server
+      // up to ten times with backoff and keep `.future` pending
+      // for the whole sequence, which no consumer of this queue
+      // wants.
+      retry: (retryCount, error) => null,
     );

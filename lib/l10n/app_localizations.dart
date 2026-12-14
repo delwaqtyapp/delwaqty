@@ -16430,239 +16430,6 @@ abstract class AppLocalizations {
   /// **'The delivery fee is priced by the platform for this store. Change it in Delivery pricing settings.'**
   String get deliveryFeeFixedPlatformHelper;
 
-  /// No description provided for @adminPricingModeTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Delivery fee mode'**
-  String get adminPricingModeTitle;
-
-  /// No description provided for @adminPricingModeCurrent.
-  ///
-  /// In en, this message translates to:
-  /// **'Current mode: {mode}'**
-  String adminPricingModeCurrent(String mode);
-
-  /// No description provided for @adminPricingModeManual.
-  ///
-  /// In en, this message translates to:
-  /// **'Manual'**
-  String get adminPricingModeManual;
-
-  /// No description provided for @adminPricingModeAuto.
-  ///
-  /// In en, this message translates to:
-  /// **'Automatic (road distance)'**
-  String get adminPricingModeAuto;
-
-  /// No description provided for @adminPricingModeManualHint.
-  ///
-  /// In en, this message translates to:
-  /// **'The fee comes from the rules below, or the default fee when no rule matches.'**
-  String get adminPricingModeManualHint;
-
-  /// No description provided for @adminPricingModeAutoHint.
-  ///
-  /// In en, this message translates to:
-  /// **'The fee is calculated from the road distance with the automatic rate below.'**
-  String get adminPricingModeAutoHint;
-
-  /// No description provided for @adminPricingDefaultPrice.
-  ///
-  /// In en, this message translates to:
-  /// **'Default delivery fee (EGP)'**
-  String get adminPricingDefaultPrice;
-
-  /// No description provided for @adminPricingConfirmModeTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Change delivery fee mode?'**
-  String get adminPricingConfirmModeTitle;
-
-  /// No description provided for @adminPricingConfirmModeManual.
-  ///
-  /// In en, this message translates to:
-  /// **'New orders will use the manual rules and the default fee.'**
-  String get adminPricingConfirmModeManual;
-
-  /// No description provided for @adminPricingConfirmModeAuto.
-  ///
-  /// In en, this message translates to:
-  /// **'New orders will be priced from the road distance.'**
-  String get adminPricingConfirmModeAuto;
-
-  /// No description provided for @adminPricingActiveSection.
-  ///
-  /// In en, this message translates to:
-  /// **'Active now'**
-  String get adminPricingActiveSection;
-
-  /// No description provided for @adminPricingRulesTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Manual pricing rules'**
-  String get adminPricingRulesTitle;
-
-  /// No description provided for @adminPricingPrecedence.
-  ///
-  /// In en, this message translates to:
-  /// **'Priority: specific shop > place/village/city/center > governorate > default fee. The minimum fee is always 15 EGP.'**
-  String get adminPricingPrecedence;
-
-  /// No description provided for @adminPricingScopeShop.
-  ///
-  /// In en, this message translates to:
-  /// **'Specific shop'**
-  String get adminPricingScopeShop;
-
-  /// No description provided for @adminPricingScopeRegion.
-  ///
-  /// In en, this message translates to:
-  /// **'Region'**
-  String get adminPricingScopeRegion;
-
-  /// No description provided for @adminPricingSearchShopHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Search shops by name'**
-  String get adminPricingSearchShopHint;
-
-  /// No description provided for @adminPricingSearchRegionHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Search regions by name'**
-  String get adminPricingSearchRegionHint;
-
-  /// No description provided for @adminPricingSearchEmpty.
-  ///
-  /// In en, this message translates to:
-  /// **'No results'**
-  String get adminPricingSearchEmpty;
-
-  /// No description provided for @adminPricingRuleAmount.
-  ///
-  /// In en, this message translates to:
-  /// **'Delivery fee (EGP)'**
-  String get adminPricingRuleAmount;
-
-  /// No description provided for @adminPricingAddRule.
-  ///
-  /// In en, this message translates to:
-  /// **'Add rule'**
-  String get adminPricingAddRule;
-
-  /// No description provided for @adminPricingNoRules.
-  ///
-  /// In en, this message translates to:
-  /// **'No manual rules yet. The default fee applies to every order.'**
-  String get adminPricingNoRules;
-
-  /// No description provided for @adminPricingRuleInactive.
-  ///
-  /// In en, this message translates to:
-  /// **'Inactive'**
-  String get adminPricingRuleInactive;
-
-  /// No description provided for @adminPricingAmountEgp.
-  ///
-  /// In en, this message translates to:
-  /// **'{amount} EGP'**
-  String adminPricingAmountEgp(String amount);
-
-  /// No description provided for @adminPricingDeleteRuleTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete this rule?'**
-  String get adminPricingDeleteRuleTitle;
-
-  /// No description provided for @adminPricingDeleteRuleBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Orders for {name} will fall back to the next rule in priority, or the default fee.'**
-  String adminPricingDeleteRuleBody(String name);
-
-  /// No description provided for @adminPricingRuleSaved.
-  ///
-  /// In en, this message translates to:
-  /// **'Rule saved'**
-  String get adminPricingRuleSaved;
-
-  /// No description provided for @adminPricingRuleDeleted.
-  ///
-  /// In en, this message translates to:
-  /// **'Rule deleted'**
-  String get adminPricingRuleDeleted;
-
-  /// No description provided for @adminPricingSelectTarget.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose a shop or region first'**
-  String get adminPricingSelectTarget;
-
-  /// No description provided for @adminPricingAmountInvalid.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter a fee between 15 and 500 EGP'**
-  String get adminPricingAmountInvalid;
-
-  /// No description provided for @adminPricingAutoTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Automatic pricing'**
-  String get adminPricingAutoTitle;
-
-  /// No description provided for @adminPricingAutoFormula.
-  ///
-  /// In en, this message translates to:
-  /// **'Fee = max(15, base fee + per-km x road distance in km)'**
-  String get adminPricingAutoFormula;
-
-  /// No description provided for @adminPricingExampleDistance.
-  ///
-  /// In en, this message translates to:
-  /// **'Example distance (km)'**
-  String get adminPricingExampleDistance;
-
-  /// No description provided for @adminPricingPreviewFare.
-  ///
-  /// In en, this message translates to:
-  /// **'Fare for {km} km: {fare} EGP'**
-  String adminPricingPreviewFare(String km, String fare);
-
-  /// No description provided for @adminPricingAutoInvalid.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter valid numbers. Base fee up to 500, per km up to 50.'**
-  String get adminPricingAutoInvalid;
-
-  /// No description provided for @deliveryFeeFrom.
-  ///
-  /// In en, this message translates to:
-  /// **'From {amount}'**
-  String deliveryFeeFrom(String amount);
-
-  /// No description provided for @deliveryFeeCalculating.
-  ///
-  /// In en, this message translates to:
-  /// **'Calculating delivery fee…'**
-  String get deliveryFeeCalculating;
-
-  /// No description provided for @deliveryFeeUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t calculate the delivery fee'**
-  String get deliveryFeeUnavailable;
-
-  /// No description provided for @deliveryFeePickLocation.
-  ///
-  /// In en, this message translates to:
-  /// **'Pick your delivery location to see the fee'**
-  String get deliveryFeePickLocation;
-
-  /// No description provided for @deliveryFeeUpdatedReviewTotal.
-  ///
-  /// In en, this message translates to:
-  /// **'The delivery fee changed. Please review the new total, then place your order.'**
-  String get deliveryFeeUpdatedReviewTotal;
   /// Merchant storefront: min order helper
   ///
   /// In en, this message translates to:
@@ -18355,47 +18122,11 @@ abstract class AppLocalizations {
   /// **'Per km'**
   String get adminPricingPerKm;
 
-  /// No description provided for @adminPricingPerKg.
-  ///
-  /// In en, this message translates to:
-  /// **'Per kg'**
-  String get adminPricingPerKg;
-
-  /// No description provided for @adminPricingMinFee.
-  ///
-  /// In en, this message translates to:
-  /// **'Minimum fee'**
-  String get adminPricingMinFee;
-
-  /// No description provided for @adminPricingPriorityX.
-  ///
-  /// In en, this message translates to:
-  /// **'Priority multiplier'**
-  String get adminPricingPriorityX;
-
-  /// No description provided for @adminPricingExpressX.
-  ///
-  /// In en, this message translates to:
-  /// **'Express multiplier'**
-  String get adminPricingExpressX;
-
-  /// No description provided for @adminPricingActive.
-  ///
-  /// In en, this message translates to:
-  /// **'Active'**
-  String get adminPricingActive;
-
   /// No description provided for @adminPricingSaved.
   ///
   /// In en, this message translates to:
   /// **'Pricing saved'**
   String get adminPricingSaved;
-
-  /// No description provided for @adminPricingInvalid.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter valid numbers. Fees: base and minimum up to 500, per km and per kg up to 50. Multipliers between 1 and 3.'**
-  String get adminPricingInvalid;
 
   /// No description provided for @adminPricingReadOnly.
   ///
@@ -18403,41 +18134,221 @@ abstract class AppLocalizations {
   /// **'Only country-level admins and the owner can edit prices. You can view them here.'**
   String get adminPricingReadOnly;
 
-  /// No description provided for @adminPricingNotSaved.
-  ///
-  /// In en, this message translates to:
-  /// **'Not saved. You do not have permission to change delivery pricing.'**
-  String get adminPricingNotSaved;
-
-  /// No description provided for @adminPricingDisableWarning.
-  ///
-  /// In en, this message translates to:
-  /// **'Turning this off blocks new requests of this service type until it is turned on again.'**
-  String get adminPricingDisableWarning;
-
   /// No description provided for @adminPricingConfirmTitle.
   ///
   /// In en, this message translates to:
   /// **'Save pricing for {service}?'**
   String adminPricingConfirmTitle(String service);
 
-  /// No description provided for @adminPricingConfirmSample.
-  ///
-  /// In en, this message translates to:
-  /// **'Sample fare for 5 km, 1 kg, standard: {fare}'**
-  String adminPricingConfirmSample(String fare);
-
-  /// No description provided for @adminPricingConfirmOff.
-  ///
-  /// In en, this message translates to:
-  /// **'This service will be turned off. New requests will be blocked.'**
-  String get adminPricingConfirmOff;
-
   /// No description provided for @adminPricingConfirmNewOnly.
   ///
   /// In en, this message translates to:
   /// **'Applies to new requests only.'**
   String get adminPricingConfirmNewOnly;
+
+  /// No description provided for @adminPricingModeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery fee mode'**
+  String get adminPricingModeTitle;
+
+  /// No description provided for @adminPricingModeCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Current mode: {mode}'**
+  String adminPricingModeCurrent(String mode);
+
+  /// No description provided for @adminPricingModeManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual'**
+  String get adminPricingModeManual;
+
+  /// No description provided for @adminPricingModeAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic (road distance)'**
+  String get adminPricingModeAuto;
+
+  /// No description provided for @adminPricingModeManualHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The fee comes from the rules below, or the default fee when no rule matches.'**
+  String get adminPricingModeManualHint;
+
+  /// No description provided for @adminPricingModeAutoHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The fee is calculated from the road distance with the automatic rate below.'**
+  String get adminPricingModeAutoHint;
+
+  /// No description provided for @adminPricingDefaultPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Default delivery fee (EGP)'**
+  String get adminPricingDefaultPrice;
+
+  /// No description provided for @adminPricingConfirmModeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Change delivery fee mode?'**
+  String get adminPricingConfirmModeTitle;
+
+  /// No description provided for @adminPricingConfirmModeManual.
+  ///
+  /// In en, this message translates to:
+  /// **'New orders will use the manual rules and the default fee.'**
+  String get adminPricingConfirmModeManual;
+
+  /// No description provided for @adminPricingConfirmModeAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'New orders will be priced from the road distance.'**
+  String get adminPricingConfirmModeAuto;
+
+  /// No description provided for @adminPricingActiveSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Active now'**
+  String get adminPricingActiveSection;
+
+  /// No description provided for @adminPricingRulesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual pricing rules'**
+  String get adminPricingRulesTitle;
+
+  /// No description provided for @adminPricingPrecedence.
+  ///
+  /// In en, this message translates to:
+  /// **'Priority: specific shop > place/village/city/center > governorate > default fee. The minimum fee is always 15 EGP.'**
+  String get adminPricingPrecedence;
+
+  /// No description provided for @adminPricingScopeShop.
+  ///
+  /// In en, this message translates to:
+  /// **'Specific shop'**
+  String get adminPricingScopeShop;
+
+  /// No description provided for @adminPricingScopeRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'Region'**
+  String get adminPricingScopeRegion;
+
+  /// No description provided for @adminPricingSearchShopHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search shops by name'**
+  String get adminPricingSearchShopHint;
+
+  /// No description provided for @adminPricingSearchRegionHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search regions by name'**
+  String get adminPricingSearchRegionHint;
+
+  /// No description provided for @adminPricingSearchEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No results'**
+  String get adminPricingSearchEmpty;
+
+  /// No description provided for @adminPricingRuleAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery fee (EGP)'**
+  String get adminPricingRuleAmount;
+
+  /// No description provided for @adminPricingAddRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Add rule'**
+  String get adminPricingAddRule;
+
+  /// No description provided for @adminPricingNoRules.
+  ///
+  /// In en, this message translates to:
+  /// **'No manual rules yet. The default fee applies to every order.'**
+  String get adminPricingNoRules;
+
+  /// No description provided for @adminPricingRuleInactive.
+  ///
+  /// In en, this message translates to:
+  /// **'Inactive'**
+  String get adminPricingRuleInactive;
+
+  /// No description provided for @adminPricingAmountEgp.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} EGP'**
+  String adminPricingAmountEgp(String amount);
+
+  /// No description provided for @adminPricingDeleteRuleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this rule?'**
+  String get adminPricingDeleteRuleTitle;
+
+  /// No description provided for @adminPricingDeleteRuleBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders for {name} will fall back to the next rule in priority, or the default fee.'**
+  String adminPricingDeleteRuleBody(String name);
+
+  /// No description provided for @adminPricingRuleSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Rule saved'**
+  String get adminPricingRuleSaved;
+
+  /// No description provided for @adminPricingRuleDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Rule deleted'**
+  String get adminPricingRuleDeleted;
+
+  /// No description provided for @adminPricingSelectTarget.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a shop or region first'**
+  String get adminPricingSelectTarget;
+
+  /// No description provided for @adminPricingAmountInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a fee between 15 and 500 EGP'**
+  String get adminPricingAmountInvalid;
+
+  /// No description provided for @adminPricingAutoTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic pricing'**
+  String get adminPricingAutoTitle;
+
+  /// No description provided for @adminPricingAutoFormula.
+  ///
+  /// In en, this message translates to:
+  /// **'Fee = max(15, base fee + per-km x road distance in km)'**
+  String get adminPricingAutoFormula;
+
+  /// No description provided for @adminPricingExampleDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Example distance (km)'**
+  String get adminPricingExampleDistance;
+
+  /// No description provided for @adminPricingPreviewFare.
+  ///
+  /// In en, this message translates to:
+  /// **'Fare for {km} km: {fare} EGP'**
+  String adminPricingPreviewFare(String km, String fare);
+
+  /// No description provided for @adminPricingAutoInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter valid numbers. Base fee up to 500, per km up to 50.'**
+  String get adminPricingAutoInvalid;
 
   /// No description provided for @loginSecurityTitle.
   ///
@@ -24983,6 +24894,35 @@ abstract class AppLocalizations {
   /// **'The QR is valid for 10 minutes and single-use.'**
   String get remittanceQrValidHint;
 
+  /// No description provided for @deliveryFeeFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'From {amount}'**
+  String deliveryFeeFrom(String amount);
+
+  /// No description provided for @deliveryFeeCalculating.
+  ///
+  /// In en, this message translates to:
+  /// **'Calculating delivery fee…'**
+  String get deliveryFeeCalculating;
+
+  /// No description provided for @deliveryFeeUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t calculate the delivery fee'**
+  String get deliveryFeeUnavailable;
+
+  /// No description provided for @deliveryFeePickLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick your delivery location to see the fee'**
+  String get deliveryFeePickLocation;
+
+  /// No description provided for @deliveryFeeUpdatedReviewTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'The delivery fee changed. Please review the new total, then place your order.'**
+  String get deliveryFeeUpdatedReviewTotal;
   /// No description provided for @pickupQrTitle.
   ///
   /// In en, this message translates to:
@@ -25924,6 +25864,7 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The proof changed after you saw it — review it again before deciding'**
   String get pharmacyLicenseAdminVersionChanged;
+
 }
 
 class _AppLocalizationsDelegate

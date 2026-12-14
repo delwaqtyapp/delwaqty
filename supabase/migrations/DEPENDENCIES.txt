@@ -422,14 +422,7 @@
 # installing 1366's guards; and trigger-closes the events table
 # 1355 leaves live. On any earlier state a pin or anchor refuses.
 1382 requires 358 554 588 1355
-# 1384 anchor-patches the merchant_cancel_order_after_arrival body 1338
-# leaves live (the declaration, deadline-read and notification anchors,
-# each refused unless present exactly once) and re-issues the penalty
-# doors 1338/1339 leave live, so on an earlier state an anchor is absent
-# and the file refuses. Number 1384 issued by the acting DB keeper
-# registry (2026-12-14, #1933 comment 7711565382); the file first
-# claimed 1375, which the applied cashier migration holds.
-1384 requires 1338 1339
+
 # 1383 is the delivery-fee single source first carried as 1375 on PR
 # #1907; that number collided with the applied
 # 1375_cashier_order_status_authority, so the DB keeper re-issued
@@ -439,3 +432,11 @@
 # re-creates it, direct payment 528/532, merchant policy 592/1014,
 # the multi-store guard 673) and refuses on any other state.
 1383 requires 465 479 513 528 532 592 632 673 706 726 788 941 1014 1355
+# 1384 anchor-patches the merchant_cancel_order_after_arrival body 1338
+# leaves live (the declaration, deadline-read and notification anchors,
+# each refused unless present exactly once) and re-issues the penalty
+# doors 1338/1339 leave live, so on an earlier state an anchor is absent
+# and the file refuses. Number 1384 issued by the acting DB keeper
+# registry (2026-12-14, #1933 comment 7711565382); the file first
+# claimed 1375, which the applied cashier migration holds.
+1384 requires 1338 1339

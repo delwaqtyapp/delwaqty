@@ -58,6 +58,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
 
   bool _isPlacing = false;
   bool _addressPrefilled = false;
+  // Persistent validation under the address field (walk defect D2): a
+  // Place Order tap that cannot proceed must leave a visible reason on
+  // screen until it is fixed, never a transient snackbar alone.
+  bool _addressError = false;
+  bool _locationError = false;
   // Idempotency key is 'checkout-<cart id>-<sha256 of the order content>':
   // the cart is persisted in SharedPreferences and its id survives a
   // page/app-process death, so a retry after a lost response replays the
@@ -116,6 +121,8 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         _addressController.text = picked.detailedAddress;
         _deliveryLocation = picked;
         _addressPrefilled = true;
+        _locationError = false;
+        _addressError = false;
       });
     }
   }
@@ -214,7 +221,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         'is_default': false,
       });
       if (!mounted) return;
-      ref.invalidate(_savedAddressesProvider);
+      ref.invalidate(checkoutSavedAddressesProvider);
       final labelText = labelController.text.trim();
       setState(() {
         _addressLabel = labelText;
@@ -249,7 +256,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final textTheme = context.textTheme;
     final cartAsync = ref.watch(_cartFutureProvider);
     final userLoc = ref.watch(userLocationProvider).value;
-    final savedAddresses = ref.watch(_savedAddressesProvider).value;
+    final savedAddresses = ref.watch(checkoutSavedAddressesProvider).value;
     if (!_addressPrefilled &&
         _addressController.text.isEmpty &&
         savedAddresses != null &&
@@ -281,6 +288,15 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       _deliveryLocation = userLoc;
       _addressPrefilled = true;
     }
+    // A location that arrived (prefill above, saved address, map pick)
+    // answers the refusal; the error must not outlive its cause. Same
+    // for the address: a chip or a late prefill fills the field
+    // programmatically without firing onChanged, so the "address
+    // required" error clears here too, not only on typing. This runs
+    // after the prefills so a same-frame late fill clears the error in
+    // the frame that fills the field, not a frame later.
+    if (_deliveryLocation != null) _locationError = false;
+    if (_addressController.text.trim().isNotEmpty) _addressError = false;
 
     // Totals are computed here, not inside the cart branch, because the
     // sticky action bar below needs them and it lives outside the branch.
@@ -330,7 +346,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Image.asset('assets/logo app/logo.webp', height: 24),
+            Image.asset('assets/branding/logo_icon.webp', height: 24),
             const SizedBox(width: 8),
             // Flexible, not a bare Text: at 320dp with a 2x text scale the
             // title is wider than the bar and used to push the mark out.
@@ -424,12 +440,23 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   child: TextField(
                     controller: _addressController,
                     onChanged: (v) {
+                      if (_addressError && v.trim().isNotEmpty) {
+                        setState(() => _addressError = false);
+                      }
                       if (_deliveryLocation != null &&
                           addressEditDropsPin(_pinText, v)) {
                         setState(() => _deliveryLocation = null);
                       }
                     },
                     decoration: InputDecoration(
+                      // Walk defect D2: the refusal lives here until the
+                      // customer fixes it, so a refused Place Order tap
+                      // is never silent.
+                      errorText: _addressError
+                          ? l10n.addressRequired
+                          : (_locationError
+                                ? l10n.exactLocationRequired
+                                : null),
                       hintText: l10n.selectDeliveryAddress,
                       prefixIcon: const Icon(Icons.location_on_outlined),
                       suffixIcon: IconButton(
@@ -925,20 +952,47 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final cs = context.colorScheme;
     final address = _addressController.text.trim();
     if (address.isEmpty) {
+      // Walk defect D2: the refusal stays under the address field until
+      // fixed; the snackbar alone could expire unseen and read as silence.
+      setState(() => _addressError = true);
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.addressRequired),
           backgroundColor: cs.error,
+          behavior: SnackBarBehavior.floating,
         ),
       );
       return;
     }
     if (_deliveryLocation == null) {
-      ScaffoldMessenger.of(context)
-          .showTrackedSnackBar(SnackBar(content: Text(l10n.pickLocationOnMap)));
+      // Walk defect D2: no exact location, no order - and no silence.
+      // The inline error persists under the address field and the
+      // snackbar's action takes the customer straight to the map picker.
+      setState(() => _locationError = true);
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(
+          content: Text(l10n.exactLocationRequired),
+          backgroundColor: cs.error,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 8),
+          action: SnackBarAction(
+            label: l10n.pickOnMap,
+            textColor: cs.onError,
+            onPressed: _pickAddressOnMap,
+          ),
+        ),
+      );
       return;
     }
     setState(() => _isPlacing = true);
+    // Walk defect D5: invalidations after the awaits below used the
+    // widget's ref; leaving checkout mid-order disposed it, the
+    // invalidate threw, and the throw skipped the placed cart's clear.
+    // The container outlives the widget, so invalidation and clearing
+    // complete whether or not this page is still mounted.
+    final container = ProviderScope.containerOf(context);
 
     try {
       final orderRepo = ref.read(orderRepositoryProvider);
@@ -993,7 +1047,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               if (!groupPersisted && groupId != null) {
                 groupPersisted = true;
                 await cartNotifier.setCheckoutGroupId(groupId);
-                ref.invalidate(persistedCheckoutGroupIdProvider);
+                container.invalidate(persistedCheckoutGroupIdProvider);
               }
               // The store's order exists; its cart must not survive a retry.
               await cartNotifier.clear(merchantId: cart.merchantId);
@@ -1017,7 +1071,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   backgroundColor: cs.error,
                 ),
               );
-              ref.invalidate(_platformCreditProvider);
+              container.invalidate(_platformCreditProvider);
               return;
             }
           }
@@ -1035,7 +1089,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
             freshGroupRetried = true;
             groupPersisted = false;
             await cartNotifier.setCheckoutGroupId(null);
-            ref.invalidate(persistedCheckoutGroupIdProvider);
+            container.invalidate(persistedCheckoutGroupIdProvider);
             groupId = _newCheckoutGroupId();
             continue;
           }
@@ -1045,11 +1099,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       // Every store placed: the checkout is over and the group dies with
       // it (the carts are already gone).
       await cartNotifier.setCheckoutGroupId(null);
-      ref.invalidate(persistedCheckoutGroupIdProvider);
+      container.invalidate(persistedCheckoutGroupIdProvider);
 
       if (!mounted) return;
       // The gift was spent server-side; drop the cached balance.
-      ref.invalidate(_platformCreditProvider);
+      container.invalidate(_platformCreditProvider);
       if (placedOrderIds.isEmpty) {
         // Every store was already placed by an earlier attempt (each hit
         // MERCHANT_ALREADY_IN_GROUP): nothing new to show, so a neutral
@@ -1115,20 +1169,19 @@ final _cartFutureProvider = Provider<AsyncValue<List<commerce.Cart>>>((ref) {
 });
 
 /// Saved delivery addresses (user_addresses) for the checkout picker.
-final _savedAddressesProvider = FutureProvider<List<Map<String, dynamic>>>((
-  ref,
-) async {
-  final client = Supabase.instance.client;
-  final uid = client.auth.currentUser?.id;
-  if (uid == null) return const <Map<String, dynamic>>[];
-  final rows = await client
-      .from('user_addresses')
-      .select('id,label,address,latitude,longitude,is_default')
-      .eq('user_id', uid)
-      .order('is_default', ascending: false)
-      .order('created_at');
-  return (rows as List<dynamic>).cast<Map<String, dynamic>>();
-});
+final checkoutSavedAddressesProvider =
+    FutureProvider<List<Map<String, dynamic>>>((ref) async {
+      final client = Supabase.instance.client;
+      final uid = client.auth.currentUser?.id;
+      if (uid == null) return const <Map<String, dynamic>>[];
+      final rows = await client
+          .from('user_addresses')
+          .select('id,label,address,latitude,longitude,is_default')
+          .eq('user_id', uid)
+          .order('is_default', ascending: false)
+          .order('created_at');
+      return (rows as List<dynamic>).cast<Map<String, dynamic>>();
+    });
 
 /// Spendable platform credit (migration 395): the delay-apology gift the
 /// server auto-applies as a discount inside create_order. Display-only
@@ -1262,9 +1315,12 @@ class _PaymentOptionTile extends StatelessWidget {
         : (isDark
               ? AppColors.brandPurpleDeep.withValues(alpha: 0.12)
               : AppColors.surfaceLight);
+    // Walk defect D4: `selected` alone never produced a checked state, so
+    // the chosen method carried no aria-checked on web and a screen reader
+    // could not tell which payment method was active. A radio in a
+    // mutually exclusive group is the honest shape: checked + group.
     return Semantics(
-      button: true,
-      selected: selected,
+      checked: selected,
       inMutuallyExclusiveGroup: true,
       label: subtitle == null ? label : '$label, $subtitle',
       child: Material(

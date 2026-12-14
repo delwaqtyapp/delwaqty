@@ -521,6 +521,18 @@ class _CartItemCard extends ConsumerWidget {
     final lineTotal = serverTotal == null || serverTotal == 0
         ? item.unitPrice * item.quantity
         : serverTotal;
+    // Walk defect D3: without an explicit boundary the whole card merged
+    // into one semantics node - the quantity buttons lost their own
+    // actionable nodes and the line was never announced as a line. The
+    // card is now one labelled container (name, unit price, quantity,
+    // line total) with the +/- controls as separate button nodes inside.
+    final lineLabel = [
+      item.productName,
+      if (item.variantName != null) item.variantName!,
+      '${formatMoney(item.unitPrice)} ${l10n.egp} ${l10n.each}',
+      '${l10n.quantity} ${item.quantity}',
+      '${l10n.total} ${formatMoney(lineTotal)} ${l10n.egp}',
+    ].join(', ');
     return Dismissible(
       key: ValueKey(item.id),
       direction: DismissDirection.endToStart,
@@ -547,80 +559,96 @@ class _CartItemCard extends ConsumerWidget {
             color: colorScheme.outline.withValues(alpha: 0.12),
           ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              item.productName,
-              style: AppTextStyles.titleMedium.copyWith(
-                color: colorScheme.onSurface,
-              ),
-            ),
-            if (item.variantName != null) ...[
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                item.variantName!,
-                style: AppTextStyles.bodySmall.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              '${formatMoney(item.unitPrice)} ${l10n.egp} ${l10n.each}',
-              style: AppTextStyles.bodySmall.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Row(
-              children: [
-                _QuantityButton(
-                  icon: Icons.remove,
-                  tooltip: AppLocalizations.of(context).decrease,
-                  onPressed: () async {
-                    if (item.quantity <= 1) {
-                      await ref.read(cartProvider.notifier).removeItem(item.id);
-                    } else {
-                      await ref
-                          .read(cartProvider.notifier)
-                          .updateQuantity(
-                            cartItemId: item.id,
-                            quantity: item.quantity - 1,
-                          );
-                    }
-                  },
-                ),
-                const SizedBox(width: AppSpacing.d16),
-                Text(
-                  '${item.quantity}',
+        child: Semantics(
+          container: true,
+          label: lineLabel,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ExcludeSemantics(
+                child: Text(
+                  item.productName,
                   style: AppTextStyles.titleMedium.copyWith(
                     color: colorScheme.onSurface,
                   ),
                 ),
-                const SizedBox(width: AppSpacing.d16),
-                _QuantityButton(
-                  icon: Icons.add,
-                  tooltip: AppLocalizations.of(context).increase,
-                  onPressed: () async {
-                    await ref
-                        .read(cartProvider.notifier)
-                        .updateQuantity(
-                          cartItemId: item.id,
-                          quantity: item.quantity + 1,
-                        );
-                  },
-                ),
-                const Spacer(),
-                Text(
-                  '${formatMoney(lineTotal)} ${l10n.egp}',
-                  style: AppTextStyles.price.copyWith(
-                    color: colorScheme.primary,
+              ),
+              if (item.variantName != null) ...[
+                const SizedBox(height: AppSpacing.xs),
+                ExcludeSemantics(
+                  child: Text(
+                    item.variantName!,
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
-            ),
-          ],
+              const SizedBox(height: AppSpacing.xs),
+              ExcludeSemantics(
+                child: Text(
+                  '${formatMoney(item.unitPrice)} ${l10n.egp} ${l10n.each}',
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  _QuantityButton(
+                    icon: Icons.remove,
+                    tooltip: AppLocalizations.of(context).decrease,
+                    onPressed: () async {
+                      if (item.quantity <= 1) {
+                        await ref
+                            .read(cartProvider.notifier)
+                            .removeItem(item.id);
+                      } else {
+                        await ref
+                            .read(cartProvider.notifier)
+                            .updateQuantity(
+                              cartItemId: item.id,
+                              quantity: item.quantity - 1,
+                            );
+                      }
+                    },
+                  ),
+                  const SizedBox(width: AppSpacing.d16),
+                  ExcludeSemantics(
+                    child: Text(
+                      '${item.quantity}',
+                      style: AppTextStyles.titleMedium.copyWith(
+                        color: colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.d16),
+                  _QuantityButton(
+                    icon: Icons.add,
+                    tooltip: AppLocalizations.of(context).increase,
+                    onPressed: () async {
+                      await ref
+                          .read(cartProvider.notifier)
+                          .updateQuantity(
+                            cartItemId: item.id,
+                            quantity: item.quantity + 1,
+                          );
+                    },
+                  ),
+                  const Spacer(),
+                  ExcludeSemantics(
+                    child: Text(
+                      '${formatMoney(lineTotal)} ${l10n.egp}',
+                      style: AppTextStyles.price.copyWith(
+                        color: colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -650,19 +678,30 @@ class _QuantityButton extends StatelessWidget {
     final foreground = isLight
         ? AppColors.brandPurpleDeep
         : AppColors.brandLavender;
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: background,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          customBorder: const CircleBorder(),
-          child: SizedBox(
-            width: AppSpacing.d40,
-            height: AppSpacing.d40,
-            child: Icon(icon, size: AppSpacing.d20, color: foreground),
+    // Own semantics boundary: inside the cart line's labelled container
+    // the control must stay a separate actionable button node, not merge
+    // into the line's label.
+    return Semantics(
+      container: true,
+      button: true,
+      label: tooltip,
+      onTap: onPressed,
+      child: ExcludeSemantics(
+        child: Tooltip(
+          message: tooltip,
+          child: Material(
+            color: background,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onPressed,
+              customBorder: const CircleBorder(),
+              child: SizedBox(
+                width: AppSpacing.d40,
+                height: AppSpacing.d40,
+                child: Icon(icon, size: AppSpacing.d20, color: foreground),
+              ),
+            ),
           ),
         ),
       ),

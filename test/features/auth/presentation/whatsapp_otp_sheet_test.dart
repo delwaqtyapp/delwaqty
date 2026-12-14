@@ -21,7 +21,7 @@ void main() {
         .load();
     await (FontLoader(
       'Cairo',
-    )..addFont(rootBundle.load('assets/fonts/Cairo-400.ttf'))).load();
+    )..addFont(rootBundle.load('fonts/Cairo-400.ttf'))).load();
   });
   testWidgets('Arabic mobile sheet scrolls without overflow', (tester) async {
     tester.view.physicalSize = const Size(390, 844);

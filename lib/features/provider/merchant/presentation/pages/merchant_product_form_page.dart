@@ -20,6 +20,7 @@ import 'package:delwaqty/features/provider/merchant/presentation/pages/barcode_s
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 final _merchantIdProvider = providerMerchantIdProvider;
@@ -462,13 +463,15 @@ class _MerchantProductFormPageState
                 prefixText: '${l10n.currencySymbol} ',
                 border: const OutlineInputBorder(),
               ),
-              keyboardType: TextInputType.number,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
                   return l10n.fieldRequired;
                 }
-                final parsed = double.tryParse(value.trim());
-                if (parsed == null || parsed <= 0) {
+                final parsed = parseMoneyAmount(value);
+                if (parsed == null) {
                   return l10n.invalidPrice;
                 }
                 return null;
@@ -605,7 +608,7 @@ class _MerchantProductFormPageState
       final productData = <String, Object?>{
         'name': _nameController.text.trim(),
         'description': _descriptionController.text.trim(),
-        'price': double.parse(_priceController.text.trim()),
+        'price': parseMoneyAmount(_priceController.text)!,
         'category': _categoryController.text.trim(),
         // "No image" is NULL everywhere (same as set_product_images).
         'image_url': _images.isEmpty ? null : _images.first,

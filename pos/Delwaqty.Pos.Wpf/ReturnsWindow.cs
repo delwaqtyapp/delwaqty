@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using Delwaqty.Pos.Core.Close;
 using Delwaqty.Pos.Core.Returns;
 using Delwaqty.Pos.Core.Sync;
 using Delwaqty.Pos.Core.Text;
@@ -20,6 +21,9 @@ namespace Delwaqty.Pos.Wpf
         private readonly SyncClient _sync;
         private readonly string _merchantId;
         private readonly Func<System.Threading.Tasks.Task<bool>> _ensureSession;
+        private readonly CashMovementsLog _cashMovements;
+        private readonly Func<string> _currentShiftId;
+        private readonly Action _onCashMoved;
         private readonly DataGrid _grid = new DataGrid
         {
             AutoGenerateColumns = false,
@@ -44,11 +48,15 @@ namespace Delwaqty.Pos.Wpf
             public string Flag { get; set; }
         }
 
-        public ReturnsWindow(SyncClient sync, string merchantId, Func<System.Threading.Tasks.Task<bool>> ensureSession)
+        public ReturnsWindow(SyncClient sync, string merchantId, Func<System.Threading.Tasks.Task<bool>> ensureSession,
+            CashMovementsLog cashMovements = null, Func<string> currentShiftId = null, Action onCashMoved = null)
         {
             _sync = sync;
             _merchantId = merchantId;
             _ensureSession = ensureSession;
+            _cashMovements = cashMovements;
+            _currentShiftId = currentShiftId;
+            _onCashMoved = onCashMoved;
             Title = "سجل المرتجعات";
             FlowDirection = FlowDirection.RightToLeft;
             Width = 900;
@@ -124,6 +132,14 @@ namespace Delwaqty.Pos.Wpf
             {
                 if (!await _ensureSession()) { _status.Text = ReturnMessages.NoConnection; return; }
                 var res = ReturnResult.Parse(await _sync.ReturnUndo(_merchantId, row.ReturnId, Guid.NewGuid().ToString()));
+                if (res.Ok && _cashMovements != null)
+                {
+                    // The undo puts the cash back: its refund_cash is the negative
+                    // row, journaled against the open shift so expected cash nets.
+                    _cashMovements.Record(res.ReturnId, _currentShiftId?.Invoke(),
+                        CashMovementsLog.ReturnCash, res.RefundCash);
+                    _onCashMoved?.Invoke();
+                }
                 _status.Text = res.Ok ? "تم إلغاء المرتجع. رجعت للدرج: " + Fmt(-res.RefundCash)
                                       : ReturnMessages.Arabic(res.Code, res.RefundableQty);
                 await Reload();

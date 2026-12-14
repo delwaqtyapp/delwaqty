@@ -1,4 +1,14 @@
 -- Run after 941. Fixtures rolled back.
+--
+-- 1367 UPDATE: authenticated no longer holds EXECUTE on register_referral(text),
+-- referral_status(), get_or_create_referral_code() or
+-- referral_free_delivery_enabled(). This file used to call all four as that
+-- role (the fourth at one ASSERT under SET LOCAL ROLE authenticated - the
+-- first cut wrapped three and missed it, which CI caught). What the RPCs do is still what sections A-C verify,
+-- so they are reached through t941x wrappers owned by the test role (defined
+-- below); the claim that a client cannot call them directly is 1367's own
+-- claim, and supabase/tests/1367_referral_rpcs_revoke_test.sql is where it is
+-- proved.
 -- Verifies invite-code referral (owner decision 2026-12-04 08:17):
 --   A. get_or_create_referral_code: 6-char code, stable per user, unique.
 --   B. register_referral: ok; self refused; unknown code refused; idempotent.
@@ -50,9 +60,9 @@ UPDATE public.users u SET role = 'customer', user_type = 'customer', verificatio
     t941.inviter3_id, t941.invitee3_id, t941.inviter4_id, t941.invitee4_id,
     t941.inviter5_id, t941.invitee5_id);
 INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open,
-  delivery_fee, min_order, delivery_time_min, rating)
+  delivery_fee, min_order, delivery_time_min, rating, latitude, longitude)
   SELECT m_id, owner_id, 'zz941 store', 'zz941-owner@example.invalid',
-    'clothing', 'active', true, 20, 0, 30, 5.0 FROM t941;
+    'clothing', 'active', true, 20, 0, 30, 5.0, 30.0, 31.0 FROM t941;
 INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
   SELECT p_id, m_id, 'zz941 item', 100, true, 100 FROM t941;
 -- The F loop needs 50 extra inviters + invitees as real users (orders FK).
@@ -69,6 +79,31 @@ UPDATE public.users SET role = 'customer', user_type = 'customer', verification_
 GRANT SELECT ON t941_loop TO authenticated;
 GRANT SELECT ON t941_loop TO service_role;
 GRANT SELECT ON t941 TO authenticated;
+-- 1367: the two RPCs this file drives are no longer executable by
+-- authenticated. The wrapper runs them as the test role so the referral logic
+-- stays under test; the grant removal is proved in 1367's own test.
+CREATE SCHEMA t941x;
+CREATE FUNCTION t941x.status() RETURNS jsonb
+  LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $w$
+  SELECT public.referral_status()
+$w$;
+CREATE FUNCTION t941x.register(p_code text) RETURNS jsonb
+  LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $w$
+  SELECT public.register_referral(p_code)
+$w$;
+CREATE FUNCTION t941x.code() RETURNS text
+  LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $w$
+  SELECT public.get_or_create_referral_code()
+$w$;
+CREATE FUNCTION t941x.free_delivery() RETURNS boolean
+  LANGUAGE sql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $w$
+  SELECT public.referral_free_delivery_enabled()
+$w$;
+-- service_role too: section C reads status between fixture inserts it writes
+-- as service_role, and a wrapper only authenticated can reach would fail
+-- there with permission denied for schema t941x (CI caught exactly that).
+GRANT USAGE ON SCHEMA t941x TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION t941x.status(), t941x.register(text), t941x.code(), t941x.free_delivery() TO authenticated, service_role;
 DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   v_driver uuid; v_paid numeric;
   v_res jsonb; v_oid uuid; v_n int; i int; v_loop_inv uuid;
@@ -79,38 +114,38 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   -- ── A. code generation ──────────────────────────────────────────────
   PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
-  v_code := public.get_or_create_referral_code();
+  v_code := t941x.code();
   ASSERT length(v_code) = 6, '941A: code must be 6 chars';
   ASSERT v_code ~ '^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$', '941A: code alphabet';
-  ASSERT public.get_or_create_referral_code() = v_code, '941A: code is stable per user';
+  ASSERT t941x.code() = v_code, '941A: code is stable per user';
   PERFORM set_config('request.jwt.claim.sub', t.invitee1_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.invitee1_id, 'role', 'authenticated')::text, true);
-  v_code2 := public.get_or_create_referral_code();
+  v_code2 := t941x.code();
   ASSERT v_code2 <> v_code, '941A: codes are unique per user';
 
   -- ── B. register_referral ────────────────────────────────────────────
-  v := public.register_referral('NOPE00');
+  v := t941x.register('NOPE00');
   ASSERT (v->>'ok')::boolean IS NOT TRUE AND v->>'code' = 'CODE_NOT_FOUND',
     '941B: unknown code must refuse';
-  v := public.register_referral(v_code2);
+  v := t941x.register(v_code2);
   ASSERT (v->>'ok')::boolean IS NOT TRUE AND v->>'code' = 'SELF_REFERRAL',
     '941B: self referral must refuse';
-  v := public.register_referral(v_code);
+  v := t941x.register(v_code);
   ASSERT (v->>'ok')::boolean AND (v->>'inviter_id')::uuid = t.inviter_id,
     '941B: invitee1 registration must succeed';
-  v := public.register_referral(v_code);
+  v := t941x.register(v_code);
   ASSERT (v->>'ok')::boolean AND (v->>'already')::boolean,
     '941B: second registration must be idempotent';
   PERFORM set_config('request.jwt.claim.sub', t.invitee2_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.invitee2_id, 'role', 'authenticated')::text, true);
-  v := public.register_referral('  ' || lower(v_code) || '  ');
+  v := t941x.register('  ' || lower(v_code) || '  ');
   ASSERT (v->>'ok')::boolean, '941B: code match is case/space-insensitive';
 
   -- The feature ships OFF: the platform does not yet pay the captain for a
   -- waived delivery, so merging this must not change what a real checkout
   -- costs. Assert the shipped default before anything turns it on, otherwise
   -- everything below would be testing a feature that is live by accident.
-  ASSERT public.referral_free_delivery_enabled() IS NOT TRUE,
+  ASSERT t941x.free_delivery() IS NOT TRUE,
     '941: the feature must ship off - a waived fee pays the captain nothing today';
   -- C and D need the waiver to be reachable, so the flag goes on here for the
   -- rest of the file. The whole thing rolls back, so the shipped default
@@ -130,7 +165,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   -- ── C. eligibility: not all invitees ordered yet ───────────────────
   PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
-  v := public.referral_status();
+  v := t941x.status();
   ASSERT (v->>'ok')::boolean AND v->>'code' = v_code, '941C: status carries the code';
   ASSERT (v->>'invite_count')::int = 2, '941C: invite count must be 2';
   ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941C: nobody ordered yet';
@@ -143,7 +178,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,
     subtotal, delivery_fee, total_amount)
     VALUES (t.o_e1_id, t.invitee1_id, t.m_id, 'delivered', 'paid', 'cash', 100, 20, 120);
-  v := public.referral_status();
+  v := t941x.status();
   ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941C: one of two ordered is not enough';
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_status, payment_method,
     subtotal, delivery_fee, total_amount)
@@ -151,7 +186,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
-  v := public.referral_status();
+  v := t941x.status();
   ASSERT (v->>'eligible')::boolean, '941C: all invitees ordered in-month -> eligible';
 
   -- ── D. create_order waives the fee (real checkout) ──────────────────
@@ -194,7 +229,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
-  v := public.referral_status();
+  v := t941x.status();
   ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941G: flag off -> not eligible';
   SELECT public.create_order(t.m_id,
     jsonb_build_array(jsonb_build_object('product_id', t.p_id, 'quantity', 1)),
@@ -212,7 +247,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
-  v := public.referral_status();
+  v := t941x.status();
   ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941G: flag back on, week already used -> still not eligible this week';
 
   -- ── E. window cases (separate inviters, direct rows) ───────────────
@@ -227,7 +262,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter3_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter3_id, 'role', 'authenticated')::text, true);
-  v := public.referral_status();
+  v := t941x.status();
   ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941E: a pre-joining order must not count';
   -- E2: invitee4 ordered in-month, but 40 days after joining -> window over.
   -- Fixture rows as service_role (see C).
@@ -240,7 +275,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter4_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter4_id, 'role', 'authenticated')::text, true);
-  v := public.referral_status();
+  v := t941x.status();
   ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941E: window over after 30 days';
   -- E3: invitee2b joined 40 days ago and ordered 35 days after joining.
   -- Fixture rows as service_role (see C).
@@ -257,7 +292,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter2_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter2_id, 'role', 'authenticated')::text, true);
-  v := public.referral_status();
+  v := t941x.status();
   ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941E: a late invitee order must not unlock the benefit';
 
   -- ── H. RLS: invitee1 cannot read the inviter's referral rows ───────
@@ -285,10 +320,10 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter5_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter5_id, 'role', 'authenticated')::text, true);
-  v_code2 := public.get_or_create_referral_code();
+  v_code2 := t941x.code();
   PERFORM set_config('request.jwt.claim.sub', t.invitee5_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.invitee5_id, 'role', 'authenticated')::text, true);
-  v := public.register_referral(v_code2);
+  v := t941x.register(v_code2);
   ASSERT (v->>'ok')::boolean, '941F: inviter5 registration must succeed';
   -- Fixture row as service_role (see C): no direct authenticated INSERT
   -- into orders passes RLS in the live schema (user_id = auth.uid() is
@@ -313,7 +348,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter5_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter5_id, 'role', 'authenticated')::text, true);
-  v := public.referral_status();
+  v := t941x.status();
   ASSERT (v->>'invite_count')::int = 1, '941F: inviter5 has one invitee';
   ASSERT (v->>'eligible')::boolean IS NOT TRUE, '941F: past 50 is never eligible';
 
@@ -335,7 +370,7 @@ DO $$ DECLARE t record; v jsonb; v_code text; v_code2 text; v_ok boolean;
   PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', t.inviter_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', t.inviter_id, 'role', 'authenticated')::text, true);
-  v := public.referral_status();
+  v := t941x.status();
   ASSERT (v->>'eligible')::boolean IS NOT TRUE,
     '941J: with the arming row false the inviter must not be eligible, even with the kill-switch on';
   SELECT public.create_order(t.m_id,

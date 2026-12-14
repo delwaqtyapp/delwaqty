@@ -1,7 +1,7 @@
 -- Run after migration 648. Fixtures rolled back.
 --   A. a region-scoped grant counts only inside its region (and descendants);
 --      an unscoped grant counts everywhere; no region given = any row counts.
---   B. get_admin_permissions for the owner returns the full 49-code vocabulary.
+--   B. get_admin_permissions for the owner returns the full 50-code vocabulary.
 --   C. the owner passes has_permission for every valid code.
 BEGIN;
 
@@ -63,8 +63,8 @@ BEGIN
   -- B/C. owner
   PERFORM pg_temp.as_user(o);
   j := public.get_admin_permissions(o);
-  IF jsonb_array_length(j->'effective') <> 49 THEN
-    RAISE EXCEPTION '648 B: owner effective set must be all 49 codes, got %', jsonb_array_length(j->'effective');
+  IF jsonb_array_length(j->'effective') <> 50 THEN
+    RAISE EXCEPTION '648 B: owner effective set must be all 50 codes, got %', jsonb_array_length(j->'effective');
   END IF;
   FOR code IN SELECT jsonb_array_elements_text(j->'effective') LOOP
     IF NOT public._valid_permission(code) THEN

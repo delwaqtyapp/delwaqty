@@ -111,6 +111,14 @@ apply_chain() {
   # Numeric order, one transaction per file, the same batch the production applier
   # writes. It refuses to run without pglast, because the transaction-control check
   # is a parse of each file rather than a scan of its text.
+  #
+  # plpgsql.check_asserts is forced on for the apply, not inherited. It defaults to on,
+  # but a default is a property of the PostgreSQL build and of today's role settings,
+  # not of this repository, and a migration whose postchecks are ASSERT statements
+  # would then report success having verified nothing. The test step forces it the same
+  # way (ci.yml, PGOPTIONS), and supabase/tests/000_check_asserts_control_test.sql
+  # fails there if the forcing stops taking effect.
+  export PGOPTIONS="${PGOPTIONS:+$PGOPTIONS }-c plpgsql.check_asserts=on"
   python3 tool/apply_migration_chain.py --target "$DB_URL"
 }
 

@@ -68,14 +68,17 @@ BEGIN
   END IF;
 
   -- The rate buckets must not count reversed commission either. Same fixture
-  -- family, different day: one settled row at the provider rate 7, one reversed at
+  -- family, different day: one settled driver-leg row at 7, one reversed at
   -- 7 and one reversed at the merchant rate 3, so the 7% bucket is 7 and the 3%
-  -- bucket is 0 only if the reversal is out of both.
+  -- bucket is 0 only if the reversal is out of both. (1352: buckets classify
+  -- by leg -- reference_type -- not by the rate the row was priced at, so the
+  -- settled row is an order_driver row; as an 'order' row it would be a
+  -- merchant leg whatever its rate.)
   INSERT INTO public.platform_commissions
     (member_id,reference_type,reference_id,gross_amount,commission_rate,
      commission_amount,net_amount,currency,status,created_at)
   VALUES
-    (v_owner,'order',    gen_random_uuid(),100,7, 7, 93,'EGP','settled', '2001-02-04 12:00:00+00'),
+    (v_owner,'order_driver', gen_random_uuid(),100,7, 7, 93,'EGP','settled', '2001-02-04 12:00:00+00'),
     (v_owner,'pos_sale', gen_random_uuid(),110,7,11, 99,'EGP','reversed','2001-02-04 12:00:00+00'),
     (v_owner,'pos_sale', gen_random_uuid(), 30,3, 3, 27,'EGP','reversed','2001-02-04 12:00:00+00');
 

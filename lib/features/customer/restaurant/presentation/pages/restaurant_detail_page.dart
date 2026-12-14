@@ -706,6 +706,14 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
     BuildContext context,
     AppLocalizations l10n,
   ) {
+    // No active zones: no section at all. An orphan "delivery zones"
+    // header over an empty card reads as unavailable delivery, which
+    // the server fallback contradicts. Loading keeps the shell so the
+    // layout does not jump when zones arrive.
+    final zones = ref.watch(deliveryZonesProvider(widget.merchantId));
+    if (zones.hasError || (zones.hasValue && zones.value!.isEmpty)) {
+      return const SizedBox.shrink();
+    }
     return GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

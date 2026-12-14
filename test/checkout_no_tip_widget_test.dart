@@ -20,9 +20,9 @@ void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
-    // Unreachable on purpose: fee providers fail fast and the page falls
-    // back to the cart's own delivery fee (same harness as
-    // checkout_multi_store_summary_test).
+    // Unreachable on purpose: every other provider fails fast, and the
+    // fee quote is overridden with the 10 EGP create_order charges in
+    // this scenario (same harness as checkout_multi_store_summary_test).
     await Supabase.initialize(url: 'http://127.0.0.1:1', anonKey: 'anon');
   });
 
@@ -31,8 +31,9 @@ void main() {
       ProviderScope(
         overrides: [
           authStateProvider.overrideWith(_FakeAuth.new),
-          userLocationProvider.overrideWith(_NoLocation.new),
+          userLocationProvider.overrideWith(_FixedLocation.new),
           cartProvider.overrideWith(_OneCart.new),
+          deliveryFeeQuoteProvider.overrideWith((ref, quote) async => 10),
           multiStoreCartEnabledProvider.overrideWith((_) async => true),
           persistedCheckoutGroupIdProvider.overrideWith((_) async => null),
         ],
@@ -77,9 +78,13 @@ class _FakeAuth extends AuthStateNotifier {
   AuthState build() => const AuthState.unauthenticated();
 }
 
-class _NoLocation extends UserLocationNotifier {
+class _FixedLocation extends UserLocationNotifier {
   @override
-  Future<UserLocation?> build() async => null;
+  Future<UserLocation?> build() async => const UserLocation(
+    latitude: 30.0,
+    longitude: 31.0,
+    detailedAddress: '1 Test St',
+  );
 }
 
 class _OneCart extends CartNotifier {

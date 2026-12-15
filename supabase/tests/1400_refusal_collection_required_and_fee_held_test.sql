@@ -77,8 +77,8 @@ BEGIN
     VALUES (fin, 'reverse_captain_compensation', fin);
   -- 675's scope: an admin sees a customer only inside an assigned region, so
   -- the fixture states the region it is testing against
-  INSERT INTO public.regions(id, name, level) VALUES (gen_random_uuid(), 'Held Fee Region', 'city')
-  RETURNING id INTO v_region;
+  v_region := gen_random_uuid();
+  INSERT INTO public.regions(id, code, name_ar, type) VALUES (v_region, 'fx1400-' || v_region::text, 'منطقة اختبار', 'city');
   UPDATE public.users SET region_id = v_region WHERE id = cu;
   INSERT INTO public.admin_management(admin_id, level, parent_admin_id) VALUES (fin, 'admin', NULL);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, assigned_by) VALUES (fin, v_region, fin);

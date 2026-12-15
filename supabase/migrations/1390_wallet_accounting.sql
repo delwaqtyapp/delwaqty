@@ -141,7 +141,10 @@ BEGIN
     -- 'platform_coupon' is 1168's, added after 851, and 1168 has a production row, so the live
     -- CHECK there allows it. Without both, this guard refuses a database it could fix.
     ('public.merchant_cash_ledger',       'kind',       ARRAY['stop_remittance_shortfall','guarantee_payout','customer_refusal','merchant_borne_excess','adjust','payout','gift_cover','platform_coupon']),
-    ('public.merchant_commission_ledger', 'kind',       ARRAY['topup','commission','delivery_commission','commission_reversal','delivery_commission_reversal','adjust']),
+    -- 1398: 'refusal_delivery_fee' and its reversal are 1398's merchant kinds, added to
+    -- the kind CHECK after this list was written; 1398 decided their bucket itself - a
+    -- refusal fee is merchant dues, which is this ledger's constant bucket below.
+    ('public.merchant_commission_ledger', 'kind',       ARRAY['topup','commission','delivery_commission','commission_reversal','delivery_commission_reversal','adjust','refusal_delivery_fee','refusal_delivery_fee_reversal']),
     -- 1390: 'refusal_fee' is 1339's, added to the type CHECK after 1285's list was written;
     -- 1339 decided its bucket itself - the captain holds the cash, so it lands in 'earnings'
     -- through the generated column's ELSE branch below, which is the branch 851 wrote.

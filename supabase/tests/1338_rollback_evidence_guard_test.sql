@@ -9,11 +9,15 @@
 -- dead code. The guard now counts only true evidence: a verified arrival,
 -- or a recorded acceptance/arrival distance or position.
 --
--- This file runs the rollbacks in chain order (1386 first - it patches
--- both refusal bodies this chain installs, and its rollback restores the
--- 1384 bodies; then 1384, whose rollback restores the bodies 1339's
--- rollback pins; then 1339, whose doors and views sit on 1338's table;
--- then 1338) against a database whose only ride carries
+-- This file runs the rollbacks in chain order (1401 first - it widens
+-- the refund helper 1398 spliced; then 1400, whose refusing route and
+-- hold trigger sit on 1398's incident rows; then 1399's collector; then
+-- 1398, whose rollback restores the captain bodies 1386's rollback
+-- pins; then 1386, which patches both refusal bodies this chain
+-- installs and whose rollback restores the 1384 bodies; then 1384,
+-- whose rollback restores the bodies 1339's rollback pins; then 1339,
+-- whose doors and views sit on 1338's table; then 1338) against a
+-- database whose only ride carries
 -- the column defaults: verified false, no distances, no positions. That
 -- ride is the counter-case: with the old guard the 1338 rollback refuses
 -- here and this file fails; with the fixed guard the undo completes. The
@@ -69,10 +73,17 @@ BEGIN
     '1338 H6: the acknowledgement door is missing before the rollback';
 END $$;
 
--- ── the rollbacks, run for real, newest first: 1386's body patches
--- (its rollback restores the refusal body to the 1339-era pin 1339's
--- rollback expects), then 1384's deadline layer (its rollback restores
--- the 1339 bodies), then 1339's doors and views, then 1338 ──
+-- ── the rollbacks, run for real, newest first: 1401's helper widening,
+-- 1400's refusing route and hold trigger, 1399's collector, then 1398
+-- (its rollback restores the captain bodies to the 1386 pins 1386's
+-- rollback expects), then 1386's body patches (its rollback restores
+-- the refusal body to the 1339-era pin 1339's rollback expects), then
+-- 1384's deadline layer (its rollback restores the 1339 bodies), then
+-- 1339's doors and views, then 1338 ──
+\i supabase/rollback/1401_order_refund_credited_counts_remainders_rollback.sql
+\i supabase/rollback/1400_refusal_collection_required_and_fee_held_rollback.sql
+\i supabase/rollback/1399_pay_my_delivery_debt_rollback.sql
+\i supabase/rollback/1398_refusal_debt_and_reversal_rollback.sql
 \i supabase/rollback/1386_captain_fee_server_flags_rollback.sql
 \i supabase/rollback/1384_merchant_penalty_ack_timeout_escalation_rollback.sql
 \i supabase/rollback/1339_merchant_penalty_collection_and_refusal_earning_type_rollback.sql

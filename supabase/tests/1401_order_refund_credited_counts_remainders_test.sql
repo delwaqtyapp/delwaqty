@@ -45,6 +45,9 @@ UNION ALL SELECT t.merch, t.merch::text||'@example.invalid', '1401 merchant', 'm
 UNION ALL SELECT t.drv,   t.drv::text||'@example.invalid',   '1401 captain', 'driver' FROM _t1401 t
 ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 
+INSERT INTO public.drivers (id, user_id, full_name)
+SELECT t.drv, t.drv, '1401 captain' FROM _t1401 t;
+
 INSERT INTO public.wallets (user_id, balance)
 SELECT t.cust, 0 FROM _t1401 t
 UNION ALL SELECT t.other, 0 FROM _t1401 t;

@@ -546,7 +546,7 @@ SELECT is(public._merchant_lock_state((SELECT m3 FROM zz1398_shops)) ->> 'state'
   'and the fee-only shop is open, not locked by a clock the fee started');
 SELECT is((public._merchant_lock_state((SELECT m3 FROM zz1398_shops)) ->> 'refusal_fee_debt')::numeric,
   15::numeric, 'while the fee it owes is reported as its own number');
-SELECT public._mwallet_post((SELECT m4 FROM zz1398_shops), 'commission', 15, NULL, 'fixture topup', NULL);
+SELECT public._mwallet_post((SELECT m4 FROM zz1398_shops), 'topup', 15, NULL, 'fixture topup', NULL);
 SELECT public._mwallet_post((SELECT m4 FROM zz1398_shops), 'commission', -15, NULL, 'fixture commission to zero', NULL);
 SELECT ok((SELECT grace_started_at FROM public.merchant_commission_accounts
             WHERE merchant_id = (SELECT m4 FROM zz1398_shops)) IS NOT NULL,

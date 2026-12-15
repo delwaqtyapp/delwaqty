@@ -209,9 +209,9 @@
 -- pre-image fingerprint exactly, so the splice changed its spans and
 -- nothing else.
 --   _mwallet_post(uuid,text,numeric,uuid,text,uuid)
---     2617/1efecabc2a9c4bda00f9a03e1f46a742 -> 3550/45ebc23b3124af5dc5632fc2505a035c
+--     2617/1efecabc2a9c4bda00f9a03e1f46a742 -> 3580/c88cd040e989ced7d81183dcc744e01a
 --   _merchant_lock_state(uuid)
---     1397/373651da47253357489c074eeb3a9b53 -> 2240/c134833bd5d8e4bbad5cab63a4cb86c4
+--     1397/373651da47253357489c074eeb3a9b53 -> 2238/4a528018769eb89205156912a24dd42e
 --   _order_refund_credited(uuid)
 --     436/9a3a54bb13455022110507f3ce219a40 -> 682/af5c97a01966df15d9793182d3bc2a4a
 --   captain_report_customer_refused(uuid,text)
@@ -330,16 +330,18 @@ BEGIN
      AND contype = 'c'
      AND pg_get_constraintdef(oid) LIKE '%delivery_commission_reversal%';
   -- Fail closed on a kind set this file did not measure: the live check is
-  -- 533's six kinds, or this file's eight on a re-apply. Anything else is a
-  -- body of rules another lane wrote, and widening it by replacement would
-  -- silently drop its kinds.
+  -- 533's six kinds, this file's eight on a re-apply, or the subset this
+  -- file's rollback retains when refusal rows survive it (the six plus the
+  -- refusal kinds that have rows). Anything else is a body of rules
+  -- another lane wrote, and widening it by replacement would silently
+  -- drop its kinds.
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conrelid = 'public.merchant_commission_ledger'::regclass
                     AND contype = 'c'
                     AND pg_get_constraintdef(oid) LIKE '%delivery_commission_reversal%'
-                    AND (pg_get_constraintdef(oid) NOT LIKE '%refusal_delivery_fee%'
-                         OR pg_get_constraintdef(oid) LIKE '%refusal_delivery_fee_reversal%')) THEN
-    RAISE EXCEPTION '1398: the merchant ledger kind check is neither the live six kinds nor this file''s eight; refusing to replace it';
+                    AND (pg_get_constraintdef(oid) NOT LIKE '%refusal%'
+                         OR pg_get_constraintdef(oid) LIKE '%refusal_delivery_fee%')) THEN
+    RAISE EXCEPTION '1398: the merchant ledger kind check is neither the live six kinds, this file''s eight, nor a rollback-retained subset of them; refusing to replace it';
   END IF;
   EXECUTE format('ALTER TABLE public.merchant_commission_ledger DROP CONSTRAINT %I', v_con);
 END
@@ -378,7 +380,7 @@ BEGIN
   IF v_src IS NULL THEN
     RAISE EXCEPTION '1398: _mwallet_post is missing (533 not applied)';
   END IF;
-  IF length(v_src) = 3550 AND md5(v_src) = '45ebc23b3124af5dc5632fc2505a035c' THEN
+  IF length(v_src) = 3580 AND md5(v_src) = 'c88cd040e989ced7d81183dcc744e01a' THEN
     RAISE NOTICE '1398: _mwallet_post already reads the commission-only balance';
     RETURN;
   END IF;
@@ -421,7 +423,7 @@ BEGIN
   v_cbal := v_new + COALESCE(v_refusal, 0);
   UPDATE public.merchant_commission_accounts SET
     balance = v_new,
-    grace_started_at = CASE WHEN (v_cbal < 0 OR (v_cbal = 0 AND COALESCE(v_refusal, 0) = 0)) AND grace_started_at IS NULL THEN now()
+    grace_started_at = CASE WHEN v_new <= 0 AND grace_started_at IS NULL AND (v_cbal < 0 OR (v_cbal = 0 AND COALESCE(v_refusal, 0) = 0)) THEN now()
                             WHEN v_cbal > 0 AND v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,$n2$);
   IF (length(v_new) - length(replace(v_new, $o3$    grace_hours_at_start = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN public._resolve_grace_hours('merchant', p_merchant, public._merchant_region(p_merchant))
                                 WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END,
@@ -435,17 +437,17 @@ BEGIN
   v_new := replace(v_new, $o3$    grace_hours_at_start = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN public._resolve_grace_hours('merchant', p_merchant, public._merchant_region(p_merchant))
                                 WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END,
     locked_at = CASE WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
-    override_until = CASE WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,$o3$, $n3$    grace_hours_at_start = CASE WHEN (v_cbal < 0 OR (v_cbal = 0 AND COALESCE(v_refusal, 0) = 0)) AND grace_started_at IS NULL THEN public._resolve_grace_hours('merchant', p_merchant, public._merchant_region(p_merchant))
+    override_until = CASE WHEN v_new > 0 AND v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,$o3$, $n3$    grace_hours_at_start = CASE WHEN v_new <= 0 AND grace_started_at IS NULL AND (v_cbal < 0 OR (v_cbal = 0 AND COALESCE(v_refusal, 0) = 0)) THEN public._resolve_grace_hours('merchant', p_merchant, public._merchant_region(p_merchant))
                                 WHEN v_cbal > 0 AND v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END,
     locked_at = CASE WHEN v_cbal > 0 AND v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
     override_until = CASE WHEN v_cbal > 0 AND v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,$n3$);
   EXECUTE v_new;
   SELECT rtrim(p.prosrc, E'\n') INTO v_src FROM pg_proc p
    WHERE p.oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure;
-  IF length(v_src) IS DISTINCT FROM 3550 OR md5(v_src) IS DISTINCT FROM '45ebc23b3124af5dc5632fc2505a035c' THEN
+  IF length(v_src) IS DISTINCT FROM 3580 OR md5(v_src) IS DISTINCT FROM 'c88cd040e989ced7d81183dcc744e01a' THEN
     RAISE EXCEPTION '1398: _mwallet_post did not take the commission-only clock (found % / %)', length(v_src), md5(v_src);
   END IF;
-  v_new := replace(v_src, $n3$    grace_hours_at_start = CASE WHEN (v_cbal < 0 OR (v_cbal = 0 AND COALESCE(v_refusal, 0) = 0)) AND grace_started_at IS NULL THEN public._resolve_grace_hours('merchant', p_merchant, public._merchant_region(p_merchant))
+  v_new := replace(v_src, $n3$    grace_hours_at_start = CASE WHEN v_new <= 0 AND grace_started_at IS NULL AND (v_cbal < 0 OR (v_cbal = 0 AND COALESCE(v_refusal, 0) = 0)) THEN public._resolve_grace_hours('merchant', p_merchant, public._merchant_region(p_merchant))
                                 WHEN v_cbal > 0 AND v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END,
     locked_at = CASE WHEN v_cbal > 0 AND v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
     override_until = CASE WHEN v_cbal > 0 AND v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,$n3$, $o3$    grace_hours_at_start = CASE WHEN v_new <= 0 AND grace_started_at IS NULL THEN public._resolve_grace_hours('merchant', p_merchant, public._merchant_region(p_merchant))
@@ -467,7 +469,7 @@ BEGIN
   v_cbal := v_new + COALESCE(v_refusal, 0);
   UPDATE public.merchant_commission_accounts SET
     balance = v_new,
-    grace_started_at = CASE WHEN (v_cbal < 0 OR (v_cbal = 0 AND COALESCE(v_refusal, 0) = 0)) AND grace_started_at IS NULL THEN now()
+    grace_started_at = CASE WHEN v_new <= 0 AND grace_started_at IS NULL AND (v_cbal < 0 OR (v_cbal = 0 AND COALESCE(v_refusal, 0) = 0)) THEN now()
                             WHEN v_cbal > 0 AND v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,$n2$, $o2$  SELECT unlock_buffer INTO v_buf FROM public.merchant_wallet_settings WHERE id = 1;
   UPDATE public.merchant_commission_accounts SET
     balance = v_new,
@@ -552,7 +554,7 @@ BEGIN
   IF v_src IS NULL THEN
     RAISE EXCEPTION '1398: _merchant_lock_state is missing (533 not applied)';
   END IF;
-  IF length(v_src) = 2240 AND md5(v_src) = 'c134833bd5d8e4bbad5cab63a4cb86c4' THEN
+  IF length(v_src) = 2238 AND md5(v_src) = '4a528018769eb89205156912a24dd42e' THEN
     RAISE NOTICE '1398: _merchant_lock_state already excludes refusal fees from the lock debt';
     RETURN;
   END IF;
@@ -611,8 +613,9 @@ BEGIN
     RAISE EXCEPTION '1398: _merchant_lock_state span 2 (zero-debt grace branch) does not appear exactly once - body drifted';
   END IF;
   v_new := replace(v_new, $o2$  ELSIF a.balance > 0 THEN
-    v_state := 'grace'; -- zero debt never locks, whatever the buffer says$o2$, $n2$  ELSIF a.balance + COALESCE(v_refusal_debt, 0) > 0
-     OR (a.balance + COALESCE(v_refusal_debt, 0) = 0 AND COALESCE(v_refusal_debt, 0) > 0) THEN
+    v_state := 'grace'; -- zero debt never locks, whatever the buffer says$o2$, $n2$  ELSIF a.balance > 0 THEN
+    v_state := 'grace';
+  ELSIF a.balance + COALESCE(v_refusal_debt, 0) >= 0 AND COALESCE(v_refusal_debt, 0) > 0 THEN
     v_state := 'grace'; -- zero commission debt never locks; a refusal fee alone is not commission debt$n2$);
   IF (length(v_new) - length(replace(v_new, $o3$  RETURN jsonb_build_object('state', v_state, 'balance', a.balance, 'debt', v_debt,
     'grace_ends_at', v_end, 'debt_cap', v_cap, 'grace_hours', v_grace, 'episode_start', a.grace_started_at);$o3$, ''))) <> length($o3$  RETURN jsonb_build_object('state', v_state, 'balance', a.balance, 'debt', v_debt,
@@ -627,7 +630,7 @@ BEGIN
   EXECUTE v_new;
   SELECT rtrim(p.prosrc, E'\n') INTO v_src FROM pg_proc p
    WHERE p.oid = 'public._merchant_lock_state(uuid)'::regprocedure;
-  IF length(v_src) IS DISTINCT FROM 2240 OR md5(v_src) IS DISTINCT FROM 'c134833bd5d8e4bbad5cab63a4cb86c4' THEN
+  IF length(v_src) IS DISTINCT FROM 2238 OR md5(v_src) IS DISTINCT FROM '4a528018769eb89205156912a24dd42e' THEN
     RAISE EXCEPTION '1398: _merchant_lock_state did not take the commission-only debt (found % / %)', length(v_src), md5(v_src);
   END IF;
   v_new := replace(v_src, $n3$  RETURN jsonb_build_object('state', v_state, 'balance', a.balance, 'debt', v_debt,
@@ -635,8 +638,9 @@ BEGIN
     'episode_start', a.grace_started_at,
     'refusal_fee_debt', COALESCE(v_refusal_debt, 0));$n3$, $o3$  RETURN jsonb_build_object('state', v_state, 'balance', a.balance, 'debt', v_debt,
     'grace_ends_at', v_end, 'debt_cap', v_cap, 'grace_hours', v_grace, 'episode_start', a.grace_started_at);$o3$);
-  v_new := replace(v_new, $n2$  ELSIF a.balance + COALESCE(v_refusal_debt, 0) > 0
-     OR (a.balance + COALESCE(v_refusal_debt, 0) = 0 AND COALESCE(v_refusal_debt, 0) > 0) THEN
+  v_new := replace(v_new, $n2$  ELSIF a.balance > 0 THEN
+    v_state := 'grace';
+  ELSIF a.balance + COALESCE(v_refusal_debt, 0) >= 0 AND COALESCE(v_refusal_debt, 0) > 0 THEN
     v_state := 'grace'; -- zero commission debt never locks; a refusal fee alone is not commission debt$n2$, $o2$  ELSIF a.balance > 0 THEN
     v_state := 'grace'; -- zero debt never locks, whatever the buffer says$o2$);
   v_new := replace(v_new, $n1$  v_grace integer; v_cap numeric; v_debt numeric; v_end timestamptz; v_state text;
@@ -2624,7 +2628,7 @@ BEGIN
   -- answers read the ledger (a released fee reads as paid).
   IF (SELECT md5(rtrim(p.prosrc, E'\n')) FROM pg_proc p
        WHERE p.oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure)
-       IS DISTINCT FROM '45ebc23b3124af5dc5632fc2505a035c' THEN
+       IS DISTINCT FROM 'c88cd040e989ced7d81183dcc744e01a' THEN
     RAISE EXCEPTION '1398 postcheck: _mwallet_post is not at its post-image';
   END IF;
   IF position('v_cbal = 0 AND COALESCE(v_refusal, 0) = 0' in
@@ -2634,7 +2638,7 @@ BEGIN
   END IF;
   IF (SELECT md5(rtrim(p.prosrc, E'\n')) FROM pg_proc p
        WHERE p.oid = 'public._merchant_lock_state(uuid)'::regprocedure)
-       IS DISTINCT FROM 'c134833bd5d8e4bbad5cab63a4cb86c4' THEN
+       IS DISTINCT FROM '4a528018769eb89205156912a24dd42e' THEN
     RAISE EXCEPTION '1398 postcheck: _merchant_lock_state is not at its post-image';
   END IF;
   IF (SELECT md5(rtrim(p.prosrc, E'\n')) FROM pg_proc p

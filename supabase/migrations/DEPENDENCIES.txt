@@ -509,3 +509,13 @@
 # _notify_user, whose idempotency key makes a repeat sweep a no-op. Number
 # issued by the acting DB keeper 2026-12-15 (#1933 comment 7729442133).
 1395 requires 489 533 907
+
+# 1396 mirrors the till's BrandTerms into the server name check:
+# _medicine_name_match (1355) learns the 165 brand terms whole-word
+# or glued to strength digits, spliced on the dual-sourced pin
+# (production and the 1355 chain agree byte-identically at cc34fa0c),
+# with the 1366/1382 definition bodies re-asserted in its postcheck
+# and a backfill flagging rows the brand-inclusive definition
+# catches. Number issued by the acting DB keeper 2026-12-15 (#1933
+# comment 7733162555).
+1396 requires 1355 1366 1382

@@ -41,7 +41,7 @@ BEGIN
     '1391: the NOT CLEARABLE rows are not the two rows 1140 wrote';
   -- Both directions against the live body: a seeded code the body cannot raise is a stale
   -- row, and a raised literal with no row is the silence this re-cut exists to close.
-  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.pos_create_sale(jsonb)');
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)');
   SELECT string_agg(distinct c.code, ', ') INTO v_bad
     FROM public.cashier_refusal_clearing c
    WHERE c.entry = 'pos_create_sale' AND position(c.code in v_src) = 0;
@@ -91,7 +91,7 @@ DECLARE
   v_src text;
   v_bad text;
 BEGIN
-  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.pos_create_sale(jsonb)');
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)');
   SELECT string_agg(distinct m[1], ', ') INTO v_bad
     FROM regexp_matches(v_src, 'RAISE EXCEPTION ''([A-Z][A-Z0-9_]*)''', 'g') m
    WHERE m[1] NOT IN (SELECT code FROM public.cashier_refusal_clearing WHERE entry = 'pos_create_sale');

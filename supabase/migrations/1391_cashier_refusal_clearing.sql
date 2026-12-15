@@ -106,6 +106,11 @@ create policy cashier_refusal_clearing_read on public.cashier_refusal_clearing
 
 revoke all on public.cashier_refusal_clearing from public;
 revoke all on public.cashier_refusal_clearing from anon;
+-- 1391: authenticated is revoked whole before the one grant, so the table is born
+-- without the REFERENCES/TRIGGER default-ACL residue 1287 swept and the surface
+-- re-sweep numbered after this file re-sweeps;
+-- 1190 revoked only public and anon and left the residue to 1287.
+revoke all on public.cashier_refusal_clearing from authenticated;
 grant select on public.cashier_refusal_clearing to authenticated;
 
 insert into public.cashier_refusal_clearing (code, entry, clears_with, clears_with_rpc, note) values
@@ -200,7 +205,7 @@ begin
 
   select count(*) into v_count
     from public.cashier_refusal_clearing where entry = 'pos_create_sale';
-  if v_count <> 13 then
+  if v_count <> 15 then
     raise exception '1391: expected 15 seeded codes for pos_create_sale (13 from 1140, 2 pharmacy rows from 1355), found %', v_count;
   end if;
 end $guard$;
@@ -219,7 +224,7 @@ begin
   end if;
 
   select count(*) into v_rows from public.cashier_refusal_clearing where entry = 'pos_create_sale';
-  if v_rows <> 13 then
+  if v_rows <> 15 then
     raise exception '1391 postcheck: expected 15 rows for pos_create_sale, found %', v_rows;
   end if;
 
@@ -247,9 +252,9 @@ begin
   -- And the codes have to be the codes the live body can raise, in both directions. 1349
   -- read one direction and left the other to a test; the seed then went stale in exactly
   -- the unread direction when 1355 added two codes. Both reads happen here now.
-  select prosrc into v_src from pg_proc where oid = to_regprocedure('public.pos_create_sale(jsonb)');
+  select prosrc into v_src from pg_proc where oid = to_regprocedure('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)');
   if v_src is null then
-    raise exception '1391 postcheck: pos_create_sale(jsonb) is missing, so the table describes a function that is not installed';
+    raise exception '1391 postcheck: pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid) is missing, so the table describes a function that is not installed';
   end if;
   select string_agg(c.code, ', ') into v_bad
     from public.cashier_refusal_clearing c

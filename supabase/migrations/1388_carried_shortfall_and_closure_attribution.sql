@@ -273,9 +273,12 @@ BEGIN
     RAISE EXCEPTION '1388 postcheck: driver_obligations.carried_at was not added';
   END IF;
 
-  IF position('carried_at' in pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '1388 postcheck: 1256''s carry insert does not stamp the marker, so every carried row would look like one the delivery created';
-  END IF;
+  -- The remittance-QR body is deliberately not asserted for the marker here. On the chain
+  -- 1289 already ran, so the carry insert this block's first draft looked for is gone from
+  -- that body - the primitive writes the carry and stamps carried_at itself - and asking the
+  -- QR body for the marker reports the chain's correct body as broken. The marker's writer
+  -- is asserted where it lives after this file's splices: the nine-argument primitive's
+  -- carried_at in section 7 below, and the QR body's hand-off of the carry id to it.
 
   -- The delivery-code body is deliberately not asserted by token here. On the chain 1286 is
   -- already applied, so every token in its refusal block is satisfied by the pre-image, and a
@@ -286,7 +289,7 @@ BEGIN
   -- inserted text reproduces the old body byte for byte, which is what keeps 1344's comparisons.
   -- The behaviour is proven in supabase/tests/1388_..._test.sql, in both worlds: the refusal fires
   -- for a carried shortfall, an ordinary obligation still settles, and the third run moves nothing.
-  RAISE NOTICE '1388: carried_at is present and 1256''s carry insert stamps it';
+  RAISE NOTICE '1388: carried_at is present; the marker''s writer is asserted in section 7, where the splices have run';
 END
 $post1286$;
 
@@ -792,9 +795,11 @@ REVOKE ALL ON FUNCTION public._749_settle_obligation(uuid, text, numeric, numeri
 
 
 -- ───────── 5. the thirteen splices, through the helper above ─────────────
--- 1289's own anchor and replacement text, in 1289's order with one exception: the kill-switch
--- settlement in captain_confirm_remittance_qr is spliced before the carry insert is removed from the
--- same body, because the removal's skip test is the settlement's marker. Each call is the same
+-- 1289's own anchor and replacement text, in 1289's order. The order matters for one pair:
+-- splice 9 removes the QR route's carry insert and its skip marker is the text splice 10
+-- installs, so the removal is evaluated before the settlement splice runs - run the other
+-- way, the settlement plants the marker in the same run and the removal then reads its own
+-- file's work as 1289's and skips, leaving the insert in place. Each call is the same
 -- three-state rule and the same exactness proof, so a body 1289 or 1344 or 1324 has already rewritten
 -- is either spliced correctly or refused, never overwritten.
 
@@ -924,17 +929,6 @@ PERFORM pg_temp._1388_splice(
              ELSE '{"kind":"insurance"}'::jsonb END);$n$,
     $m${"kind":"carried"}$m$);
 
--- 1289 splice 10 of 13
-PERFORM pg_temp._1388_splice(
-    'public.captain_confirm_remittance_qr(text)',
-    $o$        PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0);$o$,
-    $n$        -- The carry is not written here any more: this call mints its id and hands it over
-        -- with the amount, the primitive writes the carry, settles the row and then proves the row
-        -- it named is there, open, on this order and holding v_short.
-        PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0,
-          '{"kind":"carried"}'::jsonb, gen_random_uuid(), v_short);$n$,
-    $m$v_carry_total := v_carry_total + v_short$m$, $s$gen_random_uuid(), v_short$s$);
-
 -- 1289 splice 9 of 13
 PERFORM pg_temp._1388_splice(
     'public.captain_confirm_remittance_qr(text)',
@@ -950,6 +944,17 @@ PERFORM pg_temp._1388_splice(
         v_carry_total := v_carry_total + v_short;$o$,
     $n$        v_carry_total := v_carry_total + v_short;$n$,
     $m$gen_random_uuid(), v_short$m$);
+
+-- 1289 splice 10 of 13
+PERFORM pg_temp._1388_splice(
+    'public.captain_confirm_remittance_qr(text)',
+    $o$        PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0);$o$,
+    $n$        -- The carry is not written here any more: this call mints its id and hands it over
+        -- with the amount, the primitive writes the carry, settles the row and then proves the row
+        -- it named is there, open, on this order and holding v_short.
+        PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0,
+          '{"kind":"carried"}'::jsonb, gen_random_uuid(), v_short);$n$,
+    $m$v_carry_total := v_carry_total + v_short$m$, $s$gen_random_uuid(), v_short$s$);
 
 -- 1289 splice 11 of 13
 PERFORM pg_temp._1388_splice(
@@ -1006,6 +1011,15 @@ BEGIN
   END IF;
   IF position('IS NOT DISTINCT FROM ob.order_id' in v_def) = 0 THEN
     RAISE EXCEPTION '1289 PC: the carry assertion compares the order with an equality test, which checks nothing on the order-less arm';
+  END IF;
+  -- The QR route hands the carry to the primitive instead of writing it: the kill-switch
+  -- settlement mints the carry id and names the amount, and splice 9 removed the route's
+  -- own insert. Asserted here, after the splices, because before them the chain's body
+  -- already holds this text (1289 put it there) and production's does not - the assertion
+  -- certifies the state this file is responsible for leaving, in both worlds.
+  IF position('gen_random_uuid(), v_short' in
+       pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1289 PC: the remittance QR does not hand the primitive a carry id, so the kill-switch shortfall settles naming no carry';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='driver_obligations_shortfall_carry_fkey'
                   AND NOT condeferrable) THEN

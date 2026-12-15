@@ -463,9 +463,10 @@
 # 1390 re-carries 851's wallet bucket tags above the 1386 high-water (re-cut of 1347),
 # installing the 919/1285 final day bodies (order_direct_payments / direct_added) that
 # 1347 regressed to 851's; its kind lists are the chain-end sets (1168's platform_coupon
-# included) and its cancel-core splice anchors in 633's body. 837's two behaviours are
-# asserted in the bodies 881/1363 leave live, not installed.
-1390 requires 633 849 851 881 919 1168 1285
+# and 1339's refusal_fee included, the latter bucketed 'earnings' by 1339's own decision)
+# and its cancel-core splice anchors in 633's body. 837's two behaviours are asserted as
+# a precondition in the bodies 881/1363 leave live, not installed.
+1390 requires 633 849 851 881 919 1168 1285 1339
 # 1391 re-carries the cashier refusal table above the 1386 high-water (re-cut of
 # 1349): fifteen pos_create_sale rows - 1140's thirteen plus 1355's two pharmacy rows in
 # 1355's words - with a postcheck that reads the live body's RAISE literals in both

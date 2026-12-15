@@ -140,7 +140,10 @@ BEGIN
     -- CHECK there allows it. Without both, this guard refuses a database it could fix.
     ('public.merchant_cash_ledger',       'kind',       ARRAY['stop_remittance_shortfall','guarantee_payout','customer_refusal','merchant_borne_excess','adjust','payout','gift_cover','platform_coupon']),
     ('public.merchant_commission_ledger', 'kind',       ARRAY['topup','commission','delivery_commission','commission_reversal','delivery_commission_reversal','adjust']),
-    ('public.driver_earnings',            'type',       ARRAY['trip','bonus','tip','withdrawal','adjustment','cancellation_compensation']),
+    -- 1390: 'refusal_fee' is 1339's, added to the type CHECK after 1285's list was written;
+    -- 1339 decided its bucket itself - the captain holds the cash, so it lands in 'earnings'
+    -- through the generated column's ELSE branch below, which is the branch 851 wrote.
+    ('public.driver_earnings',            'type',       ARRAY['trip','bonus','tip','withdrawal','adjustment','cancellation_compensation','refusal_fee']),
     ('public.driver_commission_ledger',   'kind',       ARRAY['topup','commission','commission_reversal','adjust','trip_start_no_scan_penalty'])
   ) v(tbl, col, known) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint
@@ -733,7 +736,9 @@ $post$;
 -- ─────────── 837: the two behaviours, asserted and not installed ──────────
 -- Both are live on production through 881 and the files above it (see the header). This block
 -- refuses only if one of them is genuinely missing, which would mean the chain is not the chain
--- this file was written for.
+-- this file was written for. This block is a precondition on prior state, not a postcheck on
+-- this file's work: it installs nothing for 837, so its refusals name the missing predecessor
+-- and abort, the way a precondition does.
 DO $check837$
 DECLARE
   v_push   text;
@@ -743,14 +748,14 @@ BEGIN
   SELECT prosrc INTO v_push FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
   IF v_push IS NULL THEN
-    RAISE EXCEPTION '1390: cashier_sync_push(uuid,jsonb,uuid,text) is missing';
+    RAISE EXCEPTION '1390 aborted: cashier_sync_push(uuid,jsonb,uuid,text) is missing, so the chain this carrier was written against is not installed here; apply 837 first, or re-review the chain';
   END IF;
   -- 837's first change: a replayed shift_open corrects the opening float while the shift is open.
   IF position('SET opening_float = EXCLUDED.opening_float' in v_push) = 0 THEN
-    RAISE EXCEPTION '1390: cashier_sync_push does not correct a replayed shift opening float, so 837''s first change is not installed on this database and this carrier does not carry it';
+    RAISE EXCEPTION '1390 aborted: cashier_sync_push does not correct a replayed shift opening float, so 837''s first change is not installed on this database; this carrier asserts that prior state and does not carry it - apply 837 first, or re-review the chain';
   END IF;
   IF position('pos_shifts.opening_float IS DISTINCT FROM EXCLUDED.opening_float' in v_push) = 0 THEN
-    RAISE EXCEPTION '1390: cashier_sync_push updates the opening float without the open-shift and changed-value conditions, so a closed shift or an unchanged replay would be written';
+    RAISE EXCEPTION '1390 aborted: cashier_sync_push updates the opening float without the open-shift and changed-value conditions, so 837''s first change is not the body installed here; apply 837 first, or re-review the drift';
   END IF;
 
   SELECT prosrc INTO v_close5 FROM pg_proc
@@ -758,13 +763,13 @@ BEGIN
   SELECT prosrc INTO v_close6 FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
   IF v_close6 IS NULL THEN
-    RAISE EXCEPTION '1390: cashier_daily_close has no six-argument form, so 837''s second change is not installed on this database';
+    RAISE EXCEPTION '1390 aborted: cashier_daily_close has no six-argument form, so 837''s second change is not installed on this database; apply 837 first, or re-review the chain';
   END IF;
   IF v_close5 IS NOT NULL THEN
-    RAISE EXCEPTION '1390: both closes exist; 837 drops the five-argument one and no later file re-creates it';
+    RAISE EXCEPTION '1390 aborted: both closes exist, which is not a state 837 leaves - it drops the five-argument one and no later file re-creates it; re-review the chain before this carrier runs';
   END IF;
   IF position('p_opening_float' in v_close6) = 0 THEN
-    RAISE EXCEPTION '1390: the six-argument close does not take p_opening_float, so the till cannot send the figure it holds';
+    RAISE EXCEPTION '1390 aborted: the six-argument close does not take p_opening_float, so 837''s second change is not the body installed here; apply 837 first, or re-review the drift';
   END IF;
   RAISE NOTICE '1390: 837''s two changes are live (the shift_open correction and the six-argument close); this file installs nothing for them';
 END

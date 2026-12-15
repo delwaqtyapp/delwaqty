@@ -46,8 +46,11 @@ BEGIN
     '1388: the delivery code no longer settles an ordinary obligation';
 
   SELECT pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure) INTO v_qr;
-  ASSERT position('carried_at' in v_qr) > 0,
-    '1388: the carry insert does not stamp the marker';
+  -- The QR body holds no carry insert of its own after 1289: the primitive writes the
+  -- carry and stamps carried_at. What this body must not hold is the insert splice 9
+  -- removed, in either world.
+  ASSERT position('INSERT INTO public.driver_obligations (driver_id, order_id, merchant_id, kind, amount, owed_to, due_at, carried_at)' in v_qr) = 0,
+    '1388: the QR route still writes the carry itself beside the primitive';
   ASSERT position('gen_random_uuid(), v_short' in v_qr) > 0,
     '1388: the kill-switch branch does not hand the primitive a carry id';
   ASSERT position('v_carry_total := v_carry_total + v_short' in v_qr) > 0,
@@ -172,8 +175,11 @@ BEGIN
 
 
   SELECT pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure) INTO v_qr;
-  ASSERT position('carried_at' in v_qr) > 0,
-    '1388: the carrier did not stamp the carry insert';
+  -- The removal is the assertion the splice order can break: run splice 10 first and its
+  -- marker makes splice 9 read this file's own work as 1289's and skip, leaving the
+  -- insert in place. This is the line that fails on that ordering.
+  ASSERT position('INSERT INTO public.driver_obligations (driver_id, order_id, merchant_id, kind, amount, owed_to, due_at, carried_at)' in v_qr) = 0,
+    '1388: the carrier left the QR route writing the carry itself beside the primitive';
   ASSERT position('gen_random_uuid(), v_short' in v_qr) > 0,
     '1388: the carrier did not move the kill-switch carry into the primitive';
 

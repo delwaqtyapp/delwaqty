@@ -19,8 +19,12 @@
 -- close. Rolling back is therefore a deliberate return to that gap, not a
 -- return to a safe state. Held flags already written - the trigger's and
 -- the backfill's alike - stay on their incidents and stay releasable
--- through 1398's door, which this file does not own; the notice below
--- counts them, and no flag is cleared here.
+-- through 1398's door, which this file does not own: that door pays a
+-- held fee on an open or ordinarily-resolved incident, and a rejected
+-- refusal's fee is never held for it to refuse - 1398's reject door
+-- clears the hold and this file's backfill never re-holds a rejected
+-- row, marker included - so every flag the notice below counts names a
+-- fee the door can still pay. No flag is cleared here.
 --
 -- The routes that predate this file - the two-argument body, the boolean
 -- one, and 1398's four-argument wrapper - are not touched. This file did
@@ -29,7 +33,9 @@
 
 -- Held flags stay, counted out loud rather than cleared in silence: the
 -- trigger's holds and the backfill's holds alike remain on their incidents
--- and stay releasable through 1398's door, which this file does not own.
+-- and stay releasable through 1398's door, which this file does not own -
+-- open and ordinarily-resolved incidents alike, since that door pays
+-- both and refuses only a rejected refusal, whose fee is never held.
 -- Clearing them here would unhold fees captains are still owed; a fee
 -- already released carries no flag and is untouched either way.
 DO $r1400_notice$
@@ -38,7 +44,7 @@ BEGIN
   SELECT count(*) INTO v_held FROM public.delivery_incidents
    WHERE kind = 'customer_refused' AND refusal_fee_held;
   IF v_held > 0 THEN
-    RAISE NOTICE '1400 rollback: % held refusal fee(s) stay flagged on their incidents and releasable through admin_release_held_refusal_fee; this rollback unholds none of them', v_held;
+    RAISE NOTICE '1400 rollback: % held refusal fee(s) stay flagged on their incidents and releasable through admin_release_held_refusal_fee, which pays a held fee on an open or ordinarily-resolved incident (a rejected refusal''s fee is never held: the reject door clears the hold and the backfill never re-holds it); this rollback unholds none of them', v_held;
   END IF;
 END
 $r1400_notice$;

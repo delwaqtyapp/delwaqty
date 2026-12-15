@@ -136,6 +136,23 @@
 --   was not true": it voids the debt the refusal created and returns the
 --   merchant's charge. It NEVER touches the captain.
 --
+--   REJECTED IS TERMINAL AT THE ROW, NOT ONLY IN THE STATUS. The baseline
+--   resolve_delivery_incident (archive 146) closes an incident by flipping
+--   its status to 'resolved' and overwriting resolution, resolved_by and
+--   resolved_at; it refuses only an incident already resolved, so a
+--   rejected incident can be flipped to resolved by ordinary closure and
+--   every trace of the judgment that lives in those columns is washed
+--   away. The judgment therefore also lives in refusal_rejected_at, a
+--   marker this file owns and only the reject door writes: no baseline
+--   door writes it, so no status flip can wash it. Every money door in
+--   this file reads was-rejected as marker-set OR status='rejected' -
+--   the reason stamp and its effects move no money on such a row, the
+--   release door refuses its fee by name, and 1400's backfill never
+--   re-holds it. Ordinary resolution stays what the reject door already
+--   calls it: a closure that touches no refusal money, so a held fee on
+--   a resolved (never rejected) incident stays payable through the
+--   release door instead of stranding owed, listed and unpayable.
+--
 -- THE CAPTAIN'S FEE IS A GUARANTEE, NOT A LOAN
 --   The owner's rule: the captain is paid the delivery fee in full on
 --   every confirmed refusal, whatever the reason, and it is never
@@ -747,7 +764,28 @@ ALTER TABLE public.delivery_incidents
   ADD COLUMN IF NOT EXISTS merchant_disputed_at timestamptz,
   ADD COLUMN IF NOT EXISTS merchant_dispute_note text,
   ADD COLUMN IF NOT EXISTS refusal_fee_held boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS refusal_fee_held_reason text;
+  ADD COLUMN IF NOT EXISTS refusal_fee_held_reason text,
+  ADD COLUMN IF NOT EXISTS refusal_rejected_at timestamptz;
+
+-- The durable half of a rejection judgment. status='rejected' alone is
+-- washable: resolve_delivery_incident flips any non-resolved incident to
+-- 'resolved' and overwrites resolution/resolved_by/resolved_at (and the
+-- note, when one is passed), so a rejected refusal closed by ordinary
+-- resolution would read as never judged. This marker is written only by
+-- admin_reject_customer_refusal below and read by every money door in
+-- this file (and by 1400's backfill): marker set means the claim was
+-- judged false, whatever the status says now. No legacy backfill is
+-- owed: the reject door is new in this file and production held zero
+-- customer_refused rows at the pre-apply measure, so no rejected row
+-- predates the marker. The UPDATE under the comment is the belt for a
+-- re-apply over a state some other path left behind: a row already
+-- carrying status='rejected' could only have got it from this file's
+-- reject door, which stamps resolved_at with the judgment time.
+COMMENT ON COLUMN public.delivery_incidents.refusal_rejected_at IS
+  '1398: when admin_reject_customer_refusal judged this refusal false. The durable rejection marker: ordinary resolution flips status to resolved and overwrites resolution/resolved_by/resolved_at, but never this column, so a rejected refusal stays terminal for every money door after any status flip.';
+UPDATE public.delivery_incidents
+   SET refusal_rejected_at = coalesce(resolved_at, now())
+ WHERE status = 'rejected' AND refusal_rejected_at IS NULL;
 
 ALTER TABLE public.delivery_incidents DROP CONSTRAINT IF EXISTS delivery_incidents_refusal_reason_check;
 ALTER TABLE public.delivery_incidents ADD CONSTRAINT delivery_incidents_refusal_reason_check
@@ -1105,7 +1143,10 @@ $cap1398_boo$;
 --     the one remainder identity, and the ceiling guard travels with the code.
 --   * _refusal_reason_effects(uuid) is the trigger's body, lifted out so the RPC
 --     and the trigger share one implementation of the customer's debt and the
---     merchant's charge. The trigger keeps its place and calls it.
+--     merchant's charge. The trigger keeps its place and calls it. Both
+--     helpers refuse a rejected refusal themselves - marker or status -
+--     so the guard holds for the trigger, the wrapper, and any caller
+--     that arrives later, not only for the path that stamps the reason.
 --
 -- The doors compose in one order and only one. The boolean route first, because
 -- it is what cancels the order and refunds the part this path keeps the fee out
@@ -1126,6 +1167,8 @@ DECLARE
   v_fee numeric;
   v_reason text;
   v_collection text;
+  v_inc_status text;
+  v_rejected_at timestamptz;
   v_debt uuid;
   v_balance numeric;
   v_owner uuid;
@@ -1143,11 +1186,23 @@ BEGIN
   END IF;
   -- Only a door refusal recorded through the incident flow counts. A customer's
   -- own cancellation sets the same cancelled_by and owes nothing.
-  SELECT i.refusal_reason_code, i.refusal_fee_collection INTO v_reason, v_collection
+  SELECT i.refusal_reason_code, i.refusal_fee_collection, i.status, i.refusal_rejected_at
+    INTO v_reason, v_collection, v_inc_status, v_rejected_at
     FROM public.delivery_incidents i
    WHERE i.order_id = v_order.id AND i.kind = 'customer_refused'
    ORDER BY i.created_at
    LIMIT 1;
+  -- A refusal an admin judged false moves no money here, whatever reason
+  -- the row carries and whatever status it carries now. The marker is
+  -- what makes that survive ordinary resolution: resolve flips the
+  -- status to 'resolved' and overwrites the judgment columns, but never
+  -- refusal_rejected_at. Checking the status too covers a row rejected
+  -- before the marker could be read. This guard lives in the shared
+  -- effects, not only in the wrapper's stamp, so the orders trigger and
+  -- any future caller are refused by the same sentence.
+  IF v_rejected_at IS NOT NULL OR v_inc_status = 'rejected' THEN
+    RETURN;
+  END IF;
   IF v_reason IS NULL THEN
     -- No incident, or an incident with no reason. Either way the customer's
     -- word stands and nothing is owed.
@@ -1321,6 +1376,20 @@ BEGIN
   v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
   v_ceiling := round(coalesce(v_order.total_amount, 0), 2);
 
+  -- A refusal judged false tops nobody up. The customer keeps the refund
+  -- the cancellation already gave him (the goods, fee kept), the merchant
+  -- bears no charge for a claim that was not true, and the rejection -
+  -- not this door - is what already settled both sides. The marker is
+  -- read because ordinary resolution can flip a rejected incident's
+  -- status to 'resolved' without touching it.
+  IF EXISTS (SELECT 1 FROM public.delivery_incidents i
+              WHERE i.order_id = p_order_id AND i.kind = 'customer_refused'
+                AND (i.refusal_rejected_at IS NOT NULL OR i.status = 'rejected')) THEN
+    RETURN jsonb_build_object('ok', true, 'collected', false,
+                              'ceiling', v_ceiling, 'refunded', 0,
+                              'refusal_rejected', true);
+  END IF;
+
   -- Nothing was collected, so there is nothing to give back: the merchant still
   -- bears the fee, and the customer owes nothing because he never paid.
   IF v_order.payment_status NOT IN ('paid', 'refunded') THEN
@@ -1425,6 +1494,10 @@ DECLARE
   v_duplicate boolean := false;
   v_stamped boolean := false;
   v_stamped_id uuid;
+  v_inc_status text;
+  v_inc_rejected_at timestamptz;
+  v_stored_reason text;
+  v_was_rejected boolean := false;
 BEGIN
   -- A missing reason is not a reason to lose a fee, and this is the header's rule
   -- rather than a convenience: the rule must never charge anyone by omission, and the
@@ -1480,14 +1553,34 @@ BEGIN
 
   v_duplicate := coalesce((v_result ->> 'duplicate')::boolean, false);
 
+  -- Was this refusal already judged false? The marker answers even when
+  -- ordinary resolution has since flipped the status to 'resolved': the
+  -- baseline resolve door overwrites status, resolution and the resolver
+  -- columns, but never refusal_rejected_at. A judged-false report is
+  -- frozen - no stamp fills its reason, no collection answer is written
+  -- onto it, and none of its money runs below. The read here decides the
+  -- effects gate and the answer; the UPDATE guards under it decide the
+  -- writes themselves, so a rejection landing between this read and a
+  -- stamp still cannot be stamped over (the reject door holds the row
+  -- lock, and the stamp's WHERE re-reads the row it waited for).
+  SELECT i.status, i.refusal_rejected_at, i.refusal_reason_code
+    INTO v_inc_status, v_inc_rejected_at, v_stored_reason
+    FROM public.delivery_incidents i WHERE i.id = v_incident;
+  v_was_rejected := v_inc_rejected_at IS NOT NULL OR v_inc_status = 'rejected';
+
   -- A second tap answers the first report and does not rewrite its reason: the
   -- report is what it was. Only a report with no reason yet is stamped. The
   -- stamp is measured, not assumed: a reason that arrives on a retry is the
   -- moment its money becomes decidable, and the effects below run for it in
-  -- this same call instead of being skipped as a repeat.
+  -- this same call instead of being skipped as a repeat. A rejected report
+  -- is never stamped: filling its reason in would make a judged-false
+  -- claim decidable again, and its money - the merchant-fault top-up, the
+  -- merchant's charge, the customer's debt - would move on a claim an
+  -- admin already settled, with no door left to undo it.
   UPDATE public.delivery_incidents
      SET refusal_reason_code = v_reason
    WHERE id = v_incident AND refusal_reason_code IS NULL
+     AND status <> 'rejected' AND refusal_rejected_at IS NULL
   RETURNING id INTO v_stamped_id;
   v_stamped := v_stamped_id IS NOT NULL AND v_reason IS NOT NULL;
 
@@ -1501,7 +1594,8 @@ BEGIN
   UPDATE public.delivery_incidents
      SET refusal_fee_collection = CASE WHEN p_fee_collected THEN 'collected'
                                        ELSE 'not_collected' END
-   WHERE id = v_incident AND refusal_fee_collection = 'unrecorded';
+   WHERE id = v_incident AND refusal_fee_collection = 'unrecorded'
+     AND status <> 'rejected' AND refusal_rejected_at IS NULL;
 
   -- The gate's own sentence, so the admin who releases the fee reads why it was
   -- held rather than a generic "nobody asked". A duplicate answer sets no hold:
@@ -1512,14 +1606,18 @@ BEGIN
     UPDATE public.delivery_incidents
        SET refusal_fee_held = true,
            refusal_fee_held_reason = left(coalesce(v_door ->> 'reason', 'not at the door'), 300)
-     WHERE id = v_incident;
+     WHERE id = v_incident
+       AND status <> 'rejected' AND refusal_rejected_at IS NULL;
   END IF;
 
   -- A repeat tap that changed nothing above applies nothing twice; a repeat
   -- tap that stamped the reason applies that reason's money now. The effects
   -- are idempotent anyway (one debt row per order, one charge per order), and
   -- the merchant-fault door recomputes the cap rather than paying a fixed sum.
-  IF NOT v_duplicate OR v_stamped THEN
+  -- A rejected refusal runs neither door: its money was settled by the
+  -- rejection, and both helpers refuse it again on their own read, so this
+  -- gate is the wrapper's half of a guard that does not depend on it.
+  IF (NOT v_duplicate OR v_stamped) AND NOT v_was_rejected THEN
     IF v_reason IN ('short', 'wrong', 'damaged') THEN
       v_result := v_result || public._merchant_fault_refund(p_order_id);
     END IF;
@@ -1530,7 +1628,11 @@ BEGIN
   -- evaluated it: a duplicate tap that set no hold must not report one.
   SELECT i.refusal_fee_held INTO v_held FROM public.delivery_incidents i WHERE i.id = v_incident;
 
-  RETURN v_result || jsonb_build_object('refusal_reason_code', v_reason,
+  -- On a rejected refusal the answer names the reason on the record
+  -- (none was stamped), not the reason the retry carried in.
+  RETURN v_result || jsonb_build_object('refusal_reason_code',
+                                       CASE WHEN v_was_rejected THEN v_stored_reason
+                                            ELSE v_reason END,
                                        'captain_fee_held', v_held,
                                        'at_door', CASE WHEN v_door IS NULL THEN NULL
                                                        ELSE coalesce((v_door ->> 'at_door')::boolean, false) END);
@@ -1576,13 +1678,26 @@ BEGIN
   IF v_inc.kind <> 'customer_refused' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_REFUSAL', 'kind', v_inc.kind);
   END IF;
-  -- A refusal judged false is never paid, and an incident an admin already
-  -- closed by ordinary resolution is not reopened by this door: only an open
-  -- incident's held fee can be released. The status is named in the answer,
-  -- so a rejected fee refused here reads as the judgment it is, not as a
-  -- missing hold. (The reject door also clears the hold; this guard is what
-  -- refuses a hold written before that clearing existed.)
-  IF v_inc.status <> 'open' THEN
+  -- A refusal judged false is never paid, and the judgment is read from
+  -- the marker as well as the status: ordinary resolution flips a
+  -- rejected incident to 'resolved' and overwrites resolution and the
+  -- resolver columns, so status alone would let a washed rejection
+  -- through. The refusal names the judgment ('rejected'), not the
+  -- status the row happens to carry now, and it comes before NOT_HELD:
+  -- the reject door clears the hold, so a rejected fee refused here
+  -- reads as the judgment it is, not as a missing hold.
+  IF v_inc.refusal_rejected_at IS NOT NULL OR v_inc.status = 'rejected' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATUS', 'status', 'rejected');
+  END IF;
+  -- 'resolved' is an ordinary incident closure that touches no refusal
+  -- money - the reject door's own sentence - so a held fee it left
+  -- behind is still owed and still decidable here. Refusing it stranded
+  -- the fee owed, listed and unpayable, with no reopen door anywhere:
+  -- 1400's backfill holds resolved incidents on purpose, and an admin
+  -- closing a held incident by ordinary resolution before releasing it
+  -- stranded the same way. This door pays open and resolved alike; any
+  -- other status is refused by name.
+  IF v_inc.status NOT IN ('open', 'resolved') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATUS', 'status', v_inc.status);
   END IF;
   IF NOT v_inc.refusal_fee_held THEN
@@ -2142,12 +2257,17 @@ BEGIN
   IF v_inc.kind <> 'customer_refused' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_REFUSAL', 'kind', v_inc.kind);
   END IF;
-  -- 'rejected' is terminal. 'resolved' is an ordinary incident closure that
-  -- touches no refusal money, so a merchant dispute still active on a
-  -- resolved incident keeps its review path here: the dispute, the charge
-  -- and the absence of a reversal are what make the fee still decidable.
-  -- A resolved incident with no active dispute was decided by its closure.
-  IF v_inc.status = 'rejected'
+  -- 'rejected' is terminal, at the row and not only in the status: the
+  -- marker this door writes survives the status flip ordinary resolution
+  -- performs, so a rejected incident closed as 'resolved' is still
+  -- decided and cannot be decided again here. 'resolved' is an ordinary
+  -- incident closure that touches no refusal money, so a merchant
+  -- dispute still active on a resolved incident keeps its review path
+  -- here: the dispute, the charge and the absence of a reversal are
+  -- what make the fee still decidable. A resolved incident with no
+  -- active dispute was decided by its closure.
+  IF v_inc.refusal_rejected_at IS NOT NULL
+     OR v_inc.status = 'rejected'
      OR (v_inc.status = 'resolved' AND NOT (
            v_inc.merchant_disputed_at IS NOT NULL
            AND EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
@@ -2177,11 +2297,13 @@ BEGIN
 
   -- The hold clears with the judgment: a rejected refusal's fee is not owed,
   -- so it leaves the held list here and the release door has nothing left to
-  -- pay. The release door's own status guard refuses any hold written before
-  -- this clearing existed.
+  -- pay. The release door's own guard refuses any hold written before
+  -- this clearing existed, reading the marker this UPDATE writes - the
+  -- one trace of the judgment ordinary resolution cannot wash away.
   UPDATE public.delivery_incidents
      SET status = 'rejected',
          resolution = 'rejected',
+         refusal_rejected_at = now(),
          refusal_fee_held = false,
          refusal_fee_held_reason = CASE WHEN refusal_fee_held
            THEN left(coalesce(refusal_fee_held_reason, '') || ' | hold cleared: the refusal was rejected', 300)
@@ -2726,8 +2848,9 @@ BEGIN
     RAISE EXCEPTION '1398 postcheck: rejecting a refusal does not reverse the merchant charge';
   END IF;
   -- The release door carries the same two halves as its sibling money doors:
-  -- the region scope, and a status guard that keeps a rejected or resolved
-  -- refusal's fee unpayable. And the rejection clears the hold it judges.
+  -- the region scope, and a guard that keeps a rejected refusal's fee
+  -- unpayable while an ordinarily-resolved one's stays payable. And the
+  -- rejection clears the hold it judges and marks the row it judged.
   IF position('_admin_scope_allows' in
               (SELECT prosrc FROM pg_proc
                 WHERE oid = 'public.admin_release_held_refusal_fee(uuid)'::regprocedure)) = 0
@@ -2739,7 +2862,42 @@ BEGIN
   IF position('INVALID_STATUS' in
               (SELECT prosrc FROM pg_proc
                 WHERE oid = 'public.admin_release_held_refusal_fee(uuid)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '1398 postcheck: the release door no longer refuses a non-open incident';
+    RAISE EXCEPTION '1398 postcheck: the release door no longer refuses a rejected refusal by name';
+  END IF;
+  IF position('refusal_rejected_at' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.admin_release_held_refusal_fee(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1398 postcheck: the release door reads the status alone, so a rejected refusal washed to resolved could be paid';
+  END IF;
+  IF position('''resolved''' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.admin_release_held_refusal_fee(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1398 postcheck: a held fee on an ordinarily-resolved incident is owed, listed and unpayable again';
+  END IF;
+  IF position('refusal_rejected_at = now()' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.admin_reject_customer_refusal(uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1398 postcheck: rejecting a refusal does not mark the row, so ordinary resolution can wash the judgment away';
+  END IF;
+  IF position('refusal_rejected_at' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public._refusal_reason_effects(uuid)'::regprocedure)) = 0
+     OR position('refusal_rejected_at' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public._merchant_fault_refund(uuid)'::regprocedure)) = 0
+     OR position('refusal_rejected_at' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.captain_report_customer_refused(uuid,text,text,boolean)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1398 postcheck: a rejected refusal can still move money through the stamp, the top-up or the reason effects';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
+                    AND column_name = 'refusal_rejected_at') THEN
+    RAISE EXCEPTION '1398 postcheck: the durable rejection marker is missing';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.delivery_incidents
+              WHERE status = 'rejected' AND refusal_rejected_at IS NULL) THEN
+    RAISE EXCEPTION '1398 postcheck: a rejected refusal carries no terminality marker';
   END IF;
   IF position('refusal_fee_held = false' in
               (SELECT prosrc FROM pg_proc

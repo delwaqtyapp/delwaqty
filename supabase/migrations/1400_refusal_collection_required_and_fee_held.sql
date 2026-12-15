@@ -64,6 +64,11 @@ BEGIN
                     AND column_name = 'refusal_fee_held') THEN
     RAISE EXCEPTION '1400 A0: delivery_incidents.refusal_fee_held is missing (1398 not applied)';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
+                    AND column_name = 'refusal_rejected_at') THEN
+    RAISE EXCEPTION '1400 A0: delivery_incidents.refusal_rejected_at is missing (1398 not applied); the backfill reads the marker so a rejected refusal washed to resolved is never re-held';
+  END IF;
   IF to_regprocedure('public.admin_release_held_refusal_fee(uuid)') IS NULL THEN
     RAISE EXCEPTION '1400 A0: admin_release_held_refusal_fee is missing (1398 not applied)';
   END IF;
@@ -135,7 +140,9 @@ AS $function$
 BEGIN
   IF NEW.kind = 'customer_refused'
      AND NEW.refusal_fee_collection IS NOT DISTINCT FROM 'unrecorded'
-     AND coalesce(NEW.refusal_fee_held, false) = false THEN
+     AND coalesce(NEW.refusal_fee_held, false) = false
+     AND NEW.status IS DISTINCT FROM 'rejected'
+     AND NEW.refusal_rejected_at IS NULL THEN
     NEW.refusal_fee_held := true;
     NEW.refusal_fee_held_reason := left(
       'collection unrecorded: the report cannot say whether the captain took the delivery fee in cash, so the fee is owed and not paid until someone answers',
@@ -160,11 +167,16 @@ GRANT EXECUTE ON FUNCTION public._hold_refusal_fee_when_collection_unrecorded() 
 -- are exactly the invisible debts this file exists to end. The backfill
 -- holds them with the insert path's eligibility: a customer refusal whose
 -- collection was never recorded, on an order with a fee, that the ledger has
--- not already paid under either earning type. A 'rejected' incident is
--- excluded: it was judged false, 1398's reject door clears its hold, and
--- holding it again here would resurrect the fee that judgment ended. A
--- 'resolved' one is held: at insert it was open and owed, and the hold is
--- what says so; the release door refuses a non-open incident by name.
+-- not already paid under either earning type. A rejected incident is
+-- excluded by status and by 1398's refusal_rejected_at marker alike: it
+-- was judged false, 1398's reject door clears its hold, and holding it
+-- again here would resurrect the fee that judgment ended - including
+-- after ordinary resolution flipped its status to 'resolved', which is
+-- exactly the row the status check alone would wave through. A
+-- 'resolved' one that was never rejected is held: at insert it was open
+-- and owed, the hold is what says so, and 1398's release door pays a
+-- held fee on an open or ordinarily-resolved incident, so the hold this
+-- backfill writes is releasable, not stranded.
 -- Idempotent by the held=false guard, so a second apply holds nothing twice.
 UPDATE public.delivery_incidents i
    SET refusal_fee_held = true,
@@ -177,6 +189,7 @@ UPDATE public.delivery_incidents i
    AND i.refusal_fee_collection IS NOT DISTINCT FROM 'unrecorded'
    AND coalesce(i.refusal_fee_held, false) = false
    AND i.status <> 'rejected'
+   AND i.refusal_rejected_at IS NULL
    AND greatest(coalesce(o.delivery_fee, 0), 0) > 0
    AND NOT EXISTS (
          SELECT 1 FROM public.driver_earnings e
@@ -303,7 +316,9 @@ BEGIN
 
   -- the backfill left no pre-existing unrecorded fee unheld: a row the
   -- trigger would have held at insert, that the ledger has not paid and no
-  -- rejection judged false, carries the hold now
+  -- rejection judged false - by status or by the marker a status flip
+  -- cannot wash - carries the hold now. The predicate is the backfill's
+  -- own, marker included, so drift between the two fails the apply.
   IF EXISTS (
     SELECT 1 FROM public.delivery_incidents i
     JOIN public.orders o ON o.id = i.order_id
@@ -311,6 +326,7 @@ BEGIN
        AND i.refusal_fee_collection IS NOT DISTINCT FROM 'unrecorded'
        AND coalesce(i.refusal_fee_held, false) = false
        AND i.status <> 'rejected'
+       AND i.refusal_rejected_at IS NULL
        AND greatest(coalesce(o.delivery_fee, 0), 0) > 0
        AND NOT EXISTS (
              SELECT 1 FROM public.driver_earnings e

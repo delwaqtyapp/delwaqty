@@ -14,7 +14,9 @@
 -- refusal has no reason; make 'not_wanted' and only 'not_wanted' a debt on the
 -- customer that blocks his next order; let an admin settle or write the debt off;
 -- let an admin reject a refusal, which returns the merchant's charge, voids the
--- debt (and creates none), records the platform's cost and never touches the captain's pay; keep a refusal fee out of the debt
+-- debt (and creates none), records the platform's cost and never touches the captain's pay; keep a rejected refusal terminal for
+-- the stamp's money and the held fee's release after any status flip, marker and all, while a held fee closed by ordinary
+-- resolution stays payable; keep a refusal fee out of the debt
 -- that locks a shop; and give the merchant a way to dispute the charge from his
 -- own wallet.
 --
@@ -32,7 +34,7 @@ BEGIN;
 -- The plan is the count of assertion calls in this file (SELECT is/ok/
 -- lives_ok/throws_*), counted from the file itself, not trimmed to
 -- whichever number makes the run quiet.
-SELECT plan(156);
+SELECT plan(183);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -1172,6 +1174,137 @@ SELECT is((pg_temp.t912_report((SELECT o_r2 FROM zz1398_retry), 'مش عايزه
 SELECT is((SELECT d.status || '/' || d.amount::text FROM public.customer_delivery_debts d, zz1398_retry x
             WHERE d.order_id = x.o_r2),
   'open/15.00', 'and the retry creates the debt the reason carries');
+
+-- ── a rejected refusal stays rejected for the stamp's money ────────────────
+-- Report without a reason, reject it as false, then retry with a reason:
+-- the stamp used to fill the reason in on the rejected incident and run
+-- its money - 'wrong' topped the customer up to the whole order and
+-- charged the merchant, 'not_wanted' created the debt - on a claim an
+-- admin had already judged false, with no door left to undo it (rejected
+-- is terminal, the disputed list excludes it). The judgment now lives in
+-- refusal_rejected_at, which ordinary resolution cannot wash away:
+-- resolve flips the status to 'resolved' and overwrites resolution and
+-- the resolver columns, but never the marker. So the retry stamps
+-- nothing and moves nothing, before and after a wash, and the two
+-- helpers refuse the row on their own read even when a reason is
+-- written onto it by hand.
+CREATE TEMP TABLE zz1398_rejretry AS
+SELECT gen_random_uuid() AS o_j1, gen_random_uuid() AS r_j1,
+       gen_random_uuid() AS o_j2, gen_random_uuid() AS r_j2,
+       gen_random_uuid() AS o_j3, gen_random_uuid() AS r_j3;
+GRANT SELECT ON zz1398_rejretry TO anon, authenticated;
+SELECT pg_temp.t912_clear_debts();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,subtotal,delivery_fee,total_amount,payment_status)
+SELECT x.o_j1,t.cust,t.m1,t.d1,'delivering',85,15,100,'paid' FROM zz1398_rejretry x CROSS JOIN _t912 t
+UNION ALL SELECT x.o_j2,t.cust,t.m1,t.d1,'delivering',10,15,25,'pending' FROM zz1398_rejretry x CROSS JOIN _t912 t
+UNION ALL SELECT x.o_j3,t.cust,t.m1,t.d1,'delivering',85,15,100,'paid' FROM zz1398_rejretry x CROSS JOIN _t912 t;
+INSERT INTO public.rides(id,driver_id,order_id,status,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
+SELECT x.r_j1,t.d1,x.o_j1,'inTrip',30,31,30.1,31.1 FROM zz1398_rejretry x CROSS JOIN _t912 t
+UNION ALL SELECT x.r_j2,t.d1,x.o_j2,'inTrip',30,31,30.1,31.1 FROM zz1398_rejretry x CROSS JOIN _t912 t
+UNION ALL SELECT x.r_j3,t.d1,x.o_j3,'inTrip',30,31,30.1,31.1 FROM zz1398_rejretry x CROSS JOIN _t912 t;
+SELECT is((pg_temp.t912_report((SELECT o_j1 FROM zz1398_rejretry), 'لسه مش عارف', NULL) ->> 'ok'),
+  'true', 'a paid refusal with no reason is recorded, to be judged');
+SELECT is(public._order_refund_credited((SELECT o_j1 FROM zz1398_rejretry)), 85::numeric,
+  'with no reason yet, the customer is refunded the goods only');
+SELECT set_config('request.jwt.claim.sub', (SELECT fin FROM _t912)::text, true);
+SELECT is(public.admin_reject_customer_refusal(
+            (SELECT i.id FROM public.delivery_incidents i, zz1398_rejretry x WHERE i.order_id = x.o_j1),
+            'الكابتن سلم الطلب فعلا') ->> 'ok',
+  'true', 'the finance admin rejects the reason-less refusal as false');
+SELECT is((SELECT i.status FROM public.delivery_incidents i, zz1398_rejretry x
+            WHERE i.order_id = x.o_j1),
+  'rejected', 'the incident records that the claim was rejected');
+SELECT is((pg_temp.t912_report((SELECT o_j1 FROM zz1398_rejretry), 'طلع غلط', 'wrong') ->> 'ok'),
+  'true', 'the captain''s retry with a reason is answered');
+SELECT is(public._order_refund_credited((SELECT o_j1 FROM zz1398_rejretry)), 85::numeric,
+  'but it tops nobody up: the claim was already judged false');
+SELECT is((SELECT count(*) FROM public.merchant_commission_ledger l, zz1398_rejretry x
+            WHERE l.order_id = x.o_j1 AND l.kind = 'refusal_delivery_fee'),
+  0::bigint, 'and charges the merchant nothing');
+SELECT ok((SELECT i.refusal_reason_code IS NULL FROM public.delivery_incidents i, zz1398_rejretry x
+            WHERE i.order_id = x.o_j1),
+  'and stamps no reason onto the rejected incident');
+SELECT is((SELECT count(*) FROM public.driver_earnings e, zz1398_rejretry x
+            WHERE e.order_id = x.o_j1 AND e.type = 'cancellation_compensation'),
+  1::bigint, 'while the captain keeps the fee he was paid at the report');
+SELECT ok((SELECT i.refusal_rejected_at IS NOT NULL FROM public.delivery_incidents i, zz1398_rejretry x
+            WHERE i.order_id = x.o_j1),
+  'and the judgment is marked on the row, where a status flip cannot wash it');
+
+SELECT is((pg_temp.t912_report((SELECT o_j2 FROM zz1398_rejretry), 'لسه مش عارف', NULL) ->> 'ok'),
+  'true', 'a cash refusal with no reason is recorded, to be judged');
+SELECT set_config('request.jwt.claim.sub', (SELECT fin FROM _t912)::text, true);
+SELECT is(public.admin_reject_customer_refusal(
+            (SELECT i.id FROM public.delivery_incidents i, zz1398_rejretry x WHERE i.order_id = x.o_j2),
+            'العميل استلم الطلب') ->> 'ok',
+  'true', 'the finance admin rejects that refusal too');
+SELECT is((pg_temp.t912_report((SELECT o_j2 FROM zz1398_rejretry), 'مش عايزه', 'not_wanted') ->> 'ok'),
+  'true', 'the retry that brings not_wanted is answered');
+SELECT is((SELECT count(*) FROM public.customer_delivery_debts d, zz1398_rejretry x
+            WHERE d.order_id = x.o_j2),
+  0::bigint, 'but it creates no debt on a claim judged false');
+SELECT ok((SELECT i.refusal_reason_code IS NULL FROM public.delivery_incidents i, zz1398_rejretry x
+            WHERE i.order_id = x.o_j2),
+  'and stamps no reason onto that rejected incident either');
+
+SELECT is((pg_temp.t912_report((SELECT o_j3 FROM zz1398_rejretry), 'لسه مش عارف', NULL) ->> 'ok'),
+  'true', 'a third paid refusal with no reason is recorded');
+SELECT set_config('request.jwt.claim.sub', (SELECT fin FROM _t912)::text, true);
+SELECT is(public.admin_reject_customer_refusal(
+            (SELECT i.id FROM public.delivery_incidents i, zz1398_rejretry x WHERE i.order_id = x.o_j3),
+            'الطلب اتسلم والبلاغ غلط') ->> 'ok',
+  'true', 'and rejected as false');
+SELECT is(public.resolve_delivery_incident(
+            (SELECT i.id FROM public.delivery_incidents i, zz1398_rejretry x WHERE i.order_id = x.o_j3),
+            'dismissed') ->> 'ok',
+  'true', 'ordinary resolution then closes the rejected incident');
+SELECT is((SELECT i.status FROM public.delivery_incidents i, zz1398_rejretry x
+            WHERE i.order_id = x.o_j3),
+  'resolved', 'the status now reads resolved: the wash the baseline door performs');
+SELECT ok((SELECT i.refusal_rejected_at IS NOT NULL FROM public.delivery_incidents i, zz1398_rejretry x
+            WHERE i.order_id = x.o_j3),
+  'but the rejection marker is still on the row');
+SELECT is((pg_temp.t912_report((SELECT o_j3 FROM zz1398_rejretry), 'طلع غلط', 'wrong') ->> 'ok'),
+  'true', 'the washed incident''s retry with a reason is answered');
+SELECT is(public._order_refund_credited((SELECT o_j3 FROM zz1398_rejretry)), 85::numeric,
+  'and still tops nobody up: terminality survived the status flip');
+SELECT is((SELECT count(*) FROM public.merchant_commission_ledger l, zz1398_rejretry x
+            WHERE l.order_id = x.o_j3 AND l.kind = 'refusal_delivery_fee'),
+  0::bigint, 'and charges the merchant nothing after the wash');
+SELECT ok((SELECT i.refusal_reason_code IS NULL FROM public.delivery_incidents i, zz1398_rejretry x
+            WHERE i.order_id = x.o_j3),
+  'and stamps no reason onto the washed incident');
+SELECT lives_ok($t$
+DO $f$
+DECLARE x zz1398_rejretry%ROWTYPE; v jsonb;
+BEGIN
+  SELECT * INTO x FROM zz1398_rejretry;
+  -- A reason written onto the washed row by any path that is not the
+  -- wrapper's stamp: the helpers must refuse it on their own read, so
+  -- the guard does not depend on the one caller that stamps.
+  UPDATE public.delivery_incidents SET refusal_reason_code = 'wrong'
+   WHERE order_id = x.o_j3 AND kind = 'customer_refused';
+  PERFORM public._refusal_reason_effects(x.o_j3);
+  v := public._merchant_fault_refund(x.o_j3);
+  IF v ->> 'refusal_rejected' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION 'the merchant-fault door did not refuse the rejected refusal by name: %', v;
+  END IF;
+  IF public._order_refund_credited(x.o_j3) <> 85 THEN
+    RAISE EXCEPTION 'the helpers topped the customer up on a rejected refusal: %',
+      public._order_refund_credited(x.o_j3);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
+              WHERE l.order_id = x.o_j3 AND l.kind = 'refusal_delivery_fee') THEN
+    RAISE EXCEPTION 'the helpers charged the merchant on a rejected refusal';
+  END IF;
+END
+$f$;
+$t$, 'the helpers refuse the washed row on their own read, even with a reason written onto it');
+SELECT is(public._order_refund_credited((SELECT o_j3 FROM zz1398_rejretry)), 85::numeric,
+  'and the customer is still refunded the goods only after both helpers ran');
+SELECT is((SELECT count(*) FROM public.merchant_commission_ledger l, zz1398_rejretry x
+            WHERE l.order_id = x.o_j3 AND l.kind = 'refusal_delivery_fee'),
+  0::bigint, 'and the merchant still bears no charge');
 
 -- ── a confirmed transfer cancelled by the refusal still collected the fee ──
 -- 528's cancel trigger moves a confirmed direct row to 'cancelled' on the

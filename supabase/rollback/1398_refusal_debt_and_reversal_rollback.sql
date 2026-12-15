@@ -51,7 +51,18 @@
 --    public._1398_refusal_refund_remainders. Refund credits are
 --    append-only; removing their reader would reopen refunded money to a
 --    second refund. Rolling that branch back is 1401's rollback's inverse
---    territory, and even that stops at 1398's branch.
+--    territory, and even that stops at 1398's branch. The incident
+--    columns 1398 added stay too - the reason, the dispute marks, the
+--    hold flag and refusal_rejected_at - because they are the record on
+--    rows that outlive this file, and this rollback drops no column of
+--    delivery_incidents. Keeping the marker is load-bearing: a rejected
+--    refusal stays status='rejected' under this rollback (the reject
+--    door is dropped, and the status check is left widened while such
+--    rows exist), but a rejection ordinary resolution already washed to
+--    'resolved' is named only by its marker. Dropping the column would
+--    lose that judgment, and a later re-apply would read the washed row
+--    as never judged - payable and stampable again. Kept, the marker
+--    makes terminality survive rollback and re-apply alike.
 --
 --    KNOWN GAP THIS ROLLBACK RETURNS TO, stated rather than hidden: after
 --    it runs, a door refusal records its fee collection with no reason
@@ -134,18 +145,18 @@ DECLARE
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public.captain_report_customer_refused(uuid,text,text,boolean)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '029fe79dd9588d42a49060355d35991d' OR v_len IS DISTINCT FROM 6166 THEN
-    RAISE EXCEPTION '1398 rollback: the four-argument report is % / %, not the body 1398 wrote (6166/029fe79dd9588d42a49060355d35991d); refusing to drop it', v_len, v_md5;
+  IF v_md5 IS DISTINCT FROM '1bf4b797d88581a5e734a7aaac22ede1' OR v_len IS DISTINCT FROM 8255 THEN
+    RAISE EXCEPTION '1398 rollback: the four-argument report is % / %, not the body 1398 wrote (8255/1bf4b797d88581a5e734a7aaac22ede1); refusing to drop it', v_len, v_md5;
   END IF;
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public._merchant_fault_refund(uuid)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '81a5031ee53b1971151032d6c0a122a1' OR v_len IS DISTINCT FROM 3758 THEN
-    RAISE EXCEPTION '1398 rollback: the merchant-fault door is % / %, not the body 1398 wrote (3758/81a5031ee53b1971151032d6c0a122a1); refusing to drop it', v_len, v_md5;
+  IF v_md5 IS DISTINCT FROM 'd9728b0822971448c23a1019ec9e8137' OR v_len IS DISTINCT FROM 4581 THEN
+    RAISE EXCEPTION '1398 rollback: the merchant-fault door is % / %, not the body 1398 wrote (4581/d9728b0822971448c23a1019ec9e8137); refusing to drop it', v_len, v_md5;
   END IF;
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public._refusal_reason_effects(uuid)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '5fa33116f7180c2adc28c969d3d89352' OR v_len IS DISTINCT FROM 8338 THEN
-    RAISE EXCEPTION '1398 rollback: the shared reason effects are % / %, not the body 1398 wrote (8338/5fa33116f7180c2adc28c969d3d89352); refusing to drop them', v_len, v_md5;
+  IF v_md5 IS DISTINCT FROM '0247caa529d5c735a3220ad0b2ee6c72' OR v_len IS DISTINCT FROM 9098 THEN
+    RAISE EXCEPTION '1398 rollback: the shared reason effects are % / %, not the body 1398 wrote (9098/0247caa529d5c735a3220ad0b2ee6c72); refusing to drop them', v_len, v_md5;
   END IF;
   DROP FUNCTION public.captain_report_customer_refused(uuid, text, text, boolean);
   DROP FUNCTION public._merchant_fault_refund(uuid);
@@ -640,7 +651,7 @@ BEGIN
    WHERE kind = 'customer_refused' AND refusal_fee_held;
 
   IF EXISTS (SELECT 1 FROM public.delivery_incidents WHERE status = 'rejected') THEN
-    RAISE NOTICE '1398 rollback: rejected refusals exist, delivery_incidents_status_check left widened';
+    RAISE NOTICE '1398 rollback: rejected refusals exist, delivery_incidents_status_check left widened and the refusal_rejected_at marker kept, so a rejected refusal stays terminal if 1398 is re-applied';
   ELSE
     ALTER TABLE public.delivery_incidents DROP CONSTRAINT IF EXISTS delivery_incidents_status_check;
     ALTER TABLE public.delivery_incidents ADD CONSTRAINT delivery_incidents_status_check

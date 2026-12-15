@@ -1019,7 +1019,7 @@ abstract class AppLocalizations {
   /// No description provided for @cafe.
   ///
   /// In en, this message translates to:
-  /// **'Caf�s & Drinks'**
+  /// **'Cafés & Drinks'**
   String get cafe;
 
   /// No description provided for @petShop.
@@ -6515,7 +6515,7 @@ abstract class AppLocalizations {
   /// No description provided for @typeCafe.
   ///
   /// In en, this message translates to:
-  /// **'Caf�'**
+  /// **'Café'**
   String get typeCafe;
 
   /// No description provided for @typePetShop.
@@ -25930,6 +25930,216 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The proof changed after you saw it — review it again before deciding'**
   String get pharmacyLicenseAdminVersionChanged;
+
+  /// No description provided for @typePharmacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Pharmacy'**
+  String get typePharmacy;
+
+  /// No description provided for @typeJuiceShop.
+  ///
+  /// In en, this message translates to:
+  /// **'Juice shop'**
+  String get typeJuiceShop;
+
+  /// No description provided for @typeFood.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepared food'**
+  String get typeFood;
+
+  /// No description provided for @typeGeneral.
+  ///
+  /// In en, this message translates to:
+  /// **'General store'**
+  String get typeGeneral;
+
+  /// No description provided for @shopTypeRequestsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop type requests'**
+  String get shopTypeRequestsTitle;
+
+  /// No description provided for @shopTypeRequestsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchants who wrote their activity by hand, waiting for a type decision'**
+  String get shopTypeRequestsSubtitle;
+
+  /// No description provided for @shopTypeCurrentType.
+  ///
+  /// In en, this message translates to:
+  /// **'Current type:'**
+  String get shopTypeCurrentType;
+
+  /// No description provided for @shopTypeRequestedActivity.
+  ///
+  /// In en, this message translates to:
+  /// **'Requested activity'**
+  String get shopTypeRequestedActivity;
+
+  /// No description provided for @shopTypeRequestedNameValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Requested activity: {name}'**
+  String shopTypeRequestedNameValue(String name);
+
+  /// No description provided for @shopTypeSubmittedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Submitted {date}'**
+  String shopTypeSubmittedAt(String date);
+
+  /// No description provided for @shopTypeReviewedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Reviewed {date}'**
+  String shopTypeReviewedAt(String date);
+
+  /// No description provided for @shopTypeApprovedType.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved type: {type}'**
+  String shopTypeApprovedType(String type);
+
+  /// No description provided for @shopTypeReviewNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Review note: {note}'**
+  String shopTypeReviewNote(String note);
+
+  /// No description provided for @shopTypeApproveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve shop type'**
+  String get shopTypeApproveTitle;
+
+  /// No description provided for @shopTypeRejectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject request'**
+  String get shopTypeRejectTitle;
+
+  /// No description provided for @shopTypeSearchType.
+  ///
+  /// In en, this message translates to:
+  /// **'Search shop types'**
+  String get shopTypeSearchType;
+
+  /// No description provided for @shopTypeNoTypeMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No shop type matches your search'**
+  String get shopTypeNoTypeMatches;
+
+  /// No description provided for @shopTypeNoteOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Note (optional)'**
+  String get shopTypeNoteOptional;
+
+  /// No description provided for @shopTypePickTypeRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a shop type to continue'**
+  String get shopTypePickTypeRequired;
+
+  /// No description provided for @shopTypeConfirmApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm approval'**
+  String get shopTypeConfirmApprove;
+
+  /// No description provided for @shopTypeConfirmReject.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm rejection'**
+  String get shopTypeConfirmReject;
+
+  /// No description provided for @shopTypeApprovedDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Request approved'**
+  String get shopTypeApprovedDone;
+
+  /// No description provided for @shopTypeRejectedDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Request rejected'**
+  String get shopTypeRejectedDone;
+
+  /// No description provided for @shopTypeEmptyPending.
+  ///
+  /// In en, this message translates to:
+  /// **'No pending shop type requests'**
+  String get shopTypeEmptyPending;
+
+  /// No description provided for @shopTypeEmptyApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'No approved shop type requests yet'**
+  String get shopTypeEmptyApproved;
+
+  /// No description provided for @shopTypeEmptyRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'No rejected shop type requests yet'**
+  String get shopTypeEmptyRejected;
+
+  /// No description provided for @shopTypeUnavailableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available yet'**
+  String get shopTypeUnavailableTitle;
+
+  /// No description provided for @shopTypeUnavailableBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop type requests are not switched on yet. Try again later.'**
+  String get shopTypeUnavailableBody;
+
+  /// No description provided for @shopTypeLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load shop type requests'**
+  String get shopTypeLoadFailed;
+
+  /// No description provided for @shopTypeLoadMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Load more'**
+  String get shopTypeLoadMore;
+
+  /// No description provided for @shopTypeNotCashierType.
+  ///
+  /// In en, this message translates to:
+  /// **'This type cannot be used with the cashier. Choose another type.'**
+  String get shopTypeNotCashierType;
+
+  /// No description provided for @shopTypeAlreadyDecided.
+  ///
+  /// In en, this message translates to:
+  /// **'This request was already decided and has been removed from the list.'**
+  String get shopTypeAlreadyDecided;
+
+  /// No description provided for @shopTypeNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'This request no longer exists and has been removed from the list.'**
+  String get shopTypeNotFound;
+
+  /// No description provided for @shopTypeMerchantNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'The merchant no longer exists, so this request has been removed from the list.'**
+  String get shopTypeMerchantNotFound;
+
+  /// No description provided for @shopTypeDecideFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the decision. Try again.'**
+  String get shopTypeDecideFailed;
 }
 
 class _AppLocalizationsDelegate

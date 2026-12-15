@@ -28,6 +28,7 @@ import 'package:delwaqty/features/admin/presentation/pages/admin_deliveries_page
 import 'package:delwaqty/features/admin/presentation/pages/admin_push_notifications_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_verifications_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_pharmacy_licenses_page.dart';
+import 'package:delwaqty/features/admin/presentation/pages/admin_shop_type_requests_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_work_requests_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_financial_center.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_delivery_intelligence_page.dart';
@@ -270,6 +271,13 @@ class AdminModule extends FeatureModule {
           path: 'pharmacy-licenses',
           pageBuilder: (context, state) =>
               _adminPage(const AdminPharmacyLicensesPage()),
+        ),
+        GoRoute(
+          path: 'shop-type-requests',
+          pageBuilder: (context, state) => _adminPage(
+            const AdminShopTypeRequestsPage(),
+            requiredPermission: 'MERCHANT_EDIT',
+          ),
         ),
         GoRoute(
           path: 'work-requests',

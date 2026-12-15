@@ -218,7 +218,13 @@ abstract final class AppTheme {
         waitDuration: const Duration(milliseconds: 400),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: colorScheme.primary,
+        // A spinner arc is a glyph stroke, not a fill, so it
+        // takes primaryForeground like every other glyph (#1764):
+        // the fill violet measures 3.01:1 on the dark surface and
+        // 2.20:1 on a disabled button container, while the
+        // foreground violet measures 9.28:1 / 6.79:1. Light is
+        // unchanged (primaryForeground == primary there).
+        color: colorScheme.primaryForeground,
         linearTrackColor: colorScheme.outlineVariant.withValues(alpha: 0.4),
         circularTrackColor: colorScheme.outlineVariant.withValues(alpha: 0.3),
       ),

@@ -233,6 +233,12 @@ final List<_AdminNavGroup> _adminGroups = [
         label: (l) => l.adminMerchants,
       ),
       _AdminNavItem(
+        path: '/admin/shop-type-requests',
+        icon: Icons.storefront_outlined,
+        permission: 'MERCHANT_EDIT',
+        label: (l) => l.shopTypeRequestsTitle,
+      ),
+      _AdminNavItem(
         path: '/admin/push-notifications',
         icon: Icons.campaign_rounded,
         label: (l) => l.adminPushNotifications,

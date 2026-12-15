@@ -400,6 +400,13 @@ jobs:
               # cannot answer for either half.
               1393_delivery_recipient_contact_gate.sql)
                 echo "case when position('contact_phone' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._cashier_order_dispatch_core(uuid)')), '')) = 0 and position('select p.phone from public.order_recipient_phones p' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._cashier_order_dispatch_core(uuid)')), '')) > 0 and position('RECIPIENT_PHONE_REQUIRED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)')), '')) > 0 then 'dispatch puts the stored order number on the ride and never the sign-up number' end" ;;
+              # 1394's claim is that a customer top-up request is refused at approval
+              # before any wallet moves: the guarded approve body carries the
+              # TOPUP_DISABLED refusal ahead of the wallet touch, and the reject
+              # body carries none of it, so the cleanup path stays open. Certified
+              # by those bodies themselves, named by full signature.
+              1394_approve_topup_request_customer_gate.sql)
+                echo "case when position('TOPUP_DISABLED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.approve_topup_request(uuid)')), '')) > 0 and position('TOPUP_DISABLED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.approve_topup_request(uuid)')), '')) < position('_ensure_wallet' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.approve_topup_request(uuid)')), '')) and position('TOPUP_DISABLED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.reject_topup_request(uuid,text)')), '')) = 0 then 'a customer top-up request is refused at approval before any wallet moves, and stays rejectable' end" ;;
               *)
                 echo "" ;;
             esac

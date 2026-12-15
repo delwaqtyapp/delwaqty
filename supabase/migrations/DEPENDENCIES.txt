@@ -488,3 +488,14 @@
 # assigned captain reads. Number issued by the acting DB keeper 2026-12-15
 # (#1933 comment 7723834664).
 1393 requires 788 941 1374 1383
+
+# 1394 closes the approval door of 1380's customer top-up closure:
+# approve_topup_request (410's body as delegated by 687) never read the
+# requester's role, so a customer request reaching pending could still be
+# approved into a wallet no screen can spend. The carrier splices the
+# role refusal in after every existing refusal and before the credit,
+# pinned on the dual-sourced pre-image (production and the 410+687 chain
+# agree byte-identically), and re-asserts 1380's composed create body and
+# shut table door in its postcheck. Number issued by the acting DB keeper
+# 2026-12-15 (#1933 comment 7724654283).
+1394 requires 410 687 1380

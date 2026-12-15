@@ -62,12 +62,17 @@ BEGIN
     (o,o::text||'@x.invalid'),(a1,a1::text||'@x.invalid'),
     (a2,a2::text||'@x.invalid'),(a3,a3::text||'@x.invalid'),
     (c1,c1::text||'@x.invalid');
+  -- c1, the requester in the approval arms below, is a merchant - a
+  -- payer. 1394 refuses a customer request at approval, and these arms
+  -- test caller delegation, not the requester's role; as a customer c1
+  -- would now be refused TOPUP_DISABLED in arm 4 for a reason this file
+  -- is not about. (1394's own test carries the customer arms.)
   INSERT INTO public.users(id,email,role,account_status) VALUES
     (o,  o::text||'@x.invalid',  'owner',    'active'),
     (a1, a1::text||'@x.invalid', 'admin',    'active'),
     (a2, a2::text||'@x.invalid', 'admin',    'active'),
     (a3, a3::text||'@x.invalid', 'admin',    'active'),
-    (c1, c1::text||'@x.invalid', 'customer', 'active')
+    (c1, c1::text||'@x.invalid', 'merchant', 'active')
   ON CONFLICT (id) DO UPDATE SET role = excluded.role,
                                  account_status = excluded.account_status;
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES

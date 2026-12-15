@@ -184,6 +184,24 @@ class PublisherSafetyTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             publisher.validate_build_run(self.build_run(), run)
 
+    def test_a_skipped_optional_goldens_job_does_not_block_publication(self):
+        # 'Update goldens' runs only on workflow_dispatch with
+        # update_goldens=true; skipped is its normal state on a push run
+        # and it guards no publish path (see OPTIONAL_JOBS).
+        self.assertEqual(publisher.OPTIONAL_JOBS, {'Update goldens'})
+        run = self.ci_run()
+        run['jobs'].append({'name': 'Update goldens', 'conclusion': 'skipped'})
+        publisher.validate_build_run(self.build_run(), run)
+
+    def test_goldens_exemption_does_not_cover_a_skipped_database_gate(self):
+        run = self.ci_run()
+        run['jobs'].append({'name': 'Update goldens', 'conclusion': 'skipped'})
+        run['jobs'][2]['conclusion'] = 'skipped'  # pgTAP RLS negative tests
+        with self.assertRaises(SystemExit) as ctx:
+            publisher.validate_build_run(self.build_run(), run)
+        self.assertIn('pgTAP RLS negative tests', str(ctx.exception))
+        self.assertNotIn('Update goldens', str(ctx.exception))
+
     def test_a_master_dispatch_is_evidence(self):
         publisher.validate_build_run(self.build_run(), self.ci_run(event='workflow_dispatch'))
 

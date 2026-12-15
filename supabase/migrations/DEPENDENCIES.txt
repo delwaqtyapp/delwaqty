@@ -576,3 +576,11 @@
 # in _1403_constraint_before for the rollback. Lands after 1402 in the
 # series; its guards read the seven-kind check and kind_value_chk 910 leaves.
 1403 requires 704 910
+
+# 1404 re-cuts #1750 (1350): the appeal/waiver half of the owner's penalty
+# rule on the 1384 ground. 1338 leaves the penalties table and the reader
+# it widens, 1339 the settle body it splices the APPEAL_OPEN refusal into,
+# and 1384 the thirteen-column reader, the admin queue and the
+# ack/escalation columns both widenings preserve. Number issued by the
+# acting DB keeper 2026-12-15 (issue #1933, comment 7743074936).
+1404 requires 1338 1339 1384

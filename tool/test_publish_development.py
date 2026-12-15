@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 import unittest
@@ -216,6 +217,63 @@ class PublisherSafetyTest(unittest.TestCase):
 
     def test_the_skipped_exemption_is_exactly_the_manual_only_job(self):
         self.assertEqual(set(publisher.CI_MANUAL_ONLY_JOBS), {'Update goldens'})
+
+    # That exemption is only sound while ci.yml keeps the job manual-only.
+    # These read the real workflow, so the exemption cannot outlive its
+    # condition in silence: removing the condition, renaming the job, or
+    # adding another manual-only job without its own exemption entry fails
+    # here, in CI, instead of surfacing at publish time.
+    def ci_jobs(self):
+        # Job-level name/if only: keys at four spaces under a two-space job
+        # key. Step names and step conditions sit deeper and are not read.
+        jobs = {}
+        current = None
+        in_jobs = False
+        for line in Path('.github/workflows/ci.yml').read_text().splitlines():
+            if re.match(r'^jobs:\s*$', line):
+                in_jobs = True
+                continue
+            if not in_jobs:
+                continue
+            job = re.match(r'^  ([A-Za-z0-9_-]+):\s*$', line)
+            if job:
+                current = job.group(1)
+                jobs[current] = {}
+                continue
+            field = re.match(r'^    (name|if):\s*(.*?)\s*$', line)
+            if field and current:
+                jobs[current][field.group(1)] = field.group(2).strip('\'"')
+        return jobs
+
+    def test_the_goldens_job_exists_and_is_manual_only_in_ci(self):
+        jobs = self.ci_jobs()
+        goldens = [key for key, job in jobs.items()
+                   if job.get('name', key) == 'Update goldens']
+        self.assertEqual(len(goldens), 1, jobs)
+        # Pinned verbatim from ci.yml: a manual dispatch, and only when the
+        # update_goldens input asks for it. Editing this condition is a
+        # decision about the exemption, so it is made here too, on purpose.
+        self.assertEqual(
+            jobs[goldens[0]].get('if'),
+            "${{ github.event_name == 'workflow_dispatch' && "
+            "github.event.inputs.update_goldens == 'true' }}")
+
+    def test_the_manual_only_jobs_in_ci_are_exactly_the_exempted_ones(self):
+        # A job is manual-only when its job-level condition names
+        # workflow_dispatch as the event it runs on, so it is skipped on
+        # every push evidence run. Anything more ambiguous fails here for
+        # a human to judge rather than passing by shape.
+        manual = {job.get('name', key) for key, job in self.ci_jobs().items()
+                  if "github.event_name == 'workflow_dispatch'"
+                  in job.get('if', '')}
+        self.assertEqual(manual, set(publisher.CI_MANUAL_ONLY_JOBS))
+
+    def test_the_update_goldens_dispatch_input_still_exists(self):
+        # The pinned condition reads this input; without it the manual path
+        # is dead and the exemption guards a job that can never run.
+        workflow = Path('.github/workflows/ci.yml').read_text()
+        dispatch = workflow.split('workflow_dispatch:', 1)[1].split('\njobs:', 1)[0]
+        self.assertRegex(dispatch, r'(?m)^      update_goldens:$')
 
     def test_a_master_dispatch_is_evidence(self):
         publisher.validate_build_run(self.build_run(), self.ci_run(event='workflow_dispatch'))

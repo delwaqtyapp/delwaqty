@@ -479,3 +479,12 @@
 # owner-defined residue. Numbered last of the five so its postcheck certifies the surface
 # after the table-creating carriers.
 1392 requires 471 1287
+
+# 1393 re-cuts 1092 (PR #1782) above the 1392 high-water: 788's recipient gate is
+# already applied on production and installed by the chain at its own number, so
+# the carrier certifies the composed bodies by digest (create_order as patched by
+# 941/1374/1383, the helpers and RPCs at 788's digests) and strips the one live
+# divergence - 788's contact_phone term in the dispatch ride write, which the
+# assigned captain reads. Number issued by the acting DB keeper 2026-12-15
+# (#1933 comment 7723834664).
+1393 requires 788 941 1374 1383

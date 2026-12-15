@@ -96,11 +96,22 @@ abstract final class AppColors {
   /// Teal accent for secondary gradient endpoints.
   static const Color brandTeal = Color(0xFF14B8A6);
 
+  /// Teal as text on a light tinted chip (12% alpha over white):
+  /// `brandTeal` measures 2.22:1 there and `brandTealDark` 3.25:1;
+  /// this measures 6.29:1. Dark mode keeps `brandTeal`, which
+  /// measures 5.71:1 on the dark tint.
+  static const Color brandTealTextLight = Color(0xFF115E59);
+
   /// Deep indigo text used for headlines / titles on light admin surfaces.
   static const Color textPrimary = Color(0xFF1A1035);
 
   /// Muted slate used for secondary / helper text.
   static const Color textMuted = Color(0xFF6B7280);
+
+  /// Stronger muted slate for text on a light tinted chip (12%
+  /// alpha over white), where `textMuted` measures 4.16:1; this
+  /// measures 6.32:1. Dark mode follows onSurfaceVariant instead.
+  static const Color textMutedStrong = Color(0xFF4B5563);
 
   /// Subtle border used on light input / card outlines.
   static const Color borderSubtle = Color(0xFFE5E7EB);

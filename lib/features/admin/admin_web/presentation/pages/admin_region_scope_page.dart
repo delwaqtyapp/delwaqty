@@ -196,7 +196,14 @@ class _UsersPanel extends StatelessWidget {
         ],
       ),
       child: usersAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const Center(
+          child: CircularProgressIndicator(
+            // Fixed white card above: pin the spinner to
+            // brandPurple (6.23:1 on white); the dark theme
+            // foreground violet is 1.85:1 there.
+            color: AppColors.brandPurple,
+          ),
+        ),
         error: (e, _) => ErrorState(
           art: GenieKind.error,
           message: appErrorText(context, e),
@@ -431,7 +438,14 @@ class _AssignmentsPanel extends ConsumerWidget {
                 assignmentsAsync != null &&
                     assignmentsAsync!.isLoading &&
                     assignments.isEmpty
-                ? const Center(child: CircularProgressIndicator())
+                ? const Center(
+                    child: CircularProgressIndicator(
+                      // Fixed white card above: pin the spinner
+                      // to brandPurple (6.23:1 on white); the
+                      // dark theme foreground violet is 1.85:1.
+                      color: AppColors.brandPurple,
+                    ),
+                  )
                 : assignments.isEmpty
                 ? const Center(
                     child: Text(

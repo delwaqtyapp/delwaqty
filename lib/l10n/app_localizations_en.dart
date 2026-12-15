@@ -489,7 +489,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeServices => 'Home Services';
 
   @override
-  String get cafe => 'Caf�s & Drinks';
+  String get cafe => 'Cafés & Drinks';
 
   @override
   String get petShop => 'Pet Shops';
@@ -3380,7 +3380,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get typeAppliances => 'Appliances';
 
   @override
-  String get typeCafe => 'Caf�';
+  String get typeCafe => 'Café';
 
   @override
   String get typePetShop => 'Pet Shop';
@@ -14148,4 +14148,125 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pharmacyLicenseAdminVersionChanged =>
       'The proof changed after you saw it — review it again before deciding';
+
+  @override
+  String get typePharmacy => 'Pharmacy';
+
+  @override
+  String get typeJuiceShop => 'Juice shop';
+
+  @override
+  String get typeFood => 'Prepared food';
+
+  @override
+  String get typeGeneral => 'General store';
+
+  @override
+  String get shopTypeRequestsTitle => 'Shop type requests';
+
+  @override
+  String get shopTypeRequestsSubtitle =>
+      'Merchants who wrote their activity by hand, waiting for a type decision';
+
+  @override
+  String get shopTypeCurrentType => 'Current type:';
+
+  @override
+  String get shopTypeRequestedActivity => 'Requested activity';
+
+  @override
+  String shopTypeRequestedNameValue(String name) {
+    return 'Requested activity: $name';
+  }
+
+  @override
+  String shopTypeSubmittedAt(String date) {
+    return 'Submitted $date';
+  }
+
+  @override
+  String shopTypeReviewedAt(String date) {
+    return 'Reviewed $date';
+  }
+
+  @override
+  String shopTypeApprovedType(String type) {
+    return 'Approved type: $type';
+  }
+
+  @override
+  String shopTypeReviewNote(String note) {
+    return 'Review note: $note';
+  }
+
+  @override
+  String get shopTypeApproveTitle => 'Approve shop type';
+
+  @override
+  String get shopTypeRejectTitle => 'Reject request';
+
+  @override
+  String get shopTypeSearchType => 'Search shop types';
+
+  @override
+  String get shopTypeNoTypeMatches => 'No shop type matches your search';
+
+  @override
+  String get shopTypeNoteOptional => 'Note (optional)';
+
+  @override
+  String get shopTypePickTypeRequired => 'Choose a shop type to continue';
+
+  @override
+  String get shopTypeConfirmApprove => 'Confirm approval';
+
+  @override
+  String get shopTypeConfirmReject => 'Confirm rejection';
+
+  @override
+  String get shopTypeApprovedDone => 'Request approved';
+
+  @override
+  String get shopTypeRejectedDone => 'Request rejected';
+
+  @override
+  String get shopTypeEmptyPending => 'No pending shop type requests';
+
+  @override
+  String get shopTypeEmptyApproved => 'No approved shop type requests yet';
+
+  @override
+  String get shopTypeEmptyRejected => 'No rejected shop type requests yet';
+
+  @override
+  String get shopTypeUnavailableTitle => 'Not available yet';
+
+  @override
+  String get shopTypeUnavailableBody =>
+      'Shop type requests are not switched on yet. Try again later.';
+
+  @override
+  String get shopTypeLoadFailed => 'Could not load shop type requests';
+
+  @override
+  String get shopTypeLoadMore => 'Load more';
+
+  @override
+  String get shopTypeNotCashierType =>
+      'This type cannot be used with the cashier. Choose another type.';
+
+  @override
+  String get shopTypeAlreadyDecided =>
+      'This request was already decided and has been removed from the list.';
+
+  @override
+  String get shopTypeNotFound =>
+      'This request no longer exists and has been removed from the list.';
+
+  @override
+  String get shopTypeMerchantNotFound =>
+      'The merchant no longer exists, so this request has been removed from the list.';
+
+  @override
+  String get shopTypeDecideFailed => 'Could not save the decision. Try again.';
 }

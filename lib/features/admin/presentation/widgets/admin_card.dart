@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
-/// Standard admin surface card — white, soft brand shadow, rounded 16.
+/// Standard admin surface card — theme surface, soft brand shadow,
+/// rounded 16. The surface comes from the theme (white in light,
+/// the dark surface in dark) so card text, which follows the
+/// theme's onSurface, stays readable in both modes.
 class AdminCard extends StatelessWidget {
   const AdminCard({
     super.key,
@@ -17,7 +20,7 @@ class AdminCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final surface = DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0x0F6241C8)),
         boxShadow: const [

@@ -1,8 +1,9 @@
 // =============================================================================
 // DelWaQty intro: "Magical Summoning".
 //
-// The genie is summoned out of gold-violet lamp smoke over one of the dark
-// auth scenes (random per launch, same pick as the login screen).
+// The genie is summoned out of gold-violet lamp smoke inside the ChatGPT
+// scene artwork (whole genie + دلوقتي wordmark over a violet desert
+// night), rendered whole over a blurred cover copy of itself.
 //
 // Timeline (seconds, one AnimationController of 5.6s):
 //   0.0-0.6  background fade-in, violet overlay, fine gold particles
@@ -23,14 +24,27 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import 'auth/auth_kit.dart';
-
 class IntroAssets {
   IntroAssets._();
 
-  // Approved V2 stacked logo, light variant for the dark intro scene.
-  // The wordmark is part of the artwork, so no separate name text.
-  static const String logo = 'assets/branding/logo_splash_stacked_light.webp';
+  // ChatGPT-regenerated intro scene (2026-12-16, founder order after the
+  // alpha hole in the old stacked logo's face): one opaque artwork with
+  // the whole genie and the دلوقتي wordmark over a violet desert night.
+  // Source PNG sha256 a37493206619e783f96f37f953de90632d4737bdc6e3e85f6ce5e56fbb1c4b21.
+  static const String scene = 'assets/branding/logo_splash_scene_chatgpt.webp';
+
+  /// Scene artwork geometry (1086x1448), measured from the source pixels.
+  /// The face and wordmark fractions bound what must never be cropped or
+  /// covered; the scene is always rendered whole (BoxFit.contain).
+  static const double sceneAspect = 1086 / 1448;
+  static const double faceLeft = 0.401;
+  static const double faceRight = 0.648;
+  static const double faceTop = 0.204;
+  static const double faceBottom = 0.399;
+  static const double wordLeft = 0.226;
+  static const double wordRight = 0.826;
+  static const double wordTop = 0.500;
+  static const double wordBottom = 0.700;
 }
 
 /// Intro timeline constants, exposed for tests.
@@ -124,20 +138,29 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
     final w = mq.size.width;
     final h = mq.size.height;
     final compact = h < 560;
-    final logoSize = math.min(w * 0.52, h * 0.30).clamp(110.0, 250.0);
-    // Stacked artwork aspect (492x576): height follows the width.
-    final logoHeight = logoSize * 576 / 492;
-    final logoCenterY = h * (compact ? 0.31 : 0.35);
-    final boxW = logoSize * 1.55;
-    final boxH = logoHeight * 1.15;
+    // The scene artwork is always rendered whole (contain): its rect is
+    // derived from the artwork aspect, never cropped, so the genie's face
+    // and the wordmark stay fully on screen at every size. The top offset
+    // keeps the face clear of the Egypt card in the top corner.
+    final availH = h * (compact ? 0.74 : 0.82);
+    final sceneW = math.min(w, availH * IntroAssets.sceneAspect);
+    final sceneH = sceneW / IntroAssets.sceneAspect;
+    final sceneLeft = (w - sceneW) / 2;
+    final sceneTop = h * (compact ? 0.12 : 0.06);
+    final wordBottomY = sceneTop + sceneH * IntroAssets.wordBottom;
+    // Aura/smoke box centred on the genie inside the scene.
+    final boxW = sceneW * 1.04;
+    final boxH = sceneH * 0.58;
+    final boxTop = sceneTop + sceneH * 0.32 - boxH / 2;
     _ensureSmoke(Size(boxW, boxH));
-    final scene = AuthKit.sceneFor(Brightness.dark);
     final dpr = mq.devicePixelRatio;
 
     final stack = Stack(
       fit: StackFit.expand,
       children: [
-        // 1) Background + violet overlay (static after the first 0.6 s).
+        // 1) Backdrop: the same scene, cover + blurred + violet overlay,
+        // so the whole foreground scene sits in its own night sky at any
+        // aspect ratio (static after the first 0.6 s).
         _layer((s) {
           final fade = Curves.easeIn.transform(_ph(s, 0, 0.6));
           return Opacity(
@@ -145,12 +168,14 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Image.asset(
-                  scene,
-                  fit: BoxFit.cover,
-                  alignment: Alignment.topCenter,
-                  cacheWidth: (w * dpr).round().clamp(480, 900),
-                  gaplessPlayback: true,
+                ImageFiltered(
+                  imageFilter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  child: Image.asset(
+                    IntroAssets.scene,
+                    fit: BoxFit.cover,
+                    cacheWidth: (w * dpr).round().clamp(480, 900),
+                    gaplessPlayback: true,
+                  ),
                 ),
                 const DecoratedBox(
                   decoration: BoxDecoration(
@@ -172,7 +197,7 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
         // 2) Aura: inner shadow, glow, energy wave, smoke, particles.
         Positioned(
           left: (w - boxW) / 2,
-          top: logoCenterY - boxH / 2,
+          top: boxTop,
           width: boxW,
           height: boxH,
           child: _layer(
@@ -193,11 +218,12 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
             ),
           ),
         ),
-        // 3) Genie.
+        // 3) The scene artwork, whole: genie and wordmark inside it.
         Positioned(
-          left: 0,
-          right: 0,
-          top: logoCenterY - logoHeight / 2,
+          left: sceneLeft,
+          top: sceneTop,
+          width: sceneW,
+          height: sceneH,
           child: _layer((s) {
             final r = Curves.easeOutCubic.transform(_ph(s, 0.6, 1.8));
             final scale = s < 1.8
@@ -211,13 +237,25 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
                 : 2.5 * math.sin(math.max(0, s - 4.1) * math.pi);
             final lift = -30 * Curves.easeIn.transform(_ph(s, 5.0, 5.6));
             Widget genie = Image.asset(
-              IntroAssets.logo,
-              width: logoSize,
-              height: logoHeight,
-              cacheWidth: (logoSize * dpr).round(),
-              cacheHeight: (logoHeight * dpr).round(),
+              IntroAssets.scene,
+              width: sceneW,
+              height: sceneH,
+              cacheWidth: (sceneW * dpr).round().clamp(360, 1086),
+              cacheHeight: (sceneH * dpr).round().clamp(480, 1448),
               fit: BoxFit.contain,
               gaplessPlayback: true,
+            );
+            // Soften the scene's bottom edge into the blurred backdrop so
+            // no straight seam crosses the desert.
+            genie = ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (b) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.white, Colors.white, Color(0x00FFFFFF)],
+                stops: [0.0, 0.93, 1.0],
+              ).createShader(b),
+              child: genie,
             );
             if (r < 1) {
               final edge = r * 1.3;
@@ -255,7 +293,7 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
                     c.clamp(0.0, 1.0),
                     (c + 0.12).clamp(0.0, 1.0),
                   ],
-                ).createShader(Rect.fromLTWH(0, 0, b.width, b.height * 0.55)),
+                ).createShader(Rect.fromLTWH(0, 0, b.width, b.height * 0.42)),
                 child: genie,
               );
             }
@@ -270,11 +308,11 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
             );
           }),
         ),
-        // 4) Typography.
+        // 4) Typography, below the wordmark inside the scene.
         Positioned(
           left: 16,
           right: 16,
-          top: logoCenterY + logoHeight / 2 + (compact ? 4 : 10),
+          top: wordBottomY + (compact ? 4 : 10),
           child: _layer((s) {
             final fade =
                 Curves.easeOutCubic.transform(_ph(s, 3.2, 3.7)) *
@@ -322,8 +360,8 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
   Widget _typography(double s, bool compact) {
     final tag1 = Curves.easeOutCubic.transform(_ph(s, 3.8, 4.2));
     final tag2 = Curves.easeOutCubic.transform(_ph(s, 3.9, 4.3));
-    // The name lives inside the stacked logo artwork above, so only the
-    // two taglines remain here; no separate wordmark text.
+    // The name lives inside the scene artwork above, so only the two
+    // taglines remain here; no separate wordmark text.
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [

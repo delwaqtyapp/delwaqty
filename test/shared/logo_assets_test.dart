@@ -22,8 +22,16 @@ void main() {
     }
   });
 
-  test('intro and auth point at the stacked V2 logo', () {
-    expect(IntroAssets.logo, 'assets/branding/logo_splash_stacked_light.webp');
+  test('intro scene asset exists and stays light', () {
+    final scene = File(IntroAssets.scene);
+    expect(scene.existsSync(), isTrue, reason: IntroAssets.scene);
+    // Full opaque scene (1086x1448) as WebP q82: 73,430B at landing;
+    // bound leaves headroom without letting a PNG-weight asset back in.
+    expect(scene.lengthSync(), lessThan(160000), reason: IntroAssets.scene);
+  });
+
+  test('intro and auth point at their approved artwork', () {
+    expect(IntroAssets.scene, 'assets/branding/logo_splash_scene_chatgpt.webp');
     expect(AuthKit.logoAssetLight, 'assets/branding/logo_splash_stacked.webp');
     expect(
       AuthKit.logoAssetDark,

@@ -1,0 +1,41 @@
+# The bare `<>` on a nullable column: what the schema held when the ratchet was set.
+#
+# GENERATED FILE. Written by tool/gen_null_comparison_baseline.py from the array in
+# supabase/tests/1397_null_comparison_guard_test.sql, which is the enforcer. Do not edit this
+# file by hand: edit the array, then run the generator. `python3 tool/gen_null_comparison_baseline.py
+# --check` fails when the two disagree, so a hand edit here is a red step rather than a stale list.
+#
+# One function signature per line, in the form pg_proc.oid::regprocedure::text prints. These are
+# the functions that compare a nullable column of a public table with a bare `<>` in the body the
+# chain installs at 1397, measured by that test on the database the chain builds - not by grepping
+# the files, because this repository re-emits bodies by splicing text and a file holds the body it
+# replaced.
+#
+# WHAT THIS LIST IS. A work list, not a settlement. Each of these is a guard that does not fire on
+# the row whose column is NULL, and each needs the decision 1397 made for five of them: is the
+# column really nullable here, and if it is, does the guard need `IS DISTINCT FROM`. Nobody has
+# read them. The list is meant to be emptied one reviewed function at a time.
+#
+# The scan resolves an alias through the body's FROM/JOIN clauses and its SELECT ... INTO
+# rowtype targets; the INTO branch is 1397's, because the four functions it fixed read
+# their rows that way and a FROM/JOIN-only scan counted their comparisons as unresolvable.
+# The list below is the post-1397 surface measured on the live bodies 2026-12-15: the
+# four fixed functions are absent from it, which is the witness that the five comparisons
+# are fixed, and no other bare comparison on a nullable column stands outside it.
+#
+# HOW IT IS ENFORCED. The test fails in three ways: a function not on this list appears (a new
+# offender), a function on it no longer appears (a stale entry, removed in the change that fixed
+# it), or one of the four functions 1397 fixed appears (a regression, named individually).
+_cashier_actor(uuid,text,uuid,text,boolean)
+accept_order(uuid,uuid)
+assign_order_manual(uuid,uuid,uuid,text)
+cashier_license_validate(text,text)
+cashier_sync_push(uuid,jsonb,uuid,text)
+decide_approval_request(uuid,text,text)
+dispatch_order(uuid,uuid)
+get_merchant_deliveries(uuid,text)
+get_support_room_contact(uuid)
+merchant_stop_remittance(uuid,numeric,text,text,uuid)
+nearby_merchants(numeric,numeric,integer)
+pos_void_sale(uuid,text)
+staff_admin_mark_password_rotated(uuid,uuid)

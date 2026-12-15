@@ -84,12 +84,14 @@ assert_eq() { # assert_eq <label> <expected> <sql>
   echo "ok: $1"
 }
 
-echo "== chain apply (431..1387 on the template clone)"
+echo "== chain apply (431..head on the template clone)"
 # The template already carries every migration up to 430. Apply the
 # rest by path in numeric order, the way 445_harness.sh applies its
 # subset: tool/apply_migration_chain.py cannot continue a partial
 # database (its own-transaction files re-apply and collide with the
-# template), and no migration reads the applier registry.
+# template). Each applied file is registered in schema_migrations as
+# the applier registers it, because later A0 guards (1398's) read the
+# registry to prove their prerequisites.
 python3 - "$MIG" <<'PYEOF' > /tmp/zz1387_chain_list.txt
 import re, sys
 from pathlib import Path
@@ -108,8 +110,11 @@ PYEOF
 while IFS= read -r f; do
   psql "$URL" -X -q -1 -v ON_ERROR_STOP=1 -f "$MIG/$f" >/tmp/zz1387_apply.log 2>&1 \
     || { tail -40 /tmp/zz1387_apply.log >&2; fail_case "chain apply failed at $f"; }
+  v="${f%%_*}"
+  psql "$URL" -X -q -v ON_ERROR_STOP=1 -c "INSERT INTO supabase_migrations.schema_migrations(version) VALUES ('$v') ON CONFLICT (version) DO NOTHING" >/dev/null \
+    || fail_case "chain apply could not register $f"
 done < /tmp/zz1387_chain_list.txt
-echo "chain applied $(wc -l < /tmp/zz1387_chain_list.txt) migrations (431..1387)"
+echo "chain applied $(wc -l < /tmp/zz1387_chain_list.txt) migrations (431..head)"
 
 echo "== case 0: registry state"
 assert_eq "46 seed rows" "46" \

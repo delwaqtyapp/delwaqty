@@ -361,6 +361,17 @@ BEGIN
   IF v_n > 0 THEN v_dirty := v_dirty || 'merchant_commission_ledger '; END IF;
   SELECT count(*) INTO v_n FROM public.merchant_cash_balances WHERE merchant_id = '14050000-0000-4000-8000-000000000006';
   IF v_n > 0 THEN v_dirty := v_dirty || 'merchant_cash_balances '; END IF;
+  SELECT count(*) INTO v_n FROM public.merchant_cash_ledger
+   WHERE order_id = '14050000-0000-4000-8000-000000000008' OR merchant_id = '14050000-0000-4000-8000-000000000006';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'merchant_cash_ledger '; END IF;
+  SELECT count(*) INTO v_n FROM public.platform_commissions WHERE reference_id = '14050000-0000-4000-8000-000000000008';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'platform_commissions '; END IF;
+  SELECT count(*) INTO v_n FROM public.driver_commission_accounts WHERE driver_id = '14050000-0000-4000-8000-000000000007';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'driver_commission_accounts '; END IF;
+  SELECT count(*) INTO v_n FROM public.merchant_commission_accounts WHERE merchant_id = '14050000-0000-4000-8000-000000000006';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'merchant_commission_accounts '; END IF;
+  SELECT count(*) INTO v_n FROM public.driver_wallet_notices WHERE driver_id = '14050000-0000-4000-8000-000000000007';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'driver_wallet_notices '; END IF;
   SELECT count(*) INTO v_n FROM public.notifications
    WHERE user_id IN ('14050000-0000-4000-8000-000000000002','14050000-0000-4000-8000-000000000003',
                      '14050000-0000-4000-8000-000000000004','14050000-0000-4000-8000-000000000005',
@@ -551,7 +562,7 @@ BEGIN
    WHERE order_id = '14050000-0000-4000-8000-000000000008'
       OR merchant_id = '14050000-0000-4000-8000-000000000006';
   DELETE FROM public.merchant_cash_balances
-   WHERE merchant_id = '14050000-0000-4000-0000-000000000006';
+   WHERE merchant_id = '14050000-0000-4000-8000-000000000006';
   DELETE FROM public.driver_commission_ledger
    WHERE order_id = '14050000-0000-4000-8000-000000000008'
       OR driver_id = '14050000-0000-4000-8000-000000000007';
@@ -563,7 +574,7 @@ BEGIN
   DELETE FROM public.merchant_commission_accounts
    WHERE merchant_id = '14050000-0000-4000-8000-000000000006';
   DELETE FROM public.driver_wallet_notices
-   WHERE driver_id = '14050000-0000-0000-0000-000000000007';
+   WHERE driver_id = '14050000-0000-4000-8000-000000000007';
   DELETE FROM public.cash_settlement_queue
    WHERE id = '14050000-0000-4000-8000-00000000000a';
   DELETE FROM public.driver_obligations

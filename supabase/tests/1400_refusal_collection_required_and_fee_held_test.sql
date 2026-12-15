@@ -24,11 +24,12 @@
 -- Run after migrations 1338, 1339, 1398 and 1400. Synthetic fixtures; everything rolls
 -- back.
 BEGIN;
-SELECT plan(22);
+SELECT plan(36);
 
 CREATE TEMP TABLE _t1400 (cap_uid uuid, oth_uid uuid, cust uuid, admin uuid,
                           m1 uuid, d1 uuid, r1 uuid, r2 uuid, r3 uuid, r4 uuid,
-                          o1 uuid, o2 uuid, o3 uuid, o4 uuid, inc1 uuid);
+                          o1 uuid, o2 uuid, o3 uuid, o4 uuid, inc1 uuid,
+                          admin2 uuid, r5 uuid, r6 uuid, o5 uuid, o6 uuid);
 GRANT SELECT ON _t1400 TO anon, authenticated;
 
 -- ── fixture: one captain, four delivering orders, one finance admin ──
@@ -37,21 +38,25 @@ DO $f$
 DECLARE
   cap uuid := gen_random_uuid(); oth uuid := gen_random_uuid();
   cu  uuid := gen_random_uuid(); fin uuid := gen_random_uuid();
+  fin2 uuid := gen_random_uuid();
   own uuid := gen_random_uuid();
   m1  uuid := gen_random_uuid(); d1 uuid := gen_random_uuid();
   r1 uuid := gen_random_uuid(); r2 uuid := gen_random_uuid();
   r3 uuid := gen_random_uuid(); r4 uuid := gen_random_uuid();
+  r5 uuid := gen_random_uuid(); r6 uuid := gen_random_uuid();
   o1 uuid := gen_random_uuid(); o2 uuid := gen_random_uuid();
   o3 uuid := gen_random_uuid(); o4 uuid := gen_random_uuid();
-  v_region uuid;
+  o5 uuid := gen_random_uuid(); o6 uuid := gen_random_uuid();
+  v_region uuid; v_region2 uuid;
 BEGIN
   INSERT INTO auth.users(id, email)
-    SELECT g, g::text || '@example.invalid' FROM unnest(ARRAY[cap, cu, fin, own]) g
+    SELECT g, g::text || '@example.invalid' FROM unnest(ARRAY[cap, cu, fin, fin2, own]) g
     ON CONFLICT (id) DO NOTHING;
   INSERT INTO public.users(id, email, full_name, role) VALUES
     (cap, cap::text||'@example.invalid', 'Held Fee Captain', 'driver'),
     (cu,  cu::text||'@example.invalid',  'Refusing Customer', 'customer'),
     (fin, fin::text||'@example.invalid', 'Finance Staff', 'admin'),
+    (fin2, fin2::text||'@example.invalid', 'Other Region Staff', 'admin'),
     (own, own::text||'@example.invalid', 'Owner', 'owner')
     ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
@@ -62,14 +67,18 @@ BEGIN
     VALUES (o1, cu, m1, d1, 'delivering', 10, 15, 25, 'paid'),
            (o2, cu, m1, d1, 'delivering', 10, 15, 25, 'paid'),
            (o3, cu, m1, d1, 'delivering', 10, 15, 25, 'paid'),
-           (o4, cu, m1, d1, 'delivering', 10, 15, 25, 'paid');
+           (o4, cu, m1, d1, 'delivering', 10, 15, 25, 'paid'),
+           (o5, cu, m1, d1, 'delivering', 10, 15, 25, 'paid'),
+           (o6, cu, m1, d1, 'delivering', 10, 15, 25, 'paid');
   INSERT INTO public.rides(id, driver_id, order_id, status,
                            pickup_latitude, pickup_longitude,
                            dropoff_latitude, dropoff_longitude)
     VALUES (r1, d1, o1, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r2, d1, o2, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r3, d1, o3, 'inTrip', 30.0, 31.0, 30.1, 31.1),
-           (r4, d1, o4, 'inTrip', 30.0, 31.0, 30.1, 31.1);
+           (r4, d1, o4, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r5, d1, o5, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r6, d1, o6, 'inTrip', 30.0, 31.0, 30.1, 31.1);
   -- the collected branch needs a commission rate or it refuses with
   -- COMMISSION_RATE_MISSING, so the fixture states the rate it is testing against:
   -- a per-captain account override keyed 'driver:<user id>' at 10 (percent, the
@@ -78,7 +87,8 @@ BEGIN
     VALUES ('account', 'driver:' || cap::text, 10, 'EGP', CURRENT_DATE - 30, true);
   -- the settlement permission the release door and the held-fee read both require
   INSERT INTO public.financial_permissions(user_id, permission, granted_by)
-    VALUES (fin, 'reverse_captain_compensation', own);
+    VALUES (fin, 'reverse_captain_compensation', own),
+           (fin2, 'reverse_captain_compensation', own);
   -- 675's scope: an admin sees a customer only inside an assigned region, so
   -- the fixture states the region it is testing against
   v_region := gen_random_uuid();
@@ -86,13 +96,18 @@ BEGIN
   UPDATE public.users SET region_id = v_region WHERE id = cu;
   -- admin_management_no_self forbids an admin supervising himself, so the
   -- supervisor (and the grant/assignment author) is the owner, as in 1398's suite
-  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (fin, own, true);
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (fin, own, true), (fin2, own, true);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by) VALUES (fin, v_region, 'descendants', own);
+  -- the second finance admin holds the same permission in a different
+  -- region: the release door's region scope is what refuses him
+  v_region2 := gen_random_uuid();
+  INSERT INTO public.regions(id, code, name_ar, type) VALUES (v_region2, 'fx1400b-' || v_region2::text, 'منطقة تانية', 'city');
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by) VALUES (fin2, v_region2, 'descendants', own);
   INSERT INTO public.user_region_preferences(user_id, region_id, source) VALUES (cu, v_region, 'verified');
-  INSERT INTO _t1400 VALUES (cap, oth, cu, fin, m1, d1, r1, r2, r3, r4, o1, o2, o3, o4, NULL);
+  INSERT INTO _t1400 VALUES (cap, oth, cu, fin, m1, d1, r1, r2, r3, r4, o1, o2, o3, o4, NULL, fin2, r5, r6, o5, o6);
 END
 $f$;
-$t$, 'fixture: one captain, four delivering orders, one finance admin');
+$t$, 'fixture: one captain, six delivering orders, two finance admins in two regions');
 
 -- ── the installed app's route: recorded, held, not paid ──
 SELECT lives_ok($t$
@@ -215,6 +230,31 @@ SELECT is((SELECT amount FROM public.driver_earnings
             WHERE order_id = (SELECT o3 FROM _t1400) AND type = 'refusal_fee'),
   13.50::numeric, 'the collected branch still books the fee less commission as the net earning');
 
+-- The collected fee re-flagged held (the state a duplicate tap used to
+-- write): the release door counts both earning types, so it answers
+-- ALREADY_PAID instead of hitting driver_earnings_order_uidx as a raw
+-- unique violation.
+UPDATE public.delivery_incidents SET refusal_fee_held = true
+ WHERE order_id = (SELECT o3 FROM _t1400) AND kind = 'customer_refused';
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t1400%ROWTYPE; v jsonb; v_inc uuid;
+BEGIN
+  SELECT * INTO t FROM _t1400;
+  SELECT i.id INTO v_inc FROM public.delivery_incidents i WHERE i.order_id = t.o3;
+  PERFORM set_config('request.jwt.claim.sub', t.admin::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_release_held_refusal_fee(v_inc);
+  PERFORM set_config('role', 'postgres', true);
+  IF v ->> 'code' IS DISTINCT FROM 'ALREADY_PAID' THEN
+    RAISE EXCEPTION 'a re-flagged collected fee was not answered ALREADY_PAID: %', v;
+  END IF;
+END
+$f$;
+$t$, 'a re-flagged collected fee answers ALREADY_PAID, not a database error');
+SELECT is((SELECT count(*) FROM public.driver_earnings WHERE order_id = (SELECT o3 FROM _t1400)),
+  1::bigint, 'and the captain is still paid exactly once');
+
 -- ── a reason with no cash position is refused and closes nothing ──
 -- throws_like, not throws_ok: throws_ok's third argument is the expected error
 -- message, so passing the title there compares the title against the message
@@ -272,6 +312,25 @@ END
 $f$;
 $t$, 'and a bare boolean literal reaches the boolean route, so the rule cuts both ways');
 
+-- ── the release door is region-scoped like its siblings ──
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t1400%ROWTYPE; v jsonb;
+BEGIN
+  SELECT * INTO t FROM _t1400;
+  PERFORM set_config('request.jwt.claim.sub', t.admin2::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_release_held_refusal_fee(t.inc1);
+  PERFORM set_config('role', 'postgres', true);
+  IF v ->> 'code' IS DISTINCT FROM 'FORBIDDEN_REGION' THEN
+    RAISE EXCEPTION 'an out-of-region permission holder released a held fee: %', v;
+  END IF;
+END
+$f$;
+$t$, 'a permission holder from another region is refused the release');
+SELECT is((SELECT count(*) FROM public.driver_earnings WHERE order_id = (SELECT o1 FROM _t1400)),
+  0::bigint, 'and the refused release paid nothing');
+
 -- ── the held fee is releasable through the existing door ──
 SELECT lives_ok($t$
 DO $f$
@@ -322,6 +381,115 @@ BEGIN
 END
 $f$;
 $t$, 'and the captain''s repeat tap after release answers paid, not held');
+
+-- ── a rejected refusal's fee is not payable, and pre-existing fees are held ──
+-- o6 is refused through the installed route and then rejected as false:
+-- the rejection clears the hold, and the release door refuses the rejected
+-- incident by name. o5 is the pre-existing shape 1400's backfill exists
+-- for: recorded unrecorded, owed, unheld - simulated by clearing the
+-- trigger's flag - and a second apply of 1400 holds it again, while the
+-- rejected o6 and the already-paid o1 stay unheld.
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t1400%ROWTYPE; v jsonb;
+BEGIN
+  SELECT * INTO t FROM _t1400;
+  PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.captain_report_customer_refused(t.o6, 'false claim');
+  PERFORM set_config('role', 'postgres', true);
+  IF v ->> 'ok' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION 'the o6 refusal did not record: %', v;
+  END IF;
+END
+$f$;
+$t$, 'a sixth refusal records through the installed route');
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t1400%ROWTYPE; v jsonb; v_inc uuid;
+BEGIN
+  SELECT * INTO t FROM _t1400;
+  SELECT i.id INTO v_inc FROM public.delivery_incidents i WHERE i.order_id = t.o6;
+  PERFORM set_config('request.jwt.claim.sub', t.admin::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_reject_customer_refusal(v_inc, 'الكابتن سلم الطلب');
+  PERFORM set_config('role', 'postgres', true);
+  IF v ->> 'ok' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION 'the false refusal was not rejected: %', v;
+  END IF;
+END
+$f$;
+$t$, 'the finance admin rejects the false refusal');
+SELECT is((SELECT refusal_fee_held FROM public.delivery_incidents
+            WHERE order_id = (SELECT o6 FROM _t1400) AND kind = 'customer_refused'),
+  false, 'and the rejection clears the hold, so the fee leaves the owed list');
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t1400%ROWTYPE; v jsonb; v_inc uuid;
+BEGIN
+  SELECT * INTO t FROM _t1400;
+  SELECT i.id INTO v_inc FROM public.delivery_incidents i WHERE i.order_id = t.o6;
+  PERFORM set_config('request.jwt.claim.sub', t.admin::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_release_held_refusal_fee(v_inc);
+  PERFORM set_config('role', 'postgres', true);
+  IF v ->> 'code' IS DISTINCT FROM 'INVALID_STATUS' OR v ->> 'status' IS DISTINCT FROM 'rejected' THEN
+    RAISE EXCEPTION 'a rejected refusal''s fee was not refused by name: %', v;
+  END IF;
+END
+$f$;
+$t$, 'releasing a rejected incident is refused, naming the rejected status');
+SELECT is((SELECT count(*) FROM public.driver_earnings WHERE order_id = (SELECT o6 FROM _t1400)),
+  0::bigint, 'and no money moved for the false claim');
+
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t1400%ROWTYPE; v jsonb;
+BEGIN
+  SELECT * INTO t FROM _t1400;
+  PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.captain_report_customer_refused(t.o5, 'recorded before the hold existed');
+  PERFORM set_config('role', 'postgres', true);
+  IF v ->> 'ok' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION 'the o5 refusal did not record: %', v;
+  END IF;
+  -- the pre-1400 shape: unrecorded, owed, and no flag anywhere
+  UPDATE public.delivery_incidents
+     SET refusal_fee_held = false, refusal_fee_held_reason = NULL
+   WHERE order_id = t.o5 AND kind = 'customer_refused';
+END
+$f$;
+$t$, 'a pre-existing unrecorded refusal stands unheld, as the installed app left it');
+
+\i supabase/migrations/1400_refusal_collection_required_and_fee_held.sql
+
+SELECT is((SELECT refusal_fee_held FROM public.delivery_incidents
+            WHERE order_id = (SELECT o5 FROM _t1400) AND kind = 'customer_refused'),
+  true, 'the backfill holds the pre-existing unrecorded fee');
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t1400%ROWTYPE; v jsonb; q jsonb;
+BEGIN
+  SELECT * INTO t FROM _t1400;
+  PERFORM set_config('request.jwt.claim.sub', t.admin::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_list_held_refusal_fees();
+  PERFORM set_config('role', 'postgres', true);
+  SELECT e INTO q FROM jsonb_array_elements(v -> 'held') e
+   WHERE (e ->> 'order_id')::uuid = t.o5;
+  IF q IS NULL THEN
+    RAISE EXCEPTION 'the backfilled fee is not findable in the held list: %', v -> 'held';
+  END IF;
+END
+$f$;
+$t$, 'and the backfilled fee is findable without its incident id');
+SELECT is((SELECT refusal_fee_held FROM public.delivery_incidents
+            WHERE order_id = (SELECT o6 FROM _t1400) AND kind = 'customer_refused'),
+  false, 'while the rejected fee stays unheld: the backfill does not resurrect a judged-false claim');
+SELECT is((SELECT refusal_fee_held FROM public.delivery_incidents
+            WHERE order_id = (SELECT o1 FROM _t1400) AND kind = 'customer_refused'),
+  false, 'and the already-paid fee stays unheld: the ledger already answered it');
 
 SELECT * FROM finish();
 ROLLBACK;

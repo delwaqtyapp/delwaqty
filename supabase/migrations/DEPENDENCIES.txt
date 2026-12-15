@@ -544,8 +544,11 @@
 
 # 1399 re-cuts #1814's 1345 collector: pay_my_delivery_debt settles an open
 # 1398 customer delivery debt from the customer's own wallet through the real
-# wallet_pay door, idempotently on the debt id.
-1399 requires 1398
+# wallet_pay door, idempotently on the debt id. Its TRANSFER_PENDING guard
+# reads 528's order_direct_payments and direct_payment_events (a transfer
+# cancelled out of paid_marked/disputed is still unresolved), so 528 is
+# named rather than left transitive through 1398's own reads.
+1399 requires 528 1398
 
 # 1400 re-cuts #1814's 1351 collection-required hold: the installed
 # two-argument captain route still records the refusal, the hold trigger marks

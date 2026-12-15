@@ -1168,15 +1168,13 @@ BEGIN
       -- Merchant fault makes the RPC ceiling equal to total_amount. If they
       -- diverge, this ledger guard wins: fail the cancellation with
       -- REFUND_CREDIT_FAILED rather than charge a fee on a partial refund.
+      -- The ceiling is read through the one helper every refund path reads, not
+      -- summed again here by wt.user_id: a pre-existing credit whose user_id is
+      -- NULL (the legacy shape 1401 counts through the wallet) reached the
+      -- ceiling in the helper's sum and missed it in this one, so the charge
+      -- failed closed on a customer who had in fact been made whole.
       IF v_order.payment_status IN ('paid', 'refunded') AND coalesce(v_order.total_amount,0) > 0
-         AND coalesce((SELECT sum(wt.amount) FROM public.wallet_transactions wt
-                       WHERE wt.type='credit' AND wt.user_id=v_order.user_id AND (
-                         (wt.reference_type='refund' AND wt.reference_id=v_order.id) OR
-                         (wt.reference_type='refund_request' AND EXISTS (SELECT 1 FROM public.refund_requests rr
-                           WHERE rr.id=wt.reference_id AND rr.order_id=v_order.id)) OR
-                         (wt.reference_type='refusal_refund_remainder' AND EXISTS (SELECT 1 FROM public._1398_refusal_refund_remainders rr
-                           WHERE rr.id=wt.reference_id AND rr.order_id=v_order.id AND rr.user_id=wt.user_id))
-                       )),0) < round(v_order.total_amount,2) THEN
+         AND public._order_refund_credited(v_order.id) < round(v_order.total_amount,2) THEN
         RAISE EXCEPTION 'REFUND_CREDIT_FAILED: merchant fee cannot post before the customer refund reaches its ceiling';
       END IF;
       v_balance := public._mwallet_post(
@@ -1252,6 +1250,20 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.order_direct_payments d
               WHERE d.order_id = v_order.id
                 AND d.state = 'confirmed') THEN
+    RETURN;
+  END IF;
+  -- The same confirmed transfer, one cancellation later: 528's cancel trigger
+  -- moves the row to 'cancelled' and keeps the previous state only in
+  -- direct_payment_events, and it fires on the same order update that closes
+  -- this refusal, before this function reads the row. A fee the shop confirmed
+  -- and then refunds directly (528's own sentence for that state) was
+  -- collected; reading only the live state created a debt for it.
+  IF EXISTS (SELECT 1 FROM public.order_direct_payments d
+              JOIN public.direct_payment_events e
+                ON e.order_id = d.order_id AND e.action = 'order_cancelled'
+               AND e.meta ->> 'previous_state' = 'confirmed'
+              WHERE d.order_id = v_order.id
+                AND d.state = 'cancelled') THEN
     RETURN;
   END IF;
 
@@ -1410,6 +1422,9 @@ DECLARE
   v_ride uuid;
   v_door jsonb;
   v_held boolean := false;
+  v_duplicate boolean := false;
+  v_stamped boolean := false;
+  v_stamped_rows integer := 0;
 BEGIN
   -- A missing reason is not a reason to lose a fee, and this is the header's rule
   -- rather than a convenience: the rule must never charge anyone by omission, and the
@@ -1463,30 +1478,57 @@ BEGIN
     RETURN v_result;
   END IF;
 
+  v_duplicate := coalesce((v_result ->> 'duplicate')::boolean, false);
+
   -- A second tap answers the first report and does not rewrite its reason: the
-  -- report is what it was. Only a report with no reason yet is stamped.
+  -- report is what it was. Only a report with no reason yet is stamped. The
+  -- stamp is measured, not assumed: a reason that arrives on a retry is the
+  -- moment its money becomes decidable, and the effects below run for it in
+  -- this same call instead of being skipped as a repeat.
   UPDATE public.delivery_incidents
      SET refusal_reason_code = v_reason
    WHERE id = v_incident AND refusal_reason_code IS NULL;
+  GET DIAGNOSTICS v_stamped_rows = ROW_COUNT;
+  v_stamped := v_stamped_rows > 0 AND v_reason IS NOT NULL;
+
+  -- The collection answer is recorded even when the earning is held. The held
+  -- path delegates to the two-argument route, which can only write
+  -- 'unrecorded'; dropping p_fee_collected there charged a not_wanted customer
+  -- a debt for cash already in the captain's hand and left the release door
+  -- unable to price the collected case. Only an 'unrecorded' row is answered:
+  -- a collection answer already on the record is the first report's, and a
+  -- retry does not rewrite it.
+  UPDATE public.delivery_incidents
+     SET refusal_fee_collection = CASE WHEN p_fee_collected THEN 'collected'
+                                       ELSE 'not_collected' END
+   WHERE id = v_incident AND refusal_fee_collection = 'unrecorded';
 
   -- The gate's own sentence, so the admin who releases the fee reads why it was
-  -- held rather than a generic "nobody asked".
-  IF v_held THEN
+  -- held rather than a generic "nobody asked". A duplicate answer sets no hold:
+  -- the fee it names may already be paid (a released fee, or the boolean
+  -- collected path's earning), and re-flagging it held sent the release door
+  -- into the earnings unique index as a raw database error.
+  IF v_held AND NOT v_duplicate THEN
     UPDATE public.delivery_incidents
        SET refusal_fee_held = true,
            refusal_fee_held_reason = left(coalesce(v_door ->> 'reason', 'not at the door'), 300)
      WHERE id = v_incident;
   END IF;
 
-  -- A repeat tap changed nothing above, so it applies nothing twice. The effects
+  -- A repeat tap that changed nothing above applies nothing twice; a repeat
+  -- tap that stamped the reason applies that reason's money now. The effects
   -- are idempotent anyway (one debt row per order, one charge per order), and
   -- the merchant-fault door recomputes the cap rather than paying a fixed sum.
-  IF coalesce((v_result ->> 'duplicate')::boolean, false) IS NOT TRUE THEN
+  IF NOT v_duplicate OR v_stamped THEN
     IF v_reason IN ('short', 'wrong', 'damaged') THEN
       v_result := v_result || public._merchant_fault_refund(p_order_id);
     END IF;
     PERFORM public._refusal_reason_effects(p_order_id);
   END IF;
+
+  -- The answer names the hold as it stands on the incident, not as the gate
+  -- evaluated it: a duplicate tap that set no hold must not report one.
+  SELECT i.refusal_fee_held INTO v_held FROM public.delivery_incidents i WHERE i.id = v_incident;
 
   RETURN v_result || jsonb_build_object('refusal_reason_code', v_reason,
                                        'captain_fee_held', v_held,
@@ -1519,6 +1561,10 @@ DECLARE
   v_driver uuid;
   v_fee numeric;
   v_exists integer;
+  v_region uuid;
+  v_rate numeric;
+  v_commission numeric;
+  v_captain_uid uuid;
 BEGIN
   IF v_uid IS NULL OR NOT public.has_financial_permission(v_uid, 'reverse_captain_compensation') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
@@ -1530,11 +1576,29 @@ BEGIN
   IF v_inc.kind <> 'customer_refused' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_REFUSAL', 'kind', v_inc.kind);
   END IF;
+  -- A refusal judged false is never paid, and an incident an admin already
+  -- closed by ordinary resolution is not reopened by this door: only an open
+  -- incident's held fee can be released. The status is named in the answer,
+  -- so a rejected fee refused here reads as the judgment it is, not as a
+  -- missing hold. (The reject door also clears the hold; this guard is what
+  -- refuses a hold written before that clearing existed.)
+  IF v_inc.status <> 'open' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATUS', 'status', v_inc.status);
+  END IF;
   IF NOT v_inc.refusal_fee_held THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_HELD');
   END IF;
 
   SELECT * INTO v_order FROM public.orders WHERE id = v_inc.order_id;
+  -- The permission says he may reverse a captain's compensation; the region
+  -- says for whom. Every sibling money door in this file applies the same
+  -- scope on the customer's region, and the held list this door is reached
+  -- from is scoped the same way: a holder scoped to one region releases his
+  -- own queue, not the country's.
+  SELECT u.region_id INTO v_region FROM public.users u WHERE u.id = v_order.user_id;
+  IF NOT public._admin_scope_allows(v_region) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN_REGION');
+  END IF;
   v_driver := v_order.driver_id;
   IF v_driver IS NULL THEN
     -- the finalizer clears orders.driver_id; the incident still names who
@@ -1549,10 +1613,15 @@ BEGIN
                               'driver', v_driver IS NOT NULL, 'ride', v_ride IS NOT NULL, 'fee', v_fee);
   END IF;
 
-  -- The same unique (order, type) the report path relies on: a release after the
-  -- fee was already paid is a duplicate, not a second payment.
+  -- The same ledger the report path relies on: a release after the fee was
+  -- already paid is a duplicate, not a second payment. Both earning types
+  -- count, as the held list counts them: the boolean collected path books
+  -- 'refusal_fee', and counting only 'cancellation_compensation' sent a
+  -- re-flagged collected fee into driver_earnings_order_uidx as a raw
+  -- unique violation instead of this answer.
   SELECT count(*) INTO v_exists FROM public.driver_earnings e
-   WHERE e.order_id = v_inc.order_id AND e.type = 'cancellation_compensation';
+   WHERE e.order_id = v_inc.order_id
+     AND e.type IN ('cancellation_compensation', 'refusal_fee');
   IF v_exists > 0 THEN
     UPDATE public.delivery_incidents
        SET refusal_fee_held = false,
@@ -1561,11 +1630,43 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_PAID', 'duplicate', true);
   END IF;
 
-  INSERT INTO public.driver_earnings
-    (driver_id, ride_id, order_id, type, amount, currency, description)
-  VALUES (v_driver, v_ride, v_inc.order_id, 'cancellation_compensation', v_fee, 'EGP',
-          'Released after review: the refusal stands and the trip is paid (order '
-          || left(v_inc.order_id::text, 8) || ')');
+  IF v_inc.refusal_fee_collection = 'collected' THEN
+    -- The captain already holds the fee in cash: releasing pays nothing twice.
+    -- What the review settles is the record the boolean collected path would
+    -- have written at the door - the net earning, the commission debt, and
+    -- the platform's commission row - priced by the same resolver that path
+    -- uses, so a held collected fee ends in exactly the state an unheld one
+    -- does.
+    SELECT d.user_id INTO v_captain_uid FROM public.drivers d WHERE d.id = v_driver;
+    v_rate := public._resolve_commission_rate('driver', v_driver, public._driver_region(v_driver));
+    IF v_rate IS NULL THEN
+      RAISE EXCEPTION 'COMMISSION_RATE_MISSING driver' USING ERRCODE = 'P0001';
+    END IF;
+    v_commission := public.calculate_commission(v_fee, v_rate);
+    INSERT INTO public.driver_earnings
+      (driver_id, ride_id, order_id, type, amount, currency, description)
+    VALUES (v_driver, v_ride, v_inc.order_id, 'refusal_fee', v_fee - v_commission, 'EGP',
+            'Released after review: delivery fee ' || v_fee::text
+            || ' collected at the door, less ' || v_rate::text
+            || '% platform commission (order ' || left(v_inc.order_id::text, 8) || ')');
+    IF v_commission > 0 THEN
+      PERFORM public._dwallet_post(v_driver, 'commission', -v_commission, v_inc.order_id,
+                                   'customer refused at the door: fee collected in cash, released after review', NULL);
+    END IF;
+    INSERT INTO public.platform_commissions
+      (member_id, reference_type, reference_id, gross_amount, commission_rate,
+       commission_amount, net_amount, currency, status)
+    VALUES
+      (v_captain_uid, 'order_driver', v_inc.order_id, v_fee, v_rate, v_commission,
+       v_fee - v_commission, 'EGP', 'computed')
+    ON CONFLICT (reference_type, reference_id) DO NOTHING;
+  ELSE
+    INSERT INTO public.driver_earnings
+      (driver_id, ride_id, order_id, type, amount, currency, description)
+    VALUES (v_driver, v_ride, v_inc.order_id, 'cancellation_compensation', v_fee, 'EGP',
+            'Released after review: the refusal stands and the trip is paid (order '
+            || left(v_inc.order_id::text, 8) || ')');
+  END IF;
 
   UPDATE public.delivery_incidents
      SET refusal_fee_held = false,
@@ -1575,7 +1676,9 @@ BEGIN
   PERFORM public.write_audit('REFUSAL_FEE_RELEASED', 'delivery_incidents', p_incident_id::text,
     jsonb_build_object('order_id', v_inc.order_id, 'driver_id', v_driver, 'amount', v_fee));
 
-  RETURN jsonb_build_object('ok', true, 'code', 'OK', 'amount', v_fee, 'driver_id', v_driver);
+  RETURN jsonb_build_object('ok', true, 'code', 'OK', 'amount', v_fee, 'driver_id', v_driver,
+                            'collection', v_inc.refusal_fee_collection,
+                            'commission', coalesce(v_commission, 0));
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.admin_release_held_refusal_fee(uuid) FROM PUBLIC, anon;
@@ -1812,7 +1915,12 @@ BEGIN
                                                'shop_confirm_deadline', p.confirm_deadline)
                             ORDER BY d.created_at), '[]'::jsonb),
          coalesce(sum(d.amount), 0), count(*),
-         coalesce(bool_or(p.state IN ('paid_marked', 'disputed')), false)
+         coalesce(bool_or(p.state IN ('paid_marked', 'disputed')
+                          OR (p.state = 'cancelled' AND EXISTS (
+                                SELECT 1 FROM public.direct_payment_events e
+                                 WHERE e.order_id = p.order_id
+                                   AND e.action = 'order_cancelled'
+                                   AND e.meta ->> 'previous_state' IN ('paid_marked', 'disputed')))), false)
     INTO v_debts, v_total, v_count, v_transfer_pending
     FROM public.customer_delivery_debts d
     LEFT JOIN public.order_direct_payments p ON p.order_id = d.order_id
@@ -2034,7 +2142,20 @@ BEGIN
   IF v_inc.kind <> 'customer_refused' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_REFUSAL', 'kind', v_inc.kind);
   END IF;
-  IF v_inc.status <> 'open' THEN
+  -- 'rejected' is terminal. 'resolved' is an ordinary incident closure that
+  -- touches no refusal money, so a merchant dispute still active on a
+  -- resolved incident keeps its review path here: the dispute, the charge
+  -- and the absence of a reversal are what make the fee still decidable.
+  -- A resolved incident with no active dispute was decided by its closure.
+  IF v_inc.status = 'rejected'
+     OR (v_inc.status = 'resolved' AND NOT (
+           v_inc.merchant_disputed_at IS NOT NULL
+           AND EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
+                        WHERE l.order_id = v_inc.order_id AND l.kind = 'refusal_delivery_fee')
+           AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger r
+                            WHERE r.order_id = v_inc.order_id
+                              AND r.kind = 'refusal_delivery_fee_reversal')))
+     OR v_inc.status NOT IN ('open', 'resolved') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATUS', 'status', v_inc.status);
   END IF;
   SELECT u.region_id, o.user_id INTO v_region, v_customer
@@ -2054,9 +2175,17 @@ BEGIN
     v_platform_borne := true;
   END IF;
 
+  -- The hold clears with the judgment: a rejected refusal's fee is not owed,
+  -- so it leaves the held list here and the release door has nothing left to
+  -- pay. The release door's own status guard refuses any hold written before
+  -- this clearing existed.
   UPDATE public.delivery_incidents
      SET status = 'rejected',
          resolution = 'rejected',
+         refusal_fee_held = false,
+         refusal_fee_held_reason = CASE WHEN refusal_fee_held
+           THEN left(coalesce(refusal_fee_held_reason, '') || ' | hold cleared: the refusal was rejected', 300)
+           ELSE refusal_fee_held_reason END,
          note = left(coalesce(note, '') || ' | مرفوض: ' || v_reason, 1000),
          resolved_by = v_uid,
          resolved_at = now()
@@ -2327,8 +2456,10 @@ $function$;
 -- read the mark. This is the read path: the same permission that lets a reviewer
 -- reject the refusal (and so reverse the merchant's charge) lets him list what
 -- is waiting, and each row is passed through the region scope that action uses.
--- Open incidents only: a refusal already rejected, or a charge already reversed,
--- has been decided.
+-- A refusal already rejected, or a charge already reversed, has been decided
+-- and is not listed. An incident closed by ordinary resolution is listed
+-- while its fee dispute is still active: resolution touches no refusal
+-- money, so the charge it leaves behind keeps the review path it had.
 CREATE OR REPLACE FUNCTION public.admin_list_disputed_refusal_fees(p_limit integer DEFAULT 50)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -2350,12 +2481,13 @@ BEGIN
              'amount', q.amount,
              'currency', 'EGP',
              'refusal_reason_code', q.refusal_reason_code,
+             'incident_status', q.incident_status,
              'charged_at', q.charged_at,
              'disputed_at', q.disputed_at,
              'merchant_note', q.merchant_note)
            ORDER BY q.disputed_at)
       FROM (SELECT i.id AS incident_id, i.order_id, l.merchant_id, -l.amount AS amount,
-                   i.refusal_reason_code, l.created_at AS charged_at,
+                   i.refusal_reason_code, i.status AS incident_status, l.created_at AS charged_at,
                    i.merchant_disputed_at AS disputed_at,
                    i.merchant_dispute_note AS merchant_note
               FROM public.delivery_incidents i
@@ -2364,7 +2496,7 @@ BEGIN
               JOIN public.orders o ON o.id = i.order_id
               JOIN public.users cu ON cu.id = o.user_id
              WHERE i.kind = 'customer_refused'
-               AND i.status = 'open'
+               AND i.status IN ('open', 'resolved')
                AND i.merchant_disputed_at IS NOT NULL
                AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger r
                                 WHERE r.order_id = i.order_id
@@ -2592,6 +2724,32 @@ BEGIN
               (SELECT prosrc FROM pg_proc
                 WHERE oid = 'public.admin_reject_customer_refusal(uuid,text)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1398 postcheck: rejecting a refusal does not reverse the merchant charge';
+  END IF;
+  -- The release door carries the same two halves as its sibling money doors:
+  -- the region scope, and a status guard that keeps a rejected or resolved
+  -- refusal's fee unpayable. And the rejection clears the hold it judges.
+  IF position('_admin_scope_allows' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.admin_release_held_refusal_fee(uuid)'::regprocedure)) = 0
+     OR position('FORBIDDEN_REGION' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.admin_release_held_refusal_fee(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1398 postcheck: the release door lost its region scope';
+  END IF;
+  IF position('INVALID_STATUS' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.admin_release_held_refusal_fee(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1398 postcheck: the release door no longer refuses a non-open incident';
+  END IF;
+  IF position('refusal_fee_held = false' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.admin_reject_customer_refusal(uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1398 postcheck: rejecting a refusal no longer clears its held fee';
+  END IF;
+  IF position('''resolved''' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.admin_list_disputed_refusal_fees(integer)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1398 postcheck: a dispute on a resolved incident lost its review list';
   END IF;
   IF position('refusal_delivery_fee' in
               (SELECT prosrc FROM pg_proc

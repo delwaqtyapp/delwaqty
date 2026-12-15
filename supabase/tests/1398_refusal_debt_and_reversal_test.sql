@@ -32,7 +32,7 @@ BEGIN;
 -- The plan is the count of assertion calls in this file (SELECT is/ok/
 -- lives_ok/throws_*), counted from the file itself, not trimmed to
 -- whichever number makes the run quiet.
-SELECT plan(123);
+SELECT plan(156);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -575,6 +575,70 @@ SELECT is((SELECT i.merchant_disputed_at IS NOT NULL FROM public.delivery_incide
 SELECT is((SELECT public.merchant_dispute_refusal_fee((SELECT o_short FROM _t912), 'تاني') ->> 'code'),
   'ALREADY_DISPUTED', 'a second dispute answers ALREADY_DISPUTED');
 
+-- ── a dispute survives ordinary resolution ────────────────────────────────
+-- resolve_delivery_incident closes the incident and touches no refusal
+-- money. Resolving first must not strand the merchant's charge: the dispute
+-- still arrives, the review list still shows it (naming its status), and
+-- the reject door still reverses it. 'rejected' stays terminal.
+SELECT set_config('request.jwt.claim.sub', (SELECT fin FROM _t912)::text, true);
+SELECT is(public.resolve_delivery_incident(
+            (SELECT i.id FROM public.delivery_incidents i, _t912 t WHERE i.order_id = t.o_damaged),
+            'dismissed') ->> 'ok',
+  'true', 'an admin closes the damaged incident by ordinary resolution');
+
+SELECT set_config('request.jwt.claim.sub', (SELECT mow FROM _t912)::text, true);
+SELECT is(public.merchant_dispute_refusal_fee((SELECT o_damaged FROM _t912),
+            'الطلب التالف ده مش من عندنا') ->> 'ok',
+  'true', 'the merchant can still dispute the charge after resolution');
+
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t912%ROWTYPE; v jsonb; q jsonb;
+BEGIN
+  SELECT * INTO t FROM _t912;
+  PERFORM set_config('request.jwt.claim.sub', t.fin::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_list_disputed_refusal_fees();
+  PERFORM set_config('role', 'postgres', true);
+  SELECT e INTO q FROM jsonb_array_elements(v -> 'disputes') e
+   WHERE (e ->> 'order_id')::uuid = t.o_damaged;
+  IF q IS NULL THEN
+    RAISE EXCEPTION 'the resolved incident''s dispute is not on the review list: %', v;
+  END IF;
+  IF q ->> 'incident_status' IS DISTINCT FROM 'resolved' THEN
+    RAISE EXCEPTION 'the listed dispute does not name its resolved status: %', q;
+  END IF;
+END
+$f$;
+$t$, 'the review list shows the dispute on the resolved incident, naming its status');
+
+SELECT set_config('request.jwt.claim.sub', (SELECT fin FROM _t912)::text, true);
+SELECT is(public.admin_reject_customer_refusal(
+            (SELECT i.id FROM public.delivery_incidents i, _t912 t WHERE i.order_id = t.o_damaged),
+            'الاعتراض صح والطلب كان سليم') ->> 'merchant_reversed',
+  'true', 'rejecting the resolved incident''s dispute gives the shop its fee back');
+
+SELECT is((SELECT l.kind || '/' || l.amount::text FROM public.merchant_commission_ledger l, _t912 t
+            WHERE l.order_id = t.o_damaged AND l.kind = 'refusal_delivery_fee_reversal'),
+  'refusal_delivery_fee_reversal/15.00', 'the reversal lands as its own row after resolution');
+
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t912%ROWTYPE; v jsonb; v_inc uuid;
+BEGIN
+  SELECT * INTO t FROM _t912;
+  SELECT i.id INTO v_inc FROM public.delivery_incidents i WHERE i.order_id = t.o_damaged;
+  PERFORM set_config('request.jwt.claim.sub', t.fin::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_reject_customer_refusal(v_inc, 'تاني');
+  PERFORM set_config('role', 'postgres', true);
+  IF v ->> 'code' IS DISTINCT FROM 'INVALID_STATUS' THEN
+    RAISE EXCEPTION 'a rejected refusal was decided twice: %', v;
+  END IF;
+END
+$f$;
+$t$, 'and rejected stays terminal: a second decision answers INVALID_STATUS');
+
 -- ── settling a debt an admin saw paid ────────────────────────────────────
 SELECT is((pg_temp.t912_report((SELECT o_settle FROM _t912), 'مش عايزه', 'not_wanted') ->> 'ok'),
   'true', 'a fifth not_wanted refusal leaves a debt to settle');
@@ -702,6 +766,67 @@ $t$, 'the fix disappears entirely');
 SELECT is(public._refusal_fee_at_door((SELECT d1 FROM _t912), (SELECT r_paid FROM _t912)) ->> 'at_door',
   'false', 'no fix at all is never read as a pass');
 
+-- Held, and the captain says he took the fee in cash. The held path used to
+-- drop that answer: the incident stayed 'unrecorded', the customer got a
+-- not_wanted debt for cash in the captain's hand, and release paid the full
+-- fee on top. The answer is recorded on the incident even though the
+-- earning is held, so no debt is created and the release prices the
+-- collected case the way the boolean route does.
+CREATE TEMP TABLE zz1398_heldcash AS SELECT gen_random_uuid() AS oid, gen_random_uuid() AS ride;
+GRANT SELECT ON zz1398_heldcash TO anon, authenticated;
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,subtotal,delivery_fee,total_amount,payment_status)
+SELECT h.oid,t.oth,t.m1,t.d1,'delivering',10,15,25,'pending' FROM zz1398_heldcash h CROSS JOIN _t912 t;
+INSERT INTO public.rides(id,driver_id,order_id,status,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
+SELECT h.ride,t.d1,h.oid,'inTrip',30,31,30.1,31.1 FROM zz1398_heldcash h CROSS JOIN _t912 t;
+SELECT lives_ok($t$
+DO $f$
+DECLARE t _t912%ROWTYPE; h zz1398_heldcash%ROWTYPE; v jsonb;
+BEGIN
+  SELECT * INTO t FROM _t912; SELECT * INTO h FROM zz1398_heldcash;
+  PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.captain_report_customer_refused(h.oid, 'held and collected', 'not_wanted', true);
+  PERFORM set_config('role', 'postgres', true);
+  IF v ->> 'ok' IS DISTINCT FROM 'true' OR v ->> 'captain_fee_held' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION 'the held collected report did not record as held: %', v;
+  END IF;
+END
+$f$;
+$t$, 'a held report whose captain collected the fee records as held');
+SELECT is((SELECT i.refusal_fee_collection FROM public.delivery_incidents i, zz1398_heldcash h
+            WHERE i.order_id = h.oid AND i.kind = 'customer_refused'),
+  'collected', 'and the collection answer is on the incident, not dropped by the hold');
+SELECT is((SELECT count(*) FROM public.customer_delivery_debts d, zz1398_heldcash h
+            WHERE d.order_id = h.oid),
+  0::bigint, 'so the customer owes no debt for a fee already in the captain''s hand');
+SELECT is((SELECT count(*) FROM public.driver_earnings e, zz1398_heldcash h
+            WHERE e.order_id = h.oid),
+  0::bigint, 'and nothing is paid while the fee is held');
+CREATE TEMP TABLE zz1398_heldcash_inc AS
+SELECT i.id FROM public.delivery_incidents i, zz1398_heldcash h WHERE i.order_id = h.oid;
+GRANT SELECT ON zz1398_heldcash_inc TO authenticated;
+SELECT set_config('request.jwt.claim.sub', (SELECT fin FROM _t912)::text, true);
+SELECT set_config('role', 'authenticated', true);
+SELECT is(public.admin_release_held_refusal_fee(
+            (SELECT id FROM zz1398_heldcash_inc)) ->> 'ok',
+  'true', 'the finance admin releases the held collected fee');
+SELECT set_config('role', 'postgres', true);
+SELECT is((SELECT e.type FROM public.driver_earnings e, zz1398_heldcash h
+            WHERE e.order_id = h.oid),
+  'refusal_fee', 'the release books the collected path''s earning type, not a second full fee');
+SELECT is((SELECT e.amount FROM public.driver_earnings e, zz1398_heldcash h
+            WHERE e.order_id = h.oid),
+  15 - public.calculate_commission(15,
+    public._resolve_commission_rate('driver', (SELECT d1 FROM _t912),
+      public._driver_region((SELECT d1 FROM _t912)))),
+  'at the net amount that path books: the fee less the platform commission');
+SELECT is((SELECT count(*) FROM public.platform_commissions pc, zz1398_heldcash h
+            WHERE pc.reference_type = 'order_driver' AND pc.reference_id = h.oid),
+  1::bigint, 'and the platform commission row the collected path writes');
+SELECT is((SELECT i.refusal_fee_held FROM public.delivery_incidents i, zz1398_heldcash h
+            WHERE i.order_id = h.oid AND i.kind = 'customer_refused'),
+  false, 'and the hold clears once the collected case is priced');
+
 -- The held fee on o_invalid is released through the admin door, and the
 -- captain's repeat tap afterwards must read paid: 1386's flags read only
 -- the collection record, which stays 'unrecorded' (nobody answered at the
@@ -737,6 +862,33 @@ BEGIN
 END;
 $f$;
 $rep$, 'after release, the repeat tap answers paid, not held');
+
+-- The same repeat tap through the four-argument route, gate still on and
+-- still no fix: the wrapper re-evaluates the gate, but a duplicate answer
+-- sets no hold. Re-flagging a paid fee held sent the release door into the
+-- earnings unique index as a raw error.
+SELECT lives_ok($rep4$
+DO $f$
+DECLARE t _t912%ROWTYPE; v jsonb;
+BEGIN
+  SELECT * INTO t FROM _t912;
+  PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.captain_report_customer_refused(t.o_invalid, 'repeat tap through the wrapper', 'not_wanted', false);
+  PERFORM set_config('role', 'postgres', true);
+  IF v ->> 'code' IS DISTINCT FROM 'ALREADY_REPORTED' THEN
+    RAISE EXCEPTION 'the wrapper repeat tap did not answer duplicate: %', v;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.delivery_incidents
+              WHERE order_id = t.o_invalid AND refusal_fee_held) THEN
+    RAISE EXCEPTION 'a duplicate answer re-flagged a paid fee held';
+  END IF;
+  IF (SELECT count(*) FROM public.driver_earnings WHERE order_id = t.o_invalid) <> 1 THEN
+    RAISE EXCEPTION 'the repeat tap moved the captain''s earnings';
+  END IF;
+END;
+$f$;
+$rep4$, 'a duplicate answer through the wrapper does not re-flag a paid fee held');
 
 -- ──────────── a second apply of 1398 is a no-op, not a refusal ─────────────
 -- The chain applies each file once, so the two guards that accept the post-apply
@@ -975,6 +1127,96 @@ SELECT is((SELECT count(*) FROM jsonb_array_elements(public.get_my_order_block()
 SELECT is((SELECT i.refusal_fee_collection FROM public.delivery_incidents i, _t912 t
             WHERE i.order_id = t.o_cash AND i.kind = 'customer_refused'),
   'collected', 'the collection answer the captain gave is still on the record');
+
+-- ── a reason that arrives on a retry moves its money ──────────────────────
+-- Report without a reason, then retry with one: the stamp fills the reason
+-- in, and the retry must run the merchant-fault top-up and the reason
+-- effects in the same call. Skipping them on the duplicate answer recorded
+-- the reason and silently kept both the customer's top-up and the
+-- merchant's charge.
+CREATE TEMP TABLE zz1398_retry AS
+SELECT gen_random_uuid() AS o_r1, gen_random_uuid() AS r_r1,
+       gen_random_uuid() AS o_r2, gen_random_uuid() AS r_r2;
+GRANT SELECT ON zz1398_retry TO anon, authenticated;
+SELECT pg_temp.t912_clear_debts();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,subtotal,delivery_fee,total_amount,payment_status)
+SELECT x.o_r1,t.cust,t.m1,t.d1,'delivering',85,15,100,'paid' FROM zz1398_retry x CROSS JOIN _t912 t
+UNION ALL SELECT x.o_r2,t.cust,t.m1,t.d1,'delivering',10,15,25,'pending' FROM zz1398_retry x CROSS JOIN _t912 t;
+INSERT INTO public.rides(id,driver_id,order_id,status,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
+SELECT x.r_r1,t.d1,x.o_r1,'inTrip',30,31,30.1,31.1 FROM zz1398_retry x CROSS JOIN _t912 t
+UNION ALL SELECT x.r_r2,t.d1,x.o_r2,'inTrip',30,31,30.1,31.1 FROM zz1398_retry x CROSS JOIN _t912 t;
+SELECT is((pg_temp.t912_report((SELECT o_r1 FROM zz1398_retry), 'لسه مش عارف', NULL) ->> 'ok'),
+  'true', 'a paid refusal with no reason is recorded first');
+SELECT is(public._order_refund_credited((SELECT o_r1 FROM zz1398_retry)), 85::numeric,
+  'with no reason yet, the customer is refunded the goods only');
+SELECT is((SELECT count(*) FROM public.merchant_commission_ledger l, zz1398_retry x
+            WHERE l.order_id = x.o_r1 AND l.kind = 'refusal_delivery_fee'),
+  0::bigint, 'and the merchant is charged nothing yet');
+SELECT is((pg_temp.t912_report((SELECT o_r1 FROM zz1398_retry), 'طلع غلط', 'wrong') ->> 'ok'),
+  'true', 'the retry that brings the reason is answered');
+SELECT is(public._order_refund_credited((SELECT o_r1 FROM zz1398_retry)), 100::numeric,
+  'and the retry tops the customer up to the whole order, fee included');
+SELECT is((SELECT l.amount FROM public.merchant_commission_ledger l, zz1398_retry x
+            WHERE l.order_id = x.o_r1 AND l.kind = 'refusal_delivery_fee'),
+  -15::numeric, 'and charges the merchant the fee in the same call');
+SELECT is((SELECT count(*) FROM public.driver_earnings e, zz1398_retry x
+            WHERE e.order_id = x.o_r1 AND e.type = 'cancellation_compensation'),
+  1::bigint, 'while the captain is still paid exactly once');
+SELECT is((pg_temp.t912_report((SELECT o_r2 FROM zz1398_retry), 'لسه مش عارف', NULL) ->> 'ok'),
+  'true', 'a cash refusal with no reason is recorded first');
+SELECT is((SELECT count(*) FROM public.customer_delivery_debts d, zz1398_retry x
+            WHERE d.order_id = x.o_r2),
+  0::bigint, 'with no reason yet, the customer owes nothing');
+SELECT is((pg_temp.t912_report((SELECT o_r2 FROM zz1398_retry), 'مش عايزه', 'not_wanted') ->> 'ok'),
+  'true', 'the retry that brings not_wanted is answered');
+SELECT is((SELECT d.status || '/' || d.amount::text FROM public.customer_delivery_debts d, zz1398_retry x
+            WHERE d.order_id = x.o_r2),
+  'open/15.00', 'and the retry creates the debt the reason carries');
+
+-- ── a confirmed transfer cancelled by the refusal still collected the fee ──
+-- 528's cancel trigger moves a confirmed direct row to 'cancelled' on the
+-- same order update that closes the refusal, keeping 'confirmed' only in
+-- direct_payment_events. Reading only the live state created a debt for a
+-- fee the shop had confirmed and refunds directly.
+CREATE TEMP TABLE zz1398_c5 AS SELECT gen_random_uuid() AS oid, gen_random_uuid() AS ride;
+GRANT SELECT ON zz1398_c5 TO anon, authenticated;
+SELECT pg_temp.t912_clear_debts();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,subtotal,delivery_fee,total_amount,payment_status)
+SELECT c.oid,t.cust,t.m1,t.d1,'delivering',10,15,25,'pending' FROM zz1398_c5 c CROSS JOIN _t912 t;
+INSERT INTO public.rides(id,driver_id,order_id,status,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
+SELECT c.ride,t.d1,c.oid,'inTrip',30,31,30.1,31.1 FROM zz1398_c5 c CROSS JOIN _t912 t;
+INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state)
+SELECT c.oid, t.m1, 'instapay', 'fixture payee', 'confirmed' FROM zz1398_c5 c CROSS JOIN _t912 t;
+SELECT is((pg_temp.t912_report((SELECT oid FROM zz1398_c5), 'مش عايزه', 'not_wanted', false) ->> 'ok'),
+  'true', 'a not_wanted refusal on a confirmed-transfer order is recorded');
+SELECT is((SELECT state FROM public.order_direct_payments d, zz1398_c5 c WHERE d.order_id = c.oid),
+  'cancelled', 'the cancellation moved the confirmed row to cancelled, as 528 leaves it');
+SELECT is((SELECT count(*) FROM public.customer_delivery_debts d, zz1398_c5 c
+            WHERE d.order_id = c.oid),
+  0::bigint, 'and no debt is created for a fee the shop confirmed');
+
+-- ── the merchant charge reads the ceiling through the one helper ──────────
+-- A pre-existing canonical refund credit whose user_id is NULL (the legacy
+-- shape) reaches the ceiling in _order_refund_credited's reference-key sum.
+-- The charge guard used to sum by wt.user_id alone, missed it, and failed
+-- the whole cancellation closed on a customer who had been made whole.
+CREATE TEMP TABLE zz1398_align AS SELECT gen_random_uuid() AS oid, gen_random_uuid() AS ride;
+GRANT SELECT ON zz1398_align TO anon, authenticated;
+SELECT pg_temp.t912_clear_debts();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,subtotal,delivery_fee,total_amount,payment_status)
+SELECT a.oid,t.cust,t.m1,t.d1,'delivering',85,15,100,'paid' FROM zz1398_align a CROSS JOIN _t912 t;
+INSERT INTO public.rides(id,driver_id,order_id,status,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
+SELECT a.ride,t.d1,a.oid,'inTrip',30,31,30.1,31.1 FROM zz1398_align a CROSS JOIN _t912 t;
+INSERT INTO public.wallet_transactions (wallet_id, user_id, type, amount, balance_after, reference_type, reference_id, description)
+SELECT w.id, NULL, 'credit', 85, 0, 'refund', a.oid, 'legacy canonical refund credit'
+  FROM zz1398_align a CROSS JOIN _t912 t JOIN public.wallets w ON w.user_id = t.cust;
+SELECT is((pg_temp.t912_report((SELECT oid FROM zz1398_align), 'غلط', 'wrong') ->> 'ok'),
+  'true', 'a merchant-fault refusal over a legacy NULL-user refund is recorded');
+SELECT is(public._order_refund_credited((SELECT oid FROM zz1398_align)), 100::numeric,
+  'the customer is made whole: the legacy 85 and the 15 remainder');
+SELECT is((SELECT l.amount FROM public.merchant_commission_ledger l, zz1398_align a
+            WHERE l.order_id = a.oid AND l.kind = 'refusal_delivery_fee'),
+  -15::numeric, 'and the merchant charge posts instead of failing closed');
 
 SELECT * FROM finish();
 ROLLBACK;

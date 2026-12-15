@@ -154,6 +154,35 @@ CREATE TRIGGER trg_hold_refusal_fee_unrecorded
 REVOKE ALL ON FUNCTION public._hold_refusal_fee_when_collection_unrecorded() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public._hold_refusal_fee_when_collection_unrecorded() TO postgres, service_role;
 
+-- The trigger only sees refusals recorded after this file. The installed app
+-- has been recording them through the two-argument route since before the
+-- hold existed, and those incidents - 'unrecorded', fee owed, no earning -
+-- are exactly the invisible debts this file exists to end. The backfill
+-- holds them with the insert path's eligibility: a customer refusal whose
+-- collection was never recorded, on an order with a fee, that the ledger has
+-- not already paid under either earning type. A 'rejected' incident is
+-- excluded: it was judged false, 1398's reject door clears its hold, and
+-- holding it again here would resurrect the fee that judgment ended. A
+-- 'resolved' one is held: at insert it was open and owed, and the hold is
+-- what says so; the release door refuses a non-open incident by name.
+-- Idempotent by the held=false guard, so a second apply holds nothing twice.
+UPDATE public.delivery_incidents i
+   SET refusal_fee_held = true,
+       refusal_fee_held_reason = left(
+         'collection unrecorded: held by 1400''s backfill for a refusal recorded before the hold existed; the fee is owed and not paid until someone answers',
+         300)
+  FROM public.orders o
+ WHERE o.id = i.order_id
+   AND i.kind = 'customer_refused'
+   AND i.refusal_fee_collection IS NOT DISTINCT FROM 'unrecorded'
+   AND coalesce(i.refusal_fee_held, false) = false
+   AND i.status <> 'rejected'
+   AND greatest(coalesce(o.delivery_fee, 0), 0) > 0
+   AND NOT EXISTS (
+         SELECT 1 FROM public.driver_earnings e
+          WHERE e.order_id = i.order_id
+            AND e.type IN ('cancellation_compensation', 'refusal_fee'));
+
 -- ─────────────────── finding a held fee, without knowing its id ───────────────────
 
 -- Same permission and same shape as its sibling admin_list_disputed_refusal_fees,
@@ -193,6 +222,7 @@ BEGIN
                  'fee', greatest(coalesce(o.delivery_fee, 0), 0),
                  'currency', 'EGP',
                  'collection', i.refusal_fee_collection,
+                 'incident_status', i.status,
                  'held_reason', i.refusal_fee_held_reason,
                  'recorded_at', i.created_at,
                  'age_hours', round(EXTRACT(epoch FROM (now() - i.created_at)) / 3600.0, 1)) AS x
@@ -269,6 +299,24 @@ BEGIN
   END IF;
   IF has_function_privilege('anon', 'public.captain_report_customer_refused(uuid,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION '1400 postcheck: anon can call the reason-only refusal route';
+  END IF;
+
+  -- the backfill left no pre-existing unrecorded fee unheld: a row the
+  -- trigger would have held at insert, that the ledger has not paid and no
+  -- rejection judged false, carries the hold now
+  IF EXISTS (
+    SELECT 1 FROM public.delivery_incidents i
+    JOIN public.orders o ON o.id = i.order_id
+     WHERE i.kind = 'customer_refused'
+       AND i.refusal_fee_collection IS NOT DISTINCT FROM 'unrecorded'
+       AND coalesce(i.refusal_fee_held, false) = false
+       AND i.status <> 'rejected'
+       AND greatest(coalesce(o.delivery_fee, 0), 0) > 0
+       AND NOT EXISTS (
+             SELECT 1 FROM public.driver_earnings e
+              WHERE e.order_id = i.order_id
+                AND e.type IN ('cancellation_compensation', 'refusal_fee'))) THEN
+    RAISE EXCEPTION '1400 postcheck: a pre-existing unrecorded refusal fee is still unheld and invisible';
   END IF;
 END
 $post_1400$;

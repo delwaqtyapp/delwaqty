@@ -17,14 +17,31 @@
 -- owed invisibly again (1386's answer still says held, but no row carries
 -- the hold and no list can find it). That is the known gap 1400 exists to
 -- close. Rolling back is therefore a deliberate return to that gap, not a
--- return to a safe state. Held flags already written stay on their
--- incidents and stay releasable through 1398's door, which this file does
--- not own.
+-- return to a safe state. Held flags already written - the trigger's and
+-- the backfill's alike - stay on their incidents and stay releasable
+-- through 1398's door, which this file does not own; the notice below
+-- counts them, and no flag is cleared here.
 --
 -- The routes that predate this file - the two-argument body, the boolean
 -- one, and 1398's four-argument wrapper - are not touched. This file did
 -- not create them and does not own their rollback; the postcheck below
 -- pins the two 1398 bodies to prove they survived byte-identical.
+
+-- Held flags stay, counted out loud rather than cleared in silence: the
+-- trigger's holds and the backfill's holds alike remain on their incidents
+-- and stay releasable through 1398's door, which this file does not own.
+-- Clearing them here would unhold fees captains are still owed; a fee
+-- already released carries no flag and is untouched either way.
+DO $r1400_notice$
+DECLARE v_held bigint;
+BEGIN
+  SELECT count(*) INTO v_held FROM public.delivery_incidents
+   WHERE kind = 'customer_refused' AND refusal_fee_held;
+  IF v_held > 0 THEN
+    RAISE NOTICE '1400 rollback: % held refusal fee(s) stay flagged on their incidents and releasable through admin_release_held_refusal_fee; this rollback unholds none of them', v_held;
+  END IF;
+END
+$r1400_notice$;
 
 -- the read first, so nothing can call it while the trigger is going away
 DROP FUNCTION IF EXISTS public.admin_list_held_refusal_fees(integer);

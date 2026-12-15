@@ -134,8 +134,8 @@ DECLARE
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public.captain_report_customer_refused(uuid,text,text,boolean)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM 'd53bc732771a7066d0a2455fef727f38' OR v_len IS DISTINCT FROM 4408 THEN
-    RAISE EXCEPTION '1398 rollback: the four-argument report is % / %, not the body 1398 wrote (4408/d53bc732771a7066d0a2455fef727f38); refusing to drop it', v_len, v_md5;
+  IF v_md5 IS DISTINCT FROM 'a2a3a874bfb4a68758a9f4968d66af54' OR v_len IS DISTINCT FROM 6183 THEN
+    RAISE EXCEPTION '1398 rollback: the four-argument report is % / %, not the body 1398 wrote (6183/a2a3a874bfb4a68758a9f4968d66af54); refusing to drop it', v_len, v_md5;
   END IF;
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public._merchant_fault_refund(uuid)'::regprocedure;
@@ -144,8 +144,8 @@ BEGIN
   END IF;
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public._refusal_reason_effects(uuid)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM 'c2a2d75b26e347ed04bce865be7ac319' OR v_len IS DISTINCT FROM 7821 THEN
-    RAISE EXCEPTION '1398 rollback: the shared reason effects are % / %, not the body 1398 wrote (7821/c2a2d75b26e347ed04bce865be7ac319); refusing to drop them', v_len, v_md5;
+  IF v_md5 IS DISTINCT FROM '5fa33116f7180c2adc28c969d3d89352' OR v_len IS DISTINCT FROM 8338 THEN
+    RAISE EXCEPTION '1398 rollback: the shared reason effects are % / %, not the body 1398 wrote (8338/5fa33116f7180c2adc28c969d3d89352); refusing to drop them', v_len, v_md5;
   END IF;
   DROP FUNCTION public.captain_report_customer_refused(uuid, text, text, boolean);
   DROP FUNCTION public._merchant_fault_refund(uuid);

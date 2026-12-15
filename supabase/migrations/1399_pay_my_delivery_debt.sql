@@ -43,7 +43,7 @@ BEGIN
     RAISE EXCEPTION '1399 A0: wallet_pay(uuid,numeric,text,text,uuid) is missing';
   END IF;
   IF to_regprocedure('public.pay_my_delivery_debt(uuid)') IS NOT NULL THEN
-    IF (SELECT md5(prosrc) IS DISTINCT FROM 'f0c3f26a7669ee133ff8749fca7c65e8'
+    IF (SELECT md5(prosrc) IS DISTINCT FROM '22119c12bc1d954cd51d2428bf94f4ad'
                   OR NOT prosecdef OR provolatile <> 'v' OR pronargdefaults <> 0
                   OR proconfig IS DISTINCT FROM ARRAY['search_path=public, pg_temp']::text[]
                   OR proargnames IS DISTINCT FROM ARRAY['p_debt_id']::text[]
@@ -99,9 +99,23 @@ BEGIN
   -- and not yet resolved, the fee may already be on its way; debiting the wallet
   -- as well is exactly the double charge this flow exists to prevent. Nothing is
   -- debited and the debt stays open until that transfer resolves.
+  --
+  -- A transfer cancelled out of paid_marked/disputed is unresolved in the same
+  -- way: 528's cancel trigger moves the row to 'cancelled' on the order
+  -- cancellation that created this debt and keeps the previous state only in
+  -- direct_payment_events, after which the shop can no longer confirm. The
+  -- merchant may still hold the customer's transfer, and the confirmation
+  -- that would void this debt can never arrive - so the cancelled row whose
+  -- recorded previous state was a claim counts as pending here, and
+  -- get_my_order_block says the same.
   IF EXISTS (SELECT 1 FROM public.order_direct_payments d
               WHERE d.order_id = v_debt.order_id
-                AND d.state IN ('paid_marked', 'disputed')) THEN
+                AND (d.state IN ('paid_marked', 'disputed')
+                     OR (d.state = 'cancelled' AND EXISTS (
+                           SELECT 1 FROM public.direct_payment_events e
+                            WHERE e.order_id = d.order_id
+                              AND e.action = 'order_cancelled'
+                              AND e.meta ->> 'previous_state' IN ('paid_marked', 'disputed'))))) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'TRANSFER_PENDING',
                               'required', v_debt.amount,
                               'message_ar', 'فيه تحويل مسجل على الطلب ده ولسه بيتأكد. استنى لحد ما يتحسم، وبعدها لو الرسوم لسه مطلوبة ادفعها من المحفظة.');
@@ -172,6 +186,12 @@ BEGIN
   IF position('wallet_pay' in (SELECT prosrc FROM pg_proc
                                 WHERE oid = 'public.pay_my_delivery_debt(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1399 postcheck: the debit does not go through wallet_pay';
+  END IF;
+  IF position('direct_payment_events' in (SELECT prosrc FROM pg_proc
+                                WHERE oid = 'public.pay_my_delivery_debt(uuid)'::regprocedure)) = 0
+     OR position('TRANSFER_PENDING' in (SELECT prosrc FROM pg_proc
+                                WHERE oid = 'public.pay_my_delivery_debt(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1399 postcheck: the debit no longer waits on an unresolved direct transfer, cancelled claims included';
   END IF;
   RAISE NOTICE '1399 postcheck: the customer pays his own debt through wallet_pay, nobody else can';
 END $post_1399$;

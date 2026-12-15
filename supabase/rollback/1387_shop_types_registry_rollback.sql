@@ -49,7 +49,7 @@ BEGIN
   ASSERT md5(v_src) = '727cca2a0f772d9dc3d008e04402dcb5' AND length(v_src) = 5135,
     'shop_types_registry rollback: cashier_create_shop body drifted; this rollback was written for the 1387 body only';
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.admin_decide_shop_type_request(uuid, boolean, text, text, text, text, text, text, integer, text[], text, text[], text, boolean)'::regprocedure;
-  ASSERT md5(v_src) = '4616228a3a3f843cb6f68677522dd907' AND length(v_src) = 5808,
+  ASSERT md5(v_src) = 'de4927096288f3f8896a69cbd6c1f6dd' AND length(v_src) = 6176,
     'shop_types_registry rollback: admin_decide_shop_type_request body drifted';
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.merchant_apply_preset(text, uuid)'::regprocedure;
   ASSERT md5(v_src) = '7d301aaa555dee020a3ef236e3b788eb' AND length(v_src) = 4273,
@@ -64,7 +64,7 @@ BEGIN
   ASSERT md5(v_src) = 'cd30e6b43888503ed89f816347510401' AND length(v_src) = 1244,
     'shop_types_registry rollback: _valid_permission body drifted';
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.admin_upsert_shop_type(text, text, text, text, text, text, integer, boolean, boolean, text, text[], text, text[])'::regprocedure;
-  ASSERT md5(v_src) = '24985b7e3c35bb6bbb4687f87ad0b24e' AND length(v_src) = 4072,
+  ASSERT md5(v_src) = '251ccd8fd15cae82bb369c284c4af0eb' AND length(v_src) = 4888,
     'shop_types_registry rollback: admin_upsert_shop_type body drifted';
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public._sync_shop_type_category(text)'::regprocedure;
   ASSERT md5(v_src) = '2fc8d7c131271f4478eeeef39cd5254b' AND length(v_src) = 2136,

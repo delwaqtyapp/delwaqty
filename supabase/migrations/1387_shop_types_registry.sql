@@ -92,7 +92,13 @@
 -- pharmacy category appears and both 1355/1366 surfaces still
 -- refuse. Seed keeps customer_visible=false for pharmacy; no
 -- medicine sale through the customer apps changes here (company
--- registration still gates it).
+-- registration still gates it). A new key that itself names
+-- medicine is refused by both write paths (upsert and approval):
+-- 721 auto-fills product category from the merchant type and 1366
+-- R3 exempts that auto-fill value, so a 'medicine_*' type would
+-- nullify the category arm for its shops. The refusal mirrors
+-- 1366's own _medicine_category_match; the seed carries no such
+-- key ('pharmacy' excepted, the licensed type itself).
 --
 -- DEVIATIONS FROM THE DESIGN DRAFT, stated plainly. The design
 -- (shop-types-registry-design-2026-12-14) was read on master 78b319ee,
@@ -110,7 +116,7 @@
 --
 -- No top-level BEGIN/COMMIT: the applier wraps the batch.
 -- Rollback: rollback/1387_shop_types_registry_rollback.sql.
--- Tests: supabase/tests/1387_shop_types_registry_test.sql (T1-T10),
+-- Tests: supabase/tests/1387_shop_types_registry_test.sql (T1-T12),
 -- supabase/harness/1387_harness.sh (T6 against the real rollback).
 
 -- ─── 0. pre-image guard: refuse drift before any mutation ────────────
@@ -192,6 +198,9 @@ BEGIN
      OR to_regclass('public.catalog_categories') IS NULL
      OR to_regprocedure('public.cashier_create_shop_with_type_request(text,text)') IS NULL THEN
     RAISE EXCEPTION 'shop_types_registry: 1381 request objects or catalog_categories missing - schema drift, aborting';
+  END IF;
+  IF to_regprocedure('public._medicine_category_match(text)') IS NULL THEN
+    RAISE EXCEPTION 'shop_types_registry: 1366 medicine category arm missing - schema drift, aborting';
   END IF;
   IF (SELECT count(*) FROM information_schema.columns
        WHERE table_schema = 'public' AND table_name = 'catalog_categories'
@@ -613,6 +622,19 @@ BEGIN
   IF v_key <> 'petShop' AND v_key !~ '^[a-z][a-z0-9_]*$' THEN
     RAISE EXCEPTION 'Invalid shop type key: %', COALESCE(p_key, '(null)');
   END IF;
+  -- A key that names medicine is refused outright. 721 auto-fills a
+  -- product's empty category from the merchant type, and 1366 R3
+  -- exempts exactly that auto-fill value from the medicine
+  -- definition - so a new type keyed 'medicine_shop' (or 'drug_*',
+  -- 'pharmacy_*') would make its merchants' auto-filled products
+  -- read as non-medicine and open unlicensed medicine sales to
+  -- customers. The mirror is 1366's own predicate, not a copy of
+  -- its patterns. 'pharmacy' is the one exception: it is the
+  -- licensed type itself, gated by the 1355/1366 merchant arms,
+  -- and the auto-fill exemption exists for it.
+  IF v_key <> 'pharmacy' AND public._medicine_category_match(v_key) THEN
+    RAISE EXCEPTION 'Shop type key % matches the medicine category pattern and is refused', v_key;
+  END IF;
   IF p_surface NOT IN ('cashier', 'simple_service') THEN
     RAISE EXCEPTION 'Invalid shop type surface: %', COALESCE(p_surface, '(null)');
   END IF;
@@ -967,6 +989,12 @@ BEGIN
       IF v_new_type !~ '^[a-z][a-z0-9_]*$' THEN
         RAISE EXCEPTION 'Invalid shop type key: %', COALESCE(p_type, '(null)');
       END IF;
+      -- The same medicine-key refusal as the upsert (1366 R3
+      -- auto-fill exemption): a created key must never name
+      -- medicine, or its shops' products escape the definition.
+      IF public._medicine_category_match(v_new_type) THEN
+        RAISE EXCEPTION 'Shop type key % matches the medicine category pattern and is refused', v_new_type;
+      END IF;
       IF btrim(COALESCE(p_name_ar, '')) = '' OR btrim(COALESCE(p_name_en, '')) = '' THEN
         RAISE EXCEPTION 'UNKNOWN_SHOP_TYPE: % (a new type needs name_ar and name_en)', v_new_type;
       END IF;
@@ -1271,6 +1299,10 @@ BEGIN
    WHERE oid = 'public._sync_shop_type_category(text)'::regprocedure;
   ASSERT position('pharmacy_license' in v_src) > 0,
     'shop_types_registry: category sync lost its pharmacy refusal';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.shop_types
+                      WHERE key <> 'pharmacy'
+                        AND public._medicine_category_match(key)),
+    'shop_types_registry: a registry key matches the medicine category pattern (1366 R3)';
   ASSERT (SELECT jsonb_array_length(payload -> 'products') FROM public.shop_type_presets
            WHERE preset_key = 'cafe') = 6,
     'shop_types_registry: cafe preset must carry 446''s six products';
@@ -1305,12 +1337,16 @@ BEGIN
    WHERE oid = 'public.admin_upsert_shop_type(text, text, text, text, text, text, integer, boolean, boolean, text, text[], text, text[])'::regprocedure;
   ASSERT position('surface is immutable' in v_src) > 0,
     'shop_types_registry: admin_upsert_shop_type lost its surface-immutability refusal';
+  ASSERT position('_medicine_category_match' in v_src) > 0,
+    'shop_types_registry: admin_upsert_shop_type lost its medicine-key refusal';
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = 'public.admin_decide_shop_type_request(uuid, boolean, text, text, text, text, text, text, integer, text[], text, text[], text, boolean)'::regprocedure;
   ASSERT position('_sync_shop_type_category' in v_src) > 0,
     'shop_types_registry: decide lost its category sync';
   ASSERT position('SHOP_TYPES_MANAGE' in v_src) > 0,
     'shop_types_registry: decide lost its type-creation gate';
+  ASSERT position('_medicine_category_match' in v_src) > 0,
+    'shop_types_registry: decide lost its medicine-key refusal';
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = 'public.merchant_apply_preset(text, uuid)'::regprocedure;
   ASSERT position('shop_type_presets' in v_src) > 0,

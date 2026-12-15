@@ -417,6 +417,10 @@ namespace Delwaqty.Pos.Wpf
             public string ShopId;
             /// <summary>Null on success, else the server's reason or the transport error.</summary>
             public string Error;
+            /// <summary>The server's did_you_mean type key on UNKNOWN_SHOP_TYPE
+            /// (1387), or null when it suggested nothing. Carried through so
+            /// the screen can name the suggested type instead of dropping it.</summary>
+            public string DidYouMean;
         }
 
         /// <summary>
@@ -476,7 +480,14 @@ namespace Delwaqty.Pos.Wpf
                             return new CreateShopResult { ShopId = created };
                         }
                         if (doc.RootElement.TryGetProperty("reason", out reasonEl) && reasonEl.ValueKind == JsonValueKind.String)
-                            return new CreateShopResult { Error = reasonEl.GetString() };
+                        {
+                            JsonElement hintEl;
+                            var hint = doc.RootElement.TryGetProperty("did_you_mean", out hintEl)
+                                       && hintEl.ValueKind == JsonValueKind.String
+                                ? hintEl.GetString()
+                                : null;
+                            return new CreateShopResult { Error = reasonEl.GetString(), DidYouMean = hint };
+                        }
                     }
                     return new CreateShopResult { Error = "UNEXPECTED_ANSWER" };
                 }

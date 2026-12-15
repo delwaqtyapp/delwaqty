@@ -14312,4 +14312,52 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shopTypeDecideFailed => 'Could not save the decision. Try again.';
+
+  @override
+  String get adminHandoffFollowups => 'Handoff follow-ups';
+
+  @override
+  String get handoffFollowupsEmpty => 'Nothing needs a follow-up';
+
+  @override
+  String get handoffFollowupsEmptyBody =>
+      'A complaint, or a handoff one side confirmed and the other left for more than 24 hours, shows up here.';
+
+  @override
+  String get handoffFollowupOrder => 'Order';
+
+  @override
+  String get handoffFollowupResolve => 'Close the follow-up';
+
+  @override
+  String get handoffFollowupResolveHint => 'Note (optional)';
+
+  @override
+  String get handoffFollowupResolved => 'Follow-up closed';
+
+  @override
+  String get handoffStatePending => 'Waiting for both sides';
+
+  @override
+  String get handoffStateMerchantConfirmed =>
+      'Shop confirmed, waiting for the captain';
+
+  @override
+  String get handoffStateDriverConfirmed =>
+      'Captain confirmed, waiting for the shop';
+
+  @override
+  String get handoffStateComplaint => 'A complaint is filed';
+
+  @override
+  String get handoffComplaintFromDriver => 'Complaint filed by the captain';
+
+  @override
+  String get handoffComplaintFromMerchant => 'Complaint filed by the shop';
+
+  @override
+  String get handoffStateBothConfirmed => 'Both confirmed';
+
+  @override
+  String get handoffStateResolved => 'Closed';
 }

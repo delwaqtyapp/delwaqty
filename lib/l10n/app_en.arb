@@ -5914,5 +5914,20 @@
   "adminMpEvidenceDistanceKm": "{value} km",
   "@adminMpEvidenceDistanceKm": {"placeholders": {"value": {"type": "String"}}},
   "adminMpEvidenceDistanceM": "{value} m",
-  "@adminMpEvidenceDistanceM": {"placeholders": {"value": {"type": "String"}}}
+  "@adminMpEvidenceDistanceM": {"placeholders": {"value": {"type": "String"}}},
+  "adminHandoffFollowups": "Handoff follow-ups",
+  "handoffFollowupsEmpty": "Nothing needs a follow-up",
+  "handoffFollowupsEmptyBody": "A complaint, or a handoff one side confirmed and the other left for more than 24 hours, shows up here.",
+  "handoffFollowupOrder": "Order",
+  "handoffFollowupResolve": "Close the follow-up",
+  "handoffFollowupResolveHint": "Note (optional)",
+  "handoffFollowupResolved": "Follow-up closed",
+  "handoffStatePending": "Waiting for both sides",
+  "handoffStateMerchantConfirmed": "Shop confirmed, waiting for the captain",
+  "handoffStateDriverConfirmed": "Captain confirmed, waiting for the shop",
+  "handoffStateComplaint": "A complaint is filed",
+  "handoffComplaintFromDriver": "Complaint filed by the captain",
+  "handoffComplaintFromMerchant": "Complaint filed by the shop",
+  "handoffStateBothConfirmed": "Both confirmed",
+  "handoffStateResolved": "Closed"
 }

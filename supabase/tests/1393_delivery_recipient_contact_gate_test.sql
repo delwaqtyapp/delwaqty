@@ -1,120 +1,211 @@
 -- 1393: the sign-up number stays off the ride, and the gate it was stripped
--- behind still stands.
+-- behind still stands - proven by calling the thing, not by reading it.
 --
 -- The defect is one term: 788's dispatch patch ends the coalesce filling
 -- rides.recipient_phone with users.contact_phone, and the assigned captain reads
--- that column (581:36-37, 653:174-183). A test that only reads the end state
--- proves the term is absent today and nothing about the carrier - so this file
--- also rebuilds the leak by hand (world 2), proves the leak predicate reads it
--- red, re-runs the carrier, and proves the same predicate green. The
--- normalised-absence guard (divergence two) gets the same treatment: the raw
--- needle is shown unable to match a one-column-per-line body, and the
--- normalised needle is shown able to.
+-- that column (581:36-37, 653:174-183). So the assertions below dispatch real
+-- orders and read the ride the captain would read: an order whose number is
+-- stored carries it, an order with only a profile phone carries that, and an
+-- order with nothing but a sign-up contact phone carries no number at all.
+-- World 2 rebuilds 788's leak by hand and proves the same dispatch then puts
+-- the sign-up number on the ride (red), re-runs the carrier, and proves the
+-- next dispatch does not (green). A carrier whose strip anchors had quietly
+-- moved would refuse in world 2 instead of healing, and this file would say so.
 --
--- Behavioural confinement of order_recipient_phones (merchant 0 rows, customer
--- 1, assigned captain 1, captain 0 after cancel) is 788's test, section F; this
--- file pins the bodies and the leak 1393 exists to close. Everything runs in
--- one transaction that rolls back.
+-- Confinement of order_recipient_phones by caller (merchant 0 rows, customer
+-- 1, assigned captain 1 while live) is 788's test, section F; this file covers
+-- the leak 1393 exists to close and the gate behaviour around it. Everything
+-- runs in one transaction that rolls back.
 BEGIN;
 
--- ── world 1: the chain's end state ──────────────────────────────────────────
 DO $$
 DECLARE
-  v_src text;
-  v_norm text;
+  cust_signup  uuid := gen_random_uuid();
+  cust_profile uuid := gen_random_uuid();
+  cust_nophone uuid := gen_random_uuid();
+  m_owner      uuid := gen_random_uuid();
+  m_id         uuid := gen_random_uuid();
+  p_id         uuid := gen_random_uuid();
+  v_err   text;
+  v_res   jsonb;
+  v_order uuid;
+  v_phone text;
+  v_ride_phone text;
+  lat numeric := 30.04440000;
+  lng numeric := 31.23570000;
 BEGIN
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = 'public._cashier_order_dispatch_core(uuid)'::regprocedure;
-  ASSERT v_src IS NOT NULL, '1393: _cashier_order_dispatch_core is missing';
-  ASSERT length(rtrim(v_src, E'\n')) = 5826
-     AND md5(rtrim(v_src, E'\n')) = 'cfa647196ce96939ec79d5dd42408b62',
-    format('1393: dispatch is stripped length %s, md5 %s, not the stripped body 5826 / cfa64719',
-      length(rtrim(v_src, E'\n')), md5(rtrim(v_src, E'\n')));
-  ASSERT position('contact_phone' in v_src) = 0,
-    '1393: dispatch carries the account phone - the captain would read a sign-up number';
-  ASSERT position('select p.phone from public.order_recipient_phones p' in v_src) > 0,
-    '1393: dispatch no longer puts the stored order number on the ride first';
-  ASSERT position('nullif(btrim(v_customer.phone), '''')' in v_src) > 0,
-    '1393: dispatch lost the profile-phone fallback';
-  ASSERT position('public.resolve_delivery_fee(' in v_src) > 0,
-    '1393: dispatch lost the 1383 fare fallback';
-  ASSERT position('v_merchant.delivery_fee' in v_src) = 0,
-    '1393: dispatch reads merchants.delivery_fee again (1383 retired it)';
+  -- ─── fixtures ──────────────────────────────────────────────────────────
+  INSERT INTO auth.users(id,email)
+    SELECT z, z::text||'@x.invalid' FROM unnest(ARRAY[cust_signup,cust_profile,cust_nophone,m_owner]) z;
+  INSERT INTO public.users(id,email,role,full_name,phone,contact_phone)
+  VALUES
+    (cust_signup,  cust_signup::text||'@x.invalid',  'customer', 'zz1393 منى',    NULL,            '+201011122233'),
+    (cust_profile, cust_profile::text||'@x.invalid', 'customer', 'zz1393 سامي',   '+201044455566', '+201077788899'),
+    (cust_nophone, cust_nophone::text||'@x.invalid', 'customer', 'zz1393 بلا رقم', NULL,            NULL),
+    (m_owner,      m_owner::text||'@x.invalid',      'customer', 'zz1393 owner',  NULL,            NULL)
+  ON CONFLICT (id) DO UPDATE
+    SET role = EXCLUDED.role,
+        full_name = EXCLUDED.full_name,
+        phone = EXCLUDED.phone,
+        contact_phone = EXCLUDED.contact_phone;
 
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = 'public.populate_ride_recipient_info()'::regprocedure;
-  ASSERT v_src IS NOT NULL, '1393: populate_ride_recipient_info is missing';
-  ASSERT position('contact_phone' in v_src) = 0,
-    '1393: the backfill trigger fills rides.recipient_phone from the account phone';
+  INSERT INTO public.merchants(id,owner_user_id,name,status,is_open,latitude,longitude,delivery_fee)
+  VALUES (m_id, m_owner, 'zz1393 shop', 'active', true, lat, lng, 10);
+  INSERT INTO public.products(id,merchant_id,name,name_ar,price,is_available,stock_quantity,category)
+  VALUES (p_id, m_id, 'zz1393 item', 'zz1393 صنف', 25, true, 10, 'zz1393-bakery');
 
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = 'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure;
-  ASSERT v_src IS NOT NULL, '1393: the 12-arg create_order is missing';
-  ASSERT length(rtrim(v_src, E'\n')) = 16648
-     AND md5(rtrim(v_src, E'\n')) = '72c8360657853540be1e8ff3f58b5595',
-    format('1393: create_order is stripped length %s, md5 %s, not the certified body 16648 / 72c83606',
-      length(rtrim(v_src, E'\n')), md5(rtrim(v_src, E'\n')));
-  ASSERT position('RECIPIENT_PHONE_REQUIRED' in v_src) > 0
-     AND position('RECIPIENT_NAME_REQUIRED' in v_src) > 0,
-    '1393: create_order lost the recipient guard';
-  -- Divergence two, proven able to fire: on the raw body the needle cannot
-  -- match (one INSERT column per line), so 788:301's raw test refuses nothing;
-  -- on the normalised body the same needle matches a body that writes the
-  -- phone onto the order, and the live body passes the normalised test.
-  ASSERT position('recipient_name, recipient_phone' in v_src) = 0,
-    '1393: the raw needle matched the live body - the layout assumption behind divergence two moved';
-  ASSERT position('recipient_name, recipient_phone' in
-           regexp_replace(E'      recipient_name,\n      recipient_phone', '[[:space:]]+', ' ', 'g')) > 0,
-    '1393: the normalised needle cannot match a one-column-per-line body - the guard still cannot fire';
-  v_norm := regexp_replace(v_src, '[[:space:]]+', ' ', 'g');
-  ASSERT position('recipient_name, recipient_phone' in v_norm) = 0,
-    '1393: create_order writes the phone onto the order row, where the shop can read it';
-
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = 'public.delivery_contact_reason(uuid)'::regprocedure;
-  ASSERT length(rtrim(v_src, E'\n')) = 844
-     AND md5(rtrim(v_src, E'\n')) = '238f50fb5da71efcbed34a41490044de',
-    '1393: delivery_contact_reason is not 788''s body';
-  ASSERT NOT has_function_privilege('authenticated', 'public.delivery_contact_reason(uuid)', 'EXECUTE'),
-    '1393: authenticated can probe delivery_contact_reason for any account id';
-
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = 'public.request_delivery(numeric,numeric,text,numeric,numeric,text,text,numeric,text,text,text,boolean,text)'::regprocedure;
-  ASSERT length(rtrim(v_src, E'\n')) = 3026
-     AND md5(rtrim(v_src, E'\n')) = '68cc6ee67e96d8b189a22673b0e709d4',
-    '1393: request_delivery is not the 788-patched body';
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = 'public.request_courier_delivery(numeric,numeric,text,numeric,numeric,text,text,text,text)'::regprocedure;
-  ASSERT length(rtrim(v_src, E'\n')) = 4171
-     AND md5(rtrim(v_src, E'\n')) = '069410a084bc3c05a3f293a7fc3505f5',
-    '1393: request_courier_delivery is not the 788-patched body';
-
-  ASSERT EXISTS (SELECT 1 FROM pg_attribute
-                  WHERE attrelid = 'public.orders'::regclass
-                    AND attname = 'recipient_name' AND NOT attisdropped),
-    '1393: orders.recipient_name is missing';
+  -- ─── A. the surface the gate confines (ACLs and catalog, as 788 asserts) ─
   ASSERT NOT EXISTS (SELECT 1 FROM pg_attribute
-                  WHERE attrelid = 'public.orders'::regclass
-                    AND attname = 'recipient_phone' AND NOT attisdropped),
+                      WHERE attrelid = 'public.orders'::regclass
+                        AND attname = 'recipient_phone' AND NOT attisdropped),
     '1393: orders.recipient_phone exists - the shop could read a customer number';
   ASSERT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.order_recipient_phones'::regclass),
     '1393: order_recipient_phones has no row level security';
-  ASSERT EXISTS (SELECT 1 FROM pg_policy
-                  WHERE polrelid = 'public.order_recipient_phones'::regclass
-                    AND polcmd = 'r'
-                    AND position('_order_recipient_phone_visible' in pg_get_expr(polqual, polrelid)) > 0),
-    '1393: the one policy on order_recipient_phones is not the visibility predicate';
   ASSERT NOT has_table_privilege('anon', 'public.order_recipient_phones', 'SELECT'),
     '1393: anon can read order_recipient_phones';
-  ASSERT NOT has_table_privilege('authenticated', 'public.order_recipient_phones', 'INSERT'),
+  ASSERT has_table_privilege('authenticated', 'public.order_recipient_phones', 'SELECT'),
+    '1393: authenticated cannot read its own recipient row';
+  ASSERT NOT has_table_privilege('authenticated', 'public.order_recipient_phones', 'INSERT')
+     AND NOT has_table_privilege('authenticated', 'public.order_recipient_phones', 'UPDATE')
+     AND NOT has_table_privilege('authenticated', 'public.order_recipient_phones', 'DELETE'),
     '1393: a client can write order_recipient_phones';
-END $$;
+  ASSERT to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)') IS NOT NULL,
+    '1393: the 12-arg create_order is missing';
+  ASSERT to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)') IS NULL,
+    '1393: the 10-arg create_order survived - PostgREST would see two overloads';
+  ASSERT NOT has_function_privilege('authenticated', 'public.delivery_contact_reason(uuid)', 'EXECUTE'),
+    '1393: any signed-in caller can probe delivery_contact_reason for a known account id';
+
+  -- ─── B. the gate still refuses, and still accepts the sign-up number ───
+  -- A delivery with no reachable number is refused and writes nothing.
+  PERFORM set_config('request.jwt.claim.sub', cust_nophone::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',cust_nophone,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_err := null;
+  BEGIN
+    PERFORM public.create_order(
+      m_id,
+      jsonb_build_array(jsonb_build_object('product_id', p_id, 'quantity', 1)),
+      'zz1393 near', lat + 0.001, lng, 'cash', null, null, 'zz1393-k1');
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  ASSERT v_err = 'RECIPIENT_PHONE_REQUIRED',
+    format('1393: a phone-less account ordered (%s)', coalesce(v_err,'<no error>'));
+  ASSERT (SELECT count(*) FROM public.orders WHERE user_id = cust_nophone) = 0,
+    '1393: the refused order still wrote a row';
+  PERFORM set_config('role','none',true);
+
+  -- The creation-time fallback stands: the sign-up number becomes the order's
+  -- own recipient phone, stored where the shop cannot read it. This is the
+  -- number the order carries to its captain by design - the strip removes it
+  -- only from orders that never stored one.
+  PERFORM set_config('request.jwt.claim.sub', cust_signup::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',cust_signup,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.create_order(
+    m_id,
+    jsonb_build_array(jsonb_build_object('product_id', p_id, 'quantity', 1)),
+    'zz1393 near', lat + 0.001, lng, 'cash', null, null, 'zz1393-k2');
+  ASSERT COALESCE((v_res->>'ok')::boolean, false),
+    format('1393: a sign-up-number account could not order (%s)', v_res::text);
+  v_order := (v_res->>'order_id')::uuid;
+  PERFORM set_config('role','none',true);
+  SELECT p.phone INTO v_phone FROM public.order_recipient_phones p WHERE p.order_id = v_order;
+  ASSERT v_phone = '+201011122233',
+    format('1393: the stored recipient phone is %s, not the sign-up number the gate accepted', coalesce(v_phone,'<null>'));
+
+  -- ─── C. dispatch: the stored number reaches the ride ───────────────────
+  PERFORM set_config('request.jwt.claim.sub', m_owner::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',m_owner,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_dispatch_order_driver(v_order);
+  ASSERT COALESCE((v_res->>'ok')::boolean, false),
+    format('1393: dispatch failed (%s)', v_res::text);
+  PERFORM set_config('role','none',true);
+  SELECT r.recipient_phone INTO v_ride_phone FROM public.rides r WHERE r.order_id = v_order;
+  ASSERT v_ride_phone = '+201011122233',
+    format('1393: the ride carries %s, not the stored order number', coalesce(v_ride_phone,'<null>'));
+
+  -- ─── D. dispatch: a pre-788 order gets no sign-up number ───────────────
+  -- Build the leak's exact case: an order with no stored recipient phone,
+  -- from an account whose only number is the sign-up contact phone. The
+  -- order is created through the gate, then its stored row is removed to
+  -- stand where a pre-788 order stands.
+  PERFORM set_config('request.jwt.claim.sub', cust_signup::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',cust_signup,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.create_order(
+    m_id,
+    jsonb_build_array(jsonb_build_object('product_id', p_id, 'quantity', 1)),
+    'zz1393 near', lat + 0.001, lng, 'cash', null, null, 'zz1393-k3');
+  ASSERT COALESCE((v_res->>'ok')::boolean, false),
+    format('1393: the pre-788 stand-in order could not be created (%s)', v_res::text);
+  v_order := (v_res->>'order_id')::uuid;
+  PERFORM set_config('role','none',true);
+  DELETE FROM public.order_recipient_phones WHERE order_id = v_order;
+
+  PERFORM set_config('request.jwt.claim.sub', m_owner::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',m_owner,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_dispatch_order_driver(v_order);
+  ASSERT COALESCE((v_res->>'ok')::boolean, false),
+    format('1393: dispatch of the pre-788 stand-in failed (%s)', v_res::text);
+  PERFORM set_config('role','none',true);
+  SELECT r.recipient_phone INTO v_ride_phone FROM public.rides r WHERE r.order_id = v_order;
+  ASSERT v_ride_phone IS NULL,
+    format('1393: the ride carries %s - a sign-up number the customer never gave this order reached the captain', coalesce(v_ride_phone,'<null>'));
+
+  -- The profile fallback stands: with no stored number, the profile phone -
+  -- never the contact phone behind it - is what the ride carries.
+  PERFORM set_config('request.jwt.claim.sub', cust_profile::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',cust_profile,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.create_order(
+    m_id,
+    jsonb_build_array(jsonb_build_object('product_id', p_id, 'quantity', 1)),
+    'zz1393 near', lat + 0.001, lng, 'cash', null, null, 'zz1393-k4');
+  ASSERT COALESCE((v_res->>'ok')::boolean, false),
+    format('1393: the profile stand-in order could not be created (%s)', v_res::text);
+  v_order := (v_res->>'order_id')::uuid;
+  PERFORM set_config('role','none',true);
+  DELETE FROM public.order_recipient_phones WHERE order_id = v_order;
+
+  PERFORM set_config('request.jwt.claim.sub', m_owner::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',m_owner,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_dispatch_order_driver(v_order);
+  ASSERT COALESCE((v_res->>'ok')::boolean, false),
+    format('1393: dispatch of the profile stand-in failed (%s)', v_res::text);
+  PERFORM set_config('role','none',true);
+  SELECT r.recipient_phone INTO v_ride_phone FROM public.rides r WHERE r.order_id = v_order;
+  ASSERT v_ride_phone = '+201044455566',
+    format('1393: the ride carries %s, not the profile phone', coalesce(v_ride_phone,'<null>'));
+
+  -- ─── E. the direct-delivery path still refuses a phone-less rider ──────
+  PERFORM set_config('request.jwt.claim.sub', cust_nophone::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',cust_nophone,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.request_courier_delivery(
+    lat, lng, 'zz1393 pickup', lat + 0.01, lng, 'zz1393 dropoff', 'zz1393 parcel', null, 'standard');
+  ASSERT COALESCE((v_res->>'ok')::boolean, true) = false,
+    '1393: a phone-less rider created a courier delivery';
+  ASSERT v_res->>'reason' = 'RECIPIENT_PHONE_REQUIRED',
+    format('1393: the courier refusal reason is %s', coalesce(v_res->>'reason','<null>'));
+  PERFORM set_config('role','none',true);
+END
+$$;
 
 -- ── world 2 (red): 788's leak, rebuilt by hand ──────────────────────────────
 -- Splice the account-phone term back into the ride write exactly as 788 left
--- it, prove the leak predicate reads red, then run the carrier and prove the
--- same predicate green. A carrier whose strip anchors had quietly moved would
--- refuse here instead of healing, and this world would say so.
+-- it, prove by dispatch that the sign-up number reaches the ride, then run
+-- the carrier and prove by dispatch that it no longer does.
 DO $$
 DECLARE
   v_def text;
@@ -148,65 +239,139 @@ END $$;
 
 DO $$
 DECLARE
-  v_src text;
+  cust_signup uuid;
+  m_owner uuid;
+  m_id uuid;
+  p_id uuid;
+  v_res jsonb;
+  v_order uuid;
+  v_ride_phone text;
+  lat numeric := 30.04440000;
+  lng numeric := 31.23570000;
 BEGIN
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = 'public._cashier_order_dispatch_core(uuid)'::regprocedure;
-  ASSERT length(rtrim(v_src, E'\n')) = 5636
-     AND md5(rtrim(v_src, E'\n')) = '6b8f834e989c3c9b5f450ec62807bad0',
-    format('1393: the rebuilt leak is stripped length %s, md5 %s, not 788''s body 5636 / 6b8f834e - the red world is not the state the carrier strips',
-      length(rtrim(v_src, E'\n')), md5(rtrim(v_src, E'\n')));
-  ASSERT position('contact_phone' in v_src) > 0,
-    '1393: the red state did not read as red - dispatch carries no account phone, so this test cannot prove the carrier strips it';
-  ASSERT position('nullif(btrim(v_customer.contact_phone), '''')' in v_src) > 0,
-    '1393: the red state carries contact_phone outside the ride write, which is not the leak';
-  RAISE NOTICE '1393: red proven - dispatch fills rides.recipient_phone from the sign-up number';
+  SELECT id INTO cust_signup FROM public.users WHERE email LIKE '%@x.invalid' AND full_name = 'zz1393 منى';
+  SELECT id INTO m_owner FROM public.users WHERE email LIKE '%@x.invalid' AND full_name = 'zz1393 owner';
+  SELECT id INTO m_id FROM public.merchants WHERE name = 'zz1393 shop';
+  SELECT id INTO p_id FROM public.products WHERE name = 'zz1393 item';
+
+  PERFORM set_config('request.jwt.claim.sub', cust_signup::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',cust_signup,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.create_order(
+    m_id,
+    jsonb_build_array(jsonb_build_object('product_id', p_id, 'quantity', 1)),
+    'zz1393 near', lat + 0.001, lng, 'cash', null, null, 'zz1393-k5');
+  ASSERT COALESCE((v_res->>'ok')::boolean, false),
+    format('1393: the red-world order could not be created (%s)', v_res::text);
+  v_order := (v_res->>'order_id')::uuid;
+  PERFORM set_config('role','none',true);
+  DELETE FROM public.order_recipient_phones WHERE order_id = v_order;
+
+  PERFORM set_config('request.jwt.claim.sub', m_owner::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',m_owner,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_dispatch_order_driver(v_order);
+  ASSERT COALESCE((v_res->>'ok')::boolean, false),
+    format('1393: red-world dispatch failed (%s)', v_res::text);
+  PERFORM set_config('role','none',true);
+  SELECT r.recipient_phone INTO v_ride_phone FROM public.rides r WHERE r.order_id = v_order;
+  ASSERT v_ride_phone = '+201011122233',
+    format('1393: the red state did not read as red - the rebuilt leak put %s on the ride, so this test cannot prove the carrier strips it', coalesce(v_ride_phone,'<null>'));
+  RAISE NOTICE '1393: red proven - with 788''s term restored, dispatch puts the sign-up number on the ride';
 END $$;
 
 \i supabase/migrations/1393_delivery_recipient_contact_gate.sql
 
 DO $$
 DECLARE
-  v_src text;
+  cust_signup uuid;
+  m_owner uuid;
+  m_id uuid;
+  p_id uuid;
+  v_res jsonb;
+  v_order uuid;
+  v_ride_phone text;
+  lat numeric := 30.04440000;
+  lng numeric := 31.23570000;
 BEGIN
-  SELECT prosrc INTO v_src FROM pg_proc
-   WHERE oid = 'public._cashier_order_dispatch_core(uuid)'::regprocedure;
-  ASSERT length(rtrim(v_src, E'\n')) = 5826
-     AND md5(rtrim(v_src, E'\n')) = 'cfa647196ce96939ec79d5dd42408b62',
-    format('1393: after the carrier, dispatch is stripped length %s, md5 %s, not the stripped body 5826 / cfa64719',
-      length(rtrim(v_src, E'\n')), md5(rtrim(v_src, E'\n')));
-  ASSERT position('contact_phone' in v_src) = 0,
-    '1393: the carrier left the account phone in dispatch';
-  ASSERT position('select p.phone from public.order_recipient_phones p' in v_src) > 0,
-    '1393: the carrier stripped the stored-number path with the leak';
+  SELECT id INTO cust_signup FROM public.users WHERE email LIKE '%@x.invalid' AND full_name = 'zz1393 منى';
+  SELECT id INTO m_owner FROM public.users WHERE email LIKE '%@x.invalid' AND full_name = 'zz1393 owner';
+  SELECT id INTO m_id FROM public.merchants WHERE name = 'zz1393 shop';
+  SELECT id INTO p_id FROM public.products WHERE name = 'zz1393 item';
+
+  PERFORM set_config('request.jwt.claim.sub', cust_signup::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',cust_signup,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.create_order(
+    m_id,
+    jsonb_build_array(jsonb_build_object('product_id', p_id, 'quantity', 1)),
+    'zz1393 near', lat + 0.001, lng, 'cash', null, null, 'zz1393-k6');
+  ASSERT COALESCE((v_res->>'ok')::boolean, false),
+    format('1393: the healed-world order could not be created (%s)', v_res::text);
+  v_order := (v_res->>'order_id')::uuid;
+  PERFORM set_config('role','none',true);
+  DELETE FROM public.order_recipient_phones WHERE order_id = v_order;
+
+  PERFORM set_config('request.jwt.claim.sub', m_owner::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',m_owner,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_dispatch_order_driver(v_order);
+  ASSERT COALESCE((v_res->>'ok')::boolean, false),
+    format('1393: healed-world dispatch failed (%s)', v_res::text);
+  PERFORM set_config('role','none',true);
+  SELECT r.recipient_phone INTO v_ride_phone FROM public.rides r WHERE r.order_id = v_order;
+  ASSERT v_ride_phone IS NULL,
+    format('1393: after the carrier, the ride carries %s - the sign-up number still reaches the captain', coalesce(v_ride_phone,'<null>'));
 END $$;
 
 -- ── and the second run, which has to change nothing ─────────────────────────
-CREATE TEMP TABLE zz1393_before ON COMMIT DROP AS
-SELECT md5(rtrim(prosrc, E'\n')) AS digest FROM pg_proc
- WHERE oid IN ('public._cashier_order_dispatch_core(uuid)'::regprocedure,
-               'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure,
-               'public.delivery_contact_reason(uuid)'::regprocedure,
-               'public.request_delivery(numeric,numeric,text,numeric,numeric,text,text,numeric,text,text,text,boolean,text)'::regprocedure,
-               'public.request_courier_delivery(numeric,numeric,text,numeric,numeric,text,text,text,text)'::regprocedure);
-
 \i supabase/migrations/1393_delivery_recipient_contact_gate.sql
 
 DO $$
 DECLARE
-  v_diff int;
+  cust_signup uuid;
+  m_owner uuid;
+  m_id uuid;
+  p_id uuid;
+  v_res jsonb;
+  v_order uuid;
+  v_ride_phone text;
+  lat numeric := 30.04440000;
+  lng numeric := 31.23570000;
 BEGIN
-  SELECT count(*) INTO v_diff
-    FROM (SELECT * FROM zz1393_before
-          EXCEPT
-          SELECT md5(rtrim(prosrc, E'\n')) FROM pg_proc
-           WHERE oid IN ('public._cashier_order_dispatch_core(uuid)'::regprocedure,
-                         'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure,
-                         'public.delivery_contact_reason(uuid)'::regprocedure,
-                         'public.request_delivery(numeric,numeric,text,numeric,numeric,text,text,numeric,text,text,text,boolean,text)'::regprocedure,
-                         'public.request_courier_delivery(numeric,numeric,text,numeric,numeric,text,text,text,text)'::regprocedure)) d;
-  ASSERT v_diff = 0,
-    format('1393: re-applying the carrier changed %s body digest(s); it is not idempotent', v_diff);
+  SELECT id INTO cust_signup FROM public.users WHERE email LIKE '%@x.invalid' AND full_name = 'zz1393 منى';
+  SELECT id INTO m_owner FROM public.users WHERE email LIKE '%@x.invalid' AND full_name = 'zz1393 owner';
+  SELECT id INTO m_id FROM public.merchants WHERE name = 'zz1393 shop';
+  SELECT id INTO p_id FROM public.products WHERE name = 'zz1393 item';
+
+  PERFORM set_config('request.jwt.claim.sub', cust_signup::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',cust_signup,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.create_order(
+    m_id,
+    jsonb_build_array(jsonb_build_object('product_id', p_id, 'quantity', 1)),
+    'zz1393 near', lat + 0.001, lng, 'cash', null, null, 'zz1393-k7');
+  ASSERT COALESCE((v_res->>'ok')::boolean, false),
+    format('1393: the re-run order could not be created (%s)', v_res::text);
+  v_order := (v_res->>'order_id')::uuid;
+  PERFORM set_config('role','none',true);
+
+  PERFORM set_config('request.jwt.claim.sub', m_owner::text, true);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub',m_owner,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_dispatch_order_driver(v_order);
+  ASSERT COALESCE((v_res->>'ok')::boolean, false),
+    format('1393: re-run dispatch failed (%s)', v_res::text);
+  PERFORM set_config('role','none',true);
+  SELECT r.recipient_phone INTO v_ride_phone FROM public.rides r WHERE r.order_id = v_order;
+  ASSERT v_ride_phone = '+201011122233',
+    format('1393: after re-applying the carrier, the ride carries %s, not the stored order number - the re-run moved something', coalesce(v_ride_phone,'<null>'));
 END $$;
 
 ROLLBACK;

@@ -10,7 +10,11 @@
 --     outside the 46 cannot be stored at all (T2/T4);
 --   * approval into a brand-new type is refused by name (T4 wants the
 --     registry row, the flip and the customer category in one decision).
--- With 1387 applied the same assertions are the green state.
+-- With 1387 applied the same assertions are the green state. The
+-- code-review fixes (D2-D4) carry their own red: on the pre-fix 1387
+-- head the T11 surface flip is accepted, the T11 replay meets
+-- SHOP_TYPE_INACTIVE, and T5's RPC-planted flags activate a pharmacy
+-- catalog category; each fix commit turns its section green.
 --
 -- Sections map to the design's T1-T10 (shop-types-registry-design
 -- 2026-12-14, section 5):
@@ -29,6 +33,9 @@
 --      silent store (the POS offline half is phase B, ShopTypesTests)
 --   T9 the two partition functions answer exactly as before on the 46
 --   T10 presets apply only to their type and re-apply as a no-op
+--   T11 registry edits cannot break running shops: surface is
+--       immutable on an existing key, and deactivation keeps the
+--       idempotent create replay (code-review D3/D4)
 --
 -- Owner-sale reading for T3 (design asked for the path to be read
 -- first): pos_create_sale (1000) carries no is_cashier_type gate - it
@@ -315,6 +322,136 @@ BEGIN
     'T2: a created shop fails is_cashier_type, so the 445 gates would refuse it';
 END $$;
 
+-- ─── T11: registry edits cannot break running shops ──────────────────
+-- D3: surface is the partition identity, not a bundle knob. Flipping
+-- it on a live key would instantly reclassify every running shop of
+-- that type (the 445 staff gates read is_cashier_type live), so the
+-- upsert refuses it in both directions; reclassification goes through
+-- a new key. Same-surface bundle edits stay allowed.
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+  v_err text;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT admin_id FROM zz1387), 'role', 'authenticated')::text, true);
+
+  BEGIN
+    PERFORM public.admin_upsert_shop_type('flowers', 'simple_service', 'زهور', 'Flowers',
+      'local_florist', '#E91E63', 240, true, true, 'none',
+      ARRAY['piece','pack'], NULL, ARRAY['piece','kg','g','litre','pack']);
+    RAISE EXCEPTION 'zz1387 sentinel: surface flip on flowers accepted';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz1387 sentinel:%' THEN RAISE; END IF;
+    v_err := SQLERRM;
+  END;
+  ASSERT v_err LIKE '%surface%immutable%',
+    'T11/D3: cashier->simple_service flip must refuse as immutable: ' || coalesce(v_err, 'none');
+
+  v_err := NULL;
+  BEGIN
+    PERFORM public.admin_upsert_shop_type('plumbing', 'cashier', 'سباكة', 'Plumbing',
+      'plumbing', '#607D8B', 330, true, true, 'none',
+      ARRAY[]::text[], NULL, ARRAY[]::text[]);
+    RAISE EXCEPTION 'zz1387 sentinel: surface flip on plumbing accepted';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz1387 sentinel:%' THEN RAISE; END IF;
+    v_err := SQLERRM;
+  END;
+  ASSERT v_err LIKE '%surface%immutable%',
+    'T11/D3: simple_service->cashier flip must refuse as immutable: ' || coalesce(v_err, 'none');
+
+  r := public.admin_upsert_shop_type('flowers', 'cashier', 'زهور', 'Flowers (renamed)',
+    'local_florist', '#E91E63', 240, true, true, 'none',
+    ARRAY['piece','pack'], NULL, ARRAY['piece','kg','g','litre','pack']);
+  ASSERT (r->>'ok')::boolean, 'T11/D3: same-surface edit refused: ' || r::text;
+  r := public.admin_upsert_shop_type('flowers', 'cashier', 'زهور', 'Flowers',
+    'local_florist', '#E91E63', 240, true, true, 'none',
+    ARRAY['piece','pack'], NULL, ARRAY['piece','kg','g','litre','pack']);
+  ASSERT (r->>'ok')::boolean, 'T11/D3: restore edit refused: ' || r::text;
+END $$;
+RESET ROLE;
+DO $$
+BEGIN
+  ASSERT (SELECT surface FROM public.shop_types WHERE key = 'flowers') = 'cashier',
+    'T11/D3: flowers surface moved';
+  ASSERT (SELECT surface FROM public.shop_types WHERE key = 'plumbing') = 'simple_service',
+    'T11/D3: plumbing surface moved';
+  ASSERT public.is_cashier_type('flowers'),
+    'T11/D3: the running flowers shop lost its staff gate';
+  ASSERT public.is_simple_service_type('plumbing'),
+    'T11/D3: plumbing was reclassified';
+  ASSERT EXISTS (SELECT 1 FROM public.merchants m
+                  JOIN zz1387_types t ON t.shop = m.id
+                 WHERE t.type = 'flowers' AND m.type = 'flowers'),
+    'T11/D3: the running flowers shop was disturbed';
+END $$;
+
+-- D4: deactivation stops new shops only. An owner who already has a
+-- shop and retries after their type was deactivated gets their shop
+-- back (the 1381 retry-after-lost-answer contract), while unknown
+-- spellings and non-cashier types still refuse before the replay,
+-- and a shop-less owner still meets SHOP_TYPE_INACTIVE.
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+  v_flowers_owner uuid := (SELECT uid FROM zz1387_types WHERE type = 'flowers');
+  v_flowers_shop uuid := (SELECT shop FROM zz1387_types WHERE type = 'flowers');
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT admin_id FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.admin_upsert_shop_type('flowers', 'cashier', 'زهور', 'Flowers',
+    'local_florist', '#E91E63', 240, false, true, 'none',
+    ARRAY['piece','pack'], NULL, ARRAY['piece','kg','g','litre','pack']);
+  ASSERT (r->>'ok')::boolean, 'T11/D4: deactivation failed: ' || r::text;
+
+  PERFORM set_config('request.jwt.claim.sub', v_flowers_owner::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', v_flowers_owner, 'role', 'authenticated')::text, true);
+  r := public.cashier_create_shop('محل زهور', 'flowers');
+  ASSERT (r->>'ok')::boolean AND NOT (r->>'created')::boolean,
+    'T11/D4: replay after deactivation must return the shop, not a refusal: ' || r::text;
+  ASSERT (r->>'shop_id')::uuid = v_flowers_shop,
+    'T11/D4: replay returned a different shop: ' || r::text;
+  ASSERT r->'shop_type'->>'key' = 'flowers',
+    'T11/D4: replay bundle must name the shop''s type: ' || r::text;
+
+  r := public.cashier_create_shop('محل', 'petshop');
+  ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'UNKNOWN_SHOP_TYPE',
+    'T11/D4: an unknown spelling must still refuse before the replay: ' || r::text;
+  r := public.cashier_create_shop('محل', 'other');
+  ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'TYPE_NOT_CASHIER',
+    'T11/D4: a non-cashier type must still refuse before the replay: ' || r::text;
+
+  PERFORM set_config('request.jwt.claim.sub', (SELECT sugar_owner FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT sugar_owner FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.cashier_create_shop('محل زهور', 'flowers');
+  ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'SHOP_TYPE_INACTIVE',
+    'T11/D4: a genuinely new shop on an inactive type must still refuse: ' || r::text;
+
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT admin_id FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.admin_upsert_shop_type('flowers', 'cashier', 'زهور', 'Flowers',
+    'local_florist', '#E91E63', 240, true, true, 'none',
+    ARRAY['piece','pack'], NULL, ARRAY['piece','kg','g','litre','pack']);
+  ASSERT (r->>'ok')::boolean, 'T11/D4: reactivation failed: ' || r::text;
+END $$;
+RESET ROLE;
+DO $$
+BEGIN
+  ASSERT (SELECT count(*) FROM public.merchants
+           WHERE owner_user_id = (SELECT uid FROM zz1387_types WHERE type = 'flowers')) = 1,
+    'T11/D4: the replay created a second shop';
+  ASSERT (SELECT is_active FROM public.shop_types WHERE key = 'flowers'),
+    'T11/D4: flowers was not reactivated';
+END $$;
+
 -- ─── T3: an 'other' shop sells nothing through the staff gates ───────
 INSERT INTO public.merchants(id, name, owner_user_id, type, status)
   SELECT staff_merchant, 'zz1387-other-shop', staff_owner, 'other', 'active' FROM zz1387;
@@ -548,8 +685,63 @@ INSERT INTO public.merchants(id, owner_user_id, name, type, status, is_open)
 INSERT INTO storage.objects(bucket_id, name, metadata)
   SELECT 'pharmacy-licenses', 'pharmacy_licenses/' || ph_merchant::text || '/proof.pdf',
          jsonb_build_object('eTag', 'etag-1387-1', 'size', 101) FROM zz1387;
--- Plant the bad state: the registry claims the pharmacy is visible and ungated.
-UPDATE public.shop_types SET customer_visible = true, gate_kind = 'none' WHERE key = 'pharmacy';
+-- Plant the bad state through the admin RPC, the only write path a
+-- real admin has: first customer_visible=true alone, then gate_kind
+-- cleared too. A direct UPDATE would bypass the category sync and
+-- prove nothing about the surface the RPC opens (D2): the sync must
+-- never activate a pharmacy catalog category, or offers would join
+-- it on is_active - the exact state 431 retired.
+DO $$
+BEGIN
+  ASSERT NOT EXISTS (SELECT 1 FROM public.catalog_categories
+                      WHERE merchant_type = 'pharmacy' AND is_active),
+    'T5: an active pharmacy category exists before planting (431 state broken)';
+END $$;
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT admin_id FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.admin_upsert_shop_type('pharmacy', 'cashier', 'صيدلية', 'Pharmacy',
+    'local_pharmacy', '#00897B', 160, true, true, 'pharmacy_license',
+    ARRAY['piece','pack'], NULL, ARRAY['piece','kg','g','litre','pack']);
+  ASSERT (r->>'ok')::boolean, 'T5: planting customer_visible failed: ' || r::text;
+END $$;
+RESET ROLE;
+DO $$
+BEGIN
+  ASSERT (SELECT customer_visible FROM public.shop_types WHERE key = 'pharmacy'),
+    'T5: customer_visible was not planted';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.catalog_categories
+                      WHERE merchant_type = 'pharmacy' AND is_active),
+    'T5: customer_visible=true opened an active pharmacy category through the sync';
+END $$;
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT admin_id FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.admin_upsert_shop_type('pharmacy', 'cashier', 'صيدلية', 'Pharmacy',
+    'local_pharmacy', '#00897B', 160, true, true, 'none',
+    ARRAY['piece','pack'], NULL, ARRAY['piece','kg','g','litre','pack']);
+  ASSERT (r->>'ok')::boolean, 'T5: clearing gate_kind failed: ' || r::text;
+END $$;
+RESET ROLE;
+DO $$
+BEGIN
+  ASSERT (SELECT customer_visible FROM public.shop_types WHERE key = 'pharmacy')
+     AND (SELECT gate_kind FROM public.shop_types WHERE key = 'pharmacy') = 'none',
+    'T5: the ungated flags were not planted';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.catalog_categories
+                      WHERE merchant_type = 'pharmacy' AND is_active),
+    'T5: clearing gate_kind opened an active pharmacy category through the sync';
+END $$;
 
 SET LOCAL ROLE anon;
 DO $$
@@ -638,8 +830,29 @@ BEGIN
   ASSERT v_n = 0, 'T5: a customer sees even a licensed pharmacy in merchant_storefront';
 END $$;
 RESET ROLE;
-UPDATE public.shop_types SET customer_visible = false, gate_kind = 'pharmacy_license'
- WHERE key = 'pharmacy';
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT admin_id FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.admin_upsert_shop_type('pharmacy', 'cashier', 'صيدلية', 'Pharmacy',
+    'local_pharmacy', '#00897B', 160, true, false, 'pharmacy_license',
+    ARRAY['piece','pack'], NULL, ARRAY['piece','kg','g','litre','pack']);
+  ASSERT (r->>'ok')::boolean, 'T5: restoring the pharmacy flags failed: ' || r::text;
+END $$;
+RESET ROLE;
+DO $$
+BEGIN
+  ASSERT NOT (SELECT customer_visible FROM public.shop_types WHERE key = 'pharmacy')
+     AND (SELECT gate_kind FROM public.shop_types WHERE key = 'pharmacy') = 'pharmacy_license',
+    'T5: the pharmacy flags were not restored';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.catalog_categories
+                      WHERE merchant_type = 'pharmacy' AND is_active),
+    'T5: an active pharmacy category survived the restore';
+END $$;
 
 -- ─── T7: writes are RPC-only, reads are public ───────────────────────
 SET LOCAL ROLE anon;

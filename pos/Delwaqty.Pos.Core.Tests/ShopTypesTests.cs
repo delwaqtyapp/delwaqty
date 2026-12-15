@@ -162,6 +162,29 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void LabelFor_Names_The_Suggested_Type_For_The_Shop_To_Read()
+        {
+            // cashier_create_shop answers UNKNOWN_SHOP_TYPE with a
+            // did_you_mean key ('petshop' -> 'petShop', 1387). The
+            // create-shop screen shows the suggestion in words, so
+            // the key resolves to the Arabic label the list carries.
+            Assert.Equal("مستلزمات حيوانات", ShopTypes.LabelFor("petShop"));
+            Assert.Equal("بقالة", ShopTypes.LabelFor("grocery"));
+            foreach (var type in ShopTypes.CashierTypes)
+            {
+                Assert.Equal(type.Label, ShopTypes.LabelFor(type.Value));
+            }
+            // No suggestion the screen can name: unknown, simple
+            // service, misspelled and empty keys all yield null, so
+            // the message falls back to the plain refusal.
+            Assert.Null(ShopTypes.LabelFor("petshop"));
+            Assert.Null(ShopTypes.LabelFor("other"));
+            Assert.Null(ShopTypes.LabelFor("zz_no_such_type"));
+            Assert.Null(ShopTypes.LabelFor(""));
+            Assert.Null(ShopTypes.LabelFor(null));
+        }
+
+        [Fact]
         public void IsCashierType_Matches_The_Server_Predicate()
         {
             foreach (var value in ServerCashierTypes)

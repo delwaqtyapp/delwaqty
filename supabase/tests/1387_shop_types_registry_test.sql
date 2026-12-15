@@ -36,6 +36,8 @@
 --   T11 registry edits cannot break running shops: surface is
 --       immutable on an existing key, and deactivation keeps the
 --       idempotent create replay (code-review D3/D4)
+--   T12 a key matching 1366's medicine category pattern cannot be
+--       registered by either write path (security review)
 --
 -- Owner-sale reading for T3 (design asked for the path to be read
 -- first): pos_create_sale (1000) carries no is_cashier_type gate - it
@@ -852,6 +854,129 @@ BEGIN
   ASSERT NOT EXISTS (SELECT 1 FROM public.catalog_categories
                       WHERE merchant_type = 'pharmacy' AND is_active),
     'T5: an active pharmacy category survived the restore';
+END $$;
+
+-- ─── T12: a key that names medicine cannot be registered ─────────────
+-- 721 auto-fills a product's empty category from the merchant type,
+-- and 1366 R3 exempts exactly that auto-fill value from the
+-- medicine definition. A type keyed 'medicine_shop' would therefore
+-- make its shops' auto-filled products read as non-medicine and
+-- open unlicensed medicine sales to customers. Both write paths
+-- refuse any key 1366's own _medicine_category_match accepts
+-- ('pharmacy' excepted: the licensed type itself, T5). No registry
+-- row and no customer category may appear for a refused key.
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+  v_err text;
+  v_key text;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT admin_id FROM zz1387), 'role', 'authenticated')::text, true);
+
+  FOREACH v_key IN ARRAY ARRAY['medicine_shop', 'drug_store', 'pharmacy_plus'] LOOP
+    v_err := NULL;
+    BEGIN
+      PERFORM public.admin_upsert_shop_type(v_key, 'cashier', 'أدوية', 'Medicine',
+        'local_pharmacy', '#00897B', 161, true, true, 'none',
+        ARRAY['piece','pack'], NULL, ARRAY['piece','kg','g','litre','pack']);
+      RAISE EXCEPTION 'zz1387 sentinel: medicine key % accepted', v_key;
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM LIKE 'zz1387 sentinel:%' THEN RAISE; END IF;
+      v_err := SQLERRM;
+    END;
+    ASSERT v_err LIKE '%medicine category pattern%',
+      'T12: key ' || v_key || ' must refuse as medicine-pattern: ' || coalesce(v_err, 'none');
+  END LOOP;
+
+  -- A pharmacy_license declaration does not launder the key either.
+  v_err := NULL;
+  BEGIN
+    PERFORM public.admin_upsert_shop_type('medicine_shop', 'cashier', 'أدوية', 'Medicine',
+      'local_pharmacy', '#00897B', 161, true, true, 'pharmacy_license',
+      ARRAY['piece','pack'], NULL, ARRAY['piece','kg','g','litre','pack']);
+    RAISE EXCEPTION 'zz1387 sentinel: gated medicine key accepted';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz1387 sentinel:%' THEN RAISE; END IF;
+    v_err := SQLERRM;
+  END;
+  ASSERT v_err LIKE '%medicine category pattern%',
+    'T12: a gated medicine key must still refuse: ' || coalesce(v_err, 'none');
+END $$;
+RESET ROLE;
+DO $$
+BEGIN
+  ASSERT NOT EXISTS (SELECT 1 FROM public.shop_types
+                      WHERE key IN ('medicine_shop', 'drug_store', 'pharmacy_plus')),
+    'T12: a medicine-pattern key reached the registry';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.catalog_categories
+                      WHERE merchant_type IN ('medicine_shop', 'drug_store', 'pharmacy_plus')
+                        AND is_active),
+    'T12: a medicine-pattern key opened a customer category';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.shop_types
+                      WHERE key <> 'pharmacy'
+                        AND public._medicine_category_match(key)),
+    'T12: the registry carries a medicine-pattern key';
+END $$;
+
+-- The approval path creates types too, so it refuses the same keys:
+-- the request stays pending, no row, no category, no flip.
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT sugar_cashier FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT sugar_cashier FROM zz1387), 'role', 'authenticated')::text, true);
+  r := public.cashier_create_shop_with_type_request('محل أدوية', 'أدوية');
+  ASSERT (r->>'ok')::boolean AND r->>'type_request_status' = 'pending',
+    'T12: request path failed: ' || r::text;
+END $$;
+RESET ROLE;
+UPDATE zz1387 SET
+  req_id = (SELECT r.id FROM public.shop_type_requests r
+             JOIN public.merchants m ON m.id = r.merchant_id
+            WHERE m.owner_user_id = (SELECT sugar_cashier FROM zz1387)
+              AND r.status = 'pending');
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+  v_err text;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', (SELECT admin_id FROM zz1387)::text, true);
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', (SELECT admin_id FROM zz1387), 'role', 'authenticated')::text, true);
+  BEGIN
+    PERFORM public.admin_decide_shop_type_request(
+      (SELECT req_id FROM zz1387), true, 'medicine_shop', 'zz1387 t12',
+      'أدوية', 'Medicine shop', 'local_pharmacy', '#00897B', 161,
+      ARRAY['piece','pack'], NULL, ARRAY['piece','kg','g','litre','pack'], 'none', true);
+    RAISE EXCEPTION 'zz1387 sentinel: medicine key approved into existence';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE 'zz1387 sentinel:%' THEN RAISE; END IF;
+    v_err := SQLERRM;
+  END;
+  ASSERT v_err LIKE '%medicine category pattern%',
+    'T12: approval must refuse a medicine-pattern key: ' || coalesce(v_err, 'none');
+  r := public.admin_decide_shop_type_request(
+    (SELECT req_id FROM zz1387), false, NULL, 'zz1387 t12 reject');
+  ASSERT r->>'status' = 'rejected', 'T12: cleanup rejection failed: ' || r::text;
+END $$;
+RESET ROLE;
+DO $$
+BEGIN
+  ASSERT NOT EXISTS (SELECT 1 FROM public.shop_types WHERE key = 'medicine_shop'),
+    'T12: approval created a medicine-pattern type';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.catalog_categories
+                      WHERE merchant_type = 'medicine_shop' AND is_active),
+    'T12: approval opened a medicine customer category';
+  ASSERT (SELECT m.type FROM public.merchants m
+           WHERE m.owner_user_id = (SELECT sugar_cashier FROM zz1387)) = 'general',
+    'T12: the refused approval flipped the shop';
 END $$;
 
 -- ─── T7: writes are RPC-only, reads are public ───────────────────────

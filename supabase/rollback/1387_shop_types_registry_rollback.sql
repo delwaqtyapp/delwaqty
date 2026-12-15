@@ -46,7 +46,7 @@ BEGIN
   END IF;
 
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.cashier_create_shop(text, text)'::regprocedure;
-  ASSERT md5(v_src) = 'f4aee70a9c47f8e1d535a0fe9d5da6e3' AND length(v_src) = 4629,
+  ASSERT md5(v_src) = '727cca2a0f772d9dc3d008e04402dcb5' AND length(v_src) = 5135,
     'shop_types_registry rollback: cashier_create_shop body drifted; this rollback was written for the 1387 body only';
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.admin_decide_shop_type_request(uuid, boolean, text, text, text, text, text, text, integer, text[], text, text[], text, boolean)'::regprocedure;
   ASSERT md5(v_src) = '4616228a3a3f843cb6f68677522dd907' AND length(v_src) = 5808,

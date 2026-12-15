@@ -50,7 +50,9 @@
 --      did_you_mean:<key>} where the hint names the key that differs
 --      only by case ('petshop' -> 'petShop'). A known simple-service
 --      type keeps 1381's TYPE_NOT_CASHIER. A deactivated cashier type
---      -> SHOP_TYPE_INACTIVE. Success (created or replayed) returns
+--      -> SHOP_TYPE_INACTIVE, but only after the replay lookup: an
+--      owner who already has a shop gets it back even if their type
+--      was deactivated since. Success (created or replayed) returns
 --      the shop_type bundle. Nothing is ever converted silently.
 --   4. admin_decide_shop_type_request grows bundle parameters with
 --      defaults (4-argument calls keep working) and the old signature
@@ -789,7 +791,11 @@ BEGIN
   -- case, the hint names that key ('petshop' -> 'petShop'): a client
   -- typo surfaces in words, it never stores 'general' and it is never
   -- silently corrected. A known simple-service type keeps 1381's
-  -- TYPE_NOT_CASHIER; a deactivated cashier type is SHOP_TYPE_INACTIVE.
+  -- TYPE_NOT_CASHIER. Those two refusals stay first; the replay below
+  -- runs before the SHOP_TYPE_INACTIVE refusal, because deactivation
+  -- stops new shops only - an owner who already has a shop and
+  -- retries after their type was deactivated gets their shop back
+  -- (1381's retry-after-lost-answer contract), never a refusal.
   v_type := btrim(COALESCE(p_type, ''));
   SELECT * INTO v_st FROM public.shop_types st WHERE st.key = v_type;
   IF NOT FOUND THEN
@@ -802,9 +808,6 @@ BEGIN
   END IF;
   IF v_st.surface <> 'cashier' THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'TYPE_NOT_CASHIER');
-  END IF;
-  IF NOT v_st.is_active THEN
-    RETURN jsonb_build_object('ok', false, 'reason', 'SHOP_TYPE_INACTIVE');
   END IF;
   v_bundle := jsonb_build_object(
     'key', v_st.key, 'surface', v_st.surface,
@@ -850,6 +853,14 @@ BEGIN
     END IF;
     RETURN jsonb_build_object('ok', true, 'shop_id', v_shop, 'created', false,
                               'shop_type', v_bundle);
+  END IF;
+
+  -- No shop to replay: only now does deactivation refuse, so it
+  -- stops genuinely new shops and never strands a running one.
+  -- v_st still holds the requested type here (the replay branch
+  -- above returns before reaching this line).
+  IF NOT v_st.is_active THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'SHOP_TYPE_INACTIVE');
   END IF;
 
   SELECT u.email, u.phone INTO v_email, v_phone FROM public.users u WHERE u.id = v_uid;
@@ -1268,6 +1279,9 @@ BEGIN
     'shop_types_registry: cashier_create_shop lost its UNKNOWN_SHOP_TYPE refusal';
   ASSERT position('did_you_mean' in v_src) > 0,
     'shop_types_registry: cashier_create_shop lost its spelling hint';
+  ASSERT position('TYPE_NOT_CASHIER' in v_src) < position('cashier_shop:' in v_src)
+     AND position('cashier_shop:' in v_src) < position('SHOP_TYPE_INACTIVE' in v_src),
+    'shop_types_registry: cashier_create_shop must replay before refusing an inactive type';
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = 'public.admin_upsert_shop_type(text, text, text, text, text, text, integer, boolean, boolean, text, text[], text, text[])'::regprocedure;
   ASSERT position('surface is immutable' in v_src) > 0,

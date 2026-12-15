@@ -14169,6 +14169,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get handoffStateComplaint => 'عليها شكوى';
 
   @override
+  String get handoffComplaintFromDriver => 'الشكوى من الكابتن';
+
+  @override
+  String get handoffComplaintFromMerchant => 'الشكوى من التاجر';
+
+  @override
   String get handoffStateBothConfirmed => 'الطرفين أكدوا';
 
   @override

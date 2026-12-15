@@ -26213,6 +26213,18 @@ abstract class AppLocalizations {
   /// **'A complaint is filed'**
   String get handoffStateComplaint;
 
+  /// No description provided for @handoffComplaintFromDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'Complaint filed by the captain'**
+  String get handoffComplaintFromDriver;
+
+  /// No description provided for @handoffComplaintFromMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'Complaint filed by the shop'**
+  String get handoffComplaintFromMerchant;
+
   /// No description provided for @handoffStateBothConfirmed.
   ///
   /// In en, this message translates to:

@@ -4,9 +4,11 @@
 --   A  the static bodies: the driver refusal no longer names a confirmed
 --      captain, the merchant path authorizes the merchant owner and
 --      writes no captain filer, the captain-change backfill is
---      side-aware and the settled lock is loud, the sweep carries both
---      audiences' screens and separate keys, the obligation guard sits
---      before the close, and every posture is the pinned one. The exact
+--      side-aware and the settled lock is loud, the follow-up list
+--      returns the complaining side beside the reason, the sweep
+--      carries both audiences' screens and separate keys, the
+--      obligation guard sits before the close, and every posture is
+--      the pinned one. The exact
 --      body digests are the migration's own postcheck, proven there;
 --      this file asserts what the bodies do, in B and C, by calling
 --      them.
@@ -22,17 +24,24 @@
 --      change loudly and refuses a late complaint; the sweep announces
 --      a stuck handoff to the merchant on his wallet screen and to the
 --      owner on the follow-up list, once each, and a second sweep
---      announces nothing new; the owner cannot close over an open
---      goods obligation and can close once it is settled. The arms
+--      announces nothing new; the owner's follow-up list names the
+--      complaining side on each complaint row - 'driver' on the
+--      captain's, 'merchant' on the merchant's, no side on a row
+--      nobody complained about - so the two complaints this file
+--      separates are distinguishable where the owner acts; the owner
+--      cannot close over an open goods obligation and can close once
+--      it is settled. The arms
 --      that pass are what let this file tell a narrowed refusal from a
 --      function that refuses everything.
 --   C  the red world, rebuilt by hand: the splices come back out of
---      the three bodies and the merchant path is dropped. The rebuilt
+--      the four bodies and the merchant path is dropped. The rebuilt
 --      driver body refuses the captain who confirmed first, the
 --      merchant name holds no function at all, the rebuilt owner body
---      closes a handoff over an open obligation, and the rebuilt
+--      closes a handoff over an open obligation, the rebuilt
 --      captain-change writes a captain's id onto a merchant complaint
---      it carries - the four holes, live. The splices go back in, the
+--      it carries, and the rebuilt list returns no complaining side
+--      at all, so a merchant's complaint and a captain's are the same
+--      row to the owner - the five holes, live. The splices go back in, the
 --      merchant path is recreated, and the same calls answer the fixed
 --      way. A splice whose anchors had quietly moved would refuse in
 --      this section instead of healing, and this file would say so.
@@ -138,6 +147,22 @@ BEGIN
   ASSERT has_function_privilege('authenticated', 'public.owner_resolve_handoff(uuid,text)', 'EXECUTE')
      AND NOT has_function_privilege('anon', 'public.owner_resolve_handoff(uuid,text)', 'EXECUTE'),
     'A: owner-resolve EXECUTE posture moved';
+
+  SELECT p.prosrc INTO v_src FROM pg_proc p
+   WHERE p.oid = 'public.admin_list_handoff_followups(integer)'::regprocedure;
+  ASSERT v_src IS NOT NULL, 'A: admin_list_handoff_followups is missing';
+  ASSERT position('''complaint_side'', complaint_side' in v_src) > 0,
+    'A: the follow-up list does not return which side complained - a merchant complaint and a captain complaint are the same row to the owner';
+  ASSERT position('''complaint_reason'', complaint_reason' in v_src) > 0
+     AND position('''delivered_at'', delivered_at' in v_src) > 0
+     AND position('FORBIDDEN' in v_src) > 0,
+    'A: the follow-up list lost an output or its owner refusal';
+  ASSERT (SELECT p.prosecdef FROM pg_proc p
+           WHERE p.oid = 'public.admin_list_handoff_followups(integer)'::regprocedure),
+    'A: admin list lost SECURITY DEFINER';
+  ASSERT has_function_privilege('authenticated', 'public.admin_list_handoff_followups(integer)', 'EXECUTE')
+     AND NOT has_function_privilege('anon', 'public.admin_list_handoff_followups(integer)', 'EXECUTE'),
+    'A: admin-list EXECUTE posture moved';
 END
 $a1395$;
 
@@ -370,6 +395,32 @@ BEGIN
   ASSERT (SELECT count(*) FROM public.notifications WHERE idempotency_key LIKE 'handoff_followup:%') = n,
     'B: a second sweep announced the same handoffs again';
 
+  -- ── the owner's list names who complained ──
+  -- The side is recorded by both complaint paths; this is the read the
+  -- owner acts on. Without it the captain's complaint (o1) and the
+  -- merchant's (o2) reach his screen as the same card.
+  PERFORM pg_temp.as_user(ow);
+  r := public.admin_list_handoff_followups();
+  ASSERT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'items') i
+                  WHERE (i->>'order_id')::uuid = o1 AND i->>'complaint_side' = 'driver'),
+    'B: the follow-up list does not name the captain as the complaining side on o1: ' || r::text;
+  ASSERT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'items') i
+                  WHERE (i->>'order_id')::uuid = o2 AND i->>'complaint_side' = 'merchant'),
+    'B: the follow-up list does not name the merchant as the complaining side on o2: ' || r::text;
+  -- a row nobody complained about carries the key with no side, so the
+  -- screen can tell "no complaint" from "the list never said"
+  ASSERT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'items') i
+                  WHERE (i->>'order_id')::uuid = o4 AND i ? 'complaint_side'
+                    AND i->>'complaint_side' IS NULL),
+    'B: a complaint-free row in the follow-up list carries a side, or no side key at all: ' || r::text;
+  -- and the two complaint rows are distinguishable from each other, not
+  -- merely present: the sides differ
+  ASSERT (SELECT i->>'complaint_side' FROM jsonb_array_elements(r->'items') i
+           WHERE (i->>'order_id')::uuid = o1)
+      <> (SELECT i->>'complaint_side' FROM jsonb_array_elements(r->'items') i
+           WHERE (i->>'order_id')::uuid = o2),
+    'B: the captain complaint and the merchant complaint carry the same side in the follow-up list';
+
   -- ── the owner cannot close a case the money has not closed ──
   PERFORM pg_temp.as_user(ow);
   r := public.owner_resolve_handoff(o1, 'closing it anyway');
@@ -467,6 +518,8 @@ $cc3$;
   o_old0 text := $co0$BEGIN
   IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
 $co0$;
+  l_old0 text := $cl0$'complaint_reason', complaint_reason, 'delivered_at', delivered_at$cl0$;
+  l_new0 text := $cl1$'complaint_reason', complaint_reason, 'complaint_side', complaint_side, 'delivered_at', delivered_at$cl1$;
   o_new0 text := $co1$DECLARE v_ob uuid;
 BEGIN
   IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
@@ -495,7 +548,7 @@ BEGIN
     VALUES (dr, du, 'Red Driver', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20),
            (dr2, du2, 'Red Driver Two', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20);
 
-  -- take the splices back out: the three pre-images, rebuilt by removal
+  -- take the splices back out: the four pre-images, rebuilt by removal
   v_def := pg_get_functiondef('public.driver_file_handoff_complaint(uuid,text)'::regprocedure);
   v_new := replace(replace(v_def, d_new0, d_old0), d_new1, d_old1);
   ASSERT v_new <> v_def, 'C: removing the driver splices changed nothing - the anchors moved';
@@ -526,6 +579,17 @@ BEGIN
    WHERE p.oid = 'public.owner_resolve_handoff(uuid,text)'::regprocedure;
   ASSERT position('OBLIGATION_OPEN' in v_src) = 0,
     'C: the rebuilt owner body still carries the obligation guard - the red world is not red';
+
+  v_def := pg_get_functiondef('public.admin_list_handoff_followups(integer)'::regprocedure);
+  v_new := replace(v_def, l_new0, l_old0);
+  ASSERT v_new <> v_def, 'C: removing the admin-list splice changed nothing - the anchor moved';
+  EXECUTE v_new;
+  SELECT p.prosrc INTO v_src FROM pg_proc p
+   WHERE p.oid = 'public.admin_list_handoff_followups(integer)'::regprocedure;
+  ASSERT position('''complaint_side''' in v_src) = 0,
+    'C: the rebuilt list still returns a complaining side - the red world is not red';
+  ASSERT position('''complaint_reason'', complaint_reason' in v_src) > 0,
+    'C: the rebuilt list lost the reason too - the splice removal took more than the side';
 
   DROP FUNCTION public.merchant_file_handoff_complaint(uuid, text);
   ASSERT to_regprocedure('public.merchant_file_handoff_complaint(uuid,text)') IS NULL,
@@ -564,6 +628,19 @@ BEGIN
   ASSERT (SELECT complaint_filed_by FROM public.direct_handoffs WHERE order_id = o9) = dr,
     'C: the red captain-change did not backfill a filer onto the merchant complaint - the hole is not live';
 
+  -- hole 5: the red list cannot say who complained. o9's row records
+  -- 'merchant' in the table, but the owner's read carries no side at
+  -- all - the key is absent, not merely empty - so his screen shows
+  -- the merchant's complaint exactly as it would a captain's.
+  PERFORM pg_temp.as_user(ow);
+  r := public.admin_list_handoff_followups();
+  ASSERT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'items') i
+                  WHERE (i->>'order_id')::uuid = o9),
+    'C: the red list does not carry the merchant complaint row at all - the hole is a different shape';
+  ASSERT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'items') i
+                      WHERE (i->>'order_id')::uuid = o9 AND i ? 'complaint_side'),
+    'C: the red list returns a complaining side - the hole is not live';
+
   -- put the fix back: splices in, merchant path recreated
   v_def := pg_get_functiondef('public.driver_file_handoff_complaint(uuid,text)'::regprocedure);
   EXECUTE replace(replace(v_def, d_old0, d_new0), d_old1, d_new1);
@@ -571,6 +648,8 @@ BEGIN
   EXECUTE replace(replace(v_def, c_old0, c_new0), c_old1, c_new1);
   v_def := pg_get_functiondef('public.owner_resolve_handoff(uuid,text)'::regprocedure);
   EXECUTE replace(v_def, o_old0, o_new0);
+  v_def := pg_get_functiondef('public.admin_list_handoff_followups(integer)'::regprocedure);
+  EXECUTE replace(v_def, l_old0, l_new0);
   EXECUTE $recreate1395$CREATE OR REPLACE FUNCTION public.merchant_file_handoff_complaint(p_order_id uuid, p_reason text)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public','pg_temp'
@@ -619,6 +698,10 @@ $function$$recreate1395$;
   ASSERT position('OBLIGATION_OPEN' in v_src) > 0,
     'C: the healed owner body does not carry the obligation guard';
   SELECT p.prosrc INTO v_src FROM pg_proc p
+   WHERE p.oid = 'public.admin_list_handoff_followups(integer)'::regprocedure;
+  ASSERT position('''complaint_side'', complaint_side' in v_src) > 0,
+    'C: the healed list does not return the complaining side';
+  SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = 'public.merchant_file_handoff_complaint(uuid,text)'::regprocedure;
   ASSERT v_src IS NOT NULL AND position('owner_user_id' in v_src) > 0,
     'C: the recreated merchant body does not authorize the merchant owner';
@@ -630,6 +713,17 @@ $function$$recreate1395$;
     'C: the healed driver body still refuses the confirmed-first captain: ' || r::text;
   ASSERT (SELECT complaint_side FROM public.direct_handoffs WHERE order_id = o7) = 'driver',
     'C: the healed driver complaint did not record its side';
+
+  -- the same owner's read that was blind in hole 5 now names both
+  -- sides: the captain's on o7, the merchant's on o9
+  PERFORM pg_temp.as_user(ow);
+  r := public.admin_list_handoff_followups();
+  ASSERT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'items') i
+                  WHERE (i->>'order_id')::uuid = o7 AND i->>'complaint_side' = 'driver'),
+    'C: the healed list does not name the captain as the complaining side on o7: ' || r::text;
+  ASSERT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'items') i
+                  WHERE (i->>'order_id')::uuid = o9 AND i->>'complaint_side' = 'merchant'),
+    'C: the healed list does not name the merchant as the complaining side on o9: ' || r::text;
 
   UPDATE public.direct_handoffs SET driver_id = dr WHERE order_id = o9;
   UPDATE public.direct_handoffs SET complaint_filed_by = NULL WHERE order_id = o9;

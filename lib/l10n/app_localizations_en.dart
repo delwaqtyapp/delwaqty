@@ -14350,6 +14350,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get handoffStateComplaint => 'A complaint is filed';
 
   @override
+  String get handoffComplaintFromDriver => 'Complaint filed by the captain';
+
+  @override
+  String get handoffComplaintFromMerchant => 'Complaint filed by the shop';
+
+  @override
   String get handoffStateBothConfirmed => 'Both confirmed';
 
   @override

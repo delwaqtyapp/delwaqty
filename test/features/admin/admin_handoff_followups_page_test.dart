@@ -17,8 +17,17 @@ Map<String, dynamic> _list() => {
       'order_id': 'aaaaaaaa-1111-4111-8111-111111111111',
       'amount': 120,
       'state': 'complaint',
-      'complaint_reason': 'السواق مش رد على التليفون',
+      'complaint_reason': 'التاجر مش رد على التليفون',
+      'complaint_side': 'driver',
       'delivered_at': '2026-12-07T10:00:00Z',
+    },
+    {
+      'order_id': 'dddddddd-4444-4444-8444-444444444444',
+      'amount': 75,
+      'state': 'complaint',
+      'complaint_reason': 'السواق مخدش الفلوس ومشي',
+      'complaint_side': 'merchant',
+      'delivered_at': '2026-12-07T11:00:00Z',
     },
     {
       'order_id': 'bbbbbbbb-2222-4222-8222-222222222222',
@@ -76,10 +85,77 @@ void main() {
     expect(find.text('طلب aaaaaaaa'), findsOneWidget);
     expect(find.text('طلب bbbbbbbb'), findsOneWidget);
     expect(find.text('طلب cccccccc'), findsOneWidget);
-    expect(find.text('السواق مش رد على التليفون'), findsOneWidget);
+    expect(find.text('التاجر مش رد على التليفون'), findsOneWidget);
     // The owner reads a sentence, never the server's own state name.
     expect(find.textContaining('merchant_confirmed'), findsNothing);
     expect(find.textContaining('التاجر أكد، مستنيين السواق'), findsOneWidget);
+  });
+
+  testWidgets('each complaint names its side, and only its side', (
+    tester,
+  ) async {
+    final api = HandoffFollowupsApi(call: (_, _) async => _list());
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+
+    // Two complaints, two different reporters. Before 1395's list
+    // returned the side, these two cards were identical but for the
+    // reason text - the owner could not tell who was reporting whom.
+    expect(find.text('الشكوى من الكابتن'), findsOneWidget);
+    expect(find.text('الشكوى من التاجر'), findsOneWidget);
+    expect(find.text('السواق مخدش الفلوس ومشي'), findsOneWidget);
+    // The server's own side names never reach the screen.
+    expect(find.textContaining('complaint_side'), findsNothing);
+    expect(find.text('driver'), findsNothing);
+    expect(find.text('merchant'), findsNothing);
+    // Exactly one of each: the rows with no complaint (bbbbbbbb,
+    // cccccccc) name no side.
+    expect(find.textContaining('الشكوى من'), findsNWidgets(2));
+  });
+
+  test('fromJson carries the complaining side, and its absence', () {
+    final withSide = HandoffFollowup.fromJson({
+      'order_id': 'aaaaaaaa-1111-4111-8111-111111111111',
+      'state': 'complaint',
+      'amount': 120,
+      'complaint_reason': 'التاجر مش رد على التليفون',
+      'complaint_side': 'driver',
+    });
+    expect(withSide.complaintSide, 'driver');
+
+    // A row nobody complained about: the list returns the side as null,
+    // and an older payload without the key reads the same way.
+    final nullSide = HandoffFollowup.fromJson({
+      'order_id': 'bbbbbbbb-2222-4222-8222-222222222222',
+      'state': 'merchant_confirmed',
+      'amount': 35.5,
+      'complaint_side': null,
+    });
+    expect(nullSide.complaintSide, isNull);
+    final noKey = HandoffFollowup.fromJson({
+      'order_id': 'cccccccc-3333-4333-8333-333333333333',
+      'state': 'pending',
+      'amount': 20,
+    });
+    expect(noKey.complaintSide, isNull);
+  });
+
+  testWidgets('the follow-up list, as the owner sees it', (tester) async {
+    await loadGoldenFonts(cairoWeights: const [400, 700]);
+    await drainSystemFontsChange(tester);
+    setGoldenViewport(tester);
+    final api = HandoffFollowupsApi(call: (_, _) async => _list());
+    await tester.pumpWidget(_app(api));
+    await tester.pumpAndSettle();
+
+    // The side line is the point of the render: both complaint cards
+    // must say who complained, in the owner's language.
+    expect(find.text('الشكوى من الكابتن'), findsOneWidget);
+    expect(find.text('الشكوى من التاجر'), findsOneWidget);
+    await expectLater(
+      find.byType(AdminHandoffFollowupsPage),
+      matchesGoldenFile('goldens/admin_handoff_followups_ar.png'),
+    );
   });
 
   testWidgets('closing a row calls the owner function with the note', (

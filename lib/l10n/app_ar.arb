@@ -5619,6 +5619,8 @@
   "handoffStateMerchantConfirmed": "التاجر أكد، مستنيين السواق",
   "handoffStateDriverConfirmed": "السواق أكد، مستنيين التاجر",
   "handoffStateComplaint": "عليها شكوى",
+  "handoffComplaintFromDriver": "الشكوى من الكابتن",
+  "handoffComplaintFromMerchant": "الشكوى من التاجر",
   "handoffStateBothConfirmed": "الطرفين أكدوا",
   "handoffStateResolved": "اتقفلت"
 }

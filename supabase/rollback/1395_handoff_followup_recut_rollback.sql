@@ -1,4 +1,4 @@
--- Rollback of 1395: restore the three pinned pre-images, drop the
+-- Rollback of 1395: restore the four pinned pre-images, drop the
 -- merchant path, the sweep, its cron job and the column.
 --
 -- What this reopens, stated plainly: driver_file_handoff_complaint goes
@@ -10,13 +10,17 @@
 -- is silently reverted into a WARNING again, and the filer backfill is
 -- unconditional again. owner_resolve_handoff goes back to 533's body
 -- (466 / 33737ef0310d6d8773b55be4d494d51d), which closes the follow-up
--- without asking whether the goods obligation was settled. The stuck
--- list stops announcing itself. complaint_side is dropped last: after
+-- without asking whether the goods obligation was settled.
+-- admin_list_handoff_followups goes back to 533's body (731 /
+-- 9ce1e2f61a02a995ceae31756474b889), which returns the complaint
+-- reason and not the side - the owner's list cannot tell a merchant's
+-- complaint from a captain's again. The stuck list stops announcing
+-- itself. complaint_side is dropped last: after
 -- this file runs neither complaint path records a side, so the column
 -- would record nothing; rows that carry it lose their side, and that
 -- is the one loss this rollback takes. It is the pre-1395 state.
 --
--- Pinned at both ends: this file refuses unless each of the three
+-- Pinned at both ends: this file refuses unless each of the four
 -- bodies is either 1395's post-image or already the pre-image, and it
 -- verifies each restored body against the pre-image digest. A drifted
 -- body is read by a person, not rolled back over.
@@ -48,6 +52,13 @@ BEGIN
   IF NOT ((v_len = 1191 AND v_md5 = '1d44f8e652c2e2969d255d5190310052')
        OR (v_len = 466 AND v_md5 = '33737ef0310d6d8773b55be4d494d51d')) THEN
     RAISE EXCEPTION '1395 rollback: owner-resolve is neither the post-image nor the pre-image (stripped length %, md5 %) - read the difference before rolling back', v_len, v_md5;
+  END IF;
+  SELECT p.prosrc INTO v_src FROM pg_proc p
+   WHERE p.oid = 'public.admin_list_handoff_followups(integer)'::regprocedure;
+  v_len := length(rtrim(v_src, E'\n')); v_md5 := md5(rtrim(v_src, E'\n'));
+  IF NOT ((v_len = 765 AND v_md5 = 'be7414d64d7c9532257d4c57ade91cb2')
+       OR (v_len = 731 AND v_md5 = '9ce1e2f61a02a995ceae31756474b889')) THEN
+    RAISE EXCEPTION '1395 rollback: admin list is neither the post-image nor the pre-image (stripped length %, md5 %) - read the difference before rolling back', v_len, v_md5;
   END IF;
 END
 $pre1395rb$;
@@ -150,6 +161,21 @@ BEGIN
 END;
 $function$;
 
+-- 533's body, restored whole (731 / 9ce1e2f61a02a995ceae31756474b889)
+CREATE OR REPLACE FUNCTION public.admin_list_handoff_followups(p_limit integer DEFAULT 100)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+ SET search_path TO 'public','pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  RETURN jsonb_build_object('ok', true, 'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('order_id', order_id, 'merchant_id', merchant_id,
+    'driver_id', driver_id, 'amount', amount, 'state', state, 'complaint_reason', complaint_reason, 'delivered_at', delivered_at) ORDER BY delivered_at DESC)
+    FROM (SELECT * FROM public.direct_handoffs
+           WHERE state = 'complaint' OR (state IN ('pending', 'merchant_confirmed', 'driver_confirmed') AND delivered_at < now() - interval '24 hours')
+           ORDER BY delivered_at DESC LIMIT LEAST(GREATEST(COALESCE(p_limit, 100), 1), 200)) t), '[]'::jsonb));
+END;
+$function$;
+
 ALTER TABLE public.direct_handoffs
   DROP CONSTRAINT IF EXISTS direct_handoffs_complaint_side_check;
 ALTER TABLE public.direct_handoffs
@@ -176,6 +202,12 @@ BEGIN
   IF v_len <> 466 OR v_md5 <> '33737ef0310d6d8773b55be4d494d51d' THEN
     RAISE EXCEPTION '1395 rollback postcheck: owner-resolve is stripped length %, md5 %, not the pre-image 466 / 33737ef0310d6d8773b55be4d494d51d', v_len, v_md5;
   END IF;
+  SELECT p.prosrc INTO v_src FROM pg_proc p
+   WHERE p.oid = 'public.admin_list_handoff_followups(integer)'::regprocedure;
+  v_len := length(rtrim(v_src, E'\n')); v_md5 := md5(rtrim(v_src, E'\n'));
+  IF v_len <> 731 OR v_md5 <> '9ce1e2f61a02a995ceae31756474b889' THEN
+    RAISE EXCEPTION '1395 rollback postcheck: admin list is stripped length %, md5 %, not the pre-image 731 / 9ce1e2f61a02a995ceae31756474b889', v_len, v_md5;
+  END IF;
   IF to_regprocedure('public.merchant_file_handoff_complaint(uuid,text)') IS NOT NULL THEN
     RAISE EXCEPTION '1395 rollback postcheck: the merchant complaint path still exists';
   END IF;
@@ -191,7 +223,7 @@ BEGIN
      AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'handoff-followup-announce') THEN
     RAISE EXCEPTION '1395 rollback postcheck: the follow-up cron job still exists';
   END IF;
-  RAISE NOTICE '1395 rollback: the pre-1395 state is restored - the confirmed-first captain is refused again, the merchant has no complaint path, the stuck list is silent, and the owner can close over an open obligation';
+  RAISE NOTICE '1395 rollback: the pre-1395 state is restored - the confirmed-first captain is refused again, the merchant has no complaint path, the follow-up list does not say who complained, the stuck list is silent, and the owner can close over an open obligation';
 END
 $post1395rb$;
 

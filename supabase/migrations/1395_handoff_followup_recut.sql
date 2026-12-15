@@ -7,13 +7,17 @@
 -- WHY A RE-CUT, NOT A RENUMBER. 1122 was written against an older master
 -- and pinned no body ("NO BODY IS PINNED" is its own header), so carrying
 -- it forward by number alone would re-create three bodies on faith. This
--- file splices each of the three bodies it changes, pins the pre-image
+-- file splices each of the four bodies it changes, pins the pre-image
 -- and the post-image of every body it installs, refuses loudly on any
 -- drift, and proves inside itself that removing the splices from each
 -- installed body returns the pinned pre-image digest exactly. The two
 -- new bodies (the merchant complaint path and the follow-up sweep) are
 -- pinned at their post-image and refused if a different body already
--- holds either name.
+-- holds either name. The fourth splice is the follow-up list itself:
+-- 1395 records which side complained, and 533's list does not return
+-- the side, so on the owner's screen a merchant's complaint and a
+-- captain's read identically. The list now returns complaint_side
+-- beside the reason it already returns.
 --
 -- PIN, DUAL-SOURCED. Stripped length and md5 of prosrc with trailing
 -- newlines stripped, measured on production 2026-12-15 (resume-1044):
@@ -25,19 +29,24 @@
 -- neither client role, behind trigger trg_direct_handoff_captain_change;
 -- owner_resolve_handoff(uuid,text) 466 /
 -- 33737ef0310d6d8773b55be4d494d51d, SECURITY DEFINER, EXECUTE for
--- authenticated and not anon. merchant_file_handoff_complaint and
+-- authenticated and not anon; admin_list_handoff_followups(integer)
+-- 731 / 9ce1e2f61a02a995ceae31756474b889, STABLE SECURITY DEFINER,
+-- EXECUTE for authenticated and not anon (533's own grant loop).
+-- merchant_file_handoff_complaint and
 -- _handoff_followup_announce are absent. direct_handoffs holds 14
 -- columns and zero rows - no complaint_side, and no complaint for the
 -- backfill to label yet. pg_cron 1.6.4 runs 16 active jobs, none of
--- them a handoff follow-up. The master chain reproduces the three
--- pre-images byte-identically (533 builds owner_resolve_handoff, 907
--- re-creates the other two, and no later migration in the chain to
--- 1feecb1a touches any of the three - verified by extracting the chain
--- bodies at 1feecb1a and matching all three digests), so each pin names
--- one body in both worlds. Installed post-images: driver 2036 /
+-- them a handoff follow-up. The master chain reproduces the four
+-- pre-images byte-identically (533 builds owner_resolve_handoff and
+-- admin_list_handoff_followups, 907 re-creates the other two, and no
+-- later migration in the chain to 1feecb1a touches any of the four -
+-- verified by extracting the chain bodies at 1feecb1a and matching
+-- all four digests), so each pin names one body in both worlds.
+-- Installed post-images: driver 2036 /
 -- 61f58f2f22f464d33c61f621d17fe7ee, captain-change 2443 /
 -- 6464d3512d0bde38067c27a6e0501564, owner-resolve 1191 /
--- 1d44f8e652c2e2969d255d5190310052, merchant complaint 1932 /
+-- 1d44f8e652c2e2969d255d5190310052, admin list 765 /
+-- be7414d64d7c9532257d4c57ade91cb2, merchant complaint 1932 /
 -- 387153bcf436f1a6c99a642ccfd80e6e, follow-up sweep 2198 /
 -- cb3055095c0f93a3b6b99668c50a3e33.
 --
@@ -133,6 +142,18 @@
 -- case in both watchers with confirmation still available. Clear the
 -- obligation, then close the follow-up.
 --
+-- PART 5, the list says who complained. complaint_side is recorded by
+-- both complaint paths and carried across a captain change, but
+-- admin_list_handoff_followups (533) returns the reason and not the
+-- side, so the owner's screen shows the same card for a merchant's
+-- complaint and a captain's - the two cases this file exists to
+-- separate, indistinguishable where the owner acts on them. One pair
+-- joins the object the list already builds: 'complaint_side' beside
+-- 'complaint_reason'. Nothing else in the list moves: the same rows,
+-- the same order, the same limit, the same owner refusal. A row
+-- nobody complained about returns the side as NULL, which the screen
+-- reads as no side to name.
+--
 -- THE STATES. Each pinned pre-image: the splices land and the
 -- post-image is verified. Each post-image already present (a
 -- re-run): certified, nothing written. Anything else - a drifted
@@ -145,14 +166,14 @@
 -- WHAT IT DOES NOT DO: no expiry, no timer, no state that closes a
 -- handoff on its own - how long a handoff may sit is the owner's
 -- decision and it is unanswered. It changes no signature, grant,
--- SECURITY DEFINER flag, search_path or policy on the three spliced
+-- SECURITY DEFINER flag, search_path or policy on the four spliced
 -- bodies; it settles no obligation, posts no commission and moves no
 -- money; the sweep only notifies. New refusals answer in the shape
 -- each function already answers in.
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint). Rollback:
 -- supabase/rollback/1395_handoff_followup_recut_rollback.sql restores
--- the three pinned pre-images, drops the two new bodies, the cron job
+-- the four pinned pre-images, drops the two new bodies, the cron job
 -- and the column, and states that it reopens the deadlock. Depends on
 -- 533 (the handoff table, confirm_handoff's complaint freeze,
 -- owner_resolve_handoff, the follow-up list), 489 (_notify_user and
@@ -241,6 +262,31 @@ BEGIN
   IF NOT has_function_privilege('authenticated', 'public.owner_resolve_handoff(uuid,text)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.owner_resolve_handoff(uuid,text)', 'EXECUTE') THEN
     RAISE EXCEPTION '1395: owner_resolve_handoff EXECUTE posture drifted (authenticated yes, anon no is pinned) - re-pin';
+  END IF;
+
+  -- admin list: pre-image or post-image, nothing else
+  IF to_regprocedure('public.admin_list_handoff_followups(integer)') IS NULL THEN
+    RAISE EXCEPTION '1395: admin_list_handoff_followups(integer) is missing - nothing has been changed';
+  END IF;
+  IF (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.proname = 'admin_list_handoff_followups') <> 1 THEN
+    RAISE EXCEPTION '1395: admin_list_handoff_followups has more than one overload - re-pin before splicing any of them';
+  END IF;
+  SELECT p.prosrc INTO v_src FROM pg_proc p
+   WHERE p.oid = 'public.admin_list_handoff_followups(integer)'::regprocedure;
+  v_len := length(rtrim(v_src, E'\n')); v_md5 := md5(rtrim(v_src, E'\n'));
+  RAISE NOTICE '1395 admin-list pre-image: stripped length %, md5 %', v_len, v_md5;
+  IF NOT ((v_len = 731 AND v_md5 = '9ce1e2f61a02a995ceae31756474b889')
+       OR (v_len = 765 AND v_md5 = 'be7414d64d7c9532257d4c57ade91cb2')) THEN
+    RAISE EXCEPTION '1395: admin_list_handoff_followups is not a body this carrier splices (live stripped length %, md5 %; pinned pre 731 / 9ce1e2f61a02a995ceae31756474b889, post 765 / be7414d64d7c9532257d4c57ade91cb2) - re-pin after reading the difference. Nothing has been changed', v_len, v_md5;
+  END IF;
+  IF NOT (SELECT p.prosecdef FROM pg_proc p
+           WHERE p.oid = 'public.admin_list_handoff_followups(integer)'::regprocedure) THEN
+    RAISE EXCEPTION '1395: admin_list_handoff_followups is not SECURITY DEFINER - not the pinned posture; re-pin';
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'public.admin_list_handoff_followups(integer)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.admin_list_handoff_followups(integer)', 'EXECUTE') THEN
+    RAISE EXCEPTION '1395: admin_list_handoff_followups EXECUTE posture drifted (authenticated yes, anon no is pinned) - re-pin';
   END IF;
 
   -- the two new names: absent, or already this file's post-image
@@ -484,6 +530,53 @@ BEGIN
   RAISE NOTICE '1395: the owner cannot close a handoff whose goods obligation is open; removing the splice restores the pinned pre-image exactly';
 END
 $owner1395$;
+
+-- ─── splice: admin_list_handoff_followups ──────────────────────────────────
+DO $adminlist1395$
+DECLARE
+  v_oid oid := to_regprocedure('public.admin_list_handoff_followups(integer)');
+  v_src text; v_def text; v_new text; v_back text;
+  v_len int; v_md5 text; v_hits int;
+  v_old0 text := $aadminlist0$'complaint_reason', complaint_reason, 'delivered_at', delivered_at$aadminlist0$;
+  v_new0 text := $badminlist0$'complaint_reason', complaint_reason, 'complaint_side', complaint_side, 'delivered_at', delivered_at$badminlist0$;
+BEGIN
+  SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
+  v_len := length(rtrim(v_src, E'\n')); v_md5 := md5(rtrim(v_src, E'\n'));
+  IF v_len = 765 AND v_md5 = 'be7414d64d7c9532257d4c57ade91cb2' THEN
+    RAISE NOTICE '1395: admin list already carries the post-image (765 / be7414d64d7c9532257d4c57ade91cb2). Certified; nothing written.';
+    RETURN;
+  END IF;
+  IF v_len <> 731 OR v_md5 <> '9ce1e2f61a02a995ceae31756474b889' THEN
+    RAISE EXCEPTION '1395: admin list drifted between precheck and splice (stripped length %, md5 %) - nothing has been changed', v_len, v_md5;
+  END IF;
+  v_def := pg_get_functiondef(v_oid);
+  v_hits := (length(v_def) - length(replace(v_def, v_old0, ''))) / length(v_old0);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION '1395: admin-list anchor 0 appears % times (expected 1) - body drifted', v_hits;
+  END IF;
+  v_new := replace(v_def, v_old0, v_new0);
+  IF v_new = v_def THEN
+    RAISE EXCEPTION '1395: the admin-list splice changed nothing';
+  END IF;
+  EXECUTE v_new;
+  SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
+  v_len := length(rtrim(v_src, E'\n')); v_md5 := md5(rtrim(v_src, E'\n'));
+  RAISE NOTICE '1395 admin-list post-image: stripped length %, md5 %', v_len, v_md5;
+  IF v_len <> 765 OR v_md5 <> 'be7414d64d7c9532257d4c57ade91cb2' THEN
+    RAISE EXCEPTION '1395: the installed admin-list body is stripped length %, md5 %, not 765 / be7414d64d7c9532257d4c57ade91cb2 - the splice did not land as measured', v_len, v_md5;
+  END IF;
+  -- The removal proof: taking the splice back out of the installed body must
+  -- return the pinned pre-image digest exactly. Anything else means the rest
+  -- of the body moved with the splice.
+  v_back := replace(v_src, v_new0, v_old0);
+  IF length(rtrim(v_back, E'\n')) <> 731
+     OR md5(rtrim(v_back, E'\n')) <> '9ce1e2f61a02a995ceae31756474b889' THEN
+    RAISE EXCEPTION '1395: removing the admin-list splice does not restore the pre-image (stripped length %, md5 %) - the splice moved more than its change',
+      length(rtrim(v_back, E'\n')), md5(rtrim(v_back, E'\n'));
+  END IF;
+  RAISE NOTICE '1395: the follow-up list returns which side complained; removing the splice restores the pinned pre-image exactly';
+END
+$adminlist1395$;
 
 -- ─── 2. the merchant complaint path, at parity with the driver's ──────────
 DO $merchant1395$
@@ -772,7 +865,30 @@ BEGIN
     RAISE EXCEPTION '1395 postcheck: owner-resolve posture moved - this file changes no grant';
   END IF;
 
-  RAISE NOTICE '1395: the confirmed-first captain and the merchant can both report, the stuck list announces itself to both audiences once each, and the owner cannot close over an open goods obligation; the settled refusals, rate limits, complaint freeze and postures stand';
+  -- admin list: post-image, the side returned beside the reason, the rest intact
+  SELECT p.prosrc INTO v_src FROM pg_proc p
+   WHERE p.oid = 'public.admin_list_handoff_followups(integer)'::regprocedure;
+  IF v_src IS NULL OR length(rtrim(v_src, E'\n')) <> 765
+     OR md5(rtrim(v_src, E'\n')) <> 'be7414d64d7c9532257d4c57ade91cb2' THEN
+    RAISE EXCEPTION '1395 postcheck: admin list is not the post-image 765 / be7414d64d7c9532257d4c57ade91cb2';
+  END IF;
+  IF position('''complaint_side'', complaint_side' in v_src) = 0 THEN
+    RAISE EXCEPTION '1395 postcheck: the follow-up list does not return which side complained - the owner cannot tell a merchant complaint from a captain one';
+  END IF;
+  IF position('''complaint_reason'', complaint_reason' in v_src) = 0
+     OR position('''delivered_at'', delivered_at' in v_src) = 0
+     OR position('''order_id'', order_id' in v_src) = 0
+     OR position('FORBIDDEN' in v_src) = 0 THEN
+    RAISE EXCEPTION '1395 postcheck: the follow-up list lost an output or its owner refusal';
+  END IF;
+  IF NOT (SELECT p.prosecdef FROM pg_proc p
+           WHERE p.oid = 'public.admin_list_handoff_followups(integer)'::regprocedure)
+     OR NOT has_function_privilege('authenticated', 'public.admin_list_handoff_followups(integer)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.admin_list_handoff_followups(integer)', 'EXECUTE') THEN
+    RAISE EXCEPTION '1395 postcheck: admin-list posture moved - this file changes no grant';
+  END IF;
+
+  RAISE NOTICE '1395: the confirmed-first captain and the merchant can both report, the follow-up list returns which side complained, the stuck list announces itself to both audiences once each, and the owner cannot close over an open goods obligation; the settled refusals, rate limits, complaint freeze and postures stand';
 END
 $post1395$;
 

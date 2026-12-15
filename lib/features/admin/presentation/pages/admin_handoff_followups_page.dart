@@ -17,6 +17,7 @@ class HandoffFollowup {
     required this.state,
     required this.amount,
     this.complaintReason,
+    this.complaintSide,
     this.deliveredAt,
   });
 
@@ -25,12 +26,18 @@ class HandoffFollowup {
     state: row['state'] as String? ?? '',
     amount: (row['amount'] as num?) ?? 0,
     complaintReason: (row['complaint_reason'] as String?)?.trim(),
+    complaintSide: row['complaint_side'] as String?,
     deliveredAt: DateTime.tryParse('${row['delivered_at'] ?? ''}'),
   );
 
   final String orderId, state;
   final num amount;
   final String? complaintReason;
+
+  /// Which side filed the complaint: 'driver' or 'merchant', null when
+  /// nobody has complained. The reason alone does not say who is
+  /// reporting whom, and the two cases ask different things of the owner.
+  final String? complaintSide;
   final DateTime? deliveredAt;
 
   String get shortRef => orderId.length > 8 ? orderId.substring(0, 8) : orderId;
@@ -118,6 +125,16 @@ final handoffFollowupsProvider =
     });
 
 /// The server's state names are ours, not the owner's. He reads a sentence.
+/// Who complained, as a sentence. Null when there is no complaint to
+/// attribute - and for a side the server has not named yet, where
+/// guessing would blame the wrong party.
+String? handoffComplaintSideLabel(AppLocalizations l10n, String? side) =>
+    switch (side) {
+      'driver' => l10n.handoffComplaintFromDriver,
+      'merchant' => l10n.handoffComplaintFromMerchant,
+      _ => null,
+    };
+
 String handoffStateLabel(AppLocalizations l10n, String state) =>
     switch (state) {
       'pending' => l10n.handoffStatePending,
@@ -226,6 +243,10 @@ class _AdminHandoffFollowupsPageState
               itemCount: items.length,
               itemBuilder: (context, index) {
                 final row = items[index];
+                final complaintSideLabel = handoffComplaintSideLabel(
+                  l10n,
+                  row.complaintSide,
+                );
                 return Card(
                   child: Padding(
                     padding: const EdgeInsets.all(12),
@@ -249,6 +270,10 @@ class _AdminHandoffFollowupsPageState
                           ),
                         ),
                         Text(handoffStateLabel(l10n, row.state)),
+                        if (complaintSideLabel != null) ...[
+                          const SizedBox(height: 6),
+                          Text(complaintSideLabel),
+                        ],
                         if (row.complaintReason != null &&
                             row.complaintReason!.isNotEmpty) ...[
                           const SizedBox(height: 6),

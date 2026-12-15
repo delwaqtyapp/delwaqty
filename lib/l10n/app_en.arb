@@ -5926,6 +5926,8 @@
   "handoffStateMerchantConfirmed": "Shop confirmed, waiting for the captain",
   "handoffStateDriverConfirmed": "Captain confirmed, waiting for the shop",
   "handoffStateComplaint": "A complaint is filed",
+  "handoffComplaintFromDriver": "Complaint filed by the captain",
+  "handoffComplaintFromMerchant": "Complaint filed by the shop",
   "handoffStateBothConfirmed": "Both confirmed",
   "handoffStateResolved": "Closed"
 }

@@ -8641,6 +8641,168 @@ class AppLocalizationsAr extends AppLocalizations {
       'رسوم التوصيل بتتضاف على فاتورة العميل.';
 
   @override
+  String get deliveryFeeFixedPlatformHelper =>
+      'رسوم التوصيل مسعّرة من المنصة لهذا المحل. تغييرها من إعدادات سعر التوصيل.';
+
+  @override
+  String get adminPricingModeTitle =>
+      'وضع أجرة التوصيل';
+
+  @override
+  String adminPricingModeCurrent(String mode) {
+    return 'الوضع الحالي: $mode';
+  }
+
+  @override
+  String get adminPricingModeManual =>
+      'يدوي';
+
+  @override
+  String get adminPricingModeAuto =>
+      'تلقائي (مسافة الطريق)';
+
+  @override
+  String get adminPricingModeManualHint =>
+      'الأجرة تأتي من القواعد التالية، أو الأجرة الافتراضية عند عدم وجود قاعدة مطابقة.';
+
+  @override
+  String get adminPricingModeAutoHint =>
+      'الأجرة تُحسب من مسافة الطريق بالسعر التلقائي التالي.';
+
+  @override
+  String get adminPricingDefaultPrice =>
+      'الأجرة الافتراضية (جنيه)';
+
+  @override
+  String get adminPricingConfirmModeTitle =>
+      'تغيير وضع أجرة التوصيل؟';
+
+  @override
+  String get adminPricingConfirmModeManual =>
+      'الطلبات الجديدة ستستخدم القواعد اليدوية والأجرة الافتراضية.';
+
+  @override
+  String get adminPricingConfirmModeAuto =>
+      'الطلبات الجديدة ستُسعّر من مسافة الطريق.';
+
+  @override
+  String get adminPricingActiveSection =>
+      'مفعّل الآن';
+
+  @override
+  String get adminPricingRulesTitle =>
+      'قواعد التسعير اليدوي';
+
+  @override
+  String get adminPricingPrecedence =>
+      'الأسبقية: محل بعينه > مكان/قرية/مدينة/مركز > محافظة > الأجرة الافتراضية. الحد الأدنى للأجرة 15 جنيهًا دائمًا.';
+
+  @override
+  String get adminPricingScopeShop =>
+      'محل بعينه';
+
+  @override
+  String get adminPricingScopeRegion =>
+      'منطقة';
+
+  @override
+  String get adminPricingSearchShopHint =>
+      'ابحث عن محل بالاسم';
+
+  @override
+  String get adminPricingSearchRegionHint =>
+      'ابحث عن منطقة بالاسم';
+
+  @override
+  String get adminPricingSearchEmpty =>
+      'لا توجد نتائج';
+
+  @override
+  String get adminPricingRuleAmount =>
+      'أجرة التوصيل (جنيه)';
+
+  @override
+  String get adminPricingAddRule =>
+      'إضافة قاعدة';
+
+  @override
+  String get adminPricingNoRules =>
+      'لا توجد قواعد يدوية بعد. الأجرة الافتراضية تسري على كل الطلبات.';
+
+  @override
+  String get adminPricingRuleInactive =>
+      'غير مفعّلة';
+
+  @override
+  String adminPricingAmountEgp(String amount) {
+    return '$amount جنيه';
+  }
+
+  @override
+  String get adminPricingDeleteRuleTitle =>
+      'حذف هذه القاعدة؟';
+
+  @override
+  String adminPricingDeleteRuleBody(String name) {
+    return 'طلبات $name سترجع إلى القاعدة التالية في الأسبقية، أو الأجرة الافتراضية.';
+  }
+
+  @override
+  String get adminPricingRuleSaved =>
+      'تم حفظ القاعدة';
+
+  @override
+  String get adminPricingRuleDeleted =>
+      'تم حذف القاعدة';
+
+  @override
+  String get adminPricingSelectTarget =>
+      'اختر محلًا أو منطقة أولًا';
+
+  @override
+  String get adminPricingAmountInvalid =>
+      'أدخل أجرة بين 15 و500 جنيه';
+
+  @override
+  String get adminPricingAutoTitle =>
+      'التسعير التلقائي';
+
+  @override
+  String get adminPricingAutoFormula =>
+      'الأجرة = max(15, رسوم البداية + سعر الكيلومتر × مسافة الطريق بالكم)';
+
+  @override
+  String get adminPricingExampleDistance =>
+      'مسافة مثال (كم)';
+
+  @override
+  String adminPricingPreviewFare(String km, String fare) {
+    return 'الأجرة لمسافة $km كم: $fare جنيه';
+  }
+
+  @override
+  String get adminPricingAutoInvalid =>
+      'أدخل أرقامًا صحيحة. رسوم البداية حتى 500، وسعر الكيلومتر حتى 50.';
+
+  @override
+  String deliveryFeeFrom(String amount) {
+    return 'يبدأ من $amount';
+  }
+
+  @override
+  String get deliveryFeeCalculating => 'جارٍ حساب رسوم التوصيل…';
+
+  @override
+  String get deliveryFeeUnavailable => 'تعذر حساب رسوم التوصيل';
+
+  @override
+  String get deliveryFeePickLocation => 'اختر موقع التوصيل لعرض الرسوم';
+
+  @override
+  String get deliveryFeeUpdatedReviewTotal =>
+      'اتغيّرت رسوم التوصيل. راجع الإجمالي الجديد وبعدين أكّد الطلب.';
+
+  @override
   String get merchantMinOrderHelper => 'أقل قيمة طلب المتجر بيقبلها.';
 
   @override
@@ -9567,52 +9729,16 @@ class AppLocalizationsAr extends AppLocalizations {
   String get adminPricingPerKm => 'سعر الكيلومتر';
 
   @override
-  String get adminPricingPerKg => 'سعر الكيلوجرام';
-
-  @override
-  String get adminPricingMinFee => 'الحد الأدنى للأجرة';
-
-  @override
-  String get adminPricingPriorityX => 'معامل الأولوية';
-
-  @override
-  String get adminPricingExpressX => 'معامل السريع';
-
-  @override
-  String get adminPricingActive => 'مفعّل';
-
-  @override
   String get adminPricingSaved => 'تم حفظ التسعير';
-
-  @override
-  String get adminPricingInvalid =>
-      'أدخل أرقامًا صحيحة. رسوم البداية والحد الأدنى حتى 500، وسعر الكيلومتر والكيلوجرام حتى 50، والمعاملات بين 1 و3.';
 
   @override
   String get adminPricingReadOnly =>
       'تعديل الأسعار متاح لمديري مستوى الدولة والمالك فقط. يمكنك عرضها هنا.';
 
   @override
-  String get adminPricingNotSaved =>
-      'لم يتم الحفظ. ليس لديك صلاحية تعديل تسعير التوصيل.';
-
-  @override
-  String get adminPricingDisableWarning =>
-      'إيقاف هذا الخيار يمنع الطلبات الجديدة من هذا النوع حتى يتم تفعيله مرة أخرى.';
-
-  @override
   String adminPricingConfirmTitle(String service) {
     return 'حفظ تسعير $service؟';
   }
-
-  @override
-  String adminPricingConfirmSample(String fare) {
-    return 'سعر تقريبي لـ 5 كم و1 كجم عادي: $fare';
-  }
-
-  @override
-  String get adminPricingConfirmOff =>
-      'سيتم إيقاف هذه الخدمة وسيتم منع الطلبات الجديدة.';
 
   @override
   String get adminPricingConfirmNewOnly => 'يسري على الطلبات الجديدة فقط.';

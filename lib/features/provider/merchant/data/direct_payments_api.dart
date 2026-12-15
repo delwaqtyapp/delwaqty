@@ -613,7 +613,10 @@ class DirectPaymentsApi {
     });
   }
 
-  Future<void> proposeFee(String id, num fee) async {
+  /// Proposes the delivery fee for a direct order. A null [fee] asks the
+  /// server to propose its own resolved admin price (1383: the merchant
+  /// confirms the platform price, he does not set one).
+  Future<void> proposeFee(String id, num? fee) async {
     await _rpc('merchant_propose_delivery_fee', {
       'p_order_id': id,
       'p_fee': fee,

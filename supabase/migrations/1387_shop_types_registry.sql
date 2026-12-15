@@ -1279,8 +1279,8 @@ BEGIN
     'shop_types_registry: cashier_create_shop lost its UNKNOWN_SHOP_TYPE refusal';
   ASSERT position('did_you_mean' in v_src) > 0,
     'shop_types_registry: cashier_create_shop lost its spelling hint';
-  ASSERT position('TYPE_NOT_CASHIER' in v_src) < position('cashier_shop:' in v_src)
-     AND position('cashier_shop:' in v_src) < position('SHOP_TYPE_INACTIVE' in v_src),
+  ASSERT position('''TYPE_NOT_CASHIER''' in v_src) < position('cashier_shop:' in v_src)
+     AND position('cashier_shop:' in v_src) < position('''SHOP_TYPE_INACTIVE''' in v_src),
     'shop_types_registry: cashier_create_shop must replay before refusing an inactive type';
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = 'public.admin_upsert_shop_type(text, text, text, text, text, text, integer, boolean, boolean, text, text[], text, text[])'::regprocedure;

@@ -18355,6 +18355,72 @@ abstract class AppLocalizations {
   /// **'Per km'**
   String get adminPricingPerKm;
 
+  /// No description provided for @adminPricingPerKg.
+  ///
+  /// In en, this message translates to:
+  /// **'Per kg'**
+  String get adminPricingPerKg;
+
+  /// No description provided for @adminPricingMinFee.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimum fee'**
+  String get adminPricingMinFee;
+
+  /// No description provided for @adminPricingPriorityX.
+  ///
+  /// In en, this message translates to:
+  /// **'Priority multiplier'**
+  String get adminPricingPriorityX;
+
+  /// No description provided for @adminPricingExpressX.
+  ///
+  /// In en, this message translates to:
+  /// **'Express multiplier'**
+  String get adminPricingExpressX;
+
+  /// No description provided for @adminPricingActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get adminPricingActive;
+
+  /// No description provided for @adminPricingInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter valid numbers. Fees: base and minimum up to 500, per km and per kg up to 50. Multipliers between 1 and 3.'**
+  String get adminPricingInvalid;
+
+  /// No description provided for @adminPricingNotSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Not saved. You do not have permission to change delivery pricing.'**
+  String get adminPricingNotSaved;
+
+  /// No description provided for @adminPricingDisableWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Turning this off blocks new requests of this service type until it is turned on again.'**
+  String get adminPricingDisableWarning;
+
+  /// No description provided for @adminPricingConfirmSample.
+  ///
+  /// In en, this message translates to:
+  /// **'Sample fare for 5 km, 1 kg, standard: {fare}'**
+  String adminPricingConfirmSample(String fare);
+
+  /// No description provided for @adminPricingConfirmOff.
+  ///
+  /// In en, this message translates to:
+  /// **'This service will be turned off. New requests will be blocked.'**
+  String get adminPricingConfirmOff;
+
+  /// No description provided for @permShopTypesManage.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage shop types'**
+  String get permShopTypesManage;
+
   /// No description provided for @adminPricingSaved.
   ///
   /// In en, this message translates to:

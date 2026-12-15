@@ -9729,6 +9729,45 @@ class AppLocalizationsAr extends AppLocalizations {
   String get adminPricingPerKm => 'سعر الكيلومتر';
 
   @override
+  String get adminPricingPerKg => 'سعر الكيلوجرام';
+
+  @override
+  String get adminPricingMinFee => 'الحد الأدنى للأجرة';
+
+  @override
+  String get adminPricingPriorityX => 'معامل الأولوية';
+
+  @override
+  String get adminPricingExpressX => 'معامل السريع';
+
+  @override
+  String get adminPricingActive => 'مفعّل';
+
+  @override
+  String get adminPricingInvalid =>
+      'أدخل أرقامًا صحيحة. رسوم البداية والحد الأدنى حتى 500، وسعر الكيلومتر والكيلوجرام حتى 50، والمعاملات بين 1 و3.';
+
+  @override
+  String get adminPricingNotSaved =>
+      'لم يتم الحفظ. ليس لديك صلاحية تعديل تسعير التوصيل.';
+
+  @override
+  String get adminPricingDisableWarning =>
+      'إيقاف هذا الخيار يمنع الطلبات الجديدة من هذا النوع حتى يتم تفعيله مرة أخرى.';
+
+  @override
+  String adminPricingConfirmSample(String fare) {
+    return 'سعر تقريبي لـ 5 كم و1 كجم عادي: $fare';
+  }
+
+  @override
+  String get adminPricingConfirmOff =>
+      'سيتم إيقاف هذه الخدمة وسيتم منع الطلبات الجديدة.';
+
+  @override
+  String get permShopTypesManage => 'إدارة أنواع المحلات';
+
+  @override
   String get adminPricingSaved => 'تم حفظ التسعير';
 
   @override

@@ -105,6 +105,7 @@ namespace Delwaqty.Pos.Wpf
             LaterButton.IsEnabled = false;
             MessageText.Text = "بنجهّز متجرك…";
             string error;
+            string didYouMean = null;
             try
             {
                 var made = asking
@@ -112,6 +113,7 @@ namespace Delwaqty.Pos.Wpf
                     : await _accounts.CreateShopAsync(name, typeValue);
                 CreatedShopId = made == null ? null : made.ShopId;
                 error = made == null ? "UNEXPECTED_ANSWER" : made.Error;
+                didYouMean = made == null ? null : made.DidYouMean;
             }
             catch (Exception ex)
             {
@@ -142,18 +144,31 @@ namespace Delwaqty.Pos.Wpf
                 Close();
                 return;
             }
-            MessageText.Text = Explain(error);
+            MessageText.Text = Explain(error, didYouMean);
         }
 
         /// <summary>What the shop reads when the server said no. The technical
-        /// reason goes to the caller's log, not to the shop owner.</summary>
-        private static string Explain(string reason)
+        /// reason goes to the caller's log, not to the shop owner. On
+        /// UNKNOWN_SHOP_TYPE the server's did_you_mean key is named in
+        /// words (1387), so a spelling the list does not carry meets a
+        /// suggestion the owner can act on, not a dead end.</summary>
+        private static string Explain(string reason, string didYouMean)
         {
             if (string.IsNullOrEmpty(reason)) return "تعذر إنشاء المتجر. جرّب تاني.";
             if (reason.IndexOf("NAME_REQUIRED", StringComparison.Ordinal) >= 0)
                 return "اكتب اسم المتجر (حرفين على الأقل).";
             if (reason.IndexOf("ACCOUNT_NOT_ACTIVE", StringComparison.Ordinal) >= 0)
                 return "الحساب مش مفعّل. كلّم الدعم.";
+            if (reason.IndexOf("SHOP_TYPE_INACTIVE", StringComparison.Ordinal) >= 0)
+                return "نوع النشاط ده موقوف مؤقتًا. اختار نوع تاني من القائمة أو «حاجة تانية».";
+            if (reason.IndexOf("UNKNOWN_SHOP_TYPE", StringComparison.Ordinal) >= 0)
+            {
+                var suggested = ShopTypes.LabelFor(didYouMean);
+                if (!string.IsNullOrEmpty(suggested))
+                    return "نوع النشاط ده مش معروف. قصدك «" + suggested +
+                        "»؟ اختاره من القائمة أو اختار «حاجة تانية».";
+                return "نوع النشاط ده مش معروف. اختار نوع من القائمة أو «حاجة تانية».";
+            }
             if (reason.IndexOf("TYPE_NOT_CASHIER", StringComparison.Ordinal) >= 0)
                 return "نوع النشاط ده مش متاح للكاشير. اختار نوع تاني من القائمة أو «حاجة تانية».";
             if (reason.IndexOf("REQUESTED_TYPE_REQUIRED", StringComparison.Ordinal) >= 0)

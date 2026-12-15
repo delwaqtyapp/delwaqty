@@ -100,7 +100,8 @@ END $$;
 
 -- 6: an unknown type is refused by name and creates nothing. The silent
 -- fallback to 'general' this section used to pin hid every mis-typed shop;
--- the alignment migration replaces it with a loud TYPE_NOT_CASHIER.
+-- the alignment migration replaced it with a loud refusal, and 1387
+-- names an unknown spelling UNKNOWN_SHOP_TYPE.
 SET LOCAL ROLE authenticated;
 DO $$
 DECLARE
@@ -110,7 +111,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
 
   r := public.cashier_create_shop('محل', 'not_a_real_type');
-  ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'TYPE_NOT_CASHIER',
+  ASSERT (r->>'ok')::boolean = false AND r->>'reason' = 'UNKNOWN_SHOP_TYPE',
     '796 k: an unknown type was not refused loudly: ' || r::text;
 END $$;
 RESET ROLE;

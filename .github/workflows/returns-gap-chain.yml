@@ -371,6 +371,12 @@ jobs:
               # if either is missing, the file ran and a sale door stayed open.
               1366_pharmacy_license_gaps.sql)
                 echo "case when to_regprocedure('public._product_is_medicine(uuid,boolean,text,text,text)') is not null and exists (select 1 from pg_trigger where tgname = 'pos_sales_medicine_guard' and not tgisinternal) then 'the pharmacy gaps backstop guards pos_sales' end" ;;
+              # 1387's claim is that merchant types are data now: the registry
+              # table exists and merchants.type is bound to it by foreign key
+              # instead of the written CHECK. If either is missing, the file
+              # ran and the type list is still five copies of one list.
+              1387_shop_types_registry.sql)
+                echo "case when to_regclass('public.shop_types') is not null and exists (select 1 from pg_constraint where conname = 'merchants_type_fkey' and conrelid = 'public.merchants'::regclass and contype = 'f') then 'merchants.type is bound to the shop_types registry' end" ;;
               # 1382's claim is that the three surviving #1901 deltas are shut:
               # the decider demands region footprint, the search bodies
               # exclude medicine, and the license history refuses rewrites.

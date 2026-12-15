@@ -101,6 +101,22 @@ namespace Delwaqty.Pos.Core.Accounts
             return Choice.CashierType;
         }
 
+        /// <summary>The Arabic label the screen shows for a type value, or
+        /// null when the value is not a cashier type this build knows.
+        /// cashier_create_shop answers UNKNOWN_SHOP_TYPE with a
+        /// did_you_mean key (1387); the create-shop screen resolves it
+        /// here so the suggestion reaches the shop in words. Ordinal:
+        /// a misspelling never resolves to the type it nearly names.</summary>
+        public static string LabelFor(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return null;
+            foreach (var type in CashierTypes)
+            {
+                if (string.Equals(type.Value, value, StringComparison.Ordinal)) return type.Label;
+            }
+            return null;
+        }
+
         /// <summary>Client mirror of the server's is_cashier_type, for tests and
         /// early validation. Ordinal: 'petshop' is not 'petShop'.</summary>
         public static bool IsCashierType(string value)

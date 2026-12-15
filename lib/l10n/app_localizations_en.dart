@@ -9824,6 +9824,45 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminPricingPerKm => 'Per km';
 
   @override
+  String get adminPricingPerKg => 'Per kg';
+
+  @override
+  String get adminPricingMinFee => 'Minimum fee';
+
+  @override
+  String get adminPricingPriorityX => 'Priority multiplier';
+
+  @override
+  String get adminPricingExpressX => 'Express multiplier';
+
+  @override
+  String get adminPricingActive => 'Active';
+
+  @override
+  String get adminPricingInvalid =>
+      'Enter valid numbers. Fees: base and minimum up to 500, per km and per kg up to 50. Multipliers between 1 and 3.';
+
+  @override
+  String get adminPricingNotSaved =>
+      'Not saved. You do not have permission to change delivery pricing.';
+
+  @override
+  String get adminPricingDisableWarning =>
+      'Turning this off blocks new requests of this service type until it is turned on again.';
+
+  @override
+  String adminPricingConfirmSample(String fare) {
+    return 'Sample fare for 5 km, 1 kg, standard: $fare';
+  }
+
+  @override
+  String get adminPricingConfirmOff =>
+      'This service will be turned off. New requests will be blocked.';
+
+  @override
+  String get permShopTypesManage => 'Manage shop types';
+
+  @override
   String get adminPricingSaved => 'Pricing saved';
 
   @override

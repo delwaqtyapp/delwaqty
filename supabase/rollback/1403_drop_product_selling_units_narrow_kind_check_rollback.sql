@@ -16,6 +16,15 @@
 -- rollback: it puts the database back where it was, and the forward fix
 -- is re-applied afterwards rather than patched around.
 --
+-- The recorded definition may instead be the chain shape (the
+-- seven-kind duplicate 704's inline CHECK auto-names to this
+-- constraint): 1403 drops either measured shape and records which.
+-- The offender refusal below is keyed to the recorded definition -
+-- restoring the narrow shape refuses over rows outside (piece, kg),
+-- restoring the seven-kind shape refuses over rows outside the seven -
+-- and an unrecognised recorded definition refuses outright rather than
+-- being executed blind.
+--
 -- The backup table is dropped at the end. It exists to carry one
 -- definition across one migration, and a rollback that leaves a scratch
 -- table behind is a rollback that needs a second rollback.
@@ -52,23 +61,36 @@ BEGIN
     RETURN;
   END IF;
 
-  -- Once 1403 has been used, the table holds unit_kinds the old
-  -- constraint refuses, so restoring the constraint cannot succeed and
-  -- must not appear to. Adding it and letting Postgres raise "violated
-  -- by some row" tells the operator that something is wrong without
-  -- telling them what to do, which is the shape of a control that says
-  -- no and names no door.
-  SELECT count(*), string_agg(DISTINCT unit_kind, ', ' ORDER BY unit_kind)
-    INTO v_offenders, v_kinds
-    FROM public.product_selling_units s
-   WHERE NOT (s.unit_kind = ANY (ARRAY['piece'::text, 'kg'::text]));
+  -- Once 1403 has been used, the table holds unit_kinds the restored
+  -- constraint refuses, so restoring it cannot succeed and must not
+  -- appear to. Adding it and letting Postgres raise "violated by some
+  -- row" tells the operator that something is wrong without telling
+  -- them what to do, which is the shape of a control that says no and
+  -- names no door. The offender set is keyed to the recorded
+  -- definition: only the two shapes 1403 measured are restorable.
+  IF v_definition = 'CHECK ((unit_kind = ANY (ARRAY[''piece''::text, ''kg''::text])))' THEN
+    SELECT count(*), string_agg(DISTINCT unit_kind, ', ' ORDER BY unit_kind)
+      INTO v_offenders, v_kinds
+      FROM public.product_selling_units s
+     WHERE NOT (s.unit_kind = ANY (ARRAY['piece'::text, 'kg'::text]));
+  ELSIF v_definition = 'CHECK ((unit_kind = ANY (ARRAY[''weight''::text, ''money''::text, ''bundle''::text, ''piece''::text, ''pack''::text, ''carton''::text, ''liter''::text])))' THEN
+    SELECT count(*), string_agg(DISTINCT unit_kind, ', ' ORDER BY unit_kind)
+      INTO v_offenders, v_kinds
+      FROM public.product_selling_units s
+     WHERE NOT (s.unit_kind = ANY (ARRAY['weight'::text, 'money'::text, 'bundle'::text, 'piece'::text, 'pack'::text, 'carton'::text, 'liter'::text]));
+  ELSE
+    RAISE EXCEPTION USING
+      ERRCODE = '55000',
+      MESSAGE = pg_catalog.format('1403 rollback: refusing to restore an unrecognised recorded definition: %s. 1403 measured exactly two shapes for product_selling_units_unit_kind_check (production narrow (piece, kg), chain seven-kind duplicate); anything else is drift, not a rollback source.', v_definition),
+      HINT = 'Read public._1403_constraint_before and the catalog, decide which measured shape this database should return to, and record that decision before re-running.';
+  END IF;
 
   IF v_offenders > 0 THEN
     RAISE EXCEPTION USING
       ERRCODE = '55000',
-      MESSAGE = pg_catalog.format('1403 rollback: refusing to restore product_selling_units_unit_kind_check. %s row(s) carry unit_kind outside (%s) - kinds present: %s - and the constraint this rollback restores is the defect 1403 removed. Restoring it would fail on those rows, and adding it NOT VALID would report the table as protected while those rows keep their kinds.',
-        v_offenders, '''piece'', ''kg''', v_kinds),
-      HINT = 'There are three honest doors and no fourth: (1) decide what those rows should be and change them deliberately in a migration of their own, then re-run this rollback; (2) accept that 1403 cannot be rolled back once by-weight, by-money, by-pack or by-carton rows exist, and record that in the ledger as a one-way door rather than discovering it under pressure; (3) restore from a dump taken before 1403. Do not add the constraint NOT VALID to make this command succeed.';
+      MESSAGE = pg_catalog.format('1403 rollback: refusing to restore product_selling_units_unit_kind_check as %s. %s row(s) carry unit_kind the restored constraint refuses - kinds present: %s. Restoring it would fail on those rows, and adding it NOT VALID would report the table as protected while those rows keep their kinds.',
+        v_definition, v_offenders, v_kinds),
+      HINT = 'There are three honest doors and no fourth: (1) decide what those rows should be and change them deliberately in a migration of their own, then re-run this rollback; (2) accept that 1403 cannot be rolled back once rows exist that the restored shape refuses, and record that in the ledger as a one-way door rather than discovering it under pressure; (3) restore from a dump taken before 1403. Do not add the constraint NOT VALID to make this command succeed.';
   END IF;
 
   EXECUTE pg_catalog.format(

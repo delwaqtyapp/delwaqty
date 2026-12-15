@@ -31,10 +31,20 @@
 -- pre-drop catalog backup is #1738's (the definition is read from the
 -- catalog into public._1403_constraint_before before the drop, and the
 -- rollback restores from that row, falling back to the pinned copy).
--- The definition pin refuses on drift: if the narrow check carries any
--- other definition than the measured one, this file stops. On a chain
--- build the narrow check never existed (704/910 do not create it), so
--- the drop is a recorded no-op and the backup records nothing.
+--
+-- TWO MEASURED SHAPES, ONE NAME. The constraint name
+-- product_selling_units_unit_kind_check carries the narrow (piece, kg)
+-- definition on production (measured above) and the seven-kind
+-- definition on a chain build, where 704's inline column CHECK
+-- auto-names to it and 910 then adds unit_kind_chk beside it - the
+-- chain therefore holds the seven-kind rule twice. The first CI run of
+-- this series proved the chain shape by refusing on it (pgTAP job
+-- 152707585968, 2026-12-15 18:35 EET). This file accepts exactly those
+-- two definitions and refuses any other: the narrow one is the defect
+-- and is dropped; the seven-kind one is a redundant duplicate of
+-- unit_kind_chk and is dropped so chain and production converge on one
+-- seven-kind check. Either way the backup records what was dropped and
+-- the rollback restores that recorded definition.
 --
 -- No top-level BEGIN/COMMIT: the applier wraps every file in one
 -- transaction and the txn lint refuses a second BEGIN inside it.
@@ -114,8 +124,11 @@ BEGIN
     RETURN;
   END IF;
 
-  IF v_definition <> 'CHECK ((unit_kind = ANY (ARRAY[''piece''::text, ''kg''::text])))' THEN
-    RAISE EXCEPTION 'REFUSED_1403: product_selling_units_unit_kind_check carries definition %, not the measured CHECK ((unit_kind = ANY (ARRAY[''piece''::text, ''kg''::text]))). The shape drifted from the 2026-12-15 measurement; read the state before dropping anything.', v_definition;
+  IF v_definition NOT IN (
+    'CHECK ((unit_kind = ANY (ARRAY[''piece''::text, ''kg''::text])))',
+    'CHECK ((unit_kind = ANY (ARRAY[''weight''::text, ''money''::text, ''bundle''::text, ''piece''::text, ''pack''::text, ''carton''::text, ''liter''::text])))'
+  ) THEN
+    RAISE EXCEPTION 'REFUSED_1403: product_selling_units_unit_kind_check carries definition %, which is neither measured shape (production narrow (piece, kg), chain seven-kind duplicate). The shape drifted from the 2026-12-15 measurements; read the state before dropping anything.', v_definition;
   END IF;
 
   INSERT INTO public._1403_constraint_before
@@ -126,7 +139,11 @@ BEGIN
 
   EXECUTE 'ALTER TABLE public.product_selling_units DROP CONSTRAINT product_selling_units_unit_kind_check';
 
-  RAISE NOTICE '1403: dropped product_selling_units_unit_kind_check (validated=%). Its definition is recorded in public._1403_constraint_before: %', v_validated, v_definition;
+  RAISE NOTICE '1403: dropped product_selling_units_unit_kind_check (validated=%, shape=%). Its definition is recorded in public._1403_constraint_before: %',
+    v_validated,
+    CASE WHEN v_definition LIKE '%''kg''%' THEN 'narrow (piece, kg) - the production defect'
+         ELSE 'seven-kind duplicate of unit_kind_chk - the chain shape' END,
+    v_definition;
 END
 $m$;
 

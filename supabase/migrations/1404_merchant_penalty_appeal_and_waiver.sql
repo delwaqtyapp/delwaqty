@@ -168,6 +168,11 @@ $c1404_waive_cols$;
 -- moot, or upheld (the penalty stands).
 CREATE TABLE IF NOT EXISTS public.merchant_penalty_appeals (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  -- seq is the ordering key, not created_at: appeals written inside one
+  -- transaction share a now(), so "the newest appeal" read off created_at
+  -- alone can report a stale state. The identity sequence orders inserts
+  -- monotonically in every transaction shape.
+  seq bigint GENERATED ALWAYS AS IDENTITY,
   penalty_id uuid NOT NULL REFERENCES public.merchant_penalties(id) ON DELETE CASCADE,
   merchant_id uuid NOT NULL,
   order_id uuid NOT NULL,
@@ -188,7 +193,7 @@ CREATE TABLE IF NOT EXISTS public.merchant_penalty_appeals (
 CREATE UNIQUE INDEX IF NOT EXISTS merchant_penalty_appeals_one_open_uidx
   ON public.merchant_penalty_appeals (penalty_id) WHERE state = 'open';
 CREATE INDEX IF NOT EXISTS merchant_penalty_appeals_penalty_idx
-  ON public.merchant_penalty_appeals (penalty_id, created_at DESC);
+  ON public.merchant_penalty_appeals (penalty_id, seq DESC);
 CREATE INDEX IF NOT EXISTS merchant_penalty_appeals_open_idx
   ON public.merchant_penalty_appeals (created_at) WHERE state = 'open';
 
@@ -549,7 +554,7 @@ BEGIN
       LEFT JOIN LATERAL (
         SELECT x.* FROM public.merchant_penalty_appeals x
          WHERE x.penalty_id = p.id
-         ORDER BY (x.state = 'open') DESC, x.created_at DESC
+         ORDER BY (x.state = 'open') DESC, x.seq DESC
          LIMIT 1
       ) a ON true
      WHERE ((p_state = 'review' AND p.state IN ('disputed', 'escalated')) OR p.state = p_state)
@@ -598,7 +603,7 @@ BEGIN
       LEFT JOIN LATERAL (
         SELECT x.state, x.created_at FROM public.merchant_penalty_appeals x
          WHERE x.penalty_id = p.id
-         ORDER BY (x.state = 'open') DESC, x.created_at DESC
+         ORDER BY (x.state = 'open') DESC, x.seq DESC
          LIMIT 1
       ) a ON true
      WHERE m.owner_user_id = v_uid
@@ -738,6 +743,23 @@ BEGIN
   IF NOT has_function_privilege('authenticated', 'public.merchant_appeal_penalty(uuid, text, text)', 'EXECUTE')
      OR NOT has_function_privilege('authenticated', 'public.admin_waive_merchant_penalty(uuid, text)', 'EXECUTE') THEN
     RAISE EXCEPTION '1404 postcheck: a 1404 door is not executable by authenticated, so the surface it builds is unreachable';
+  END IF;
+
+  -- The appeals ordering key is the monotonic seq, not created_at: rows
+  -- written in one transaction share a now(), so a created_at ordering
+  -- can report a stale appeal state (security HOLD B1 on #1957).
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'merchant_penalty_appeals'
+                    AND column_name = 'seq' AND is_identity = 'YES') THEN
+    RAISE EXCEPTION '1404 postcheck: merchant_penalty_appeals has no identity seq ordering key';
+  END IF;
+  v_def := pg_get_functiondef('public.merchant_my_penalties(integer)'::regprocedure);
+  IF position('x.seq DESC' IN v_def) = 0 THEN
+    RAISE EXCEPTION '1404 postcheck: merchant_my_penalties does not order appeals by seq';
+  END IF;
+  v_def := pg_get_functiondef('public.admin_list_merchant_penalties(text, integer)'::regprocedure);
+  IF position('x.seq DESC' IN v_def) = 0 THEN
+    RAISE EXCEPTION '1404 postcheck: admin_list_merchant_penalties does not order appeals by seq';
   END IF;
 
   -- The attribution constraint stands.

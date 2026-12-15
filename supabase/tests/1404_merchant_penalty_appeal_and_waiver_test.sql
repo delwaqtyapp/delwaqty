@@ -202,8 +202,11 @@ BEGIN
   PERFORM set_config('role', 'none', true);
   ASSERT (SELECT state FROM public.merchant_penalties WHERE id = p3) = 'outstanding',
     '1404: an upheld appeal leaves the penalty outstanding';
+  -- Ordered by seq, not created_at: this whole file is one transaction,
+  -- so every appeal shares a now() and a created_at ordering would be a
+  -- coin flip (security HOLD B1 on #1957).
   ASSERT (SELECT state FROM public.merchant_penalty_appeals
-           WHERE penalty_id = p3 ORDER BY created_at DESC LIMIT 1) = 'upheld',
+           WHERE penalty_id = p3 ORDER BY seq DESC LIMIT 1) = 'upheld',
     '1404: the newest appeal on p3 must read upheld';
 
   -- ── 5. the admin's cancel refuses to be anonymous ────────────────────────

@@ -381,9 +381,14 @@ class _ShopTypeRequestCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              AdminStatusChip(
-                label: _statusLabel(l10n),
-                color: _statusColor(context),
+              // Bounded so the chip label ellipsises instead of
+              // pushing the row wide if a status string is long.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 180),
+                child: AdminStatusChip(
+                  label: _statusLabel(l10n),
+                  color: _statusColor(context),
+                ),
               ),
             ],
           ),

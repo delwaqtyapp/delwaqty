@@ -227,6 +227,21 @@ void main() {
         // Light is unchanged: primaryForeground is primary there.
         expect(spinnerColor, colorScheme.primary);
       }
+      // Fixed-light surfaces pin their loading spinners to
+      // brandPurple locally (pending-verification scaffold
+      // 0xFFF8F6FF; region-scope white cards): the theme
+      // foreground violet measures 1.72:1 / 1.85:1 there in
+      // dark, below the 3:1 non-text floor.
+      _expectAa(
+        AppColors.brandPurple,
+        const Color(0xFFF8F6FF),
+        'fixed-light spinner on pending scaffold ($mode)',
+      );
+      _expectAa(
+        AppColors.brandPurple,
+        Colors.white,
+        'fixed-light spinner on region card ($mode)',
+      );
     });
 
     testWidgets('queue chips pass AA on their tints ($mode)', (tester) async {

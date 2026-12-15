@@ -200,7 +200,14 @@ class _PendingVerificationPageState
       backgroundColor: const Color(0xFFF8F6FF),
       body: SafeArea(
         child: _loadingUser
-            ? const Center(child: CircularProgressIndicator())
+            ? const Center(
+                  child: CircularProgressIndicator(
+                    // Fixed-light scaffold (0xFFF8F6FF above): pin
+                    // the spinner to brandPurple (5.82:1 there);
+                    // the dark theme foreground violet is 1.72:1.
+                    color: AppColors.brandPurple,
+                  ),
+                )
             : _user == null
             ? _buildLoadError(l10n, authState)
             : _user!.verificationStatus.isRejected

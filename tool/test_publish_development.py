@@ -184,6 +184,39 @@ class PublisherSafetyTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             publisher.validate_build_run(self.build_run(), run)
 
+    def test_the_manual_only_goldens_job_skipped_is_not_a_skipped_gate(self):
+        # 'Update goldens' runs only on workflow_dispatch with
+        # update_goldens=true (.github/workflows/ci.yml), so every push run
+        # reports it skipped by design. Refusing on it refuses every push
+        # evidence run, which is the only kind a publish can use.
+        run = self.ci_run()
+        run['jobs'].append({'name': 'Update goldens', 'conclusion': 'skipped'})
+        publisher.validate_build_run(self.build_run(), run)
+
+    def test_the_manual_only_goldens_job_passing_is_also_evidence(self):
+        run = self.ci_run()
+        run['jobs'].append({'name': 'Update goldens', 'conclusion': 'success'})
+        publisher.validate_build_run(self.build_run(), run)
+
+    def test_a_skipped_gate_still_refuses_beside_the_goldens_skip(self):
+        run = self.ci_run()
+        run['jobs'][2]['conclusion'] = 'skipped'
+        run['jobs'].append({'name': 'Update goldens', 'conclusion': 'skipped'})
+        with self.assertRaises(SystemExit) as ctx:
+            publisher.validate_build_run(self.build_run(), run)
+        self.assertIn('pgTAP RLS negative tests', str(ctx.exception))
+        self.assertNotIn('Update goldens', str(ctx.exception))
+
+    def test_a_skipped_test_job_still_refuses_beside_the_goldens_skip(self):
+        run = self.ci_run()
+        run['jobs'][1]['conclusion'] = 'skipped'
+        run['jobs'].append({'name': 'Update goldens', 'conclusion': 'skipped'})
+        with self.assertRaises(SystemExit):
+            publisher.validate_build_run(self.build_run(), run)
+
+    def test_the_skipped_exemption_is_exactly_the_manual_only_job(self):
+        self.assertEqual(set(publisher.CI_MANUAL_ONLY_JOBS), {'Update goldens'})
+
     def test_a_master_dispatch_is_evidence(self):
         publisher.validate_build_run(self.build_run(), self.ci_run(event='workflow_dispatch'))
 

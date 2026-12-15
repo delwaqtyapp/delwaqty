@@ -274,17 +274,32 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
                 onSearchTap: () =>
                     _set(_open == _Open.search ? _Open.none : _Open.search),
               ),
+              // Compact glass chip riding the skyline (visual defect 4,
+              // 2026-12-16): anchored at start only and capped at 72%
+              // of the screen width so it hugs its content instead of
+              // stretching edge to edge. Above 1.3x text scale the cap
+              // lifts to the full inset width: at 320dp/2x the 72% cap
+              // ellipsized the branch-distinguishing word on line two,
+              // which the two-line rule (#1764) exists to prevent --
+              // the chip still hugs, it just may grow to fit the name.
+              // Height stays controlHeight (>= 44dp touch target).
               PositionedDirectional(
                 start: _heroEdge,
-                end: _heroEdge,
                 bottom: AppSpacing.d12,
                 height: controlHeight,
-                child: _LocationChip(
-                  area: area,
-                  loading: areaAsync.isLoading,
-                  expanded: _chipExpanded,
-                  nameMaxLines: chipTwoLines ? 2 : 1,
-                  onTap: _chipExpanded ? _collapseChip : _expandChip,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: chipTwoLines
+                        ? MediaQuery.sizeOf(context).width - 2 * _heroEdge
+                        : MediaQuery.sizeOf(context).width * 0.72,
+                  ),
+                  child: _LocationChip(
+                    area: area,
+                    loading: areaAsync.isLoading,
+                    expanded: _chipExpanded,
+                    nameMaxLines: chipTwoLines ? 2 : 1,
+                    onTap: _chipExpanded ? _collapseChip : _expandChip,
+                  ),
                 ),
               ),
             ],
@@ -678,7 +693,12 @@ class _LocationChip extends StatelessWidget {
                     top: AppSpacing.d8,
                     bottom: AppSpacing.d8,
                   ),
+                  // Hugs its content (visual defect 4): the row takes
+                  // only the width the label needs, and the label
+                  // ellipsizes (or wraps to two lines above 1.3x text
+                  // scale, #1764) when the 72% cap binds.
                   child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
                         Icons.location_on_rounded,
@@ -686,7 +706,7 @@ class _LocationChip extends StatelessWidget {
                         color: HomeGlass.chipText(dark),
                       ),
                       const SizedBox(width: AppSpacing.d8),
-                      Expanded(
+                      Flexible(
                         child: Text(
                           label,
                           maxLines: nameMaxLines,

@@ -561,3 +561,18 @@
 # belongs to the remainder customer; foreign-wallet and wrong-user credits
 # still never count.
 1401 requires 1234 1398
+
+# 1402 re-cuts #1626 (1299) above the 1401 high-water: drops production's
+# residue UNIQUE (product_id, unit_kind) on product_selling_units, which no
+# repository file creates, so the per-kind ladder 704 intends (several rungs
+# of one kind, duplicate rung refused by the partial indexes) can be stored.
+# 704 creates the table and the six per-kind indexes; 910 leaves the repaired
+# shape (kind_value_chk, unit_kind_chk) the postcheck reads.
+1402 requires 704 910
+
+# 1403 re-cuts #1661 (1306) and #1738 (1346): drops the narrow
+# (piece, kg) unit_kind check whose intersection with the seven-kind check
+# leaves 'piece' as the only storable kind, recording the dropped definition
+# in _1403_constraint_before for the rollback. Lands after 1402 in the
+# series; its guards read the seven-kind check and kind_value_chk 910 leaves.
+1403 requires 704 910

@@ -439,13 +439,13 @@ class _AssignmentsPanel extends ConsumerWidget {
                     assignmentsAsync!.isLoading &&
                     assignments.isEmpty
                 ? const Center(
-                      child: CircularProgressIndicator(
-                        // Fixed white card above: pin the spinner
-                        // to brandPurple (6.23:1 on white); the
-                        // dark theme foreground violet is 1.85:1.
-                        color: AppColors.brandPurple,
-                      ),
-                    )
+                    child: CircularProgressIndicator(
+                      // Fixed white card above: pin the spinner
+                      // to brandPurple (6.23:1 on white); the
+                      // dark theme foreground violet is 1.85:1.
+                      color: AppColors.brandPurple,
+                    ),
+                  )
                 : assignments.isEmpty
                 ? const Center(
                     child: Text(

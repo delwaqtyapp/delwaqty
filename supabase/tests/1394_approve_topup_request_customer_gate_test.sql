@@ -41,6 +41,22 @@
 
 BEGIN;
 
+-- The no-profile fixture (B4) is written here, at the top level, before
+-- anything else runs. A topup_requests row whose account_id has no
+-- public.users row cannot be inserted under the FK, so the fixture is
+-- written with replication triggers off for one statement - the state
+-- the guard's NULL branch exists for (an FK absent or rebuilt),
+-- modelled rather than assumed. SET LOCAL at the top level is the form
+-- this harness accepts (1273 writes its fixtures the same way); the
+-- set_config form inside a DO block is refused here with "permission
+-- denied to set parameter session_replication_role" (measured on this
+-- PR's first CI run, run 49473138735), so the fixture lives outside the
+-- B block and B reads these fixed ids.
+SET LOCAL session_replication_role = replica;
+INSERT INTO public.topup_requests(id, account_id, region_id, amount, currency, status, payment_method, transfer_reference) VALUES
+  ('13940000-0000-4000-8000-000000000002', '13940000-0000-4000-8000-000000000001', NULL, 47, 'EGP', 'pending', 'vodafone_cash', 't1394-n1');
+SET LOCAL session_replication_role = origin;
+
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
   PERFORM set_config('request.jwt.claims',
@@ -116,7 +132,7 @@ DECLARE
   u_driver    uuid := gen_random_uuid();
   u_noholder  uuid := gen_random_uuid();
   u_delegate  uuid := gen_random_uuid();
-  u_noprofile uuid := gen_random_uuid();
+  u_noprofile uuid := '13940000-0000-4000-8000-000000000001';
   v_root      uuid;
   req_cust    uuid := gen_random_uuid();
   req_cust2   uuid := gen_random_uuid();
@@ -127,7 +143,7 @@ DECLARE
   req_merch2  uuid := gen_random_uuid();
   req_drv     uuid := gen_random_uuid();
   req_self    uuid := gen_random_uuid();
-  req_noprof  uuid := gen_random_uuid();
+  req_noprof  uuid := '13940000-0000-4000-8000-000000000002';
   j           jsonb;
   n           int;
   v_bal       numeric;
@@ -147,13 +163,15 @@ BEGIN
     (u_noholder, u_noholder::text || '@example.invalid', 'admin',    'active'),
     (u_delegate, u_delegate::text || '@example.invalid', 'admin',    'active')
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, account_status = EXCLUDED.account_status;
-  -- u_noprofile deliberately gets no auth row and no profile row. The
-  -- account_id foreign key makes a profile-less request uninsertable
-  -- under normal triggers, so the fixture is written with replication
-  -- triggers off for one statement - the state the guard's NULL branch
-  -- exists for (an FK absent or rebuilt), modelled rather than assumed.
+  -- u_noprofile deliberately gets no auth row and no profile row; its
+  -- request was written at the top of this file under replica mode
+  -- (see there). Prove both halves here, so B4 cannot pass vacuously:
+  -- no profile row, and the fixture request present and pending.
   SELECT count(*) INTO n FROM public.users WHERE id = u_noprofile;
   ASSERT n = 0, 'B: the no-profile fixture has a profile row';
+  ASSERT EXISTS (SELECT 1 FROM public.topup_requests
+                  WHERE id = req_noprof AND account_id = u_noprofile AND status = 'pending'),
+    'B: the no-profile fixture request is missing - B4 would prove nothing';
 
   -- Delegate plumbing, the 687 shape: a region-less request scopes to
   -- the earliest root, so the grant and the assignment sit there.
@@ -179,10 +197,6 @@ BEGIN
     (req_merch2, u_merchant, NULL, 75, 'EGP', 'pending',  'vodafone_cash', 't1394-m2'),
     (req_drv,    u_driver,   NULL, 65, 'EGP', 'pending',  'vodafone_cash', 't1394-d1'),
     (req_self,   u_owner,    NULL, 10, 'EGP', 'pending',  'vodafone_cash', 't1394-s1');
-  PERFORM set_config('session_replication_role', 'replica', true);
-  INSERT INTO public.topup_requests(id, account_id, region_id, amount, currency, status, payment_method, transfer_reference) VALUES
-    (req_noprof, u_noprofile, NULL, 47, 'EGP', 'pending', 'vodafone_cash', 't1394-n1');
-  PERFORM set_config('session_replication_role', 'origin', true);
 
   -- B1: the owner approving a customer request is refused, and nothing moves.
   PERFORM pg_temp.as_user(u_owner);

@@ -937,12 +937,16 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
   if [ ! -r "$script" ]; then echo "REFUSED: $script is not readable, so the registry it reads cannot be checked"; return 1; fi
 
   gjob=$(job_block "$wf" gate)
+  # The reads below take the captured block on a herestring, never printf | grep: grep -q exits
+  # at its first match and grep -c counts only what arrived, so a writer cut off by SIGPIPE under
+  # pipefail reads as "no match" or as a smaller count - a false refusal on zaa2 and a false pass
+  # on zad, both measured 2026-12-15. Same lesson as is_money above: capture first, then test.
   if [ -z "$gjob" ]; then
     echo "REFUSED: $wf has no 'gate' job, so there is nothing whose checkout can be pinned"; bad=1
-  elif ! printf '%s\n' "$gjob" | grep -q 'check-runs'; then
+  elif ! grep -q 'check-runs' <<<"$gjob"; then
     echo "REFUSED: the 'gate' job in $wf does not write a check run, so it is not the job that sets the verdict. This would be pinning a job that decides nothing"; bad=1
   else
-    nco=$(printf '%s\n' "$gjob" | grep -cE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*actions/checkout@' || true)
+    nco=$(grep -cE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*actions/checkout@' <<<"$gjob" || true)
     if [ "${nco:-0}" -ne 1 ]; then
       echo "REFUSED: the 'gate' job in $wf has ${nco:-0} actions/checkout steps. A second checkout is a second tree, and the registry is read from whichever tree the job runs in"; bad=1
     fi
@@ -957,22 +961,22 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
     # run was re-triggered, the run started and completed success, and it published nothing, because
     # its base predates the placeholder rule. The assertion was so literal that the freeze read as
     # intent. The invariant is what was meant; the literal was one way of reaching it.
-    nref_base=$(printf '%s\n' "$gjob" | grep -cE '^[[:space:]]+ref:[[:space:]]*\$\{\{[[:space:]]*steps\.base\.outputs\.sha[[:space:]]*\}\}[[:space:]]*$' || true)
-    nref_default=$(printf '%s\n' "$gjob" | grep -cE '^[[:space:]]+ref:[[:space:]]*\$\{\{[[:space:]]*github\.event\.repository\.default_branch[[:space:]]*\}\}[[:space:]]*$' || true)
+    nref_base=$(grep -cE '^[[:space:]]+ref:[[:space:]]*\$\{\{[[:space:]]*steps\.base\.outputs\.sha[[:space:]]*\}\}[[:space:]]*$' <<<"$gjob" || true)
+    nref_default=$(grep -cE '^[[:space:]]+ref:[[:space:]]*\$\{\{[[:space:]]*github\.event\.repository\.default_branch[[:space:]]*\}\}[[:space:]]*$' <<<"$gjob" || true)
     if [ "$(( ${nref_base:-0} + ${nref_default:-0} ))" -ne 1 ]; then
       echo "REFUSED: the checkout in the 'gate' job of $wf pins neither ref: \${{ steps.base.outputs.sha }} nor ref: \${{ github.event.repository.default_branch }}. The code judging a pull request has to come from a commit the pull request cannot write to, and those are the two ways this file may reach one"; bad=1
     fi
     if [ "${nref_base:-0}" -eq 1 ]; then
       # The ref is pinned to an output, so the output is what matters. A step that resolves the base
       # from a head makes the pinned ref a checkout of the head, with every rule above still satisfied.
-      base=$(printf '%s\n' "$gjob" | awk '/id:[[:space:]]*base[[:space:]]*$/{f=1} f&&/^      - /{exit} f{print}')
+      base=$(awk '/id:[[:space:]]*base[[:space:]]*$/{f=1} f&&/^      - /{exit} f{print}' <<<"$gjob")
       if [ -z "$base" ]; then
         echo "REFUSED: the 'gate' job in $wf pins the base output and has no step with id: base, so the ref it checks out is an output nothing produces"; bad=1
       else
-        if ! printf '%s\n' "$base" | grep -q '\.base\.sha'; then
+        if ! grep -q '\.base\.sha' <<<"$base"; then
           echo "REFUSED: the step that resolves the base in $wf does not read .base.sha, so what it resolves is not the base"; bad=1
         fi
-        if printf '%s\n' "$base" | grep -qE '\.head\.sha|pull_request\.head'; then
+        if grep -qE '\.head\.sha|pull_request\.head' <<<"$base"; then
           echo "REFUSED: the step that resolves the base in $wf reads a head. The checkout is pinned to this step's output, so a base resolved from a head is a checkout of the head"; bad=1
         fi
       fi
@@ -981,12 +985,12 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
 
   # No ref anywhere in the file may be a head. Comments are stripped first: a note about the head
   # sha is not a checkout of it.
-  if sed 's/#.*//' "$wf" | grep -qE '^[[:space:]]+ref:.*(pull_request\.head\.sha|pull_request\.merge_commit_sha|github\.head_ref|refs/pull/|github\.sha[^a-z])'; then
+  if grep -qE '^[[:space:]]+ref:.*(pull_request\.head\.sha|pull_request\.merge_commit_sha|github\.head_ref|refs/pull/|github\.sha[^a-z])' <<<"$(sed 's/#.*//' "$wf")"; then
     echo "REFUSED: $wf checks out a pull request head in a ref:. The tree that judges a pull request must not be the pull request's own"; bad=1
   fi
 
   rjob=$(job_block "$wf" verdict-report-on-comment)
-  if printf '%s\n' "$rjob" | grep -q 'check-runs'; then
+  if grep -q 'check-runs' <<<"$rjob"; then
     echo "REFUSED: the report job in $wf writes a check run. It checks out the default branch, so it must not be able to set the verdict"; bad=1
   fi
 

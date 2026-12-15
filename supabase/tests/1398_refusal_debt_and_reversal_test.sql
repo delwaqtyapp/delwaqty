@@ -751,7 +751,17 @@ $rep$, 'after release, the repeat tap answers paid, not held');
 -- RESET ROLE first: earlier sections borrow a role through set_config, and the
 -- migration's DDL must run as the owner or it fails on a privilege error that would
 -- read as the re-apply being refused.
+-- The chain does not end at this file: 1401 widened _order_refund_credited past
+-- the body this file leaves (P1, 682/af5c97a0) to P2 (1054/81d39449), and this
+-- file's guard accepts only its pre-image or P1, so a bare second apply on the
+-- chain's end state is refused by name - correctly, because that state is not
+-- this file's to patch. What is asserted here is that a second apply is a no-op
+-- on this file's own post-state, so 1401 is rolled back first (its rollback
+-- reads P2 and restores P1) and re-applied after the assertions below: the
+-- chain is restored in numeric order, 1398 then 1401, before the sections
+-- that read the widened helper.
 RESET ROLE;
+\i supabase/rollback/1401_order_refund_credited_counts_remainders_rollback.sql
 CREATE TEMP TABLE _reapply_before AS
 SELECT (SELECT md5(prosrc) FROM pg_proc
          WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure) AS body_md5,
@@ -793,6 +803,10 @@ SELECT is((SELECT count(*) FROM public.platform_borne_refusal_costs), (SELECT co
   'a second apply records no platform cost');
 SELECT is((SELECT count(*) FROM public.driver_earnings), (SELECT earnings FROM _reapply_before),
   'a second apply pays the captain nothing and takes nothing back');
+
+-- Restore the chain in numeric order: 1401 widens the helper back to P2, the
+-- state the partial-refund sections below were written against.
+\i supabase/migrations/1401_order_refund_credited_counts_remainders.sql
 
 -- 85/100 was already refunded on the canonical order UUID. Use the real
 -- wallet writer to seed that credit, then report as the authenticated captain.

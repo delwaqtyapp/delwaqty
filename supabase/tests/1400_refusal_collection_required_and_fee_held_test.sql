@@ -71,9 +71,11 @@ BEGIN
            (r3, d1, o3, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r4, d1, o4, 'inTrip', 30.0, 31.0, 30.1, 31.1);
   -- the collected branch needs a commission rate or it refuses with
-  -- COMMISSION_RATE_MISSING, so the fixture states the rate it is testing against
-  INSERT INTO public.commission_rules(entity_type, entity_key, rate, is_active, effective_from)
-    VALUES ('account', cap::text, 0.10, true, CURRENT_DATE);
+  -- COMMISSION_RATE_MISSING, so the fixture states the rate it is testing against:
+  -- a per-captain account override keyed 'driver:<user id>' at 10 (percent, the
+  -- scale _resolve_commission_rate reads), the shape 1338's section 6b seeds
+  INSERT INTO public.commission_rules(entity_type, entity_key, rate, currency, effective_from, is_active)
+    VALUES ('account', 'driver:' || cap::text, 10, 'EGP', CURRENT_DATE - 30, true);
   -- the settlement permission the release door and the held-fee read both require
   INSERT INTO public.financial_permissions(user_id, permission, granted_by)
     VALUES (fin, 'reverse_captain_compensation', own);
@@ -214,10 +216,12 @@ SELECT is((SELECT amount FROM public.driver_earnings
   13.50::numeric, 'the collected branch still books the fee less commission as the net earning');
 
 -- ── a reason with no cash position is refused and closes nothing ──
-SELECT throws_ok(
+-- throws_like, not throws_ok: throws_ok's third argument is the expected error
+-- message, so passing the title there compares the title against the message
+SELECT throws_like(
   format('SELECT public.captain_report_customer_refused(%L::uuid, %L, %L::text)',
          (SELECT o4 FROM _t1400), 'no collection answer', 'not at the door'),
-  'P0001', 'the reason-only route refuses');
+  'COLLECTION_REQUIRED:%', 'the reason-only route refuses');
 
 SELECT lives_ok($t$
 DO $f$
@@ -246,10 +250,10 @@ SELECT is((SELECT count(*) FROM public.delivery_incidents WHERE order_id = (SELE
 -- position is resolved to text and reaches the refusing route. A SQL caller who writes a
 -- bare string here gets a refusal that is correct and unexpected; the test says so out
 -- loud so the next reader finds the rule instead of the bug report.
-SELECT throws_ok(
+SELECT throws_like(
   format('SELECT public.captain_report_customer_refused(%L::uuid, %L, %L)',
          (SELECT o4 FROM _t1400), 'bare string', 'not at the door'),
-  'P0001', 'a bare string literal in the third position reaches the refusing route');
+  'COLLECTION_REQUIRED:%', 'a bare string literal in the third position reaches the refusing route');
 
 SELECT lives_ok($t$
 DO $f$

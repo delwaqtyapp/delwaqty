@@ -482,6 +482,7 @@
   "percentageOff": "خصم {value}%",
   "fixedOff": "خصم {amount} {currency}",
   "deliveryZones": "مناطق التوصيل",
+  "deliveryAvailableFeeAtCheckout": "التوصيل متاح لهذا المحل — رسوم التوصيل ووقته يظهران عند إتمام الطلب",
   "deliversTo": "يوصل إلى",
   "zoneDeliveryFee": "التوصيل: {fee} {currency}",
   "zoneMinOrder": "الحد الأدنى: {amount} {currency}",

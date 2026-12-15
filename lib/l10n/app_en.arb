@@ -501,6 +501,7 @@
   "percentageOff": "{value}% off",
   "fixedOff": "{amount} {currency} off",
   "deliveryZones": "Delivery Zones",
+  "deliveryAvailableFeeAtCheckout": "Delivery is available for this store — the delivery fee and time are shown at checkout",
   "deliversTo": "Delivers to",
   "zoneDeliveryFee": "Delivery: {fee} {currency}",
   "zoneMinOrder": "Min. order: {amount} {currency}",

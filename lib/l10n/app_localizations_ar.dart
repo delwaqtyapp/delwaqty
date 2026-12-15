@@ -1437,6 +1437,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get deliveryZones => 'مناطق التوصيل';
 
   @override
+  String get deliveryAvailableFeeAtCheckout =>
+      'التوصيل متاح لهذا المحل — رسوم التوصيل ووقته يظهران عند إتمام الطلب';
+
+  @override
   String get deliversTo => 'يوصل إلى';
 
   @override

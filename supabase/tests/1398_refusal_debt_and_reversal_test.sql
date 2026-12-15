@@ -750,7 +750,7 @@ $f$;
 $held$, 'the gate holds the fee on a stale fix: the refusal is recorded, the reason is stamped, no earnings are posted');
 SELECT is((SELECT refusal_fee_collection FROM public.delivery_incidents i, _t912 t
             WHERE i.order_id = t.o_invalid AND i.kind = 'customer_refused'),
-  'unrecorded', 'a held fee is the unrecorded collection, which is the state an admin works');
+  'not_collected', 'a held fee carries the collection answer the captain gave, which is the state an admin works');
 SELECT lives_ok($t$
 DO $f$ BEGIN
   UPDATE public.driver_locations SET latitude = 30.15, updated_at = now() WHERE driver_id = (SELECT d1 FROM _t912);

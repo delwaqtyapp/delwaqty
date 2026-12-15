@@ -134,8 +134,8 @@ DECLARE
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public.captain_report_customer_refused(uuid,text,text,boolean)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM 'a2a3a874bfb4a68758a9f4968d66af54' OR v_len IS DISTINCT FROM 6183 THEN
-    RAISE EXCEPTION '1398 rollback: the four-argument report is % / %, not the body 1398 wrote (6183/a2a3a874bfb4a68758a9f4968d66af54); refusing to drop it', v_len, v_md5;
+  IF v_md5 IS DISTINCT FROM '029fe79dd9588d42a49060355d35991d' OR v_len IS DISTINCT FROM 6166 THEN
+    RAISE EXCEPTION '1398 rollback: the four-argument report is % / %, not the body 1398 wrote (6166/029fe79dd9588d42a49060355d35991d); refusing to drop it', v_len, v_md5;
   END IF;
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public._merchant_fault_refund(uuid)'::regprocedure;

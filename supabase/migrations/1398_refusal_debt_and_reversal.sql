@@ -1424,7 +1424,7 @@ DECLARE
   v_held boolean := false;
   v_duplicate boolean := false;
   v_stamped boolean := false;
-  v_stamped_rows integer := 0;
+  v_stamped_id uuid;
 BEGIN
   -- A missing reason is not a reason to lose a fee, and this is the header's rule
   -- rather than a convenience: the rule must never charge anyone by omission, and the
@@ -1487,9 +1487,9 @@ BEGIN
   -- this same call instead of being skipped as a repeat.
   UPDATE public.delivery_incidents
      SET refusal_reason_code = v_reason
-   WHERE id = v_incident AND refusal_reason_code IS NULL;
-  GET DIAGNOSTICS v_stamped_rows = ROW_COUNT;
-  v_stamped := v_stamped_rows > 0 AND v_reason IS NOT NULL;
+   WHERE id = v_incident AND refusal_reason_code IS NULL
+  RETURNING id INTO v_stamped_id;
+  v_stamped := v_stamped_id IS NOT NULL AND v_reason IS NOT NULL;
 
   -- The collection answer is recorded even when the earning is held. The held
   -- path delegates to the two-argument route, which can only write

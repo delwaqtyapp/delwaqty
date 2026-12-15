@@ -81,7 +81,7 @@ SET LOCAL lock_timeout = '10s';
 -- the old text reproduces the old body byte for byte. That last one is the proof that a splice
 -- touched nothing else, which is what protects 1344's comparisons in
 -- captain_confirm_delivery_code and the later bodies in every other function here.
-CREATE FUNCTION pg_temp._1388_splice(p_sig text, p_old text, p_new text, p_need text,
+CREATE OR REPLACE FUNCTION pg_temp._1388_splice(p_sig text, p_old text, p_new text, p_need text,
                                      p_skip text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql AS $splice1388$
 DECLARE

@@ -230,7 +230,6 @@ BEGIN
   IF v_role IS NULL OR v_role = 'customer' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'TOPUP_DISABLED');
   END IF;
-
 $r$, '');
   EXECUTE v_def;
   SELECT p.prosrc INTO v_src FROM pg_proc p

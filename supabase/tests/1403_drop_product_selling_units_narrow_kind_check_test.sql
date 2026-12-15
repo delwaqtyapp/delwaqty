@@ -58,13 +58,13 @@ CREATE TABLE t1403.psu (
 -- 1-2. RED: weight and money are refused by the narrow check, by name.
 SELECT throws_ok(
   $$INSERT INTO t1403.psu (product_id, unit_kind, grams) VALUES (1, 'weight', 250)$$,
-  '23514', 'violates check constraint "product_selling_units_unit_kind_check"',
+  '23514', 'new row for relation "psu" violates check constraint "product_selling_units_unit_kind_check"',
   'RED: a weight rung is refused by the narrow (piece, kg) check'
 );
 
 SELECT throws_ok(
   $$INSERT INTO t1403.psu (product_id, unit_kind, amount_egp) VALUES (1, 'money', 10)$$,
-  '23514', 'violates check constraint "product_selling_units_unit_kind_check"',
+  '23514', 'new row for relation "psu" violates check constraint "product_selling_units_unit_kind_check"',
   'RED: a money rung is refused by the narrow (piece, kg) check'
 );
 
@@ -92,7 +92,7 @@ SELECT throws_ok(
 
 SELECT throws_ok(
   $$INSERT INTO t1403.psu (product_id, unit_kind, grams) VALUES (1, 'weight', 300)$$,
-  '23514', 'violates check constraint "product_selling_units_weight_ladder_chk"',
+  '23514', 'new row for relation "psu" violates check constraint "product_selling_units_weight_ladder_chk"',
   'an off-ladder weight (300 g) stays refused by the weight ladder'
 );
 

@@ -32,7 +32,7 @@
 DO $r$
 DECLARE
   v_definition text;
-  v_exists     boolean;
+  v_present    text;
   v_offenders  bigint;
   v_kinds      text;
 BEGIN
@@ -50,14 +50,25 @@ BEGIN
     RAISE NOTICE '1403 rollback: no recorded definition; restoring the pinned one: %', v_definition;
   END IF;
 
-  SELECT EXISTS (
-    SELECT 1 FROM pg_catalog.pg_constraint c
-     WHERE c.conrelid = 'public.product_selling_units'::regclass
-       AND c.conname  = 'product_selling_units_unit_kind_check'
-  ) INTO v_exists;
+  SELECT pg_catalog.pg_get_constraintdef(c.oid)
+    INTO v_present
+    FROM pg_catalog.pg_constraint c
+   WHERE c.conrelid = 'public.product_selling_units'::regclass
+     AND c.conname  = 'product_selling_units_unit_kind_check';
 
-  IF v_exists THEN
-    RAISE NOTICE '1403 rollback: product_selling_units_unit_kind_check is already present; nothing to restore.';
+  IF v_present IS NOT NULL THEN
+    -- Already present is only "nothing to restore" when what stands is
+    -- the shape this rollback would have restored. A present constraint
+    -- with a different definition is drift wearing the rollback's name:
+    -- reporting success here would drop the backup evidence below and
+    -- leave a shape nobody measured standing as if restored.
+    IF v_present <> v_definition THEN
+      RAISE EXCEPTION USING
+        ERRCODE = '55000',
+        MESSAGE = pg_catalog.format('1403 rollback: product_selling_units_unit_kind_check is present but carries definition %s, not the recorded definition %s this rollback restores. Refusing to report success over a shape nobody measured.', v_present, v_definition),
+        HINT = 'Read the catalog and public._1403_constraint_before, decide which measured shape this database should carry, and record that decision before re-running. The backup table is left in place.';
+    END IF;
+    RAISE NOTICE '1403 rollback: product_selling_units_unit_kind_check is already present with the recorded definition; nothing to restore.';
     RETURN;
   END IF;
 
@@ -108,10 +119,14 @@ BEGIN
     SELECT 1 FROM pg_catalog.pg_constraint c
      WHERE c.conrelid = 'public.product_selling_units'::regclass
        AND c.conname  = 'product_selling_units_unit_kind_check'
+       AND pg_catalog.pg_get_constraintdef(c.oid) IN (
+         'CHECK ((unit_kind = ANY (ARRAY[''piece''::text, ''kg''::text])))',
+         'CHECK ((unit_kind = ANY (ARRAY[''weight''::text, ''money''::text, ''bundle''::text, ''piece''::text, ''pack''::text, ''carton''::text, ''liter''::text])))'
+       )
   ) THEN
     RAISE EXCEPTION USING
       ERRCODE = '55000',
-      MESSAGE = '1403 rollback postcheck: product_selling_units_unit_kind_check is not on the table after the restore. The rollback did not do what it says it did.',
+      MESSAGE = '1403 rollback postcheck: product_selling_units_unit_kind_check is not on the table with a measured definition after the restore. The rollback did not do what it says it did.',
       HINT = 'The likely cause is a search_path that resolved a different product_selling_units, or a role that cannot alter the table. Do not report this rollback as run.';
   END IF;
   IF EXISTS (

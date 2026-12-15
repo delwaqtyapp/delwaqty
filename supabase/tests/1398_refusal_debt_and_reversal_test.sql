@@ -706,10 +706,16 @@ SELECT is(public._refusal_fee_at_door((SELECT d1 FROM _t912), (SELECT r_paid FRO
 -- captain's repeat tap afterwards must read paid: 1386's flags read only
 -- the collection record, which stays 'unrecorded' (nobody answered at the
 -- door), so 1398's splice teaches the repeat answer to read the ledger.
+-- The incident id is captured before the role switch: authenticated holds no
+-- SELECT on delivery_incidents, so reading it inside the assertion below dies
+-- with permission denied instead of testing the release door.
+CREATE TEMP TABLE zz1398_held_inc AS
+SELECT i.id FROM public.delivery_incidents i, _t912 t WHERE i.order_id = t.o_invalid;
+GRANT SELECT ON zz1398_held_inc TO authenticated;
 SELECT set_config('request.jwt.claim.sub', (SELECT fin FROM _t912)::text, true);
 SELECT set_config('role', 'authenticated', true);
 SELECT is(public.admin_release_held_refusal_fee(
-            (SELECT i.id FROM public.delivery_incidents i, _t912 t WHERE i.order_id = t.o_invalid)) ->> 'ok',
+            (SELECT id FROM zz1398_held_inc)) ->> 'ok',
   'true', 'the finance admin releases the held fee');
 SELECT set_config('role', 'postgres', true);
 SELECT is((SELECT e.amount FROM public.driver_earnings e, _t912 t WHERE e.order_id = t.o_invalid),

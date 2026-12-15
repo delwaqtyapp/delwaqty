@@ -37,6 +37,7 @@ DO $f$
 DECLARE
   cap uuid := gen_random_uuid(); oth uuid := gen_random_uuid();
   cu  uuid := gen_random_uuid(); fin uuid := gen_random_uuid();
+  own uuid := gen_random_uuid();
   m1  uuid := gen_random_uuid(); d1 uuid := gen_random_uuid();
   r1 uuid := gen_random_uuid(); r2 uuid := gen_random_uuid();
   r3 uuid := gen_random_uuid(); r4 uuid := gen_random_uuid();
@@ -45,12 +46,13 @@ DECLARE
   v_region uuid;
 BEGIN
   INSERT INTO auth.users(id, email)
-    SELECT g, g::text || '@example.invalid' FROM unnest(ARRAY[cap, cu, fin]) g
+    SELECT g, g::text || '@example.invalid' FROM unnest(ARRAY[cap, cu, fin, own]) g
     ON CONFLICT (id) DO NOTHING;
   INSERT INTO public.users(id, email, full_name, role) VALUES
     (cap, cap::text||'@example.invalid', 'Held Fee Captain', 'driver'),
     (cu,  cu::text||'@example.invalid',  'Refusing Customer', 'customer'),
-    (fin, fin::text||'@example.invalid', 'Finance Staff', 'admin')
+    (fin, fin::text||'@example.invalid', 'Finance Staff', 'admin'),
+    (own, own::text||'@example.invalid', 'Owner', 'owner')
     ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
     VALUES (m1, cap, 'Held Fee Shop', 15, 20, 'active', true);
@@ -74,14 +76,16 @@ BEGIN
     VALUES ('account', cap::text, 0.10, true, CURRENT_DATE);
   -- the settlement permission the release door and the held-fee read both require
   INSERT INTO public.financial_permissions(user_id, permission, granted_by)
-    VALUES (fin, 'reverse_captain_compensation', fin);
+    VALUES (fin, 'reverse_captain_compensation', own);
   -- 675's scope: an admin sees a customer only inside an assigned region, so
   -- the fixture states the region it is testing against
   v_region := gen_random_uuid();
   INSERT INTO public.regions(id, code, name_ar, type) VALUES (v_region, 'fx1400-' || v_region::text, 'منطقة اختبار', 'city');
   UPDATE public.users SET region_id = v_region WHERE id = cu;
-  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (fin, fin, true);
-  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by) VALUES (fin, v_region, 'descendants', fin);
+  -- admin_management_no_self forbids an admin supervising himself, so the
+  -- supervisor (and the grant/assignment author) is the owner, as in 1398's suite
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (fin, own, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by) VALUES (fin, v_region, 'descendants', own);
   INSERT INTO public.user_region_preferences(user_id, region_id, source) VALUES (cu, v_region, 'verified');
   INSERT INTO _t1400 VALUES (cap, oth, cu, fin, m1, d1, r1, r2, r3, r4, o1, o2, o3, o4, NULL);
 END

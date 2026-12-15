@@ -519,3 +519,13 @@
 # catches. Number issued by the acting DB keeper 2026-12-15 (#1933
 # comment 7733162555).
 1396 requires 1355 1366 1382
+
+# 1397 re-cuts 1344 (PR #1785) above the 1396 high-water: five bare <>
+# comparisons against the nullable orders.driver_id, delivery_batches.driver_id
+# and orders.delivery_code columns become IS DISTINCT FROM, spliced on the
+# dual-sourced pre-images (production and the 749/896/907/1171/1175/1286/1388
+# chain agree byte-identically at 7919d110), with pinned post-images, a removal
+# proof per splice, and a schema-wide ratchet test whose scan also resolves
+# INTO rowtype targets. Number issued by the acting DB keeper 2026-12-15
+# (#1933 comment 7733293421).
+1397 requires 749 896 907 1171 1175 1286 1388

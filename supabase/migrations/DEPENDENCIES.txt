@@ -584,3 +584,11 @@
 # ack/escalation columns both widenings preserve. Number issued by the
 # acting DB keeper 2026-12-15 (issue #1933, comment 7743074936).
 1404 requires 1338 1339 1384
+
+# 1405 re-derives #1732/#1800 (1333): the obligation row is locked before
+# the queue row in both admin cash doors, so no pair of doors can deadlock
+# on the same two rows. 1174 leaves the three doors, 1289 the resolve
+# body's carry splices this file's pre-image pins, and 1324 the settle
+# body's carry refusal its splice preserves. Number issued by the acting
+# DB keeper 2026-12-15 (issue #1933, comment 7743910311).
+1405 requires 1174 1289 1324

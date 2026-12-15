@@ -499,3 +499,13 @@
 # shut table door in its postcheck. Number issued by the acting DB keeper
 # 2026-12-15 (#1933 comment 7724654283).
 1394 requires 410 687 1380
+
+# 1395 re-cuts 1122 (PR #1781) above the 1394 high-water: the confirmed-first
+# captain and the merchant can both report a stuck handoff, the follow-up list
+# announces itself to both audiences, and the owner cannot close over an open
+# goods obligation. The carrier splices the three bodies 533 and 907 install,
+# pinned on the dual-sourced pre-images (production and the 533+907 chain agree
+# byte-identically at 1feecb1a), and the sweep notifies through 489's
+# _notify_user, whose idempotency key makes a repeat sweep a no-op. Number
+# issued by the acting DB keeper 2026-12-15 (#1933 comment 7729442133).
+1395 requires 489 533 907

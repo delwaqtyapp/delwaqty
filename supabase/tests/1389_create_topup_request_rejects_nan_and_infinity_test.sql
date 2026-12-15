@@ -45,10 +45,16 @@ BEGIN
     '1389: the one-line guard is in the body after the chain';
 
   INSERT INTO auth.users(id,email) VALUES (m, m::text || '@example.invalid'), (c, c::text || '@example.invalid');
+  -- The signup trigger may already have written these profile rows with its own
+  -- default role; the roles this test claims have to be the roles stored, so the
+  -- conflict updates instead of keeping whatever the trigger wrote.
   INSERT INTO public.users(id,email,role) SELECT id, email, 'merchant' FROM auth.users WHERE id = m
-  ON CONFLICT (id) DO NOTHING;
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.users(id,email,role) SELECT id, email, 'customer' FROM auth.users WHERE id = c
-  ON CONFLICT (id) DO NOTHING;
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  ASSERT (SELECT role FROM public.users WHERE id = m) = 'merchant'
+     AND (SELECT role FROM public.users WHERE id = c) = 'customer',
+    '1389: the seeded profile roles are not the roles this test claims, so the payer/customer answers below would prove nothing';
 
   -- Payer path: NaN and both infinities refused as amounts, no row written.
   PERFORM pg_temp.as_user(m);
@@ -137,7 +143,9 @@ BEGIN
 
   INSERT INTO auth.users(id,email) VALUES (m, m::text || '@example.invalid');
   INSERT INTO public.users(id,email,role) SELECT id, email, 'merchant' FROM auth.users WHERE id = m
-  ON CONFLICT (id) DO NOTHING;
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  ASSERT (SELECT role FROM public.users WHERE id = m) = 'merchant',
+    '1389: the seeded merchant role is not stored, so the red world below would be refused for the wrong reason';
   PERFORM pg_temp.as_user(m);
   j := public.create_topup_request('NaN'::numeric);
   SELECT count(*) INTO n FROM public.topup_requests WHERE account_id = m;

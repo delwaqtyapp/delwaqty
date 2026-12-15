@@ -57,6 +57,8 @@ BEGIN
     '1390: account_day_totals does not read order_direct_payments - 851''s view was installed over 919''s final';
   ASSERT position('direct_added' in (SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure('public.my_day_movement(text,uuid,date)'))) > 0,
     '1390: my_day_movement does not report direct_added - 851''s body was installed over 919''s final';
+  ASSERT position('refusal_fee' in pg_get_viewdef('public.account_day_totals'::regclass)) > 0,
+    '1390: account_day_totals does not mark a collected refusal_fee in hand - 1285''s view was installed over 1339''s final';
   ASSERT to_regprocedure('public._pay_shop_cancel_compensation(uuid)') IS NOT NULL,
     '1390: the shop-cancel compensation function is missing';
 
@@ -138,11 +140,13 @@ BEGIN
   SELECT count(*) INTO v_bad FROM (
     SELECT src, n, total FROM zz1390_pre
     EXCEPT
-    SELECT 'merchant_ledger', count(*), COALESCE(sum(amount),0) FROM public.merchant_ledger
-    UNION ALL SELECT 'merchant_cash_ledger', count(*), COALESCE(sum(amount),0) FROM public.merchant_cash_ledger
-    UNION ALL SELECT 'merchant_commission_ledger', count(*), COALESCE(sum(amount),0) FROM public.merchant_commission_ledger
-    UNION ALL SELECT 'driver_earnings', count(*), COALESCE(sum(amount),0) FROM public.driver_earnings
-    UNION ALL SELECT 'driver_commission_ledger', count(*), COALESCE(sum(amount),0) FROM public.driver_commission_ledger
+    SELECT src, n, total FROM (
+      SELECT 'merchant_ledger'::text AS src, count(*)::bigint AS n, COALESCE(sum(amount),0)::numeric AS total FROM public.merchant_ledger
+      UNION ALL SELECT 'merchant_cash_ledger', count(*), COALESCE(sum(amount),0) FROM public.merchant_cash_ledger
+      UNION ALL SELECT 'merchant_commission_ledger', count(*), COALESCE(sum(amount),0) FROM public.merchant_commission_ledger
+      UNION ALL SELECT 'driver_earnings', count(*), COALESCE(sum(amount),0) FROM public.driver_earnings
+      UNION ALL SELECT 'driver_commission_ledger', count(*), COALESCE(sum(amount),0) FROM public.driver_commission_ledger
+    ) post
   ) d;
   ASSERT v_bad = 0,
     format('1390: %s ledger(s) changed row count or total while the carrier rebuilt the buckets', v_bad);
@@ -212,6 +216,8 @@ BEGIN
     '1390: the carrier did not restore the 919 final my_day_movement body over 851''s';
   ASSERT position('order_direct_payments' in pg_get_viewdef('public.account_day_totals'::regclass)) > 0,
     '1390: account_day_totals lost order_direct_payments after the carrier';
+  ASSERT position('refusal_fee' in pg_get_viewdef('public.account_day_totals'::regclass)) > 0,
+    '1390: account_day_totals lost the refusal_fee in_hand rule after the carrier';
 END $green1390$;
 
 -- ── and the third run, which has to change nothing ──────────────────────────
@@ -232,11 +238,13 @@ BEGIN
   SELECT count(*) INTO v_bad FROM (
     SELECT src, n, total FROM zz1390_before
     EXCEPT
-    SELECT 'merchant_ledger', count(*), COALESCE(sum(amount),0) FROM public.merchant_ledger
-    UNION ALL SELECT 'merchant_cash_ledger', count(*), COALESCE(sum(amount),0) FROM public.merchant_cash_ledger
-    UNION ALL SELECT 'merchant_commission_ledger', count(*), COALESCE(sum(amount),0) FROM public.merchant_commission_ledger
-    UNION ALL SELECT 'driver_earnings', count(*), COALESCE(sum(amount),0) FROM public.driver_earnings
-    UNION ALL SELECT 'driver_commission_ledger', count(*), COALESCE(sum(amount),0) FROM public.driver_commission_ledger
+    SELECT src, n, total FROM (
+      SELECT 'merchant_ledger'::text AS src, count(*)::bigint AS n, COALESCE(sum(amount),0)::numeric AS total FROM public.merchant_ledger
+      UNION ALL SELECT 'merchant_cash_ledger', count(*), COALESCE(sum(amount),0) FROM public.merchant_cash_ledger
+      UNION ALL SELECT 'merchant_commission_ledger', count(*), COALESCE(sum(amount),0) FROM public.merchant_commission_ledger
+      UNION ALL SELECT 'driver_earnings', count(*), COALESCE(sum(amount),0) FROM public.driver_earnings
+      UNION ALL SELECT 'driver_commission_ledger', count(*), COALESCE(sum(amount),0) FROM public.driver_commission_ledger
+    ) post
   ) d;
   ASSERT v_bad = 0, format('1390: re-applying the carrier changed %s ledger(s)', v_bad);
 

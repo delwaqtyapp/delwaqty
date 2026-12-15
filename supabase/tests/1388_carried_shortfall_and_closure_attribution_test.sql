@@ -87,7 +87,8 @@ END $w1$;
 
 -- the delivery-code body as the chain leaves it, to be compared with itself later
 CREATE TEMP TABLE zz1388_code ON COMMIT DROP AS
-SELECT pg_get_functiondef('public.captain_confirm_delivery_code(uuid,text)'::regprocedure) AS def;
+SELECT prosrc AS def FROM pg_proc
+ WHERE oid = 'public.captain_confirm_delivery_code(uuid,text)'::regprocedure;
 
 -- ── world 2: production's shape, built by running the carrier's own rollback ──
 \i supabase/rollback/1388_carried_shortfall_and_closure_attribution_rollback.sql
@@ -226,20 +227,22 @@ BEGIN
   SELECT count(*) INTO v_bad FROM (
     SELECT f, body FROM zz1388_bodies
     EXCEPT
-    SELECT 'delivery_code', prosrc FROM pg_proc
-      WHERE oid = 'public.captain_confirm_delivery_code(uuid,text)'::regprocedure
-    UNION ALL SELECT 'remittance_qr', prosrc FROM pg_proc
-      WHERE oid = 'public.captain_confirm_remittance_qr(text)'::regprocedure
-    UNION ALL SELECT 'resolve_dispute', prosrc FROM pg_proc
-      WHERE oid = 'public.admin_resolve_cash_dispute(uuid,boolean,text)'::regprocedure
-    UNION ALL SELECT 'stop_remittance', prosrc FROM pg_proc
-      WHERE oid = 'public.merchant_stop_remittance(uuid,numeric,text,text,uuid)'::regprocedure
-    UNION ALL SELECT 'confirm_settlement', prosrc FROM pg_proc
-      WHERE oid = 'public.driver_confirm_settlement(uuid,text)'::regprocedure
-    UNION ALL SELECT 'merchant_confirm', prosrc FROM pg_proc
-      WHERE oid = 'public.merchant_confirm_obligation_paid(uuid)'::regprocedure
-    UNION ALL SELECT 'settle_from_insurance', prosrc FROM pg_proc
-      WHERE oid = 'public.admin_settle_from_insurance(uuid,text)'::regprocedure
+    SELECT f, body FROM (
+      SELECT 'delivery_code'::text AS f, prosrc AS body FROM pg_proc
+        WHERE oid = 'public.captain_confirm_delivery_code(uuid,text)'::regprocedure
+      UNION ALL SELECT 'remittance_qr', prosrc FROM pg_proc
+        WHERE oid = 'public.captain_confirm_remittance_qr(text)'::regprocedure
+      UNION ALL SELECT 'resolve_dispute', prosrc FROM pg_proc
+        WHERE oid = 'public.admin_resolve_cash_dispute(uuid,boolean,text)'::regprocedure
+      UNION ALL SELECT 'stop_remittance', prosrc FROM pg_proc
+        WHERE oid = 'public.merchant_stop_remittance(uuid,numeric,text,text,uuid)'::regprocedure
+      UNION ALL SELECT 'confirm_settlement', prosrc FROM pg_proc
+        WHERE oid = 'public.driver_confirm_settlement(uuid,text)'::regprocedure
+      UNION ALL SELECT 'merchant_confirm', prosrc FROM pg_proc
+        WHERE oid = 'public.merchant_confirm_obligation_paid(uuid)'::regprocedure
+      UNION ALL SELECT 'settle_from_insurance', prosrc FROM pg_proc
+        WHERE oid = 'public.admin_settle_from_insurance(uuid,text)'::regprocedure
+    ) post
   ) d;
   ASSERT v_bad = 0,
     format('1388: re-applying the carrier changed %s spliced body(ies); the thirteen splices are not idempotent', v_bad);

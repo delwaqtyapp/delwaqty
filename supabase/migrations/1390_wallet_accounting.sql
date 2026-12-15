@@ -3,9 +3,11 @@
 -- under 1347, so the carrier rides a new number. One recomposition, found by re-reading
 -- the chain for this re-cut: 1347 installed 851's my_day_movement body and 851's
 -- account_day_totals view, but 919 rewrote both to carry direct payments and 1285
--- re-stated 919's finals - so 1347 as written would have regressed the day figures on
--- the chain while delivering them to production. This file installs the 919/1285 final
--- bodies verbatim (order_direct_payments in the view, direct_added in the movement).
+-- re-stated 919's finals, and 1339 then taught the day view that a collected
+-- refusal_fee is cash in hand - so 1347 as written would have regressed the day figures on
+-- the chain while delivering them to production. This file installs the 919/1285/1339 final
+-- bodies verbatim (order_direct_payments and the refusal_fee in_hand rule in the view,
+-- direct_added in the movement).
 -- Everything else was re-verified unchanged at cd19c6d5: _wallet_resolve_account,
 -- my_wallet_summary, account_wallet_balances and _pay_shop_cancel_compensation already
 -- match the chain finals byte for byte; the five bucket expressions match 1285's; the
@@ -352,21 +354,20 @@ WITH rows_ AS (
   SELECT 'merchant', l.merchant_id, l.created_at, l.bucket, l.kind, l.amount, false
     FROM public.merchant_commission_ledger l
   UNION ALL
-  -- 919: money the shop took directly (a confirmed direct payment on a delivered order).
-  -- The predicate and the amount are the same expression account_wallet_balances uses for
-  -- earnings_direct, on purpose: أرباح and this day line must not be able to disagree. The
-  -- day is the confirmation date, because that is when the money reached the shop, not the
-  -- day the order was placed. A confirmed payment later refunded is NOT netted here: no
-  -- state can express it (528), and a guard on this view alone would split the two figures.
+  -- 919's sixth branch, carried verbatim: a confirmed direct payment on a
+  -- delivered order, the same predicate and amount earnings_direct uses.
   SELECT 'merchant', d.merchant_id, COALESCE(d.confirmed_at, d.created_at), 'earnings',
          'direct_payment', o.subtotal, false
     FROM public.order_direct_payments d
     JOIN public.orders o ON o.id = d.order_id
    WHERE d.state = 'confirmed' AND o.status = 'delivered'
   UNION ALL
+  -- 1339: a refusal_fee row exists only when the captain collected the fee in
+  -- cash at the door, so it is in hand unconditionally, like a cash trip.
   SELECT 'captain', e.driver_id, COALESCE(e.created_at, now()), e.bucket, e.type, e.amount,
-         (e.type = 'trip' AND (lower(COALESCE(o.payment_method, '')) = 'cash'
-                               OR lower(COALESCE(r.payment_method, '')) = 'cash'))
+         (e.type = 'refusal_fee'
+          OR (e.type = 'trip' AND (lower(COALESCE(o.payment_method, '')) = 'cash'
+                               OR lower(COALESCE(r.payment_method, '')) = 'cash')))
     FROM public.driver_earnings e
     LEFT JOIN public.orders o ON o.id = e.order_id
     LEFT JOIN public.rides  r ON r.id = e.ride_id

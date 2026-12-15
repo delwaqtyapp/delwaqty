@@ -15,9 +15,34 @@
 -- that refuses. A psql \i cannot catch the RAISE inside this transaction, so the
 -- predicate is asserted directly and the green path runs through \i.
 --
+-- The chain has already applied this carrier, so its replay guard would refuse the
+-- green path's \i on sight - that refusal is correct and is asserted by its predicate
+-- first. The lifecycle below therefore starts by running the carrier's own rollback
+-- inside this transaction, which restores the recorded delta (nothing, on a chain the
+-- sweep found clean) and drops the bookkeeping, reaching the pre-carrier state the
+-- dirty-surface proof needs. The transaction's final ROLLBACK restores the chain.
+--
 -- Everything is inside one transaction that rolls back, so the chain is untouched.
 
 BEGIN;
+
+-- ── replay guard predicate: applied here, so a replay refuses ───────────────
+DO $replay$
+BEGIN
+  ASSERT EXISTS (SELECT 1 FROM public._1392_applier WHERE completed_at IS NOT NULL),
+    '1392: no completion marker on the chain, so the replay refusal was not exercised';
+  RAISE NOTICE '1392: replay predicate proven - the carrier applied here and its guard refuses a second run';
+END $replay$;
+
+\i supabase/rollback/1392_references_trigger_client_surface_rollback.sql
+
+DO $precarrier$
+BEGIN
+  ASSERT to_regclass('public._1392_revoked') IS NULL
+     AND to_regclass('public._1392_applier') IS NULL,
+    '1392: the rollback left bookkeeping behind, so the carrier below would still refuse';
+  RAISE NOTICE '1392: pre-carrier state reached - the rollback restored the recorded delta and dropped its records';
+END $precarrier$;
 
 -- ── precondition predicate: no 1287 record, no sweep ────────────────────────
 DO $pre$

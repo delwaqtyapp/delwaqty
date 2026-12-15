@@ -156,6 +156,9 @@ void main() {
             orderRepositoryProvider.overrideWithValue(orderRepo),
           walletTopUpEnabledProvider.overrideWith((_) => topUpEnabled),
           multiStoreCartEnabledProvider.overrideWith((_) async => true),
+          // 1383: payment-rail choices are orthogonal to fee quoting;
+          // stand in a settled quote so placement reaches the rails.
+          deliveryFeeQuoteProvider.overrideWith((ref, quote) async => 10),
           persistedCheckoutGroupIdProvider.overrideWith((_) async => null),
         ],
         child: MaterialApp(

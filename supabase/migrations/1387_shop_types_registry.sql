@@ -68,7 +68,10 @@
 --      writes are RPC-only: shop_types_list is the public read,
 --      admin_upsert_shop_type / admin_upsert_shop_type_preset /
 --      admin_list_shop_types are SHOP_TYPES_MANAGE-gated, and direct
---      table writes are revoked from anon and authenticated.
+--      table writes are revoked from anon and authenticated. An
+--      existing key's surface is immutable through the upsert:
+--      flipping it would reclassify running shops, so
+--      reclassification goes through a new key (T11).
 --   6. merchant_apply_preset reads shop_type_presets: unknown preset
 --      and wrong-type refusals keep 446's exact messages, the
 --      merchant_presets flag and the preset_source/preset_key
@@ -614,7 +617,20 @@ BEGIN
     RAISE EXCEPTION 'unknown preset';
   END IF;
 
-  SELECT * INTO v_old FROM public.shop_types WHERE key = v_key;
+  -- Surface is the partition identity, not a bundle knob: flipping
+  -- it on an existing key would instantly reclassify every running
+  -- shop of that type (the 445 staff gates read is_cashier_type
+  -- live), which design 2.7 forbids - bundle edits affect new
+  -- creations only. Reclassification goes through a new key. The
+  -- row lock serializes edits of an existing key, and the conflict
+  -- WHERE below closes the create race (two admins creating the
+  -- same new key on different surfaces in one instant).
+  SELECT * INTO v_old FROM public.shop_types WHERE key = v_key FOR UPDATE;
+  IF v_old.key IS NOT NULL AND v_old.surface <> p_surface THEN
+    RAISE EXCEPTION 'Shop type surface is immutable for existing key %: % -> %; reclassify under a new key',
+      v_key, v_old.surface, p_surface;
+  END IF;
+
   INSERT INTO public.shop_types
     (key, surface, name_ar, name_en, icon_name, color_code, sort_order,
      is_active, customer_visible, gate_kind, default_unit_kinds, preset_key,
@@ -626,7 +642,6 @@ BEGIN
      COALESCE(p_default_unit_kinds, '{}'::text[]), p_preset_key,
      COALESCE(p_pos_known_units, '{}'::text[]), 'admin_request')
   ON CONFLICT (key) DO UPDATE SET
-     surface = EXCLUDED.surface,
      name_ar = EXCLUDED.name_ar,
      name_en = EXCLUDED.name_en,
      icon_name = EXCLUDED.icon_name,
@@ -639,7 +654,12 @@ BEGIN
      preset_key = EXCLUDED.preset_key,
      pos_known_units = EXCLUDED.pos_known_units,
      updated_at = now()
+  WHERE shop_types.surface = EXCLUDED.surface
   RETURNING (xmax = 0) INTO v_created;
+  IF v_created IS NULL THEN
+    RAISE EXCEPTION 'Shop type surface is immutable for existing key %; reclassify under a new key',
+      v_key;
+  END IF;
 
   PERFORM public._sync_shop_type_category(v_key);
   PERFORM public.log_admin_action(
@@ -1248,6 +1268,10 @@ BEGIN
     'shop_types_registry: cashier_create_shop lost its UNKNOWN_SHOP_TYPE refusal';
   ASSERT position('did_you_mean' in v_src) > 0,
     'shop_types_registry: cashier_create_shop lost its spelling hint';
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = 'public.admin_upsert_shop_type(text, text, text, text, text, text, integer, boolean, boolean, text, text[], text, text[])'::regprocedure;
+  ASSERT position('surface is immutable' in v_src) > 0,
+    'shop_types_registry: admin_upsert_shop_type lost its surface-immutability refusal';
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = 'public.admin_decide_shop_type_request(uuid, boolean, text, text, text, text, text, text, integer, text[], text, text[], text, boolean)'::regprocedure;
   ASSERT position('_sync_shop_type_category' in v_src) > 0,

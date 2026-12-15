@@ -4,6 +4,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/restaurant/restaurant_module.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/entities/delivery_zone.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
 
 /// Zones the customer may be shown: active ones only. A closed zone is
@@ -31,10 +32,43 @@ class DeliveryZoneCard extends ConsumerWidget {
     return zonesAsync.when(
       data: (zones) {
         // No active zones is not "delivery unavailable": the server
-        // still delivers under its fallback reach, so the card says
-        // nothing rather than claiming a refusal it cannot know.
+        // still delivers under its fallback reach, and the fee and
+        // time the customer decides on are shown at checkout before
+        // the order is confirmed (the 1383 quote). The banner says
+        // exactly that and claims no figure of its own. It renders
+        // only on a successful empty fetch: a failed fetch stays
+        // silent below rather than claiming an availability nobody
+        // verified.
         if (zones.isEmpty) {
-          return const SizedBox.shrink();
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest.withValues(
+                alpha: 0.5,
+              ),
+              borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.local_shipping_outlined,
+                    size: 18,
+                    color: theme.colorScheme.primaryForeground,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      l10n.deliveryAvailableFeeAtCheckout,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
         }
 
         return DecoratedBox(

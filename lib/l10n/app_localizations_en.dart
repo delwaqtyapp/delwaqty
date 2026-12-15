@@ -1445,6 +1445,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deliveryZones => 'Delivery Zones';
 
   @override
+  String get deliveryAvailableFeeAtCheckout =>
+      'Delivery is available for this store — the delivery fee and time are shown at checkout';
+
+  @override
   String get deliversTo => 'Delivers to';
 
   @override

@@ -2828,6 +2828,12 @@ abstract class AppLocalizations {
   /// **'Delivery Zones'**
   String get deliveryZones;
 
+  /// No description provided for @deliveryAvailableFeeAtCheckout.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery is available for this store — the delivery fee and time are shown at checkout'**
+  String get deliveryAvailableFeeAtCheckout;
+
   /// No description provided for @deliversTo.
   ///
   /// In en, this message translates to:

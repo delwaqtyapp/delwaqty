@@ -706,13 +706,19 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
     BuildContext context,
     AppLocalizations l10n,
   ) {
-    // No active zones: no section at all. An orphan "delivery zones"
-    // header over an empty card reads as unavailable delivery, which
-    // the server fallback contradicts. Loading keeps the shell so the
-    // layout does not jump when zones arrive.
+    // A failed zones fetch stays silent: nothing here may claim an
+    // availability nobody verified. No active zones: the card's
+    // banner alone, with no orphan "delivery zones" header over it
+    // promising a list that is not there; the banner states that
+    // delivery is available and the fee and time appear at
+    // checkout. Loading keeps the shell so the layout does not jump
+    // when zones arrive.
     final zones = ref.watch(deliveryZonesProvider(widget.merchantId));
-    if (zones.hasError || (zones.hasValue && zones.value!.isEmpty)) {
+    if (zones.hasError) {
       return const SizedBox.shrink();
+    }
+    if (zones.hasValue && zones.value!.isEmpty) {
+      return GlassCard(child: DeliveryZoneCard(merchantId: widget.merchantId));
     }
     return GlassCard(
       child: Column(

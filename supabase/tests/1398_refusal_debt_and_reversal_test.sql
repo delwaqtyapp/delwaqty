@@ -876,7 +876,10 @@ SELECT is((SELECT count(*) FROM zz1398_conflict p JOIN public.orders o ON o.id=p
            WHERE p.kind<>'exact' AND o.status='delivering' AND o.payment_status='paid'
              AND public._order_refund_credited(p.oid)=0),3::bigint,
   'all three failed cancellations rolled back the customer credit and left the order open');
-SELECT is((pg_temp.t912_report((SELECT oid FROM zz1398_conflict WHERE kind='exact'),'matching','wrong')->>'refunded')::numeric,
+-- credited_total, not refunded: refunded is this call's top-up alone (the
+-- cancellation path already returned the 85, so the top-up is 15 - the same
+-- reading zz1398_partial asserts), and credited_total is the lifetime sum
+SELECT is((pg_temp.t912_report((SELECT oid FROM zz1398_conflict WHERE kind='exact'),'matching','wrong')->>'credited_total')::numeric,
   100::numeric,'an exact unreversed debit allows the refund and cancellation');
 SELECT is((SELECT l.amount FROM public.merchant_commission_ledger l JOIN zz1398_conflict p ON p.oid=l.order_id
           CROSS JOIN _t912 t WHERE p.kind='exact' AND l.merchant_id=t.m1 AND l.kind='refusal_delivery_fee'),

@@ -207,7 +207,9 @@ BEGIN
   -- NOT_OPEN: an open case over an obligation that is no longer open. The obligation is closed
   -- by fixture surgery because every door that closes one also stamps its case, and the state
   -- this check exists for is the one where they disagree.
-  UPDATE public.driver_obligations SET status = 'settled', settled_at = now(), settled_via = 'fixture'
+  UPDATE public.driver_obligations
+     SET status = 'settled', settled_at = now(), settled_via = 'fixture',
+         settled_amount = amount, actual_amount = amount, shortfall = 0
    WHERE id = ob3;
   PERFORM set_config('role', 'authenticated', true);
   v := public.admin_settle_for_shop(q3, 'settling it');

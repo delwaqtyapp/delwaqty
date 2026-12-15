@@ -204,8 +204,23 @@ END $bf$;
 -- ─────────── 1256's carry insert stamps the marker ────────────────────────
 -- 1286's own anchor and replacement, character for character. On a database where 1286 applied the
 -- anchor is gone and the marker is in the body, so this is a skip; on production it is the splice.
+-- A fourth state belongs to this splice alone: where 1289 applied, its splice 9 removed the
+-- stamped insert whole and its splice 10 left the primitive hand-off in its place, so neither
+-- the anchor nor the stamped marker is in the body - the three-state rule alone reads that as
+-- drift and refuses the chain's correct body. The superseded state is named by the hand-off
+-- text with no carry insert left beside it; a body carrying the hand-off AND an insert is a
+-- state neither 1286 nor 1289 leaves, and it refuses rather than being read as either.
 DO $carry1388$
+DECLARE v_def text;
 BEGIN
+  v_def := pg_get_functiondef(to_regprocedure('public.captain_confirm_remittance_qr(text)'));
+  IF position('gen_random_uuid(), v_short' in v_def) > 0 THEN
+    IF position('INSERT INTO public.driver_obligations' in v_def) > 0 THEN
+      RAISE EXCEPTION '1388 aborted: captain_confirm_remittance_qr hands the primitive a carry id and still writes the carry itself, which is not a state 1286 or 1289 leaves; re-review the chain before this carrier runs';
+    END IF;
+    RAISE NOTICE '1388: 1289 already superseded the QR carry insert here (the primitive writes the carry and stamps carried_at), so the 1286 stamp splice has nothing to stamp';
+    RETURN;
+  END IF;
   PERFORM pg_temp._1388_splice(
     'public.captain_confirm_remittance_qr(text)',
     $o$        IF ob.order_id IS NOT NULL THEN

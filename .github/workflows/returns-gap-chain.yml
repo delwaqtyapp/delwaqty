@@ -407,6 +407,13 @@ jobs:
               # by those bodies themselves, named by full signature.
               1394_approve_topup_request_customer_gate.sql)
                 echo "case when position('TOPUP_DISABLED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.approve_topup_request(uuid)')), '')) > 0 and position('TOPUP_DISABLED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.approve_topup_request(uuid)')), '')) < position('_ensure_wallet' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.approve_topup_request(uuid)')), '')) and position('TOPUP_DISABLED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.reject_topup_request(uuid,text)')), '')) = 0 then 'a customer top-up request is refused at approval before any wallet moves, and stays rejectable' end" ;;
+              # 1396's claim is that the server name check refuses a brand-name-only
+              # product the way the till does: the match body carries the brand leg,
+              # answers true for a brand name and false for a near-miss and for
+              # sunflower, so a substring creep cannot answer for it. Certified by
+              # the body itself, named by full signature.
+              1396_medicine_brand_terms_server_mirror.sql)
+                echo "case when position('starts_with(w.word, b.term)' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._medicine_name_match(text)')), '')) > 0 and public._medicine_name_match('Panadol Extra') and not public._medicine_name_match('panadolx') and not public._medicine_name_match('دوار الشمس') then 'the server name check refuses a brand-name-only product and allows the near-miss' end" ;;
               *)
                 echo "" ;;
             esac

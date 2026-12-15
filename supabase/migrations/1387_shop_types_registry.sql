@@ -83,11 +83,16 @@
 -- PHARMACY. gate_kind='pharmacy_license' on the pharmacy row is a
 -- declaration. The 1355/1366 gates remain the only implementation:
 -- medicine writes still need an approved license, and the 1366
--- storefront/merchant hiding still outranks any registry flag. T5 in
--- the test suite plants customer_visible=true and gate_kind='none'
--- and proves both surfaces still refuse. Seed keeps
--- customer_visible=false for pharmacy; no medicine sale through the
--- customer apps changes here (company registration still gates it).
+-- storefront/merchant hiding still outranks any registry flag. The
+-- category sync is the one registry-driven customer surface, so it
+-- refuses absolutely: it never activates a catalog category for a
+-- pharmacy_license-gated type (nor for the 'pharmacy' key with its
+-- declaration cleared), whatever customer_visible says. T5 plants
+-- both flags through admin_upsert_shop_type and proves no active
+-- pharmacy category appears and both 1355/1366 surfaces still
+-- refuse. Seed keeps customer_visible=false for pharmacy; no
+-- medicine sale through the customer apps changes here (company
+-- registration still gates it).
 --
 -- DEVIATIONS FROM THE DESIGN DRAFT, stated plainly. The design
 -- (shop-types-registry-design-2026-12-14) was read on master 78b319ee,
@@ -463,7 +468,14 @@ BEGIN
   -- catalog_categories carries the legacy single-name shape beside the
   -- localized columns (000_baseline: name NOT NULL, no updated_at), so
   -- the sync writes both projections and never touches updated_at.
-  IF v_st.surface = 'cashier' AND v_st.is_active AND v_st.customer_visible THEN
+  -- Pharmacy exception, absolute: the sync never activates a
+  -- category for a pharmacy_license-gated type, nor for the
+  -- 'pharmacy' key itself if its gate declaration were cleared -
+  -- an active pharmacy catalog category is the exact state 431
+  -- retired, and offers join this table on is_active. Registry
+  -- flags open no pharmacy surface; 1355/1366 stay governor (T5).
+  IF v_st.surface = 'cashier' AND v_st.is_active AND v_st.customer_visible
+     AND v_st.gate_kind <> 'pharmacy_license' AND v_st.key <> 'pharmacy' THEN
     UPDATE public.catalog_categories
        SET name = v_st.name_ar,
            name_ar = v_st.name_ar,
@@ -1252,6 +1264,13 @@ BEGIN
     'shop_types_registry: SHOP_TYPES_MANAGE must be owner-only to grant';
   ASSERT (SELECT gate_kind FROM public.shop_types WHERE key = 'pharmacy') = 'pharmacy_license',
     'shop_types_registry: pharmacy gate declaration missing';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.catalog_categories
+                      WHERE merchant_type = 'pharmacy' AND is_active),
+    'shop_types_registry: an active pharmacy catalog category must never exist (431)';
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = 'public._sync_shop_type_category(text)'::regprocedure;
+  ASSERT position('pharmacy_license' in v_src) > 0,
+    'shop_types_registry: category sync lost its pharmacy refusal';
   ASSERT (SELECT jsonb_array_length(payload -> 'products') FROM public.shop_type_presets
            WHERE preset_key = 'cafe') = 6,
     'shop_types_registry: cafe preset must carry 446''s six products';

@@ -66,6 +66,9 @@ BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.admin_upsert_shop_type(text, text, text, text, text, text, integer, boolean, boolean, text, text[], text, text[])'::regprocedure;
   ASSERT md5(v_src) = '24985b7e3c35bb6bbb4687f87ad0b24e' AND length(v_src) = 4072,
     'shop_types_registry rollback: admin_upsert_shop_type body drifted';
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public._sync_shop_type_category(text)'::regprocedure;
+  ASSERT md5(v_src) = '2fc8d7c131271f4478eeeef39cd5254b' AND length(v_src) = 2136,
+    'shop_types_registry rollback: _sync_shop_type_category body drifted';
 
   SELECT string_agg(m.id::text || ' (' || m.type || ')', ', ' ORDER BY m.created_at) INTO v_bad
     FROM (SELECT id, type, created_at FROM public.merchants

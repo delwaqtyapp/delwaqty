@@ -534,11 +534,16 @@ INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, s
 SELECT gen_random_uuid(), t.mow, 'Fee Only Shop', 15, 20, 'active', true FROM _t912 t;
 CREATE TEMP TABLE zz1398_shops AS
 SELECT (SELECT id FROM public.merchants WHERE name = 'Fee Only Shop') AS m3,
-       gen_random_uuid() AS m4;
+       gen_random_uuid() AS m4, gen_random_uuid() AS o3, gen_random_uuid() AS o4;
 GRANT SELECT ON zz1398_shops TO anon, authenticated;
 INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
 SELECT m4, t.mow, 'Zero Commission Shop', 15, 20, 'active', true FROM zz1398_shops, _t912 t;
-SELECT public._mwallet_post((SELECT m3 FROM zz1398_shops), 'refusal_delivery_fee', -15, NULL, 'fixture fee only', NULL);
+-- The ledger check wants an order behind every non-topup row, so each post
+-- below names a fixture order of its own shop.
+INSERT INTO public.orders(id, user_id, merchant_id, status, subtotal, delivery_fee, total_amount, payment_status)
+SELECT z.o3, t.oth, z.m3, 'cancelled', 10, 15, 25, 'pending' FROM zz1398_shops z, _t912 t
+UNION ALL SELECT z.o4, t.oth, z.m4, 'cancelled', 10, 15, 25, 'pending' FROM zz1398_shops z, _t912 t;
+SELECT public._mwallet_post((SELECT m3 FROM zz1398_shops), 'refusal_delivery_fee', -15, (SELECT o3 FROM zz1398_shops), 'fixture fee only', NULL);
 SELECT is((SELECT grace_started_at FROM public.merchant_commission_accounts
             WHERE merchant_id = (SELECT m3 FROM zz1398_shops)),
   NULL::timestamptz, 'a refusal fee alone starts no grace clock');
@@ -547,7 +552,7 @@ SELECT is(public._merchant_lock_state((SELECT m3 FROM zz1398_shops)) ->> 'state'
 SELECT is((public._merchant_lock_state((SELECT m3 FROM zz1398_shops)) ->> 'refusal_fee_debt')::numeric,
   15::numeric, 'while the fee it owes is reported as its own number');
 SELECT public._mwallet_post((SELECT m4 FROM zz1398_shops), 'topup', 15, NULL, 'fixture topup', NULL);
-SELECT public._mwallet_post((SELECT m4 FROM zz1398_shops), 'commission', -15, NULL, 'fixture commission to zero', NULL);
+SELECT public._mwallet_post((SELECT m4 FROM zz1398_shops), 'commission', -15, (SELECT o4 FROM zz1398_shops), 'fixture commission to zero', NULL);
 SELECT ok((SELECT grace_started_at FROM public.merchant_commission_accounts
             WHERE merchant_id = (SELECT m4 FROM zz1398_shops)) IS NOT NULL,
   'a commission balance landing exactly on zero still starts 1354''s clock');

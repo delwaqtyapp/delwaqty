@@ -48,6 +48,9 @@ ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 INSERT INTO public.drivers (id, user_id, full_name)
 SELECT t.drv, t.drv, '1401 captain' FROM _t1401 t;
 
+INSERT INTO public.merchants (id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+SELECT t.merch, t.merch, '1401 shop', 15, 20, 'active', true FROM _t1401 t;
+
 INSERT INTO public.wallets (user_id, balance)
 SELECT t.cust, 0 FROM _t1401 t
 UNION ALL SELECT t.other, 0 FROM _t1401 t;

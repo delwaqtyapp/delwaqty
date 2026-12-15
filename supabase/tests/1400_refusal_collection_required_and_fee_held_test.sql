@@ -80,9 +80,9 @@ BEGIN
   v_region := gen_random_uuid();
   INSERT INTO public.regions(id, code, name_ar, type) VALUES (v_region, 'fx1400-' || v_region::text, 'منطقة اختبار', 'city');
   UPDATE public.users SET region_id = v_region WHERE id = cu;
-  INSERT INTO public.admin_management(admin_id, level, parent_admin_id) VALUES (fin, 'admin', NULL);
-  INSERT INTO public.admin_region_assignments(admin_id, region_id, assigned_by) VALUES (fin, v_region, fin);
-  INSERT INTO public.user_preferences(user_id, locale) VALUES (cu, 'ar') ON CONFLICT (user_id) DO NOTHING;
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (fin, fin, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by) VALUES (fin, v_region, 'descendants', fin);
+  INSERT INTO public.user_region_preferences(user_id, region_id, source) VALUES (cu, v_region, 'verified');
   INSERT INTO _t1400 VALUES (cap, oth, cu, fin, m1, d1, r1, r2, r3, r4, o1, o2, o3, o4, NULL);
 END
 $f$;

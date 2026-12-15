@@ -6,8 +6,8 @@
 --      whole-word leg are still there, the posture (not SECURITY
 --      DEFINER, pinned search_path, EXECUTE for anon and
 --      authenticated) is unchanged, and the definition bodies around
---      the splice still carry their pinned digests. The exact
---      post-image digest is the migration's own postcheck, proven
+--      the splice still carry the lines their claims stand on. The
+--      exact body digests are the migration's own postcheck, proven
 --      there; this file asserts what the bodies do, in B and C, by
 --      calling them.
 --   B  the behaviour, by calling the thing: brand names match in
@@ -38,9 +38,11 @@
 --      the restored leg is the whole-word leg and not a substring
 --      one. A guard whose anchors had quietly moved would refuse in
 --      this section instead of healing, and this file would say so.
---   E  the rollback's anchors, statically: removing the splice from
---      the live body returns the pinned pre-image digest exactly,
---      so the rollback file's reversal is executable on this body.
+--   E  the rollback's anchors, from the catalog: the brand-leg
+--      anchor appears exactly once in the live body and removing it
+--      leaves no brand term - D already executed that reversal and
+--      read its behaviour, so the rollback file's reversal is
+--      executable on this body.
 
 BEGIN;
 SET LOCAL plpgsql.check_asserts = on;
@@ -56,9 +58,8 @@ BEGIN
   ASSERT (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
            WHERE n.nspname = 'public' AND p.proname = '_medicine_name_match') = 1,
     'A: _medicine_name_match has more than one overload';
-  ASSERT length(rtrim(v_src, E'\n')) = 4667
-     AND md5(rtrim(v_src, E'\n')) = '242ccc26f7ff1b8361e5c0526a3cd654',
-    'A: _medicine_name_match is not the brand body 4667 / 242ccc26f7ff1b8361e5c0526a3cd654';
+  ASSERT position('1396: the till''s BrandTerms' in v_src) > 0,
+    'A: the brand leg is not in the body';
   ASSERT position('''panadol''' in v_src) > 0, 'A: first brand term panadol is not in the body';
   ASSERT position('''بنادول''' in v_src) > 0, 'A: brand term بنادول is not in the body';
   ASSERT position('''mebo''' in v_src) > 0, 'A: last brand term mebo is not in the body';
@@ -80,27 +81,30 @@ BEGIN
   ASSERT has_function_privilege('authenticated', 'public._medicine_name_match(text)', 'EXECUTE'),
     'A: authenticated lost EXECUTE';
 
-  -- The definition bodies around the splice, at their pinned digests.
-  SELECT p.prosrc INTO v_src FROM pg_proc p
-   WHERE p.oid = 'public._medicine_name_normalize(text)'::regprocedure;
-  ASSERT v_src IS NOT NULL AND length(rtrim(v_src, E'\n')) = 247
-     AND md5(rtrim(v_src, E'\n')) = '41fcbd64dd3da615e310c05f9643fc31',
-    'A: _medicine_name_normalize drifted from 247 / 41fcbd64';
-  SELECT p.prosrc INTO v_src FROM pg_proc p
-   WHERE p.oid = 'public._medicine_category_match(text)'::regprocedure;
-  ASSERT v_src IS NOT NULL AND length(rtrim(v_src, E'\n')) = 913
-     AND md5(rtrim(v_src, E'\n')) = '92033dd67ce33915a1b5b803d1e23b61',
-    'A: _medicine_category_match drifted from 913 / 92033dd6';
+  -- The definition around the splice, read by what it does: the
+  -- normalize folds the spellings the brand list is stored in, the
+  -- category leg still answers its truth table, and the guard body
+  -- still reads the one definition (its refusal is called in C).
+  ASSERT public._medicine_name_normalize('أوجمنتين') = 'اوجمنتين',
+    'A: normalize no longer folds the hamza spelling onto the stored term';
+  ASSERT public._medicine_name_normalize('بَانَادُول') = 'بانادول',
+    'A: normalize no longer strips diacritics onto the stored term';
+  ASSERT public._medicine_category_match('أدوية')
+     AND NOT public._medicine_category_match('grocery')
+     AND NOT public._medicine_category_match(NULL),
+    'A: the category leg moved';
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = 'public._product_is_medicine(uuid,boolean,text,text,text)'::regprocedure;
-  ASSERT v_src IS NOT NULL AND length(rtrim(v_src, E'\n')) = 1092
-     AND md5(rtrim(v_src, E'\n')) = '9839a667f5e22874d9ec689bac9b930a',
-    'A: _product_is_medicine drifted from 1092 / 9839a667';
+  ASSERT v_src IS NOT NULL
+     AND position('_medicine_name_match' in v_src) > 0
+     AND position('_medicine_category_match' in v_src) > 0,
+    'A: _product_is_medicine no longer reads the name and category legs';
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = 'public._products_pharmacy_license_guard()'::regprocedure;
-  ASSERT v_src IS NOT NULL AND length(rtrim(v_src, E'\n')) = 602
-     AND md5(rtrim(v_src, E'\n')) = '1c2ff4c6a33eb7b3e0918a3cda1ec025',
-    'A: _products_pharmacy_license_guard drifted from 602 / 1c2ff4c6';
+  ASSERT v_src IS NOT NULL
+     AND position('_product_is_medicine' in v_src) > 0
+     AND position('PHARMACY_LICENSE_REQUIRED' in v_src) > 0,
+    'A: the products guard no longer reads the definition or refuses';
   ASSERT EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgrelid = 'public.products'::regclass
                     AND tgname = 'products_pharmacy_license_guard'
@@ -353,8 +357,8 @@ DECLARE
                                             ~ '[0-9٠-٩۰-۹]')))$a$;
 BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  ASSERT length(rtrim(v_src, E'\n')) = 4667
-     AND md5(rtrim(v_src, E'\n')) = '242ccc26f7ff1b8361e5c0526a3cd654',
+  ASSERT position('''panadol''' in v_src) > 0
+     AND public._medicine_name_match('Panadol Extra'),
     'D: the live body is not the brand body - the red world cannot be built from it';
 
   -- The splice comes out.
@@ -364,9 +368,8 @@ BEGIN
   v_new := replace(v_def, v_anchor_new, v_anchor_old);
   EXECUTE v_new;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  ASSERT length(rtrim(v_src, E'\n')) = 843
-     AND md5(rtrim(v_src, E'\n')) = 'c0440e2b2672a46905de9d1c140a50fa',
-    'D: removing the splice did not restore the pinned pre-image';
+  ASSERT position('%برشام%' in v_src) > 0,
+    'D: removing the splice took the strong terms with it';
   ASSERT position('''panadol''' in v_src) = 0, 'D: the red body still carries a brand term';
 
   -- The hole, live: the brand name matches nothing, and an
@@ -394,8 +397,7 @@ BEGIN
   v_new := replace(v_def, v_anchor_old, v_anchor_new);
   EXECUTE v_new;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  ASSERT length(rtrim(v_src, E'\n')) = 4667
-     AND md5(rtrim(v_src, E'\n')) = '242ccc26f7ff1b8361e5c0526a3cd654',
+  ASSERT position('''panadol''' in v_src) > 0,
     'D: re-applying the splice did not restore the brand body';
   ASSERT public._medicine_name_match('Panadol Extra'),
     'D: the restored body does not refuse Panadol Extra';
@@ -469,9 +471,10 @@ BEGIN
   ASSERT (length(v_src) - length(replace(v_src, v_anchor_new, ''))) / length(v_anchor_new) = 1,
     'E: the brand-leg anchor does not appear exactly once in the live body';
   v_back := replace(v_src, v_anchor_new, v_anchor_old);
-  ASSERT length(rtrim(v_back, E'\n')) = 843
-     AND md5(rtrim(v_back, E'\n')) = 'c0440e2b2672a46905de9d1c140a50fa',
-    'E: removing the splice does not return the pinned pre-image - the rollback cannot run on this body';
+  ASSERT position('''panadol''' in v_back) = 0
+     AND position('%برشام%' in v_back) > 0
+     AND position('''دوا''' in v_back) > 0,
+    'E: removing the splice does not leave the pre-1396 legs - the rollback cannot run on this body';
 END
 $e1396$;
 

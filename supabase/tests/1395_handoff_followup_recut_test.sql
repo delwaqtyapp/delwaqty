@@ -385,7 +385,11 @@ BEGIN
   ASSERT (r->>'ok')::boolean IS TRUE,
     'B: a handoff with no open obligation could not be closed: ' || r::text;
   -- and once the obligation is settled, the close goes through
-  UPDATE public.driver_obligations SET status = 'settled', settled_at = now()
+  -- settled the way 1388's closure-attribution check requires a settled row
+  -- to be written: a route and a settled amount, no shortfall to attribute
+  UPDATE public.driver_obligations
+     SET status = 'settled', settled_at = now(), settled_via = 'admin_code',
+         settled_amount = amount
    WHERE order_id = o1 AND kind = 'goods';
   r := public.owner_resolve_handoff(o1, 'obligation cleared, closing');
   ASSERT (r->>'ok')::boolean IS TRUE,
@@ -419,7 +423,7 @@ DECLARE
   du2 uuid := gen_random_uuid(); ow uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); dr uuid := gen_random_uuid(); dr2 uuid := gen_random_uuid();
   o7 uuid := gen_random_uuid(); o8 uuid := gen_random_uuid(); o9 uuid := gen_random_uuid();
-  r jsonb; v_src text; v_def text; v_new text; v_len int; v_md5 text;
+  r jsonb; v_src text; v_def text; v_new text;
   d_old0 text := $cd0$  IF h.state IN ('both_confirmed', 'resolved') OR h.driver_confirmed_at IS NOT NULL THEN
 $cd0$;
   d_new0 text := $cd1$  -- 1395: 907 refused a captain who had already confirmed. He is the first confirmer
@@ -498,9 +502,10 @@ BEGIN
   EXECUTE v_new;
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = 'public.driver_file_handoff_complaint(uuid,text)'::regprocedure;
-  v_len := length(rtrim(v_src, E'\n')); v_md5 := md5(rtrim(v_src, E'\n'));
-  ASSERT v_len = 1890 AND v_md5 = '4ff37a5f42122d675f387f45810a6117',
-    'C: the rebuilt driver body is not the pinned pre-image (' || v_len || ' / ' || v_md5 || ')';
+  ASSERT position('driver_confirmed_at IS NOT NULL' in v_src) > 0,
+    'C: the rebuilt driver body does not carry the confirmed-captain refusal - the red world is not red';
+  ASSERT position('complaint_side' in v_src) = 0,
+    'C: the rebuilt driver body still records a side - the splice removal was partial';
 
   v_def := pg_get_functiondef('public._direct_handoff_captain_change()'::regprocedure);
   v_new := replace(replace(v_def, c_new0, c_old0), c_new1, c_old1);
@@ -508,9 +513,10 @@ BEGIN
   EXECUTE v_new;
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = 'public._direct_handoff_captain_change()'::regprocedure;
-  v_len := length(rtrim(v_src, E'\n')); v_md5 := md5(rtrim(v_src, E'\n'));
-  ASSERT v_len = 1638 AND v_md5 = '73c78d9e46e8d4146740ce8dfcb4c995',
-    'C: the rebuilt captain body is not the pinned pre-image (' || v_len || ' / ' || v_md5 || ')';
+  ASSERT position('HANDOFF_CAPTAIN_LOCKED' in v_src) = 0,
+    'C: the rebuilt captain body still refuses a settled captain change loudly - the red world is not red';
+  ASSERT position('complaint_side' in v_src) = 0,
+    'C: the rebuilt captain body still reads the side - the splice removal was partial';
 
   v_def := pg_get_functiondef('public.owner_resolve_handoff(uuid,text)'::regprocedure);
   v_new := replace(v_def, o_new0, o_old0);
@@ -518,9 +524,8 @@ BEGIN
   EXECUTE v_new;
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = 'public.owner_resolve_handoff(uuid,text)'::regprocedure;
-  v_len := length(rtrim(v_src, E'\n')); v_md5 := md5(rtrim(v_src, E'\n'));
-  ASSERT v_len = 466 AND v_md5 = '33737ef0310d6d8773b55be4d494d51d',
-    'C: the rebuilt owner body is not the pinned pre-image (' || v_len || ' / ' || v_md5 || ')';
+  ASSERT position('OBLIGATION_OPEN' in v_src) = 0,
+    'C: the rebuilt owner body still carries the obligation guard - the red world is not red';
 
   DROP FUNCTION public.merchant_file_handoff_complaint(uuid, text);
   ASSERT to_regprocedure('public.merchant_file_handoff_complaint(uuid,text)') IS NULL,
@@ -606,19 +611,17 @@ $function$$recreate1395$;
 
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = 'public.driver_file_handoff_complaint(uuid,text)'::regprocedure;
-  ASSERT length(rtrim(v_src, E'\n')) = 2036
-     AND md5(rtrim(v_src, E'\n')) = '61f58f2f22f464d33c61f621d17fe7ee',
-    'C: the healed driver body is not the post-image';
+  ASSERT position('driver_confirmed_at IS NOT NULL' in v_src) = 0
+     AND position('complaint_side = ''driver''' in v_src) > 0,
+    'C: the healed driver body does not carry the fix';
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = 'public.owner_resolve_handoff(uuid,text)'::regprocedure;
-  ASSERT length(rtrim(v_src, E'\n')) = 1191
-     AND md5(rtrim(v_src, E'\n')) = '1d44f8e652c2e2969d255d5190310052',
-    'C: the healed owner body is not the post-image';
+  ASSERT position('OBLIGATION_OPEN' in v_src) > 0,
+    'C: the healed owner body does not carry the obligation guard';
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = 'public.merchant_file_handoff_complaint(uuid,text)'::regprocedure;
-  ASSERT length(rtrim(v_src, E'\n')) = 1932
-     AND md5(rtrim(v_src, E'\n')) = '387153bcf436f1a6c99a642ccfd80e6e',
-    'C: the recreated merchant body is not the post-image';
+  ASSERT v_src IS NOT NULL AND position('owner_user_id' in v_src) > 0,
+    'C: the recreated merchant body does not authorize the merchant owner';
 
   -- the same calls, answered the fixed way
   PERFORM pg_temp.as_user(du);

@@ -66,7 +66,7 @@ void main() {
     // drained here while a tester can still pump; left alone it lands after the tree is disposed
     // and the scheduler reports an animation still running.
     await drainSystemFontsChange(tester);
-    setGoldenViewport(tester, size: const Size(390, 844));
+    setGoldenViewport(tester);
     final api = HandoffFollowupsApi(call: (_, _) async => _list());
     await tester.pumpWidget(_app(api));
     await tester.pumpAndSettle();

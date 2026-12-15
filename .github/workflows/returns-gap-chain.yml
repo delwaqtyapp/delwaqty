@@ -349,6 +349,16 @@ jobs:
               # Named by its full signature, so an overload cannot answer for it.
               1356_pharmacy_license_admin_list.sql)
                 echo "case when position('_pharmacy_license_can_decide' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_list_pharmacy_licenses(text,integer)')), '')) > 0 then 'admin_list_pharmacy_licenses lists only shops the caller may decide' end" ;;
+              # 1383's claim is that one server resolver prices every commerce
+              # delivery fee, the merchant's own pricing door is gone, and the
+              # road distance is fetched by the server itself, so it is
+              # certified by the resolver's existence together with the
+              # 2-arg propose's absence, the rules table's presence and the
+              # server distance fetcher's presence: if any part is missing,
+              # the file ran and the single source is not there. Named by
+              # full signatures, so an overload cannot answer for any half.
+              1383_platform_delivery_fee_single_source.sql)
+                echo "case when to_regprocedure('public.resolve_delivery_fee(uuid,double precision,double precision)') is not null and to_regprocedure('public.delivery_price_propose(uuid,numeric)') is null and to_regclass('public.delivery_pricing_rules') is not null and to_regprocedure('public._google_road_km(double precision,double precision,double precision,double precision)') is not null then 'one resolver prices delivery, the merchant pricing door is gone, and the server fetches the road distance' end" ;;
               # 1363's claim is that a non-positive sale line is refused on the door
               # the till writes through, so it is certified by that door's own body:
               # if the refusal name is not in cashier_sync_push, the file ran and a

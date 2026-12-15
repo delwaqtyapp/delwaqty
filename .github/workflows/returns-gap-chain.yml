@@ -391,6 +391,15 @@ jobs:
               # clearing path.
               1391_cashier_refusal_clearing.sql)
                 echo "case when to_regclass('public.cashier_refusal_clearing') is not null and (select count(*) from public.cashier_refusal_clearing where entry = 'pos_create_sale') = 15 then 'the refusal list names a clearing path for all fifteen pos_create_sale codes' end" ;;
+              # 1393's claim is that the recipient gate stands certified on today's
+              # bodies and the sign-up number no longer reaches the ride: dispatch
+              # puts the stored order number on rides.recipient_phone and never the
+              # account phone the assigned captain would read, and create_order
+              # still refuses a delivery with no reachable recipient. Certified by
+              # those bodies themselves, named by full signature so an overload
+              # cannot answer for either half.
+              1393_delivery_recipient_contact_gate.sql)
+                echo "case when position('contact_phone' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._cashier_order_dispatch_core(uuid)')), '')) = 0 and position('select p.phone from public.order_recipient_phones p' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._cashier_order_dispatch_core(uuid)')), '')) > 0 and position('RECIPIENT_PHONE_REQUIRED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)')), '')) > 0 then 'dispatch puts the stored order number on the ride and never the sign-up number' end" ;;
               *)
                 echo "" ;;
             esac

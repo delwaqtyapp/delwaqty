@@ -9,7 +9,9 @@
 -- dead code. The guard now counts only true evidence: a verified arrival,
 -- or a recorded acceptance/arrival distance or position.
 --
--- This file runs the rollbacks in chain order (1401 first - it widens
+-- This file runs the rollbacks in chain order (1404 first - its appeals
+-- table references merchant_penalties and its settle splice sits on
+-- 1339's body; then 1401, which widens
 -- the refund helper 1398 spliced; then 1400, whose refusing route and
 -- hold trigger sit on 1398's incident rows; then 1399's collector; then
 -- 1398, whose rollback restores the captain bodies 1386's rollback
@@ -71,15 +73,21 @@ BEGIN
     '1338 H6: merchant_penalties is missing before the rollback, so its absence after would prove nothing';
   ASSERT to_regprocedure('public.merchant_ack_merchant_penalty(uuid)') IS NOT NULL,
     '1338 H6: the acknowledgement door is missing before the rollback';
+  ASSERT to_regclass('public.merchant_penalty_appeals') IS NOT NULL,
+    '1338 H6: the 1404 appeals table is missing before the rollback, so its absence after would prove nothing';
 END $$;
 
--- ── the rollbacks, run for real, newest first: 1401's helper widening,
--- 1400's refusing route and hold trigger, 1399's collector, then 1398
+-- ── the rollbacks, run for real, newest first: 1404's appeal layer
+-- (its appeals FK references merchant_penalties, so 1338's DROP TABLE
+-- cannot run until 1404's rollback drops the appeals table), 1401's
+-- helper widening, 1400's refusing route and hold trigger, 1399's
+-- collector, then 1398
 -- (its rollback restores the captain bodies to the 1386 pins 1386's
 -- rollback expects), then 1386's body patches (its rollback restores
 -- the refusal body to the 1339-era pin 1339's rollback expects), then
 -- 1384's deadline layer (its rollback restores the 1339 bodies), then
 -- 1339's doors and views, then 1338 ──
+\i supabase/rollback/1404_merchant_penalty_appeal_and_waiver_rollback.sql
 \i supabase/rollback/1401_order_refund_credited_counts_remainders_rollback.sql
 \i supabase/rollback/1400_refusal_collection_required_and_fee_held_rollback.sql
 \i supabase/rollback/1399_pay_my_delivery_debt_rollback.sql
@@ -101,6 +109,8 @@ BEGIN
     '1338 H6: the evidence columns survived the rollback ('||n||' still present), so the undo did not run';
   ASSERT to_regclass('public.merchant_penalties') IS NULL,
     '1338 H6: merchant_penalties survived the rollback';
+  ASSERT to_regclass('public.merchant_penalty_appeals') IS NULL,
+    '1338 H6: the 1404 appeals table survived the rollback chain';
   ASSERT to_regprocedure('public.merchant_ack_merchant_penalty(uuid)') IS NULL,
     '1338 H6: the acknowledgement door survived the rollback';
   ASSERT to_regprocedure('public.admin_decide_merchant_penalty(uuid,text,text)') IS NULL,

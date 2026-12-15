@@ -58,13 +58,13 @@ CREATE TABLE t1403.psu (
 -- 1-2. RED: weight and money are refused by the narrow check, by name.
 SELECT throws_ok(
   $$INSERT INTO t1403.psu (product_id, unit_kind, grams) VALUES (1, 'weight', 250)$$,
-  '23514', 'product_selling_units_unit_kind_check',
+  '23514', 'violates check constraint "product_selling_units_unit_kind_check"',
   'RED: a weight rung is refused by the narrow (piece, kg) check'
 );
 
 SELECT throws_ok(
   $$INSERT INTO t1403.psu (product_id, unit_kind, amount_egp) VALUES (1, 'money', 10)$$,
-  '23514', 'product_selling_units_unit_kind_check',
+  '23514', 'violates check constraint "product_selling_units_unit_kind_check"',
   'RED: a money rung is refused by the narrow (piece, kg) check'
 );
 
@@ -92,7 +92,7 @@ SELECT throws_ok(
 
 SELECT throws_ok(
   $$INSERT INTO t1403.psu (product_id, unit_kind, grams) VALUES (1, 'weight', 300)$$,
-  '23514', 'product_selling_units_weight_ladder_chk',
+  '23514', 'violates check constraint "product_selling_units_weight_ladder_chk"',
   'an off-ladder weight (300 g) stays refused by the weight ladder'
 );
 
@@ -147,12 +147,12 @@ SELECT ok(
 -- 12. GREEN on the real table: every 704 kind for one product.
 SELECT lives_ok($t$
   INSERT INTO public.product_selling_units (product_id, unit_kind, grams, amount_egp, item_count, liters, label_ar)
-  SELECT product_id, 'weight', 250, NULL, NULL, NULL, '250' FROM _t1403
+  SELECT product_id, 'weight', 250, NULL::numeric, NULL::integer, NULL::numeric, '250' FROM _t1403
   UNION ALL SELECT product_id, 'weight', 500, NULL, NULL, NULL, '500' FROM _t1403
-  UNION ALL SELECT product_id, 'money', NULL, 10, NULL, NULL, '10' FROM _t1403
+  UNION ALL SELECT product_id, 'money', NULL, 10::numeric, NULL, NULL, '10' FROM _t1403
   UNION ALL SELECT product_id, 'pack', NULL, NULL, 6, NULL, 'pack6' FROM _t1403
   UNION ALL SELECT product_id, 'carton', NULL, NULL, 30, NULL, 'carton30' FROM _t1403
-  UNION ALL SELECT product_id, 'liter', NULL, NULL, NULL, 1.5, 'liter' FROM _t1403
+  UNION ALL SELECT product_id, 'liter', NULL, NULL, NULL, 1.5::numeric, 'liter' FROM _t1403
   UNION ALL SELECT product_id, 'bundle', NULL, NULL, NULL, NULL, 'bundle' FROM _t1403
   UNION ALL SELECT product_id, 'piece', NULL, NULL, NULL, NULL, 'piece' FROM _t1403
 $t$, 'GREEN: weight ladder, money, pack, carton, liter, bundle and piece all insert');

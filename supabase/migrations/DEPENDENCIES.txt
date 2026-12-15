@@ -529,3 +529,32 @@
 # INTO rowtype targets. Number issued by the acting DB keeper 2026-12-15
 # (#1933 comment 7733293421).
 1397 requires 749 896 907 1171 1175 1286 1388
+
+# 1398 re-cuts #1814's 1344 refusal-debt delta above the 1397 high-water on
+# #1899+1386 ground: the captain routes are 1338's as 1339 renamed the
+# collected earning and 1386 added server fee flags, the merchant wallet and
+# lock bodies are the composed 533+749+1320+1354 and 533+1354 bodies, and the
+# refund helper is 1234's. It splices those five bodies on dual-sourced pins
+# (production and the master chain agree byte-identically), installs the
+# refusal debt/reversal doors, and keeps 1354's zero-clock semantics on the
+# commission balance while a refusal fee alone starts no clock. Numbers
+# 1398-1401 issued by the acting DB keeper 2026-12-15 (#1933 comment
+# 7735870210).
+1398 requires 1234 1320 1338 1339 1354 1386
+
+# 1399 re-cuts #1814's 1345 collector: pay_my_delivery_debt settles an open
+# 1398 customer delivery debt from the customer's own wallet through the real
+# wallet_pay door, idempotently on the debt id.
+1399 requires 1398
+
+# 1400 re-cuts #1814's 1351 collection-required hold: the installed
+# two-argument captain route still records the refusal, the hold trigger marks
+# the unrecorded fee owed instead of silently unpaid, the text route refuses a
+# reason-only report, and the held list reads through 1398's release door.
+1400 requires 1338 1339 1398
+
+# 1401 widens 1398's refund-helper remainder branch to the legacy credit shape:
+# a remainder credit with user_id NULL counts only when the wallet it landed in
+# belongs to the remainder customer; foreign-wallet and wrong-user credits
+# still never count.
+1401 requires 1234 1398

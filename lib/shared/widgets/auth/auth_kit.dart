@@ -85,7 +85,9 @@ class AuthKit {
   static void debugPickScene(Brightness b, int i) =>
       b == Brightness.dark ? _darkPick = i : _lightPick = i;
 
-  // Approved V2 stacked logo; light variant on the dark scene.
+  // Stacked logo derived from the approved ChatGPT scene art (whole genie
+  // face; the previous stacked art had an alpha hole in the face). Same
+  // 720x843 canvas, light variant on the dark scene.
   static const String logoAssetLight =
       'assets/branding/logo_splash_stacked.webp';
   static const String logoAssetDark =

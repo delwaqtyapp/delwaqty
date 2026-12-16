@@ -365,18 +365,42 @@ class PremiumMerchantCard extends StatelessWidget {
   }
 
   Widget _photoFallback(BuildContext context) {
+    // Visual defect 3 (2026-12-16): the old 0.55 -> 0.15 wash
+    // dissolved into the page background, so a photo-less card read
+    // as dead space. A fuller three-stop gradient in the merchant's
+    // own colour, a soft glass highlight and a larger glyph make the
+    // card read as filled; identity unchanged (colour + emoji).
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: AlignmentDirectional.topStart,
           end: AlignmentDirectional.bottomEnd,
           colors: [
-            color.withValues(alpha: 0.55),
-            color.withValues(alpha: 0.15),
+            color.withValues(alpha: 0.95),
+            color.withValues(alpha: 0.65),
+            color.withValues(alpha: 0.40),
           ],
+          stops: const [0, 0.55, 1],
         ),
       ),
-      child: Center(child: Text(emoji, style: AppTextStyles.displaySmall)),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PositionedDirectional(
+            top: -AppSpacing.d24,
+            end: -AppSpacing.d24,
+            child: Container(
+              width: AppSpacing.d80,
+              height: AppSpacing.d80,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.18),
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+          Center(child: Text(emoji, style: AppTextStyles.displayMedium)),
+        ],
+      ),
     );
   }
 

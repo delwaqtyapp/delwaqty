@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../helpers/golden_harness.dart';
+
 Widget _app(Widget child, {bool dark = false}) {
   return ProviderScope(
     child: MaterialApp(
@@ -147,5 +149,36 @@ void main() {
     await tester.pump();
     expect(idleLabelColor(), HomeGlass.tabInactiveText(true));
     expect(tester.takeException(), isNull);
+  });
+
+  // Visual defect 3 (2026-12-16): a photo-less card must read as
+  // filled, not as dead space -- the fallback gradient is a full
+  // three-stop wash in the merchant colour with a glass highlight.
+  // The golden pins that fill so it cannot silently fade back.
+  testWidgets('photo-less vertical card fallback golden (ar light)', (
+    tester,
+  ) async {
+    await loadGoldenFonts(cairoWeights: const [400, 700, 800]);
+    await drainSystemFontsChange(tester);
+    setGoldenViewport(tester, size: const Size(390, 420));
+    await tester.pumpWidget(
+      _app(
+        RepaintBoundary(
+          key: const ValueKey('fallback-capture'),
+          child: SizedBox(
+            width: 175,
+            height: 252,
+            child: _card(vertical: true),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('🍲'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byKey(const ValueKey('fallback-capture')),
+      matchesGoldenFile('goldens/premium_card_fallback_ar_light.png'),
+    );
   });
 }

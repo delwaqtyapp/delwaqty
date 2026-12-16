@@ -277,7 +277,11 @@ class HomePage extends ConsumerWidget {
           ),
           const SizedBox(height: 10),
           _DiscoveryTabs(l10n: l10n),
-          const SizedBox(height: 6),
+          // Visual defect 3 (2026-12-16): the tabs-to-cards gap stack
+          // (this 4 + the grid's 8 top padding) totals 12dp settled,
+          // down from 16; the reveal offset below adds at most 12
+          // more, transiently, instead of 26.
+          const SizedBox(height: AppSpacing.d4),
           const _DiscoveryContent(),
         ],
       ),
@@ -665,7 +669,9 @@ class _PlayfulServiceCardReveal extends StatelessWidget {
       curve: Curves.easeOutBack,
       builder: (context, value, animatedChild) {
         final safeOpacity = value.clamp(0.0, 1.0);
-        final slideY = (1.0 - value) * 26.0;
+        // 12dp entry offset (visual defect 3): the old 26dp read as
+        // dead space under the tabs while cards were still rising.
+        final slideY = (1.0 - value) * 12.0;
         final scale = 0.90 + (0.10 * value);
         return Opacity(
           opacity: safeOpacity,
@@ -833,7 +839,7 @@ class _DiscoveryContent extends ConsumerWidget {
         children: [
           for (var i = 0; i < entries.length; i++)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+              padding: const EdgeInsets.fromLTRB(20, AppSpacing.d8, 20, 0),
               child: _PlayfulServiceCardReveal(
                 key: ValueKey('card_${mode.name}_$i'),
                 index: i,
@@ -848,7 +854,7 @@ class _DiscoveryContent extends ConsumerWidget {
       );
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+      padding: const EdgeInsets.fromLTRB(20, AppSpacing.d8, 20, 0),
       child: GridView.builder(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),

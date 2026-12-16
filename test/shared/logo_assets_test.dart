@@ -59,10 +59,7 @@ void main() {
     // pixels inside the face ellipse, measured on the shipped asset).
     // The face is the largest near-white opaque blob in the upper half;
     // an ellipse shrunk to 0.82 of its bounding box must be fully opaque.
-    for (final path in [
-      AuthKit.logoAssetLight,
-      AuthKit.logoAssetDark,
-    ]) {
+    for (final path in [AuthKit.logoAssetLight, AuthKit.logoAssetDark]) {
       final bytes = await File(path).readAsBytes();
       final codec = await ui.instantiateImageCodec(bytes);
       final frame = await codec.getNextFrame();

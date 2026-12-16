@@ -503,8 +503,11 @@ class _HeaderRow extends StatelessWidget {
   }
 }
 
-/// The approved V2 horizontal logo (genie + «دلوقتي», founder approval
-/// 2026-12-11). The light variant rides the dark night photo; the regular
+/// The horizontal logo (genie + «دلوقتي»), re-derived 2026-12-16 from
+/// the founder-approved ChatGPT scene art after the V2 art was found to
+/// carry an alpha hole in the genie's face; same 480x173 canvas and
+/// content boxes, so the header layout is unchanged. The light variant
+/// rides the dark night photo; the regular
 /// one rides the light day photo. Height stays at the 36dp header row,
 /// above the 32px minimum the wordmark needs to stay readable.
 class _Lockup extends StatelessWidget {

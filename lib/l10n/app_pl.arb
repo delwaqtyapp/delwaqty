@@ -450,7 +450,7 @@
   "generalSettings": "Ustawienia ogólne",
   "supportEmail": "Wsparcie e @-@ mail",
   "maxDriversPerZone": "Max sterowniki na strefę",
-  "defaultDeliveryRadiusKm": "Domyślny maksymalny promień dostawy promienia promienia promienia kmm )",
+  "defaultDeliveryRadiusKm": "Domyślny maksymalny promień dostawy (km)",
   "maintenanceMode": "Tryb utrzymania",
   "maintenanceModeDesc": "Tymczasowo wyłączyć aplikację",
   "saveSettings": "Zapisz ustawienia",

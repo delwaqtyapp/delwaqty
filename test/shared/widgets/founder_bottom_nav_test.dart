@@ -301,13 +301,15 @@ class _RichCardsBackground extends StatelessWidget {
 /// bar's strip, plus a bold white text line on the dark page inside
 /// the strip. Fully neutral colours (channel spread 0) so the bar's
 /// own tint neutrality is what the spread assertion measures.
-/// Geometry at 390x844 (bar top 775): the panel spans x 60-330,
-/// y 620-830, so the sampled strip (barTop+2 .. barTop+63) sits
-/// deep inside the panel for its upper rows (53px from the panel's
-/// bottom edge at the strip top -- broad bright regions are what a
-/// sigma-22 blur transmits; glyph strokes alone blur to almost
-/// nothing) while the dark page around the panel holds the strip
-/// mean in the reference band.
+/// Geometry at 390x844 (bar top 775): the panel spans x 80-310,
+/// y 660-870, so every sampled strip row (barTop+2 .. barTop+63)
+/// sits at least 32px inside the panel vertically -- broad bright
+/// regions are what a sigma-22 blur transmits (glyph strokes alone
+/// blur to almost nothing, and glyphs near the strip rows drag the
+/// blurred peaks down, so the panel's text block ends above the
+/// strip and only one short line crosses it) -- while the dark
+/// page beside the panel holds the strip mean in the reference
+/// band.
 class _RichTextBackground extends StatelessWidget {
   const _RichTextBackground();
 
@@ -318,9 +320,9 @@ class _RichTextBackground extends StatelessWidget {
       child: Stack(
         children: [
           Positioned(
-            left: 60,
-            right: 60,
-            top: 620,
+            left: 80,
+            right: 80,
+            top: 660,
             height: 210,
             child: Container(
               decoration: BoxDecoration(
@@ -349,17 +351,20 @@ class _RichTextBackground extends StatelessWidget {
                         color: Colors.black,
                       ),
                     ),
-                    Spacer(),
-                    Text(
-                      'سطر أخير يعبر الشريط نفسه',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.black,
-                      ),
-                    ),
                   ],
                 ),
+              ),
+            ),
+          ),
+          const Positioned(
+            left: 96,
+            top: 804,
+            child: Text(
+              'سطر يعبر الشريط',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: Colors.black,
               ),
             ),
           ),
@@ -1284,14 +1289,21 @@ void main() {
 
       final lums = <double>[];
       var spreadSum = 0.0;
+      var maxSpread = 0.0;
+      var maxSpreadAt = '';
       for (var y = (barTop + 2).round(); y <= (barTop + 63).round(); y++) {
         for (var x = 4; x <= 385; x++) {
           if (inIconCell(x, y)) continue;
           final c = pixelAt(x, y);
           final r = c.r * 255, g = c.g * 255, b = c.b * 255;
           lums.add((r + g + b) / 3);
-          spreadSum +=
+          final sp =
               math.max(r, math.max(g, b)) - math.min(r, math.min(g, b));
+          spreadSum += sp;
+          if (sp > maxSpread) {
+            maxSpread = sp;
+            maxSpreadAt = '$x,$y rgb=${r.round()},${g.round()},${b.round()}';
+          }
         }
       }
       lums.sort();
@@ -1305,7 +1317,8 @@ void main() {
         'p95=${pct(0.95).toStringAsFixed(1)} '
         'frac40=${frac40.toStringAsFixed(3)} '
         'mean=${mean.toStringAsFixed(1)} '
-        'spread=${spread.toStringAsFixed(2)} n=${lums.length}',
+        'spread=${spread.toStringAsFixed(2)} n=${lums.length} '
+        'maxSpread=${maxSpread.toStringAsFixed(1)}@$maxSpreadAt',
       );
       expect(
         pct(0.90),

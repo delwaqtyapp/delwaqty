@@ -88,5 +88,13 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           git commit -m "l10n: regenerate app_localizations (flutter gen-l10n)" -m "Produced by: muse lane."
-          git push origin "HEAD:${GITHUB_REF_NAME}"
-          echo "pushed $(git rev-parse HEAD) to ${GITHUB_REF_NAME}"
+          for attempt in 1 2 3; do
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              echo "pushed $(git rev-parse HEAD) to ${GITHUB_REF_NAME}"
+              exit 0
+            fi
+            echo "push raced another lane commit; rebasing (attempt $attempt)"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+          done
+          echo "::error::generated-files push failed after 3 attempts"
+          exit 1

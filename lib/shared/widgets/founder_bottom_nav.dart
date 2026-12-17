@@ -10,14 +10,16 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// The Founder-approved customer bottom navigation (image 2026-12-17,
 /// ChatGPT 15-point fix list applied): a full-width black bar
-/// (rgba(0,0,0,0.82)) with a real backdrop blur (22px on the content
+/// (rgba(0,0,0,0.90)) with a real backdrop blur (22px on the content
 /// behind it, never on the icons; the list's 110% saturation is
 /// dropped -- Flutter has no colour-matrix backdrop filter and a
 /// saturation overlay measured hue-dependent, see the build method)
 /// and five
 /// filled, rounded icons drawn to the image: home (white, door cut
-/// out), search lens, chat bubble (lines cut out), face (narrow oval
-/// eyes, asymmetric spiral mouth), menu (three capsules). Display
+/// out), search lens, chat bubble (lines cut out), face (oval eyes
+/// tilted inward, asymmetric spiral mouth), menu (three capsules).
+/// Icon geometry follows the reference pixels measured in round 2.
+/// Display
 /// sizes at 390dp: menu 20x17, face 20x22, chat/search/home 20x20,
 /// each drawn in a 24-unit viewBox; icon centres sit at
 /// 47/122/195/268/344 (9.5dp horizontal padding + equal slots), the
@@ -162,7 +164,7 @@ class FounderBottomNav extends ConsumerWidget {
             // colour-matrix backdrop filter (ImageFilter.matrix is
             // geometric), and a BlendMode.saturation overlay
             // measured hue-dependent with luminance contamination
-            // in the attempt-2 lab; at 18% transmission its visible
+            // in the attempt-2 lab; at 10% transmission its visible
             // contribution is small. The icons paint above the tint
             // inside the same DecoratedBox, never filtered.
             return ClipRect(
@@ -454,15 +456,14 @@ class _FounderIconPainter extends CustomPainter {
       case FounderNavIcon.home:
         return _homePath();
       case FounderNavIcon.search:
-        return Path()..addOval(
-          Rect.fromCircle(center: const Offset(10.4, 10.4), radius: 7.9),
-        );
+        return Path()
+          ..addOval(Rect.fromCircle(center: const Offset(10, 10), radius: 10));
       case FounderNavIcon.chat:
         return _chatPath();
       case FounderNavIcon.face:
         return Path()
-          ..addRRect(_eyePill(6.9))
-          ..addRRect(_eyePill(14.0));
+          ..addPath(_eyePath(8.4, -7), Offset.zero)
+          ..addPath(_eyePath(15.6, 7), Offset.zero);
       case FounderNavIcon.menu:
         return Path()
           ..addRRect(_menuBar(0.6))
@@ -476,25 +477,31 @@ class _FounderIconPainter extends CustomPainter {
       case FounderNavIcon.home:
         canvas.drawPath(_homePath(), fill);
       case FounderNavIcon.search:
-        canvas.drawCircle(const Offset(10.4, 10.4), 7.9, fill);
+        // Reference proportions: lens diameter 0.83 of the icon
+        // width (r10.0), handle thick (4.3) and short with a round
+        // tip at the corner.
+        canvas.drawCircle(const Offset(10, 10), 10, fill);
         final handle = Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 4.7
+          ..strokeWidth = 4.3
           ..strokeCap = StrokeCap.round
           ..color = fill.color;
         canvas.drawLine(
-          const Offset(16.3, 16.3),
-          const Offset(21.2, 21.2),
+          const Offset(16.0, 16.0),
+          const Offset(21.95, 21.95),
           handle,
         );
       case FounderNavIcon.chat:
         canvas.drawPath(_chatPath(), fill);
       case FounderNavIcon.face:
-        canvas.drawRRect(_eyePill(6.9), fill);
-        canvas.drawRRect(_eyePill(14.0), fill);
+        // Reference proportions: oval eyes tilted 7 degrees inward
+        // (bottoms toward the centre; measured 3-8 degrees), mouth
+        // stroke matched to the menu capsule weight.
+        canvas.drawPath(_eyePath(8.4, -7), fill);
+        canvas.drawPath(_eyePath(15.6, 7), fill);
         final mouth = Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.3
+          ..strokeWidth = 4.4
           ..strokeCap = StrokeCap.round
           ..color = fill.color;
         canvas.drawPath(_spiralMouth(), mouth);
@@ -505,78 +512,106 @@ class _FounderIconPainter extends CustomPainter {
     }
   }
 
-  /// Wide-roof house with vertical walls; the arched door is cut out
-  /// for real so the bar shows through it.
+  /// Wide house silhouette from the reference pixels: roof slopes
+  /// at ~43 degrees into walls flush with the eaves (no overhang
+  /// step), softly rounded apex and eaves; the flat-top door is cut
+  /// out for real so the bar shows through it.
   Path _homePath() {
     final house = Path()
-      ..moveTo(12, 2.6)
-      ..lineTo(22.4, 10.8)
-      ..lineTo(20.2, 10.8)
-      ..lineTo(20.2, 20.6)
-      ..quadraticBezierTo(20.2, 21.8, 19, 21.8)
-      ..lineTo(5, 21.8)
-      ..quadraticBezierTo(3.8, 21.8, 3.8, 20.6)
-      ..lineTo(3.8, 10.8)
-      ..lineTo(1.6, 10.8)
+      ..moveTo(10.7, 1.7)
+      ..quadraticBezierTo(12, 0.2, 13.3, 1.7)
+      ..lineTo(22.2, 10.9)
+      ..quadraticBezierTo(23.6, 12.2, 23.6, 13.6)
+      ..lineTo(23.6, 21.4)
+      ..quadraticBezierTo(23.6, 23.6, 21.4, 23.6)
+      ..lineTo(2.6, 23.6)
+      ..quadraticBezierTo(0.4, 23.6, 0.4, 21.4)
+      ..lineTo(0.4, 13.6)
+      ..quadraticBezierTo(0.4, 12.2, 1.8, 10.9)
       ..close();
     final door = Path()
-      ..moveTo(9.9, 21.8)
-      ..lineTo(9.9, 15.4)
-      ..quadraticBezierTo(9.9, 13.2, 12, 13.2)
-      ..quadraticBezierTo(14.1, 13.2, 14.1, 15.4)
-      ..lineTo(14.1, 21.8)
+      ..moveTo(8.5, 23.6)
+      ..lineTo(8.5, 16.4)
+      ..quadraticBezierTo(8.5, 15.2, 9.7, 15.2)
+      ..lineTo(14.3, 15.2)
+      ..quadraticBezierTo(15.5, 15.2, 15.5, 16.4)
+      ..lineTo(15.5, 23.6)
       ..close();
     return Path.combine(PathOperation.difference, house, door);
   }
 
-  /// Wide bubble with a clear bottom tail; the two message lines are
-  /// cut out for real (difference), never painted dark.
+  /// Wide bubble with the tail merged into the bottom-left corner
+  /// (reference proportions: tail root within 5.8 units of the left
+  /// edge, tip at the corner); the two message lines are cut out
+  /// for real (difference), never painted dark.
   Path _chatPath() {
     final bubble = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTWH(1.6, 3.2, 20.8, 14.6),
-          const Radius.circular(4.6),
-        ),
-      )
-      ..moveTo(5.2, 17.2)
-      ..lineTo(4.4, 22.6)
-      ..quadraticBezierTo(4.3, 23.4, 5.1, 22.9)
-      ..lineTo(11.4, 17.4)
+      ..moveTo(5.0, 0.4)
+      ..lineTo(19.0, 0.4)
+      ..quadraticBezierTo(23.6, 0.4, 23.6, 5.0)
+      ..lineTo(23.6, 14.6)
+      ..quadraticBezierTo(23.6, 19.2, 19.0, 19.2)
+      ..lineTo(5.8, 19.2)
+      ..lineTo(1.7, 23.1)
+      ..quadraticBezierTo(0.4, 23.6, 0.4, 22.2)
+      ..lineTo(0.4, 5.0)
+      ..quadraticBezierTo(0.4, 0.4, 5.0, 0.4)
       ..close();
     final lines = Path()
       ..addRRect(
         RRect.fromRectAndRadius(
-          const Rect.fromLTWH(6.2, 7.4, 11.6, 2.7),
-          const Radius.circular(1.35),
+          const Rect.fromLTWH(7.0, 5.9, 11.8, 3.0),
+          const Radius.circular(1.5),
         ),
       )
       ..addRRect(
         RRect.fromRectAndRadius(
-          const Rect.fromLTWH(6.2, 11.7, 7.8, 2.7),
-          const Radius.circular(1.35),
+          const Rect.fromLTWH(7.0, 11.9, 7.4, 3.2),
+          const Radius.circular(1.6),
         ),
       );
     return Path.combine(PathOperation.difference, bubble, lines);
   }
 
-  /// Asymmetric spiral mouth from the reference image: the stroke
+  /// Asymmetric spiral mouth from the reference pixels: the stroke
   /// starts high on the right, sweeps under and up the left, then
-  /// curls inward to a small off-centre hook -- not a smile arc.
+  /// curls inward to a clear hook left of centre -- not a smile
+  /// arc. The mouth spans the face width (1.5x the eye span).
   Path _spiralMouth() {
     return Path()
-      ..moveTo(17.4, 13.0)
-      ..cubicTo(18.0, 17.2, 15.2, 20.9, 11.4, 20.9)
-      ..cubicTo(7.8, 20.9, 5.3, 18.2, 5.9, 15.2)
-      ..cubicTo(6.4, 12.6, 9.0, 11.3, 11.2, 12.2)
-      ..cubicTo(13.1, 13.0, 13.4, 15.3, 12.0, 16.4);
+      ..moveTo(18.20, 11.60)
+      ..cubicTo(18.60, 12.07, 20.18, 13.43, 20.60, 14.40)
+      ..cubicTo(21.02, 15.37, 21.10, 16.32, 20.70, 17.40)
+      ..cubicTo(20.30, 18.48, 19.65, 20.15, 18.20, 20.90)
+      ..cubicTo(16.75, 21.65, 14.05, 21.90, 12.00, 21.90)
+      ..cubicTo(9.95, 21.90, 7.25, 21.68, 5.90, 20.90)
+      ..cubicTo(4.55, 20.12, 4.02, 18.45, 3.90, 17.20)
+      ..cubicTo(3.78, 15.95, 4.48, 14.22, 5.20, 13.40)
+      ..cubicTo(5.92, 12.58, 7.33, 12.38, 8.20, 12.30)
+      ..cubicTo(9.07, 12.22, 9.80, 12.55, 10.40, 12.90)
+      ..cubicTo(11.00, 13.25, 11.67, 13.78, 11.80, 14.40)
+      ..cubicTo(11.93, 15.02, 11.30, 16.23, 11.20, 16.60);
   }
 
-  RRect _eyePill(double x) {
-    return RRect.fromRectAndRadius(
-      Rect.fromLTWH(x, 2.2, 3.1, 7.6),
-      const Radius.circular(1.55),
-    );
+  /// One oval eye (4.5x7.7 units) tilted [tiltDeg] about its
+  /// centre; negative tilts the bottom right, positive the bottom
+  /// left, so the pair leans inward like the reference.
+  Path _eyePath(double centerX, double tiltDeg) {
+    final pill = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset(centerX, 4.45),
+            width: 4.5,
+            height: 7.7,
+          ),
+          const Radius.circular(2.25),
+        ),
+      );
+    final m = Matrix4.translationValues(centerX, 4.45, 0)
+      ..multiply(Matrix4.rotationZ(tiltDeg * math.pi / 180))
+      ..multiply(Matrix4.translationValues(-centerX, -4.45, 0));
+    return pill.transform(m.storage);
   }
 
   RRect _menuBar(double y) {

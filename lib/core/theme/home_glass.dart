@@ -229,6 +229,45 @@ abstract final class HomeGlass {
   static Color navTint(bool dark) => dark ? _navTintNight : _navTintDay;
   static Color navBorder(bool dark) => dark ? _navBorderNight : _navBorderDay;
 
+  // -- founder bottom navigation (approved image 2026-12-17) --------------
+  // Full-width black bar in BOTH themes: real backdrop blur so the page
+  // behind reads through it blurred, white filled icons on top. The tint
+  // alpha is set by contrast, not by taste: black at 0.66 over a pure
+  // white page composites to RGB(87,87,87), against which the white
+  // selected icon measures 7.27:1 and the 0.82-alpha idle icon 5.6:1
+  // (WCAG relative luminance, worst-case white background). The widget
+  // test re-measures both ratios from rendered pixels over white, black
+  // and mid-grey backgrounds; the analytic numbers here are the design
+  // target those pixel measurements must meet or beat.
+  static const double founderNavBlur = 24.0;
+
+  /// Light-mode blur for weak devices: the backdrop blur is the bar's
+  /// dominant raster cost, so the adaptive light mode (frame-time
+  /// monitored, see founder_bottom_nav.dart) drops the sigma to this
+  /// and removes the scroll-glow halos.
+  static const double founderNavBlurLight = 8.0;
+
+  static const Color founderNavTint = Color.fromRGBO(0, 0, 0, 0.66);
+
+  /// Hairline along the bar's top edge; its alpha rises with the scroll
+  /// glow (0.14 at rest, up to 0.64 at full glow).
+  static const Color founderNavEdge = Color.fromRGBO(255, 255, 255, 0.14);
+
+  /// Icon paint: glossy white gradient (top [founderNavIconTop] to
+  /// bottom [founderNavIconBottom]); idle icons render the same gradient
+  /// at [founderNavIconIdleAlpha].
+  static const Color founderNavIconTop = Color(0xFFFFFFFF);
+  static const Color founderNavIconBottom = Color(0xFFC7C7CF);
+  static const double founderNavIconIdleAlpha = 0.82;
+
+  /// Alert dot on the home icon (the red dot in the approved image).
+  static const Color founderNavDot = Color(0xFFFF3B5C);
+
+  /// Bar height above the system bottom inset. Five equal slots make
+  /// every touch target at least 44dp wide on a 220dp-wide screen and
+  /// 64dp tall everywhere.
+  static const double founderNavHeight = 64.0;
+
   // -- brand wordmark -----------------------------------------------------
   // Over the light day photo the wordmark is deep purple; over the dark
   // night photo it is white (mockup). The soft shadow stays in both.

@@ -14,8 +14,13 @@ class OrdersModule extends FeatureModule {
   @override
   IconData? get icon => Icons.receipt_long_outlined;
 
+  // Orders left the bottom bar with the Founder bar (2026-12-17): the
+  // bar holds the five approved destinations, and orders stay one tap
+  // away from the side menu (the drawer entry below) and from the
+  // account page's previous-orders action. /orders is a standalone
+  // route now, like /market/orders already was.
   @override
-  bool get isNavModule => true;
+  bool get isNavModule => false;
 
   @override
   int get navPriority => 30;
@@ -39,15 +44,11 @@ class OrdersModule extends FeatureModule {
   ];
 
   @override
-  StatefulShellBranch? buildBranch() {
-    return StatefulShellBranch(
-      routes: [
-        GoRoute(
-          path: '/orders',
-          name: 'orders',
-          builder: (context, state) => const OrdersPage(),
-        ),
-      ],
-    );
-  }
+  List<RouteBase> get standaloneRoutes => [
+    GoRoute(
+      path: '/orders',
+      name: 'orders',
+      builder: (context, state) => const OrdersPage(),
+    ),
+  ];
 }

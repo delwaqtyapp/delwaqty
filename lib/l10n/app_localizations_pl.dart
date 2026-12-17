@@ -7068,7 +7068,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get enterPickupHint => 'np. 15 Talaat Harb St., Downtown';
 
   @override
-  String get enterDropoffHint => 'np. Nowy Cairo- piąte rozliczenie';
+  String get enterDropoffHint => 'np. Nowy Kair, Fifth Settlement';
 
   @override
   String get enterPhoneHint => 'np. 01012345678';
@@ -12843,7 +12843,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get insStoppedBalancesStillOut =>
-      'Ubezpieczenie zostaje zatrzymane, a saldo bilansowe może być nadal wycofywane poprzez uregulowanie )';
+      'Ubezpieczenie jest zatrzymane (salda można nadal wypłacić w ramach rozliczenia)';
 
   @override
   String insCaptainsMoneyEgpMerchantsMoney(String p1, String p2) {

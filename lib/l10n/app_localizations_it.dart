@@ -12882,7 +12882,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get insStoppedBalancesStillOut =>
-      'L\'assicurazione è bloccata (l\'equilibrio può ancora essere ritirato attraverso l\'insediamento)';
+      'L\'assicurazione è sospesa (i saldi possono ancora essere ritirati tramite liquidazione)';
 
   @override
   String insCaptainsMoneyEgpMerchantsMoney(String p1, String p2) {
@@ -13266,7 +13266,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String pswitchIfYouStopItTheir(String p1) {
-    return '$p1\n\nSe si ferma: il portafoglio scompare dalla loro app e non c\'è top-up o nuova copertura. I loro soldi non sono toccati, e ognuno di loro può ancora aprire il portafoglio, richiedere un insediamento e ritirare il loro equilibrio.\n\nContinua a fermarlo?';
+    return '$p1\n\nSe lo fermi: il loro portafoglio scompare dalla loro app e non c\'è ricarica né nuova copertura. I loro soldi non vengono toccati e ognuno di loro può ancora aprire il proprio portafoglio, richiedere una liquidazione e ritirare il proprio saldo.\n\nContinuare a fermarlo?';
   }
 
   @override

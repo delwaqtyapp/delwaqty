@@ -7458,7 +7458,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get rejectConfirmBody =>
-      'Відхилити це поселення? Це не може бути неоновим з цього екрану.';
+      'Відхилити цей розрахунок? Цю дію не можна скасувати з цього екрана.';
 
   @override
   String get approveDeletionTitle => 'Затвердити видалення облікового запису?';
@@ -12827,7 +12827,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get insStoppedBalancesStillOut =>
-      'Страхування припиняється (баланси можуть бути вилучені через поселення)';
+      'Страхування зупинено (баланси досі можна вивести через розрахунок)';
 
   @override
   String insCaptainsMoneyEgpMerchantsMoney(String p1, String p2) {
@@ -13051,7 +13051,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get insStoppedBanner =>
-      'Страхування припиняється прямо зараз. Ваші гроші є безпечними і ви можете запитати поселення, щоб вивести його. Не існує верхнього або нового чохла, поки він знову працює.';
+      'Страхування зараз зупинено. Ваші гроші в безпеці, і ви можете запросити розрахунок, щоб вивести їх. Поповнення та нового покриття немає, доки воно знову не запрацює.';
 
   @override
   String get insInsuranceBalance => 'Страхування коштів';
@@ -13208,7 +13208,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String pswitchIfYouStopItTheir(String p1) {
-    return '$p1\n\nЯкщо ви зупините це: ваш гаманець зникне з програми, і немає верхнього або нового чохла. Ці гроші не доторкнулися, і кожен з них ще може відкрити свій гаманець, запитати поселення і відкликати свій баланс.\n\nПродовжити припинення?';
+    return '$p1\n\nЯкщо ви зупините його: їхній гаманець зникне з їхнього застосунку, поповнення та нового покриття не буде. Їхні гроші не чіпатимуть, і кожен із них досі може відкрити свій гаманець, запросити розрахунок і вивести баланс.\n\nПродовжити зупинку?';
   }
 
   @override

@@ -11,6 +11,16 @@ name: l10n generate
 
 on:
   workflow_dispatch:
+  # A workflow_dispatch workflow is only dispatchable once it exists on
+  # the default branch, so on this branch the push trigger is the
+  # working path: any ARB change regenerates and commits the generated
+  # files. The generated commit touches only app_localizations*.dart,
+  # which is outside these paths, so it cannot retrigger itself.
+  push:
+    branches: [muse/dynamic-languages]
+    paths:
+      - 'lib/l10n/*.arb'
+      - '.github/workflows/l10n-generate.yml'
 
 permissions:
   contents: write

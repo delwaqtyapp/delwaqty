@@ -131,7 +131,9 @@ void main() async {
         profileRepositoryProvider.overrideWith(
           (ref) => ref.watch(profileRepositoryImplProvider),
         ),
-        localeProvider.overrideWith(() => CustomerLocaleNotifier()),
+        localeSelectionProvider.overrideWith(
+          () => CustomerLocaleSelectionNotifier(),
+        ),
         appFlavorProvider.overrideWithValue(AppFlavor.customer),
         // Founder bottom bar (2026-12-17): the black blurred bar with
         // the five approved destinations, the cart as a floating pill

@@ -130,7 +130,9 @@ void main() async {
         profileRepositoryProvider.overrideWith(
           (ref) => ref.watch(profileRepositoryImplProvider),
         ),
-        localeProvider.overrideWith(() => ProviderLocaleNotifier()),
+        localeSelectionProvider.overrideWith(
+          () => ProviderLocaleSelectionNotifier(),
+        ),
         appFlavorProvider.overrideWithValue(AppFlavor.provider),
         themeModeProvider.overrideWith(() => ProviderThemeModeNotifier()),
         backendBootstrapProvider.overrideWithValue(backendBootstrap),

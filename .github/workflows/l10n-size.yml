@@ -1,0 +1,126 @@
+name: l10n size measurement
+
+# Measures the release APK size of the dynamic-languages branch per
+# flavor and breaks the bytes down (libapp.so, flutter assets, dex,
+# resources). Builds are release-mode but debug-signed: no keystore
+# is decoded on a branch, so the signature block differs from a
+# production-signed build by a few KB at most; every other byte is
+# the release payload. No APK is uploaded and nothing is published:
+# the output is a size report only. The push trigger exists because
+# workflow_dispatch is only available once a workflow is on the
+# default branch; committing this file is the dispatch.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [muse/dynamic-languages]
+    paths:
+      - '.github/workflows/l10n-size.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: l10n-size-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    name: Size (${{ matrix.flavor }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [customer, provider, driver, admin]
+    env:
+      FLUTTER_VERSION: '3.50.1'
+      APK_TARGET_PLATFORMS: 'android-arm,android-arm64'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies and generate code
+        run: |
+          set -euo pipefail
+          flutter pub get
+          dart run build_runner build --delete-conflicting-outputs
+
+      - name: Build release APK (debug-signed, no keystore)
+        env:
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+        run: |
+          set -euo pipefail
+          KEY="${MAPS_API_KEY:-AIzaSySizeMeasurementPlaceholder000000}"
+          MAPS_API_KEY="$KEY" flutter build apk --release \
+            --target-platform "$APK_TARGET_PLATFORMS" \
+            --flavor ${{ matrix.flavor }} \
+            -t lib/${{ matrix.flavor }}/main.dart \
+            --dart-define="GOOGLE_MAPS_API_KEY=$KEY"
+
+      - name: Measure and break down the APK bytes
+        run: |
+          set -euo pipefail
+          python3 - "build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-release.apk" "${{ matrix.flavor }}" <<'PYEOF'
+          import os, sys, zipfile
+          path, flavor = sys.argv[1], sys.argv[2]
+          baseline = {'customer': 44407860, 'provider': 45657088,
+                      'driver': 43267568, 'admin': 45338164}
+          total = os.path.getsize(path)
+          z = zipfile.ZipFile(path)
+          groups = {}
+          for info in z.infolist():
+              name = info.filename
+              if name.endswith('libapp.so'):
+                  g = 'libapp.so (Dart AOT, incl. generated l10n)'
+              elif name.startswith('assets/flutter_assets/'):
+                  g = 'flutter_assets (fonts, images, manifests)'
+              elif name.endswith('.dex'):
+                  g = 'dex'
+              elif name.startswith('lib/'):
+                  g = 'native libs (other .so)'
+              elif name.startswith('res/') or name == 'resources.arsc':
+                  g = 'android resources'
+              elif name.startswith('META-INF/'):
+                  g = 'signature block'
+              else:
+                  g = 'other'
+              groups[g] = groups.get(g, 0) + info.compress_size
+          fonts = sum(i.compress_size for i in z.infolist()
+                      if 'NotoSansCyrillic' in i.filename)
+          base = baseline[flavor]
+          lines = [f'## {flavor}', '',
+                   f'- APK bytes: {total}',
+                   f'- build 30 baseline bytes: {base}',
+                   f'- delta bytes: {total - base:+d}',
+                   f'- NotoSansCyrillic font bytes in APK (compressed): {fonts}',
+                   '', '| group | compressed bytes |', '|---|---:|']
+          for g, n in sorted(groups.items(), key=lambda kv: -kv[1]):
+              lines.append(f'| {g} | {n} |')
+          report = '\n'.join(lines) + '\n'
+          print(report)
+          open(f'size-{flavor}.md', 'w').write(report)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+              f.write(report)
+          PYEOF
+
+      - name: Upload the size report (not the APK)
+        uses: actions/upload-artifact@v4
+        with:
+          name: l10n-size-${{ matrix.flavor }}
+          path: size-${{ matrix.flavor }}.md
+          if-no-files-found: error
+          retention-days: 14
+
+# Measurement head: dynamic-languages final head after CI test fixes (PR #1978).
+# Last measurement retrigger: attempt-4 fix head (security 7806547281 + code 7806605473), ARB bytes moved -401 net vs ce31cc15.
+# attempt-5 retrigger: uk/pl ARB bytes net +4 vs 81d88715 (uk +16, pl -12); re-measure at the fix head.
+# catch-up retrigger: master dfd680ca founder bottom bar merged (625455f5); shipped bytes moved, re-measure at the merge head.

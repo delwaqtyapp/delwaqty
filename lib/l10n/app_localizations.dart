@@ -6,7 +6,12 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_ar.dart';
+import 'app_localizations_de.dart';
 import 'app_localizations_en.dart';
+import 'app_localizations_it.dart';
+import 'app_localizations_pl.dart';
+import 'app_localizations_ru.dart';
+import 'app_localizations_uk.dart';
 
 // ignore_for_file: type=lint
 
@@ -95,7 +100,12 @@ abstract class AppLocalizations {
   /// A list of this localizations delegate's supported locales.
   static const List<Locale> supportedLocales = <Locale>[
     Locale('ar'),
+    Locale('de'),
     Locale('en'),
+    Locale('it'),
+    Locale('pl'),
+    Locale('ru'),
+    Locale('uk'),
   ];
 
   /// No description provided for @noSavedAddressesMessage.
@@ -6641,7 +6651,7 @@ abstract class AppLocalizations {
   /// No description provided for @tosSection4Body.
   ///
   /// In en, this message translates to:
-  /// **'When you place an order through Delwaqty, you agree to pay the total amount shown at checkout, including the item price, delivery fee, service fee, and any applicable taxes. Payments are made in cash to the delivery courier, or from your Delwaqty wallet balance. Prices may vary based on location, demand, and promotional offers. Refunds are subject to our refund policy.'**
+  /// **'When you place an order through Delwaqty, you agree to pay the total amount shown at checkout, including the item price, delivery fee, service fee, and any applicable taxes. Payments are made in cash to the delivery courier on delivery. Prices may vary based on location, demand, and promotional offers. Refunds are subject to our refund policy.'**
   String get tosSection4Body;
 
   /// No description provided for @tosSection5Title.
@@ -16669,6 +16679,7 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The delivery fee changed. Please review the new total, then place your order.'**
   String get deliveryFeeUpdatedReviewTotal;
+
   /// Merchant storefront: min order helper
   ///
   /// In en, this message translates to:
@@ -25445,6 +25456,222 @@ abstract class AppLocalizations {
   /// **'Something went wrong. Try again'**
   String get pharmacyLicenseAdminFailed;
 
+  /// No description provided for @pharmacyLicenseAdminVersionChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The proof changed after you saw it — review it again before deciding'**
+  String get pharmacyLicenseAdminVersionChanged;
+
+  /// No description provided for @typePharmacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Pharmacy'**
+  String get typePharmacy;
+
+  /// No description provided for @typeJuiceShop.
+  ///
+  /// In en, this message translates to:
+  /// **'Juice shop'**
+  String get typeJuiceShop;
+
+  /// No description provided for @typeFood.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepared food'**
+  String get typeFood;
+
+  /// No description provided for @typeGeneral.
+  ///
+  /// In en, this message translates to:
+  /// **'General store'**
+  String get typeGeneral;
+
+  /// No description provided for @shopTypeRequestsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop type requests'**
+  String get shopTypeRequestsTitle;
+
+  /// No description provided for @shopTypeRequestsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchants who wrote their activity by hand, waiting for a type decision'**
+  String get shopTypeRequestsSubtitle;
+
+  /// No description provided for @shopTypeCurrentType.
+  ///
+  /// In en, this message translates to:
+  /// **'Current type:'**
+  String get shopTypeCurrentType;
+
+  /// No description provided for @shopTypeRequestedActivity.
+  ///
+  /// In en, this message translates to:
+  /// **'Requested activity'**
+  String get shopTypeRequestedActivity;
+
+  /// No description provided for @shopTypeRequestedNameValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Requested activity: {name}'**
+  String shopTypeRequestedNameValue(String name);
+
+  /// No description provided for @shopTypeSubmittedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Submitted {date}'**
+  String shopTypeSubmittedAt(String date);
+
+  /// No description provided for @shopTypeReviewedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Reviewed {date}'**
+  String shopTypeReviewedAt(String date);
+
+  /// No description provided for @shopTypeApprovedType.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved type: {type}'**
+  String shopTypeApprovedType(String type);
+
+  /// No description provided for @shopTypeReviewNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Review note: {note}'**
+  String shopTypeReviewNote(String note);
+
+  /// No description provided for @shopTypeApproveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve shop type'**
+  String get shopTypeApproveTitle;
+
+  /// No description provided for @shopTypeRejectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject request'**
+  String get shopTypeRejectTitle;
+
+  /// No description provided for @shopTypeSearchType.
+  ///
+  /// In en, this message translates to:
+  /// **'Search shop types'**
+  String get shopTypeSearchType;
+
+  /// No description provided for @shopTypeNoTypeMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No shop type matches your search'**
+  String get shopTypeNoTypeMatches;
+
+  /// No description provided for @shopTypeNoteOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Note (optional)'**
+  String get shopTypeNoteOptional;
+
+  /// No description provided for @shopTypePickTypeRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a shop type to continue'**
+  String get shopTypePickTypeRequired;
+
+  /// No description provided for @shopTypeConfirmApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm approval'**
+  String get shopTypeConfirmApprove;
+
+  /// No description provided for @shopTypeConfirmReject.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm rejection'**
+  String get shopTypeConfirmReject;
+
+  /// No description provided for @shopTypeApprovedDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Request approved'**
+  String get shopTypeApprovedDone;
+
+  /// No description provided for @shopTypeRejectedDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Request rejected'**
+  String get shopTypeRejectedDone;
+
+  /// No description provided for @shopTypeEmptyPending.
+  ///
+  /// In en, this message translates to:
+  /// **'No pending shop type requests'**
+  String get shopTypeEmptyPending;
+
+  /// No description provided for @shopTypeEmptyApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'No approved shop type requests yet'**
+  String get shopTypeEmptyApproved;
+
+  /// No description provided for @shopTypeEmptyRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'No rejected shop type requests yet'**
+  String get shopTypeEmptyRejected;
+
+  /// No description provided for @shopTypeUnavailableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available yet'**
+  String get shopTypeUnavailableTitle;
+
+  /// No description provided for @shopTypeUnavailableBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop type requests are not switched on yet. Try again later.'**
+  String get shopTypeUnavailableBody;
+
+  /// No description provided for @shopTypeLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load shop type requests'**
+  String get shopTypeLoadFailed;
+
+  /// No description provided for @shopTypeLoadMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Load more'**
+  String get shopTypeLoadMore;
+
+  /// No description provided for @shopTypeNotCashierType.
+  ///
+  /// In en, this message translates to:
+  /// **'This type cannot be used with the cashier. Choose another type.'**
+  String get shopTypeNotCashierType;
+
+  /// No description provided for @shopTypeAlreadyDecided.
+  ///
+  /// In en, this message translates to:
+  /// **'This request was already decided and has been removed from the list.'**
+  String get shopTypeAlreadyDecided;
+
+  /// No description provided for @shopTypeNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'This request no longer exists and has been removed from the list.'**
+  String get shopTypeNotFound;
+
+  /// No description provided for @shopTypeMerchantNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'The merchant no longer exists, so this request has been removed from the list.'**
+  String get shopTypeMerchantNotFound;
+
+  /// No description provided for @shopTypeDecideFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the decision. Try again.'**
+  String get shopTypeDecideFailed;
+
   /// No description provided for @merchantPenaltiesTitle.
   ///
   /// In en, this message translates to:
@@ -25931,222 +26158,6 @@ abstract class AppLocalizations {
   /// **'{value} m'**
   String adminMpEvidenceDistanceM(String value);
 
-  /// No description provided for @pharmacyLicenseAdminVersionChanged.
-  ///
-  /// In en, this message translates to:
-  /// **'The proof changed after you saw it — review it again before deciding'**
-  String get pharmacyLicenseAdminVersionChanged;
-
-  /// No description provided for @typePharmacy.
-  ///
-  /// In en, this message translates to:
-  /// **'Pharmacy'**
-  String get typePharmacy;
-
-  /// No description provided for @typeJuiceShop.
-  ///
-  /// In en, this message translates to:
-  /// **'Juice shop'**
-  String get typeJuiceShop;
-
-  /// No description provided for @typeFood.
-  ///
-  /// In en, this message translates to:
-  /// **'Prepared food'**
-  String get typeFood;
-
-  /// No description provided for @typeGeneral.
-  ///
-  /// In en, this message translates to:
-  /// **'General store'**
-  String get typeGeneral;
-
-  /// No description provided for @shopTypeRequestsTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Shop type requests'**
-  String get shopTypeRequestsTitle;
-
-  /// No description provided for @shopTypeRequestsSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Merchants who wrote their activity by hand, waiting for a type decision'**
-  String get shopTypeRequestsSubtitle;
-
-  /// No description provided for @shopTypeCurrentType.
-  ///
-  /// In en, this message translates to:
-  /// **'Current type:'**
-  String get shopTypeCurrentType;
-
-  /// No description provided for @shopTypeRequestedActivity.
-  ///
-  /// In en, this message translates to:
-  /// **'Requested activity'**
-  String get shopTypeRequestedActivity;
-
-  /// No description provided for @shopTypeRequestedNameValue.
-  ///
-  /// In en, this message translates to:
-  /// **'Requested activity: {name}'**
-  String shopTypeRequestedNameValue(String name);
-
-  /// No description provided for @shopTypeSubmittedAt.
-  ///
-  /// In en, this message translates to:
-  /// **'Submitted {date}'**
-  String shopTypeSubmittedAt(String date);
-
-  /// No description provided for @shopTypeReviewedAt.
-  ///
-  /// In en, this message translates to:
-  /// **'Reviewed {date}'**
-  String shopTypeReviewedAt(String date);
-
-  /// No description provided for @shopTypeApprovedType.
-  ///
-  /// In en, this message translates to:
-  /// **'Approved type: {type}'**
-  String shopTypeApprovedType(String type);
-
-  /// No description provided for @shopTypeReviewNote.
-  ///
-  /// In en, this message translates to:
-  /// **'Review note: {note}'**
-  String shopTypeReviewNote(String note);
-
-  /// No description provided for @shopTypeApproveTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Approve shop type'**
-  String get shopTypeApproveTitle;
-
-  /// No description provided for @shopTypeRejectTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Reject request'**
-  String get shopTypeRejectTitle;
-
-  /// No description provided for @shopTypeSearchType.
-  ///
-  /// In en, this message translates to:
-  /// **'Search shop types'**
-  String get shopTypeSearchType;
-
-  /// No description provided for @shopTypeNoTypeMatches.
-  ///
-  /// In en, this message translates to:
-  /// **'No shop type matches your search'**
-  String get shopTypeNoTypeMatches;
-
-  /// No description provided for @shopTypeNoteOptional.
-  ///
-  /// In en, this message translates to:
-  /// **'Note (optional)'**
-  String get shopTypeNoteOptional;
-
-  /// No description provided for @shopTypePickTypeRequired.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose a shop type to continue'**
-  String get shopTypePickTypeRequired;
-
-  /// No description provided for @shopTypeConfirmApprove.
-  ///
-  /// In en, this message translates to:
-  /// **'Confirm approval'**
-  String get shopTypeConfirmApprove;
-
-  /// No description provided for @shopTypeConfirmReject.
-  ///
-  /// In en, this message translates to:
-  /// **'Confirm rejection'**
-  String get shopTypeConfirmReject;
-
-  /// No description provided for @shopTypeApprovedDone.
-  ///
-  /// In en, this message translates to:
-  /// **'Request approved'**
-  String get shopTypeApprovedDone;
-
-  /// No description provided for @shopTypeRejectedDone.
-  ///
-  /// In en, this message translates to:
-  /// **'Request rejected'**
-  String get shopTypeRejectedDone;
-
-  /// No description provided for @shopTypeEmptyPending.
-  ///
-  /// In en, this message translates to:
-  /// **'No pending shop type requests'**
-  String get shopTypeEmptyPending;
-
-  /// No description provided for @shopTypeEmptyApproved.
-  ///
-  /// In en, this message translates to:
-  /// **'No approved shop type requests yet'**
-  String get shopTypeEmptyApproved;
-
-  /// No description provided for @shopTypeEmptyRejected.
-  ///
-  /// In en, this message translates to:
-  /// **'No rejected shop type requests yet'**
-  String get shopTypeEmptyRejected;
-
-  /// No description provided for @shopTypeUnavailableTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Not available yet'**
-  String get shopTypeUnavailableTitle;
-
-  /// No description provided for @shopTypeUnavailableBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Shop type requests are not switched on yet. Try again later.'**
-  String get shopTypeUnavailableBody;
-
-  /// No description provided for @shopTypeLoadFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not load shop type requests'**
-  String get shopTypeLoadFailed;
-
-  /// No description provided for @shopTypeLoadMore.
-  ///
-  /// In en, this message translates to:
-  /// **'Load more'**
-  String get shopTypeLoadMore;
-
-  /// No description provided for @shopTypeNotCashierType.
-  ///
-  /// In en, this message translates to:
-  /// **'This type cannot be used with the cashier. Choose another type.'**
-  String get shopTypeNotCashierType;
-
-  /// No description provided for @shopTypeAlreadyDecided.
-  ///
-  /// In en, this message translates to:
-  /// **'This request was already decided and has been removed from the list.'**
-  String get shopTypeAlreadyDecided;
-
-  /// No description provided for @shopTypeNotFound.
-  ///
-  /// In en, this message translates to:
-  /// **'This request no longer exists and has been removed from the list.'**
-  String get shopTypeNotFound;
-
-  /// No description provided for @shopTypeMerchantNotFound.
-  ///
-  /// In en, this message translates to:
-  /// **'The merchant no longer exists, so this request has been removed from the list.'**
-  String get shopTypeMerchantNotFound;
-
-  /// No description provided for @shopTypeDecideFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not save the decision. Try again.'**
-  String get shopTypeDecideFailed;
-
   /// No description provided for @adminHandoffFollowups.
   ///
   /// In en, this message translates to:
@@ -26236,6 +26247,126 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Closed'**
   String get handoffStateResolved;
+
+  /// No description provided for @languagePhoneOption.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone language'**
+  String get languagePhoneOption;
+
+  /// No description provided for @languageFirstRunTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose your language'**
+  String get languageFirstRunTitle;
+
+  /// No description provided for @authSignInCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in was cancelled.'**
+  String get authSignInCancelled;
+
+  /// No description provided for @locationLatitudeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Location (Lat)'**
+  String get locationLatitudeLabel;
+
+  /// No description provided for @locationLongitudeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Location (Lng)'**
+  String get locationLongitudeLabel;
+
+  /// No description provided for @unitKilo.
+  ///
+  /// In en, this message translates to:
+  /// **'Kilo'**
+  String get unitKilo;
+
+  /// No description provided for @unitKilos.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} kilos'**
+  String unitKilos(int count);
+
+  /// No description provided for @unitKiloAndQuarter.
+  ///
+  /// In en, this message translates to:
+  /// **'Kilo and a quarter'**
+  String get unitKiloAndQuarter;
+
+  /// No description provided for @unitKiloAndHalf.
+  ///
+  /// In en, this message translates to:
+  /// **'Kilo and a half'**
+  String get unitKiloAndHalf;
+
+  /// No description provided for @unitThreeQuarterKilo.
+  ///
+  /// In en, this message translates to:
+  /// **'Three quarters of a kilo'**
+  String get unitThreeQuarterKilo;
+
+  /// No description provided for @unitGrams.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} grams'**
+  String unitGrams(int count);
+
+  /// No description provided for @unitForAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'For {amount} EGP'**
+  String unitForAmount(String amount);
+
+  /// No description provided for @unitBundle.
+  ///
+  /// In en, this message translates to:
+  /// **'Bundle'**
+  String get unitBundle;
+
+  /// No description provided for @unitOnePiece.
+  ///
+  /// In en, this message translates to:
+  /// **'One piece'**
+  String get unitOnePiece;
+
+  /// No description provided for @unitPack.
+  ///
+  /// In en, this message translates to:
+  /// **'Pack of {count}'**
+  String unitPack(int count);
+
+  /// No description provided for @unitCarton.
+  ///
+  /// In en, this message translates to:
+  /// **'Carton'**
+  String get unitCarton;
+
+  /// No description provided for @unitLiter.
+  ///
+  /// In en, this message translates to:
+  /// **'Liter'**
+  String get unitLiter;
+
+  /// No description provided for @unitLiters.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} liters'**
+  String unitLiters(String count);
+
+  /// No description provided for @unitApproxKilo.
+  ///
+  /// In en, this message translates to:
+  /// **'≈ {count} kg'**
+  String unitApproxKilo(String count);
+
+  /// No description provided for @unitApproxGrams.
+  ///
+  /// In en, this message translates to:
+  /// **'≈ {count} g'**
+  String unitApproxGrams(int count);
 }
 
 class _AppLocalizationsDelegate
@@ -26248,8 +26379,15 @@ class _AppLocalizationsDelegate
   }
 
   @override
-  bool isSupported(Locale locale) =>
-      <String>['ar', 'en'].contains(locale.languageCode);
+  bool isSupported(Locale locale) => <String>[
+    'ar',
+    'de',
+    'en',
+    'it',
+    'pl',
+    'ru',
+    'uk',
+  ].contains(locale.languageCode);
 
   @override
   bool shouldReload(_AppLocalizationsDelegate old) => false;
@@ -26260,8 +26398,18 @@ AppLocalizations lookupAppLocalizations(Locale locale) {
   switch (locale.languageCode) {
     case 'ar':
       return AppLocalizationsAr();
+    case 'de':
+      return AppLocalizationsDe();
     case 'en':
       return AppLocalizationsEn();
+    case 'it':
+      return AppLocalizationsIt();
+    case 'pl':
+      return AppLocalizationsPl();
+    case 'ru':
+      return AppLocalizationsRu();
+    case 'uk':
+      return AppLocalizationsUk();
   }
 
   throw FlutterError(

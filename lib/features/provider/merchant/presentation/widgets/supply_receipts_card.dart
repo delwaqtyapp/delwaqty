@@ -19,7 +19,9 @@ enum SupplyReceiptsRange { today, month, all }
   AppLocalizations l,
 ) {
   final label = supplyReceiptsMethodLabel(r, l);
-  final letter = label.isEmpty ? '؟' : label.characters.first;
+  final letter = label.isEmpty
+      ? (l.localeName == 'ar' ? '؟' : '?')
+      : label.characters.first;
   return switch (r.method) {
     'cash' => (
       bg: const Color(0xFFDCF5E4),

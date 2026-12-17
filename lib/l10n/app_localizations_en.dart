@@ -8728,8 +8728,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'The delivery fee is priced by the platform for this store. Change it in Delivery pricing settings.';
 
   @override
-  String get adminPricingModeTitle =>
-      'Delivery fee mode';
+  String get adminPricingModeTitle => 'Delivery fee mode';
 
   @override
   String adminPricingModeCurrent(String mode) {
@@ -8737,12 +8736,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get adminPricingModeManual =>
-      'Manual';
+  String get adminPricingModeManual => 'Manual';
 
   @override
-  String get adminPricingModeAuto =>
-      'Automatic (road distance)';
+  String get adminPricingModeAuto => 'Automatic (road distance)';
 
   @override
   String get adminPricingModeManualHint =>
@@ -8753,12 +8750,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The fee is calculated from the road distance with the automatic rate below.';
 
   @override
-  String get adminPricingDefaultPrice =>
-      'Default delivery fee (EGP)';
+  String get adminPricingDefaultPrice => 'Default delivery fee (EGP)';
 
   @override
-  String get adminPricingConfirmModeTitle =>
-      'Change delivery fee mode?';
+  String get adminPricingConfirmModeTitle => 'Change delivery fee mode?';
 
   @override
   String get adminPricingConfirmModeManual =>
@@ -8769,52 +8764,42 @@ class AppLocalizationsEn extends AppLocalizations {
       'New orders will be priced from the road distance.';
 
   @override
-  String get adminPricingActiveSection =>
-      'Active now';
+  String get adminPricingActiveSection => 'Active now';
 
   @override
-  String get adminPricingRulesTitle =>
-      'Manual pricing rules';
+  String get adminPricingRulesTitle => 'Manual pricing rules';
 
   @override
   String get adminPricingPrecedence =>
       'Priority: specific shop > place/village/city/center > governorate > default fee. The minimum fee is always 15 EGP.';
 
   @override
-  String get adminPricingScopeShop =>
-      'Specific shop';
+  String get adminPricingScopeShop => 'Specific shop';
 
   @override
-  String get adminPricingScopeRegion =>
-      'Region';
+  String get adminPricingScopeRegion => 'Region';
 
   @override
-  String get adminPricingSearchShopHint =>
-      'Search shops by name';
+  String get adminPricingSearchShopHint => 'Search shops by name';
 
   @override
-  String get adminPricingSearchRegionHint =>
-      'Search regions by name';
+  String get adminPricingSearchRegionHint => 'Search regions by name';
 
   @override
-  String get adminPricingSearchEmpty =>
-      'No results';
+  String get adminPricingSearchEmpty => 'No results';
 
   @override
-  String get adminPricingRuleAmount =>
-      'Delivery fee (EGP)';
+  String get adminPricingRuleAmount => 'Delivery fee (EGP)';
 
   @override
-  String get adminPricingAddRule =>
-      'Add rule';
+  String get adminPricingAddRule => 'Add rule';
 
   @override
   String get adminPricingNoRules =>
       'No manual rules yet. The default fee applies to every order.';
 
   @override
-  String get adminPricingRuleInactive =>
-      'Inactive';
+  String get adminPricingRuleInactive => 'Inactive';
 
   @override
   String adminPricingAmountEgp(String amount) {
@@ -8822,8 +8807,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get adminPricingDeleteRuleTitle =>
-      'Delete this rule?';
+  String get adminPricingDeleteRuleTitle => 'Delete this rule?';
 
   @override
   String adminPricingDeleteRuleBody(String name) {
@@ -8831,32 +8815,26 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get adminPricingRuleSaved =>
-      'Rule saved';
+  String get adminPricingRuleSaved => 'Rule saved';
 
   @override
-  String get adminPricingRuleDeleted =>
-      'Rule deleted';
+  String get adminPricingRuleDeleted => 'Rule deleted';
 
   @override
-  String get adminPricingSelectTarget =>
-      'Choose a shop or region first';
+  String get adminPricingSelectTarget => 'Choose a shop or region first';
 
   @override
-  String get adminPricingAmountInvalid =>
-      'Enter a fee between 15 and 500 EGP';
+  String get adminPricingAmountInvalid => 'Enter a fee between 15 and 500 EGP';
 
   @override
-  String get adminPricingAutoTitle =>
-      'Automatic pricing';
+  String get adminPricingAutoTitle => 'Automatic pricing';
 
   @override
   String get adminPricingAutoFormula =>
       'Fee = max(15, base fee + per-km x road distance in km)';
 
   @override
-  String get adminPricingExampleDistance =>
-      'Example distance (km)';
+  String get adminPricingExampleDistance => 'Example distance (km)';
 
   @override
   String adminPricingPreviewFare(String km, String fare) {
@@ -13925,6 +13903,131 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pharmacyLicenseAdminFailed => 'Something went wrong. Try again';
 
   @override
+  String get pharmacyLicenseAdminVersionChanged =>
+      'The proof changed after you saw it — review it again before deciding';
+
+  @override
+  String get typePharmacy => 'Pharmacy';
+
+  @override
+  String get typeJuiceShop => 'Juice shop';
+
+  @override
+  String get typeFood => 'Prepared food';
+
+  @override
+  String get typeGeneral => 'General store';
+
+  @override
+  String get shopTypeRequestsTitle => 'Shop type requests';
+
+  @override
+  String get shopTypeRequestsSubtitle =>
+      'Merchants who wrote their activity by hand, waiting for a type decision';
+
+  @override
+  String get shopTypeCurrentType => 'Current type:';
+
+  @override
+  String get shopTypeRequestedActivity => 'Requested activity';
+
+  @override
+  String shopTypeRequestedNameValue(String name) {
+    return 'Requested activity: $name';
+  }
+
+  @override
+  String shopTypeSubmittedAt(String date) {
+    return 'Submitted $date';
+  }
+
+  @override
+  String shopTypeReviewedAt(String date) {
+    return 'Reviewed $date';
+  }
+
+  @override
+  String shopTypeApprovedType(String type) {
+    return 'Approved type: $type';
+  }
+
+  @override
+  String shopTypeReviewNote(String note) {
+    return 'Review note: $note';
+  }
+
+  @override
+  String get shopTypeApproveTitle => 'Approve shop type';
+
+  @override
+  String get shopTypeRejectTitle => 'Reject request';
+
+  @override
+  String get shopTypeSearchType => 'Search shop types';
+
+  @override
+  String get shopTypeNoTypeMatches => 'No shop type matches your search';
+
+  @override
+  String get shopTypeNoteOptional => 'Note (optional)';
+
+  @override
+  String get shopTypePickTypeRequired => 'Choose a shop type to continue';
+
+  @override
+  String get shopTypeConfirmApprove => 'Confirm approval';
+
+  @override
+  String get shopTypeConfirmReject => 'Confirm rejection';
+
+  @override
+  String get shopTypeApprovedDone => 'Request approved';
+
+  @override
+  String get shopTypeRejectedDone => 'Request rejected';
+
+  @override
+  String get shopTypeEmptyPending => 'No pending shop type requests';
+
+  @override
+  String get shopTypeEmptyApproved => 'No approved shop type requests yet';
+
+  @override
+  String get shopTypeEmptyRejected => 'No rejected shop type requests yet';
+
+  @override
+  String get shopTypeUnavailableTitle => 'Not available yet';
+
+  @override
+  String get shopTypeUnavailableBody =>
+      'Shop type requests are not switched on yet. Try again later.';
+
+  @override
+  String get shopTypeLoadFailed => 'Could not load shop type requests';
+
+  @override
+  String get shopTypeLoadMore => 'Load more';
+
+  @override
+  String get shopTypeNotCashierType =>
+      'This type cannot be used with the cashier. Choose another type.';
+
+  @override
+  String get shopTypeAlreadyDecided =>
+      'This request was already decided and has been removed from the list.';
+
+  @override
+  String get shopTypeNotFound =>
+      'This request no longer exists and has been removed from the list.';
+
+  @override
+  String get shopTypeMerchantNotFound =>
+      'The merchant no longer exists, so this request has been removed from the list.';
+
+  @override
+  String get shopTypeDecideFailed => 'Could not save the decision. Try again.';
+
+  @override
   String get merchantPenaltiesTitle => 'Captain-arrival cancellation fines';
 
   @override
@@ -14189,131 +14292,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get pharmacyLicenseAdminVersionChanged =>
-      'The proof changed after you saw it — review it again before deciding';
-
-  @override
-  String get typePharmacy => 'Pharmacy';
-
-  @override
-  String get typeJuiceShop => 'Juice shop';
-
-  @override
-  String get typeFood => 'Prepared food';
-
-  @override
-  String get typeGeneral => 'General store';
-
-  @override
-  String get shopTypeRequestsTitle => 'Shop type requests';
-
-  @override
-  String get shopTypeRequestsSubtitle =>
-      'Merchants who wrote their activity by hand, waiting for a type decision';
-
-  @override
-  String get shopTypeCurrentType => 'Current type:';
-
-  @override
-  String get shopTypeRequestedActivity => 'Requested activity';
-
-  @override
-  String shopTypeRequestedNameValue(String name) {
-    return 'Requested activity: $name';
-  }
-
-  @override
-  String shopTypeSubmittedAt(String date) {
-    return 'Submitted $date';
-  }
-
-  @override
-  String shopTypeReviewedAt(String date) {
-    return 'Reviewed $date';
-  }
-
-  @override
-  String shopTypeApprovedType(String type) {
-    return 'Approved type: $type';
-  }
-
-  @override
-  String shopTypeReviewNote(String note) {
-    return 'Review note: $note';
-  }
-
-  @override
-  String get shopTypeApproveTitle => 'Approve shop type';
-
-  @override
-  String get shopTypeRejectTitle => 'Reject request';
-
-  @override
-  String get shopTypeSearchType => 'Search shop types';
-
-  @override
-  String get shopTypeNoTypeMatches => 'No shop type matches your search';
-
-  @override
-  String get shopTypeNoteOptional => 'Note (optional)';
-
-  @override
-  String get shopTypePickTypeRequired => 'Choose a shop type to continue';
-
-  @override
-  String get shopTypeConfirmApprove => 'Confirm approval';
-
-  @override
-  String get shopTypeConfirmReject => 'Confirm rejection';
-
-  @override
-  String get shopTypeApprovedDone => 'Request approved';
-
-  @override
-  String get shopTypeRejectedDone => 'Request rejected';
-
-  @override
-  String get shopTypeEmptyPending => 'No pending shop type requests';
-
-  @override
-  String get shopTypeEmptyApproved => 'No approved shop type requests yet';
-
-  @override
-  String get shopTypeEmptyRejected => 'No rejected shop type requests yet';
-
-  @override
-  String get shopTypeUnavailableTitle => 'Not available yet';
-
-  @override
-  String get shopTypeUnavailableBody =>
-      'Shop type requests are not switched on yet. Try again later.';
-
-  @override
-  String get shopTypeLoadFailed => 'Could not load shop type requests';
-
-  @override
-  String get shopTypeLoadMore => 'Load more';
-
-  @override
-  String get shopTypeNotCashierType =>
-      'This type cannot be used with the cashier. Choose another type.';
-
-  @override
-  String get shopTypeAlreadyDecided =>
-      'This request was already decided and has been removed from the list.';
-
-  @override
-  String get shopTypeNotFound =>
-      'This request no longer exists and has been removed from the list.';
-
-  @override
-  String get shopTypeMerchantNotFound =>
-      'The merchant no longer exists, so this request has been removed from the list.';
-
-  @override
-  String get shopTypeDecideFailed => 'Could not save the decision. Try again.';
-
-  @override
   String get adminHandoffFollowups => 'Handoff follow-ups';
 
   @override
@@ -14360,4 +14338,78 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get handoffStateResolved => 'Closed';
+
+  @override
+  String get languagePhoneOption => 'Phone language';
+
+  @override
+  String get languageFirstRunTitle => 'Choose your language';
+
+  @override
+  String get authSignInCancelled => 'Sign-in was cancelled.';
+
+  @override
+  String get locationLatitudeLabel => 'Location (Lat)';
+
+  @override
+  String get locationLongitudeLabel => 'Location (Lng)';
+
+  @override
+  String get unitKilo => 'Kilo';
+
+  @override
+  String unitKilos(int count) {
+    return '$count kilos';
+  }
+
+  @override
+  String get unitKiloAndQuarter => 'Kilo and a quarter';
+
+  @override
+  String get unitKiloAndHalf => 'Kilo and a half';
+
+  @override
+  String get unitThreeQuarterKilo => 'Three quarters of a kilo';
+
+  @override
+  String unitGrams(int count) {
+    return '$count grams';
+  }
+
+  @override
+  String unitForAmount(String amount) {
+    return 'For $amount EGP';
+  }
+
+  @override
+  String get unitBundle => 'Bundle';
+
+  @override
+  String get unitOnePiece => 'One piece';
+
+  @override
+  String unitPack(int count) {
+    return 'Pack of $count';
+  }
+
+  @override
+  String get unitCarton => 'Carton';
+
+  @override
+  String get unitLiter => 'Liter';
+
+  @override
+  String unitLiters(String count) {
+    return '$count liters';
+  }
+
+  @override
+  String unitApproxKilo(String count) {
+    return '≈ $count kg';
+  }
+
+  @override
+  String unitApproxGrams(int count) {
+    return '≈ $count g';
+  }
 }

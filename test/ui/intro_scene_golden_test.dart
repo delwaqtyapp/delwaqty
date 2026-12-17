@@ -2,6 +2,8 @@
 // face and the دلوقتي wordmark inside the ChatGPT scene asset must be
 // fully inside the screen at every size (visual defect 2, 2026-12-16).
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/shared/widgets/delwa_intro_cinematic.dart';
 
@@ -23,6 +25,14 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(
           debugShowCheckedModeBanner: false,
+          locale: Locale('ar'),
+          localizationsDelegates: [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
           home: Directionality(
             textDirection: TextDirection.rtl,
             child: DelwaIntroScene(),
@@ -58,6 +68,14 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(
           debugShowCheckedModeBanner: false,
+          locale: Locale('ar'),
+          localizationsDelegates: [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
           home: Directionality(
             textDirection: TextDirection.rtl,
             child: DelwaIntroScene(),

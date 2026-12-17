@@ -721,7 +721,9 @@ class _ProductCard extends StatelessWidget {
     final price = (product['price'] as num?)?.toDouble() ?? 0;
     final stock = (product['stock_quantity'] as num?)?.toInt() ?? 0;
     final soldOut = stock <= 0;
-    final monogram = name.trim().isEmpty ? '؟' : name.trim()[0];
+    final monogram = name.trim().isEmpty
+        ? (Localizations.localeOf(context).languageCode == 'ar' ? '؟' : '?')
+        : name.trim()[0];
 
     final visual = imageUrl.isNotEmpty
         ? Image.network(

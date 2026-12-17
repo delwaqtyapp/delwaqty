@@ -11,6 +11,18 @@ const _raw =
     "'x.supabase.co' (OS Error: No address associated with hostname, "
     "errno = 7), uri=https://x.supabase.co/auth/v1/token?grant_type=refresh_token";
 
+class _FakeDbError {
+  const _FakeDbError({
+    required this.message,
+    required this.code,
+    required this.hint,
+  });
+
+  final String message;
+  final String code;
+  final String hint;
+}
+
 Future<AppLocalizations> _l10n(WidgetTester t, String code) async {
   late AppLocalizations l;
   await t.pumpWidget(
@@ -99,6 +111,56 @@ void main() {
       expect(
         authFailureText(l, 'Invalid login credentials'),
         l.authInvalidCredentials,
+      );
+    }
+  });
+
+  testWidgets('forbidden, not-found, rate-limit and cancelled failures '
+      'are localized, and unknown prose never reaches the screen', (t) async {
+    for (final code in ['ar', 'en', 'ru', 'de']) {
+      final l = await _l10n(t, code);
+      expect(authFailureText(l, kForbiddenFailureText), l.errorForbidden);
+      expect(authFailureText(l, kNotFoundFailureText), l.errorNotFound);
+      expect(authFailureText(l, kRateLimitFailureText), l.authTooManyAttempts);
+      expect(
+        authFailureText(l, '${kRateLimitWaitPrefix}30 ثانية.'),
+        l.authTooManyAttempts,
+      );
+      expect(
+        authFailureText(l, 'Sign in was cancelled by the user'),
+        l.authSignInCancelled,
+      );
+      expect(authFailureText(l, kUnexpectedFailureText), l.somethingWentWrong);
+      final unknown = authFailureText(l, 'database exploded xyz');
+      expect(unknown, l.somethingWentWrong);
+      expect(unknown.contains('xyz'), isFalse);
+      expect(
+        classifyAuthFailure(kForbiddenFailureText),
+        AuthFailureKind.forbidden,
+      );
+      expect(
+        classifyAuthFailure(kNotFoundFailureText),
+        AuthFailureKind.notFound,
+      );
+    }
+  });
+
+  testWidgets('captain onboarding hint is shown only in an Arabic UI', (
+    t,
+  ) async {
+    const error = _FakeDbError(
+      message: 'DUPLICATE_DRIVER_PHONE',
+      code: '23505',
+      hint: 'رقم الهاتف مسجل بالفعل',
+    );
+    final ar = await _l10n(t, 'ar');
+    expect(captainOnboardingErrorText(ar, error), 'رقم الهاتف مسجل بالفعل');
+    for (final code in ['en', 'ru', 'uk']) {
+      final l = await _l10n(t, code);
+      expect(
+        captainOnboardingErrorText(l, error),
+        l.errorConflict,
+        reason: code,
       );
     }
   });

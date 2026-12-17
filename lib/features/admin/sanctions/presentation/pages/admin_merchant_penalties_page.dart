@@ -315,7 +315,7 @@ List<(String, String)> _evidenceRows(
         .whereType<Map>()
         .map((n) => '${n['event'] ?? ''}')
         .where((e) => e.isNotEmpty)
-        .join('، ');
+        .join(l10n.localeName == 'ar' ? '، ' : ', ');
     rows.add((l10n.adminMpEvidenceNotifications, events));
   }
   const known = {

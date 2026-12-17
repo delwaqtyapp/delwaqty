@@ -295,9 +295,68 @@ String? validateUnit(SellingUnitConfig unit) {
   }
 }
 
-/// Default Arabic label for a unit, used when [SellingUnitConfig.labelAr]
-/// is not set. Display only — never used in pricing or storage.
-String defaultUnitLabelAr(SellingUnitConfig unit) {
+/// Display words for unit labels, supplied by the UI layer from the
+/// app's localizations. This file stays pure Dart (no Flutter, no
+/// l10n import), so the words arrive as data; [UnitLabelText.arabic]
+/// carries the Arabic set the POS/server contexts already ship.
+class UnitLabelText {
+  const UnitLabelText({
+    required this.kilo,
+    required this.kilos,
+    required this.kiloAndQuarter,
+    required this.kiloAndHalf,
+    required this.threeQuarterKilo,
+    required this.grams,
+    required this.forAmount,
+    required this.bundle,
+    required this.onePiece,
+    required this.pack,
+    required this.carton,
+    required this.liter,
+    required this.liters,
+    required this.approxKilo,
+    required this.approxGrams,
+  });
+
+  final String kilo;
+  final String Function(int count) kilos;
+  final String kiloAndQuarter;
+  final String kiloAndHalf;
+  final String threeQuarterKilo;
+  final String Function(int count) grams;
+  final String Function(String amount) forAmount;
+  final String bundle;
+  final String onePiece;
+  final String Function(int count) pack;
+  final String carton;
+  final String liter;
+  final String Function(String count) liters;
+  final String Function(String count) approxKilo;
+  final String Function(int count) approxGrams;
+
+  static final UnitLabelText arabic = UnitLabelText(
+    kilo: 'كيلو',
+    kilos: (count) => '$count كيلو',
+    kiloAndQuarter: 'كيلو وربع',
+    kiloAndHalf: 'كيلو ونص',
+    threeQuarterKilo: 'تلات أرباع كيلو',
+    grams: (count) => '$count جرام',
+    forAmount: (amount) => 'بـ $amount جنيه',
+    bundle: 'ربطة',
+    onePiece: 'وحدة واحدة',
+    pack: (count) => 'عبوة $count',
+    carton: 'كرتونة',
+    liter: 'لتر',
+    liters: (count) => '$count لتر',
+    approxKilo: (count) => '≈ $count كيلو',
+    approxGrams: (count) => '≈ $count جرام',
+  );
+}
+
+/// Default label for a unit in the words of [text], used when
+/// [SellingUnitConfig.labelAr] is not set. Display only — never used
+/// in pricing or storage.
+String defaultUnitLabel(SellingUnitConfig unit, UnitLabelText text) {
   final String? custom = unit.labelAr;
   if (custom != null && custom.isNotEmpty) return custom;
   switch (unit.kind) {
@@ -305,35 +364,51 @@ String defaultUnitLabelAr(SellingUnitConfig unit) {
       final int g = unit.grams ?? 0;
       if (g >= 1000 && g % 1000 == 0) {
         final int k = g ~/ 1000;
-        return k == 1 ? 'كيلو' : '$k كيلو';
+        return k == 1 ? text.kilo : text.kilos(k);
       }
-      if (g == 1250) return 'كيلو وربع';
-      if (g == 1500) return 'كيلو ونص';
-      if (g == 750) return 'تلات أرباع كيلو';
-      return '$g جرام';
+      if (g == 1250) return text.kiloAndQuarter;
+      if (g == 1500) return text.kiloAndHalf;
+      if (g == 750) return text.threeQuarterKilo;
+      return text.grams(g);
     case SellingUnitKind.money:
-      return 'بـ ${formatMoney(unit.amountEgp)} جنيه';
+      return text.forAmount(formatMoney(unit.amountEgp));
     case SellingUnitKind.bundle:
-      return 'ربطة';
+      return text.bundle;
     case SellingUnitKind.piece:
-      return 'وحدة واحدة';
+      return text.onePiece;
     case SellingUnitKind.pack:
-      return 'عبوة ${unit.itemCount ?? ''}';
+      return text.pack(unit.itemCount ?? 0);
     case SellingUnitKind.carton:
-      return 'كرتونة';
+      return text.carton;
     case SellingUnitKind.liter:
       final double l = unit.liters ?? 1;
-      return l == 1 ? 'لتر' : '$l لتر';
+      return l == 1 ? text.liter : text.liters('$l');
   }
 }
 
-/// Short weight display for a money conversion, e.g. "≈ 50 جرام".
-/// Shown next to the money option before the customer confirms.
-String moneyWeightPreviewAr(double amountEgp, double pricePerKilo) {
+/// Default Arabic label for a unit, used when [SellingUnitConfig.labelAr]
+/// is not set. Display only — never used in pricing or storage.
+String defaultUnitLabelAr(SellingUnitConfig unit) =>
+    defaultUnitLabel(unit, UnitLabelText.arabic);
+
+/// Short weight display for a money conversion, e.g. "≈ 50 g" in the
+/// words of [text]. Shown next to the money option before the customer
+/// confirms.
+String moneyWeightPreview(
+  double amountEgp,
+  double pricePerKilo,
+  UnitLabelText text,
+) {
   final int g = moneyToGrams(amountEgp, pricePerKilo);
   if (g >= 1000) {
     final double kg = g / 1000;
-    return '≈ ${kg.toStringAsFixed(kg == kg.roundToDouble() ? 0 : 2)} كيلو';
+    return text.approxKilo(
+      kg.toStringAsFixed(kg == kg.roundToDouble() ? 0 : 2),
+    );
   }
-  return '≈ $g جرام';
+  return text.approxGrams(g);
 }
+
+/// Short Arabic weight display for a money conversion, e.g. "≈ 50 جرام".
+String moneyWeightPreviewAr(double amountEgp, double pricePerKilo) =>
+    moneyWeightPreview(amountEgp, pricePerKilo, UnitLabelText.arabic);

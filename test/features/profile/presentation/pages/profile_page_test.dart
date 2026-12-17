@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:delwaqty/core/localization/locale_provider.dart';
 import 'package:delwaqty/core/theme/theme_mode_provider.dart';
 import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
 import 'package:delwaqty/domain/entities/user.dart';
@@ -319,15 +320,31 @@ void main() {
     expect(find.text('Language'), findsOneWidget);
   });
 
-  testWidgets('language page applies the chosen locale only on Apply', (
+  testWidgets('language page applies the chosen locale immediately', (
     tester,
   ) async {
     await tester.pumpWidget(
       _buildTestApp(mockRepo, prefs, home: const LanguagePage()),
     );
     await tester.pump(const Duration(milliseconds: 800));
-    expect(find.text('English'), findsOneWidget);
-    expect(find.text('Apply'), findsOneWidget);
+    // Phone-language option first, then every supported language; there
+    // is no Apply step — a tap applies at once.
+    expect(
+      find.byKey(const ValueKey<String>('language-picker-phone')),
+      findsOneWidget,
+    );
+    expect(find.text('Apply'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey<String>('language-picker-ar')));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(LanguagePage)),
+    );
+    final selection = container.read(localeSelectionProvider);
+    expect(selection.locale, const Locale('ar'));
+    expect(selection.isManual, isTrue);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('header does not overflow at large text scale', (tester) async {

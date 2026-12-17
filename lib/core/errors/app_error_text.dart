@@ -152,8 +152,9 @@ dynamic _readStringField(Object? error, String name) {
 /// arrives as a unique violation whose HINT is the Arabic sentence the captain
 /// should read, and the identity guard raises IDENTITY_DOCUMENT_REQUIRED with
 /// the same shape when the offers switch is locked until the ID is approved.
-/// The hint is the wording the database already ships, so it wins over a
-/// generic line; a missing hint still gets a localized sentence.
+/// The hint is the wording the database already ships, so for an
+/// Arabic UI it wins over a generic line; any other UI language gets
+/// the localized sentence instead of Arabic database text.
 String? captainOnboardingErrorText(AppLocalizations l10n, Object? error) {
   final message = _readStringField(error, 'message') ?? error.toString();
   final hint = _readHintField(error)?.trim();
@@ -162,16 +163,18 @@ String? captainOnboardingErrorText(AppLocalizations l10n, Object? error) {
       code == '23505' &&
       (message.contains('DUPLICATE_DRIVER_PHONE') ||
           message.contains('DUPLICATE_DRIVER_NATIONAL_ID'));
+  final usableHint =
+      (hint != null && hint.isNotEmpty && l10n.localeName == 'ar')
+      ? hint
+      : null;
   if (duplicate) {
-    return (hint != null && hint.isNotEmpty) ? hint : l10n.errorConflict;
+    return usableHint ?? l10n.errorConflict;
   }
   if (message.contains('IDENTITY_DOCUMENT_REQUIRED')) {
-    return (hint != null && hint.isNotEmpty)
-        ? hint
-        : l10n.identityDocumentMissing;
+    return usableHint ?? l10n.identityDocumentMissing;
   }
   if (message.contains('OFFERS_ON_HOLD')) {
-    return (hint != null && hint.isNotEmpty) ? hint : l10n.offersOnHold;
+    return usableHint ?? l10n.offersOnHold;
   }
   return null;
 }
@@ -415,6 +418,9 @@ enum AuthFailureKind {
   session,
   invalidCredentials,
   tooManyAttempts,
+  forbidden,
+  notFound,
+  cancelled,
   other,
 }
 
@@ -436,14 +442,23 @@ AuthFailureKind classifyAuthFailure(String? message) {
       m.toLowerCase() == 'invalid login credentials') {
     return AuthFailureKind.invalidCredentials;
   }
-  if (m == kTooManyAttemptsText) return AuthFailureKind.tooManyAttempts;
+  if (m == kTooManyAttemptsText ||
+      m == kRateLimitFailureText ||
+      m.startsWith(kRateLimitWaitPrefix)) {
+    return AuthFailureKind.tooManyAttempts;
+  }
+  if (m == kForbiddenFailureText) return AuthFailureKind.forbidden;
+  if (m == kNotFoundFailureText) return AuthFailureKind.notFound;
+  if (m.toLowerCase().contains('sign in was cancelled')) {
+    return AuthFailureKind.cancelled;
+  }
   return AuthFailureKind.other;
 }
 
-/// Localized text for a message carried by `AuthState.error`. Network, timeout,
-/// server and expired-session failures become short sentences in the app
-/// language; the technical detail stays in the log. Other (already friendly)
-/// messages pass through unchanged.
+/// Localized text for a message carried by `AuthState.error`. Every
+/// failure becomes a short sentence in the app language; the raw
+/// message is only ever matched, never shown, so a server or fallback
+/// string in another language cannot reach the screen.
 String authFailureText(AppLocalizations l10n, String? message) {
   switch (classifyAuthFailure(message)) {
     case AuthFailureKind.network:
@@ -458,7 +473,13 @@ String authFailureText(AppLocalizations l10n, String? message) {
       return l10n.authInvalidCredentials;
     case AuthFailureKind.tooManyAttempts:
       return l10n.authTooManyAttempts;
+    case AuthFailureKind.forbidden:
+      return l10n.errorForbidden;
+    case AuthFailureKind.notFound:
+      return l10n.errorNotFound;
+    case AuthFailureKind.cancelled:
+      return l10n.authSignInCancelled;
     case AuthFailureKind.other:
-      return message ?? l10n.tryAgain;
+      return l10n.somethingWentWrong;
   }
 }

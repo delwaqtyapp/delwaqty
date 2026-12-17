@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/shared/widgets/delwa_intro_cinematic.dart';
 
@@ -17,6 +19,14 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         debugShowCheckedModeBanner: false,
+        locale: const Locale('ar'),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
         home: MediaQuery(
           data: mediaQuery,
           child: const Directionality(

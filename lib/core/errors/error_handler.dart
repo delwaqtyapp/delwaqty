@@ -15,6 +15,11 @@ const String kInvalidCredentialsText = 'Invalid username or password.';
 const String kTooManyAttemptsText =
     'Too many attempts. Please try again later.';
 const String kSessionFailureText = 'انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى.';
+const String kForbiddenFailureText = 'ليس لديك صلاحية لتنفيذ هذا الإجراء.';
+const String kNotFoundFailureText = 'المورد غير موجود.';
+const String kRateLimitFailureText = 'طلبات كثيرة جداً. يرجى الانتظار قليلاً.';
+const String kRateLimitWaitPrefix = 'طلبات كثيرة جداً. يرجى الانتظار ';
+const String kUnexpectedFailureText = 'حدث خطأ غير متوقع.';
 
 /// True when [text] is a transport/library exception string that must never be
 /// shown to a person (host names, errno, request URIs, exception class names).
@@ -74,7 +79,7 @@ Failure handleException(Object error) {
       TimeoutException(:final message) => Failure.network(message: message),
       RateLimitException(:final message, :final retryAfter) => Failure.server(
         message: retryAfter != null
-            ? 'طلبات كثيرة جداً. يرجى الانتظار ${retryAfter.inSeconds} ثانية.'
+            ? '$kRateLimitWaitPrefix${retryAfter.inSeconds} ثانية.'
             : message,
       ),
       UnexpectedException(:final message) => Failure.unexpected(
@@ -93,14 +98,14 @@ Failure handleException(Object error) {
     return const Failure.network(message: kTimeoutFailureText);
   }
 
-  return const Failure.unexpected(message: 'حدث خطأ غير متوقع.');
+  return const Failure.unexpected(message: kUnexpectedFailureText);
 }
 
 String _friendlyMessage(String message, int? statusCode) {
   if (statusCode == 401) return kSessionFailureText;
-  if (statusCode == 403) return 'ليس لديك صلاحية لتنفيذ هذا الإجراء.';
-  if (statusCode == 404) return 'المورد غير موجود.';
-  if (statusCode == 429) return 'طلبات كثيرة جداً. يرجى الانتظار قليلاً.';
+  if (statusCode == 403) return kForbiddenFailureText;
+  if (statusCode == 404) return kNotFoundFailureText;
+  if (statusCode == 429) return kRateLimitFailureText;
   if (statusCode != null && statusCode >= 500) {
     return kServerFailureText;
   }

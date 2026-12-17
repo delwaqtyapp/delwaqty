@@ -13,6 +13,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/email_verified_dialo
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/app_lifecycle_category_refresh.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/language_picker.dart';
 import 'package:delwaqty/services/ota/min_version_gate.dart';
 import 'package:delwaqty/services/deep_link/deep_link_service.dart';
 import 'package:delwaqty/services/ota/ota_update_dialog.dart';
@@ -156,10 +157,19 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     final goRouter = ref.watch(goRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
     final locale = ref.watch(localeProvider);
+    final localeSelection = ref.watch(localeSelectionProvider);
 
     return AppLifecycleCategoryRefresh(
       child: MaterialApp.router(
-        builder: (context, child) => MinVersionGate(child: child),
+        builder: (context, child) => FirstRunLanguageGate(
+          selection: localeSelection,
+          onPickLanguage: (code) => ref
+              .read(localeSelectionProvider.notifier)
+              .setLocale(Locale(code)),
+          onPickPhone: () =>
+              ref.read(localeSelectionProvider.notifier).usePhoneLanguage(),
+          child: MinVersionGate(child: child),
+        ),
         title: 'Delwaqty',
         debugShowCheckedModeBanner: false,
         // Owner approved unfreezing the customer app to the Arabic-first
@@ -175,7 +185,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-        supportedLocales: const [Locale('en'), Locale('ar')],
+        supportedLocales: AppLocalizations.supportedLocales,
       ),
     );
   }

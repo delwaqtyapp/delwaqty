@@ -103,6 +103,20 @@ flutter:
           weight: 800
         - asset: fonts/Cairo-900.ttf
           weight: 900
+    - family: NotoSansCyrillic
+      fonts:
+        - asset: fonts/NotoSansCyrillic-400.ttf
+          weight: 400
+        - asset: fonts/NotoSansCyrillic-500.ttf
+          weight: 500
+        - asset: fonts/NotoSansCyrillic-600.ttf
+          weight: 600
+        - asset: fonts/NotoSansCyrillic-700.ttf
+          weight: 700
+        - asset: fonts/NotoSansCyrillic-800.ttf
+          weight: 800
+        - asset: fonts/NotoSansCyrillic-900.ttf
+          weight: 900
 flutter_gen:
   line_length: 80
   integrations:

@@ -122,3 +122,4 @@ jobs:
 
 # Measurement head: dynamic-languages final head after CI test fixes (PR #1978).
 # Last measurement retrigger: attempt-4 fix head (security 7806547281 + code 7806605473), ARB bytes moved -401 net vs ce31cc15.
+# attempt-5 retrigger: uk/pl ARB bytes net +4 vs 81d88715 (uk +16, pl -12); re-measure at the fix head.

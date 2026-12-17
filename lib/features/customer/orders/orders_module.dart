@@ -38,7 +38,9 @@ class OrdersModule extends FeatureModule {
       label: (ctx) => AppLocalizations.of(ctx).orders,
       icon: Icons.receipt_long_outlined,
       onTap: (ctx, ref) {
-        ctx.go('/orders');
+        // push, not go: /orders is standalone now, and back must
+        // return to the shell instead of exiting the app.
+        ctx.push('/orders');
       },
     ),
   ];

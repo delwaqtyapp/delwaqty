@@ -427,18 +427,10 @@ void main() {
         final home = tester.getCenter(
           find.byKey(const ValueKey('founder-nav-home')),
         );
-        // The hairline sits at the bar's top edge, ~31-32dp above the
-        // icon centre (bar 63 + hairline 1, icon centred). Sample the
-        // rows around it and take the brightest: the hairline row is
-        // the one the glow lights.
-        var best = 0.0;
-        for (var dy = 30; dy <= 32; dy++) {
-          final lum = _luminance(
-            pixelAt(home.dx.round(), home.dy.round() - dy),
-          );
-          if (lum > best) best = lum;
-        }
-        return best;
+        // The hairline is the bar's first pixel row: sample exactly
+        // there, at the home slot's centre x.
+        final barTop = tester.getTopLeft(find.byType(FounderBottomNav)).dy;
+        return _luminance(pixelAt(home.dx.round(), barTop.round()));
       }
 
       final rest = await edgeLuminance(0);

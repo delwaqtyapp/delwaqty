@@ -275,7 +275,7 @@ void main() {
     );
     expect(x.width, greaterThanOrEqualTo(44));
     expect(x.height, greaterThanOrEqualTo(44));
-    // The chip is collapsed by default: open it, then open the panel.
+    // The bubble is collapsed by default: tap the pin, then the pill.
     await t.tap(find.byIcon(Icons.location_on_rounded).first);
     await _settle(t);
     await t.tap(find.text('كفر سعد').first);

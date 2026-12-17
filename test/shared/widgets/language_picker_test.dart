@@ -159,6 +159,11 @@ void main() {
     await tester.tap(find.text('open-picker'));
     await tester.pumpAndSettle();
     expect(find.byType(LanguagePickerList), findsOneWidget);
+    // The sheet viewport builds rows lazily; scroll the target row in.
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('language-picker-it')),
+      100,
+    );
     await tester.tap(find.byKey(const ValueKey('language-picker-it')));
     await tester.pumpAndSettle();
     expect(picks, ['it']);

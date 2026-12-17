@@ -231,7 +231,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get egyptStatementLead => 'Egitto.';
 
   @override
-  String get egyptStatementBody => 'Spostare sempre il mondo in avanti.';
+  String get egyptStatementBody => 'Fa sempre avanzare il mondo.';
 
   @override
   String get egyptStatementLeadAlt => 'Egypt.';

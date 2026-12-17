@@ -231,7 +231,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get egyptStatementLead => 'Египет.';
 
   @override
-  String get egyptStatementBody => 'Всегда двигайте мир вперед.';
+  String get egyptStatementBody => 'Всегда двигает мир вперёд.';
 
   @override
   String get egyptStatementLeadAlt => 'Egypt.';

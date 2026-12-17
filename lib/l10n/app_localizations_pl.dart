@@ -11,11 +11,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noSavedAddressesMessage =>
-      'Zapisz swój dom , pracy lub dowolnego miejsca , aby zamówić szybciej następnym razem .';
+      'Zapisz swój dom, pracy lub dowolnego miejsca, aby zamówić szybciej następnym razem.';
 
   @override
   String get accuracyApproximate =>
-      'Twoja lokalizacja jest zbliżona . Dostosuj zawleczkę na mapie , jeśli będzie trzeba .';
+      'Twoja lokalizacja jest zbliżona. Dostosuj zawleczkę na mapie, jeśli będzie trzeba.';
 
   @override
   String get appTitle => 'Delwaqty';
@@ -24,15 +24,15 @@ class AppLocalizationsPl extends AppLocalizations {
   String get home => 'Strona główna';
 
   @override
-  String get hello => 'Halo ?';
+  String get hello => 'Halo?';
 
   @override
   String helloName(String name) {
-    return 'Hello , $name 👋';
+    return 'Cześć, $name 👋';
   }
 
   @override
-  String get goodEvening => 'Dobry wieczór .';
+  String get goodEvening => 'Dobry wieczór.';
 
   @override
   String get fastestWayToOrder => 'Najszybszy sposób zamawiania';
@@ -71,7 +71,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get logout => 'Wyloguj się';
 
   @override
-  String get confirmLogout => 'Na pewno chcesz się wylogować ?';
+  String get confirmLogout => 'Na pewno chcesz się wylogować?';
 
   @override
   String get register => 'Rejestracja';
@@ -80,7 +80,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get createAccount => 'Utwórz konto';
 
   @override
-  String get fillDetailsToStart => 'Wypełnij swoje dane , aby rozpocząć';
+  String get fillDetailsToStart => 'Wypełnij swoje dane, aby rozpocząć';
 
   @override
   String get preferencesTitle => 'Ustawienia';
@@ -99,7 +99,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get reviewSummaryHint =>
-      'Upewnij się , że wszystko jest poprawne przed utworzeniem konta';
+      'Upewnij się, że wszystko jest poprawne przed utworzeniem konta';
 
   @override
   String get accountTypeLabel => 'Rodzaj rachunku';
@@ -120,7 +120,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get password => 'Hasło';
 
   @override
-  String get forgotPassword => 'Zapomniałeś hasła ?';
+  String get forgotPassword => 'Zapomniałeś hasła?';
 
   @override
   String get resetPassword => 'Zmień hasło';
@@ -168,7 +168,7 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get merchantDeliveryPolicyMinutes => 'min .';
+  String get merchantDeliveryPolicyMinutes => 'min.';
 
   @override
   String get merchantDeliveryPolicyReasonOptional => 'Opcjonalnie';
@@ -222,16 +222,16 @@ class AppLocalizationsPl extends AppLocalizations {
   String get appNameAr => 'دلوقتي';
 
   @override
-  String get splashTagline => 'Każda potrzeba . Jedna apka .';
+  String get splashTagline => 'Każda potrzeba. Jedna aplikacja.';
 
   @override
   String get splashTaglineAlt => 'Every need. One app.';
 
   @override
-  String get egyptStatementLead => 'Egipt .';
+  String get egyptStatementLead => 'Egipt.';
 
   @override
-  String get egyptStatementBody => 'Zawsze przesuwa świat do przodu .';
+  String get egyptStatementBody => 'Zawsze posuwa świat naprzód.';
 
   @override
   String get egyptStatementLeadAlt => 'Egypt.';
@@ -246,7 +246,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get madeInEgyptAlt => 'Made in Egypt 🇪🇬';
 
   @override
-  String get splashLoading => 'Przygotowując swoje doświadczenia ...';
+  String get splashLoading => 'Przygotowując swoje doświadczenia...';
 
   @override
   String get onboardingNext => 'Następny';
@@ -259,48 +259,48 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get onboardingTitle1 =>
-      'Wszystkie twoje potrzeby ... w jednej aplikacji';
+      'Wszystkie twoje potrzeby... w jednej aplikacji';
 
   @override
   String get onboardingDesc1 =>
-      'Zamów jedzenie , książki i sklep online ze sklepów w pobliżu Ciebie . Wszystko czego potrzebujesz , prosto w twoje palce .';
+      'Zamów jedzenie, książki i sklep online ze sklepów w pobliżu Ciebie. Wszystko czego potrzebujesz, prosto w twoje palce.';
 
   @override
   String get onboardingTitle2 => 'Zamówienie żywności';
 
   @override
   String get onboardingDesc2 =>
-      'Przeglądaj restauracje , poznaj menu , dostosuj swój posiłek , i dostać go dostarczony szybko do drzwi .';
+      'Przeglądaj restauracje, poznaj menu, dostosuj swój posiłek, i dostać go dostarczony szybko do drzwi.';
 
   @override
   String get onboardingTitle3 => 'Usługi w zakresie rezerwacji książek';
 
   @override
   String get onboardingDesc3 =>
-      'Sprzątanie , elektryka , hydraulika , naprawa AC , zaufani profesjonaliści w sekundach .';
+      'Sprzątanie, elektryka, hydraulika, naprawa AC, zaufani profesjonaliści w sekundach.';
 
   @override
   String get onboardingTitle4 => 'Śledź swój porządek';
 
   @override
   String get onboardingDesc4 =>
-      'Prawdziwe śledzenie czasu , mapa na żywo , maszynista ETA i natychmiastowe powiadomienia dla każdego zamawiającego .';
+      'Prawdziwe śledzenie czasu, mapa na żywo, maszynista ETA i natychmiastowe powiadomienia dla każdego zamawiającego.';
 
   @override
   String get onboardingTitle5 => 'Uruchom teraz';
 
   @override
   String get onboardingDesc5 =>
-      'Wszystko kręci się wokół Delwaqty. Twoja super aplikacja do codziennego życia .';
+      'Wszystko kręci się wokół Delwaqty. Twoja super aplikacja do codziennego życia.';
 
   @override
   String get welcomeTitle => 'Witamy w Delwaqty';
 
   @override
-  String get welcomeSubtitle => 'Rozkaz . Shopa . Wszystko w Delwaqty.';
+  String get welcomeSubtitle => 'Rozkaz. Shopa. Wszystko w Delwaqty.';
 
   @override
-  String get welcomeLoginButton => 'Mam już konto .';
+  String get welcomeLoginButton => 'Mam już konto.';
 
   @override
   String get welcomeRegisterButton => 'Utwórz nowe konto';
@@ -315,18 +315,18 @@ class AppLocalizationsPl extends AppLocalizations {
   String get confirmPassword => 'Potwierdź hasło';
 
   @override
-  String get alreadyHaveAccount => 'Masz już konto ?';
+  String get alreadyHaveAccount => 'Masz już konto?';
 
   @override
-  String get dontHaveAccount => 'Nie masz konta ?';
+  String get dontHaveAccount => 'Nie masz konta?';
 
   @override
   String get resetEmailSent =>
-      'Twoje hasło zostało zmienione . Możesz się teraz zapisać .';
+      'Twoje hasło zostało zmienione. Możesz się teraz zapisać.';
 
   @override
   String get resetEmailHint =>
-      'Wpisz swój numer telefonu i zweryfikuj go przez WhatsApp, a następnie wybierz nowe hasło .';
+      'Wpisz swój numer telefonu i zweryfikuj go przez WhatsApp, a następnie wybierz nowe hasło.';
 
   @override
   String get backToLogin => 'Powrót do logowania';
@@ -356,11 +356,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get rewardsHint => 'Nagrody urodzinowe i rocznicowe';
 
   @override
-  String get noRewards => 'Jeszcze nie ma nagrody .';
+  String get noRewards => 'Jeszcze nie ma nagrody.';
 
   @override
   String get noRewardsMessage =>
-      'Nagrody przyznawane są w dniu twoich urodzin i rocznicy .';
+      'Nagrody przyznawane są w dniu twoich urodzin i rocznicy.';
 
   @override
   String get rewardBirthday => 'Nagroda urodzinowa';
@@ -388,7 +388,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get rewardStatusExpired => 'Wygasłe';
 
   @override
-  String get benefitNone => 'Dziękuję .';
+  String get benefitNone => 'Dziękuję.';
 
   @override
   String get benefitCoupon => 'Kupon';
@@ -415,14 +415,14 @@ class AppLocalizationsPl extends AppLocalizations {
   String get search => 'Szukaj';
 
   @override
-  String get searchHint => 'Poszukaj ...';
+  String get searchHint => 'Poszukaj...';
 
   @override
   String get searchNoResults => 'Brak wyników';
 
   @override
   String get searchNoResultsMessage =>
-      'Spróbuj innego terminu wyszukiwania lub przeglądanie atrybutów .';
+      'Spróbuj innego terminu wyszukiwania lub przeglądanie atrybutów.';
 
   @override
   String get sortBy => 'Sortuj według';
@@ -530,10 +530,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get discoverNearby => 'Odkryj wokół';
 
   @override
-  String get homeHeadline => 'Delwaqty .. Wszystko , czego potrzebujesz';
+  String get homeHeadline => 'Delwaqty.. Wszystko, czego potrzebujesz';
 
   @override
-  String get homeHeadlineSub => 'Restauracje • sklepy • usługi .. i więcej';
+  String get homeHeadlineSub => 'Restauracje • sklepy • usługi.. i więcej';
 
   @override
   String get discoverBest => 'Odkryj najlepsze';
@@ -551,11 +551,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get egyptStatementTitle => 'Egipt';
 
   @override
-  String get egyptStatementTagline => 'Zawsze przesuwa świat do przodu .';
+  String get egyptStatementTagline => 'Zawsze przesuwa świat do przodu.';
 
   @override
   String get greetingSubtitle =>
-      'Zawsze z tobą ... wszystkie potrzeby w jednym miejscu';
+      'Zawsze z tobą... wszystkie potrzeby w jednym miejscu';
 
   @override
   String get addToCart => 'Dodaj do koszyka';
@@ -570,7 +570,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get placeOrder => 'Zamówienie miejsca';
 
   @override
-  String get orderPlaced => 'Zamów miejsce !';
+  String get orderPlaced => 'Zamów miejsce!';
 
   @override
   String get orderTracking => 'Namierzanie zamówień';
@@ -609,7 +609,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get estimatedArrival => 'Szacunkowy przyjazd';
 
   @override
-  String get minutes => 'min .';
+  String get minutes => 'min.';
 
   @override
   String get orderStatus => 'Status zamówienia';
@@ -625,7 +625,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get dispatchStuckMessage =>
-      'Żaden kierowca jeszcze nie zaakceptował . Upewnij się , że masz połączenie internetowe i spróbuj ponownie .';
+      'Żaden kierowca jeszcze nie zaakceptował. Upewnij się, że masz połączenie internetowe i spróbuj ponownie.';
 
   @override
   String get deliveryAddressNotFound =>
@@ -639,14 +639,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get accountDeletionInfo =>
-      'Zostaliście wypisani . W przypadku awarii usunięcia konta , skontaktuj się z nami pod adresem delwaqty.app@gmail.com';
+      'Zostaliście wypisani. W przypadku awarii usunięcia konta, skontaktuj się z nami pod adresem delwaqty.app@gmail.com';
 
   @override
   String get emptyCart => 'Twój koszyk jest pusty';
 
   @override
   String get emptyCartMessage =>
-      'Dodaj przedmioty z restauracji i sklepów , aby rozpocząć .';
+      'Dodaj przedmioty z restauracji i sklepów, aby rozpocząć.';
 
   @override
   String get clearCart => 'Wyczyść koszyk';
@@ -658,10 +658,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get proceedToCheckout => 'Proszę przystąpić do odprawy';
 
   @override
-  String get noOrders => 'Nie ma jeszcze rozkazów .';
+  String get noOrders => 'Nie ma jeszcze rozkazów.';
 
   @override
-  String get noOrdersMessage => 'Tutaj pojawi się historia twojego porządku .';
+  String get noOrdersMessage => 'Tutaj pojawi się historia twojego porządku.';
 
   @override
   String get categoriesTitle => 'Kategorie';
@@ -718,7 +718,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get removeCoupon => 'Usuń kupon';
 
   @override
-  String get couponApplied => 'Kupon zaapelował !';
+  String get couponApplied => 'Kupon zaapelował!';
 
   @override
   String get couponInvalid => 'Nieprawidłowy kod kuponu';
@@ -730,14 +730,14 @@ class AppLocalizationsPl extends AppLocalizations {
   String get specialInstructions => 'Specjalne instrukcje';
 
   @override
-  String get specialInstructionsHint => 'Jakieś alergie lub preferencje ?';
+  String get specialInstructionsHint => 'Jakieś alergie lub preferencje?';
 
   @override
   String get orderConfirmed => 'Zamówienie potwierdzone';
 
   @override
   String get orderConfirmedMessage =>
-      'Twoje zamówienie zostało potwierdzone , a kupiec się przygotowuje .';
+      'Twoje zamówienie zostało potwierdzone, a kupiec się przygotowuje.';
 
   @override
   String get preparing => 'Przygotowanie';
@@ -770,11 +770,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get shareLocation => 'Udostępnij lokalizację';
 
   @override
-  String get thankYou => 'Dziękuję !';
+  String get thankYou => 'Dziękuję!';
 
   @override
   String get orderSuccessMessage =>
-      'Twoje zamówienie zostało złożone pomyślnie . Możesz go namierzyć w czasie rzeczywistym .';
+      'Twoje zamówienie zostało złożone pomyślnie. Możesz go namierzyć w czasie rzeczywistym.';
 
   @override
   String get backToHome => 'Powrót do domu';
@@ -799,10 +799,10 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get addressLocationRequired =>
-      'Wybierz lokalizację na mapie , aby zapisać te adresatów.';
+      'Wybierz lokalizację na mapie, aby zapisać te adresatów.';
 
   @override
-  String get addressSaved => 'Adres zapisany .';
+  String get addressSaved => 'Adres zapisany.';
 
   @override
   String get savedAddresses => 'Zapisane adresy';
@@ -823,7 +823,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get defaultAddressBadge => 'Domyślne';
 
   @override
-  String get deleteAddressConfirm => 'Usuń ten zapisany adres ?';
+  String get deleteAddressConfirm => 'Usuń ten zapisany adres?';
 
   @override
   String get addressDeleted => 'Adres usunięty';
@@ -854,7 +854,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Zgromadzone przez kuriera w momencie dostawy';
 
   @override
-  String get totalIncludesDelivery => 'Ogółem , dostawa wliczone';
+  String get totalIncludesDelivery => 'Ogółem, dostawa wliczone';
 
   @override
   String get creditCard => 'Karta kredytowa';
@@ -931,22 +931,22 @@ class AppLocalizationsPl extends AppLocalizations {
   String get provTabMyLessons => 'Moje lekcje';
 
   @override
-  String get provMyServicesPrices => 'Moje usługi , ceny';
+  String get provMyServicesPrices => 'Moje usługi, ceny';
 
   @override
-  String get provMyLessonsPrices => 'Moje lekcje , ceny';
+  String get provMyLessonsPrices => 'Moje lekcje, ceny';
 
   @override
   String get provPricesAdminManaged =>
-      'Ceny są ustalane przez zespół administracyjny . Skontaktuj się z obsługą , aby je zmienić .';
+      'Ceny są ustalane przez zespół administracyjny. Skontaktuj się z obsługą, aby je zmienić.';
 
   @override
   String get provEmptyServices =>
-      'Żadne usługi nie są jeszcze zarejestrowane na Twoim koncie .';
+      'Żadne usługi nie są jeszcze zarejestrowane na Twoim koncie.';
 
   @override
   String get provEmptyLessons =>
-      'Na Twoim koncie nie ma jeszcze żadnych lekcji .';
+      'Na Twoim koncie nie ma jeszcze żadnych lekcji.';
 
   @override
   String get provHourlyRate => 'Stawka godzinowa';
@@ -958,10 +958,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get provPriceNotSet => 'Cena nie ustalona jeszcze przez admin';
 
   @override
-  String get searchRestaurants => 'Szukaj w restauracjach ...';
+  String get searchRestaurants => 'Szukaj w restauracjach...';
 
   @override
-  String get searchProducts => 'Szukaj produktów ...';
+  String get searchProducts => 'Szukaj produktów...';
 
   @override
   String get filters => 'Filtry';
@@ -980,7 +980,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String addMoreToReachMinOrder(String amount, String currency) {
-    return 'Dodaj $amount $currency więcej , aby osiągnąć minimalne zamówienie';
+    return 'Dodaj $amount $currency więcej, aby osiągnąć minimalne zamówienie';
   }
 
   @override
@@ -1012,7 +1012,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get onboardingDesc6 =>
-      'Od artykułów spożywczych do elektroniki , moda do mebli sklep z setek sklepów i uzyskać szybki dostawka.';
+      'Od artykułów spożywczych do elektroniki, moda do mebli sklep z setek sklepów i uzyskać szybki dostawka.';
 
   @override
   String get loginWithGoogle => 'Kontynuuj z Google';
@@ -1030,7 +1030,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get orContinueWith => 'Albo kontynuuj';
 
   @override
-  String get agreementPrefix => 'Kontynuując , zgadzasz się na nasze ';
+  String get agreementPrefix => 'Kontynuując, zgadzasz się na nasze ';
 
   @override
   String get termsOfService => 'Warunki świadczenia usług';
@@ -1051,7 +1051,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get fastDelivery => 'Szybka dostawa';
 
   @override
-  String get fastDeliveryDesc => 'Dostać rozkazy w ciągu kilku minut .';
+  String get fastDeliveryDesc => 'Dostać rozkazy w ciągu kilku minut.';
 
   @override
   String get trustedMerchants => 'Zaufani sprzedawcy';
@@ -1070,18 +1070,18 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get guestModeHint =>
-      'Zaloguj się , aby uzyskać dostęp do zamówień , ulubionych i profili .';
+      'Zaloguj się, aby uzyskać dostęp do zamówień, ulubionych i profili.';
 
   @override
   String get noResults => 'Brak wyników';
 
   @override
   String get errorLoading =>
-      'Coś poszło nie tak . Proszę spróbować jeszcze raz .';
+      'Coś poszło nie tak. Proszę spróbować jeszcze raz.';
 
   @override
   String get nearbyEmptyHint =>
-      'Żaden kupca nie znalazł się w pobliżu . Spróbuj rozszerzyć poszukiwania .';
+      'Żaden kupca nie znalazł się w pobliżu. Spróbuj rozszerzyć poszukiwania.';
 
   @override
   String homeDistanceKm(String km) {
@@ -1095,14 +1095,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get homeNearbyWidened =>
-      'Niewiele miejsc w pobliżu , więc to są najbliższe miejsca .';
+      'Niewiele miejsc w pobliżu, więc to są najbliższe miejsca.';
 
   @override
   String get checkYourEmail => 'Sprawdź swój e @-@ mail';
 
   @override
   String emailConfirmationSent(Object email) {
-    return 'Wysłaliśmy link do potwierdzenia . $email. Proszę sprawdzić skrzynkę odbiorczą i kliknąć na link , aby aktywować konto .';
+    return 'Wysłaliśmy link potwierdzający na $email. Sprawdź skrzynkę odbiorczą i kliknij link, aby aktywować konto.';
   }
 
   @override
@@ -1115,7 +1115,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get discover => 'Odkryj';
 
   @override
-  String get searchMerchantsProducts => 'Wyszukiwarki , produkty ...';
+  String get searchMerchantsProducts => 'Wyszukiwarki, produkty...';
 
   @override
   String get all => 'Wszystkie';
@@ -1143,7 +1143,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noNotificationsMessage =>
-      'Wszyscy jesteście złapani ! Pojawią się tu nowe powiadomienia .';
+      'Wszyscy jesteście złapani! Pojawią się tu nowe powiadomienia.';
 
   @override
   String get totalUsers => 'Użytkownicy ogółem';
@@ -1179,7 +1179,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get userManagement => 'Zarządzanie użytkownikami';
 
   @override
-  String get searchUsers => 'Szukaj użytkowników ...';
+  String get searchUsers => 'Szukaj użytkowników...';
 
   @override
   String get addUser => 'Dodaj użytkownika Admin';
@@ -1203,7 +1203,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get orderManagement => 'Zarządzanie zamówieniami';
 
   @override
-  String get searchOrders => 'Porządek wyszukiwania ...';
+  String get searchOrders => 'Porządek wyszukiwania...';
 
   @override
   String get filterOrders => 'Zamówienia filtrów';
@@ -1212,7 +1212,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get noOrdersFound => 'Nie znaleziono zamówień';
 
   @override
-  String get noOrdersFoundHint => 'Pojawią się tu nowe zamówienia .';
+  String get noOrdersFoundHint => 'Pojawią się tu nowe zamówienia.';
 
   @override
   String get markInTransit => 'Oznakowanie w tranzycie';
@@ -1227,7 +1227,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get merchantManagement => 'Zarządzanie kupcem';
 
   @override
-  String get searchMerchantsAdmin => 'Przeszukajcie kupców ...';
+  String get searchMerchantsAdmin => 'Przeszukajcie kupców...';
 
   @override
   String get noMerchantsAdmin => 'Nie znaleziono kupców';
@@ -1294,10 +1294,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get verified => 'Zweryfikowane';
 
   @override
-  String get riyadhSaudiArabia => 'Riyadh , Arabia Saudyjska';
+  String get riyadhSaudiArabia => 'Riyadh, Arabia Saudyjska';
 
   @override
-  String get searchingForLocation => 'Szukając lokalizacji ...';
+  String get searchingForLocation => 'Szukając lokalizacji...';
 
   @override
   String get locationUnavailable => 'Lokalizacja niedostępna';
@@ -1328,7 +1328,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String avgPrepTime(Object minutes) {
-    return 'Avg. Przewodniczący $minutes min .';
+    return 'Avg. Przewodniczący $minutes min.';
   }
 
   @override
@@ -1342,7 +1342,7 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get closedToday => 'Zamknięte dzisiaj .';
+  String get closedToday => 'Zamknięte dzisiaj.';
 
   @override
   String get openToday => 'Otwarte dzisiaj';
@@ -1370,7 +1370,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get confirmReservation => 'Potwierdź rezerwację';
 
   @override
-  String get reservationConfirmed => 'Reservation Reservement Reserved !';
+  String get reservationConfirmed => 'Reservation Reservement Reserved!';
 
   @override
   String get reservationPending => 'Rezerwacja w oczekiwaniu';
@@ -1389,25 +1389,25 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get specialRequestsHint =>
-      'Jakieś potrzeby dietetyczne lub preferencje siedzenia ?';
+      'Jakieś potrzeby dietetyczne lub preferencje siedzenia?';
 
   @override
   String get duration => 'Czas trwania';
 
   @override
   String minutesValue(Object value) {
-    return '$value min .';
+    return '$value min.';
   }
 
   @override
   String get myReservations => 'Moje rezerwacje';
 
   @override
-  String get noReservations => 'Nie ma jeszcze zastrzeżeń .';
+  String get noReservations => 'Nie ma jeszcze zastrzeżeń.';
 
   @override
   String get noReservationsMessage =>
-      'Zarezerwuj stolik w swojej ulubionej restauracji .';
+      'Zarezerwuj stolik w swojej ulubionej restauracji.';
 
   @override
   String get upcomingReservations => 'Uaktualnianie';
@@ -1428,7 +1428,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String minOrderRequired(Object amount, Object currency) {
-    return 'Min. nie wiem . zamówienie $amount $currency';
+    return 'Min. zamówienie $amount $currency';
   }
 
   @override
@@ -1447,7 +1447,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String fixedOff(Object amount, Object currency) {
-    return '$amount $currency wyłączony';
+    return '$amount $currency rabatu';
   }
 
   @override
@@ -1462,17 +1462,17 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String zoneDeliveryFee(Object currency, Object fee) {
-    return 'Dostawa : $fee $currency';
+    return 'Dostawa: $fee $currency';
   }
 
   @override
   String zoneMinOrder(Object amount, Object currency) {
-    return 'Min. nie wiem . Zamówienie : $amount $currency';
+    return 'Min. zamówienie: $amount $currency';
   }
 
   @override
   String estimatedDeliveryTime(Object minutes) {
-    return '~$minutes min .';
+    return '~$minutes min.';
   }
 
   @override
@@ -1498,7 +1498,7 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get searchMenu => 'Menu wyszukiwania ...';
+  String get searchMenu => 'Menu wyszukiwania...';
 
   @override
   String get noProductsInCategory => 'Brak pozycji w tej kategorii';
@@ -1536,7 +1536,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get noComment => 'Bez komentarza';
 
   @override
-  String get beTheFirst => 'Bądź pierwszym , który to przejrzy !';
+  String get beTheFirst => 'Bądź pierwszym, który to przejrzy!';
 
   @override
   String get yourRating => 'Twoja ocena';
@@ -1548,21 +1548,21 @@ class AppLocalizationsPl extends AppLocalizations {
   String get submitReview => 'Prześlij przegląd';
 
   @override
-  String get reviewAlreadySubmitted => 'Już przejrzałeś ten rozkaz .';
+  String get reviewAlreadySubmitted => 'Już przejrzałeś ten rozkaz.';
 
   @override
-  String get reviewSubmitted => 'Przekazane ! Dziękuję .';
+  String get reviewSubmitted => 'Przekazane! Dziękuję.';
 
   @override
   String get reviewNeedsDeliveredOrder =>
-      'Możesz ocenić ten sklep po otrzymaniu pierwszego zamówienia z .';
+      'Możesz ocenić ten sklep po otrzymaniu pierwszego zamówienia z.';
 
   @override
-  String get reviewAlreadyRatedStore => 'Już oceniłeś ten magazyn .';
+  String get reviewAlreadyRatedStore => 'Już oceniłeś ten magazyn.';
 
   @override
   String get serviceReviewNeedsCompletedBooking =>
-      'Możesz ocenić tę usługę po zakończeniu pierwszej rezerwacji .';
+      'Możesz ocenić tę usługę po zakończeniu pierwszej rezerwacji.';
 
   @override
   String get selectBranchFirst => 'Proszę najpierw wybrać gałąź';
@@ -1667,7 +1667,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get enterDiscountValue => 'Wprowadź wartość rabatu';
 
   @override
-  String get minimumOrder => 'Min. nie wiem . zamówienie';
+  String get minimumOrder => 'Min. nie wiem. zamówienie';
 
   @override
   String get enterMinimumOrder => 'Wprowadź minimalną kwotę zamówienia';
@@ -1691,8 +1691,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get deactivateOffer => 'Dezaktywuj ofertę';
 
   @override
-  String get confirmDeleteOffer =>
-      'Jesteś pewien , że chcesz usunąć tę ofertę ?';
+  String get confirmDeleteOffer => 'Jesteś pewien, że chcesz usunąć tę ofertę?';
 
   @override
   String get offerCreated => 'Oferta utworzona pomyślnie';
@@ -1708,7 +1707,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noOffersMessage =>
-      'Stwórz swoją pierwszą ofertę , aby przyciągnąć klientów';
+      'Stwórz swoją pierwszą ofertę, aby przyciągnąć klientów';
 
   @override
   String get searchOffers => 'Szukaj ofert…';
@@ -1729,7 +1728,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get reject => 'Odrzuć';
 
   @override
-  String get startPreparing => 'Zacznij przygotowania .';
+  String get startPreparing => 'Zacznij przygotowania.';
 
   @override
   String get markReady => 'Zaznacz gotowy';
@@ -1744,7 +1743,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get productPrice => 'Cena';
 
   @override
-  String get comparePrice => 'Old price presents compare- at )';
+  String get comparePrice => 'Stara cena (porównawcza)';
 
   @override
   String get productDescription => 'Opis';
@@ -1768,7 +1767,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get productSaved => 'Produkt zapisany';
 
   @override
-  String get productSaveFailed => 'Zapisz awarię , spróbuj ponownie';
+  String get productSaveFailed => 'Zapisz awarię, spróbuj ponownie';
 
   @override
   String get saveChanges => 'Zapisz zmiany';
@@ -1841,7 +1840,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get areYouSureYouWantToDelete => 'Czy na pewno chcesz usunąć';
 
   @override
-  String get areYouSureYouWantToLogout => 'Na pewno chcesz się wylogować ?';
+  String get areYouSureYouWantToLogout => 'Na pewno chcesz się wylogować?';
 
   @override
   String get productDeleted => 'Produkt usunięty';
@@ -1914,7 +1913,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get sunday => 'Niedziela';
 
   @override
-  String get tryDifferentDate => 'Spróbuj innej daty lub wielkości partii .';
+  String get tryDifferentDate => 'Spróbuj innej daty lub wielkości partii.';
 
   @override
   String get perGuest => 'za gościa';
@@ -1926,29 +1925,29 @@ class AppLocalizationsPl extends AppLocalizations {
   String get favoriteMerchants => 'Sprzedawcy';
 
   @override
-  String get favoriteProviders => '( Dz.U. L 298 z 26.10.2012 , s. 1 )';
+  String get favoriteProviders => '( Dz.U. L 298 z 26.10.2012, s. 1 )';
 
   @override
   String get favoriteProducts => 'Produkty';
 
   @override
-  String get noFavorites => 'Jeszcze żadnych ulubionych .';
+  String get noFavorites => 'Jeszcze żadnych ulubionych.';
 
   @override
   String get noFavoritesMessage =>
-      'Stuknij ikonę serca na każdym kupcu lub produkcie , aby zapisać ją tutaj .';
+      'Stuknij ikonę serca na każdym kupcu lub produkcie, aby zapisać ją tutaj.';
 
   @override
   String get noFavoriteProvidersMessage =>
-      'Dotknij każdego kupca , żeby go tu uratować .';
+      'Dotknij każdego kupca, żeby go tu uratować.';
 
   @override
   String get noFavoriteMerchantsMessage =>
-      'Dotknij serca w każdym sklepie , aby zapisać go tutaj .';
+      'Dotknij serca w każdym sklepie, aby zapisać go tutaj.';
 
   @override
   String get noFavoriteProductsMessage =>
-      'Dotknij serca na każdym produkcie , aby zapisać go tutaj .';
+      'Dotknij serca na każdym produkcie, aby zapisać go tutaj.';
 
   @override
   String get addedToFavorites => 'Dodano do ulubionych';
@@ -1960,28 +1959,28 @@ class AppLocalizationsPl extends AppLocalizations {
   String get favoritesTab => 'Ulubione';
 
   @override
-  String get noGalleryImages => 'Jeszcze nie ma zdjęć z galerii .';
+  String get noGalleryImages => 'Jeszcze nie ma zdjęć z galerii.';
 
   @override
   String get addOns => 'Dodatki';
 
   @override
-  String get orderCompletedTitle => 'Zamów miejsce !';
+  String get orderCompletedTitle => 'Zamów miejsce!';
 
   @override
   String get orderCompletedMessage =>
-      'Twoje zamówienie zostało złożone pomyślnie . Możesz go namierzyć w czasie rzeczywistym .';
+      'Twoje zamówienie zostało złożone pomyślnie. Możesz go namierzyć w czasie rzeczywistym.';
 
   @override
   String estimatedArrivalTime(Object minutes) {
-    return 'Szacunkowy przylot : $minutes min .';
+    return 'Szacunkowy przylot: $minutes min.';
   }
 
   @override
   String get glassCardLabel => 'Karta szklana';
 
   @override
-  String get skeletonLoading => 'Ładowanie ...';
+  String get skeletonLoading => 'Ładowanie...';
 
   @override
   String get menuCategories => 'Kategorie';
@@ -1990,10 +1989,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get popularFirst => 'Popularny pierwszy';
 
   @override
-  String get priceLowToHigh => 'Cena : od niskiej do wysokiej';
+  String get priceLowToHigh => 'Cena: od niskiej do wysokiej';
 
   @override
-  String get priceHighToLow => 'Cena : od wysokiego do niskiego';
+  String get priceHighToLow => 'Cena: od wysokiego do niskiego';
 
   @override
   String get filterByCategory => 'Filtr według kategorii';
@@ -2037,10 +2036,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get noTransactions => 'Brak transakcji';
 
   @override
-  String get topUpToGetStarted => 'Dopełnij portfel , aby zacząć';
+  String get topUpToGetStarted => 'Dopełnij portfel, aby zacząć';
 
   @override
-  String get walletNoActivity => 'Twój portfel nie jest jeszcze aktywny .';
+  String get walletNoActivity => 'Twój portfel nie jest jeszcze aktywny.';
 
   @override
   String get selectAmount => 'Wybierz kwotę';
@@ -2053,7 +2052,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get loginToViewWallet =>
-      'Proszę zalogować się , aby zobaczyć swój portfel';
+      'Proszę zalogować się, aby zobaczyć swój portfel';
 
   @override
   String get driverDashboard => 'Panel kuriera';
@@ -2066,11 +2065,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get accessManagedInAdmin =>
-      'Zarządzanie rolą i pozwoleniami odbywa się w Delwaqty Podawać .';
+      'Zarządzanie rolą i pozwoleniami odbywa się w Delwaqty Podawać.';
 
   @override
   String get ownerFullControl =>
-      'Właściciel - pełna kontrola operacyjna dostawy .';
+      'Właściciel - pełna kontrola operacyjna dostawy.';
 
   @override
   String get accessRole => 'Obecna rola';
@@ -2079,7 +2078,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get accessStatus => 'Stan';
 
   @override
-  String get accessUnavailable => 'Szczegóły dostępu są teraz niedostępne .';
+  String get accessUnavailable => 'Szczegóły dostępu są teraz niedostępne.';
 
   @override
   String get online => 'Online';
@@ -2157,7 +2156,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get loginActivity => 'Aktywność logowania';
 
   @override
-  String get dataPrivacy => 'Dane : Prywatność';
+  String get dataPrivacy => 'Dane: Prywatność';
 
   @override
   String get locationSharing => 'Udostępnianie lokalizacji';
@@ -2170,48 +2169,48 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get sharePhoneWithCaptainSubtitle =>
-      'Off by default . Włącz go , żeby pokazać swój numer kurierowi i sklepowi , kiedy będzie zamówienie .';
+      'Off by default. Włącz go, żeby pokazać swój numer kurierowi i sklepowi, kiedy będzie zamówienie.';
 
   @override
-  String get phoneShareTitle => 'Podzielisz się swoim numerem z kurierem ?';
+  String get phoneShareTitle => 'Podzielisz się swoim numerem z kurierem?';
 
   @override
   String get phoneShareBody =>
-      'Kurier może zadzwonić , jeśli nie znajdą adresatów . Dzielimy ją tylko na to zamówienie .';
+      'Kurier może zadzwonić, jeśli nie znajdą adresatów. Dzielimy ją tylko na to zamówienie.';
 
   @override
   String get phoneShareAction => 'Podziel się moim numerem';
 
   @override
-  String get phoneShareNotNow => 'Nie teraz .';
+  String get phoneShareNotNow => 'Nie teraz.';
 
   @override
   String get phoneShareDone =>
-      'Twój numer jest podzielony z kurierem na ten rozkaz .';
+      'Twój numer jest podzielony z kurierem na ten rozkaz.';
 
   @override
   String get captainSharePhoneSetting => 'Podziel się moim numerem z klientem';
 
   @override
   String get captainSharePhoneSettingSubtitle =>
-      'Off by default . Włącz go , aby pokazać swój numer klientowi podczas dostawy .';
+      'Off by default. Włącz go, aby pokazać swój numer klientowi podczas dostawy.';
 
   @override
-  String get captainPhoneShareTitle => 'Podziel się swoim numerem z klientem ?';
+  String get captainPhoneShareTitle => 'Podziel się swoim numerem z klientem?';
 
   @override
   String get captainPhoneShareBody =>
-      'Mogą do ciebie zadzwonić , jeśli nie znajdą pickupu . Dzielimy ją tylko na to zamówienie .';
+      'Mogą do ciebie zadzwonić, jeśli nie znajdą pickupu. Dzielimy ją tylko na to zamówienie.';
 
   @override
   String get captainPhoneShareDone =>
-      'Twój numer jest udostępniany klientowi w tym zleceniu .';
+      'Twój numer jest udostępniany klientowi w tym zleceniu.';
 
   @override
   String get currentLocation => 'Bieżąca lokalizacja';
 
   @override
-  String get whereTo => 'Gdzie ?';
+  String get whereTo => 'Gdzie?';
 
   @override
   String get work => 'Pracy';
@@ -2226,7 +2225,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get premium => 'Premia';
 
   @override
-  String get rateDriverPrompt => 'Jak twój kierowca ?';
+  String get rateDriverPrompt => 'Jak twój kierowca?';
 
   @override
   String get addFeedback => 'Dodaj swoją opinię…';
@@ -2253,7 +2252,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get close => 'Zamknij';
 
   @override
-  String get driverArriving => 'Przyjeżdża kierowca .';
+  String get driverArriving => 'Przyjeżdża kierowca.';
 
   @override
   String get arrived => 'Przybył';
@@ -2265,10 +2264,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get cancelReasonWrongAddress => 'Niewłaściwy adres wprowadzony';
 
   @override
-  String get cancelReasonChangedMind => 'Zmieniłem zdanie .';
+  String get cancelReasonChangedMind => 'Zmieniłem zdanie.';
 
   @override
-  String get cancelReasonDriverDelay => 'Kierowca trwa zbyt długo .';
+  String get cancelReasonDriverDelay => 'Kierowca trwa zbyt długo.';
 
   @override
   String get cancelReasonOther => 'Inny powód';
@@ -2298,11 +2297,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get matched => 'Dopasowany sterownik';
 
   @override
-  String get pleaseLogIn => 'Proszę zalogować się .';
+  String get pleaseLogIn => 'Proszę zalogować się.';
 
   @override
   String errorWithMessage(Object message) {
-    return 'Error : $message';
+    return 'Błąd: $message';
   }
 
   @override
@@ -2318,25 +2317,25 @@ class AppLocalizationsPl extends AppLocalizations {
   String get notSet => 'Nieustawione';
 
   @override
-  String get clear => 'Czysto .';
+  String get clear => 'Czysto.';
 
   @override
   String get dateOfBirth => 'Data urodzenia';
 
   @override
   String get dateOfBirthPrivacy =>
-      'Twoja data urodzenia jest prywatna . Jest on używany tylko do przyznawania nagród urodzinowych i nigdy nie jest pokazywany innym użytkowników.';
+      'Twoja data urodzenia jest prywatna. Jest on używany tylko do przyznawania nagród urodzinowych i nigdy nie jest pokazywany innym użytkowników.';
 
   @override
   String get verificationRejectedTitle => 'Odrzucona weryfikacja';
 
   @override
   String get verificationRejectedMessage =>
-      'Twoje dokumenty rejestracyjne zostały odrzucone . Proszę skontaktować się ze wsparciem pomocy lub spróbować zarejestrować ponownie .';
+      'Twoje dokumenty rejestracyjne zostały odrzucone. Proszę skontaktować się ze wsparciem pomocy lub spróbować zarejestrować ponownie.';
 
   @override
   String verificationRejectionReason(Object reason) {
-    return 'Uzasadnienie : $reason';
+    return 'Uzasadnienie: $reason';
   }
 
   @override
@@ -2344,14 +2343,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get verificationRejectReasonHint =>
-      'Wymagane . Zostanie to pokazane członkowi .';
+      'Wymagane. Zostanie to pokazane członkowi.';
 
   @override
   String get reapplyVerification => 'Ponowne zastosowanie';
 
   @override
   String get reapplyVerificationConfirmation =>
-      'Złożyć ponowny wniosek z nowymi dokumentami ?';
+      'Złożyć ponowny wniosek z nowymi dokumentami?';
 
   @override
   String get reapplyVerificationSuccess =>
@@ -2359,7 +2358,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get verificationReapplyFailed =>
-      'Nie udało się ponownie przeprowadzić weryfikacji . Proszę spróbować jeszcze raz .';
+      'Nie udało się ponownie przeprowadzić weryfikacji. Proszę spróbować jeszcze raz.';
 
   @override
   String get noDeliveriesAvailable => 'Brak dostaw';
@@ -2372,7 +2371,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String topUpFailed(Object error) {
-    return 'Nie powiodło się : $error';
+    return 'Nie powiodło się: $error';
   }
 
   @override
@@ -2382,14 +2381,13 @@ class AppLocalizationsPl extends AppLocalizations {
   String get noTrackingData => 'Brak danych śledzących';
 
   @override
-  String get trackingUpdatesHint =>
-      'Aktualizacje śledzenia pojawią się tutaj .';
+  String get trackingUpdatesHint => 'Aktualizacje śledzenia pojawią się tutaj.';
 
   @override
   String get user => 'Użytkownik';
 
   @override
-  String get justNow => 'Przed chwilą .';
+  String get justNow => 'Przed chwilą.';
 
   @override
   String get currencySymbol => 'EGP';
@@ -2484,19 +2482,19 @@ class AppLocalizationsPl extends AppLocalizations {
   String get vehicleColorLabel => 'Kolor';
 
   @override
-  String get searchingForDriver => 'Szukam pobliskiego kierowcy ...';
+  String get searchingForDriver => 'Szukam pobliskiego kierowcy...';
 
   @override
-  String get driverOnTheWay => 'Kierowca jest w drodze .';
+  String get driverOnTheWay => 'Kierowca jest w drodze.';
 
   @override
-  String get driverArrived => 'Twój kierowca przyjechał .';
+  String get driverArrived => 'Twój kierowca przyjechał.';
 
   @override
   String get distanceLabel => 'Odległość';
 
   @override
-  String get minutesShort => 'min .';
+  String get minutesShort => 'min.';
 
   @override
   String get kmShort => 'km';
@@ -2520,7 +2518,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get favoritePlaces => 'Ulubione miejsca';
 
   @override
-  String get searchDestination => 'Gdzie ?';
+  String get searchDestination => 'Gdzie?';
 
   @override
   String get confirmPickup => 'Potwierdź odbiór';
@@ -2541,7 +2539,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get copyCode => 'Kopiuj kod';
 
   @override
-  String get codeCopied => 'Kod przyjęty !';
+  String get codeCopied => 'Kod przyjęty!';
 
   @override
   String get dataExported => 'Twoje dane zostały skopiowane do schowka';
@@ -2604,7 +2602,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get weekdaySun => 'Słońce';
 
   @override
-  String get comingSoon => 'Już niedługo .';
+  String get comingSoon => 'Już niedługo.';
 
   @override
   String get builtWithLove => 'Zbudowany z miłości przez Delwaqty zespół';
@@ -2614,17 +2612,17 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get dataCreditsBody =>
-      'Granice i nazwy miejsc : OCHA COD @-@ AB Egypt AIRCC BY- IGO)\nNazwy miejsc : GeoNames PRECCC BY 4.0) i OpenStreetMap współtwórców PRECODbL)';
+      'Granice i nazwy miejsc: OCHA COD @-@ AB Egypt AIRCC BY- IGO)\nNazwy miejsc: GeoNames PRECCC BY 4.0) i OpenStreetMap współtwórców PRECODbL)';
 
   @override
   String get pageNotFound => 'Nie znaleziono strony';
 
   @override
-  String get driverFound => 'Kierowca odnaleziony !';
+  String get driverFound => 'Kierowca odnaleziony!';
 
   @override
   String get noDriversFound =>
-      'W pobliżu nie ma wolnych kierowców . Proszę spróbować jeszcze raz .';
+      'W pobliżu nie ma wolnych kierowców. Proszę spróbować jeszcze raz.';
 
   @override
   String get pickupCode => 'Kod odbioru';
@@ -2646,7 +2644,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get waitingForAcceptance =>
-      'Kontaktując się z pobliskimi kierowcami ...';
+      'Kontaktując się z pobliskimi kierowcami...';
 
   @override
   String driversNearby(Object count) {
@@ -2661,15 +2659,15 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String arrivesInMinutes(Object minutes) {
-    return 'Przybywa $minutes min .';
+    return 'Przybywa $minutes min.';
   }
 
   @override
-  String get loadingMap => 'Wczytywanie map ...';
+  String get loadingMap => 'Wczytywanie map...';
 
   @override
   String seatsAndBags(Object bags, Object seats) {
-    return '$seats fotele , $bags worki';
+    return '$seats fotele, $bags worki';
   }
 
   @override
@@ -2720,17 +2718,17 @@ class AppLocalizationsPl extends AppLocalizations {
   String get waitingForRides => 'Oczekiwanie na wnioski o dostawy';
 
   @override
-  String get goOnlineToReceive => 'Idź online , aby otrzymywać wnioski o jazdę';
+  String get goOnlineToReceive => 'Idź online, aby otrzymywać wnioski o jazdę';
 
   @override
   String get arrivingAtPickup => 'Kierunek do pickupa';
 
   @override
   String get enterOtpToStart =>
-      'Wprowadź kod Customerpresents , aby rozpocząć dostawę';
+      'Wprowadź kod Customerpresents, aby rozpocząć dostawę';
 
   @override
-  String get confirmArrival => 'Przybyłem .';
+  String get confirmArrival => 'Przybyłem.';
 
   @override
   String get away => 'stąd';
@@ -2775,7 +2773,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adjustment => 'Dostosowanie';
 
   @override
-  String get driverBusy => 'Masz już aktywną podróż .';
+  String get driverBusy => 'Masz już aktywną podróż.';
 
   @override
   String get done => 'Gotowe';
@@ -2808,13 +2806,13 @@ class AppLocalizationsPl extends AppLocalizations {
   String get chooseOnMap => 'Wybierz na mapie';
 
   @override
-  String get saveThisPlace => 'Ocal to miejsce .';
+  String get saveThisPlace => 'Ocal to miejsce.';
 
   @override
   String get clearAll => 'Wyczyść wszystko';
 
   @override
-  String get networkError => 'Błąd sieci . Sprawdź połączenia .';
+  String get networkError => 'Błąd sieci. Sprawdź połączenia.';
 
   @override
   String get replySent => 'Odpowiedź wysłana';
@@ -2838,7 +2836,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get locationServicesOff => 'Usługi lokalizacyjne wyłączone';
 
   @override
-  String get rateLimitReached => 'Za dużo żądań , proszę poczekać chwilę .';
+  String get rateLimitReached => 'Za dużo żądań, proszę poczekać chwilę.';
 
   @override
   String get confirmLocation => 'Potwierdź lokalizację';
@@ -3018,10 +3016,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get directDelivery => 'Dostawa bezpośrednia';
 
   @override
-  String get whereToDeliver => 'Gdzie dostarczyć ?';
+  String get whereToDeliver => 'Gdzie dostarczyć?';
 
   @override
-  String get pickupFrom => 'Odebrać ?';
+  String get pickupFrom => 'Odebrać?';
 
   @override
   String get describeYourOrder => 'Opisz swoje zamówienie';
@@ -3043,7 +3041,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get placeDescriptionHint =>
-      'Egzamin : Obok supermarketu , budynek 5 , mieszkanie 3';
+      'Egzamin: Obok supermarketu, budynek 5, mieszkanie 3';
 
   @override
   String get customerPhone => 'Numer telefonu';
@@ -3144,7 +3142,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String deleteContactConfirmation(Object name) {
-    return 'Usuń $name Z twoich zaufanych kontaktów ?';
+    return 'Usuń $name Z twoich zaufanych kontaktów?';
   }
 
   @override
@@ -3220,17 +3218,17 @@ class AppLocalizationsPl extends AppLocalizations {
   String get weightBundle => 'Paleta';
 
   @override
-  String get gettingLocation => 'Dostaję lokalizację ...';
+  String get gettingLocation => 'Dostaję lokalizację...';
 
   @override
   String get locationError => 'Nie można uzyskać lokalizacji';
 
   @override
   String get accuracyInsufficient =>
-      'Obecna dokładność jest niewystarczająca 1 m . Przesuń się w pobliżu okna lub przejdź do otwartej przestrzeni i spróbuj ponownie .';
+      'Obecna dokładność jest niewystarczająca 1 m. Przesuń się w pobliżu okna lub przejdź do otwartej przestrzeni i spróbuj ponownie.';
 
   @override
-  String get improvingAccuracy => 'Poprawa dokładności lokalizacji ...';
+  String get improvingAccuracy => 'Poprawa dokładności lokalizacji...';
 
   @override
   String get retryLocation => 'Ponów';
@@ -3240,11 +3238,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get trackingNotFound =>
-      'Dostawa nie została założona . Mógł zostać odwołany lub ukryty .';
+      'Dostawa nie została założona. Mógł zostać odwołany lub ukryty.';
 
   @override
   String get trackingLoadTimeout =>
-      'Wciąż załadowuje przesyłkę . Sprawdź połączenie i spróbuj ponownie .';
+      'Wciąż załadowuje przesyłkę. Sprawdź połączenie i spróbuj ponownie.';
 
   @override
   String get yesterday => 'Wczoraj';
@@ -3263,7 +3261,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get aboutDescription =>
-      'Delwaqty jest wszystkie @-@ in- jeden usług i platformy dostawy . Łączymy Cię z najlepszymi restauracjami i sklepami w Twojej okolicy dla szybkiej i niezawodnej usługi.';
+      'Delwaqty jest wszystkie @-@ in- jeden usług i platformy dostawy. Łączymy Cię z najlepszymi restauracjami i sklepami w Twojej okolicy dla szybkiej i niezawodnej usługi.';
 
   @override
   String get supportEmailAddress => 'support@delwaqty.com';
@@ -3275,14 +3273,14 @@ class AppLocalizationsPl extends AppLocalizations {
   String get active => 'Aktywne';
 
   @override
-  String get searchDrivers => 'Szukaj po imieniu lub pod telefonem ...';
+  String get searchDrivers => 'Szukaj po imieniu lub pod telefonem...';
 
   @override
   String get noAdminDriversFound => 'Nie znaleziono kierowców';
 
   @override
   String get noDriversMatch =>
-      'Żadne sterowniki nie odpowiadają kryteriom wyszukiwania .';
+      'Żadne sterowniki nie odpowiadają kryteriom wyszukiwania.';
 
   @override
   String get suspended => 'Zawieszone';
@@ -3291,7 +3289,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get tripsLabel => 'wycieczki';
 
   @override
-  String get plateLabel => 'Płyta :';
+  String get plateLabel => 'Płyta:';
 
   @override
   String get searching => 'Poszukiwanie';
@@ -3321,11 +3319,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get noDeliveriesFound => 'Nie znaleziono dostaw';
 
   @override
-  String get noDeliveriesCreated => 'Jeszcze nie stworzono żadnych dostaw .';
+  String get noDeliveriesCreated => 'Jeszcze nie stworzono żadnych dostaw.';
 
   @override
-  String get noDeliveriesSelectedType =>
-      'Brak dostaw z wybranym typem usługi .';
+  String get noDeliveriesSelectedType => 'Brak dostaw z wybranym typem usługi.';
 
   @override
   String get deliveryNumber => 'Dostawa #';
@@ -3365,14 +3362,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get merchantPerformancePlaceholder =>
-      'Pojawią się tu dane dotyczące wydajności kupca .';
+      'Pojawią się tu dane dotyczące wydajności kupca.';
 
   @override
   String get driverPerformance => 'Wydajność dostawy';
 
   @override
   String get driverPerformancePlaceholder =>
-      'Wskaźniki wydajności dostawy pojawią się tutaj .';
+      'Wskaźniki wydajności dostawy pojawią się tutaj.';
 
   @override
   String get typeSupermarket => 'Supermarket';
@@ -3438,160 +3435,160 @@ class AppLocalizationsPl extends AppLocalizations {
   String get typeVegetables => 'Warzywa owocowe';
 
   @override
-  String get tosLastUpdated => 'Ostatnia aktualizacja : 1 stycznia 2025';
+  String get tosLastUpdated => 'Ostatnia aktualizacja: 1 stycznia 2025';
 
   @override
-  String get tosSection1Title => '1 . Akceptacja warunków';
+  String get tosSection1Title => '1. Akceptacja warunków';
 
   @override
   String get tosSection1Body =>
-      'Poprzez dostęp lub korzystanie z Delwaqty aplikacja i usługi , zgadzasz się być związany niniejszych Warunków Usługi. Jeśli nie zgadzasz się na te terminy , nie korzystaj z naszych usług . Zastrzegamy sobie prawo do zmiany tych terminów w każdej chwili , a dalsze korzystanie z usługi oznacza akceptację wszelkich zmian .';
+      'Poprzez dostęp lub korzystanie z Delwaqty aplikacja i usługi, zgadzasz się być związany niniejszych Warunków Usługi. Jeśli nie zgadzasz się na te terminy, nie korzystaj z naszych usług. Zastrzegamy sobie prawo do zmiany tych terminów w każdej chwili, a dalsze korzystanie z usługi oznacza akceptację wszelkich zmian.';
 
   @override
-  String get tosSection2Title => '2 . Opis usługi';
+  String get tosSection2Title => '2. Opis usługi';
 
   @override
   String get tosSection2Body =>
-      'Delwaqty zapewnia platformę na żądanie łączącą użytkowników z lokalnymi restauracjami , sklepami i dostawcami dostaw żywności , zamówień i usług dostawczych . Działamy jako pośrednik między klientami a dostawcami usług i nie świadczymy bezpośrednio usług dostawczych .';
+      'Delwaqty zapewnia platformę na żądanie łączącą użytkowników z lokalnymi restauracjami, sklepami i dostawcami dostaw żywności, zamówień i usług dostawczych. Działamy jako pośrednik między klientami a dostawcami usług i nie świadczymy bezpośrednio usług dostawczych.';
 
   @override
-  String get tosSection3Title => '3 . Konta użytkowników';
+  String get tosSection3Title => '3. Konta użytkowników';
 
   @override
   String get tosSection3Body =>
-      'Musisz utworzyć konto do użycia Delwaqty usługi . Użytkownik jest odpowiedzialny za zachowanie poufności swoich danych uwierzytelniających oraz za wszystkie działania , które mają miejsce na jego rachunku. Użytkownik wyraża zgodę na dostarczanie dokładnych i kompletnych informacji podczas rejestracji oraz na aktualizowanie informacji dotyczących swojego konta . Musisz mieć co najmniej 18 lat , aby utworzyć konto .';
+      'Musisz utworzyć konto do użycia Delwaqty usługi. Użytkownik jest odpowiedzialny za zachowanie poufności swoich danych uwierzytelniających oraz za wszystkie działania, które mają miejsce na jego rachunku. Użytkownik wyraża zgodę na dostarczanie dokładnych i kompletnych informacji podczas rejestracji oraz na aktualizowanie informacji dotyczących swojego konta. Musisz mieć co najmniej 18 lat, aby utworzyć konto.';
 
   @override
-  String get tosSection4Title => '4 . Zamówienia Płatności';
+  String get tosSection4Title => '4. Zamówienia Płatności';
 
   @override
   String get tosSection4Body =>
-      'Kiedy złożysz zamówienie Delwaqty, zgadzasz się zapłacić całkowitą kwotę wykazaną w kasie , w tym cenę pozycji , opłata za dostawę , opłata za usługę i wszelkie obowiązujące podatki . Płatności są dokonywane w gotówce do kuriera dostawy na dostawy. Ceny mogą się różnić w zależności od lokalizacji , popytu i ofert promocyjnych. Refundacje podlegają naszej polityce zwrotu .';
+      'Kiedy złożysz zamówienie Delwaqty, zgadzasz się zapłacić całkowitą kwotę wykazaną w kasie, w tym cenę pozycji, opłata za dostawę, opłata za usługę i wszelkie obowiązujące podatki. Płatności są dokonywane w gotówce do kuriera dostawy na dostawy. Ceny mogą się różnić w zależności od lokalizacji, popytu i ofert promocyjnych. Refundacje podlegają naszej polityce zwrotu.';
 
   @override
-  String get tosSection5Title => '5 . Dostawa Usługi';
+  String get tosSection5Title => '5. Dostawa Usługi';
 
   @override
   String get tosSection5Body =>
-      'Wnioski o dostawy i usługi są dostarczane przez niezależnych kierowców i handlowców . Delwaqty Ułatwia połączenie , ale nie odpowiada za jakość , bezpieczeństwo lub legalność świadczonych usług . Szacunkowy czas dostawy i przyjazdu są przybliżone i niezagwarantowane . Użytkownicy muszą zapewnić dokładne pickup i drop- off lokalizacji.';
+      'Wnioski o dostawy i usługi są dostarczane przez niezależnych kierowców i handlowców. Delwaqty Ułatwia połączenie, ale nie odpowiada za jakość, bezpieczeństwo lub legalność świadczonych usług. Szacunkowy czas dostawy i przyjazdu są przybliżone i niezagwarantowane. Użytkownicy muszą zapewnić dokładne pickup i drop- off lokalizacji.';
 
   @override
-  String get tosSection6Title => '6 . Prywatność';
+  String get tosSection6Title => '6. Prywatność';
 
   @override
   String get tosSection6Body =>
-      'Twoje użycie Delwaqty jest również zarządzany przez naszą Politykę Prywatności . Korzystając z naszych usług , wyrażasz zgodę na gromadzenie i wykorzystywanie danych osobowych zgodnie z opisem w Polityce Prywatności . Zbieramy dane niezbędne do zapewnienia i poprawy naszych usług , w tym dane dotyczące lokalizacji usług dostawczych .';
+      'Twoje użycie Delwaqty jest również zarządzany przez naszą Politykę Prywatności. Korzystając z naszych usług, wyrażasz zgodę na gromadzenie i wykorzystywanie danych osobowych zgodnie z opisem w Polityce Prywatności. Zbieramy dane niezbędne do zapewnienia i poprawy naszych usług, w tym dane dotyczące lokalizacji usług dostawczych.';
 
   @override
-  String get tosSection7Title => '7 . Ograniczenie odpowiedzialności';
+  String get tosSection7Title => '7. Ograniczenie odpowiedzialności';
 
   @override
   String get tosSection7Body =>
-      'W maksymalnym zakresie dozwolonym przez prawo , Delwaqty nie ponosi odpowiedzialności za żadne szkody niebezpośrednie , dodatkowe , specjalne lub następcze wynikające z lub związane z korzystaniem z naszych usług . Nasza całkowita odpowiedzialność nie może przekraczać kwoty , którą zapłaciłeś za daną usługę stanowiącą podstawę roszczenia . Nie jesteśmy odpowiedzialni za opóźnienia , odwołania lub problemy jakościowe spowodowane przez dostawców z krajów trzecich .';
+      'W maksymalnym zakresie dozwolonym przez prawo, Delwaqty nie ponosi odpowiedzialności za żadne szkody niebezpośrednie, dodatkowe, specjalne lub następcze wynikające z lub związane z korzystaniem z naszych usług. Nasza całkowita odpowiedzialność nie może przekraczać kwoty, którą zapłaciłeś za daną usługę stanowiącą podstawę roszczenia. Nie jesteśmy odpowiedzialni za opóźnienia, odwołania lub problemy jakościowe spowodowane przez dostawców z krajów trzecich.';
 
   @override
-  String get ppLastUpdated => 'Ostatnia aktualizacja : 1 stycznia 2025';
+  String get ppLastUpdated => 'Ostatnia aktualizacja: 1 stycznia 2025';
 
   @override
-  String get ppSection1Title => '1 . Informacje , które zbieramy';
+  String get ppSection1Title => '1. Informacje, które zbieramy';
 
   @override
   String get ppSection1Body =>
-      'Zbieramy informacje , które dostarczasz bezpośrednio , w tym nazwę , adres e @-@ mail , numer telefonu , informacje o płatnościach i adresy dostawk. adres e @-@ mail Zbieramy również informacje o urządzeniu , takie jak typ urządzenia , system operacyjny i niepowtarzalne identyfikatory urządzenia . Podczas korzystania z naszych usług automatycznie zbieramy dane lokalizacyjne i informacje dotyczące wykorzystania , takie jak historia zamówień i preferencje .';
+      'Zbieramy informacje, które dostarczasz bezpośrednio, w tym nazwę, adres e @-@ mail, numer telefonu, informacje o płatnościach i adresy dostawk. adres e @-@ mail Zbieramy również informacje o urządzeniu, takie jak typ urządzenia, system operacyjny i niepowtarzalne identyfikatory urządzenia. Podczas korzystania z naszych usług automatycznie zbieramy dane lokalizacyjne i informacje dotyczące wykorzystania, takie jak historia zamówień i preferencje.';
 
   @override
-  String get ppSection2Title => '2 . Jak wykorzystujemy Twoje informacje';
+  String get ppSection2Title => '2. Jak wykorzystujemy Twoje informacje';
 
   @override
   String get ppSection2Body =>
-      'Wykorzystujemy Państwa informacje do dostarczania , utrzymywania i ulepszania naszych usług , transakcji procesowych , wysyłania aktualizacji zamówień i powiadomień , personalizacji swoich doświadczeń , wykrywania i zapobiegania oszustwom oraz komunikowania się z Państwem na temat promocji i aktualizacji . Możemy również używać zagregowanych i anonimowych danych do analizy i poprawy usług .';
+      'Wykorzystujemy Państwa informacje do dostarczania, utrzymywania i ulepszania naszych usług, transakcji procesowych, wysyłania aktualizacji zamówień i powiadomień, personalizacji swoich doświadczeń, wykrywania i zapobiegania oszustwom oraz komunikowania się z Państwem na temat promocji i aktualizacji. Możemy również używać zagregowanych i anonimowych danych do analizy i poprawy usług.';
 
   @override
-  String get ppSection3Title => '3 . Dane dotyczące lokalizacji';
+  String get ppSection3Title => '3. Dane dotyczące lokalizacji';
 
   @override
   String get ppSection3Body =>
-      'Delwaqty gromadzi i wykorzystuje dane o lokalizacji do świadczenia usług dostawczych . Mamy dostęp do Twojej lokalizacji na pierwszym planie , gdy zażądasz usługi i może zebrać przybliżoną lokalizację w tle dla optymalizacji usług . Możesz kontrolować dostęp do lokalizacji poprzez ustawienia urządzenia , ale wyłączenie lokalizacji może ograniczyć funkcjonalność naszych usług .';
+      'Delwaqty gromadzi i wykorzystuje dane o lokalizacji do świadczenia usług dostawczych. Mamy dostęp do Twojej lokalizacji na pierwszym planie, gdy zażądasz usługi i może zebrać przybliżoną lokalizację w tle dla optymalizacji usług. Możesz kontrolować dostęp do lokalizacji poprzez ustawienia urządzenia, ale wyłączenie lokalizacji może ograniczyć funkcjonalność naszych usług.';
 
   @override
-  String get ppSection4Title => '4 . Udostępnianie danych';
+  String get ppSection4Title => '4. Udostępnianie danych';
 
   @override
   String get ppSection4Body =>
-      'Dzielimy się informacjami z kierowcami i handlowcami tylko tak , jak to konieczne , aby zrealizować Twoje zamówienia np., Twoje nazwisko i adres dostawy dla dostawy . Możemy dzielić się danymi z procesorami płatniczymi , dostawcami usług w chmurze i usługami analitycznymi . Nie sprzedajemy Państwa danych osobowych osobom trzecim w celach marketingowych .';
+      'Dzielimy się informacjami z kierowcami i handlowcami tylko tak, jak to konieczne, aby zrealizować Twoje zamówienia np., Twoje nazwisko i adres dostawy dla dostawy. Możemy dzielić się danymi z procesorami płatniczymi, dostawcami usług w chmurze i usługami analitycznymi. Nie sprzedajemy Państwa danych osobowych osobom trzecim w celach marketingowych.';
 
   @override
-  String get ppSection5Title => '5 . Bezpieczeństwo danych';
+  String get ppSection5Title => '5. Bezpieczeństwo danych';
 
   @override
   String get ppSection5Body =>
-      'Wdrażamy standardowe środki bezpieczeństwa dla przemysłu w celu ochrony Twoich informacji osobistych , w tym szyfrowania w tranzycie i w czasie odpoczynku , bezpiecznych usług i regularnych kontroli bezpieczeństwa . Podczas gdy staramy się chronić Państwa dane , żadna metoda elektronicznej transmisji lub przechowywania nie jest w 100 % bezpieczna i nie możemy zagwarantować absolutnego bezpieczeństwa .';
+      'Wdrażamy standardowe środki bezpieczeństwa dla przemysłu w celu ochrony Twoich informacji osobistych, w tym szyfrowania w tranzycie i w czasie odpoczynku, bezpiecznych usług i regularnych kontroli bezpieczeństwa. Podczas gdy staramy się chronić Państwa dane, żadna metoda elektronicznej transmisji lub przechowywania nie jest w 100 % bezpieczna i nie możemy zagwarantować absolutnego bezpieczeństwa.';
 
   @override
-  String get ppSection6Title => '6 . Twoje prawa';
+  String get ppSection6Title => '6. Twoje prawa';
 
   @override
   String get ppSection6Body =>
-      'Masz prawo do dostępu , sprostowania lub usunięcia swoich danych osobowych w dowolnym momencie za pośrednictwem ustawionej aplikacji . Możesz również poprosić o kopię swoich danych , zrezygnować z komunikacji marketingowej i kontrolować swoje preferencje prywatności . Aby korzystać z tych praw , skontaktuj się z nami na support@delwaqty.com.';
+      'Masz prawo do dostępu, sprostowania lub usunięcia swoich danych osobowych w dowolnym momencie za pośrednictwem ustawionej aplikacji. Możesz również poprosić o kopię swoich danych, zrezygnować z komunikacji marketingowej i kontrolować swoje preferencje prywatności. Aby korzystać z tych praw, skontaktuj się z nami na support@delwaqty.com.';
 
   @override
-  String get ppSection7Title => '7 . Prywatność dzieci';
+  String get ppSection7Title => '7. Prywatność dzieci';
 
   @override
   String get ppSection7Body =>
-      'Delwaqty usługi nie są przeznaczone dla osób poniżej 18. roku życia . Nie zbieramy świadomie danych osobowych od dzieci . Jeżeli uświadomimy sobie , że dziecko dostarczyło nam osobiste informacje , podejmiemy kroki w celu niezwłocznego usunięcia takich informacji .';
+      'Delwaqty usługi nie są przeznaczone dla osób poniżej 18. roku życia. Nie zbieramy świadomie danych osobowych od dzieci. Jeżeli uświadomimy sobie, że dziecko dostarczyło nam osobiste informacje, podejmiemy kroki w celu niezwłocznego usunięcia takich informacji.';
 
   @override
-  String get ppSection8Title => '8 . Zmiany w polityce';
+  String get ppSection8Title => '8. Zmiany w polityce';
 
   @override
   String get ppSection8Body =>
-      'Możemy aktualizować niniejszą Politykę Prywatności od czasu do czasu w celu odzwierciedlenia zmian w naszych praktykach lub wymogach prawnych . Informujemy Cię o wszelkich istotnych zmianach poprzez zamieszczenie zaktualizowanej polityki w aplikacji oraz poprzez e @-@ mail lub wciśnij zgłoszenie . Kontynuacja korzystania z usługi po zmianach oznacza akceptację zaktualizowanej polityki .';
+      'Możemy aktualizować niniejszą Politykę Prywatności od czasu do czasu w celu odzwierciedlenia zmian w naszych praktykach lub wymogach prawnych. Informujemy Cię o wszelkich istotnych zmianach poprzez zamieszczenie zaktualizowanej polityki w aplikacji oraz poprzez e @-@ mail lub wciśnij zgłoszenie. Kontynuacja korzystania z usługi po zmianach oznacza akceptację zaktualizowanej polityki.';
 
   @override
   String get helpSection => 'Często zadawane pytania';
 
   @override
-  String get faqQuestion1 => 'Jak złożyć zamówienie ?';
+  String get faqQuestion1 => 'Jak złożyć zamówienie?';
 
   @override
   String get faqAnswer1 =>
-      'Wystarczy przeglądać restauracje lub sklepy w pobliżu Ciebie , dodać przedmioty do karty , potwierdzić swoje addresse dostawy , i dotknij Place Order . Płacisz gotówką kurierowi za przesyłkę .';
+      'Wystarczy przeglądać restauracje lub sklepy w pobliżu Ciebie, dodać przedmioty do karty, potwierdzić swoje addresse dostawy, i dotknij Place Order. Płacisz gotówką kurierowi za przesyłkę.';
 
   @override
-  String get faqQuestion2 => 'Jak wyśledzić mój rozkaz ?';
+  String get faqQuestion2 => 'Jak wyśledzić mój rozkaz?';
 
   @override
   String get faqAnswer2 =>
-      'Po potwierdzeniu zamówienia , można go śledzić w czasie rzeczywistym z tabeli Zamówienia . Zobaczysz lokalizację kierowcy , szacowany czas przyjazdu , i aktualizacje statusu na każdym etapie dostawie.';
+      'Po potwierdzeniu zamówienia, można go śledzić w czasie rzeczywistym z tabeli Zamówienia. Zobaczysz lokalizację kierowcy, szacowany czas przyjazdu, i aktualizacje statusu na każdym etapie dostawie.';
 
   @override
-  String get faqQuestion3 => 'Jak zostać dostawcą ?';
+  String get faqQuestion3 => 'Jak zostać dostawcą?';
 
   @override
   String get faqAnswer3 =>
-      'Dotknij opcji Dostawca w aplikacji i wypełnij formularz rejestracyjny . Będziesz musiał dostarczyć swoje ID , informacje o pojeździe i prawo jazdy . Po weryfikacji , można rozpocząć przyjmowanie żądań dostawy .';
+      'Dotknij opcji Dostawca w aplikacji i wypełnij formularz rejestracyjny. Będziesz musiał dostarczyć swoje ID, informacje o pojeździe i prawo jazdy. Po weryfikacji, można rozpocząć przyjmowanie żądań dostawy.';
 
   @override
-  String get faqQuestion4 => 'Jak dodać pieniądze do portfela ?';
+  String get faqQuestion4 => 'Jak dodać pieniądze do portfela?';
 
   @override
   String get faqAnswer4 =>
-      'Przejdź do sekcji Portfel z menu bocznego i dotknij Top UP . Wybierz preferowaną metodę płatności i wprowadź kwotę . Saldo zostanie natychmiast zaktualizowane po pomyślnej wypłacie .';
+      'Przejdź do sekcji Portfel z menu bocznego i dotknij Top UP. Wybierz preferowaną metodę płatności i wprowadź kwotę. Saldo zostanie natychmiast zaktualizowane po pomyślnej wypłacie.';
 
   @override
-  String get faqQuestion5 => 'Jak skontaktować się ze wsparciem ?';
+  String get faqQuestion5 => 'Jak skontaktować się ze wsparciem?';
 
   @override
   String get faqAnswer5 =>
-      'Możesz dotrzeć do naszego zespołu wsparcia poprzez email support@delwaqty.com lub poprzez sekcję Kontakt z nami w aplikacji . Nasz zespół jest dostępny 24X7 , aby pomóc w każdej kwestii lub pytań.';
+      'Możesz dotrzeć do naszego zespołu wsparcia poprzez email support@delwaqty.com lub poprzez sekcję Kontakt z nami w aplikacji. Nasz zespół jest dostępny 24X7, aby pomóc w każdej kwestii lub pytań.';
 
   @override
-  String get faqQuestion6 => 'Jak zgłosić problem ?';
+  String get faqQuestion6 => 'Jak zgłosić problem?';
 
   @override
   String get faqAnswer6 =>
-      'Przejdź do historii zamówienia , wybierz odpowiedni zamawiający i stuknij przycisk Raport Problem . Wybierz kategorię problemu , dodaj opis , a nasz zespół dokona przeglądu i zareaguje tak szybko , jak to możliwe .';
+      'Przejdź do historii zamówienia, wybierz odpowiedni zamawiający i stuknij przycisk Raport Problem. Wybierz kategorię problemu, dodaj opis, a nasz zespół dokona przeglądu i zareaguje tak szybko, jak to możliwe.';
 
   @override
   String get unknown => 'Nieznany';
@@ -3616,35 +3613,34 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get mockOrderConfirmedBody =>
-      'Twój rozkaz od Al Baika został potwierdzony i jest przygotowywany .';
+      'Twój rozkaz od Al Baika został potwierdzony i jest przygotowywany.';
 
   @override
   String get mockDeliveryOnWay => 'Dostawa w drodze';
 
   @override
   String get mockDeliveryOnWayBody =>
-      'Twoje zamówienie od Panda Grocery jest w drodze . ETA : 15 min .';
+      'Twoje zamówienie od Panda Grocery jest w drodze. ETA: 15 min.';
 
   @override
   String get mockNewOffer => 'Nowa oferta dostępna';
 
   @override
   String get mockNewOfferBody =>
-      'Uzyskaj 20 % zniżki na następne zamówienie od wybranych restauracji !';
+      'Uzyskaj 20 % zniżki na następne zamówienie od wybranych restauracji!';
 
   @override
   String get mockServiceReminder => 'Pamięć serwisowa';
 
   @override
-  String get mockServiceReminderBody =>
-      'Twoje spotkanie jest jutro o 10 : 00 .';
+  String get mockServiceReminderBody => 'Twoje spotkanie jest jutro o 10: 00.';
 
   @override
   String get mockWelcomeTitle => 'Witamy w Delwaqty';
 
   @override
   String get mockWelcomeBody =>
-      'Poznaj restauracje , sklepy i usługi wszystkie w jednym appie .';
+      'Poznaj restauracje, sklepy i usługi wszystkie w jednym appie.';
 
   @override
   String get driver => 'Kierowca';
@@ -3751,7 +3747,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get authenticatorSetup => 'Utwórz aplikację uwierzytelniającą';
 
   @override
-  String get currentTime => 'Teraz .';
+  String get currentTime => 'Teraz.';
 
   @override
   String get currentSession => 'Bieżący';
@@ -3774,7 +3770,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get deleteAccountConfirm =>
-      'To działanie nie może zostać cofnięte . Wszystkie dane zostaną na stałe usunięte .';
+      'To działanie nie może zostać cofnięte. Wszystkie dane zostaną na stałe usunięte.';
 
   @override
   String get accountDeleted => 'Trwałe usunięcie';
@@ -3808,7 +3804,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get backgroundLocationDescription =>
-      'Umożliw dostęp do lokalizacji , gdy aplikacja znajduje się w tle';
+      'Umożliw dostęp do lokalizacji, gdy aplikacja znajduje się w tle';
 
   @override
   String get backgroundLocationEnabled =>
@@ -3816,7 +3812,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get locationPrivacyNote =>
-      'Dane o lokalizacji są zaszyfrowane i wykorzystywane wyłącznie do świadczenia usług dostawczych i konnych .';
+      'Dane o lokalizacji są zaszyfrowane i wykorzystywane wyłącznie do świadczenia usług dostawczych i konnych.';
 
   @override
   String get deliveryUpdates => 'Aktualizacje dostaw';
@@ -3846,7 +3842,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get somethingWentWrong =>
-      'Coś poszło nie tak . Proszę spróbować jeszcze raz .';
+      'Coś poszło nie tak. Proszę spróbować jeszcze raz.';
 
   @override
   String get locationPermissionRequired =>
@@ -3868,7 +3864,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get allServices => 'Wszystkie usługi';
 
   @override
-  String get providerServices => 'Usługi , które świadczysz';
+  String get providerServices => 'Usługi, które świadczysz';
 
   @override
   String get providerServicesHint =>
@@ -3891,7 +3887,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noComplaintsDescription =>
-      'Skargi pojawią się tu po złożeniu skargi .';
+      'Skargi pojawią się tu po złożeniu skargi.';
 
   @override
   String get submitComplaint => 'Przedstawić skargę';
@@ -3913,11 +3909,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get mySuggestions => 'Moje sugestie';
 
   @override
-  String get noSuggestions => 'Jeszcze żadnych sugestii .';
+  String get noSuggestions => 'Jeszcze żadnych sugestii.';
 
   @override
   String get noSuggestionsDescription =>
-      'Twoje sugestie pojawią się tutaj , kiedy sent .';
+      'Twoje sugestie pojawią się tutaj, kiedy sent.';
 
   @override
   String get suggestionSubject => 'Przedmiot';
@@ -3947,7 +3943,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get suggestionSubmit => 'Wyślij';
 
   @override
-  String get suggestionSent => 'Twoja sugestia dotarła do nas , dziękuję .';
+  String get suggestionSent => 'Twoja sugestia dotarła do nas, dziękuję.';
 
   @override
   String get suggestionStatusPending => 'Nowy';
@@ -3974,7 +3970,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get suggestionAppCustomer => 'Klient';
 
   @override
-  String get suggestionAppDriver => 'Kapitanie .';
+  String get suggestionAppDriver => 'Kapitanie.';
 
   @override
   String get suggestionAppProvider => 'Sprzedawca';
@@ -3999,7 +3995,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get suggestionSaveUnconfirmed =>
-      'Nie mógł potwierdzić zapisu - mógł przejść . Sprawdź listę i spróbuj jeszcze raz .';
+      'Nie mógł potwierdzić zapisu - mógł przejść. Sprawdź listę i spróbuj jeszcze raz.';
 
   @override
   String get adminSuggestionsTitle => 'Sugestie użytkowników';
@@ -4030,7 +4026,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noEscalationsDescription =>
-      'Eskalacje pojawią się tu , gdy się podniesie .';
+      'Eskalacje pojawią się tu, gdy się podniesie.';
 
   @override
   String get tamperAlertsTitle => 'Alerty tamperskie';
@@ -4041,11 +4037,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noTamperSignals =>
-      'Brak sygnałów manipulacyjnych w ciągu ostatnich 30 dni .';
+      'Brak sygnałów manipulacyjnych w ciągu ostatnich 30 dni.';
 
   @override
   String clientPricedRatioLabel(Object lines, Object pct, Object total) {
-    return '$lines z $total linie wycenione przez kasjera ($pct( Dz.U. L 298 z 26.10.2012 , s. 1 )';
+    return '$lines z $total pozycji wycenionych przez kasjera ($pct%)';
   }
 
   @override
@@ -4056,7 +4052,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get finalPriceRequired =>
-      'Wprowadź cenę końcową , aby zakończyć tę rezerwację';
+      'Wprowadź cenę końcową, aby zakończyć tę rezerwację';
 
   @override
   String get bookingErrInvalidTransition =>
@@ -4076,7 +4072,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get myBookings => 'Moje rezerwacje';
 
   @override
-  String get noBookingsYet => 'Brak rezerwacji .';
+  String get noBookingsYet => 'Brak rezerwacji.';
 
   @override
   String get escalationEscalate => 'Eskalat';
@@ -4086,7 +4082,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get escalationReasonHint =>
-      'Wymagane . Wyjaśnij , dlaczego ta skarga musi być nasilona .';
+      'Wymagane. Wyjaśnij, dlaczego ta skarga musi być nasilona.';
 
   @override
   String get escalationRequired => 'Powód jest wymagany do eskalacji';
@@ -4123,21 +4119,21 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get generalPenaltiesSubtitle =>
-      'Kary stosowane na całej platformie . Tylko konto właściciela może je zmienić .';
+      'Kary stosowane na całej platformie. Tylko konto właściciela może je zmienić.';
 
   @override
   String get cancelSuspensionPenalty => 'Uchylona kara anulowania';
 
   @override
   String get cancelSuspensionPenaltyDescription =>
-      'Zawiesza konto klienta po trzecim anulowaniu w tym samym miesiącu dopuszczalności : 2continues .';
+      'Zawiesza konto klienta po trzecim anulowaniu w tym samym miesiącu dopuszczalności: 2continues.';
 
   @override
   String get refusalSuspensionPenalty => 'Powtórzona kara odmowna';
 
   @override
   String get refusalSuspensionPenaltyDescription =>
-      'Zawiesza konto klienta po trzeciej odmowie dostawy w tym samym miesiącu : 2 ostrzeżenia .';
+      'Zawiesza konto klienta po trzeciej odmowie dostawy w tym samym miesiącu: 2 ostrzeżenia.';
 
   @override
   String get editPenalty => 'Edytuj karę';
@@ -4154,18 +4150,18 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get ownerOnlyPenalties =>
-      'Ogólny wykaz kar jest dostępny tylko na koncie właściciela .';
+      'Ogólny wykaz kar jest dostępny tylko na koncie właściciela.';
 
   @override
   String get invalidSuspensionDays =>
-      'Czas trwania musi wynosić od 1 do 365 dni .';
+      'Czas trwania musi wynosić od 1 do 365 dni.';
 
   @override
   String get noSanctions => 'Brak sankcji';
 
   @override
   String get noSanctionsDescription =>
-      'Sankcje pojawią się tu , gdy tylko zostaną wydane .';
+      'Sankcje pojawią się tu, gdy tylko zostaną wydane.';
 
   @override
   String get activeOnly => 'Tylko aktywne';
@@ -4199,10 +4195,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get supportChat => 'Obsługa czatu';
 
   @override
-  String get noChatRooms => 'Żadnych czatów .';
+  String get noChatRooms => 'Żadnych czatów.';
 
   @override
-  String get noChatRoomsDescription => 'Nie ma dostępnych czatów wsparcia .';
+  String get noChatRoomsDescription => 'Nie ma dostępnych czatów wsparcia.';
 
   @override
   String get chatRoom => 'Pokój rozmów';
@@ -4214,27 +4210,27 @@ class AppLocalizationsPl extends AppLocalizations {
   String get noMessages => 'Brak wiadomości';
 
   @override
-  String get typeMessage => 'Wpisz wiadomość ...';
+  String get typeMessage => 'Wpisz wiadomość...';
 
   @override
   String get closeChat => 'Zamknij rozmowę';
 
   @override
   String get closeChatConfirm =>
-      'Jesteś pewna , że chcesz zamknąć ten czat ? Historia rozmowy zostanie usunięta po 7 dniach .';
+      'Jesteś pewna, że chcesz zamknąć ten czat? Historia rozmowy zostanie usunięta po 7 dniach.';
 
   @override
   String get closeChatConfirmTitle => 'Zamknij czat';
 
   @override
   String get chatClosed =>
-      'Ta rozmowa została zamknięta przez zespół wsparcia .';
+      'Ta rozmowa została zamknięta przez zespół wsparcia.';
 
   @override
   String get chatClosedLabel => 'Zamknięte';
 
   @override
-  String get sendingMedia => 'Wysyłanie mediów ...';
+  String get sendingMedia => 'Wysyłanie mediów...';
 
   @override
   String get sendImage => 'Wyślij obrazek';
@@ -4256,7 +4252,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String welcomeCustomerMessage(Object name) {
-    return 'Witamy w Delwaqty Wsparcie ! Jestem . $name z zespołu wsparcia , a ja pomogę ci w rozwiązaniu twojej sprawy .';
+    return 'Witamy w Delwaqty Wsparcie! Jestem. $name z zespołu wsparcia, a ja pomogę ci w rozwiązaniu twojej sprawy.';
   }
 
   @override
@@ -4305,14 +4301,14 @@ class AppLocalizationsPl extends AppLocalizations {
   String get deleteChat => 'Usuń czat';
 
   @override
-  String get deleteChatConfirmTitle => 'Usunąć czat ?';
+  String get deleteChatConfirmTitle => 'Usunąć czat?';
 
   @override
   String get deleteChatConfirm =>
-      'Ten czat i wszystkie jego wiadomości zostaną trwale usunięte .';
+      'Ten czat i wszystkie jego wiadomości zostaną trwale usunięte.';
 
   @override
-  String get someoneIsTyping => 'Pisanie ...';
+  String get someoneIsTyping => 'Pisanie...';
 
   @override
   String get chatSystemOwner => 'Właściciel systemu';
@@ -4361,7 +4357,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get imageDownloaded => 'Zapisano w';
 
   @override
-  String get tapToStop => 'Stuknij , aby zatrzymać';
+  String get tapToStop => 'Stuknij, aby zatrzymać';
 
   @override
   String get customerLabel => 'Klient';
@@ -4379,21 +4375,21 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get chatGlobalPermissionsHint =>
-      'Kiedy funkcja jest wyłączona , jej przycisk znika z każdego czatu wsparcia .';
+      'Kiedy funkcja jest wyłączona, jej przycisk znika z każdego czatu wsparcia.';
 
   @override
   String get chatVoiceEnabled => 'Komunikaty głosowe';
 
   @override
   String get chatVoiceEnabledHint =>
-      'Zezwalam na wysyłanie nagrań głosowych w czacie .';
+      'Zezwalam na wysyłanie nagrań głosowych w czacie.';
 
   @override
   String get chatMediaEnabled => 'Zdjęcia Zdjęcia Filmiki';
 
   @override
   String get chatMediaEnabledHint =>
-      'Zezwalaj na wysyłanie zdjęć i filmów w czacie .';
+      'Zezwalaj na wysyłanie zdjęć i filmów w czacie.';
 
   @override
   String get chatSaved => 'Zapisano';
@@ -4423,7 +4419,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get chatOriginAdmin => 'Od zarządzania';
 
   @override
-  String get chatOriginProvider => '( Dz.U. L 298 z 26.10.2012 , s. 1 ) .';
+  String get chatOriginProvider => '( Dz.U. L 298 z 26.10.2012, s. 1 ).';
 
   @override
   String get originTag => 'Otwarte przez';
@@ -4433,7 +4429,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get startSupportChatDescription =>
-      'Rozpocząć rozmowę z zespołem wsparcia .';
+      'Rozpocząć rozmowę z zespołem wsparcia.';
 
   @override
   String get editProfile => 'Edytuj profil';
@@ -4443,11 +4439,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get usernameInvalid =>
-      'Nazwa użytkownika musi być 3- 30 angielskich listów , cyfr lub podtekstów , nie tylko cyfr';
+      'Nazwa użytkownika musi być 3- 30 angielskich listów, cyfr lub podtekstów, nie tylko cyfr';
 
   @override
   String get usernameTaken =>
-      'Ta nazwa użytkownika jest przyjęta . Spróbuj jeszcze raz .';
+      'Ta nazwa użytkownika jest przyjęta. Spróbuj jeszcze raz.';
 
   @override
   String get changePhoto => 'Zmień zdjęcie';
@@ -4475,7 +4471,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get sendPushGuide =>
-      'Stwórz wiadomość , a następnie wyślij ją z konsoli Firebase lub z skopiowanym komandosem .';
+      'Stwórz wiadomość, a następnie wyślij ją z konsoli Firebase lub z skopiowanym komandosem.';
 
   @override
   String get copyCommand => 'Kopiuj polecenie FCM';
@@ -4550,7 +4546,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get deleteAllNotifications => 'Usuń wszystkie';
 
   @override
-  String get deleteAllNotificationsConfirm => 'Skasować wszystkie zgłoszenia ?';
+  String get deleteAllNotificationsConfirm => 'Skasować wszystkie zgłoszenia?';
 
   @override
   String get deleteNotification => 'Usuń zgłoszenie';
@@ -4568,7 +4564,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get opOrderTotal => 'Zamówienie ogółem';
 
   @override
-  String get opDeposit => 'Depozyt , którego dotyczy wniosek';
+  String get opDeposit => 'Depozyt, którego dotyczy wniosek';
 
   @override
   String get opDepositNone => 'Nie wnioskuje się o wpłatę';
@@ -4577,7 +4573,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get opPaid => 'Opłacone';
 
   @override
-  String get opPendingConfirm => 'Czekam na potwierdzenie .';
+  String get opPendingConfirm => 'Czekam na potwierdzenie.';
 
   @override
   String get opRemaining => 'Pozostały';
@@ -4589,23 +4585,23 @@ class AppLocalizationsPl extends AppLocalizations {
   String get opPayRemaining => 'Pozostała zapłata';
 
   @override
-  String get opAmountSent => 'Kwota , którą wysłałeś';
+  String get opAmountSent => 'Kwota, którą wysłałeś';
 
   @override
   String get opSendTo => 'Wyślij pieniądze do';
 
   @override
   String get opNoMerchantAccount =>
-      'Kupiec nie dodał jeszcze szczegółów płatności . Wiadomość od Support lub chat zamówienia .';
+      'Kupiec nie dodał jeszcze szczegółów płatności. Wiadomość od Support lub chat zamówienia.';
 
   @override
-  String get opSubmit => 'Wysłałem to .';
+  String get opSubmit => 'Wysłałem to.';
 
   @override
-  String get opSubmitted => 'Sent . Kupiec to potwierdzi .';
+  String get opSubmitted => 'Sent. Kupiec to potwierdzi.';
 
   @override
-  String get opStatusPending => 'Czekam na kupca .';
+  String get opStatusPending => 'Czekam na kupca.';
 
   @override
   String get opStatusConfirmed => 'Potwierdzone';
@@ -4645,7 +4641,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get opNoAccounts =>
-      'Jeszcze żadnych szczegółów płatności . Dodaj swój numer InstaPay lub Vodafone Cash , aby klienci wiedzieli , gdzie wysłać depozyt .';
+      'Jeszcze żadnych szczegółów płatności. Dodaj swój numer InstaPay lub Vodafone Cash, aby klienci wiedzieli, gdzie wysłać depozyt.';
 
   @override
   String get opPaymentsButton => 'Płatności';
@@ -4658,7 +4654,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get topupNoReceiver =>
-      'Szczegóły płatności dla tej metody nie zostały jeszcze dodane . Proszę wybrać inną metodę lub spróbować ponownie później .';
+      'Szczegóły płatności dla tej metody nie zostały jeszcze dodane. Proszę wybrać inną metodę lub spróbować ponownie później.';
 
   @override
   String get topupSendToTitle => 'Wyślij pieniądze do';
@@ -4679,7 +4675,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get knowMore => 'Wiedz więcej';
 
   @override
-  String get callNow => 'Zadzwoń teraz .';
+  String get callNow => 'Zadzwoń teraz.';
 
   @override
   String get getDirections => 'Pobierz wskazówki';
@@ -4694,7 +4690,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get businessInfo => 'Informacje biznesowe';
 
   @override
-  String get reviewPlaceholder => 'Podziel się swoimi doświadczeniami ...';
+  String get reviewPlaceholder => 'Podziel się swoimi doświadczeniami...';
 
   @override
   String searchInMerchant(Object name) {
@@ -4763,11 +4759,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get biometricReason =>
-      'Uwierzytelnij swój odcisk palca , aby kontynuować';
+      'Uwierzytelnij swój odcisk palca, aby kontynuować';
 
   @override
   String get biometricFailed =>
-      'Uwierzytelnianie biometryczne nie powiodło się . Proszę spróbować jeszcze raz .';
+      'Uwierzytelnianie biometryczne nie powiodło się. Proszę spróbować jeszcze raz.';
 
   @override
   String get biometricNotAvailable =>
@@ -4778,14 +4774,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get biometricLoginDescription =>
-      'Użyj odcisku palca , aby szybko się zalogować .';
+      'Użyj odcisku palca, aby szybko się zalogować.';
 
   @override
   String get fingerprintLogin => 'Zaloguj się z odciskiem palca';
 
   @override
   String get fingerprintLoginDescription =>
-      'Użyj odcisku palca , aby szybko się zalogować .';
+      'Użyj odcisku palca, aby szybko się zalogować.';
 
   @override
   String get enableFingerprint => 'Włącz logowanie odcisków palców';
@@ -4798,40 +4794,40 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get enterPasswordForFingerprint =>
-      'Wpisz hasło , aby włączyć logowanie odcisków palców';
+      'Wpisz hasło, aby włączyć logowanie odcisków palców';
 
   @override
   String get enterEmailForFingerprint =>
-      'Wpisz swój e @-@ mail , aby najpierw użyć logowania odcisków palców';
+      'Wpisz swój e @-@ mail, aby najpierw użyć logowania odcisków palców';
 
   @override
   String get noBiometricAccountSaved =>
-      'Brak zapisanego konta nie pozwala na logowanie odcisku palca . Zaloguj się i uaktywnij go w Ustawieniach .';
+      'Brak zapisanego konta nie pozwala na logowanie odcisku palca. Zaloguj się i uaktywnij go w Ustawieniach.';
 
   @override
   String get biometricNotEnrolled =>
-      'Na tym urządzeniu nie zapisano odcisków palców . Dodaj jedną w urządzeniu Ustawienia , aby używać logowania odcisków palców .';
+      'Na tym urządzeniu nie zapisano odcisków palców. Dodaj jedną w urządzeniu Ustawienia, aby używać logowania odcisków palców.';
 
   @override
-  String get enableBiometricPromptTitle => 'Włącz logowanie odcisków palców ?';
+  String get enableBiometricPromptTitle => 'Włącz logowanie odcisków palców?';
 
   @override
   String get enableBiometricPromptMessage =>
-      'Czy chcesz włączyć logowanie odcisków palców na następny raz ?';
+      'Czy chcesz włączyć logowanie odcisków palców na następny raz?';
 
   @override
   String get enableBiometricConfirm => 'Włącz';
 
   @override
-  String get enableBiometricLater => 'Nie teraz .';
+  String get enableBiometricLater => 'Nie teraz.';
 
   @override
   String get biometricEnableFailed =>
-      'Nie można włączyć logowania odcisków palców . Proszę spróbować jeszcze raz .';
+      'Nie można włączyć logowania odcisków palców. Proszę spróbować jeszcze raz.';
 
   @override
   String get biometricStaleCredentials =>
-      'Nie udało się zalogować biometrycznie . Zapisane logowanie zostało zresetowane dla bezpieczeństwa . Proszę zalogować się za pomocą e @-@ maila i hasła .';
+      'Nie udało się zalogować biometrycznie. Zapisane logowanie zostało zresetowane dla bezpieczeństwa. Proszę zalogować się za pomocą e @-@ maila i hasła.';
 
   @override
   String get saveAccount => 'Zapisz konto';
@@ -4841,14 +4837,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get savedAccountsHint =>
-      'Dotknij zapisanego konta , aby szybko się zalogować';
+      'Dotknij zapisanego konta, aby szybko się zalogować';
 
   @override
   String get removeAccount => 'Usuń konto';
 
   @override
   String removeSavedAccountConfirm(Object email) {
-    return 'Usuń $email? Zalogowanie odcisków palców dla tego konta będzie również niewykonalne .';
+    return 'Usuń $email? Zalogowanie odcisków palców dla tego konta będzie również niewykonalne.';
   }
 
   @override
@@ -4867,7 +4863,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get userTypeCustomer => 'Klient';
 
   @override
-  String get userTypeCustomerDesc => 'Zamów jedzenie .';
+  String get userTypeCustomerDesc => 'Zamów jedzenie.';
 
   @override
   String get userTypeMerchant => 'Sprzedawca';
@@ -4921,7 +4917,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get verificationPendingMessage =>
-      'Twoje konto jest sprawdzane przez administrację , proszę czekać .';
+      'Twoje konto jest sprawdzane przez administrację, proszę czekać.';
 
   @override
   String get verificationApproved => 'Zatwierdzone';
@@ -4947,11 +4943,10 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get confirmApproveVerification =>
-      'Zatwierdzenie wniosku o weryfikację ?';
+      'Zatwierdzenie wniosku o weryfikację?';
 
   @override
-  String get confirmRejectVerification =>
-      'Odrzucić ten wniosek o weryfikację ?';
+  String get confirmRejectVerification => 'Odrzucić ten wniosek o weryfikację?';
 
   @override
   String get approvalSuccessful => 'Zatwierdzony rachunek';
@@ -4961,7 +4956,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get verificationDecisionFailed =>
-      'Coś poszło nie tak . Proszę spróbować jeszcze raz .';
+      'Coś poszło nie tak. Proszę spróbować jeszcze raz.';
 
   @override
   String get idCard => 'Krajowy identyfikator';
@@ -4974,14 +4969,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get emailVerifiedBody =>
-      'Dziękuję ! Twój e @-@ mail został pomyślnie potwierdzony i Twoje konto jest teraz aktywowane . Możesz się teraz zapisać i cieszyć się wszystkim Delwaqty usługi .';
+      'Dziękuję! Twój e @-@ mail został pomyślnie potwierdzony i Twoje konto jest teraz aktywowane. Możesz się teraz zapisać i cieszyć się wszystkim Delwaqty usługi.';
 
   @override
   String get emailVerifiedOk => 'Kontynuuj';
 
   @override
   String get emailNotConfirmed =>
-      'Twój e @-@ mail nie jest jeszcze potwierdzony . Zaznacz skrzynkę odbiorczą i dotknij łącza aktywacji , które wyślemy . Jeszcze raz ?';
+      'Twój e @-@ mail nie jest jeszcze potwierdzony. Zaznacz skrzynkę odbiorczą i dotknij łącza aktywacji, które wyślemy. Jeszcze raz?';
 
   @override
   String get resendActivationEmail => 'Przywróć e @-@ mail aktywacji';
@@ -4991,7 +4986,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get documentsSectionMessage =>
-      'Wyślij swoje dokumenty , aby przesłać swoje konto do przeglądu .';
+      'Wyślij swoje dokumenty, aby przesłać swoje konto do przeglądu.';
 
   @override
   String get submitDocuments => 'Prześlij dokumenty';
@@ -5001,7 +4996,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get documentsUploadFailed =>
-      'Nie udało się przesłać dokumentów . Proszę spróbować jeszcze raz .';
+      'Nie udało się przesłać dokumentów. Proszę spróbować jeszcze raz.';
 
   @override
   String get selectRegion => 'Wybierz region';
@@ -5020,7 +5015,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get regionUnavailable =>
-      'Ten obszar nie jest już dostępny . Wybierz inną .';
+      'Ten obszar nie jest już dostępny. Wybierz inną.';
 
   @override
   String get selectPlace => 'Wybierz to miejsce';
@@ -5030,18 +5025,18 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get storefrontLocationRequired =>
-      'Najpierw ustaw lokalizację sklepu na mapie , a potem oszczędzaj .';
+      'Najpierw ustaw lokalizację sklepu na mapie, a potem oszczędzaj.';
 
   @override
   String get storefrontNoLocationBody =>
-      'Klienci blisko Ciebie nie mogą znaleźć swojego magazynu . Ustaw swoje miejsce na mapie z strony Storefront .';
+      'Klienci blisko Ciebie nie mogą znaleźć swojego magazynu. Ustaw swoje miejsce na mapie z strony Storefront.';
 
   @override
   String get storefrontNoLocationTitle =>
-      'Twój sklep nie ma jeszcze lokalizacji .';
+      'Twój sklep nie ma jeszcze lokalizacji.';
 
   @override
-  String get subRegionsEmpty => 'Pod tym miejscem nie ma podregionów .';
+  String get subRegionsEmpty => 'Pod tym miejscem nie ma podregionów.';
 
   @override
   String get regionDistrict => 'Okręg';
@@ -5227,7 +5222,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminCommissionManagementDesc =>
-      'Konfiguracja zasad aktywnej prowizji dla każdego rodzaju konta , rodzaju usługi i kategorii usług';
+      'Konfiguracja zasad aktywnej prowizji dla każdego rodzaju konta, rodzaju usługi i kategorii usług';
 
   @override
   String get adminApprovals => 'Zatwierdzenia';
@@ -5237,7 +5232,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminApprovalsCenterDesc =>
-      'Zdecyduj o oczekujących na rozpatrzenie wnioskach o zatwierdzenie administracji , skreślenia członków , usankcjonowania , kampanii i konfiguracji';
+      'Zdecyduj o oczekujących na rozpatrzenie wnioskach o zatwierdzenie administracji, skreślenia członków, usankcjonowania, kampanii i konfiguracji';
 
   @override
   String get adminPersonalSettings => 'Ustawienia osobiste';
@@ -5251,14 +5246,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminGlobalSettingsDesc =>
-      'Konfiguracja szeroka na platformach , która wpływa na każdy admin';
+      'Konfiguracja szeroka na platformach, która wpływa na każdy admin';
 
   @override
   String get adminLanguage => 'Język administracyjny';
 
   @override
   String get adminLanguageDesc =>
-      'Niezależnie od języka aplikacji . Domyślnie arabski';
+      'Niezależnie od języka aplikacji. Domyślnie arabski';
 
   @override
   String get commissionAccountGroup => 'Rodzaje rachunków';
@@ -5320,7 +5315,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String commissionScheduled(String rate, String date) {
-    return 'Scheduled : $rate% od $date';
+    return 'Scheduled: $rate% od $date';
   }
 
   @override
@@ -5381,7 +5376,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get rejectRequest => 'Odrzuć';
 
   @override
-  String get rejectionReasonHint => 'Odrzucenie wymaga powodu .';
+  String get rejectionReasonHint => 'Odrzucenie wymaga powodu.';
 
   @override
   String get approvalApproved => 'Zatwierdzone';
@@ -5399,10 +5394,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get approvalRequestRejected => 'Wniosek odrzucony';
 
   @override
-  String get approvalConfirmApprove => 'Zatwierdzić ten wniosek ?';
+  String get approvalConfirmApprove => 'Zatwierdzić ten wniosek?';
 
   @override
-  String get approvalConfirmReject => 'Odrzucasz ten wniosek ?';
+  String get approvalConfirmReject => 'Odrzucasz ten wniosek?';
 
   @override
   String get approvalDecisionFailed => 'Nie udało się zdecydować o wniosku';
@@ -5549,11 +5544,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get recentActivityTitle => 'Niedawne działania';
 
   @override
-  String get memberNotFound => 'Członek , którego nie znaleziono';
+  String get memberNotFound => 'Członek, którego nie znaleziono';
 
   @override
   String get memberNotFoundMessage =>
-      'Ten członek nie istnieje albo brakuje wam dostępu .';
+      'Ten członek nie istnieje albo brakuje wam dostępu.';
 
   @override
   String get unnamed => 'Nienazwane';
@@ -5563,7 +5558,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String lastSeenLabel(Object time) {
-    return 'Ostatni raz : $time';
+    return 'Ostatni raz: $time';
   }
 
   @override
@@ -5752,7 +5747,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get warning => 'Ostrzeżenie';
 
   @override
-  String get fine => 'Dobrze .';
+  String get fine => 'Dobrze.';
 
   @override
   String get suspension => 'Zawieszenie';
@@ -5822,7 +5817,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String actionConfirmMessage(Object action) {
-    return 'Jesteś pewna , że chcesz $action Ten rachunek ?';
+    return 'Jesteś pewna, że chcesz $action Ten rachunek?';
   }
 
   @override
@@ -5830,7 +5825,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get restorationUnsupported =>
-      'Przywracanie nie jest obsługiwane za pośrednictwem API ; skontaktuj się z właścicielem , aby przywrócić konto';
+      'Przywracanie nie jest obsługiwane za pośrednictwem API; skontaktuj się z właścicielem, aby przywrócić konto';
 
   @override
   String accountActionCompleted(Object action) {
@@ -5839,7 +5834,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String failedWithError(Object error) {
-    return 'Zależnie : $error';
+    return 'Niepowodzenie: $error';
   }
 
   @override
@@ -5850,29 +5845,29 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get deleteAccountMessage =>
-      'To będzie trwale dezaktywować członka i anonimizować ich dane osobiste . Wniosek o zatwierdzenie składa się do przeglądu .';
+      'To będzie trwale dezaktywować członka i anonimizować ich dane osobiste. Wniosek o zatwierdzenie składa się do przeglądu.';
 
   @override
   String memberEmailLabel(Object email) {
-    return 'Adres e @-@ mail : $email';
+    return 'E-mail członka: $email';
   }
 
   @override
-  String get allUsersSafe => 'Wszyscy użytkownicy platformy są bezpieczni .';
+  String get allUsersSafe => 'Wszyscy użytkownicy platformy są bezpieczni.';
 
   @override
   String get noCriticalAlerts => 'Brak krytycznych wpisów';
 
   @override
   String get noCriticalIssues =>
-      'Żadne kwestie krytyczne nie wymagają interwencji .';
+      'Żadne kwestie krytyczne nie wymagają interwencji.';
 
   @override
-  String get timeNow => 'Teraz .';
+  String get timeNow => 'Teraz.';
 
   @override
   String sinceMinutes(Object count) {
-    return 'Od $count min .';
+    return 'Od $count min.';
   }
 
   @override
@@ -6036,7 +6031,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get tryAdjustingSearch =>
-      'Spróbuj dostosować swoje wyszukiwanie lub filtry .';
+      'Spróbuj dostosować swoje wyszukiwanie lub filtry.';
 
   @override
   String get memberProfile => 'Profil członka';
@@ -6052,7 +6047,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String roleValueLabel(Object role) {
-    return 'Rolee : $role';
+    return 'Rolee: $role';
   }
 
   @override
@@ -6065,7 +6060,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get memberOperationsCenter => 'Centrum Operacyjne Członków';
 
   @override
-  String get selectMemberHint => 'Wybierz członka , aby wyświetlić szczegóły';
+  String get selectMemberHint => 'Wybierz członka, aby wyświetlić szczegóły';
 
   @override
   String get allRoles => 'Wszystkie rolki';
@@ -6078,12 +6073,12 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String failedToIssueSanction(Object error) {
-    return 'Nie udało się wydać sankcji : $error';
+    return 'Nie udało się wydać sankcji: $error';
   }
 
   @override
   String failedToRevoke(Object error) {
-    return 'Nie udało się cofnąć : $error';
+    return 'Nie udało się cofnąć: $error';
   }
 
   @override
@@ -6120,7 +6115,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get bookingSentSuccessfully => 'Rezerwacja wysłana pomyślnie';
 
   @override
-  String get bookingErrorTryAgain => 'Error, spróbuj jeszcze raz .';
+  String get bookingErrorTryAgain => 'Błąd, spróbuj ponownie';
 
   @override
   String get chooseServiceProvider => 'Wybierz kupca';
@@ -6144,7 +6139,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get problemDescription => 'Opis problemu';
 
   @override
-  String get explainProblemDetail => 'Wyjaśnij problem szczegółowo ...';
+  String get explainProblemDetail => 'Wyjaśnij problem szczegółowo...';
 
   @override
   String get additionalNotesOptional => 'Dodatkowe uwagi';
@@ -6154,7 +6149,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get deleteAccountDirectMessage =>
-      'Jako właściciel , konto to zostanie trwale usunięte .';
+      'Jako właściciel, konto to zostanie trwale usunięte.';
 
   @override
   String get deleteNow => 'Usuń teraz';
@@ -6164,7 +6159,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String ownerPermanentDeleteConfirm(Object name) {
-    return 'Członek $name zostanie na stałe usunięty z platformy i nie może powrócić . To nie może być cofnięte .';
+    return 'Członek $name zostanie na stałe usunięty z platformy i nie może powrócić. To nie może być cofnięte.';
   }
 
   @override
@@ -6212,11 +6207,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get permissionNeedsAdminRoleFirst =>
-      'Wybierz rolę administratora jako pierwszy krok 1 . Zezwolenia nie są przyznawane członkom nie @-@ admin automatycznie .';
+      'Wybierz rolę administratora jako pierwszy krok 1. Zezwolenia nie są przyznawane członkom nie @-@ admin automatycznie.';
 
   @override
   String get permissionGrantNeedsAdminRoleHint =>
-      'Przyznanie nowego zezwolenia wymaga roli admina jako pierwszego kroku 1 . Udzielone już zezwolenia mogą nadal zostać cofnięte .';
+      'Przyznanie nowego zezwolenia wymaga roli admina jako pierwszego kroku 1. Udzielone już zezwolenia mogą nadal zostać cofnięte.';
 
   @override
   String get permissionDelegation => 'Delegacja upoważnień';
@@ -6228,7 +6223,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get approveDeletion => 'Zatwierdzenie usunięcia';
 
   @override
-  String get rejectDeletion => 'Odrzuć usunięcie @ info : whatsthis';
+  String get rejectDeletion => 'Odrzuć usunięcie @ info: whatsthis';
 
   @override
   String get deletionApproved => 'Zatwierdzone usunięcie';
@@ -6291,14 +6286,14 @@ class AppLocalizationsPl extends AppLocalizations {
   String get noPendingDeletions => 'Brak oczekujących skreśleń';
 
   @override
-  String get allCaughtUp => 'Wszystko złapane !';
+  String get allCaughtUp => 'Wszystko złapane!';
 
   @override
   String get deviceUnlockTitle => 'Odblokuj aplikację';
 
   @override
   String get deviceUnlockSubtitle =>
-      'Zaloguj się za pomocą odcisków palców , urządzenia PIN, lub twarzy';
+      'Zaloguj się za pomocą odcisków palców, urządzenia PIN, lub twarzy';
 
   @override
   String get deviceUnlockAction => 'Odblokuj';
@@ -6307,11 +6302,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get deviceUnlockAnotherAccount => 'Użyj innego konta';
 
   @override
-  String get deviceUnlockFailed => 'Odblokuj awarię , spróbuj jeszcze raz';
+  String get deviceUnlockFailed => 'Odblokuj awarię, spróbuj jeszcze raz';
 
   @override
   String get deviceUnlockLockedOut =>
-      'Zbyt wiele urządzeń akceptuje , użyj hasła';
+      'Zbyt wiele urządzeń akceptuje, użyj hasła';
 
   @override
   String get deviceUnlockNotEnrolled =>
@@ -6319,11 +6314,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get deviceUnlockStale =>
-      'Oszczędzone referencje są unieważnione , zaloguj się hasłem';
+      'Oszczędzone referencje są unieważnione, zaloguj się hasłem';
 
   @override
   String get deviceUnlockSignOutFailed =>
-      'Nie mogłem się podpisać na tym telefonie . Spróbuj ponownie , albo zamknij i ponownie otwórz app .';
+      'Nie mogłem się podpisać na tym telefonie. Spróbuj ponownie, albo zamknij i ponownie otwórz app.';
 
   @override
   String get adminMgmtList => 'Zarządzanie administracją';
@@ -6335,7 +6330,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminMgmtCreate => 'Utwórz admin';
 
   @override
-  String get adminMgmtSearch => 'Przeszukaj administrację ...';
+  String get adminMgmtSearch => 'Przeszukaj administrację...';
 
   @override
   String get adminMgmtFilterRole => 'Rola';
@@ -6369,40 +6364,40 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminMgmtVerificationGrantOwnerOnly =>
-      'Ten admin posiada grant weryfikacyjny . Tylko właściciel może je zdetonować lub dezaktywować .';
+      'Ten admin posiada grant weryfikacyjny. Tylko właściciel może je zdetonować lub dezaktywować.';
 
   @override
-  String get adminMgmtPermSearch => 'Wyszukiwanie praw ...';
+  String get adminMgmtPermSearch => 'Wyszukiwanie praw...';
 
   @override
   String get adminOwnerCheckFailed =>
-      'Nie udało się zweryfikować , czy jesteś właścicielem . Pozwolenia tylko dla właściciela są oferowane dopiero po przejściu przez właściciela ; inne działania są sprawdzane podczas próby .';
+      'Nie udało się zweryfikować, czy jesteś właścicielem. Pozwolenia tylko dla właściciela są oferowane dopiero po przejściu przez właściciela; inne działania są sprawdzane podczas próby.';
 
   @override
   String get adminPromoteRegionRequired =>
-      'Wybierz region pierwszy administrator bez regionu jest odkopywany .';
+      'Wybierz region pierwszy administrator bez regionu jest odkopywany.';
 
   @override
   String get adminPromotePermsLoadFailed =>
-      'Nie można wczytać aktualnych uprawnień . Spróbuj jeszcze raz , zanim oszczędzisz .';
+      'Nie można wczytać aktualnych uprawnień. Spróbuj jeszcze raz, zanim oszczędzisz.';
 
   @override
   String get adminForbiddenTitle => 'Niedozwolone';
 
   @override
   String get adminForbiddenBody =>
-      'Nie masz pozwolenia na otwarcie tego odcinka .';
+      'Nie masz pozwolenia na otwarcie tego odcinka.';
 
   @override
   String get adminMgmtListCapHint =>
-      'Pokazywanie pierwszych 200 admin . Użyj wyszukiwania , aby znaleźć inne .';
+      'Pokazywanie pierwszych 200 admin. Użyj wyszukiwania, aby znaleźć inne.';
 
   @override
   String get adminWalletConfirmTitle => 'Potwierdź przekazanie';
 
   @override
   String get adminWalletLookupFirst =>
-      'Najpierw sprawdź właściciela konta , potem potwierdź .';
+      'Najpierw sprawdź właściciela konta, potem potwierdź.';
 
   @override
   String adminWalletConfirmBody(String amount, String holder, String balance) {
@@ -6411,15 +6406,15 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminWalletInsufficientBalance =>
-      'Debet ten jest większy niż obecny bilans , więc byłby odrzucany .';
+      'Debet ten jest większy niż obecny bilans, więc byłby odrzucany.';
 
   @override
   String get adminWalletLookupForbidden =>
-      'Tylko właściciel może zajrzeć do portfela .';
+      'Tylko właściciel może zajrzeć do portfela.';
 
   @override
   String get adminWalletAccountNotFound =>
-      'Nie znaleziono konta dla tego dowodu tożsamości .';
+      'Nie znaleziono konta dla tego dowodu tożsamości.';
 
   @override
   String get memberRestoreSuccess => 'Przywrócony rachunek';
@@ -6563,7 +6558,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminMgmtReason => 'Powód';
 
   @override
-  String get adminMgmtReasonHint => 'Proszę podać powód takiego działania .';
+  String get adminMgmtReasonHint => 'Proszę podać powód takiego działania.';
 
   @override
   String get adminMgmtId => 'ID';
@@ -6621,7 +6616,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get bookingErrorRetry =>
-      'Wystąpił błąd . Proszę spróbować jeszcze raz .';
+      'Wystąpił błąd. Proszę spróbować jeszcze raz.';
 
   @override
   String get reservations => 'Zastrzeżenia';
@@ -6694,7 +6689,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String deleteCategoryConfirm(Object name) {
-    return 'Usuń sprostowanie$name- Co ? To nie może być cofnięte .';
+    return 'Usuń sprostowanie$name- Co? To nie może być cofnięte.';
   }
 
   @override
@@ -6702,7 +6697,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminCategoriesSubtitle =>
-      'Zarządzaj magazynami , archiwizacjami , obrazkami i zamówieniami wyświetlania';
+      'Zarządzaj magazynami, archiwizacjami, obrazkami i zamówieniami wyświetlania';
 
   @override
   String get adminCategoriesEmpty => 'Brak jeszcze kategorii';
@@ -6742,7 +6737,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get cancelReservationConfirm =>
-      'Jesteś pewien , że chcesz anulować tę rezerwację ?';
+      'Jesteś pewien, że chcesz anulować tę rezerwację?';
 
   @override
   String get add => 'Dodaj';
@@ -6755,7 +6750,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String errorOccurred(Object error) {
-    return 'Error : $error';
+    return 'Błąd: $error';
   }
 
   @override
@@ -6784,21 +6779,21 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get beforeTripInstructions =>
-      'Potwierdź adresatów odbioru . Sprawdź kolejność zamówień .';
+      'Potwierdź adresatów odbioru. Sprawdź kolejność zamówień.';
 
   @override
   String get afterTripInstructions =>
-      'Potwierdź ukończenie dostawy . Zbierz pasze .';
+      'Potwierdź ukończenie dostawy. Zbierz pasze.';
 
   @override
-  String get duringTripInstructions => 'Podążaj za routą . Informuj klienta .';
+  String get duringTripInstructions => 'Podążaj za routą. Informuj klienta.';
 
   @override
   String get notifyOnRide => 'Powiadomienie o dostawie';
 
   @override
   String get notifyOnRideDescription =>
-      'Alarm zaufanych kontaktów , gdy dostawa rozpoczyna';
+      'Alarm zaufanych kontaktów, gdy dostawa rozpoczyna';
 
   @override
   String get autoShareTrip => 'Dostawa auto- share';
@@ -6821,7 +6816,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get availabilityHint =>
-      'Wyłączyć , aby zastosować tymczasowe zbliżenie . Backend pozostaje źródłem prawdy .';
+      'Wyłączyć, aby zastosować tymczasowe zbliżenie. Backend pozostaje źródłem prawdy.';
 
   @override
   String get weeklySchedule => 'Schemat tygodniowy';
@@ -6831,7 +6826,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get configureWorkingHours =>
-      'Skonfiguruj godziny pracy od osadów handlowych .';
+      'Skonfiguruj godziny pracy od osadów handlowych.';
 
   @override
   String get pendingReview => 'W oczekiwaniu na przegląd';
@@ -6884,10 +6879,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get commission => 'Prowizja';
 
   @override
-  String get noTransactionsYet => 'Jeszcze żadnych transakcji .';
+  String get noTransactionsYet => 'Jeszcze żadnych transakcji.';
 
   @override
-  String get pleaseLogInFinances => 'Zaloguj się , żeby zobaczyć finanse .';
+  String get pleaseLogInFinances => 'Zaloguj się, żeby zobaczyć finanse.';
 
   @override
   String get topUpAccount => 'Konto typu top up';
@@ -6902,7 +6897,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get provider => 'Sprzedawca';
 
   @override
-  String get providerAdminLabel => '( Dz.U. L 298 z 26.10.2012 , s. 1 ) .';
+  String get providerAdminLabel => '( Dz.U. L 298 z 26.10.2012, s. 1 ).';
 
   @override
   String get note => 'Uwaga';
@@ -6912,7 +6907,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String directTopupFailed(Object reason) {
-    return 'Nie powiodło się : $reason';
+    return 'Nie powiodło się: $reason';
   }
 
   @override
@@ -6922,11 +6917,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get requestTopUp => 'Poprosić o uzupełnienie';
 
   @override
-  String get noTopUpRequests => 'Nie ma jeszcze żadnych próśb .';
+  String get noTopUpRequests => 'Nie ma jeszcze żadnych próśb.';
 
   @override
   String topUpRequestCreated(Object code) {
-    return 'Zapytanie do góry : $code';
+    return 'Zapytanie do góry: $code';
   }
 
   @override
@@ -6936,7 +6931,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get pendingTopups => 'W oczekiwaniu na uzupełnienia';
 
   @override
-  String get graceLabel => 'Grace .';
+  String get graceLabel => 'Grace.';
 
   @override
   String graceUsed(Object limit, Object remaining, Object used) {
@@ -6967,7 +6962,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get walletPaymentFailed =>
-      'Niewystarczający bilans portfela , najpierw doładowanie';
+      'Niewystarczający bilans portfela, najpierw doładowanie';
 
   @override
   String get paymentCash => 'Gotówka';
@@ -6976,7 +6971,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get proofOfPayment => 'Dowód zapłaty';
 
   @override
-  String get tapToAddProof => 'Dotknij , aby dołączyć dowód transferu';
+  String get tapToAddProof => 'Dotknij, aby dołączyć dowód transferu';
 
   @override
   String get changeProof => 'Zmień dowód';
@@ -6991,13 +6986,13 @@ class AppLocalizationsPl extends AppLocalizations {
   String get exitAppTitle => 'Aplikacja Exit';
 
   @override
-  String get exitAppConfirm => 'Jesteś pewien , że chcesz wyjść z appa ?';
+  String get exitAppConfirm => 'Jesteś pewien, że chcesz wyjść z appa?';
 
   @override
   String get exitApp => 'Wyjście';
 
   @override
-  String get stayInApp => 'Zostań na peronie .';
+  String get stayInApp => 'Zostań na peronie.';
 
   @override
   String get serviceOther => 'Inne';
@@ -7040,7 +7035,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noProvidersNearby =>
-      'Żadnych kupców w pobliżu ciebie . Spróbuj większy promień lub sprawdź później';
+      'Żadnych kupców w pobliżu ciebie. Spróbuj większy promień lub sprawdź później';
 
   @override
   String get searchRadius => 'Promień wyszukiwania';
@@ -7070,7 +7065,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get fillRequiredFields => 'Proszę wypełnić wszystkie wymagane pola';
 
   @override
-  String get enterPickupHint => 'np. 15 Talaat Harb St. , Downtown';
+  String get enterPickupHint => 'np. 15 Talaat Harb St., Downtown';
 
   @override
   String get enterDropoffHint => 'np. Nowy Cairo- piąte rozliczenie';
@@ -7110,14 +7105,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get confirmDeleteReview =>
-      'Skreślić tę recenzję i jej komentarz trwale ?';
+      'Skreślić tę recenzję i jej komentarz trwale?';
 
   @override
   String get deleteMerchant => 'Usuń kupca';
 
   @override
   String get confirmDeleteMerchant =>
-      'Usuwanie kupca na stałe usuwa wszystkie produkty i przeglądy . Kontynuować ?';
+      'Usuwanie kupca na stałe usuwa wszystkie produkty i przeglądy. Kontynuować?';
 
   @override
   String get demoShop => 'Sklep z demo';
@@ -7133,7 +7128,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get purgeDemoShopConfirm =>
-      'To trwale usuwa sklep i wszystko pod nim : produkty , zamówienia , jazdy , przeglądy , wypłaty i księgi row. To nie może być cofnięte . Wpisz poniższą nazwę sklepu do potwierdzenia .';
+      'To trwale usuwa sklep i wszystko pod nim: produkty, zamówienia, jazdy, przeglądy, wypłaty i księgi row. To nie może być cofnięte. Wpisz poniższą nazwę sklepu do potwierdzenia.';
 
   @override
   String get purgeDemoShopTypeName => 'Wpisz nazwę sklepu';
@@ -7154,11 +7149,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get deleted => 'Usunięty pomyślnie';
 
   @override
-  String get deleteFailed => 'Usuń awarię , spróbuj ponownie';
+  String get deleteFailed => 'Usuń awarię, spróbuj ponownie';
 
   @override
   String get deleteSoftFailed =>
-      'Nie można twardego usuwaniaCommendated by past ordersRecommendation ; element został ukryty zamiast';
+      'Nie można twardego usuwaniaCommendated by past ordersRecommendation; element został ukryty zamiast';
 
   @override
   String get checkForUpdate => 'Sprawdź aktualizację';
@@ -7235,11 +7230,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get inventory => 'Spis treści';
 
   @override
-  String get noInventoryItems => 'Nie ma jeszcze spisu .';
+  String get noInventoryItems => 'Nie ma jeszcze spisu.';
 
   @override
   String get noInventoryItemsDescription =>
-      'Dodaj produkty i ustawić ich zasoby , aby rozpocząć śledzenie wynalazku.';
+      'Dodaj produkty i ustawić ich zasoby, aby rozpocząć śledzenie wynalazku.';
 
   @override
   String get products => 'Produkty';
@@ -7261,7 +7256,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noMerchantAccountDescription =>
-      'Konto to nie jest jeszcze powiązane ze sklepem handlowym .';
+      'Konto to nie jest jeszcze powiązane ze sklepem handlowym.';
 
   @override
   String get refresh => 'Odśwież';
@@ -7283,10 +7278,10 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get storefrontAdminManaged =>
-      'Fee dostawy , minimalne zamówienie , czas dostawy i kategorii sklepu są ustalane przez admin .';
+      'Fee dostawy, minimalne zamówienie, czas dostawy i kategorii sklepu są ustalane przez admin.';
 
   @override
-  String get deliveryTimeMinutes => 'Czas dostawy : minuty )';
+  String get deliveryTimeMinutes => 'Czas dostawy: minuty )';
 
   @override
   String get openAlerts => 'Otwórz';
@@ -7305,7 +7300,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noAuditEntriesDescription =>
-      'Pojawią się tu działania administracyjne .';
+      'Pojawią się tu działania administracyjne.';
 
   @override
   String get searchAudit => 'Działania poszukiwawcze lub zasoby';
@@ -7314,7 +7309,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get assignToMe => 'Przypisz mi';
 
   @override
-  String get complaintAssignedToYou => 'Skarga została ci przydzielona .';
+  String get complaintAssignedToYou => 'Skarga została ci przydzielona.';
 
   @override
   String get bookings => 'rezerwacje';
@@ -7364,13 +7359,13 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noProvidersDescription =>
-      'Nie znaleziono kupców dla tej kategorii .';
+      'Nie znaleziono kupców dla tej kategorii.';
 
   @override
   String get bookingDateTime => 'Data i godzina rezerwacji';
 
   @override
-  String get problemDescriptionHint => 'Opisz problem szczegółowo ...';
+  String get problemDescriptionHint => 'Opisz problem szczegółowo...';
 
   @override
   String get additionalNotes => 'Dodatkowe uwagi';
@@ -7442,7 +7437,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get confirmReject => 'Odrzuć';
 
   @override
-  String get areYouSure => 'Jesteś pewien ?';
+  String get areYouSure => 'Jesteś pewien?';
 
   @override
   String get topupApproved => 'Zatwierdzone do góry';
@@ -7463,28 +7458,28 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get approveConfirmBody =>
-      'Zatwierdzić to osiedle ? Kwota zostanie uwolniona .';
+      'Zatwierdzić to osiedle? Kwota zostanie uwolniona.';
 
   @override
   String get rejectConfirmBody =>
-      'Odrzucenie tej ugody ? Nie można tego cofnąć z tego scenariusza .';
+      'Odrzucenie tej ugody? Nie można tego cofnąć z tego scenariusza.';
 
   @override
-  String get approveDeletionTitle => 'Zatwierdzić usunięcie konta ?';
+  String get approveDeletionTitle => 'Zatwierdzić usunięcie konta?';
 
   @override
   String get approveDeletionBody =>
-      'To na stałe usuwa konto członka i jego dane . To nie może być oddane .';
+      'To na stałe usuwa konto członka i jego dane. To nie może być oddane.';
 
   @override
-  String get rejectDeletionTitle => 'Odrzucić ten wniosek o usunięcie ?';
+  String get rejectDeletionTitle => 'Odrzucić ten wniosek o usunięcie?';
 
   @override
   String get permanentActionWarning => 'Działanie to jest trwałe';
 
   @override
   String suspendDriverBody(Object name) {
-    return 'Zawieszenie $name? Przestaną odbierać oferty dostawy do czasu ich wznowienia .';
+    return 'Zawieszenie $name? Przestaną odbierać oferty dostawy do czasu ich wznowienia.';
   }
 
   @override
@@ -7506,40 +7501,40 @@ class AppLocalizationsPl extends AppLocalizations {
   String get showPassword => 'Pokaż hasło';
 
   @override
-  String get moveUp => 'Przesuń się .';
+  String get moveUp => 'Przesuń się.';
 
   @override
   String get openDetails => 'Otwórz szczegóły';
 
   @override
   String get errorTimeout =>
-      'Żądanie trwało zbyt długo . Proszę spróbować jeszcze raz .';
+      'Żądanie trwało zbyt długo. Proszę spróbować jeszcze raz.';
 
   @override
   String get errorUnauthenticated =>
-      'Twoja sesja się skończyła . Proszę się jeszcze raz podpisać .';
+      'Twoja sesja się skończyła. Proszę się jeszcze raz podpisać.';
 
   @override
-  String get errorForbidden => 'Nie masz na to pozwolenia .';
+  String get errorForbidden => 'Nie masz na to pozwolenia.';
 
   @override
   String get unsupportedImageType =>
-      'Ten typ pliku jest wspierany . Wybierz zdjęcie';
+      'Ten typ pliku jest wspierany. Wybierz zdjęcie';
 
   @override
   String get imageTooLarge =>
-      'Zdjęcie jest za duże . To musi być 5 MB lub mniej';
+      'Zdjęcie jest za duże. To musi być 5 MB lub mniej';
 
   @override
-  String get errorNotFound => 'Pozycja ta nie jest już dostępna .';
+  String get errorNotFound => 'Pozycja ta nie jest już dostępna.';
 
   @override
   String get errorConflict =>
-      'Coś się zmieniło , kiedy pracowałeś . Odśwież i spróbuj ponownie .';
+      'Coś się zmieniło, kiedy pracowałeś. Odśwież i spróbuj ponownie.';
 
   @override
   String get errorServerIssue =>
-      'Wystąpił błąd serwera . Proszę spróbować jeszcze raz .';
+      'Wystąpił błąd serwera. Proszę spróbować jeszcze raz.';
 
   @override
   String get adminDashboardOverview => 'Przegląd deski rozdzielczej';
@@ -7567,11 +7562,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminServiceBookings => 'Rezerwacje usług';
 
   @override
-  String get noSettlementsYet => 'Jeszcze nie ma osadnictwa .';
+  String get noSettlementsYet => 'Jeszcze nie ma osadnictwa.';
 
   @override
   String get submitSettlementHint =>
-      'Prześlij ugodę , aby przenieść zgromadzone fundusze .';
+      'Prześlij ugodę, aby przenieść zgromadzone fundusze.';
 
   @override
   String get lookupAccount => 'Konto wyszukiwania';
@@ -7581,7 +7576,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get graceAccountHint =>
-      'Wpisz poprawny UUID konta , aby zarządzać limitem gracji .';
+      'Wpisz poprawny UUID konta, aby zarządzać limitem gracji.';
 
   @override
   String get currentGrace => 'Obecna łaska';
@@ -7624,13 +7619,13 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noTopUpRequestsScope =>
-      'Nie ma żadnych dodatkowych żądań w tym zakresie .';
+      'Nie ma żadnych dodatkowych żądań w tym zakresie.';
 
   @override
   String get settlementsGraceLimit => 'Nowa granica graniczna';
 
   @override
-  String get settlementsGraceLimitHint => '0, 1, 2, 3, 4, 5, 6, 10 ...';
+  String get settlementsGraceLimitHint => '0, 1, 2, 3, 4, 5, 6, 10...';
 
   @override
   String get adminOwnerGlobalAudit => 'Właściciel Globalny Audyt';
@@ -7646,7 +7641,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get phoneChangeUnavailable =>
-      'Twój numer telefonu jest powiązany z weryfikacją WhatsApp i nie można go tu zmieniać .';
+      'Twój numer telefonu jest powiązany z weryfikacją WhatsApp i nie można go tu zmieniać.';
 
   @override
   String get phoneNotVerifiedHint =>
@@ -7654,22 +7649,22 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get phoneAlreadyRegistered =>
-      'Ten numer telefonu jest już zarejestrowany . Zaloguj się lub zresetuj hasło .';
+      'Ten numer telefonu jest już zarejestrowany. Zaloguj się lub zresetuj hasło.';
 
   @override
   String get phoneIdentityMismatch =>
-      'Zweryfikowany numer nie odpowiada tej rejestracji . Sprawdź swój numer i zweryfikuj ponownie .';
+      'Zweryfikowany numer nie odpowiada tej rejestracji. Sprawdź swój numer i zweryfikuj ponownie.';
 
   @override
   String get phoneSignupRequired =>
-      'Użyj swojego numeru telefonu i WhatsApp weryfikacji , lub kontynuować Googlee .';
+      'Użyj swojego numeru telefonu i WhatsApp weryfikacji, lub kontynuować Googlee.';
 
   @override
   String get whatsappOtpTitle => 'WhatsApp Weryfikacja konta';
 
   @override
   String get whatsappOtpSubtitle =>
-      'Otwórz WhatsApp i wyślij wiadomość weryfikacyjną z numeru , który otrzymałeś . Potwierdzimy to automatycznie .';
+      'Otwórz WhatsApp i wyślij wiadomość weryfikacyjną z numeru, który otrzymałeś. Potwierdzimy to automatycznie.';
 
   @override
   String get sendCodeViaWhatsApp =>
@@ -7680,7 +7675,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String whatsappCodeSentBanner(String code) {
-    return 'Kod komunikatu weryfikacji : $code';
+    return 'Kod komunikatu weryfikacji: $code';
   }
 
   @override
@@ -7703,7 +7698,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get whatsappWaitingAuto =>
-      'Czekam na potwierdzenie WhatsApp . Ten ekran aktualizuje się automatycznie po przyjeździe wiadomości .';
+      'Czekam na potwierdzenie WhatsApp. Ten ekran aktualizuje się automatycznie po przyjeździe wiadomości.';
 
   @override
   String otpExpiresIn(String time) {
@@ -7715,18 +7710,18 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get otpExpiredBody =>
-      'Kody trwają 10 minut . Weź świeżą - to zajmuje kilka sekund .';
+      'Kody trwają 10 minut. Weź świeżą - to zajmuje kilka sekund.';
 
   @override
   String get requestNewOtpCode => 'Zdobądź nowy kod';
 
   @override
   String otpNotConfirmedYet(String phone) {
-    return 'Jeszcze nie potwierdzone . Upewnij się , że wysłałeś wiadomość ze swojej WhatsApp (${phone}Więc daj mu kilka sekund .';
+    return 'Jeszcze nie potwierdzone. Upewnij się, że wysłałeś wiadomość ze swojej WhatsApp (${phone}Więc daj mu kilka sekund.';
   }
 
   @override
-  String get wrongPhoneNumberHint => 'Pomyłka ? Zamknij to i wróć do edycji .';
+  String get wrongPhoneNumberHint => 'Pomyłka? Zamknij to i wróć do edycji.';
 
   @override
   String resendOtpAvailableIn(String time) {
@@ -7744,21 +7739,21 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get phoneOptionalEmailHint =>
-      'Opcjonalnie email email - autogenerowany z telefonu jeśli lewy blank )';
+      'E-mail (opcjonalnie — generowany automatycznie z numeru telefonu, jeśli puste)';
 
   @override
   String get whatsappVerifiedSuccess =>
-      'Numer telefonu zweryfikowany przez WhatsApp pomyślnie !';
+      'Numer telefonu zweryfikowany przez WhatsApp pomyślnie!';
 
   @override
-  String get invalidOtpCode => 'Nieprawidłowy lub nieważny kod weryfikacji .';
+  String get invalidOtpCode => 'Nieprawidłowy lub nieważny kod weryfikacji.';
 
   @override
   String get pickLocationOnMap => 'Wybierz dokładną lokalizację na mapie';
 
   @override
   String get exactLocationRequired =>
-      'Wybierz dokładną lokalizację na mapie , żeby kurier mógł cię znaleźć .';
+      'Wybierz dokładną lokalizację na mapie, żeby kurier mógł cię znaleźć.';
 
   @override
   String get pickOnMap => 'Wybierz na mapie';
@@ -7777,7 +7772,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get dragMapToRefineLocation =>
-      'Przesuń mapę , aby umieścić zawleczkę na twoim progu .';
+      'Przesuń mapę, aby umieścić zawleczkę na twoim progu.';
 
   @override
   String get confirmSelectedLocation => 'Potwierdź dokładne położenie';
@@ -7794,7 +7789,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get requireProviderDocumentsSubtitle =>
-      'Po rezygnacji z abbled , restauracje i sprzedawcy mogą zarejestrować się i działać natychmiast bez wysyłania gazet sklepowych .';
+      'Po rezygnacji z abbled, restauracje i sprzedawcy mogą zarejestrować się i działać natychmiast bez wysyłania gazet sklepowych.';
 
   @override
   String get ownerExclusiveControlBadge => 'Władza wyłączności';
@@ -7846,18 +7841,18 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get confirmCancelDeliveryTitle => 'Anulować Active Delivery ?';
+  String get confirmCancelDeliveryTitle => 'Anulować aktywną dostawę?';
 
   @override
   String get confirmCancelDeliveryBody =>
-      'Jesteś pewien , że chcesz anulować tę przesyłkę ?';
+      'Jesteś pewien, że chcesz anulować tę przesyłkę?';
 
   @override
   String get reportIncidentTitle => 'Zgłoś problem';
 
   @override
   String get reportIncidentBody =>
-      'Zamówienie jest już z kierowcą , więc nie można go po prostu anulować . Zgłosić problem i wsparcie będzie krok naprzód .';
+      'Zamówienie jest już z kierowcą, więc nie można go po prostu anulować. Zgłosić problem i wsparcie będzie krok naprzód.';
 
   @override
   String get incidentKindBreakdown => 'Podział pojazdu';
@@ -7872,13 +7867,13 @@ class AppLocalizationsPl extends AppLocalizations {
   String get incidentKindCustomerUnreachable => 'Klient nieosiągalny';
 
   @override
-  String get incidentKindOther => 'Coś innego .';
+  String get incidentKindOther => 'Coś innego.';
 
   @override
-  String get incidentNoteHint => 'Co się stało ? Widmo )';
+  String get incidentNoteHint => 'Co się stało? Widmo )';
 
   @override
-  String get incidentReported => 'Raport sent . Wsparcie się tym zajmie .';
+  String get incidentReported => 'Raport sent. Wsparcie się tym zajmie.';
 
   @override
   String get sendReport => 'Wyślij raport';
@@ -7888,7 +7883,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Skanowanie pobliskich stref dla przychodzących zamówień';
 
   @override
-  String get onlineReadyForOrders => 'Jesteś Online Required for Orders';
+  String get onlineReadyForOrders => 'Jesteś online i gotowy do zamówień';
 
   @override
   String get offlineTapToGoOnline =>
@@ -7920,11 +7915,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get productImagesHint =>
-      'Długoprasa i przeciągnięcie do porządku . Pierwsze zdjęcie jest główne .';
+      'Długoprasa i przeciągnięcie do porządku. Pierwsze zdjęcie jest główne.';
 
   @override
   String get productImagesLoadFailed =>
-      'Nie moglibyśmy załadować tych zdjęć . Ustawić przed ich edycją .';
+      'Nie moglibyśmy załadować tych zdjęć. Ustawić przed ich edycją.';
 
   @override
   String get productImagesAdd => 'Dodaj zdjęcia';
@@ -7937,12 +7932,12 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String productImagesLimit(String max) {
-    return 'Możesz dodać do $max zdjęcia na produkt .';
+    return 'Możesz dodać do $max zdjęcia na produkt.';
   }
 
   @override
   String get productImagesFormats =>
-      'JPG, PNG lub WebP , do 5 MB każdy . Zdjęcia są automatycznie zmieniane , więc ładują szybko na starszych telefonach .';
+      'JPG, PNG lub WebP, do 5 MB każdy. Zdjęcia są automatycznie zmieniane, więc ładują szybko na starszych telefonach.';
 
   @override
   String productGalleryPhotoLabel(String n, String total) {
@@ -7972,10 +7967,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get dispatchDeliveryDriver => 'Kierowca wysyłki';
 
   @override
-  String get driverDispatchedSuccess => 'Kierowca wysyłki żądał !';
+  String get driverDispatchedSuccess => 'Kierowca wysyłki żądał!';
 
   @override
-  String get storeOpenStatus => 'Sklepu jest Open Advisory Receiving Orders';
+  String get storeOpenStatus => 'Sklep jest otwarty i przyjmuje zamówienia';
 
   @override
   String get storeClosedStatus => 'Sklep jest obecnie zamknięty';
@@ -8039,18 +8034,18 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get additionalServiceHint =>
-      'Aplikacja do obsługi dodatkowej linii usługowej na jednym koncie wymaga zatwierdzenia przez administrację .';
+      'Aplikacja do obsługi dodatkowej linii usługowej na jednym koncie wymaga zatwierdzenia przez administrację.';
 
   @override
   String get serviceDisplayName => 'Nazwa przedsiębiorstwa / usługi';
 
   @override
   String get serviceRequestSubmitted =>
-      'Prośba sent ! Czekam na admin approval .';
+      'Prośba sent! Czekam na admin approval.';
 
   @override
   String get ownerAllModesUnlocked =>
-      'Akcesoria właściciela : Wszystkie usługi Vertical odblokowane';
+      'Akcesoria właściciela: Wszystkie usługi Vertical odblokowane';
 
   @override
   String get multiServiceRequestsTitle =>
@@ -8082,14 +8077,14 @@ class AppLocalizationsPl extends AppLocalizations {
   String get notificationsTooltip => 'Powiadomienia';
 
   @override
-  String get tapToAnswer => 'Dotknij , aby odpowiedzieć';
+  String get tapToAnswer => 'Dotknij, aby odpowiedzieć';
 
   @override
   String get pushChannelName => 'Delwaqty Powiadomienia';
 
   @override
   String get pushChannelDescription =>
-      'Zamówienia , przejazdy , wiadomości i ważne aktualizacje';
+      'Zamówienia, przejazdy, wiadomości i ważne aktualizacje';
 
   @override
   String get notifNewSupportMessageTitle => 'Nowy komunikat wsparcia';
@@ -8110,7 +8105,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get notifSupportEscalatedBody =>
-      'Twój czat został zwiększony do następnego poziomu wsparcia .';
+      'Twój czat został zwiększony do następnego poziomu wsparcia.';
 
   @override
   String get notifEmergencySupportTitle =>
@@ -8118,7 +8113,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get notifEmergencySupportBody =>
-      'Konieczna jest natychmiastowa pomoc .';
+      'Konieczna jest natychmiastowa pomoc.';
 
   @override
   String get notifNewComplaintTitle => 'Nowa skarga';
@@ -8131,69 +8126,69 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get notifComplaintUpdateBody =>
-      'Twój status skargi został zaktualizowany .';
+      'Twój status skargi został zaktualizowany.';
 
   @override
   String get notifVerificationApprovedTitle => 'Weryfikowany rachunek';
 
   @override
   String get notifVerificationApprovedBody =>
-      'Twoja weryfikacja konta została zatwierdzona .';
+      'Twoja weryfikacja konta została zatwierdzona.';
 
   @override
   String get notifVerificationRejectedTitle => 'Aktualizacja weryfikacji';
 
   @override
   String get notifVerificationRejectedBody =>
-      'Twoja weryfikacja wymaga uwagi . Proszę sprawdzić szczegóły .';
+      'Twoja weryfikacja wymaga uwagi. Proszę sprawdzić szczegóły.';
 
   @override
   String get notifTopupApprovedTitle => 'Top- up Zatwierdzony';
 
   @override
   String get notifTopupApprovedBody =>
-      'Twój wniosek o uzupełnienie portfela został zatwierdzony i uznany .';
+      'Twój wniosek o uzupełnienie portfela został zatwierdzony i uznany.';
 
   @override
   String get notifWalletCreditedTitle => 'Portfel kredytowany';
 
   @override
   String get notifWalletCreditedBody =>
-      'Twój portfel został zaktualizowany przez administrację .';
+      'Twój portfel został zaktualizowany przez administrację.';
 
   @override
   String get notifServiceApprovedTitle => 'Zatwierdzona linia serwisowa';
 
   @override
   String get notifServiceApprovedBody =>
-      'Twoja dodatkowa linia serwisowa została zatwierdzona .';
+      'Twoja dodatkowa linia serwisowa została zatwierdzona.';
 
   @override
   String get notifServiceRejectedTitle => 'Uaktualnienie linii serwisowej';
 
   @override
   String get notifServiceRejectedBody =>
-      'Twoja prośba o dodatkową linię serwisową została zweryfikowana .';
+      'Twoja prośba o dodatkową linię serwisową została zweryfikowana.';
 
   @override
-  String get clearCartTitle => 'Wyczyścić karton ?';
+  String get clearCartTitle => 'Wyczyścić karton?';
 
   @override
   String get clearCartConfirm =>
-      'Jesteś pewien , że chcesz usunąć wszystkie przedmioty ze swojego koszyka ?';
+      'Jesteś pewien, że chcesz usunąć wszystkie przedmioty ze swojego koszyka?';
 
   @override
   String confirmTopUpMessage(String amount, String currency) {
-    return 'Dopełnij portfel $amount $currency?';
+    return 'Doładować portfel kwotą $amount $currency?';
   }
 
   @override
   String confirmWithdrawAmount(String amount, String currency) {
-    return 'Wycofanie $amount $currency?';
+    return 'Wypłacić $amount $currency?';
   }
 
   @override
-  String get confirmBookingMessage => 'Potwierdzić rezerwację tej usługi ?';
+  String get confirmBookingMessage => 'Potwierdzić rezerwację tej usługi?';
 
   @override
   String get addressRequired => 'Proszę podać adres dostawy';
@@ -8226,17 +8221,17 @@ class AppLocalizationsPl extends AppLocalizations {
   String get draft => 'Projekt';
 
   @override
-  String get searchHintRestaurants => 'Szukaj restauracji lub posiłków ...';
+  String get searchHintRestaurants => 'Szukaj restauracji lub posiłków...';
 
   @override
   String get searchHintMarket =>
-      'Przeszukać artykuły spożywcze lub produkty ...';
+      'Przeszukać artykuły spożywcze lub produkty...';
 
   @override
-  String get searchHintServices => 'Usługi wyszukiwania lub naprawy ...';
+  String get searchHintServices => 'Usługi wyszukiwania lub naprawy...';
 
   @override
-  String get searchHintDelivery => 'Szukaj żywności lub szybkiej dostawy ...';
+  String get searchHintDelivery => 'Szukaj żywności lub szybkiej dostawy...';
 
   @override
   String get orderNowFast => 'Natychmiastowy odbiór Dostawa gdziekolwiek';
@@ -8257,13 +8252,13 @@ class AppLocalizationsPl extends AppLocalizations {
   String get specificGovernorate => 'Specyficzny gubernator';
 
   @override
-  String get bannerTitleAr => 'Tytuł : Azerbejdżan )';
+  String get bannerTitleAr => 'Tytuł: Azerbejdżan )';
 
   @override
-  String get bannerTitleEn => 'Tytuł : angielski )';
+  String get bannerTitleEn => 'Tytuł: angielski )';
 
   @override
-  String get bannerSubtitleAr => 'Data urodzenia : 21.3.1956';
+  String get bannerSubtitleAr => 'Data urodzenia: 21.3.1956';
 
   @override
   String get bannerSubtitleEn => 'Napisy angielskie )';
@@ -8281,7 +8276,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get pauseBanner => 'Pauza';
 
   @override
-  String get resumeBanner => 'Wznowienie @ info : tooltip';
+  String get resumeBanner => 'Wznowienie @ info: tooltip';
 
   @override
   String get bannerSubmitted =>
@@ -8322,46 +8317,45 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get topUpRequestSubmitted =>
-      'Złożono prośbę do góry . Twój portfel zostanie zapisany po przeglądzie .';
+      'Złożono prośbę do góry. Twój portfel zostanie zapisany po przeglądzie.';
 
   @override
   String get adjustWallet => 'Dostosuj portfel';
 
   @override
   String adjustWalletSuccess(String balance) {
-    return 'Portfel dostosowany . Nowy bilans : $balance';
+    return 'Portfel zaktualizowany. Nowe saldo: $balance';
   }
 
   @override
   String adjustWalletFailed(String code) {
-    return 'Upadła regulacja portfela : $code';
+    return 'Upadła regulacja portfela: $code';
   }
 
   @override
   String get noteRequired => 'Do korekty wymagana jest nota';
 
   @override
-  String get signedAmountHint =>
-      'Użyj kwoty ujemnej , aby obciążyć np. - 750 )';
+  String get signedAmountHint => 'Użyj kwoty ujemnej, aby obciążyć np. - 750 )';
 
   @override
   String get reviewDriverDocuments => 'Przegląd dokumentów kierowcy';
 
   @override
   String get driverDocumentsReviewedIdOnly =>
-      'Przejrzałem krajowy dowód tożsamości .';
+      'Przejrzałem krajowy dowód tożsamości.';
 
   @override
   String get driverDocumentsReviewedAll =>
-      'Przejrzałem krajowy dowód tożsamości , prawo jazdy i rejestrację pojazdu .';
+      'Przejrzałem krajowy dowód tożsamości, prawo jazdy i rejestrację pojazdu.';
 
   @override
   String get driverRequiredDocuments =>
-      'Wyślij swój krajowy identyfikator przed przedłożeniem . Prawo jazdy i rejestracja pojazdów są opcjonalne .';
+      'Wyślij swój krajowy identyfikator przed przedłożeniem. Prawo jazdy i rejestracja pojazdów są opcjonalne.';
 
   @override
   String get driverActiveVehicleRequired =>
-      'Przed złożeniem wniosku należy dodać aktywny pojazd .';
+      'Przed złożeniem wniosku należy dodać aktywny pojazd.';
 
   @override
   String get identityDocumentSubtitle => 'Krajowy dowód tożsamości';
@@ -8389,31 +8383,31 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get onboardingMissingRequiredDocument =>
-      'Nadal brakuje wymaganego dokumentu . Wyślij to dalej .';
+      'Nadal brakuje wymaganego dokumentu. Wyślij to dalej.';
 
   @override
   String get onboardingDocumentsRuleUnconfirmed =>
-      'Nie mogliśmy potwierdzić , które dokumenty są wymagane . Potwierdzimy , kiedy pan to złoży .';
+      'Nie mogliśmy potwierdzić, które dokumenty są wymagane. Potwierdzimy, kiedy pan to złoży.';
 
   @override
   String get nationalIdRejectedSentence =>
-      'Twój krajowy identyfikator został odrzucony . Załaduj nowe zdjęcie , a powtórzymy je ponownie .';
+      'Twój krajowy identyfikator został odrzucony. Załaduj nowe zdjęcie, a powtórzymy je ponownie.';
 
   @override
   String get documentsCompleteBody =>
-      'Twój krajowy identyfikator jest wymagany . Prawo jazdy i rejestracja pojazdów są opcjonalne , podobnie jak każdy inny dokument na tym scenariuszu .';
+      'Twój krajowy identyfikator jest wymagany. Prawo jazdy i rejestracja pojazdów są opcjonalne, podobnie jak każdy inny dokument na tym scenariuszu.';
 
   @override
   String get nationalIdUploadedShort =>
-      'Krajowy numer identyfikacyjny został zaktualizowany .';
+      'Krajowy numer identyfikacyjny został zaktualizowany.';
 
   @override
   String get onboardingDocumentsLead =>
-      'Twój krajowy identyfikator jest jedynym wymaganym dokumentem .';
+      'Twój krajowy identyfikator jest jedynym wymaganym dokumentem.';
 
   @override
   String get onboardingDocumentsLeadAll =>
-      'Państwa krajowy dowód tożsamości , prawo jazdy i rejestracja pojazdów są wymagane .';
+      'Państwa krajowy dowód tożsamości, prawo jazdy i rejestracja pojazdów są wymagane.';
 
   @override
   String get onboardingNoOtherDocuments =>
@@ -8421,7 +8415,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get driverDocumentsMissingForReview =>
-      'Ten kurier nie ma wymaganego dokumentu .';
+      'Ten kurier nie ma wymaganego dokumentu.';
 
   @override
   String get pickupHandoffCode => 'Kod odbioru';
@@ -8431,22 +8425,22 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get pickupHandoffHint =>
-      'Podaj ten kod kierowcy tylko wtedy , gdy przekażesz mu informacje .';
+      'Podaj ten kod kierowcy tylko wtedy, gdy przekażesz mu informacje.';
 
   @override
   String get recipientHandoffHint =>
-      'Podaj ten kod kierowcy dopiero po otrzymaniu informacji . Dla innego recydywisty , podziel się nim z nimi , a nie z kierowcą .';
+      'Podaj ten kod kierowcy dopiero po otrzymaniu informacji. Dla innego recydywisty, podziel się nim z nimi, a nie z kierowcą.';
 
   @override
   String get showHandoffCode => 'Pokaż kod przekazania';
 
   @override
   String get askRecipientHandoff =>
-      'Poproś odbiorcę o ich kod po przekazaniu informacji .';
+      'Poproś odbiorcę o ich kod po przekazaniu informacji.';
 
   @override
   String get askPickupHandoff =>
-      'Poproś kupca lub nadawcę o ich kod podczas zbierania danych .';
+      'Poproś kupca lub nadawcę o ich kod podczas zbierania danych.';
 
   @override
   String get adminUsersPageSubtitle =>
@@ -8457,10 +8451,10 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminUsersListForbidden =>
-      'Nie masz pozwolenia na listę użytkowników .';
+      'Nie masz pozwolenia na listę użytkowników.';
 
   @override
-  String get adminUsersInvalidRole => 'Nieznany filter ról .';
+  String get adminUsersInvalidRole => 'Nieznany filter ról.';
 
   @override
   String get joinedDate => 'Połączone';
@@ -8481,7 +8475,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get posCustomerNameOptional => 'Nazwa klienta Accordioptional )';
 
   @override
-  String get posTapToAdd => 'Dotknij produktu , aby go dodać';
+  String get posTapToAdd => 'Dotknij produktu, aby go dodać';
 
   @override
   String get posVodafoneCash => 'Vodafone Cash';
@@ -8497,11 +8491,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get mapUnavailableOnWeb =>
-      'Podgląd mapy jest niedostępny w przeglądarce . Szukaj powyżej swojego adresu lub użyj Detect My Location .';
+      'Podgląd mapy jest niedostępny w przeglądarce. Szukaj powyżej swojego adresu lub użyj Detect My Location.';
 
   @override
   String get mapUnavailableOnWebRide =>
-      'Podgląd mapy nie jest dostępny w przeglądarce . Użyj przycisków nawigacyjnych .';
+      'Podgląd mapy nie jest dostępny w przeglądarce. Użyj przycisków nawigacyjnych.';
 
   @override
   String get webMapSearchHint =>
@@ -8509,14 +8503,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get locationConfirmFailed =>
-      'Nie można potwierdzić lokalizacji . Sprawdź połączenie i spróbuj ponownie .';
+      'Nie można potwierdzić lokalizacji. Sprawdź połączenie i spróbuj ponownie.';
 
   @override
   String get earningsEmptyTitle => 'Brak zarobków jeszcze';
 
   @override
   String get earningsEmptyBody =>
-      'Idź online i zaakceptować swoją pierwszą dostawę , aby rozpocząć zarabianie . Twój bilans , bonusy i wypłaty tu się pojawią .';
+      'Idź online i zaakceptować swoją pierwszą dostawę, aby rozpocząć zarabianie. Twój bilans, bonusy i wypłaty tu się pojawią.';
 
   @override
   String checkoutOutOfStock(String product) {
@@ -8529,15 +8523,14 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get checkoutMerchantUnavailable =>
-      'Ten sklep jest teraz niedostępny .';
+  String get checkoutMerchantUnavailable => 'Ten sklep jest teraz niedostępny.';
 
   @override
   String get checkoutEmptyCartError => 'Twój koszyk jest pusty';
 
   @override
   String checkoutBelowMinOrder(String amount) {
-    return 'Ten sklep wymaga minimalnej kolejności $amount';
+    return 'Ten sklep wymaga minimalnego zamówienia $amount';
   }
 
   @override
@@ -8546,11 +8539,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get checkoutWalletNotAvailable =>
-      'Płatność za portfel nie jest jeszcze dostępna . Proszę zapłacić gotówką za dostarczenie .';
+      'Płatność za portfel nie jest jeszcze dostępna. Proszę zapłacić gotówką za dostarczenie.';
 
   @override
   String get checkoutCardNotAvailable =>
-      'Płatność kartą nie jest dostępna . Proszę zapłacić gotówką za dostarczenie .';
+      'Płatność kartą nie jest dostępna. Proszę zapłacić gotówką za dostarczenie.';
 
   @override
   String get checkoutMissingDeliveryLocation =>
@@ -8558,40 +8551,40 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get checkoutDeliveryOutOfZone =>
-      'Ten sklep nie dostarcza tego adresatowi . Proszę wybrać bliższy adres dostawy';
+      'Ten sklep nie dostarcza tego adresatowi. Proszę wybrać bliższy adres dostawy';
 
   @override
   String get checkoutAccountSuspended =>
-      'Twoje konto nie może teraz składać zamówień .';
+      'Twoje konto nie może teraz składać zamówień.';
 
   @override
   String get checkoutRecipientPhoneRequired =>
-      'Dodaj numer telefonu , który kurier może zadzwonić , a potem spróbuj jeszcze raz .';
+      'Dodaj numer telefonu, który kurier może zadzwonić, a potem spróbuj jeszcze raz.';
 
   @override
   String get checkoutRecipientNameRequired =>
-      'Dodaj nazwę osoby otrzymującej zamówienie , a następnie spróbuj ponownie';
+      'Dodaj nazwę osoby otrzymującej zamówienie, a następnie spróbuj ponownie';
 
   @override
   String get checkoutItemOutOfStock => 'Pozycja ta jest niedostępna';
 
   @override
   String checkoutRequiredModifier(Object group) {
-    return 'Proszę wybrać opcję dla : $group';
+    return 'Proszę wybrać opcję dla: $group';
   }
 
   @override
   String checkoutModifierMaxExceeded(Object group) {
-    return 'Zbyt wiele opcji wybrano dla : $group';
+    return 'Zbyt wiele opcji wybrano dla: $group';
   }
 
   @override
   String get checkoutCommissionRateMissing =>
-      'Stopa prowizji dla tego zlecenia nie jest jeszcze ustalona , więc nie można jej ukończyć . Proszę spróbować później .';
+      'Stopa prowizji dla tego zlecenia nie jest jeszcze ustalona, więc nie można jej ukończyć. Proszę spróbować później.';
 
   @override
   String get checkoutIdempotencyMismatch =>
-      'Twoje zamówienie zmieniło się w czasie , gdy je składano . Proszę przejrzeć swój koszyk i spróbować ponownie .';
+      'Twoje zamówienie zmieniło się w czasie, gdy je składano. Proszę przejrzeć swój koszyk i spróbować ponownie.';
 
   @override
   String acceptRideWithFare(Object fare) {
@@ -8603,18 +8596,18 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get offerTimedOut =>
-      'Prośba o wyłączenie czasu . Będzie oferowany innemu kierowcy .';
+      'Prośba o wyłączenie czasu. Będzie oferowany innemu kierowcy.';
 
   @override
   String get wentOfflineLocation =>
-      'Aktualizacje lokalizacji ustały , więc zostałaś odsunięta . Uruchom ponownie , kiedy wrócisz .';
+      'Aktualizacje lokalizacji ustały, więc zostałaś odsunięta. Uruchom ponownie, kiedy wrócisz.';
 
   @override
-  String get deliveryCompletedSuccess => 'Dostawa zakończona .';
+  String get deliveryCompletedSuccess => 'Dostawa zakończona.';
 
   @override
   String deliveryCompletedEarnings(Object amount) {
-    return 'Dostawa zakończona . Zasłużyłeś . $amount.';
+    return 'Dostawa zakończona. Zarobiłeś $amount.';
   }
 
   @override
@@ -8657,7 +8650,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get authBrandingDriver =>
-      'Pracuj nad swoim czasem , zarabiaj codziennie';
+      'Pracuj nad swoim czasem, zarabiaj codziennie';
 
   @override
   String get authBrandingAdmin => 'Delwaqty panel sterujący';
@@ -8672,7 +8665,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noDriversYetAutoRetry =>
-      'Nie ma jeszcze wolnych kierowców . Ciągle próbujemy automatycznie , podłącz centralę , żeby spróbować ponownie .';
+      'Nie ma jeszcze wolnych kierowców. Ciągle próbujemy automatycznie, podłącz centralę, żeby spróbować ponownie.';
 
   @override
   String get posModifierRequired => 'Wymagane';
@@ -8697,7 +8690,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get posErrRecordsIncomplete =>
-      'Zapisy partii dla tego produktu nie pasują do jego zapasów . Policz produkt i ustal ilość , aby móc go sprzedać .';
+      'Zapisy partii dla tego produktu nie pasują do jego zapasów. Policz produkt i ustal ilość, aby móc go sprzedać.';
 
   @override
   String get posErrUnavailable => 'Jedna z pozycji jest już niedostępna';
@@ -8707,15 +8700,15 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get posErrMerchantSuspended =>
-      'Ten sklep jest zawieszony . Sprzedaż jest wstrzymana . Skontaktuj się ze wsparciem .';
+      'Ten sklep jest zawieszony. Sprzedaż jest wstrzymana. Skontaktuj się ze wsparciem.';
 
   @override
   String get posErrMerchantAccountSuspended =>
-      'Konto właściciela sklepu jest zawieszone , sprzedaż jest wstrzymana . Skontaktuj się ze wsparciem .';
+      'Konto właściciela sklepu jest zawieszone, sprzedaż jest wstrzymana. Skontaktuj się ze wsparciem.';
 
   @override
   String get posErrLicenseRequired =>
-      'Abonament kasjerski zaginął lub wygasł , aby utrzymać go w sprzedaży .';
+      'Abonament kasjerski zaginął lub wygasł, aby utrzymać go w sprzedaży.';
 
   @override
   String get posCashReceived => 'Kwota otrzymana w gotówce )';
@@ -8735,7 +8728,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get posErrTransferRef =>
-      'Wprowadź referencje transferu : od 6 do 64 znaków ) , tak aby można było dopasować transfer';
+      'Wprowadź referencje transferu: od 6 do 64 znaków ), tak aby można było dopasować transfer';
 
   @override
   String get posScanBarcode => 'Skanuj kod kreskowy';
@@ -8763,11 +8756,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get merchantPriceHelper =>
-      'To jest cena , którą klient płaci . Prowizja platformy jest odliczany od niej po wydaniu zamówienia , więc otrzymasz cenę minus zlecenie .';
+      'To jest cena, którą klient płaci. Prowizja platformy jest odliczany od niej po wydaniu zamówienia, więc otrzymasz cenę minus zlecenie.';
 
   @override
   String merchantPriceHelperLive(String rate, String net) {
-    return 'To jest cena , którą klient płaci . Prowizja jest ${rate}Rozstrzyganie , odliczane po dostarczeniu : za cenę 100 otrzymasz $net.';
+    return 'To jest cena, którą klient płaci. Prowizja jest ${rate}Rozstrzyganie, odliczane po dostarczeniu: za cenę 100 otrzymasz $net.';
   }
 
   @override
@@ -8775,7 +8768,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String merchantOrderCommission(String rate) {
-    return 'Prowizja ($rate( Dz.U. L 298 z 26.10.2012 , s. 1 )';
+    return 'Prowizja ($rate( Dz.U. L 298 z 26.10.2012, s. 1 )';
   }
 
   @override
@@ -8783,18 +8776,18 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get merchantDeliveryFeeHelper =>
-      'Opłata za dostawę jest dodawana do rachunku klienta .';
+      'Opłata za dostawę jest dodawana do rachunku klienta.';
 
   @override
   String get deliveryFeeFixedPlatformHelper =>
-      'Opłata za dostawę jest wyceniana przez platformę dla tego magazynu . Zmień go w ustawieniach cen dostaw .';
+      'Opłata za dostawę jest wyceniana przez platformę dla tego magazynu. Zmień go w ustawieniach cen dostaw.';
 
   @override
   String get adminPricingModeTitle => 'Tryb opłat za dostawę';
 
   @override
   String adminPricingModeCurrent(String mode) {
-    return 'Aktualny model : $mode';
+    return 'Aktualny model: $mode';
   }
 
   @override
@@ -8805,19 +8798,18 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminPricingModeManualHint =>
-      'Opłata pochodzi od zasad , lub opłaty domyślnej , gdy brak zasad match.';
+      'Opłata pochodzi od zasad, lub opłaty domyślnej, gdy brak zasad match.';
 
   @override
   String get adminPricingModeAutoHint =>
-      'Opłata obliczana jest z odległości drogi z automatyczną stawką .';
+      'Opłata obliczana jest z odległości drogi z automatyczną stawką.';
 
   @override
   String get adminPricingDefaultPrice =>
       'Domyślna opłata za przesyłkę WEREGP )';
 
   @override
-  String get adminPricingConfirmModeTitle =>
-      'Zmienić sposób opłat za dostawę ?';
+  String get adminPricingConfirmModeTitle => 'Zmienić sposób opłat za dostawę?';
 
   @override
   String get adminPricingConfirmModeManual =>
@@ -8825,7 +8817,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminPricingConfirmModeAuto =>
-      'Nowe zamówienia zostaną wycenione z odległości drogowej .';
+      'Nowe zamówienia zostaną wycenione z odległości drogowej.';
 
   @override
   String get adminPricingActiveSection => 'Aktywny teraz';
@@ -8835,7 +8827,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminPricingPrecedence =>
-      'Priority : specific shop preparement village presentative citycontinental center presentative governorate presentative fee. Minimalna opłata wynosi zawsze 15 EGP .';
+      'Priority: specific shop preparement village presentative citycontinental center presentative governorate presentative fee. Minimalna opłata wynosi zawsze 15 EGP.';
 
   @override
   String get adminPricingScopeShop => 'Specyficzny sklep';
@@ -8861,7 +8853,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminPricingNoRules =>
-      'Nie ma jeszcze manualnych zasad . Opłata domyślna ma zastosowanie do każdego zamawiającego .';
+      'Nie ma jeszcze manualnych zasad. Opłata domyślna ma zastosowanie do każdego zamawiającego.';
 
   @override
   String get adminPricingRuleInactive => 'Nieaktywne';
@@ -8872,11 +8864,11 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get adminPricingDeleteRuleTitle => 'Skreślić ten regulamin ?';
+  String get adminPricingDeleteRuleTitle => 'Skreślić ten regulamin?';
 
   @override
   String adminPricingDeleteRuleBody(String name) {
-    return 'Zamówienia $name powróci do następnej zasady w priority , lub domyślny fee.';
+    return 'Zamówienia $name powróci do następnej zasady w priority, lub domyślny fee.';
   }
 
   @override
@@ -8896,7 +8888,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminPricingAutoFormula =>
-      'Opłata = maksymalna 15 , opłata podstawowa + per- km x odległość drogowa w km )';
+      'Opłata = maksymalna 15, opłata podstawowa + per- km x odległość drogowa w km )';
 
   @override
   String get adminPricingExampleDistance => 'Przykładowa odległość Haxkm )';
@@ -8908,7 +8900,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminPricingAutoInvalid =>
-      'Wprowadź poprawną liczbę . Opłata podstawowa do 500 , za kilometr do 50 .';
+      'Wprowadź poprawną liczbę. Opłata podstawowa do 500, za kilometr do 50.';
 
   @override
   String deliveryFeeFrom(String amount) {
@@ -8923,23 +8915,23 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get deliveryFeePickLocation =>
-      'Wybierz lokalizację dostawy , aby zobaczyć opłatę';
+      'Wybierz lokalizację dostawy, aby zobaczyć opłatę';
 
   @override
   String get deliveryFeeUpdatedReviewTotal =>
-      'Zmieniła się opłata za dostawę . Proszę przejrzeć nową całość , a następnie umieścić zamówienie .';
+      'Zmieniła się opłata za dostawę. Proszę przejrzeć nową całość, a następnie umieścić zamówienie.';
 
   @override
   String get merchantMinOrderHelper =>
-      'Najniższa wartość zamówienia akceptowana przez sklep .';
+      'Najniższa wartość zamówienia akceptowana przez sklep.';
 
   @override
   String get merchantDeliveryTimeHelper =>
-      'Oczekiwany czas dostawy w minutach , pokazany klientowi .';
+      'Oczekiwany czas dostawy w minutach, pokazany klientowi.';
 
   @override
   String get merchantDeliveryPolicyNote =>
-      'Wartości te są określone przez Delwaqty team. color Skontaktuj się z obsługą , aby je zmienić .';
+      'Wartości te są określone przez Delwaqty team. color Skontaktuj się z obsługą, aby je zmienić.';
 
   @override
   String get barcodeScanToFill => 'Przeskanuj do wypełnienia';
@@ -8965,7 +8957,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get scannerPermissionNeeded =>
-      'Do skanowania kodów barowych potrzebny jest dostęp do kamery . Nadal możesz wpisać kod kreskowy .';
+      'Do skanowania kodów barowych potrzebny jest dostęp do kamery. Nadal możesz wpisać kod kreskowy.';
 
   @override
   String get scannerGrantPermission => 'Zezwalaj na kamerę';
@@ -9006,33 +8998,33 @@ class AppLocalizationsPl extends AppLocalizations {
       'Maksymalna liczba wybranych miejsc 0 = nieograniczona';
 
   @override
-  String get modifierMaxInvalid => 'Wprowadź cały numer , 0 lub więcej';
+  String get modifierMaxInvalid => 'Wprowadź cały numer, 0 lub więcej';
 
   @override
   String get modifierEmptyGroups => 'Nie ma jeszcze grup modyfikujących';
 
   @override
   String get accountSuspendedBody =>
-      'Twój dostęp do administratora został zawieszony . Skontaktuj się z właścicielem platformy , jeśli uważasz , że to pomyłka .';
+      'Twój dostęp do administratora został zawieszony. Skontaktuj się z właścicielem platformy, jeśli uważasz, że to pomyłka.';
 
   @override
   String get appInvitationsTitle => 'Zaproszenia do pobierania aplikacji';
 
   @override
   String get appInvitationsSubtitle =>
-      'Twoja zatwierdzona rola ma swój własny zakres . Pobierz go tutaj i zaloguj się z tym samym rachunkiem .';
+      'Twoja zatwierdzona rola ma swój własny zakres. Pobierz go tutaj i zaloguj się z tym samym rachunkiem.';
 
   @override
   String get appInvitationsEmpty =>
-      'Nie ma żadnych aktywnych zaproszeń do aplikacji dla tego konta . Zatwierdzone role pojawiają się tutaj po uruchomieniu .';
+      'Nie ma żadnych aktywnych zaproszeń do aplikacji dla tego konta. Zatwierdzone role pojawiają się tutaj po uruchomieniu.';
 
   @override
   String get appInvitationsLoadFailed =>
-      'Nie można sprawdzić zaproszeń . Spróbuj jeszcze raz .';
+      'Nie można sprawdzić zaproszeń. Spróbuj jeszcze raz.';
 
   @override
   String get appInvitationUnavailable =>
-      'To zaproszenie nie jest już aktywne . Skontaktuj się ze wsparciem , jeśli potrzebujesz pomocy .';
+      'To zaproszenie nie jest już aktywne. Skontaktuj się ze wsparciem, jeśli potrzebujesz pomocy.';
 
   @override
   String get appInvitationProvider => 'Delwaqty Sprzedawca';
@@ -9054,7 +9046,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get appInvitationInstallReady =>
-      'Potwierdzone pobranie jest gotowe . Postępuj zgodnie z instrukcją instalacji .';
+      'Potwierdzone pobranie jest gotowe. Postępuj zgodnie z instrukcją instalacji.';
 
   @override
   String get appInvitationInstall => 'Instalacja';
@@ -9070,11 +9062,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get appInvitationDownloadFailed =>
-      'Pobieranie nie mogło się rozpocząć . Sprawdź swoje połączenie i instalacja uprawnienia , a następnie retry .';
+      'Pobieranie nie mogło się rozpocząć. Sprawdź swoje połączenie i instalacja uprawnienia, a następnie retry.';
 
   @override
   String get appInvitationsFooter =>
-      'Pobieranie aplikacji nie przyznaje roli . Dostęp jest zgodny z akceptacją Twojego konta bieżącego . Może być wymagane zezwolenie na instalację systemu Android .';
+      'Pobieranie aplikacji nie przyznaje roli. Dostęp jest zgodny z akceptacją Twojego konta bieżącego. Może być wymagane zezwolenie na instalację systemu Android.';
 
   @override
   String get adminProviderPricing => 'Cena kupowa';
@@ -9106,7 +9098,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get providerPricingFixedMax => 'Cena stała';
 
   @override
-  String get providerPricingNote => 'Uwaga : Opcjonalna )';
+  String get providerPricingNote => 'Uwaga: Opcjonalna )';
 
   @override
   String get providerPricingCustom => 'Własny';
@@ -9130,21 +9122,21 @@ class AppLocalizationsPl extends AppLocalizations {
   String get providerPricingFailed => 'Nie można zaktualizować cen';
 
   @override
-  String get providerPricingEmpty => 'Żadnych kupców w twoim zasięgu .';
+  String get providerPricingEmpty => 'Żadnych kupców w twoim zasięgu.';
 
   @override
   String get providerPricingReadOnlyHint =>
       'Domyślne wartości kategorii mogą być zmieniane wyłącznie przez właściciela lub administratorów krajowych';
 
   @override
-  String get providerPricingLeaveEmpty => 'Zostaw puste , aby użyć domyślnej';
+  String get providerPricingLeaveEmpty => 'Zostaw puste, aby użyć domyślnej';
 
   @override
   String get providerMyPricing => 'Moje ceny';
 
   @override
   String get providerMyPricingAdminNote =>
-      'Ceny są ustalane przez administrację . Skontaktuj się ze wsparciem , aby poprosić o zmianę .';
+      'Ceny są ustalane przez administrację. Skontaktuj się ze wsparciem, aby poprosić o zmianę.';
 
   @override
   String get providerMyPricingEmpty => 'Brak profili serwisowych jeszcze';
@@ -9160,7 +9152,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String cashToCollectBody(String amount) {
-    return 'Dostarczone . Zbieraj $amount od klienta , następnie potwierdź .';
+    return 'Dostarczone. Zbieraj $amount od klienta, następnie potwierdź.';
   }
 
   @override
@@ -9171,16 +9163,16 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String cashCollectedBody(String amount) {
-    return 'Kolekcjonowane $amount. Widać to w twoim układzie .';
+    return 'Pobrano $amount. Widnieje to w Twoim rozliczeniu.';
   }
 
   @override
   String get rateDriverAfterCollection =>
-      'Możesz wycenić kierowcę po zebraniu gotówki .';
+      'Możesz wycenić kierowcę po zebraniu gotówki.';
 
   @override
   String get cashCollectionStateError =>
-      'Nie można wczytać stanu kolekcji . Sprawdź połączenie i retrykę .';
+      'Nie można wczytać stanu kolekcji. Sprawdź połączenie i retrykę.';
 
   @override
   String get driverReviewHint => 'Napisz recenzję kuriera Signioptional )';
@@ -9201,11 +9193,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get otaTitle => 'Nowa aktualizacja jest dostępna';
 
   @override
-  String get otaIntro => 'Nowe ulepszenia są gotowe do instalacji .';
+  String get otaIntro => 'Nowe ulepszenia są gotowe do instalacji.';
 
   @override
   String get otaIntroHint =>
-      'Aktualizacja zostanie pobrana i zainstalowana bez ponownego zainstalowania aplikacji .';
+      'Aktualizacja zostanie pobrana i zainstalowana bez ponownego zainstalowania aplikacji.';
 
   @override
   String get otaDownloading => 'Pobieranie';
@@ -9215,26 +9207,26 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get otaReadyBody =>
-      'Aktualizacja została pobrana . Dotknij Zainstaluj do końca .';
+      'Aktualizacja została pobrana. Dotknij Zainstaluj do końca.';
 
   @override
   String get otaPermissionBody =>
-      'Pozwolić Delwaqty aby zainstalować aktualizacje w ekranie ustawień , a następnie wrócić . Instalacja będzie kontynuowana samodzielnie i pobieranie jest Kept .';
+      'Pozwolić Delwaqty aby zainstalować aktualizacje w ekranie ustawień, a następnie wrócić. Instalacja będzie kontynuowana samodzielnie i pobieranie jest Kept.';
 
   @override
   String get otaDownloadFailed =>
-      'Nie można pobrać aktualizacji . Sprawdź połączenie i spróbuj ponownie .';
+      'Nie można pobrać aktualizacji. Sprawdź połączenie i spróbuj ponownie.';
 
   @override
   String get otaInstallFailed =>
-      'Nie można uruchomić instalacji . Stuknij opcję Zainstaluj , aby spróbować ponownie .';
+      'Nie można uruchomić instalacji. Stuknij opcję Zainstaluj, aby spróbować ponownie.';
 
   @override
   String get otaChecksumFailed =>
-      'Ściągnięta aktualizacja nie mogła zostać zweryfikowana . Dotknij Aktualizacja teraz , aby pobrać go ponownie .';
+      'Ściągnięta aktualizacja nie mogła zostać zweryfikowana. Dotknij Aktualizacja teraz, aby pobrać go ponownie.';
 
   @override
-  String get otaLater => 'Później .';
+  String get otaLater => 'Później.';
 
   @override
   String get otaUpdateNow => 'Aktualizuj teraz';
@@ -9250,23 +9242,23 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get minVersionBody =>
-      'Ta wersja jest zbyt stara , by kontynuować pracę . Aktualizuj teraz , aby kontynuować .';
+      'Ta wersja jest zbyt stara, by kontynuować pracę. Aktualizuj teraz, aby kontynuować.';
 
   @override
   String get minVersionNoBuild =>
-      'Nowa wersja nie jest jeszcze gotowa . Spróbuj jeszcze raz .';
+      'Nowa wersja nie jest jeszcze gotowa. Spróbuj jeszcze raz.';
 
   @override
   String get whatsappLaunchUnavailable =>
-      'WhatsApp nie mógł otworzyć . Skopiuj kod i wyślij go ręcznie .';
+      'WhatsApp nie mógł otworzyć. Skopiuj kod i wyślij go ręcznie.';
 
   @override
   String get whatsappOtpRateLimited =>
-      'Zbyt wiele żądań . Proszę spróbować później .';
+      'Zbyt wiele żądań. Proszę spróbować później.';
 
   @override
   String get whatsappNotConfigured =>
-      'WhatsApp weryfikacja nie jest jeszcze dostępna . Nadal możesz się zapisać z Googleyem .';
+      'WhatsApp weryfikacja nie jest jeszcze dostępna. Nadal możesz się zapisać z Googleyem.';
 
   @override
   String get approved => 'Zatwierdzone';
@@ -9306,7 +9298,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noCollectionsYet =>
-      'Nie otrzymano jeszcze żadnych dodatków w tym regionie .';
+      'Nie otrzymano jeszcze żadnych dodatków w tym regionie.';
 
   @override
   String get platformCollectionsAllRegions =>
@@ -9339,7 +9331,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminRegionScopeSubtitle =>
-      'Przydziel zakres zasięgu regionowi użytkownikom administracyjnym na każdym poziomie menedżerskim , markazo , district, village.index.indext . Administrator bez zadań jest globalny .';
+      'Przydziel zakres zasięgu regionowi użytkownikom administracyjnym na każdym poziomie menedżerskim, markazo, district, village.index.indext. Administrator bez zadań jest globalny.';
 
   @override
   String get adminManagement => 'Zarządzanie administracją';
@@ -9349,63 +9341,63 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get customerTourStep1Body =>
-      'Restauracje , rynki , usługi domowe i więcej , wszystkie z głównego ekranu przed Tobą .';
+      'Restauracje, rynki, usługi domowe i więcej, wszystkie z głównego ekranu przed Tobą.';
 
   @override
   String get customerTourStep3Title => 'Śledź swoje zamówienie na żywo';
 
   @override
   String get customerTourStep3Body =>
-      'Postępuj zgodnie z zamówieniem na mapie i uzyskać powiadomienie na każdym kroku , aż dotrze do drzwi .';
+      'Postępuj zgodnie z zamówieniem na mapie i uzyskać powiadomienie na każdym kroku, aż dotrze do drzwi.';
 
   @override
   String get customerTourStep4Title => 'Twój portfel i nagrody';
 
   @override
   String get customerTourStep4Body =>
-      'Miej oko na saldo portfela i zbierać punkty nagród z każdego zamówienia .';
+      'Miej oko na saldo portfela i zbierać punkty nagród z każdego zamówienia.';
 
   @override
   String get customerTourStep5Title => 'Menu i powiadomienia';
 
   @override
   String get customerTourStep5Body =>
-      'Z menu bocznego docierasz do swoich zamówień , profilu i skarg , a dzwon utrzymuje Cię na bieżąco .';
+      'Z menu bocznego docierasz do swoich zamówień, profilu i skarg, a dzwon utrzymuje Cię na bieżąco.';
 
   @override
   String get merchantGuideStep1Title => 'Otwórz produkty';
 
   @override
   String get merchantGuideStep1Body =>
-      'Z dashboardu , otwórz ekran produktów , aby zobaczyć i zarządzać wszystkim , co można sprzedać .';
+      'Z dashboardu, otwórz ekran produktów, aby zobaczyć i zarządzać wszystkim, co można sprzedać.';
 
   @override
   String get merchantGuideStep2Title => 'Naciśnij przycisk dodawania';
 
   @override
   String get merchantGuideStep2Body =>
-      'Naciśnij przycisk + , aby rozpocząć dodawanie nowego produktu do katalogu .';
+      'Naciśnij przycisk +, aby rozpocząć dodawanie nowego produktu do katalogu.';
 
   @override
   String get merchantGuideStep3Title => 'Prawdziwe zdjęcie i jasne imię';
 
   @override
   String get merchantGuideStep3Body =>
-      'Dodaj prawdziwe zdjęcie , wyraźną nazwę i krótki opis , więc klienci kupują szybko .';
+      'Dodaj prawdziwe zdjęcie, wyraźną nazwę i krótki opis, więc klienci kupują szybko.';
 
   @override
   String get merchantGuideStep4Title => 'Cena i stan zapasów';
 
   @override
   String get merchantGuideStep4Body =>
-      'Ustaw odpowiednią cenę i uaktualnij ilość , aby klienci zawsze mogli zobaczyć , co jest dostępne .';
+      'Ustaw odpowiednią cenę i uaktualnij ilość, aby klienci zawsze mogli zobaczyć, co jest dostępne.';
 
   @override
   String get merchantGuideStep5Title => 'Zapisz i zacznij sprzedawać';
 
   @override
   String get merchantGuideStep5Body =>
-      'Po zaoszczędzeniu produkt znajduje się w katalogu i klienci widzą go zawsze , gdy jest dostępny - można go edytować lub zatrzymywać w każdej chwili .';
+      'Po zaoszczędzeniu produkt znajduje się w katalogu i klienci widzą go zawsze, gdy jest dostępny - można go edytować lub zatrzymywać w każdej chwili.';
 
   @override
   String get merchantGuideOpenTooltip => 'Jak dodawać produkty';
@@ -9424,7 +9416,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get cashierLicenseKeyHint =>
-      'Wprowadź ten kod w Delwaqty Kasjer app . Zachowaj to dla siebie .';
+      'Wprowadź ten kod w Delwaqty Kasjer app. Zachowaj to dla siebie.';
 
   @override
   String get cashierLicenseCopy => 'Kopiuj kod';
@@ -9440,22 +9432,22 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get cashierLicenseTrialUsed =>
-      'Darmowy proces został już wykorzystany do tego sklepu .';
+      'Darmowy proces został już wykorzystany do tego sklepu.';
 
   @override
   String get cashierLicenseAdminOnly =>
-      'Płatne licencje są wydawane wyłącznie przez właściciela platformy .';
+      'Płatne licencje są wydawane wyłącznie przez właściciela platformy.';
 
   @override
   String get cashierLicenseNotAllowed =>
-      'Nie wolno ci wydawać licencji na ten sklep .';
+      'Nie wolno ci wydawać licencji na ten sklep.';
 
   @override
   String get cashierLicenseIssueFailed =>
-      'Nie można wydać licencji . Spróbuj jeszcze raz .';
+      'Nie można wydać licencji. Spróbuj jeszcze raz.';
 
   @override
-  String get cashierLicenseInvalidDays => 'Dni muszą być między 1 a 400 .';
+  String get cashierLicenseInvalidDays => 'Dni muszą być między 1 a 400.';
 
   @override
   String get cashierLicenseNeverExpires => 'Nigdy nie wygasa';
@@ -9509,7 +9501,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get cashierLicenseIssue => 'Wydanie';
 
   @override
-  String get cashierLicenseStatusIssued => 'Wydany , nieaktywowany';
+  String get cashierLicenseStatusIssued => 'Wydany, nieaktywowany';
 
   @override
   String get cashierLicenseStatusActive => 'Aktywne';
@@ -9522,11 +9514,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get cancelOrderConfirmBody =>
-      'Odwołać ten rozkaz ? Jeśli już wyłożysz , kwota zostanie zwrócona .';
+      'Odwołać ten rozkaz? Jeśli już wyłożysz, kwota zostanie zwrócona.';
 
   @override
   String get cancelOrderLimitNote =>
-      'Możesz anulować 2 zamówienia na miesiąc . Trzecie anulowanie w tym samym miesiącu zawiesza konto na kilka dni . Jeśli to się stanie , skontaktuj się z obsługą w aplikacji , aby wyjaśnić powtarzające się odwołania .';
+      'Możesz anulować 2 zamówienia na miesiąc. Trzecie anulowanie w tym samym miesiącu zawiesza konto na kilka dni. Jeśli to się stanie, skontaktuj się z obsługą w aplikacji, aby wyjaśnić powtarzające się odwołania.';
 
   @override
   String get cancelOrderKeep => 'Zachować porządek';
@@ -9536,7 +9528,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get cancelOrderOutForDelivery =>
-      'Zamówienie jest już na dostawę i nie może być anulowane tutaj .';
+      'Zamówienie jest już na dostawę i nie może być anulowane tutaj.';
 
   @override
   String get cancelOrderNotAllowed =>
@@ -9544,7 +9536,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get cancelOrderFailed =>
-      'Nie można anulować zamówienia . Spróbuj jeszcze raz .';
+      'Nie można anulować zamówienia. Spróbuj jeszcze raz.';
 
   @override
   String get refundRequestTitle => 'Wniosek o zwrot';
@@ -9559,7 +9551,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get refundReasonQuality => 'Problem jakości';
 
   @override
-  String get refundReasonLate => 'Przybył za późno .';
+  String get refundReasonLate => 'Przybył za późno.';
 
   @override
   String get refundReasonDamaged => 'Uszkodzony';
@@ -9568,7 +9560,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get refundReasonOther => 'Inne';
 
   @override
-  String get refundDetailsHint => 'Powiedz nam , co się stało .';
+  String get refundDetailsHint => 'Powiedz nam, co się stało.';
 
   @override
   String get refundSubmit => 'Wyślij zapytanie';
@@ -9581,46 +9573,45 @@ class AppLocalizationsPl extends AppLocalizations {
       'Wniosek o zwrot będący przedmiotem przeglądu';
 
   @override
-  String get refundStatusApproved => 'Zwrot dodany do portfela :';
+  String get refundStatusApproved => 'Zwrot dodany do portfela:';
 
   @override
   String get refundStatusRejected => 'Odrzucony wniosek o zwrot';
 
   @override
   String get refundErrorAlready =>
-      'Wniosek o zwrot już istnieje w odniesieniu do tego zlecenia .';
+      'Wniosek o zwrot już istnieje w odniesieniu do tego zlecenia.';
 
   @override
-  String get refundErrorWindow =>
-      '14 @-@ dniowy program zwrotu kosztów minął .';
+  String get refundErrorWindow => '14 @-@ dniowy program zwrotu kosztów minął.';
 
   @override
   String get refundErrorNotEligible =>
-      'Zamówienie to nie kwalifikuje się do zwrotu .';
+      'Zamówienie to nie kwalifikuje się do zwrotu.';
 
   @override
   String get refundErrorGeneric =>
-      'Nie można wysłać wniosku o zwrot . Spróbuj jeszcze raz .';
+      'Nie można wysłać wniosku o zwrot. Spróbuj jeszcze raz.';
 
   @override
   String get returnRequestTitle => 'Proszę o zwrot';
 
   @override
   String get returnPolicyWarning =>
-      'Gotówka jest zwracana tylko przez zwrot zamówienia . Towary muszą być w dobrym stanie i nie mogą być jedzeniem ani piciem . Ponosisz zarówno koszty dostawy : oryginalnej dostawy i dostawy powrotnej .';
+      'Gotówka jest zwracana tylko przez zwrot zamówienia. Towary muszą być w dobrym stanie i nie mogą być jedzeniem ani piciem. Ponosisz zarówno koszty dostawy: oryginalnej dostawy i dostawy powrotnej.';
 
   @override
   String returnCashBackHint(String goods, String delivery) {
-    return 'Cena towarów : $goods EGP. Pierwotna dostawa ($delivery EGP ) nie podlega zwrotowi ; dostawa powrotna jest odliczana od refundacji .';
+    return 'Cena towarów: $goods EGP. Pierwotna dostawa ($delivery EGP) nie podlega zwrotowi; dostawa powrotna jest odliczana od zwrotu.';
   }
 
   @override
   String get returnFoodNotAllowed =>
-      'Żywność i napoje mogą zostać przywrócone .';
+      'Żywność i napoje mogą zostać przywrócone.';
 
   @override
   String get returnUseReturn =>
-      'Zamówienia gotówkowe są zwracane tylko przez zwrot .';
+      'Zamówienia gotówkowe są zwracane tylko przez zwrot.';
 
   @override
   String get returnRequestSent => 'Przesłany wniosek o zwrot';
@@ -9630,14 +9621,14 @@ class AppLocalizationsPl extends AppLocalizations {
       'Wniosek o zwrot będący przedmiotem przeglądu';
 
   @override
-  String get returnStatusApproved => 'Zatwierdzony zwrot środków pieniężnych :';
+  String get returnStatusApproved => 'Zatwierdzony zwrot środków pieniężnych:';
 
   @override
   String get returnAwaitingHandover =>
-      'Gotówka zostanie ci przekazana , kiedy zwrot zostanie odebrany .';
+      'Gotówka zostanie ci przekazana, kiedy zwrot zostanie odebrany.';
 
   @override
-  String get returnHanded => 'Gotówka z powrotem .';
+  String get returnHanded => 'Gotówka z powrotem.';
 
   @override
   String get adminReturnKind => 'Return accordcash )';
@@ -9650,7 +9641,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminReturnConditionRequired =>
-      'Potwierdź , że towary są w dobrym stanie pierwszy';
+      'Potwierdź, że towary są w dobrym stanie pierwszy';
 
   @override
   String get adminReturnFeeHint => 'Opłata zwrotna za przesyłkę WKP )';
@@ -9660,10 +9651,10 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminReturnApproveBody =>
-      'Zwrot gotówki do klienta towarów obciążających minus zwrot dostawy :';
+      'Zwrot gotówki do klienta towarów obciążających minus zwrot dostawy:';
 
   @override
-  String get adminReturnConfirmHanded => 'Potwierdź , że gotówką';
+  String get adminReturnConfirmHanded => 'Potwierdź, że gotówką';
 
   @override
   String get adminReturnHanded =>
@@ -9676,13 +9667,13 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminRefundNone => 'Brak oczekujących wniosków o zwrot';
 
   @override
-  String get adminRefundApproveBody => 'Kredyt tej kwoty do klientów wallets :';
+  String get adminRefundApproveBody => 'Kredyt tej kwoty do klientów wallets:';
 
   @override
   String get adminRefundRejectHint => 'Powód pokazany klientowi';
 
   @override
-  String get adminRefundNoteRequired => 'Powód jest wymagany , aby odrzucić';
+  String get adminRefundNoteRequired => 'Powód jest wymagany, aby odrzucić';
 
   @override
   String get adminRefundApproved => 'Zatwierdzona i zaksięgowana refundacja';
@@ -9712,21 +9703,21 @@ class AppLocalizationsPl extends AppLocalizations {
   String get payoutStatusApproved => 'Zatwierdzone';
 
   @override
-  String get payoutErrorBalance => 'Kwota jest większa niż dostępny bilans .';
+  String get payoutErrorBalance => 'Kwota jest większa niż dostępny bilans.';
 
   @override
-  String get payoutErrorPending => 'Masz już oczekującą wypłatę .';
+  String get payoutErrorPending => 'Masz już oczekującą wypłatę.';
 
   @override
   String get payoutErrorAmount =>
-      'Wprowadź poprawną kwotę do 2 decymalsconstellation .';
+      'Wprowadź poprawną kwotę do 2 decymalsconstellation.';
 
   @override
   String get payoutErrorGeneric =>
-      'Nie udało się zakończyć wypłaty . Spróbuj jeszcze raz .';
+      'Nie udało się zakończyć wypłaty. Spróbuj jeszcze raz.';
 
   @override
-  String get payoutErrorForbidden => 'Nie masz na to pozwolenia .';
+  String get payoutErrorForbidden => 'Nie masz na to pozwolenia.';
 
   @override
   String get adminPayoutRequests => 'Wnioski o wypłatę';
@@ -9736,7 +9727,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminPayoutApproveBody =>
-      'Zatwierdzenie i obciążenie rejestru handlowego przez :';
+      'Zatwierdzenie i obciążenie rejestru handlowego przez:';
 
   @override
   String get adminPayoutApproved => 'Zatwierdzona wypłata';
@@ -9746,7 +9737,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get payoutErrorMerchantUnsupported =>
-      'Wypłaty nie są jeszcze obsługiwane dla kont z więcej niż jednym zakupem , lub bez sklepu .';
+      'Wypłaty nie są jeszcze obsługiwane dla kont z więcej niż jednym zakupem, lub bez sklepu.';
 
   @override
   String get adminPayoutManualNote =>
@@ -9754,14 +9745,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminWithdrawalApproveBody =>
-      'Zatwierdź to razem z Drawallem . Kwota ta była już przechowywana z bilansu kierowcy , gdy wniosek został stworzony .';
+      'Zatwierdź to razem z Drawallem. Kwota ta była już przechowywana z bilansu kierowcy, gdy wniosek został stworzony.';
 
   @override
   String get adminWithdrawalApproved => 'Zatwierdzone wycofanie';
 
   @override
   String get adminWithdrawalRejected =>
-      'Wycofanie odrzucono , a kwota zatrzymana została zwrócona kierowcy .';
+      'Wycofanie odrzucono, a kwota zatrzymana została zwrócona kierowcy.';
 
   @override
   String get adminWithdrawalMarkedPaid => 'Wycofanie oznaczone jako zapłacone';
@@ -9771,11 +9762,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminWithdrawalMarkPaidBody =>
-      'Zapisać , że przelew bankowy na to wycofanie był sent ?';
+      'Zapisać, że przelew bankowy na to wycofanie był sent?';
 
   @override
   String get adminWithdrawalManualNote =>
-      'Zatwierdzanie tylko upoważnia przekazującego . Kwota była już przechowywana z salda driverhes na żądanie ; oznaczanie zapłacone tylko rekordy , że przelew bankowy był sent .';
+      'Zatwierdzanie tylko upoważnia przekazującego. Kwota była już przechowywana z salda driverhes na żądanie; oznaczanie zapłacone tylko rekordy, że przelew bankowy był sent.';
 
   @override
   String get adminWithdrawalRejectHint => 'Powód pokazany kierowcy';
@@ -9800,7 +9791,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminPayoutMarkPaidBody =>
-      'Zapisujesz , że przelew bankowy za tę wypłatę był stracony ?';
+      'Zapisujesz, że przelew bankowy za tę wypłatę był stracony?';
 
   @override
   String get payoutStatusReversed => 'Odwrócone';
@@ -9810,22 +9801,22 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String cartConflictMessage(String merchantName) {
-    return 'Twój koszyk ma pozycje z $merchantName. Dodanie tego elementu oczyści je i uruchomi nowy koszyk z tego magazynu .';
+    return 'Twój koszyk ma pozycje z $merchantName. Dodanie tego elementu oczyści je i uruchomi nowy koszyk z tego magazynu.';
   }
 
   @override
   String get cartConflictStartNew => 'Uruchom nowy koszyk';
 
   @override
-  String get cartConflictMultiTitle => 'Dodać z innego magazynu ?';
+  String get cartConflictMultiTitle => 'Dodać z innego magazynu?';
 
   @override
   String cartConflictMultiMessage(String merchantName) {
-    return 'Twój koszyk ma pozycje z $merchantName. Można również dodać z tego sklepu - tylko 5 EGP dodatkowa dostawa dla dodatkowego magazynu .';
+    return 'Twój koszyk ma pozycje z $merchantName. Można również dodać z tego sklepu - tylko 5 EGP dodatkowa dostawa dla dodatkowego magazynu.';
   }
 
   @override
-  String get cartConflictMultiAdd => 'Dodaj z innego sklepu Address 5 EGP )';
+  String get cartConflictMultiAdd => 'Dodaj z innego sklepu (+5 EGP)';
 
   @override
   String get cartMultiStoreFeeNote =>
@@ -9836,12 +9827,12 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String checkoutOrdersPartialFailure(int count) {
-    return 'Zamówienia od $count sklepy przeszły przez , ale reszta trafiła problem . Te umieszczone są w Moich Rozkazach .';
+    return 'Zamówienia od $count sklepy przeszły przez, ale reszta trafiła problem. Te umieszczone są w Moich Rozkazach.';
   }
 
   @override
   String get checkoutOrdersAlreadyPlaced =>
-      'Rozkazy te zostały już wydane . Znajdziesz je w Moich Rozkazach .';
+      'Rozkazy te zostały już wydane. Znajdziesz je w Moich Rozkazach.';
 
   @override
   String get fulfillmentTypeLabel => 'Typ wypełnienia';
@@ -9854,7 +9845,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get fulfillmentTypeHelper =>
-      'Sklepy , które okręty do rządzenia nigdy nie dzielą wózka z innymi sklepami .';
+      'Sklepy, które okręty do rządzenia nigdy nie dzielą wózka z innymi sklepami.';
 
   @override
   String get appSection => 'Aplikacja';
@@ -9864,7 +9855,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get languageChangeAnytime =>
-      'W każdej chwili można zmienić język aplikacji .';
+      'W każdej chwili można zmienić język aplikacji.';
 
   @override
   String get contactUs => 'Skontaktuj się z nami';
@@ -9874,7 +9865,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminDeliveryPricingNote =>
-      'Zmiany dotyczą jedynie nowych wniosków o dostawy . Rides już wymagane zachować ich cenę .';
+      'Zmiany dotyczą jedynie nowych wniosków o dostawy. Rides już wymagane zachować ich cenę.';
 
   @override
   String get adminPricingBaseFee => 'Opłata podstawowa';
@@ -9899,24 +9890,24 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminPricingInvalid =>
-      'Wprowadź poprawną liczbę . Opłaty : podstawa i minimum do 500 , na km i na kg do 50 . Mnożniki od 1 do 3';
+      'Wprowadź poprawną liczbę. Opłaty: podstawa i minimum do 500, na km i na kg do 50. Mnożniki od 1 do 3';
 
   @override
   String get adminPricingNotSaved =>
-      'Nie uratowałem . Nie masz pozwolenia na zmianę ceny dostawy .';
+      'Nie uratowałem. Nie masz pozwolenia na zmianę ceny dostawy.';
 
   @override
   String get adminPricingDisableWarning =>
-      'Wyłączanie bloków nowych żądań tego typu usługi aż do ponownego włączenia .';
+      'Wyłączanie bloków nowych żądań tego typu usługi aż do ponownego włączenia.';
 
   @override
   String adminPricingConfirmSample(String fare) {
-    return 'Cena próbna dla 5 km , 1 kg , standard : $fare';
+    return 'Cena próbna dla 5 km, 1 kg, standard: $fare';
   }
 
   @override
   String get adminPricingConfirmOff =>
-      'Ta usługa zostanie wyłączona . Nowe wnioski zostaną zablokowane .';
+      'Ta usługa zostanie wyłączona. Nowe wnioski zostaną zablokowane.';
 
   @override
   String get permShopTypesManage => 'Zarządzanie typami sklepów';
@@ -9926,7 +9917,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminPricingReadOnly =>
-      'Tylko administratorzy na poziomie krajowym i właściciel mogą edytować ceny . Możesz je zobaczyć tutaj .';
+      'Tylko administratorzy na poziomie krajowym i właściciel mogą edytować ceny. Możesz je zobaczyć tutaj.';
 
   @override
   String adminPricingConfirmTitle(String service) {
@@ -9934,7 +9925,7 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get adminPricingConfirmNewOnly => 'Dotyczy tylko nowych wniosków .';
+  String get adminPricingConfirmNewOnly => 'Dotyczy tylko nowych wniosków.';
 
   @override
   String get loginSecurityTitle => 'Logowanie i bezpieczeństwo';
@@ -9947,39 +9938,39 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noSavedPassword =>
-      'Nie zapisuje się żadnego hasła na tym urządzeniu . Włącz logowanie odcisków palców , aby zapisać je tutaj .';
+      'Nie zapisuje się żadnego hasła na tym urządzeniu. Włącz logowanie odcisków palców, aby zapisać je tutaj.';
 
   @override
   String get deviceLockReason =>
-      'Potwierdź , że to ty z odciskiem palca lub blokadą telefonu';
+      'Potwierdź, że to ty z odciskiem palca lub blokadą telefonu';
 
   @override
   String get deviceLockFailed =>
-      'Nie mogę potwierdzić twojej tożsamości . Nic się nie zmieniło .';
+      'Nie mogę potwierdzić twojej tożsamości. Nic się nie zmieniło.';
 
   @override
   String get setLoginPassword => 'Ustaw lub zmień hasło logowania';
 
   @override
   String get setLoginPasswordHint =>
-      'Użyj tego hasła za pomocą poczty e @-@ mail lub nazwy użytkownika , aby się zalogować .';
+      'Użyj tego hasła za pomocą poczty e @-@ mail lub nazwy użytkownika, aby się zalogować.';
 
   @override
-  String get loginPasswordSaved => 'Hasło ocalone . Możesz się teraz zapisać .';
+  String get loginPasswordSaved => 'Hasło ocalone. Możesz się teraz zapisać.';
 
   @override
   String get changeEmail => 'Zmień e @-@ mail';
 
   @override
   String get changeEmailHint =>
-      'Wysyłamy link potwierdzający do nowych adresatów . Twój e @-@ mail zmienia się dopiero po jego otwarciu .';
+      'Wysyłamy link potwierdzający do nowych adresatów. Twój e @-@ mail zmienia się dopiero po jego otwarciu.';
 
   @override
   String get newEmailLabel => 'Nowy e @-@ mail';
 
   @override
   String get emailChangeSent =>
-      'Sprawdź swój nowy e @-@ mail i otwórz link , aby potwierdzić zmianę .';
+      'Sprawdź swój nowy e @-@ mail i otwórz link, aby potwierdzić zmianę.';
 
   @override
   String get adminWorkRequests => 'Wnioski o pracę';
@@ -10037,13 +10028,13 @@ class AppLocalizationsPl extends AppLocalizations {
   String get workRequestDocuments => 'Dokumenty';
 
   @override
-  String get adminUrgentInbox => 'Potrzebuje teraz uwagi .';
+  String get adminUrgentInbox => 'Potrzebuje teraz uwagi.';
 
   @override
   String get workRequestTypeMerchant => 'Sprzedawca';
 
   @override
-  String get workRequestTypeProvider => '( Dz.U. L 298 z 26.10.2012 , s. 1 ) .';
+  String get workRequestTypeProvider => '( Dz.U. L 298 z 26.10.2012, s. 1 ).';
 
   @override
   String get workRequestTypeDriver => 'Kurier dostawy';
@@ -10072,7 +10063,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get workRequestConfirmApprove =>
-      'Zatwierdzić ten wniosek ? Członek staje się tym typem konta i jest proszony o pobranie pasującej aplikacji .';
+      'Zatwierdzić ten wniosek? Członek staje się tym typem konta i jest proszony o pobranie pasującej aplikacji.';
 
   @override
   String get authOr => 'lub';
@@ -10085,26 +10076,26 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get authLoginIdentifierHint =>
-      'Mobile , nazwa użytkownika lub e @-@ mail';
+      'Mobile, nazwa użytkownika lub e @-@ mail';
 
   @override
   String get forgotPasswordIntro =>
-      'Nie martw się ! Wpisz swój e @-@ mail , a my wyślemy Ci reset linka .';
+      'Nie martw się! Wpisz swój e @-@ mail, a my wyślemy Ci reset linka.';
 
   @override
   String get forgotPasswordSendLink => 'Wyślij link';
 
   @override
   String get forgotPasswordSent =>
-      'Jeśli ten e @-@ mail jest zarejestrowany u nas , link reset dotrze do Ciebie w ciągu kilku minut . Sprawdź też swój folder spamu .';
+      'Jeśli ten e @-@ mail jest zarejestrowany u nas, link reset dotrze do Ciebie w ciągu kilku minut. Sprawdź też swój folder spamu.';
 
   @override
   String get forgotPasswordEmailInvalid =>
-      'Wpisz adres e @-@ mail swojego konta .';
+      'Wpisz adres e @-@ mail swojego konta.';
 
   @override
   String get biometricSignInFirst =>
-      'Zaloguj się najpierw za pomocą hasła . Po tym , logowanie odcisków palców działa .';
+      'Zaloguj się najpierw za pomocą hasła. Po tym, logowanie odcisków palców działa.';
 
   @override
   String forgotPasswordResendIn(int seconds) {
@@ -10125,46 +10116,46 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get authTermsRequired =>
-      'Musisz zaakceptować warunki , aby kontynuować .';
+      'Musisz zaakceptować warunki, aby kontynuować.';
 
   @override
-  String get authHaveAccount => 'Masz już konto ?';
+  String get authHaveAccount => 'Masz już konto?';
 
   @override
   String get authSessionExpired =>
-      'Twoja sesja jest gotowa . Proszę się jeszcze raz podpisać .';
+      'Twoja sesja jest gotowa. Proszę się jeszcze raz podpisać.';
 
   @override
-  String get authInvalidCredentials => 'Złe dane logowania lub hasło .';
+  String get authInvalidCredentials => 'Złe dane logowania lub hasło.';
 
   @override
   String get authTooManyAttempts =>
-      'Za dużo oskarżeń . Proszę spróbować jeszcze raz .';
+      'Za dużo oskarżeń. Proszę spróbować jeszcze raz.';
 
   @override
   String get authSignupFailed =>
-      'Nie mogliśmy teraz utworzyć twojego konta . Proszę spróbować później .';
+      'Nie mogliśmy teraz utworzyć twojego konta. Proszę spróbować później.';
 
   @override
   String get authApplicantHint =>
-      'Nowy tutaj ? Utwórz najpierw konto klienta , a następnie naciśnij przycisk Work with ussings w swoim profilu , aby mieć zastosowanie .';
+      'Nowy tutaj? Najpierw utwórz konto klienta, a następnie dotknij „Pracuj z nami” w swoim profilu, aby aplikować.';
 
   @override
   String get resetPasswordTitle => 'Ustaw nowe hasło';
 
   @override
-  String get resetPasswordIntro => 'Wybierz nowe hasło dla konta .';
+  String get resetPasswordIntro => 'Wybierz nowe hasło dla konta.';
 
   @override
   String get resetPasswordSave => 'Zapisz hasło';
 
   @override
   String get resetPasswordDone =>
-      'Hasło się zmieniło . Zaloguj się nowym hasłem .';
+      'Hasło się zmieniło. Zaloguj się nowym hasłem.';
 
   @override
   String get resetPasswordFailed =>
-      'Nie można zmienić hasła . Połączenie mogło zniknąć . Poproś o nową .';
+      'Nie można zmienić hasła. Połączenie mogło zniknąć. Poproś o nową.';
 
   @override
   String get workSvcMotorcycle => 'Motocykl';
@@ -10233,7 +10224,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get workSvcApplianceRepair => 'Naprawa urządzeń';
 
   @override
-  String get workSvcDoctor => 'Doktorze .';
+  String get workSvcDoctor => 'Doktorze.';
 
   @override
   String get workSvcClinic => 'Klinika';
@@ -10248,7 +10239,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get workSvcOther => 'Inne';
 
   @override
-  String get workWithUsTitle => 'Pracuj z nami .';
+  String get workWithUsTitle => 'Pracuj z nami.';
 
   @override
   String get workWithUsSubtitle => 'Wybierz typ konta i wyślij swoją prośbę';
@@ -10285,25 +10276,24 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get workWithUsOptionalNote =>
-      'Dokumenty fakultatywne nie są teraz wymagane i mogą być dodawane później .';
+      'Dokumenty fakultatywne nie są teraz wymagane i mogą być dodawane później.';
 
   @override
   String get workWithUsSubmit => 'Wyślij zapytanie';
 
   @override
   String get workWithUsReviewNote =>
-      'Twoja prośba zostanie zweryfikowana przez administrację przed aktywacją .';
+      'Twoja prośba zostanie zweryfikowana przez administrację przed aktywacją.';
 
   @override
   String get workWithUsAttached => 'Załączone';
 
   @override
-  String get workWithUsPendingTitle =>
-      'Twoja prośba jest w trakcie przeglądu .';
+  String get workWithUsPendingTitle => 'Twoja prośba jest w trakcie przeglądu.';
 
   @override
   String get workWithUsPendingBody =>
-      'Powiadomimy was , jak tylko administracja zdecyduje .';
+      'Powiadomimy was, jak tylko administracja zdecyduje.';
 
   @override
   String get workWithUsCancel => 'Anuluj wniosek';
@@ -10313,82 +10303,81 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get workWithUsRejectedTitle =>
-      'Twoja ostatnia prośba nie została zatwierdzona .';
+      'Twoja ostatnia prośba nie została zatwierdzona.';
 
   @override
   String get workWithUsSent =>
-      'Proszę o uwagę . Powiadomimy cię po przeglądzie .';
+      'Proszę o uwagę. Powiadomimy cię po przeglądzie.';
 
   @override
-  String get workWithUsIdRequired => 'Zdjęcie ID jest wymagane .';
+  String get workWithUsIdRequired => 'Zdjęcie ID jest wymagane.';
 
   @override
-  String get workWithUsNameRequired => 'Podaj nazwę firmy .';
+  String get workWithUsNameRequired => 'Podaj nazwę firmy.';
 
   @override
-  String get workWithUsFullNameRequired => 'Wpisz pełną nazwę .';
+  String get workWithUsFullNameRequired => 'Wpisz pełną nazwę.';
 
   @override
-  String get workWithUsServiceRequired => 'Wybierz najpierw opcję .';
+  String get workWithUsServiceRequired => 'Wybierz najpierw opcję.';
 
   @override
-  String get workWithUsErrPending => 'Masz już wniosek pod przeglądem .';
+  String get workWithUsErrPending => 'Masz już wniosek pod przeglądem.';
 
   @override
-  String get workWithUsErrRate => 'Zbyt wiele próśb dzisiaj . Spróbuj jutro .';
+  String get workWithUsErrRate => 'Zbyt wiele próśb dzisiaj. Spróbuj jutro.';
 
   @override
   String get workWithUsErrUpload =>
-      'Nie można przesłać pliku . Spróbuj jeszcze raz .';
+      'Nie można przesłać pliku. Spróbuj jeszcze raz.';
 
   @override
   String get workWithUsErrNotEligible =>
-      'Tylko aktywne konta klientów mogą wysłać ten wniosek .';
+      'Tylko aktywne konta klientów mogą wysłać ten wniosek.';
 
   @override
   String workWithUsRejectedReason(String reason) {
-    return 'Uzasadnienie : $reason';
+    return 'Uzasadnienie: $reason';
   }
 
   @override
   String get workApprovedTitle =>
-      'Gratulacje ! Twoja prośba została zatwierdzona .';
+      'Gratulacje! Twoja prośba została zatwierdzona.';
 
   @override
   String get workApprovedBody =>
-      'Twoje konto jest aktywne . Pobierz pasującą aplikację i zaloguj się z tymi samymi szczegółami .';
+      'Twoje konto jest aktywne. Pobierz pasującą aplikację i zaloguj się z tymi samymi szczegółami.';
 
   @override
   String get workApprovedDownload => 'Pobierz aplikację';
 
   @override
-  String get workApprovedLater => 'Później .';
+  String get workApprovedLater => 'Później.';
 
   @override
   String get authSignupClosedTitle => 'Wkrótce otwierają się nowe podpisy';
 
   @override
   String get authSignupClosedBody =>
-      'Przygotowujemy się do powitania nowych członków . Jeśli masz już konto , podpisz w Belowie .';
+      'Przygotowujemy się do powitania nowych członków. Jeśli masz już konto, podpisz w Belowie.';
 
   @override
   String get authSignupClosedGoogle =>
-      'Możesz również kontynuować z Google z sign- w scenariuszu .';
+      'Możesz również kontynuować z Google z sign- w scenariuszu.';
 
   @override
   String get authSignupBusy =>
-      'Wielu ludzi właśnie się zapisuje . Proszę spróbować jeszcze raz za kilka minut .';
+      'Wielu ludzi właśnie się zapisuje. Proszę spróbować jeszcze raz za kilka minut.';
 
   @override
-  String get authSignupWait =>
-      'Poczekaj chwilę , a potem spróbuj jeszcze raz .';
+  String get authSignupWait => 'Poczekaj chwilę, a potem spróbuj jeszcze raz.';
 
   @override
   String get linkExpiredTitle => 'Ten link nie może być już używany';
 
   @override
   String get linkExpiredBody =>
-      'Połączenie wygasło lub zostało już wykorzystane . Jeśli Twoje konto nie jest jeszcze aktywne , zaloguj się , a my zaoferujemy wysłanie nowej wiadomości o aktywacji . W przypadku przesiedlenia hasła , poproś o nowe połączenie reset .';
+      'Połączenie wygasło lub zostało już wykorzystane. Jeśli Twoje konto nie jest jeszcze aktywne, zaloguj się, a my zaoferujemy wysłanie nowej wiadomości o aktywacji. W przypadku przesiedlenia hasła, poproś o nowe połączenie reset.';
 
   @override
   String get verifiedBadgeTitle => 'Zweryfikowana odznaka';
@@ -10413,14 +10402,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get verifiedBadgeReviewIncomplete =>
-      'Przegląd rachunku nie jest jeszcze kompletny .';
+      'Przegląd rachunku nie jest jeszcze kompletny.';
 
   @override
   String get verifiedBadgeNoPermission => 'Nie masz pozwolenia na weryfikację';
 
   @override
   String get verifiedBadgeOwnerOnly =>
-      'Tylko właściciel , lub admin właściciel alloyed , może udzielić weryfikacji';
+      'Tylko właściciel, lub admin właściciel alloyed, może udzielić weryfikacji';
 
   @override
   String get verifiedBadgeDocIdCard => 'Krajowy dowód tożsamości';
@@ -10436,14 +10425,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String verifiedBadgeMissingDocs(String docs) {
-    return 'Brakujące dokumenty : $docs';
+    return 'Brakujące dokumenty: $docs';
   }
 
   @override
-  String get workApprovedRibbon => 'Gratulacje !';
+  String get workApprovedRibbon => 'Gratulacje!';
 
   @override
-  String get workApprovedLine => 'Twoja prośba została zaakceptowana .';
+  String get workApprovedLine => 'Twoja prośba została zaakceptowana.';
 
   @override
   String workApprovedAs(String role) {
@@ -10469,17 +10458,17 @@ class AppLocalizationsPl extends AppLocalizations {
   String get workApprovedDownloadProvider => 'Pobierz aplikację kupca';
 
   @override
-  String get saveAccountPromptTitle => 'Zapisać to konto na tym urządzeniu ?';
+  String get saveAccountPromptTitle => 'Zapisać to konto na tym urządzeniu?';
 
   @override
   String get saveAccountPromptMessage =>
-      'Zapisywanie prosi również o odcisk palca lub zamek urządzenia za każdym razem , gdy otwierasz app . Następnym razem możesz się zapisać z zapisanych kont . Twoje hasło pozostaje zaszyfrowane tylko na tym urządzeniu .';
+      'Zapisywanie prosi również o odcisk palca lub zamek urządzenia za każdym razem, gdy otwierasz app. Następnym razem możesz się zapisać z zapisanych kont. Twoje hasło pozostaje zaszyfrowane tylko na tym urządzeniu.';
 
   @override
-  String get saveAccountNoThanks => 'Nie , dzięki .';
+  String get saveAccountNoThanks => 'Nie, dzięki.';
 
   @override
-  String get verifiedCelebrationLine => 'Twoje konto jest sprawdzone .';
+  String get verifiedCelebrationLine => 'Twoje konto jest sprawdzone.';
 
   @override
   String verifiedCelebrationAs(String role) {
@@ -10488,28 +10477,28 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get verifiedCelebrationBodyGeneric =>
-      'Twoje konto jest teraz sprawdzone .';
+      'Twoje konto jest teraz sprawdzone.';
 
   @override
-  String get verifiedCelebrationGreat => 'Świetnie .';
+  String get verifiedCelebrationGreat => 'Świetnie.';
 
   @override
-  String get activatedCelebrationLine => 'Twoje konto jest aktywne .';
+  String get activatedCelebrationLine => 'Twoje konto jest aktywne.';
 
   @override
   String get activatedCelebrationBody =>
-      'Twój email jest potwierdzony . Witamy w Delwaqty!';
+      'Twój email jest potwierdzony. Witamy w Delwaqty!';
 
   @override
   String get activatedCelebrationContinue => 'Kontynuuj';
 
   @override
   String get biometricNeedsPassword =>
-      'Zalogowanie odcisków palców wymaga hasła . Twoje konto zalogowało się do Google lub Facebook i nie ma jeszcze : użyj Zapomnienia hasła na ekranie logowania , aby ustawić jeden , a następnie wróć .';
+      'Zalogowanie odcisków palców wymaga hasła. Twoje konto zalogowało się do Google lub Facebook i nie ma jeszcze: użyj Zapomnienia hasła na ekranie logowania, aby ustawić jeden, a następnie wróć.';
 
   @override
   String get biometricNeedsIdentifier =>
-      'Dodaj najpierw nazwę użytkownika lub numer telefonu do swojego profilu , a następnie włącz logowanie odcisków palców .';
+      'Dodaj najpierw nazwę użytkownika lub numer telefonu do swojego profilu, a następnie włącz logowanie odcisków palców.';
 
   @override
   String get adminHeroGmv => 'Łączna sprzedaż GMV)';
@@ -10527,10 +10516,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminHeroAllTime => 'Cały czas';
 
   @override
-  String get opProofVisible => 'Kupiec zobaczy dowód , że jesteś attacherem .';
+  String get opProofVisible => 'Kupiec zobaczy dowód, że jesteś attacherem.';
 
   @override
-  String get opOwnerOnly => 'Tylko właściciel może zarządzać płatnościami .';
+  String get opOwnerOnly => 'Tylko właściciel może zarządzać płatnościami.';
 
   @override
   String get adminNotifUnreadTab => 'Nieprzeczytane';
@@ -10541,7 +10530,7 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get adminNotifAllRead => 'Wszystko złapane .';
+  String get adminNotifAllRead => 'Wszystko złapane.';
 
   @override
   String get adminNavFinance => 'Finanse';
@@ -10560,14 +10549,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get saveAccountOffNotice =>
-      'Odcisk palca jest wyłączony na tym telefonie . Włącz go z powrotem od przełącznika na znak - w formie .';
+      'Odcisk palca jest wyłączony na tym telefonie. Włącz go z powrotem od przełącznika na znak - w formie.';
 
   @override
   String get chooseSavedAccount => 'Wybierz konto';
 
   @override
   String get saveAccountPromptMessageV2 =>
-      'Twoje logowanie jest przechowywane w tym telefonie i otwierane za pomocą odcisków palców . Kiedy się wylogujesz , to konto zostanie wpisane na ten telefon , dopóki go nie usuniesz .';
+      'Twoje logowanie jest przechowywane w tym telefonie i otwierane za pomocą odcisków palców. Kiedy się wylogujesz, to konto zostanie wpisane na ten telefon, dopóki go nie usuniesz.';
 
   @override
   String get saveAccountSwitchLabel =>
@@ -10575,25 +10564,25 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get savedAccountStaysSignedIn =>
-      'To konto zostaje wpisane na ten telefon . Usuń go z zapisanych kont , aby go wypisać .';
+      'To konto zostaje wpisane na ten telefon. Usuń go z zapisanych kont, aby go wypisać.';
 
   @override
   String get accountRemovedPendingRevoke =>
-      'Usunięty z tego telefonu . Zostanie on wypisany na serwerze , kiedy będziesz z powrotem włączony .';
+      'Usunięty z tego telefonu. Zostanie on wypisany na serwerze, kiedy będziesz z powrotem włączony.';
 
   @override
   String get fingerprintSavedAccountsOff =>
-      'Oszczędzone konta potrzebują odcisków palców na tym telefonie .';
+      'Oszczędzone konta potrzebują odcisków palców na tym telefonie.';
 
   @override
   String get setPasswordPromptTitle => 'Ustaw hasło';
 
   @override
   String get setPasswordPromptMessage =>
-      'Wpisałeś się do Googlea . Dodaj hasło , aby móc się zalogować za pomocą nazwy użytkownika lub numeru telefonu .';
+      'Wpisałeś się do Googlea. Dodaj hasło, aby móc się zalogować za pomocą nazwy użytkownika lub numeru telefonu.';
 
   @override
-  String get setPasswordLater => 'Później .';
+  String get setPasswordLater => 'Później.';
 
   @override
   String get setPasswordNow => 'Ustaw hasło';
@@ -10603,14 +10592,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get signOutAllDevicesConfirm =>
-      'To zapisuje twoje konto wszędzie , łącznie z tym telefonem . Kontynuować ?';
+      'To zapisuje twoje konto wszędzie, łącznie z tym telefonem. Kontynuować?';
 
   @override
   String get passwordSetOthersSignedOut =>
-      'Hasło ustawione . Inne urządzenia zostały wypisane .';
+      'Hasło ustawione. Inne urządzenia zostały wypisane.';
 
   @override
-  String get welcomeBackLabel => 'Witaj z powrotem .';
+  String get welcomeBackLabel => 'Witaj z powrotem.';
 
   @override
   String get signInWithFingerprint => 'Zaloguj się odciskiem palca';
@@ -10628,33 +10617,33 @@ class AppLocalizationsPl extends AppLocalizations {
   String get removeFromThisPhone => 'Usuń to konto z tego telefonu';
 
   @override
-  String get turnOnFingerprintTitle => 'Włączyć logowanie odcisków palców ?';
+  String get turnOnFingerprintTitle => 'Włączyć logowanie odcisków palców?';
 
   @override
-  String get turnOnFingerprintYes => 'Tak , włącz .';
+  String get turnOnFingerprintYes => 'Tak, włącz.';
 
   @override
-  String get turnOnFingerprintNotNow => 'Nie teraz .';
+  String get turnOnFingerprintNotNow => 'Nie teraz.';
 
   @override
   String removeSessionConfirm(String name) {
-    return 'Usuń $name Z tego telefonu ? Zostanie on wypisany na ten telefon i wszystkie inne urządzenia , a logowanie odcisków palców będzie wyłączone .';
+    return 'Usuń $name Z tego telefonu? Zostanie on wypisany na ten telefon i wszystkie inne urządzenia, a logowanie odcisków palców będzie wyłączone.';
   }
 
   @override
   String get accountRemovedNotRevoked =>
-      'Usunięty z tego telefonu , ale nie mógł być wypisany na serwerze . Aby zakończyć sesje na innych urządzeniach , zaloguj się i użyj Zaloguj się ze wszystkich urządzeń .';
+      'Usunięty z tego telefonu, ale nie mógł być wypisany na serwerze. Aby zakończyć sesje na innych urządzeniach, zaloguj się i użyj Zaloguj się ze wszystkich urządzeń.';
 
   @override
   String get fingerprintLoginToggleTitle => 'Logowanie odcisków palców';
 
   @override
   String get fingerprintLoginToggleSubtitle =>
-      'Zaloguj się na to konto na tym telefonie z odciskiem palca .';
+      'Zaloguj się na to konto na tym telefonie z odciskiem palca.';
 
   @override
   String get fingerprintLoginTurnedOff =>
-      'Logowanie odcisków palców jest wyłączone . Ten telefon zostaje zapisany , dopóki się nie wylogujesz .';
+      'Logowanie odcisków palców jest wyłączone. Ten telefon zostaje zapisany, dopóki się nie wylogujesz.';
 
   @override
   String get adminFinanceTools => 'Narzędzia finansowe';
@@ -10670,68 +10659,67 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String adminOrdersToday(int count) {
-    return 'Dzisiejsze rozkazy : $count';
+    return 'Dzisiejsze rozkazy: $count';
   }
 
   @override
   String get adminOrderStatusUpdated => 'Aktualizacja statusu zamówienia';
 
   @override
-  String get adminOrderMsgUnauthenticated =>
-      'Proszę się jeszcze raz podpisać .';
+  String get adminOrderMsgUnauthenticated => 'Proszę się jeszcze raz podpisać.';
 
   @override
-  String get adminOrderMsgNotFound => 'Porządek nie został ustanowiony .';
+  String get adminOrderMsgNotFound => 'Porządek nie został ustanowiony.';
 
   @override
   String get adminOrderMsgForbidden =>
-      'Nie masz pozwolenia na zmianę tego rozkazu .';
+      'Nie masz pozwolenia na zmianę tego rozkazu.';
 
   @override
-  String get adminOrderMsgInvalidStatus => 'Ten status nie jest ważny .';
+  String get adminOrderMsgInvalidStatus => 'Ten status nie jest ważny.';
 
   @override
-  String get adminOrderMsgTerminal => 'Ten rozkaz jest już zamknięty .';
+  String get adminOrderMsgTerminal => 'Ten rozkaz jest już zamknięty.';
 
   @override
   String get adminOrderMsgCompletionFlow =>
-      'Dostawa jest wypełniana przez kupca lub kierowcę , nie stąd .';
+      'Dostawa jest wypełniana przez kupca lub kierowcę, nie stąd.';
 
   @override
   String get adminOrderMsgInvalidTransition =>
-      'Ten rozkaz nie może się jeszcze przenieść na ten status .';
+      'Ten rozkaz nie może się jeszcze przenieść na ten status.';
 
   @override
-  String get adminOrderMsgDriverRequired => 'Najpierw przydziel kierowcę .';
+  String get adminOrderMsgDriverRequired => 'Najpierw przydziel kierowcę.';
 
   @override
   String get adminOrderMsgAssignedFlow =>
-      'Zarządzenie to jest zarządzane poprzez powiązane z nim dostawy .';
+      'Zarządzenie to jest zarządzane poprzez powiązane z nim dostawy.';
 
   @override
   String get adminDeliveryCancelTitle => 'Anuluj dostawę';
 
   @override
-  String get adminOrderMsgReasonRequired => 'Najpierw wprowadź powód .';
+  String get adminOrderMsgReasonRequired => 'Najpierw wprowadź powód.';
 
   @override
   String get adminDeliveryMsgLinkedToOrder =>
-      'Ta dostawa należy do sanitariusza . Zmień to z porządkiem .';
+      'Ta dostawa należy do sanitariusza. Zmień to z porządkiem.';
 
   @override
-  String get adminDeliveryMsgNotDelivery => 'To nie jest wybawienie .';
+  String get adminDeliveryMsgNotDelivery => 'To nie jest wybawienie.';
 
   @override
   String get adminDeliveryMsgProofRequired =>
-      'Dostawa potrzebuje zdjęcia dowodu lub najpierw zbierane pieniądze .';
+      'Dostawa potrzebuje zdjęcia dowodu lub najpierw zbierane pieniądze.';
 
   @override
   String get adminDeliveryMsgPaymentSettled =>
-      'Ta przesyłka jest już gotowa . Anuluj ją z zamówienia , żeby była nieskazitelna .';
+      'Ta przesyłka jest już gotowa. Anuluj ją z zamówienia, żeby była nieskazitelna.';
 
   @override
   String get adminDeliveryMsgInCustody =>
-      'Towary są z kierowcą . To przypadek , a nie odwołanie .';
+      'Towary są z kierowcą. To przypadek, a nie odwołanie.';
 
   @override
   String get adminOrderMsgNotCancellable =>
@@ -10742,11 +10730,11 @@ class AppLocalizationsPl extends AppLocalizations {
       'Zamówienie jest na dostawę i nie może zostać anulowane. d';
 
   @override
-  String get adminOrderCancelConfirmTitle => 'Odwołać ten rozkaz ?';
+  String get adminOrderCancelConfirmTitle => 'Odwołać ten rozkaz?';
 
   @override
   String get adminOrderCancelConfirmBody =>
-      'Jeśli klient już zapłacił , kwota jest zwracana do ich portfela . Zapasy są zwolnione . To nie może być cofnięte .';
+      'Jeśli klient już zapłacił, kwota jest zwracana do ich portfela. Zapasy są zwolnione. To nie może być cofnięte.';
 
   @override
   String get adminOrderKeepOrder => 'Zachować porządek';
@@ -10783,13 +10771,13 @@ class AppLocalizationsPl extends AppLocalizations {
   String get homeSearchPill => 'Szukaj';
 
   @override
-  String get homeSearchHint => 'Szukaj żywności , rynków ...';
+  String get homeSearchHint => 'Szukaj żywności, rynków...';
 
   @override
   String get homeSearchRecentTitle => 'Ostatnio wyszukane';
 
   @override
-  String get homeSearchRecentClear => 'Czysto .';
+  String get homeSearchRecentClear => 'Czysto.';
 
   @override
   String get homeSearchSuggestTitle => 'Propozycje';
@@ -10824,7 +10812,7 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get homeAreaSaved => 'Twój teren jest uratowany .';
+  String get homeAreaSaved => 'Twój teren jest uratowany.';
 
   @override
   String get homeChange => 'Zmiana';
@@ -10852,39 +10840,39 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get orderChatClosedMerchant =>
-      'Sklep zamknął tę gadkę . Nadal możesz to przeczytać .';
+      'Sklep zamknął tę gadkę. Nadal możesz to przeczytać.';
 
   @override
   String get orderChatClosedDriver =>
-      'Kierowca zamknął ten czat . Nadal możesz to przeczytać .';
+      'Kierowca zamknął ten czat. Nadal możesz to przeczytać.';
 
   @override
   String get orderChatClosedAdmin =>
-      'Wsparcie zamknęło ten czat . Nadal możesz to przeczytać .';
+      'Wsparcie zamknęło ten czat. Nadal możesz to przeczytać.';
 
   @override
   String get orderChatClosedRated =>
-      'Czat zamknięty : zamówienie zostało dostarczone i ocenione .';
+      'Czat zamknięty: zamówienie zostało dostarczone i ocenione.';
 
   @override
   String get orderChatClosedAuto =>
-      'Rozmowa została zamknięta automatycznie po jednym dniu .';
+      'Rozmowa została zamknięta automatycznie po jednym dniu.';
 
   @override
   String get orderChatClosedCancelled =>
-      'Rozmowa została zamknięta , ponieważ zamówienie zostało anulowane. com';
+      'Rozmowa została zamknięta, ponieważ zamówienie zostało anulowane. com';
 
   @override
   String get orderChatRate => 'Oceń ten czat';
 
   @override
-  String get orderChatRatedThanks => 'Dzięki za informację .';
+  String get orderChatRatedThanks => 'Dzięki za informację.';
 
   @override
   String get orderChatComplain => 'Zgłoś problem';
 
   @override
-  String get orderChatComplainSent => 'Twój raport został wysłany do drużyny .';
+  String get orderChatComplainSent => 'Twój raport został wysłany do drużyny.';
 
   @override
   String get orderChatCategoryConduct => 'Niewłaściwe zachowanie w czacie';
@@ -10895,48 +10883,48 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get orderChatErrNotActive =>
-      'Czat otwiera się , gdy sklep potwierdzi zamówienie .';
+      'Czat otwiera się, gdy sklep potwierdzi zamówienie.';
 
   @override
-  String get orderChatErrClosed => 'Ten czat jest zamknięty .';
+  String get orderChatErrClosed => 'Ten czat jest zamknięty.';
 
   @override
-  String get orderChatErrForbidden => 'Nie wolno ci używać tego czatu .';
+  String get orderChatErrForbidden => 'Nie wolno ci używać tego czatu.';
 
   @override
   String get orderChatErrNoDriver =>
-      'Żaden kierowca nie jest jeszcze przypisany do tego zamówienia .';
+      'Żaden kierowca nie jest jeszcze przypisany do tego zamówienia.';
 
   @override
-  String get orderChatErrAlreadyClosed => 'Ten czat jest już zamknięty .';
+  String get orderChatErrAlreadyClosed => 'Ten czat jest już zamknięty.';
 
   @override
-  String get orderChatErrAlreadyComplained => 'Już zgłosiłeś tę rozmowę .';
+  String get orderChatErrAlreadyComplained => 'Już zgłosiłeś tę rozmowę.';
 
   @override
   String get orderChatErrInvalidCategory =>
-      'Proszę wybrać poprawny typ raportu .';
+      'Proszę wybrać poprawny typ raportu.';
 
   @override
-  String get orderChatErrInvalidRating => 'Proszę wybrać od 1 do 5 gwiazd .';
+  String get orderChatErrInvalidRating => 'Proszę wybrać od 1 do 5 gwiazd.';
 
   @override
   String get orderChatErrNotRateable =>
-      'Możesz ocenić czat po wydaniu zamówienia .';
+      'Możesz ocenić czat po wydaniu zamówienia.';
 
   @override
   String get orderChatCloseConfirm =>
-      'Zamknąć ten czat ? Brak nowych wiadomości nie może być sent , ale każdy może to przeczytać .';
+      'Zamknąć ten czat? Brak nowych wiadomości nie może być sent, ale każdy może to przeczytać.';
 
   @override
   String get checkoutPinHint =>
-      'Zawleczka pozostaje w punkcie mapy . Użyj przycisku mapy , aby go przesunąć .';
+      'Zawleczka pozostaje w punkcie mapy. Użyj przycisku mapy, aby go przesunąć.';
 
   @override
-  String get quickRateTitle => 'Jak twój ostatni rozkaz ?';
+  String get quickRateTitle => 'Jak twój ostatni rozkaz?';
 
   @override
-  String get quickRateLater => 'Nie teraz .';
+  String get quickRateLater => 'Nie teraz.';
 
   @override
   String quickRateStarLabel(int n) {
@@ -10962,7 +10950,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get dailyTargetEdit => 'Docelowy dzienny';
 
   @override
-  String get dailyTargetReached => 'Cel namierzony . Świetna robota !';
+  String get dailyTargetReached => 'Cel namierzony. Świetna robota!';
 
   @override
   String dailyTargetProgress(String earned, String target) {
@@ -10973,19 +10961,19 @@ class AppLocalizationsPl extends AppLocalizations {
   String get problemRadarTitle => 'Radar problemowy';
 
   @override
-  String get problemRadarOwnerOnly => 'Ten ekran jest tylko dla właściciela .';
+  String get problemRadarOwnerOnly => 'Ten ekran jest tylko dla właściciela.';
 
   @override
-  String get problemRadarAllClear => 'Czysto .';
+  String get problemRadarAllClear => 'Czysto.';
 
   @override
-  String get problemRadarOverallGreen => 'Wszystko wygląda dobrze .';
+  String get problemRadarOverallGreen => 'Wszystko wygląda dobrze.';
 
   @override
-  String get problemRadarOverallAmber => 'Potrzebuje uwagi .';
+  String get problemRadarOverallAmber => 'Potrzebuje uwagi.';
 
   @override
-  String get problemRadarOverallRed => 'Coś się zepsuło .';
+  String get problemRadarOverallRed => 'Coś się zepsuło.';
 
   @override
   String get problemRadarLevelGreen => 'OK';
@@ -11019,7 +11007,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String problemRadarWhere(String where) {
-    return 'Gdzie : $where';
+    return 'Gdzie: $where';
   }
 
   @override
@@ -11110,35 +11098,35 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get problemRadarWhereMerchantConfirm =>
-      'Rozkazy : czeka na potwierdzenie kupca';
+      'Rozkazy: czeka na potwierdzenie kupca';
 
   @override
   String get problemRadarWhereDispatch =>
-      'Rozstrzyganie sporów : znalezienie kierowcy';
+      'Rozstrzyganie sporów: znalezienie kierowcy';
 
   @override
-  String get problemRadarWhereRedispatch => 'Wysyłka : wysyłanie ponownie';
+  String get problemRadarWhereRedispatch => 'Wysyłka: wysyłanie ponownie';
 
   @override
-  String get problemRadarWherePreparing => 'Porządek : przygotowanie';
+  String get problemRadarWherePreparing => 'Porządek: przygotowanie';
 
   @override
-  String get problemRadarWhereInTransit => 'Dostawa : w drodze';
+  String get problemRadarWhereInTransit => 'Dostawa: w drodze';
 
   @override
-  String get problemRadarWhereCashCollection => 'Dostawa : zbieranie gotówki';
+  String get problemRadarWhereCashCollection => 'Dostawa: zbieranie gotówki';
 
   @override
-  String get problemRadarWhereTopupReview => 'Portfel : przegląd uzupełniający';
+  String get problemRadarWhereTopupReview => 'Portfel: przegląd uzupełniający';
 
   @override
-  String get problemRadarWhereDriverDelay => 'Realizacja : opóźnienie kierowcy';
+  String get problemRadarWhereDriverDelay => 'Realizacja: opóźnienie kierowcy';
 
   @override
-  String get problemRadarWherePush => 'Powiadomienia : push';
+  String get problemRadarWherePush => 'Powiadomienia: push';
 
   @override
-  String get problemRadarWherePayment => 'Kontrola : płatność';
+  String get problemRadarWherePayment => 'Kontrola: płatność';
 
   @override
   String get problemRadarWhereVerifyOtp => 'Login: sprawdzanie kodu';
@@ -11147,7 +11135,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get problemRadarWhereOtpSent => 'Login: wysłany kod';
 
   @override
-  String get problemRadarNoRows => 'Nic do pokazania dla tego znaku .';
+  String get problemRadarNoRows => 'Nic do pokazania dla tego znaku.';
 
   @override
   String problemRadarRef(String ref) {
@@ -11180,11 +11168,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get problemRadarInvalidThreshold =>
-      'Czerwień musi być co najmniej bursztynową wartością .';
+      'Czerwień musi być co najmniej bursztynową wartością.';
 
   @override
   String get problemRadarSignalOrderPendingUnconfirmed =>
-      'Rozkazy czekają na kupca .';
+      'Rozkazy czekają na kupca.';
 
   @override
   String get problemRadarSignalOrderReadyNoDriver =>
@@ -11233,10 +11221,10 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get orderAgainClosed =>
-      'Ten sklep jest teraz zamknięty . Spróbuj jeszcze raz , kiedy się otworzy .';
+      'Ten sklep jest teraz zamknięty. Spróbuj jeszcze raz, kiedy się otworzy.';
 
   @override
-  String get orderAgainNoneAvailable => 'Te przedmioty nie są teraz dostępne .';
+  String get orderAgainNoneAvailable => 'Te przedmioty nie są teraz dostępne.';
 
   @override
   String orderAgainSomeUnavailable(int count) {
@@ -11266,7 +11254,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get directExplain =>
-      'Klienci płacą za twój sklep bezpośrednio . Wisisz platformie pełną kwotę dostawy , rozliczane miesięcznie po potwierdzeniu właściciela . To nie są szczegóły dotyczące bilansu .';
+      'Klienci płacą za twój sklep bezpośrednio. Wisisz platformie pełną kwotę dostawy, rozliczane miesięcznie po potwierdzeniu właściciela. To nie są szczegóły dotyczące bilansu.';
 
   @override
   String get directAdd => 'Dodaj metodę płatności';
@@ -11288,48 +11276,48 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get directEmptyHelp =>
-      'Dodać do 3 metod , a następnie włączyć bezpośrednie transfery , gdy platforma sprawia , że są one dostępne .';
+      'Dodać do 3 metod, a następnie włączyć bezpośrednie transfery, gdy platforma sprawia, że są one dostępne.';
 
   @override
   String get directError =>
-      'Działania te nie mogły zostać zakończone . Odśwież i spróbuj ponownie .';
+      'Działania te nie mogły zostać zakończone. Odśwież i spróbuj ponownie.';
 
   @override
   String get directNotLive =>
-      'Transfery bezpośrednie nie są jeszcze dostępne . Twoje metody płatności są oszczędne .';
+      'Transfery bezpośrednie nie są jeszcze dostępne. Twoje metody płatności są oszczędne.';
 
   @override
-  String get directNeedMethod => 'Dodaj najpierw metodę płatności .';
+  String get directNeedMethod => 'Dodaj najpierw metodę płatności.';
 
   @override
   String get directInvalid =>
       'Sprawdź szczegóły . Użyj 3X80 łacińskich liter , cyfr , spacji lub @ . _ + - dla adresatów otrzymujących.';
 
   @override
-  String get directLimit => 'Możesz zapisać do 3 metod płatności .';
+  String get directLimit => 'Możesz zapisać do 3 metod płatności.';
 
   @override
-  String get directRate => 'Zbyt wiele zmian . Spróbuj później .';
+  String get directRate => 'Zbyt wiele zmian. Spróbuj później.';
 
   @override
-  String get directDuplicate => 'Ta metoda płatności jest już zachowana .';
+  String get directDuplicate => 'Ta metoda płatności jest już zachowana.';
 
   @override
   String get directSaved => 'Zapisano';
 
   @override
-  String get directRemove => 'Usuń metodę płatności ?';
+  String get directRemove => 'Usuń metodę płatności?';
 
   @override
   String get directRemoveHelp =>
-      'Istniejące zamówienia utrzymują swoje oryginalne szczegółowe informacje na temat odbioru .';
+      'Istniejące zamówienia utrzymują swoje oryginalne szczegółowe informacje na temat odbioru.';
 
   @override
   String get directDues => 'Należności z tytułu dostawy';
 
   @override
   String get directDuesHelp =>
-      'Pełne opłaty za dostawę wypełnionych zleceń bezpośredniego transferu . Oznakowanie płatności nie ureguluje jej , dopóki właściciel nie potwierdzi . Ostatnie 200 entries .';
+      'Pełne opłaty za dostawę wypełnionych zleceń bezpośredniego transferu. Oznakowanie płatności nie ureguluje jej, dopóki właściciel nie potwierdzi. Ostatnie 200 entries.';
 
   @override
   String get directDuesEmpty => 'Brak zaległych opłat za dostawę';
@@ -11353,17 +11341,17 @@ class AppLocalizationsPl extends AppLocalizations {
   String get directDueDate => 'Termin płatności';
 
   @override
-  String get directMarkDue => 'Zapłaciłem za platformę .';
+  String get directMarkDue => 'Zapłaciłem za platformę.';
 
   @override
   String get directMarkDueConfirm =>
-      'Potwierdź tylko po zapłaceniu platformu . Właściciel sprawdzi przesyłkę .';
+      'Potwierdź tylko po zapłaceniu platformu. Właściciel sprawdzi przesyłkę.';
 
   @override
   String get directAwaitQuote => 'Oczekiwanie na opłatę za dostawę';
 
   @override
-  String get directAwaitDriver => 'Czekając , aż kierowca zaakceptuje';
+  String get directAwaitDriver => 'Czekając, aż kierowca zaakceptuje';
 
   @override
   String get directAcceptTotal => 'Akceptuj opłatę za dostawę i łącznie';
@@ -11372,15 +11360,15 @@ class AppLocalizationsPl extends AppLocalizations {
   String get directPay => 'Przeniesienie do sklepu';
 
   @override
-  String get directMarkPaid => 'Przeniosłem całą kwotę .';
+  String get directMarkPaid => 'Przeniosłem całą kwotę.';
 
   @override
   String get directMarkPaidHelp =>
-      'Potwierdź tylko po dokonaniu przelewu w aplikacji płatności . To nie robi transferu dla ciebie .';
+      'Potwierdź tylko po dokonaniu przelewu w aplikacji płatności. To nie robi transferu dla ciebie.';
 
   @override
   String get directPaidMarked =>
-      'Zgłoszono transfer . Czekam na potwierdzenie odbioru ze sklepu .';
+      'Zgłoszono transfer. Czekam na potwierdzenie odbioru ze sklepu.';
 
   @override
   String get directConfirmed => 'Potwierdzony pokwitowanie sklepu';
@@ -11390,7 +11378,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get directCancelledPaid =>
-      'Anulowanie zamówienia . W przypadku przeniesienia jakiejkolwiek kwoty , skontaktuj się ze sklepem w celu uzyskania bezpośredniej refundacji .';
+      'Anulowanie zamówienia. W przypadku przeniesienia jakiejkolwiek kwoty, skontaktuj się ze sklepem w celu uzyskania bezpośredniej refundacji.';
 
   @override
   String get directFee => 'Opłata za dostawę';
@@ -11399,14 +11387,14 @@ class AppLocalizationsPl extends AppLocalizations {
   String get directPropose => 'Propozycja opłaty za dostawę';
 
   @override
-  String get directReceived => 'Otrzymałem pełną kwotę .';
+  String get directReceived => 'Otrzymałem pełną kwotę.';
 
   @override
   String get directNotReceived => 'Płatność nieotrzymana';
 
   @override
   String get directNotReceivedHelp =>
-      'To otwiera spór dla właściciela . Nie stosuje się w nim kary .';
+      'To otwiera spór dla właściciela. Nie stosuje się w nim kary.';
 
   @override
   String get directQuoteExpiry => 'Oferta wygasa';
@@ -11416,7 +11404,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get directExpired =>
-      'Oferta wygasła lub uległa zmianie . Odśwież przed kontynuowaniem .';
+      'Oferta wygasła lub uległa zmianie. Odśwież przed kontynuowaniem.';
 
   @override
   String get directDecline => 'Odrzucenie oferty';
@@ -11430,7 +11418,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get directUnknown =>
-      'Status płatności niedostępny . Odśwież przed podjęciem działań .';
+      'Status płatności niedostępny. Odśwież przed podjęciem działań.';
 
   @override
   String get directNoOffers =>
@@ -11441,42 +11429,42 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get directReceivedHelp =>
-      'Potwierdź dopiero po pełnym transferze pojawia się na swoim koncie . Raport klienta nie jest dowodem odbioru .';
+      'Potwierdź dopiero po pełnym transferze pojawia się na swoim koncie. Raport klienta nie jest dowodem odbioru.';
 
   @override
   String get directAcceptHelp =>
-      'To blokuje wyświetlane opłaty za dostawę i całości . Transfer dopiero po zaakceptowaniu .';
+      'To blokuje wyświetlane opłaty za dostawę i całości. Transfer dopiero po zaakceptowaniu.';
 
   @override
   String get directDriverHelp =>
-      'Akceptowanie poprawek tej dostawy fee. Sprzedawca jest winien platformie pełną opłatę za dostawę na polecenia bezpośredniego transferu .';
+      'Akceptowanie poprawek tej dostawy fee. Sprzedawca jest winien platformie pełną opłatę za dostawę na polecenia bezpośredniego transferu.';
 
   @override
   String get directFeeInvalid =>
-      'Wprowadź kwotę nieujemną z maksymalnie 2 decymalami . Serwer sprawdza ograniczenia właściciela .';
+      'Wprowadź kwotę nieujemną z maksymalnie 2 decymalami. Serwer sprawdza ograniczenia właściciela.';
 
   @override
-  String get directWaiting => 'Czekam na następny krok .';
+  String get directWaiting => 'Czekam na następny krok.';
 
   @override
   String get directCancelled =>
-      'Bezpośredni transfer został zamknięty , ponieważ zamówienie zostało anulowane. d';
+      'Bezpośredni transfer został zamknięty, ponieważ zamówienie zostało anulowane. d';
 
   @override
   String get directFeeBounds =>
-      'Opłata za dostawę jest poza granicami właściciela . Poproś o wsparcie dla dozwolonej rangi .';
+      'Opłata za dostawę jest poza granicami właściciela. Poproś o wsparcie dla dozwolonej rangi.';
 
   @override
   String get directNoDriver =>
-      'Kierowca musi zostać przydzielony przed zaproponowaniem zapłaty .';
+      'Kierowca musi zostać przydzielony przed zaproponowaniem zapłaty.';
 
   @override
   String get directLimitsMissing =>
-      'Właściciel nie ustalił jeszcze limitów opłat za dostawę .';
+      'Właściciel nie ustalił jeszcze limitów opłat za dostawę.';
 
   @override
   String directExpiresIn(String time) {
-    return 'Wygasa w $time min .';
+    return 'Wygasa w $time min.';
   }
 
   @override
@@ -11485,7 +11473,7 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get directTimeExpired => 'Wygasłe . Odśwież dla najnowszego stanu .';
+  String get directTimeExpired => 'Wygasłe. Odśwież dla najnowszego stanu.';
 
   @override
   String get directDriverOffer => 'Sklep oferuje tę opłatę za dostawę';
@@ -11495,7 +11483,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get directCustomerExplain =>
-      'Płacisz za sklep bezpośrednio po zaakceptowaniu opłaty za dostawę i całości . Żadne pieniądze nie są przekazywane automatycznie .';
+      'Płacisz za sklep bezpośrednio po zaakceptowaniu opłaty za dostawę i całości. Żadne pieniądze nie są przekazywane automatycznie.';
 
   @override
   String get directOffersShort => 'Oferty dostawy';
@@ -11504,17 +11492,17 @@ class AppLocalizationsPl extends AppLocalizations {
   String get podTitle => 'Dowód dostawy';
 
   @override
-  String get podNoCode => 'Nie można użyć kodu dostawy ?';
+  String get podNoCode => 'Nie można użyć kodu dostawy?';
 
   @override
-  String get podPhoto => 'Zrób zdjęcie dostawy .';
+  String get podPhoto => 'Zrób zdjęcie dostawy.';
 
   @override
   String get podPhotoHint =>
-      'Fotografować paczkę w punkcie dostawy . Unikaj twarzy , identyfikatorów i prywatnych dokumentów .';
+      'Fotografować paczkę w punkcie dostawy. Unikaj twarzy, identyfikatorów i prywatnych dokumentów.';
 
   @override
-  String get podReason => 'Dlaczego nie użyto kodu ?';
+  String get podReason => 'Dlaczego nie użyto kodu?';
 
   @override
   String get podAbsent => 'Klient nieobecny';
@@ -11530,7 +11518,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get podFlag =>
-      'Uzupełnienie to będzie oznaczane do przeglądu . Zbieranie gotówki pozostaje osobnym etapem .';
+      'Uzupełnienie to będzie oznaczane do przeglądu. Zbieranie gotówki pozostaje osobnym etapem.';
 
   @override
   String get podSubmit => 'Kompletny ze zdjęciem';
@@ -11543,21 +11531,20 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get podError =>
-      'Nie można zapisać dowodu dostawy . Twoja dostawa nie została potwierdzona . Spróbuj jeszcze raz .';
+      'Nie można zapisać dowodu dostawy. Twoja dostawa nie została potwierdzona. Spróbuj jeszcze raz.';
 
   @override
-  String get podInvalidPhoto =>
-      'Użyj obrazu JPEG, PNG lub WebP poniżej 10 MB .';
+  String get podInvalidPhoto => 'Użyj obrazu JPEG, PNG lub WebP poniżej 10 MB.';
 
   @override
-  String get podReasonRequired => 'Wybierz powód , lub napisać 3AM 300 cecha .';
+  String get podReasonRequired => 'Wybierz powód, lub napisać 3AM 300 cecha.';
 
   @override
   String get podCode => 'Uzupełniony zweryfikowanym kodem';
 
   @override
   String get podFallback =>
-      'Ukończenie zdjęcia bez kodu . Potrzebuje przeglądu .';
+      'Ukończenie zdjęcia bez kodu. Potrzebuje przeglądu.';
 
   @override
   String get podUnknown => 'Nie zarejestrowano zweryfikowanego dowodu';
@@ -11566,39 +11553,39 @@ class AppLocalizationsPl extends AppLocalizations {
   String get podViewPhoto => 'Zobacz zdjęcie dostawy';
 
   @override
-  String get podReadError => 'Dowód dostawy jest niedostępny . Odwrót .';
+  String get podReadError => 'Dowód dostawy jest niedostępny. Odwrót.';
 
   @override
   String get podPhotoError =>
-      'Nie można załadować zdjęcia . Zamknij i otwórz jeszcze raz .';
+      'Nie można załadować zdjęcia. Zamknij i otwórz jeszcze raz.';
 
   @override
   String get podCustomerDone => 'Dostarczone ze zdjęciem potwierdzającym';
 
   @override
   String get podCameraDenied =>
-      'Zezwalaj na dostęp do aparatu w ustawieniach urządzenia , a następnie spróbuj ponownie .';
+      'Zezwalaj na dostęp do aparatu w ustawieniach urządzenia, a następnie spróbuj ponownie.';
 
   @override
   String get podWrongState =>
-      'Ta dostawa nie jest już w postępie . Wracaj i odśwież się .';
+      'Ta dostawa nie jest już w postępie. Wracaj i odśwież się.';
 
   @override
   String get podNotAssigned =>
-      'Ta przesyłka nie jest wam przydzielona . Wracaj i odśwież się .';
+      'Ta przesyłka nie jest wam przydzielona. Wracaj i odśwież się.';
 
   @override
   String get podDisabledHint =>
-      'Zrób zdjęcie i wybierz powód , aby umożliwić ukończenie .';
+      'Zrób zdjęcie i wybierz powód, aby umożliwić ukończenie.';
 
   @override
-  String get adminOwnerOnly => 'Tylko właściciel konta może to zrobić teraz .';
+  String get adminOwnerOnly => 'Tylko właściciel konta może to zrobić teraz.';
 
   @override
   String get walletTitle => 'Prowizja';
 
   @override
-  String get walletOwed => 'Jesteś winien platformie .';
+  String get walletOwed => 'Jesteś winien platformie.';
 
   @override
   String get walletAvailable => 'Dostępne';
@@ -11607,15 +11594,15 @@ class AppLocalizationsPl extends AppLocalizations {
   String get walletAvailableUnknown => 'Dotychczas niedostępny';
 
   @override
-  String get walletDues => 'Jesteś winien .';
+  String get walletDues => 'Jesteś winien.';
 
   @override
   String walletDuesLine(String amount) {
-    return 'Jesteś winien . $amount';
+    return 'Masz do zapłaty $amount';
   }
 
   @override
-  String get walletDuesUnknown => 'Jeszcze nie ostateczna .';
+  String get walletDuesUnknown => 'Jeszcze nie ostateczna.';
 
   @override
   String get walletCompensations => 'Wynagrodzenia';
@@ -11627,19 +11614,19 @@ class AppLocalizationsPl extends AppLocalizations {
   String get walletCredit => 'Twoja zasługa';
 
   @override
-  String get walletSettled => 'Konto jest jasne .';
+  String get walletSettled => 'Konto jest jasne.';
 
   @override
   String get walletStateGrace =>
-      'Zapłać w okresie karencji , aby kontynuować przyjmowanie zamówień .';
+      'Zapłać w okresie karencji, aby kontynuować przyjmowanie zamówień.';
 
   @override
   String get walletStateWarning =>
-      'Twój sklep wkrótce się zamknie , chyba że będziesz na górze .';
+      'Twój sklep wkrótce się zamknie, chyba że będziesz na górze.';
 
   @override
   String get walletStateLocked =>
-      'Twój sklep jest zamknięty na nowe zamówienia , dopóki nie będziesz na szczycie . Rozkazy , które już są w toku , nadal będą kończyć się .';
+      'Twój sklep jest zamknięty na nowe zamówienia, dopóki nie będziesz na szczycie. Rozkazy, które już są w toku, nadal będą kończyć się.';
 
   @override
   String walletGraceEnds(String date) {
@@ -11648,19 +11635,19 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String walletDebtCap(String amount) {
-    return 'Zamyka się automatycznie w $amount należne';
+    return 'Zamyka się automatycznie przy zadłużeniu $amount';
   }
 
   @override
-  String get walletTopupAction => 'Wysłałem list gończy .';
+  String get walletTopupAction => 'Wysłałem list gończy.';
 
   @override
   String get walletTopupHelp =>
-      'Wyślij kwotę do platformy , a następnie powiedz nam kwotę i referencji transferu . Platforma to sprawdza i przypisuje do twojego konta .';
+      'Wyślij kwotę do platformy, a następnie powiedz nam kwotę i referencji transferu. Platforma to sprawdza i przypisuje do twojego konta.';
 
   @override
   String get walletTopupHelpNoDestination =>
-      'Już wysłałeś top- up ? Proszę podać kwotę i adres przelewu . Platforma to sprawdza i przypisuje do twojego konta . Wyślij nowe dodatki dopiero po wyświetleniu szczegółów płatności .';
+      'Już wysłałeś top- up? Proszę podać kwotę i adres przelewu. Platforma to sprawdza i przypisuje do twojego konta. Wyślij nowe dodatki dopiero po wyświetleniu szczegółów płatności.';
 
   @override
   String get walletTopupAmount => 'Kwota';
@@ -11670,7 +11657,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get walletTopupSent =>
-      'Żądanie dot- up sent . Zostanie to zapisane po przeglądzie .';
+      'Żądanie dot- up sent. Zostanie to zapisane po przeglądzie.';
 
   @override
   String get walletTopupPending => 'Oczekiwanie na przegląd';
@@ -11685,8 +11672,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get commissionTopupsTitle => 'Uzupełnienie Prowizji';
 
   @override
-  String get commissionTopupsEmpty =>
-      'Nie ma tu żadnych dodatkowych prowizji .';
+  String get commissionTopupsEmpty => 'Nie ma tu żadnych dodatkowych prowizji.';
 
   @override
   String get commissionTopupApproveTitle => 'Uzupełnienie zatwierdzenia';
@@ -11696,7 +11682,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String commissionTopupRequestedLine(Object amount, Object symbol) {
-    return 'Zażądano : $amount $symbol';
+    return 'Zażądano: $amount $symbol';
   }
 
   @override
@@ -11715,7 +11701,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String commissionTopupReasonLine(Object reason) {
-    return 'Notatka : $reason';
+    return 'Notatka: $reason';
   }
 
   @override
@@ -11763,21 +11749,21 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get commissionTopupCreditTooHigh =>
-      'Kredyt nie może być więcej niż żądana kwota .';
+      'Kredyt nie może być więcej niż żądana kwota.';
 
   @override
   String get commissionTopupErrInvalidAmount =>
-      'Ta kwota nie jest ważna . Sprawdź i spróbuj jeszcze raz .';
+      'Ta kwota nie jest ważna. Sprawdź i spróbuj jeszcze raz.';
 
   @override
-  String get commissionTopupErrReasonRequired => 'Najpierw dodaj powód .';
+  String get commissionTopupErrReasonRequired => 'Najpierw dodaj powód.';
 
   @override
   String get commissionTopupErrInvalidProof =>
-      'Zrzut ekranu odpowiedzi nie mógł zostać zweryfikowany . Przyłącz to jeszcze raz .';
+      'Zrzut ekranu odpowiedzi nie mógł zostać zweryfikowany. Przyłącz to jeszcze raz.';
 
   @override
-  String get commissionTopupErrForbidden => 'Nie możesz przejrzeć tej prośby .';
+  String get commissionTopupErrForbidden => 'Nie możesz przejrzeć tej prośby.';
 
   @override
   String get commissionTopupReplyView => 'Wyświetl odpowiedź';
@@ -11790,36 +11776,36 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String commissionTopupConfirmShop(Object name) {
-    return 'Przechowywanie : $name';
+    return 'Przechowywanie: $name';
   }
 
   @override
   String commissionTopupConfirmRef(Object reference) {
-    return 'Reference : $reference';
+    return 'Referencja: $reference';
   }
 
   @override
   String commissionTopupConfirmRequested(Object requested, Object symbol) {
-    return 'Zażądano : $requested $symbol';
+    return 'Zażądano: $requested $symbol';
   }
 
   @override
   String commissionTopupConfirmCredit(Object credited, Object symbol) {
-    return 'Kredyt dla magazynu : $credited $symbol';
+    return 'Kredyt dla magazynu: $credited $symbol';
   }
 
   @override
   String commissionTopupConfirmCreditLower(Object credited, Object symbol) {
-    return 'Kredyt dla magazynu : $credited $symbol Mniej niż na żądanie )';
+    return 'Kredyt dla magazynu: $credited $symbol Mniej niż na żądanie )';
   }
 
   @override
   String get commissionTopupConfirmRejectNote =>
-      'To uzupełnienie zostanie odrzucone .';
+      'To uzupełnienie zostanie odrzucone.';
 
   @override
   String get commissionTopupProofFailed =>
-      'Nie mogłem otworzyć dowodu . Spróbuj jeszcze raz .';
+      'Nie mogłem otworzyć dowodu. Spróbuj jeszcze raz.';
 
   @override
   String commissionTopupFailed(Object code) {
@@ -11836,7 +11822,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String walletTopupReason(Object reason) {
-    return 'Notatka : $reason';
+    return 'Notatka: $reason';
   }
 
   @override
@@ -11868,62 +11854,62 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get walletLocked =>
-      'Twój sklep jest zamknięty , ponieważ konto prowizji jest przekroczone .';
+      'Twój sklep jest zamknięty, ponieważ konto prowizji jest przekroczone.';
 
   @override
-  String get walletDebt => 'Wyczyść swoje konto prowizji przed zmianą tego .';
+  String get walletDebt => 'Wyczyść swoje konto prowizji przed zmianą tego.';
 
   @override
-  String get handoffConfirm => 'Przekazałem opłatę za dostawę .';
+  String get handoffConfirm => 'Przekazałem opłatę za dostawę.';
 
   @override
-  String get handoffConfirmDriver => 'Otrzymałem opłatę za dostawę .';
+  String get handoffConfirmDriver => 'Otrzymałem opłatę za dostawę.';
 
   @override
   String get handoffConfirmBody =>
-      'Potwierdź tylko wtedy , gdy pieniądze się zmieniły .';
+      'Potwierdź tylko wtedy, gdy pieniądze się zmieniły.';
 
   @override
   String get handoffComplain => 'Zgłoś problem';
 
   @override
-  String get handoffReasonHint => 'Co poszło nie tak ?';
+  String get handoffReasonHint => 'Co poszło nie tak?';
 
   @override
   String get handoffDone => 'Uratowana';
 
   @override
-  String get handoffComplaintSent => 'Raport przesłany do platformy .';
+  String get handoffComplaintSent => 'Raport przesłany do platformy.';
 
   @override
-  String get handoffUnderReview => 'Raport sent . Platforma to przegląda .';
+  String get handoffUnderReview => 'Raport sent. Platforma to przegląda.';
 
   @override
   String get handoffWaitingOther =>
-      'Potwierdziłeś . Czekam na potwierdzenie drugiej strony .';
+      'Potwierdziłeś. Czekam na potwierdzenie drugiej strony.';
 
   @override
   String get handoffAwaitDriver =>
-      'Czekam na ciebie : potwierdź , gdy kupiec zapłaci ci za dostawę .';
+      'Czekam na ciebie: potwierdź, gdy kupiec zapłaci ci za dostawę.';
 
   @override
   String get handoffAwaitMerchant =>
-      'Czekając na Ciebie : potwierdzić po zapłaceniu kierowcy opłaty dostawczej .';
+      'Czekając na Ciebie: potwierdzić po zapłaceniu kierowcy opłaty dostawczej.';
 
   @override
   String get handoffLoadFailed =>
-      'Nie można wczytać potwierdzenia opłat dostawczych .';
+      'Nie można wczytać potwierdzenia opłat dostawczych.';
 
   @override
   String get handoffErrNotFound =>
-      'Ten zapis opłat za dostawę nie został znaleziony .';
+      'Ten zapis opłat za dostawę nie został znaleziony.';
 
   @override
   String get handoffErrState =>
-      'Ten zapis opłat za dostawę już się zmienił . Pokazuje najnowszy stan .';
+      'Ten zapis opłat za dostawę już się zmienił. Pokazuje najnowszy stan.';
 
   @override
-  String get handoffReasonShort => 'Co najmniej 3 cechy .';
+  String get handoffReasonShort => 'Co najmniej 3 cechy.';
 
   @override
   String handoffShopLabel(String shop) {
@@ -11932,21 +11918,21 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get handoffScopeUnknown =>
-      'Potwierdzenia opłat za dostawę są aktualizowane . Odwrót za chwilę .';
+      'Potwierdzenia opłat za dostawę są aktualizowane. Odwrót za chwilę.';
 
   @override
   String get walletAmountInvalid =>
-      'Wpisać kwotę powyżej zera , np. 200 lub 150.50 .';
+      'Wpisać kwotę powyżej zera, np. 200 lub 150.50.';
 
   @override
   String get walletErrPending =>
-      'Masz już kilka dodatkowych żądań czekania . Najpierw czekaj na recenzję .';
+      'Masz już kilka dodatkowych żądań czekania. Najpierw czekaj na recenzję.';
 
   @override
-  String get walletErrProof => 'Załączony dowód nie jest ważny .';
+  String get walletErrProof => 'Załączony dowód nie jest ważny.';
 
   @override
-  String get walletErrNoMerchant => 'Nie znaleziono sklepu dla tego konta .';
+  String get walletErrNoMerchant => 'Nie znaleziono sklepu dla tego konta.';
 
   @override
   String get walletAccountInstapay => 'InstaPay';
@@ -11956,11 +11942,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get walletAccountsUnavailable =>
-      'Szczegóły płatności niedostępne . Pociągnij do odświeżenia .';
+      'Szczegóły płatności niedostępne. Pociągnij do odświeżenia.';
 
   @override
   String get walletErrKeyStore =>
-      'Nie można bezpiecznie zapisać tej prośby na tym urządzeniu , więc nic nie było sentymentalne . Uwolnij trochę zapasów i spróbuj jeszcze raz .';
+      'Nie można bezpiecznie zapisać tej prośby na tym urządzeniu, więc nic nie było sentymentalne. Uwolnij trochę zapasów i spróbuj jeszcze raz.';
 
   @override
   String get walletPayeeCopy => 'Kopiuj';
@@ -11970,7 +11956,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get walletGraceNeutral =>
-      'Zapłać tyle , ile jesteś winien , żeby mieć otwarty sklep .';
+      'Zapłać tyle, ile jesteś winien, żeby mieć otwarty sklep.';
 
   @override
   String get merchantRemoved => 'Usunął kupca';
@@ -11979,18 +11965,18 @@ class AppLocalizationsPl extends AppLocalizations {
   String get complaintDelete => 'Usuń skargę';
 
   @override
-  String get complaintDeleteConfirmTitle => 'Usunąć ten zarzut ?';
+  String get complaintDeleteConfirmTitle => 'Usunąć ten zarzut?';
 
   @override
   String get complaintDeleteConfirmBody =>
-      'Skarga i jej powiadomienia zostaną usunięte na dobre . Połączony czat lub sankcje stays , ale nie jest już związane z .';
+      'Skarga i jej powiadomienia zostaną usunięte na dobre. Połączony czat lub sankcje stays, ale nie jest już związane z.';
 
   @override
   String get complaintDeleted => 'Skarga skreślona';
 
   @override
   String get complaintDeleteFailed =>
-      'Nie można usunąć skargi . Proszę spróbować jeszcze raz .';
+      'Nie można usunąć skargi. Proszę spróbować jeszcze raz.';
 
   @override
   String get complaintStatusSaved => 'Aktualizacja statusu';
@@ -12000,14 +11986,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get complaintDeleteNoPermission =>
-      'Nie masz pozwolenia na usunięcie tej skargi .';
+      'Nie masz pozwolenia na usunięcie tej skargi.';
 
   @override
   String get complaintDecisionLabel => 'Decyzja dla klienta';
 
   @override
   String get complaintDecisionHint =>
-      'Klient widzi ten tekst . Wewnętrzne notatki admin pozostają prywatne .';
+      'Klient widzi ten tekst. Wewnętrzne notatki admin pozostają prywatne.';
 
   @override
   String get complaintResolutionNote => 'Rozdzielczość';
@@ -12020,13 +12006,13 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get myRolesExplain =>
-      'Możesz użyć Delwaqty w więcej niż jeden sposób z tym samym loginem . Aby przełączyć , otworzyć drugi Delwaqty aplikacja i zaloguj się z tym samym rachunkiem .';
+      'Możesz użyć Delwaqty w więcej niż jeden sposób z tym samym loginem. Aby przełączyć, otworzyć drugi Delwaqty aplikacja i zaloguj się z tym samym rachunkiem.';
 
   @override
-  String get myRolesSignInWith => 'Zaloguj się wraz z :';
+  String get myRolesSignInWith => 'Zaloguj się wraz z:';
 
   @override
-  String get myRolesMainAccount => 'To twoje główne konto .';
+  String get myRolesMainAccount => 'To twoje główne konto.';
 
   @override
   String myRolesOpenApp(String app) {
@@ -12044,11 +12030,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String myRolesOpenAppStore(String app) {
-    return 'Otwórz $app app . Twoja deska rozdzielcza jest tam .';
+    return 'Otwórz $app app. Twoja deska rozdzielcza jest tam.';
   }
 
   @override
-  String get permMemberView => 'Patrz : członkowie';
+  String get permMemberView => 'Patrz: członkowie';
 
   @override
   String get permMemberViewTimeline => 'Zobacz historię członków';
@@ -12084,7 +12070,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get permMemberDelete => 'Usuń członków';
 
   @override
-  String get permOrderView => 'Patrz : zamówienia';
+  String get permOrderView => 'Patrz: zamówienia';
 
   @override
   String get permOrderManage => 'Zarządzanie zleceniami';
@@ -12177,7 +12163,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get permAdminRegionAssign => 'Ustaw obszary admin';
 
   @override
-  String get permAdminSupervisorAssign => 'Ustaw , do kogo zgłaszają się admin';
+  String get permAdminSupervisorAssign => 'Ustaw, do kogo zgłaszają się admin';
 
   @override
   String get permAdminSuspend => 'Zawieszanie admin';
@@ -12195,7 +12181,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get permSettingsEdit => 'Zmień ustawienia';
 
   @override
-  String get permVerificationGrant => 'Podaj zweryfikowaną odznakę .';
+  String get permVerificationGrant => 'Podaj zweryfikowaną odznakę.';
 
   @override
   String get permGroupMembers => 'Członkowie';
@@ -12226,33 +12212,33 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String permGroupCount(int granted, int total) {
-    return '$granted z $total dnia';
+    return '$granted z $total włączonych';
   }
 
   @override
   String get permOwnerOnlyHint =>
-      'Niektóre uprawnienia do płatności , banki , skreślenia , zarządzania administracją i inne ) mogą być zmienione tylko przez właściciela konta .';
+      'Niektóre uprawnienia do płatności, banki, skreślenia, zarządzania administracją i inne ) mogą być zmienione tylko przez właściciela konta.';
 
   @override
   String get permNeedAreaFirst =>
-      'Wybierz najpierw ten obszar administracyjny , a następnie spróbuj ponownie .';
+      'Wybierz najpierw ten obszar administracyjny, a następnie spróbuj ponownie.';
 
   @override
   String get permNothingToRevoke =>
-      'Nie możesz usunąć tego pozwolenia . Właściciel to ustawił , albo jest poza twoim obszarem .';
+      'Nie możesz usunąć tego pozwolenia. Właściciel to ustawił, albo jest poza twoim obszarem.';
 
   @override
-  String get permNotHeld => 'Możesz tylko dać pozwolenie , że masz siebie .';
+  String get permNotHeld => 'Możesz tylko dać pozwolenie, że masz siebie.';
 
   @override
-  String get permAreaOutOfScope => 'Ten obszar jest poza twoim obszarem .';
+  String get permAreaOutOfScope => 'Ten obszar jest poza twoim obszarem.';
 
   @override
-  String get permNotYourAdmin => 'Ten admin nie jest pod tobą .';
+  String get permNotYourAdmin => 'Ten admin nie jest pod tobą.';
 
   @override
   String permPartialFail(int count, String names) {
-    return 'Rola została zbawiona , ale $count zmiany pozwoleń nie przechodziły przez : $names.';
+    return 'Rola została zbawiona, ale $count zmiany pozwoleń nie przechodziły przez: $names.';
   }
 
   @override
@@ -12271,22 +12257,22 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get permLockedReason =>
-      'Tylko właściciel konta może zmienić to pozwolenie .';
+      'Tylko właściciel konta może zmienić to pozwolenie.';
 
   @override
   String get permSearchEmpty =>
-      'Żadne pozwolenie nie pasuje do twojego przeszukania .';
+      'Żadne pozwolenie nie pasuje do twojego przeszukania.';
 
   @override
-  String get permConfirmTitle => 'Dasz mi to pozwolenie ?';
+  String get permConfirmTitle => 'Dasz mi to pozwolenie?';
 
   @override
   String permConfirmBody(String name) {
-    return 'Zawiadomienie${name}Zapewnia dostęp do pieniędzy lub do zarządzania innymi administracjami. Jesteś pewien ?';
+    return 'Zawiadomienie${name}Zapewnia dostęp do pieniędzy lub do zarządzania innymi administracjami. Jesteś pewien?';
   }
 
   @override
-  String get permConfirmYes => 'Tak , daj to .';
+  String get permConfirmYes => 'Tak, daj to.';
 
   @override
   String permGroupAllLocked(int locked) {
@@ -12295,7 +12281,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get permDifferentScope =>
-      'Zezwolenie to istnieje już dla tego administratora w innym obszarze . Najpierw ją usuń .';
+      'Zezwolenie to istnieje już dla tego administratora w innym obszarze. Najpierw ją usuń.';
 
   @override
   String get permStateOnOwnerOnly => 'Tylko na · właściciela';
@@ -12308,13 +12294,13 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get idVerificationNoneSubtitle =>
-      'Zrób zdjęcie swojego dowodu i wyślij go .';
+      'Zrób zdjęcie swojego dowodu i wyślij go.';
 
   @override
   String get idVerificationPending => 'W trakcie przeglądu';
 
   @override
-  String get idVerificationPendingSubtitle => 'Przeanalizuj swoją prośbę .';
+  String get idVerificationPendingSubtitle => 'Przeanalizuj swoją prośbę.';
 
   @override
   String get idVerificationVerified => 'Zweryfikowane';
@@ -12327,12 +12313,12 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String idVerificationRejectedReason(String reason) {
-    return 'Odrzucone : $reason';
+    return 'Odrzucone: $reason';
   }
 
   @override
   String get idVerificationSheetIntro =>
-      'Zrób zdjęcie swojego krajowego identyfikatora , a twoje konto zostanie zweryfikowane .';
+      'Zrób zdjęcie swojego krajowego identyfikatora, a twoje konto zostanie zweryfikowane.';
 
   @override
   String get idVerificationPickPhoto => 'Fotografuj identyfikator';
@@ -12352,7 +12338,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get idVerificationSuccessBody =>
-      'Przejrzymy zdjęcie i oddzwonimy do ciebie .';
+      'Przejrzymy zdjęcie i oddzwonimy do ciebie.';
 
   @override
   String get idVerificationAlreadyPending =>
@@ -12360,19 +12346,19 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get idVerificationAlreadyVerified =>
-      'Twoje konto jest już zweryfikowane .';
+      'Twoje konto jest już zweryfikowane.';
 
   @override
   String get idVerificationSubmitFailed =>
-      'Prośba nie przeszła . Spróbuj jeszcze raz';
+      'Prośba nie przeszła. Spróbuj jeszcze raz';
 
   @override
   String get idVerificationUnsupportedType =>
-      'Ten typ pliku jest wspierany . Wybierz zdjęcie';
+      'Ten typ pliku jest wspierany. Wybierz zdjęcie';
 
   @override
   String get idVerificationTooLarge =>
-      'Plik jest zbyt duży . Musi być 10 MB lub mniej';
+      'Plik jest zbyt duży. Musi być 10 MB lub mniej';
 
   @override
   String get workRequestsTabApplications => 'Wnioski';
@@ -12384,21 +12370,21 @@ class AppLocalizationsPl extends AppLocalizations {
   String get idVerificationsEmpty => 'Brak wniosków o weryfikację';
 
   @override
-  String get idVerificationRejectReasonHint => 'Napisz tu powód odrzucenia .';
+  String get idVerificationRejectReasonHint => 'Napisz tu powód odrzucenia.';
 
   @override
   String get idVerificationReasonShownToCustomer => 'Klient zobaczy ten powód';
 
   @override
   String get driverNotOperational =>
-      'Twoje konto nie może teraz dokonywać dostaw . Skontaktuj się ze wsparciem .';
+      'Twoje konto nie może teraz dokonywać dostaw. Skontaktuj się ze wsparciem.';
 
   @override
   String get rolesMatrixTitle => 'Role i uprawnienia';
 
   @override
   String get rolesMatrixIntro =>
-      'Właściciel ma każde pozwolenie . Inni administratorzy posiadają domyślny zestaw dla własnego poziomu w obrębie własnego regionu i branch. plus niezależnie od tego , kto jest właścicielem lub jego nadzorcą grantów . Domyślne różnice między poziomami : admin wsi otrzymuje zamówienia w swojej miejscowości , centrum lub zarządzają administracją zestaw operacyjny , więc domyślna kolumna jest dla własnego poziomu . Zaprzeczenie właściciela usuwa pozwolenie nawet wtedy , gdy wartość domyślna go daje , a dotacja nie oczyszcza zaprzeczenia . Serwer wymusza to wszystko ; ta strona pokazuje tylko to .';
+      'Właściciel ma każde pozwolenie. Inni administratorzy posiadają domyślny zestaw dla własnego poziomu w obrębie własnego regionu i branch. plus niezależnie od tego, kto jest właścicielem lub jego nadzorcą grantów. Domyślne różnice między poziomami: admin wsi otrzymuje zamówienia w swojej miejscowości, centrum lub zarządzają administracją zestaw operacyjny, więc domyślna kolumna jest dla własnego poziomu. Zaprzeczenie właściciela usuwa pozwolenie nawet wtedy, gdy wartość domyślna go daje, a dotacja nie oczyszcza zaprzeczenia. Serwer wymusza to wszystko; ta strona pokazuje tylko to.';
 
   @override
   String get rolesMatrixColPermission => 'Zezwolenie';
@@ -12410,43 +12396,43 @@ class AppLocalizationsPl extends AppLocalizations {
   String get rolesMatrixColAdmin => 'Domyślnie dla Twojego poziomu';
 
   @override
-  String get rolesMatrixColGrant => 'Kto może to przyznać ?';
+  String get rolesMatrixColGrant => 'Kto może to przyznać?';
 
   @override
-  String get rolesMatrixColYouHold => 'Trzymaj się .';
+  String get rolesMatrixColYouHold => 'Trzymaj się.';
 
   @override
-  String get rolesMatrixYouHoldYes => 'Tak .';
+  String get rolesMatrixYouHoldYes => 'Tak.';
 
   @override
-  String get rolesMatrixYouHoldNo => 'Nie .';
+  String get rolesMatrixYouHoldNo => 'Nie.';
 
   @override
   String get rolesMatrixYouHoldFailed =>
-      'Twoje własne uprawnienia nie mogły być odczytane , więc kolumna pokazująca to , co trzymasz jest hiddenem .';
+      'Twoje własne uprawnienia nie mogły być odczytane, więc kolumna pokazująca to, co trzymasz jest hiddenem.';
 
   @override
   String get permissionReachMemberChanged =>
-      'Członek zmienił się , gdy to było otwarte , więc nic się nie zmieniło . Otwórz go jeszcze raz dla członka , którego masz na myśli .';
+      'Członek zmienił się, gdy to było otwarte, więc nic się nie zmieniło. Otwórz go jeszcze raz dla członka, którego masz na myśli.';
 
   @override
   String get permissionReachReplaceEverywhere =>
-      'Niniejsze zezwolenie ma obecnie zastosowanie wszędzie . Dodanie regionu zastępuje to : admin trzyma go tylko w tym regionie , nie wszędzie .';
+      'Niniejsze zezwolenie ma obecnie zastosowanie wszędzie. Dodanie regionu zastępuje to: admin trzyma go tylko w tym regionie, nie wszędzie.';
 
   @override
   String get permissionReachReplaceFailedRestored =>
-      'Obwód grantu upadł , więc wszędzie granty zostały odłożone z powrotem . Nic się nie zmieniło .';
+      'Obwód grantu upadł, więc wszędzie granty zostały odłożone z powrotem. Nic się nie zmieniło.';
 
   @override
   String get permissionReachReplaceFailedLost =>
-      'Dotacja regionalna nie powiodła się , a dotacja wszędzie nie mogła zostać zwrócona . Ten admin stracił uprawnienia ; daj go jeszcze raz .';
+      'Dotacja regionalna nie powiodła się, a dotacja wszędzie nie mogła zostać zwrócona. Ten admin stracił uprawnienia; daj go jeszcze raz.';
 
   @override
   String get permissionReachChanged =>
-      'Te granty się zmieniły , więc nic nie zostało usunięte . Sprawdź listę i potwierdź ponownie .';
+      'Te granty się zmieniły, więc nic nie zostało usunięte. Sprawdź listę i potwierdź ponownie.';
 
   @override
-  String get rolesMatrixYes => 'Tak .';
+  String get rolesMatrixYes => 'Tak.';
 
   @override
   String get rolesMatrixIfGranted => 'Tylko w przypadku przyznania';
@@ -12459,7 +12445,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get rolesMatrixLoadFailed =>
-      'Nie można wczytać tabeli uprawnień . Spróbuj jeszcze raz .';
+      'Nie można wczytać tabeli uprawnień. Spróbuj jeszcze raz.';
 
   @override
   String get extraRolesTitle => 'Dodatkowe role aplikacji';
@@ -12474,14 +12460,14 @@ class AppLocalizationsPl extends AppLocalizations {
   String get extraRoleDelivery => 'Kurier dostawy';
 
   @override
-  String get extraRoleProvider => '( Dz.U. L 298 z 26.10.2012 , s. 1 ) .';
+  String get extraRoleProvider => '( Dz.U. L 298 z 26.10.2012, s. 1 ).';
 
   @override
-  String get extraRoleRemoveTitle => 'Usunąć tę rolkę ?';
+  String get extraRoleRemoveTitle => 'Usunąć tę rolkę?';
 
   @override
   String get extraRoleRemoveBody =>
-      'Członek nie będzie już w stanie przejść do tej kwestii .';
+      'Członek nie będzie już w stanie przejść do tej kwestii.';
 
   @override
   String get extraRoleAdded => 'Dodana rola';
@@ -12494,7 +12480,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get permAdminCreateNotGranted =>
-      'Właściciel musi dać ci pozwolenie na stworzenie najpierw adminsów .';
+      'Właściciel musi dać ci pozwolenie na stworzenie najpierw adminsów.';
 
   @override
   String get capEditorOpen => 'Role i możliwości';
@@ -12510,15 +12496,15 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get capEditorDefaultNote =>
-      'Możliwości , które pochodzą z roli admin domyślnie są wyświetlane jako na i nie można wyłączyć tutaj .';
+      'Możliwości, które pochodzą z roli admin domyślnie są wyświetlane jako na i nie można wyłączyć tutaj.';
 
   @override
   String get capEditorNotAdmin =>
-      'Ten członek nie jest jeszcze administratorem . Najpierw zrób z nich admina , a potem udziel im Kapabilii .';
+      'Ten członek nie jest jeszcze administratorem. Najpierw zrób z nich admina, a potem udziel im Kapabilii.';
 
   @override
   String get capEditorNoAccess =>
-      'Nie możesz zobaczyć tego członka Capabilities .';
+      'Nie możesz zobaczyć tego członka Capabilities.';
 
   @override
   String get capEditorLoadFailedTitle =>
@@ -12526,11 +12512,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get capEditorLoadFailedBody =>
-      'Sprawdź połączenie i spróbuj ponownie .';
+      'Sprawdź połączenie i spróbuj ponownie.';
 
   @override
   String capEditorScopeArea(String area) {
-    return 'Zmiany mają zastosowanie do : $area';
+    return 'Zmiany mają zastosowanie do: $area';
   }
 
   @override
@@ -12552,7 +12538,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String capEditorPartial(int failed, int total) {
-    return '$failed z $total zmiany zostały zmienione . Reszta została ocalona .';
+    return '$failed z $total zmian zostało odrzuconych. Reszta została zapisana.';
   }
 
   @override
@@ -12561,13 +12547,13 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get capEditorLeaveTitle => 'Odejść bez oszczędzania ?';
+  String get capEditorLeaveTitle => 'Odejść bez oszczędzania?';
 
   @override
-  String get capEditorLeaveBody => 'Twoje niezapisane zmiany będą stracone .';
+  String get capEditorLeaveBody => 'Twoje niezapisane zmiany będą stracone.';
 
   @override
-  String get capEditorLeaveYes => 'Wyjdź .';
+  String get capEditorLeaveYes => 'Wyjdź.';
 
   @override
   String get capEditorStateDefault => 'Domyślnie';
@@ -12576,7 +12562,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get storeShareTitle => 'Podziel się sklepem';
 
   @override
-  String get storeShareScan => 'Przeskanuj kod , aby otworzyć sklep w Delwaqty';
+  String get storeShareScan => 'Przeskanuj kod, aby otworzyć sklep w Delwaqty';
 
   @override
   String get storeShareCopyLink => 'Kopiuj odnośnik';
@@ -12588,10 +12574,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get acceptDeliveries => 'Akceptuj dostawy';
 
   @override
-  String get acceptingDeliveries => 'Akceptujesz nowe dostawy .';
+  String get acceptingDeliveries => 'Akceptujesz nowe dostawy.';
 
   @override
-  String get notAcceptingDeliveries => 'Nie akceptujesz nowych dostaw .';
+  String get notAcceptingDeliveries => 'Nie akceptujesz nowych dostaw.';
 
   @override
   String get driverApplicationTitle => 'Wniosek o kierowcę';
@@ -12610,21 +12596,20 @@ class AppLocalizationsPl extends AppLocalizations {
   String get duplicateIdentityBanner => 'Możliwy duplikat kuriera';
 
   @override
-  String get duplicatePhoneMatches => 'Inny kurier ma ten sam numer telefonu .';
+  String get duplicatePhoneMatches => 'Inny kurier ma ten sam numer telefonu.';
 
   @override
   String get duplicateNationalIdMatches =>
-      'Inny kurier ma ten sam krajowy identyfikator .';
+      'Inny kurier ma ten sam krajowy identyfikator.';
 
   @override
   String get identityReviewTitle => 'Tożsamość przeglądu';
 
   @override
-  String get nationalIdHint => '14 cyfr , napisanych ze zdjęcia';
+  String get nationalIdHint => '14 cyfr, napisanych ze zdjęcia';
 
   @override
-  String get nationalIdInvalid =>
-      'Krajowy identyfikator musi wynosić 14 cyfr .';
+  String get nationalIdInvalid => 'Krajowy identyfikator musi wynosić 14 cyfr.';
 
   @override
   String get nationalIdRequired =>
@@ -12635,11 +12620,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get duplicateNationalId =>
-      'Ten krajowy dowód należy już do innego kuriera .';
+      'Ten krajowy dowód należy już do innego kuriera.';
 
   @override
   String get duplicateIdentity =>
-      'Inny kurier ma już ten telefon lub krajowy dowód tożsamości .';
+      'Inny kurier ma już ten telefon lub krajowy dowód tożsamości.';
 
   @override
   String get identityOnFile => 'Dokument tożsamości';
@@ -12680,7 +12665,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Do sprawdzenia tła wymagana jest notatka';
 
   @override
-  String get rejectReasonMissing => 'Powód jest wymagany , aby odrzucić';
+  String get rejectReasonMissing => 'Powód jest wymagany, aby odrzucić';
 
   @override
   String get insuranceExpires => 'Wygasa';
@@ -12689,16 +12674,16 @@ class AppLocalizationsPl extends AppLocalizations {
   String get insuranceExpired => 'Ubezpieczenie wygasło';
 
   @override
-  String get readyToApproveHint => 'Brak wymaganych dokumentów .';
+  String get readyToApproveHint => 'Brak wymaganych dokumentów.';
 
   @override
   String get activeVehicleRequired => 'Wymagany jest pojazd aktywny';
 
   @override
-  String get driverNotFound => 'Nie znaleziono kuriera .';
+  String get driverNotFound => 'Nie znaleziono kuriera.';
 
   @override
-  String get noPermission => 'Nie masz na to pozwolenia .';
+  String get noPermission => 'Nie masz na to pozwolenia.';
 
   @override
   String get backgroundStatusInvalid =>
@@ -12722,7 +12707,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get offersOnHold =>
-      'Dodaj numer telefonu lub odnowij dokument , aby włączyć oferty';
+      'Dodaj numer telefonu lub odnowij dokument, aby włączyć oferty';
 
   @override
   String get addPhoneNumber => 'Dodaj numer telefonu';
@@ -12749,94 +12734,94 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get customerRefusedBody =>
-      'Klient nie przyjmie zamówienia . Opłata za dostawę zostaje u nich , reszta jest nieskazitelna , a platforma płaci za dostawę .';
+      'Klient nie przyjmie zamówienia. Opłata za dostawę zostaje u nich, reszta jest nieskazitelna, a platforma płaci za dostawę.';
 
   @override
-  String get customerRefusedNoteHint => 'Uwaga Precyzyjna , do 300 znaków )';
+  String get customerRefusedNoteHint => 'Uwaga Precyzyjna, do 300 znaków )';
 
   @override
   String get customerRefusedRecorded =>
-      'Zapisuj . Opłata za dostawę jest liczona dla Ciebie i platforma płaci .';
+      'Zapisuj. Opłata za dostawę jest liczona dla Ciebie i platforma płaci.';
 
   @override
   String get customerRefusedAlready =>
-      'Odmowa ta została już zgłoszona . Nic innego nie zostało zrobione .';
+      'Odmowa ta została już zgłoszona. Nic innego nie zostało zrobione.';
 
   @override
   String get customerRefusedFeeHeld =>
-      'Zgłoszono . Opłata za dostawę jest utrzymywana w oczekiwaniu na decyzję , więc nie jest ona policzona dla Ciebie jeszcze .';
+      'Zgłoszono. Opłata za dostawę jest utrzymywana w oczekiwaniu na decyzję, więc nie jest ona policzona dla Ciebie jeszcze.';
 
   @override
   String get customerRefusedDeliveryProven =>
-      'Klient skanował kod dostawy , więc zamówienie liczy się jako dostarczone . Odmowa nie może zostać zgłoszona .';
+      'Klient skanował kod dostawy, więc zamówienie liczy się jako dostarczone. Odmowa nie może zostać zgłoszona.';
 
   @override
   String get customerRefusedFailed =>
-      'Nie można nagrać odmownego . Spróbuj jeszcze raz .';
+      'Nie można nagrać odmownego. Spróbuj jeszcze raz.';
 
   @override
   String get insInsuranceIsStoppedRightNow =>
-      'Ubezpieczenie zostało natychmiast zatrzymane .';
+      'Ubezpieczenie zostało natychmiast zatrzymane.';
 
   @override
-  String get insTheAmountIsNotValid => 'Kwota nie jest ważna .';
+  String get insTheAmountIsNotValid => 'Kwota nie jest ważna.';
 
   @override
   String get insAddTheTransferScreenshotFirst =>
-      'Dodaj najpierw zrzut ekranu transferu .';
+      'Dodaj najpierw zrzut ekranu transferu.';
 
   @override
   String get insTheTransferImageWasNot =>
-      'Obraz transferu nie został zaakceptowany . Prześlij to jeszcze raz .';
+      'Obraz transferu nie został zaakceptowany. Prześlij to jeszcze raz.';
 
   @override
   String get insTheAmountIsBelowThe =>
-      'Kwota ta jest niższa od minimalnego ubezpieczenia .';
+      'Kwota ta jest niższa od minimalnego ubezpieczenia.';
 
   @override
   String get insYouHaveTooManyTop =>
-      'Masz zbyt wiele próśb o dopełnienie jeszcze pod przeglądem . Poczekaj , aż skończą .';
+      'Masz zbyt wiele próśb o dopełnienie jeszcze pod przeglądem. Poczekaj, aż skończą.';
 
   @override
-  String get insThereIsNoFreeBalance => 'Nie ma wolnej równowagi .';
+  String get insThereIsNoFreeBalance => 'Nie ma wolnej równowagi.';
 
   @override
   String get insYouAlreadyHaveASettlement =>
-      'Masz już wniosek o ugodę pod przeglądem .';
+      'Masz już wniosek o ugodę pod przeglądem.';
 
   @override
   String get insEnterTheAccountNumberThe =>
-      'Wpisz numer konta , na który powinny pójść pieniądze .';
+      'Wpisz numer konta, na który powinny pójść pieniądze.';
 
   @override
-  String get insTheTimeYouPickedHas => 'Czas , który wybrałeś już minął .';
+  String get insTheTimeYouPickedHas => 'Czas, który wybrałeś już minął.';
 
   @override
-  String get insTheHalfHourForEditing => 'Kończy się pół godziny edycji .';
+  String get insTheHalfHourForEditing => 'Kończy się pół godziny edycji.';
 
   @override
-  String get insThisOrderHasNoCaptain => 'Ten rozkaz nie ma jeszcze kuriera .';
+  String get insThisOrderHasNoCaptain => 'Ten rozkaz nie ma jeszcze kuriera.';
 
   @override
   String get insThisOrderIsInsideA =>
-      'To zamówienie jest w torbie . Zaakceptuj to ze scenariusza partii .';
+      'To zamówienie jest w torbie. Zaakceptuj to ze scenariusza partii.';
 
   @override
-  String get insNotAMerchant => 'To konto nie jest kupcem .';
+  String get insNotAMerchant => 'To konto nie jest kupcem.';
 
   @override
-  String get insNotACaptain => 'To konto nie jest kurierem .';
+  String get insNotACaptain => 'To konto nie jest kurierem.';
 
   @override
   String get insTheOrderChangedRefreshThe =>
-      'Rozkaz się zmienił . Odśwież scenariusz .';
+      'Rozkaz się zmienił. Odśwież scenariusz.';
 
   @override
   String get insSomethingWentWrongTryAgain =>
-      'Coś poszło nie tak . Spróbuj jeszcze raz .';
+      'Coś poszło nie tak. Spróbuj jeszcze raz.';
 
   @override
-  String get insCaptain => 'Kapitanie .';
+  String get insCaptain => 'Kapitanie.';
 
   @override
   String get insMerchant => 'Sprzedawca';
@@ -12858,11 +12843,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get insStoppedBalancesStillOut =>
-      'Ubezpieczenie zostaje zatrzymane , a saldo bilansowe może być nadal wycofywane poprzez uregulowanie )';
+      'Ubezpieczenie zostaje zatrzymane, a saldo bilansowe może być nadal wycofywane poprzez uregulowanie )';
 
   @override
   String insCaptainsMoneyEgpMerchantsMoney(String p1, String p2) {
-    return 'Captainspresentation money : $p1 EGP · MerchantsbehaveyMoney : $p2 EGP';
+    return 'Captainspresentation money: $p1 EGP · MerchantsbehaveyMoney: $p2 EGP';
   }
 
   @override
@@ -12870,7 +12855,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get insOnlyTheOwnerCanApprove =>
-      'Tylko właściciel może zatwierdzić top @-@ up .';
+      'Tylko właściciel może zatwierdzić top @-@ up.';
 
   @override
   String insPartyLine(String p1, String p2, String p3) {
@@ -12879,11 +12864,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String insReferenceNumber(String p1) {
-    return 'Numer referencyjny : $p1';
+    return 'Numer referencyjny: $p1';
   }
 
   @override
-  String get insTopUpApproved => 'Zatwierdzone .';
+  String get insTopUpApproved => 'Zatwierdzone.';
 
   @override
   String get insRejectTopUp => 'Wycofaj górną część';
@@ -12892,14 +12877,14 @@ class AppLocalizationsPl extends AppLocalizations {
   String get insReason => 'Powód';
 
   @override
-  String get insTopUpRejected => 'Odrzucone .';
+  String get insTopUpRejected => 'Odrzucone.';
 
   @override
   String get insSettlementRequests => 'Wnioski o rozrachunek';
 
   @override
   String insAccountRequestedTime(String p1, String p2) {
-    return 'Account : $p1\nWymagany czas : $p2';
+    return 'Konto: $p1\nŻądany czas: $p2';
   }
 
   @override
@@ -12907,10 +12892,10 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get insTransferTimeForExampleToday =>
-      'Czas transferu na przykład : dziś po południu modlitwy )';
+      'Czas transferu na przykład: dziś po południu modlitwy )';
 
   @override
-  String get insSettlementApproved => 'Uzgodniono ugodę .';
+  String get insSettlementApproved => 'Uzgodniono ugodę.';
 
   @override
   String get insPostponeSettlement => 'Rozliczenie odroczone';
@@ -12919,14 +12904,14 @@ class AppLocalizationsPl extends AppLocalizations {
   String get insReasonForPostponing => 'Powód odroczenia';
 
   @override
-  String get insSettlementPostponed => 'Odraczanie rozliczeń .';
+  String get insSettlementPostponed => 'Odraczanie rozliczeń.';
 
   @override
   String get insTransfersWaiting => 'Transfery oczekujące';
 
   @override
   String insAccountPromisedTime(String p1, String p2) {
-    return 'Account : $p1\nCzas obiecany : $p2';
+    return 'Konto: $p1\nObiecany czas: $p2';
   }
 
   @override
@@ -12936,7 +12921,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get insRejectTransfer => 'Odrzucenie transferu';
 
   @override
-  String get insTransferRejected => 'Transfer odrzucony .';
+  String get insTransferRejected => 'Transfer odrzucony.';
 
   @override
   String get insOrdersWithoutFullCover14 =>
@@ -12963,7 +12948,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String insStoppedYourBalanceIsEgp(String p1) {
-    return 'Zatrzymać się . Twoja równowaga jest $p1 EGP i można go wycofać';
+    return 'Zatrzymać się. Twoja równowaga jest $p1 EGP i można go wycofać';
   }
 
   @override
@@ -13008,35 +12993,35 @@ class AppLocalizationsPl extends AppLocalizations {
   String get insPostponed => 'Odkładane';
 
   @override
-  String get insEnterAValidAmount => 'Wprowadź poprawną kwotę .';
+  String get insEnterAValidAmount => 'Wprowadź poprawną kwotę.';
 
   @override
   String get insAttachTheTransferImageFirst =>
-      'Najpierw załącz obraz transferu .';
+      'Najpierw załącz obraz transferu.';
 
   @override
   String get insTheTopUpRequestWas =>
-      'Prośba o uzupełnienie została wysłuchana . Po przejrzeniu równowagi idzie w górę .';
+      'Prośba o uzupełnienie została wysłuchana. Po przejrzeniu równowagi idzie w górę.';
 
   @override
   String get insSettlementRequestTitle => 'Wniosek o rozrachunek';
 
   @override
   String insAmountLine(String p1) {
-    return 'Amount : $p1';
+    return 'Kwota: $p1';
   }
 
   @override
   String get insAccountNumberForTheTransfer => 'Numer rachunku dla transferu';
 
   @override
-  String get insNow => 'Teraz .';
+  String get insNow => 'Teraz.';
 
   @override
   String get insTomorrow => 'Jutro';
 
   @override
-  String get insAnotherDay => 'Kolejny dzień .';
+  String get insAnotherDay => 'Kolejny dzień.';
 
   @override
   String get insContinue => 'Kontynuuj';
@@ -13046,7 +13031,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String insTheMoneyWillBeSent(String p1) {
-    return 'Pieniądze zostaną wysłane dokładnie do tego numeru :\n$p1\nCzy to prawda ?';
+    return 'Pieniądze zostaną wysłane dokładnie do tego numeru:\n$p1\nCzy to prawda?';
   }
 
   @override
@@ -13054,18 +13039,18 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String insYouAreAskingToSettle(String p1) {
-    return 'Prosisz o ugodę . $p1. Po transferze masz okres karencji , aby uzupełnić ponownie , w przeciwnym razie konto przestaje .';
+    return 'Prosisz o ugodę. $p1. Po transferze masz okres karencji, aby uzupełnić ponownie, w przeciwnym razie konto przestaje.';
   }
 
   @override
   String get insTheSettlementRequestWasSent =>
-      'Wniosek o ugodę został rozpatrzony . Możesz edytować numer w ciągu pół godziny .';
+      'Wniosek o ugodę został rozpatrzony. Możesz edytować numer w ciągu pół godziny.';
 
   @override
-  String get insNo => 'Nie .';
+  String get insNo => 'Nie.';
 
   @override
-  String get insYes => 'Tak .';
+  String get insYes => 'Tak.';
 
   @override
   String get insEditAccountNumber => 'Edytuj numer konta';
@@ -13074,45 +13059,45 @@ class AppLocalizationsPl extends AppLocalizations {
   String get insSave => 'Zapisz';
 
   @override
-  String get insTheNumberWasUpdated => 'Numer został zaktualizowany .';
+  String get insTheNumberWasUpdated => 'Numer został zaktualizowany.';
 
   @override
   String get insThisServiceIsNotAvailable =>
-      'Usługa ta nie jest teraz dostępna .';
+      'Usługa ta nie jest teraz dostępna.';
 
   @override
   String get insStoppedBanner =>
-      'Ubezpieczenie zostało natychmiast zatrzymane . Twoje pieniądze są bezpieczne i możesz poprosić o ugodę , aby je wycofać . Nie ma nowej okładki , dopóki nie zacznie działać ponownie .';
+      'Ubezpieczenie zostało natychmiast zatrzymane. Twoje pieniądze są bezpieczne i możesz poprosić o ugodę, aby je wycofać. Nie ma nowej okładki, dopóki nie zacznie działać ponownie.';
 
   @override
   String get insInsuranceBalance => 'Saldo ubezpieczeniowe';
 
   @override
   String insHeldForActiveOrders(String p1) {
-    return 'Posiadane dla aktywnych zamówień : $p1';
+    return 'Posiadane dla aktywnych zamówień: $p1';
   }
 
   @override
   String insFreeForNewOrders(String p1) {
-    return 'Darmowe dla nowych zamówień : $p1';
+    return 'Darmowe dla nowych zamówień: $p1';
   }
 
   @override
   String insMinimum(String p1) {
-    return 'Minimum : $p1';
+    return 'Minimum: $p1';
   }
 
   @override
   String get insBelowMinimumCaptain =>
-      'Waga jest poniżej minimum . Dopełnij , aby przyjmować zamówienia gotówkowe .';
+      'Waga jest poniżej minimum. Dopełnij, aby przyjmować zamówienia gotówkowe.';
 
   @override
   String get insBelowMinimumMerchant =>
-      'Waga jest poniżej minimum . Dopełnij , żeby utrzymać ubezpieczenie .';
+      'Waga jest poniżej minimum. Dopełnij, żeby utrzymać ubezpieczenie.';
 
   @override
   String get insAfterTheLastSettlementThe =>
-      'Po ostatniej ugodzie okres karencji uzupełniającej , który upłynął . Dopełnij do minimum .';
+      'Po ostatniej ugodzie okres karencji uzupełniającej, który upłynął. Dopełnij do minimum.';
 
   @override
   String get insTopUpInsurance => 'Uzupełniające ubezpieczenie';
@@ -13125,21 +13110,20 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get insSendTheAmountToOne =>
-      'Wyślij kwotę na jedno z tych kont i wgraj screenshot transferu . Równowaga wzrasta po recenzji właściciela .';
+      'Wyślij kwotę na jedno z tych kont i wgraj screenshot transferu. Równowaga wzrasta po recenzji właściciela.';
 
   @override
   String get insAmountEgp => 'Kwota EFZR )';
 
   @override
-  String get insReferenceNumberOptional =>
-      'Numer referencyjny &quot; Reference optional &quot; )';
+  String get insReferenceNumberOptional => 'Numer referencyjny (opcjonalnie)';
 
   @override
   String get insAddTheTransferScreenshot => 'Dodaj zrzut ekranu transferu';
 
   @override
   String insScreenshotAdded(String p1) {
-    return 'Zrzut ekranu dodany : $p1';
+    return 'Zrzut ekranu dodany: $p1';
   }
 
   @override
@@ -13150,7 +13134,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get insYouCanRequestASettlement =>
-      'Możesz poprosić o ugodę darmowego balansu . Właściciel dokonuje przeglądu i ustala czas transferu .';
+      'Możesz poprosić o ugodę darmowego balansu. Właściciel dokonuje przeglądu i ustala czas transferu.';
 
   @override
   String get insRequestASettlement => 'Wniosek o ugodę';
@@ -13184,11 +13168,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get insActivity => 'Działalność';
 
   @override
-  String get insNoActivityYet => 'Jeszcze nie było aktywności .';
+  String get insNoActivityYet => 'Jeszcze nie było aktywności.';
 
   @override
   String get insAcceptedTheShortfallIsOn =>
-      'Przyjęłam . Brak jest na tobie , jeśli kurier dostarczy mniej .';
+      'Przyjęłam. Brak jest na tobie, jeśli kurier dostarczy mniej.';
 
   @override
   String get insCaptainCoverIncomplete =>
@@ -13200,7 +13184,7 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get insYouAcceptedThisDifference => 'Zaakceptowałaś tę różnicę .';
+  String get insYouAcceptedThisDifference => 'Zaakceptowałaś tę różnicę.';
 
   @override
   String get insAcceptAndCarryTheDifference => 'Zaakceptuj i ponieś różnicę';
@@ -13236,15 +13220,15 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get pswitchPeopleStillHoldMoneyInside =>
-      'Ludzie wciąż trzymają pieniądze w tej służbie .';
+      'Ludzie wciąż trzymają pieniądze w tej służbie.';
 
   @override
   String pswitchIfYouStopItTheir(String p1) {
-    return '$p1\n\nJeśli zatrzymasz to : ich portfel znika z aplikacji i nie ma uzupełniania lub nowe pokrycie . Ich pieniądze nie są dotknięte , a każdy z nich może jeszcze otworzyć swój portfel , poprosić o ugodę i wycofać ich bilans .\n\nKontynuować ?';
+    return '$p1\n\nJeśli zatrzymasz to: ich portfel znika z aplikacji i nie ma uzupełniania lub nowe pokrycie. Ich pieniądze nie są dotknięte, a każdy z nich może jeszcze otworzyć swój portfel, poprosić o ugodę i wycofać ich bilans.\n\nKontynuować?';
   }
 
   @override
-  String get pswitchNoKeepItRunning => 'Nie , nie przestawaj .';
+  String get pswitchNoKeepItRunning => 'Nie, nie przestawaj.';
 
   @override
   String pswitchStopNamed(String p1) {
@@ -13263,11 +13247,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get pswitchNothingChangedTryAgain =>
-      'Nic się nie zmieniło . Spróbuj jeszcze raz .';
+      'Nic się nie zmieniło. Spróbuj jeszcze raz.';
 
   @override
   String pswitchLastChange(String p1, String p2) {
-    return 'Ostatnia zmiana : $p1, $p2';
+    return 'Ostatnia zmiana: $p1, $p2';
   }
 
   @override
@@ -13288,24 +13272,24 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String pswitchWhenOn(String p1) {
-    return 'Kiedy on : $p1';
+    return 'Kiedy on: $p1';
   }
 
   @override
   String pswitchWhenStopped(String p1) {
-    return 'Po zatrzymaniu : $p1';
+    return 'Po zatrzymaniu: $p1';
   }
 
   @override
   String pswitchMoneyHeldRightNowEgp(String p1, String p2) {
-    return 'Pieniądze są teraz przechowywane : $p1 EGP w $p2 rachunki';
+    return 'Pieniądze są teraz przechowywane: $p1 EGP w $p2 rachunki';
   }
 
   @override
   String get denialCardTitle => 'Odmawiane uprawnienia';
 
   @override
-  String get denialCardEmpty => 'Nie odmówiono zgody temu administratorowi .';
+  String get denialCardEmpty => 'Nie odmówiono zgody temu administratorowi.';
 
   @override
   String get denialDeny => 'Odmów pozwolenia';
@@ -13314,7 +13298,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get denialDenyTitle => 'Odmów pozwolenia';
 
   @override
-  String get denialDenied => 'Pozwolenie zaprzeczone .';
+  String get denialDenied => 'Pozwolenie zaprzeczone.';
 
   @override
   String get denialLift => 'Podnieść';
@@ -13324,43 +13308,42 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String denialLiftBody(String permission) {
-    return 'Zaprzeczenie $permission bo ten admin będzie żywy . Kontynuować ?';
+    return 'Zaprzeczenie $permission bo ten admin będzie żywy. Kontynuować?';
   }
 
   @override
-  String get denialLifted => 'Zaprzeczam .';
+  String get denialLifted => 'Zaprzeczam.';
 
   @override
   String get denialReasonLabel => 'Uzasadnienie';
 
   @override
   String get denialReasonHelper =>
-      'Napisz dlaczego , aby decyzja mogła być zrozumiana później';
+      'Napisz dlaczego, aby decyzja mogła być zrozumiana później';
 
   @override
   String get denialPermissionLabel => 'Zezwolenie';
 
   @override
   String get denialReplaced =>
-      'Nowsze zaprzeczenie istnieje dla tego samego prawa . Przejrzyj to i podnieś ponownie .';
+      'Nowsze zaprzeczenie istnieje dla tego samego prawa. Przejrzyj to i podnieś ponownie.';
 
   @override
   String get denialNotIdentified =>
-      'Wypieranie się , które podnosisz , nie jest zidentyfikowane . Otwórz ekran jeszcze raz .';
+      'Wypieranie się, które podnosisz, nie jest zidentyfikowane. Otwórz ekran jeszcze raz.';
 
   @override
   String get denialOwnerCannotBeDenied =>
-      'Nie można odmówić pozwolenia właścicielowi .';
+      'Nie można odmówić pozwolenia właścicielowi.';
 
   @override
-  String get denialUnknownPermission => 'To pozwolenie nie istnieje .';
+  String get denialUnknownPermission => 'To pozwolenie nie istnieje.';
 
   @override
   String get appointmentCardTitle => 'Prawa do mianowania';
 
   @override
-  String get appointmentCardEmpty =>
-      'Ten admin nie ma prawa do umawiania się .';
+  String get appointmentCardEmpty => 'Ten admin nie ma prawa do umawiania się.';
 
   @override
   String get appointmentGrant => 'Przyznaj prawo';
@@ -13369,11 +13352,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get appointmentGrantTitle => 'Przyznanie prawa do mianowania';
 
   @override
-  String get appointmentGranted => 'Dobrze powiedziane .';
+  String get appointmentGranted => 'Dobrze powiedziane.';
 
   @override
   String get appointmentRevokePathMissing =>
-      'Serwer ten nie może przyjąć jeszcze umówionego spotkania , więc przyznanie go byłoby nieodwracalne . Najpierw uaktualnij serwer .';
+      'Serwer ten nie może przyjąć jeszcze umówionego spotkania, więc przyznanie go byłoby nieodwracalne. Najpierw uaktualnij serwer.';
 
   @override
   String get appointmentRevoke => 'Cofnij';
@@ -13383,11 +13366,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String appointmentRevokeBody(String permission, String region) {
-    return 'Prawo do $permission zamiast $region zostanie wycofany z tej administracji . Kontynuować ?';
+    return 'Prawo do $permission zamiast $region zostanie wycofany z tej administracji. Kontynuować?';
   }
 
   @override
-  String get appointmentRevoked => 'W porządku , odwołany .';
+  String get appointmentRevoked => 'W porządku, odwołany.';
 
   @override
   String get appointmentAllRegions => 'Każdy region';
@@ -13397,27 +13380,27 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get appointmentGrantChanged =>
-      'Ten grant został zastąpiony , odkąd go otworzyłeś . Lista została odświeżona ; sprawdź ją przed odwołaniem ponownie .';
+      'Ten grant został zastąpiony, odkąd go otworzyłeś. Lista została odświeżona; sprawdź ją przed odwołaniem ponownie.';
 
   @override
   String get ownerCheckFailed =>
-      'Nie można sprawdzić , czy jest to konto właściciela .';
+      'Nie można sprawdzić, czy jest to konto właściciela.';
 
   @override
   String get appointmentChooseRegion => 'Wybierz region';
 
   @override
-  String get appointmentRightLabel => 'Racja .';
+  String get appointmentRightLabel => 'Racja.';
 
   @override
-  String get appointmentNoSuchRight => 'To prawo już minęło .';
+  String get appointmentNoSuchRight => 'To prawo już minęło.';
 
   @override
   String get posCustomersTitle => 'Klienci i zadłużenie';
 
   @override
   String get posCustomersEmpty =>
-      'Jeszcze nie ma klientów . Dodaj pierwszą belową .';
+      'Jeszcze nie ma klientów. Dodaj pierwszą belową.';
 
   @override
   String get posCustomersSearchHint => 'Szukaj po nazwisku lub telefonie';
@@ -13451,19 +13434,19 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get posCustomerErrorGeneric =>
-      'Nie można wczytać klientów . Spróbuj jeszcze raz .';
+      'Nie można wczytać klientów. Spróbuj jeszcze raz.';
 
   @override
   String get posCustomerErrorSave =>
-      'Nie można zapisać klienta . Spróbuj jeszcze raz .';
+      'Nie można zapisać klienta. Spróbuj jeszcze raz.';
 
   @override
   String get posCustomerErrorNoShop =>
-      'Żaden sklep nie jest powiązany z twoim rachunkiem .';
+      'Żaden sklep nie jest powiązany z twoim rachunkiem.';
 
   @override
   String get posCustomerErrorForbidden =>
-      'Ekran klientów i długów jest dla właściciela sklepu .';
+      'Ekran klientów i długów jest dla właściciela sklepu.';
 
   @override
   String payoutErrorOverRequestLimit(String amount) {
@@ -13472,12 +13455,12 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String payoutErrorOverDailyLimit(String limit, String remaining) {
-    return 'Wypłaty Todayhavesa by minęły $limit. Masz $remaining Wyszedł dzisiaj .';
+    return 'Wypłaty Todayhavesa by minęły $limit. Masz $remaining Wyszedł dzisiaj.';
   }
 
   @override
   String adminPayoutCapsLine(String perRequest, String perDay) {
-    return 'Ograniczenie : $perRequest na wniosek , $perDay za dzień .';
+    return 'Ograniczenie: $perRequest na wniosek, $perDay za dzień.';
   }
 
   @override
@@ -13504,7 +13487,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String supplyReceiptsLastSync(String when) {
-    return 'Ostatni sync : $when';
+    return 'Ostatni sync: $when';
   }
 
   @override
@@ -13520,11 +13503,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get supplyReceiptsEmptyBody =>
-      'Nie otrzymano jeszcze żadnych pieniędzy w tym okresie . To nie znaczy , że nie było żadnej sprzedaży , tylko to , że nie zarejestrowano tu jeszcze żadnego paragonu .';
+      'Nie otrzymano jeszcze żadnych pieniędzy w tym okresie. To nie znaczy, że nie było żadnej sprzedaży, tylko to, że nie zarejestrowano tu jeszcze żadnego paragonu.';
 
   @override
   String supplyReceiptsOrderRef(String ref) {
-    return 'Spokój !$ref';
+    return 'Spokój!$ref';
   }
 
   @override
@@ -13537,18 +13520,18 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String supplyReceiptsReference(String ref) {
-    return 'Reference : $ref';
+    return 'Referencja: $ref';
   }
 
   @override
-  String get supplyReceiptsWithCaptain => 'Nadal z kurierem .';
+  String get supplyReceiptsWithCaptain => 'Nadal z kurierem.';
 
   @override
-  String get supplyReceiptsCaptainTotal => 'Nadal z kurierem .';
+  String get supplyReceiptsCaptainTotal => 'Nadal z kurierem.';
 
   @override
   String get supplyReceiptsWithCaptainNote =>
-      'Opłaty za dostawę jeszcze nie zapłacone kurierowi . Potwierdź , gdy im zapłacisz .';
+      'Opłaty za dostawę jeszcze nie zapłacone kurierowi. Potwierdź, gdy im zapłacisz.';
 
   @override
   String get supplyReceiptsDriverHeading =>
@@ -13556,76 +13539,76 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get supplyReceiptsDriverNote =>
-      'Opłaty za dostawę nie zostały jeszcze zapłacone przez sklep . Potwierdź , gdy je otrzymasz .';
+      'Opłaty za dostawę nie zostały jeszcze zapłacone przez sklep. Potwierdź, gdy je otrzymasz.';
 
   @override
   String get supplyReceiptsMethodVodafoneCash => 'Vodafone Cash';
 
   @override
   String get supplyReceiptsTotalMixed =>
-      'Okres ten obejmuje więcej niż jedną przyszłość , więc nie istnieje jedna całość .';
+      'Okres ten obejmuje więcej niż jedną przyszłość, więc nie istnieje jedna całość.';
 
   @override
   String get supplyReceiptsRangeFailed =>
-      'Nie można przeczytać tego periodyka receipts. column To nie to samo , co żadne przylot .';
+      'Nie można przeczytać tego periodyka receipts. column To nie to samo, co żadne przylot.';
 
   @override
   String get supplyReceiptsRefreshFailed =>
-      'Ostatnie odświeżenie zawiodło . To , co widzisz , to ostatni udany odczyt .';
+      'Ostatnie odświeżenie zawiodło. To, co widzisz, to ostatni udany odczyt.';
 
   @override
   String get supplyReceiptsPayerCounter => 'Kasjer';
 
   @override
   String supplyReceiptsCaptainName(String name) {
-    return 'Kapitanie . $name';
+    return 'Kapitanie. $name';
   }
 
   @override
   String get adminPayoutCapsUnknown =>
-      'Limit wypłat nie mógł być odczytywany , więc limit na tym zatwierdzeniu jest nieznany .';
+      'Limit wypłat nie mógł być odczytywany, więc limit na tym zatwierdzeniu jest nieznany.';
 
   @override
-  String get reversalReasonRequired => 'Powód wsteczny , który jest wymagany )';
+  String get reversalReasonRequired => 'Powód wsteczny, który jest wymagany )';
 
   @override
   String get reversalReasonHint =>
-      'Co się zmieniło od czasu odmówienia ? Jest to zapisane w audycie .';
+      'Co się zmieniło od czasu odmówienia? Jest to zapisane w audycie.';
 
   @override
   String get remittanceExtNoPendingRequest =>
-      'W odniesieniu do tego obowiązku nie ma wniosku o przedłużenie terminu . Pokazuje najnowszy stan .';
+      'W odniesieniu do tego obowiązku nie ma wniosku o przedłużenie terminu. Pokazuje najnowszy stan.';
 
   @override
   String get remittanceExtOverdueRefusal =>
-      'Termin już minął , więc przedłużenie nie jest już możliwe . Daj kasę do sklepu tak szybko jak to możliwe .';
+      'Termin już minął, więc przedłużenie nie jest już możliwe. Daj kasę do sklepu tak szybko jak to możliwe.';
 
   @override
   String get remittanceExtAlreadyRequestedToday =>
-      'Poprosiłeś o przedłużenie terminu . Jedna prośba za dzień .';
+      'Poprosiłeś o przedłużenie terminu. Jedna prośba za dzień.';
 
   @override
   String get remittanceExtNotFound =>
-      'Ten obowiązek nie został znaleziony lub nie jest twój . Pokazuje najnowszy stan .';
+      'Ten obowiązek nie został znaleziony lub nie jest twój. Pokazuje najnowszy stan.';
 
   @override
   String get remittanceExtInvalidState =>
-      'Obowiązek ten został zamknięty lub już zmieniony . Pokazuje najnowszy stan .';
+      'Obowiązek ten został zamknięty lub już zmieniony. Pokazuje najnowszy stan.';
 
   @override
   String get remittanceExtNotMerchant =>
-      'Tylko konto właściciela sklepu może udzielić przedłużenia .';
+      'Tylko konto właściciela sklepu może udzielić przedłużenia.';
 
   @override
   String get remittanceExtNotDriver =>
-      'Tylko kurier może poprosić o przedłużenie .';
+      'Tylko kurier może poprosić o przedłużenie.';
 
   @override
-  String get remittanceExtUnauthenticated => 'Zaloguj się jeszcze raz .';
+  String get remittanceExtUnauthenticated => 'Zaloguj się jeszcze raz.';
 
   @override
   String get remittanceExtFailed =>
-      'Coś poszło nie tak i prośba nie została zrealizowana . Odwrót .';
+      'Coś poszło nie tak i prośba nie została zrealizowana. Odwrót.';
 
   @override
   String remittanceDueOverdue(String due) {
@@ -13643,31 +13626,31 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get remittanceExtGrantConfirmTitle => 'Dać jeszcze jedną godzinę ?';
+  String get remittanceExtGrantConfirmTitle => 'Dać jeszcze jedną godzinę?';
 
   @override
   String get remittanceExtRequestConfirmTitle =>
-      'Poprosić sklep o jeszcze jedną godzinę ?';
+      'Poprosić sklep o jeszcze jedną godzinę?';
 
   @override
   String get remittanceExtGrantConfirmBody =>
-      'Kurier dostaje dodatkową godzinę za przekazanie gotówki . Nowy termin pokaże się tutaj , po tym jak to przyznasz .';
+      'Kurier dostaje dodatkową godzinę za przekazanie gotówki. Nowy termin pokaże się tutaj, po tym jak to przyznasz.';
 
   @override
   String get remittanceExtRequestConfirmBody =>
-      'Sklep decyduje , a termin nie porusza się bez jego zatwierdzenia . Jedna prośba za dzień i tylko przed upływem terminu .';
+      'Sklep decyduje, a termin nie porusza się bez jego zatwierdzenia. Jedna prośba za dzień i tylko przed upływem terminu.';
 
   @override
   String get remittanceExtGranted =>
-      'Wydłużenie o godzinę . Nowy termin to termin .';
+      'Wydłużenie o godzinę. Nowy termin to termin.';
 
   @override
   String get remittanceExtRequestSent =>
-      'Prośba wysłana do sklepu . Termin pozostaje taki , jaki jest , dopóki nie zostanie zaakceptowany .';
+      'Prośba wysłana do sklepu. Termin pozostaje taki, jaki jest, dopóki nie zostanie zaakceptowany.';
 
   @override
   String get remittanceObligationsLoadFailed =>
-      'Nie można załadować zobowiązania przekazania gotówki .';
+      'Nie można załadować zobowiązania przekazania gotówki.';
 
   @override
   String get remittanceCashWithCaptain => 'Gotówka wciąż z kurierem';
@@ -13677,15 +13660,15 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get remittanceCashMerchantHint =>
-      'Kurier przekazuje pieniądze w ciągu dwóch godzin . Jeśli poprosi o jeszcze jedną godzinę , przyznasz ją tutaj przed upływem terminu .';
+      'Kurier przekazuje pieniądze w ciągu dwóch godzin. Jeśli poprosi o jeszcze jedną godzinę, przyznasz ją tutaj przed upływem terminu.';
 
   @override
   String get remittanceCashDriverHint =>
-      'Daj mi kasę w ciągu dwóch godzin . Jeśli potrzebujesz jeszcze jednej godziny , zapytaj sklep przed upływem terminu .';
+      'Daj mi kasę w ciągu dwóch godzin. Jeśli potrzebujesz jeszcze jednej godziny, zapytaj sklep przed upływem terminu.';
 
   @override
   String remittanceCaptainName(String name) {
-    return 'Kurier : $name';
+    return 'Kurier: $name';
   }
 
   @override
@@ -13695,77 +13678,77 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get remittanceOverdueMerchant =>
-      'Termin minął , więc nie jest możliwe przedłużenie . Kurier nie dostanie nowej pracy , dopóki nie przekaże gotówki .';
+      'Termin minął, więc nie jest możliwe przedłużenie. Kurier nie dostanie nowej pracy, dopóki nie przekaże gotówki.';
 
   @override
   String get remittanceOverdueDriver =>
-      'Termin minął , więc nie jest możliwe przedłużenie . Daj kasę do sklepu , żeby znów wziąć pracę .';
+      'Termin minął, więc nie jest możliwe przedłużenie. Daj kasę do sklepu, żeby znów wziąć pracę.';
 
   @override
   String get remittanceExtNotRequested =>
-      'Kurier nie poprosił o przedłużenie tego obowiązku .';
+      'Kurier nie poprosił o przedłużenie tego obowiązku.';
 
   @override
   String get remittanceExtWaitingShop =>
-      'Przedłużenie żądane ; czeka na sklep . Termin pozostaje taki , jaki jest , dopóki nie zostanie zaakceptowany .';
+      'Przedłużenie żądane; czeka na sklep. Termin pozostaje taki, jaki jest, dopóki nie zostanie zaakceptowany.';
 
   @override
   String get remittanceExtCaptainAsked =>
-      'Kurier poprosił o jeszcze jedną godzinę .';
+      'Kurier poprosił o jeszcze jedną godzinę.';
 
   @override
-  String get remittanceExtGrantButton => 'Daj mi jeszcze godzinę .';
+  String get remittanceExtGrantButton => 'Daj mi jeszcze godzinę.';
 
   @override
   String get remittanceExtRequestButton =>
-      'Poproś sklep o jeszcze jedną godzinę .';
+      'Poproś sklep o jeszcze jedną godzinę.';
 
   @override
-  String get remittanceQrTitle => 'Przekaż gotówkę kupcowi .';
+  String get remittanceQrTitle => 'Przekaż gotówkę kupcowi.';
 
   @override
   String get remittanceScanHint =>
-      'Przeskanuj QR , który kupiec pokazuje po policzeniu kasy lub wpisz kod . Ten skan zamyka twoje zobowiązanie .';
+      'Przeskanuj QR, który kupiec pokazuje po policzeniu kasy lub wpisz kod. Ten skan zamyka twoje zobowiązanie.';
 
   @override
   String get remittanceEnterCode => 'Kod przekazywania informacji';
 
   @override
   String get remittanceSuccess =>
-      'Przekazana gotówka i obowiązek jest niedostępny .';
+      'Przekazana gotówka i obowiązek jest niedostępny.';
 
   @override
   String get remittanceTokenInvalid =>
-      'Ten kod nie jest ważny . Poproś kupca , aby pokazał nowy QR';
+      'Ten kod nie jest ważny. Poproś kupca, aby pokazał nowy QR';
 
   @override
   String get remittanceTokenExpired =>
-      'Ta osoba z QR . Poproś kupca , żeby pokazał nowy .';
+      'Ta osoba z QR. Poproś kupca, żeby pokazał nowy.';
 
   @override
   String get remittanceNoObligations =>
-      'Nie ma teraz obowiązku rozliczania się w gotówce .';
+      'Nie ma teraz obowiązku rozliczania się w gotówce.';
 
   @override
   String get remittanceAmountTooHigh =>
-      'Kwota ta jest większa niż otwarty obowiązek . Zapamiętaj to z kupcem .';
+      'Kwota ta jest większa niż otwarty obowiązek. Zapamiętaj to z kupcem.';
 
   @override
-  String get remittanceNotDriver => 'To konto nie jest rachunkiem kuriera .';
+  String get remittanceNotDriver => 'To konto nie jest rachunkiem kuriera.';
 
   @override
-  String get remittanceMerchantTitle => 'Otrzymuj gotówkę od kuriera .';
+  String get remittanceMerchantTitle => 'Otrzymuj gotówkę od kuriera.';
 
   @override
   String get remittanceAmountHint =>
-      'Policz gotówkę , którą dał kurier , wprowadź rzeczywistą kwotę , a potem pokaż mu QR do skanowania .';
+      'Policz gotówkę, którą dał kurier, wprowadź rzeczywistą kwotę, a potem pokaż mu QR do skanowania.';
 
   @override
   String get remittanceCreateQr => 'Utwórz przekaz QR';
 
   @override
   String get remittanceQrValidHint =>
-      'QR jest ważny przez 10 minut i jest używany pojedynczo .';
+      'QR jest ważny przez 10 minut i jest używany pojedynczo.';
 
   @override
   String get pickupQrTitle => 'Pickup QR dla sklepu';
@@ -13778,32 +13761,32 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get pickupQrHint =>
-      'Pokaż ten QR sklepowi . Kasjer , lub kupca od kupca app , skanuje go i dostawy startuje .';
+      'Pokaż ten QR sklepowi. Kasjer, lub kupca od kupca app, skanuje go i dostawy startuje.';
 
   @override
-  String get pickupQrValidHint => 'QR jest ważny przez 5 minut i jednorazowo .';
+  String get pickupQrValidHint => 'QR jest ważny przez 5 minut i jednorazowo.';
 
   @override
   String get pickupQrNotReady =>
-      'Zamówienie nie jest jeszcze gotowe do odbioru .';
+      'Zamówienie nie jest jeszcze gotowe do odbioru.';
 
   @override
-  String get pickupQrNotYours => 'Ta przesyłka nie jest wam przydzielona .';
+  String get pickupQrNotYours => 'Ta przesyłka nie jest wam przydzielona.';
 
   @override
-  String get pickupQrNoRide => 'Nie ma aktywnej dostawy do rozpoczęcia teraz .';
+  String get pickupQrNoRide => 'Nie ma aktywnej dostawy do rozpoczęcia teraz.';
 
   @override
   String get pickupQrSuspended =>
-      'Twoje konto jest teraz zawieszone , więc dostawa nie może się rozpocząć .';
+      'Twoje konto jest teraz zawieszone, więc dostawa nie może się rozpocząć.';
 
   @override
   String get pickupQrUseCashierScan =>
-      'W tym sklepie dostawa zaczyna się , gdy sklep skanuje swój odbiór QR , w kasjerze lub od kupca app . Pokaż QR sklepowi .';
+      'W tym sklepie dostawa zaczyna się, gdy sklep skanuje swój odbiór QR, w kasjerze lub od kupca app. Pokaż QR sklepowi.';
 
   @override
   String get pickupQrOrderNotFound =>
-      'Postanowienie o tej dostawie nie zostało sformułowane .';
+      'Postanowienie o tej dostawie nie zostało sformułowane.';
 
   @override
   String pickupQrExpiresIn(String time) {
@@ -13811,10 +13794,10 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get pickupQrExpired => 'To QR . Stwórz nowy i pokaż go sklepowi .';
+  String get pickupQrExpired => 'To QR. Stwórz nowy i pokaż go sklepowi.';
 
   @override
-  String get pickupQrStarted => 'Dostawa się zaczęła .';
+  String get pickupQrStarted => 'Dostawa się zaczęła.';
 
   @override
   String get merchantScanCaptainQr => 'Kurier skanowania QR';
@@ -13824,62 +13807,62 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get merchantScanCaptainQrAim =>
-      'Wyceluj kamerę w QR na telefon kurierów .';
+      'Wyceluj kamerę w QR na telefon kurierów.';
 
   @override
   String get merchantScanCaptainQrManual => 'Kod według kurierów QR';
 
   @override
   String get merchantPickupStarted =>
-      'Dostawa się zaczęła . Rozkaz jest gotowy na dostawy .';
+      'Dostawa się zaczęła. Rozkaz jest gotowy na dostawy.';
 
   @override
   String get merchantPickupNotFound =>
-      'To zamówienie nie należy do twoich klientów . Odśwież listę i spróbuj ponownie .';
+      'To zamówienie nie należy do twoich klientów. Odśwież listę i spróbuj ponownie.';
 
   @override
   String get merchantPickupNotAllowed =>
-      'To konto nie może wydawać rozkazów kapitanom w tym sklepie .';
+      'To konto nie może wydawać rozkazów kapitanom w tym sklepie.';
 
   @override
   String get merchantPickupTokenInvalid =>
-      'Ten QR nie jest ważny . Poproś kuriera , żeby pokazał nowy QR i przeskanował go ponownie .';
+      'Ten QR nie jest ważny. Poproś kuriera, żeby pokazał nowy QR i przeskanował go ponownie.';
 
   @override
   String get merchantPickupTokenUsed =>
-      'Ten QR był już używany . Odśwież listę , aby zobaczyć stan nakazów .';
+      'Ten QR był już używany. Odśwież listę, aby zobaczyć stan nakazów.';
 
   @override
   String get merchantPickupTokenExpired =>
-      'To QR . Poproś kuriera , żeby pokazał nowy i zeskanował go od razu .';
+      'To QR. Poproś kuriera, żeby pokazał nowy i zeskanował go od razu.';
 
   @override
   String get merchantPickupTokenOrderMismatch =>
-      'Ten QR jest dla innego zleceniodawcy . Otwórz właściwą kolejność i skanuj jego kurierów QR';
+      'Ten QR jest dla innego zleceniodawcy. Otwórz właściwą kolejność i skanuj jego kurierów QR';
 
   @override
   String get merchantPickupCaptainMismatch =>
-      'Kurier pokazujący ten QR nie jest kurierem przydzielonym do tego rozkazu .';
+      'Kurier pokazujący ten QR nie jest kurierem przydzielonym do tego rozkazu.';
 
   @override
   String get merchantPickupRideNotReady =>
-      'Podróż kurierów nie może się teraz rozpocząć . Poczekaj , aż kurier przybędzie , a potem skanuj ponownie .';
+      'Podróż kurierów nie może się teraz rozpocząć. Poczekaj, aż kurier przybędzie, a potem skanuj ponownie.';
 
   @override
   String get merchantPickupOrderNotReady =>
-      'Rozkaz nie jest jeszcze gotowy do opuszczenia . Najpierw zacznij go przygotowywać , a potem skanuj QR kurierów .';
+      'Rozkaz nie jest jeszcze gotowy do opuszczenia. Najpierw zacznij go przygotowywać, a potem skanuj QR kurierów.';
 
   @override
   String get merchantPickupPriceNotAgreed =>
-      'Kurier nie zaakceptował jeszcze ceny dostawy . Czekać na zgodę , potem skanować .';
+      'Kurier nie zaakceptował jeszcze ceny dostawy. Czekać na zgodę, potem skanować.';
 
   @override
   String get merchantPickupCaptainSuspended =>
-      'To konto kurierów jest zawieszone , więc dostawa nie może się rozpocząć . Rozkaz zostaje z tobą .';
+      'To konto kurierów jest zawieszone, więc dostawa nie może się rozpocząć. Rozkaz zostaje z tobą.';
 
   @override
   String get merchantPickupUseCashier =>
-      'Ten sklep zaczyna dostawy w kasie . Przeskanuj kurierów QR na zainstalowanym programie kasjerskim .';
+      'Ten sklep zaczyna dostawy w kasie. Przeskanuj kurierów QR na zainstalowanym programie kasjerskim.';
 
   @override
   String get pharmacyLicenseTitle => 'Licencja farmaceutyczna';
@@ -13889,11 +13872,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get pharmacyLicenseIntro =>
-      'Tylko apteka z zatwierdzonym dowodem licencji może sprzedawać leki lub korzystać z kasjera na to . Prześlij tutaj dowód licencji ; aprobata otwiera bramę , a odrzucenie mówi dlaczego .';
+      'Tylko apteka z zatwierdzonym dowodem licencji może sprzedawać leki lub korzystać z kasjera na to. Prześlij tutaj dowód licencji; aprobata otwiera bramę, a odrzucenie mówi dlaczego.';
 
   @override
   String get pharmacyLicenseStatusNone =>
-      'Nie przedstawiono jeszcze żadnego dowodu .';
+      'Nie przedstawiono jeszcze żadnego dowodu.';
 
   @override
   String get pharmacyLicenseStatusSubmitted => 'W trakcie przeglądu';
@@ -13914,14 +13897,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get pharmacyLicenseStatusInactive =>
-      'Zatwierdzenie nie obowiązuje w tej chwili . Przedstaw nowy dowód .';
+      'Zatwierdzenie nie obowiązuje w tej chwili. Przedstaw nowy dowód.';
 
   @override
   String get pharmacyLicenseNumber => 'Numer licencji';
 
   @override
   String pharmacyLicenseNumberValue(String number) {
-    return 'Numer licencji : $number';
+    return 'Numer licencji: $number';
   }
 
   @override
@@ -13931,7 +13914,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String pharmacyLicenseReason(String reason) {
-    return 'Uzasadnienie : $reason';
+    return 'Uzasadnienie: $reason';
   }
 
   @override
@@ -13957,13 +13940,13 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get pharmacyLicenseSubmitConfirmBody =>
-      'Oni zostaną wysłani do ponownego rozpoznania . Na pewno ?';
+      'Oni zostaną wysłani do ponownego rozpoznania. Na pewno?';
 
   @override
   String get pharmacyLicenseViewProof => 'Pokaż dowód';
 
   @override
-  String get pharmacyLicenseInvalidNumber => 'Numer licencji jest za krótki .';
+  String get pharmacyLicenseInvalidNumber => 'Numer licencji jest za krótki.';
 
   @override
   String get pharmacyLicenseInvalidDocument =>
@@ -13971,7 +13954,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get pharmacyLicenseProofTypeNotAllowed =>
-      'Plik ten nie jest akceptowany . Dowód musi być PDF lub obraz JPG, PNG lub WebP)';
+      'Plik ten nie jest akceptowany. Dowód musi być PDF lub obraz JPG, PNG lub WebP)';
 
   @override
   String get pharmacyLicenseProofTooBig =>
@@ -13982,14 +13965,13 @@ class AppLocalizationsPl extends AppLocalizations {
       'Tylko właściciel sklepu może przedstawić dowód';
 
   @override
-  String get pharmacyLicenseFailed =>
-      'Coś poszło nie tak . Spróbuj jeszcze raz';
+  String get pharmacyLicenseFailed => 'Coś poszło nie tak. Spróbuj jeszcze raz';
 
   @override
   String get pharmacyLicenseAdminTitle => 'Licencje na aptekę';
 
   @override
-  String get pharmacyLicenseAdminNone => 'Nic w tej kolejce .';
+  String get pharmacyLicenseAdminNone => 'Nic w tej kolejce.';
 
   @override
   String get pharmacyLicenseAdminApprove => 'Zatwierdzenie';
@@ -14015,21 +13997,21 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get pharmacyLicenseAdminNotAllowed =>
-      'Nie możesz decydować o dowodach ze sklepu .';
+      'Nie możesz decydować o dowodach ze sklepu.';
 
   @override
   String get pharmacyLicenseAdminReasonRequired => 'Powód jest wymagany';
 
   @override
-  String get pharmacyLicenseAdminInvalidExpiry => 'Termin ważności już minął .';
+  String get pharmacyLicenseAdminInvalidExpiry => 'Termin ważności już minął.';
 
   @override
   String get pharmacyLicenseAdminAlreadyDecided =>
-      'Ten dowód został już rozstrzygnięty .';
+      'Ten dowód został już rozstrzygnięty.';
 
   @override
   String get pharmacyLicenseAdminNotSubmitted =>
-      'Żaden dowód nie czeka na ten sklep .';
+      'Żaden dowód nie czeka na ten sklep.';
 
   @override
   String get pharmacyLicenseAdminNotApproved =>
@@ -14037,11 +14019,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get pharmacyLicenseAdminFailed =>
-      'Coś poszło nie tak . Spróbuj jeszcze raz';
+      'Coś poszło nie tak. Spróbuj jeszcze raz';
 
   @override
   String get pharmacyLicenseAdminVersionChanged =>
-      'Dowód zmienił się po tym , jak go zobaczyłeś .';
+      'Dowód zmienił się po tym, jak go zobaczyłeś.';
 
   @override
   String get typePharmacy => 'Apteka';
@@ -14060,17 +14042,17 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get shopTypeRequestsSubtitle =>
-      'Sprzedawcy , którzy napisali swoją działalność ręką , czekając na decyzję typu';
+      'Sprzedawcy, którzy napisali swoją działalność ręką, czekając na decyzję typu';
 
   @override
-  String get shopTypeCurrentType => 'Bieżący typ :';
+  String get shopTypeCurrentType => 'Bieżący typ:';
 
   @override
   String get shopTypeRequestedActivity => 'Wymagane działania';
 
   @override
   String shopTypeRequestedNameValue(String name) {
-    return 'Wymagane działania : $name';
+    return 'Wymagane działania: $name';
   }
 
   @override
@@ -14085,12 +14067,12 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String shopTypeApprovedType(String type) {
-    return 'Zatwierdzony typ : $type';
+    return 'Zatwierdzony typ: $type';
   }
 
   @override
   String shopTypeReviewNote(String note) {
-    return 'Notatka przeglądowa : $note';
+    return 'Notatka przeglądowa: $note';
   }
 
   @override
@@ -14106,10 +14088,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get shopTypeNoTypeMatches => 'Brak typu sklepu pasuje do wyszukiwania';
 
   @override
-  String get shopTypeNoteOptional => 'Uwaga : Opcjonalna )';
+  String get shopTypeNoteOptional => 'Uwaga: Opcjonalna )';
 
   @override
-  String get shopTypePickTypeRequired => 'Wybierz typ sklepu , aby kontynuować';
+  String get shopTypePickTypeRequired => 'Wybierz typ sklepu, aby kontynuować';
 
   @override
   String get shopTypeConfirmApprove => 'Potwierdź zatwierdzenie';
@@ -14139,7 +14121,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get shopTypeUnavailableBody =>
-      'Prośby o typ sklepu nie są jeszcze włączone . Spróbuj później .';
+      'Prośby o typ sklepu nie są jeszcze włączone. Spróbuj później.';
 
   @override
   String get shopTypeLoadFailed => 'Nie można wczytać żądań typu sklepu';
@@ -14149,30 +14131,30 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get shopTypeNotCashierType =>
-      'Ten typ nie może być używany z żebrami . Wybierz inny typ .';
+      'Ten typ nie może być używany z żebrami. Wybierz inny typ.';
 
   @override
   String get shopTypeAlreadyDecided =>
-      'Wniosek ten został już rozpatrzony i usunięty z listy .';
+      'Wniosek ten został już rozpatrzony i usunięty z listy.';
 
   @override
   String get shopTypeNotFound =>
-      'Wniosek ten nie istnieje i został usunięty z listy .';
+      'Wniosek ten nie istnieje i został usunięty z listy.';
 
   @override
   String get shopTypeMerchantNotFound =>
-      'Kupiec już nie istnieje , więc wniosek ten został usunięty z listy .';
+      'Kupiec już nie istnieje, więc wniosek ten został usunięty z listy.';
 
   @override
   String get shopTypeDecideFailed =>
-      'Nie udało się uratować decyzji . Spróbuj jeszcze raz .';
+      'Nie udało się uratować decyzji. Spróbuj jeszcze raz.';
 
   @override
   String get merchantPenaltiesTitle => 'Captain- przyjazdu anulowanie grzywien';
 
   @override
   String get merchantPenaltiesSubtitle =>
-      'Grzywny za anulowanie rozkazów po przybyciu kuriera . Potwierdź lub obiekt przed deadline .';
+      'Grzywny za anulowanie rozkazów po przybyciu kuriera. Potwierdź lub obiekt przed deadline.';
 
   @override
   String get merchantPenaltiesEntryHint =>
@@ -14186,7 +14168,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Nie masz captain @-@ przyjazd anulowanie grzywny.';
 
   @override
-  String get mpStatePendingAck => 'Czekam na potwierdzenie .';
+  String get mpStatePendingAck => 'Czekam na potwierdzenie.';
 
   @override
   String get mpStateDisputed =>
@@ -14218,18 +14200,18 @@ class AppLocalizationsPl extends AppLocalizations {
   String get mpObjectButton => 'Obiekt';
 
   @override
-  String get mpAckConfirmTitle => 'Potwierdzić to ?';
+  String get mpAckConfirmTitle => 'Potwierdzić to?';
 
   @override
   String get mpAckConfirmBody =>
-      'Potwierdzenie wykonania grzywny z twojego portfela . Możesz się sprzeciwić , jeśli się nie zgadzasz .';
+      'Potwierdzenie wykonania grzywny z twojego portfela. Możesz się sprzeciwić, jeśli się nie zgadzasz.';
 
   @override
   String get mpObjectTitle => 'Sprzeciw wobec tej grzywny';
 
   @override
   String get mpObjectNoteHint =>
-      'Dlaczego się sprzeciwiasz ? Przysłany do przeglądu admin )';
+      'Dlaczego się sprzeciwiasz? Przysłany do przeglądu admin )';
 
   @override
   String get mpObjectSubmit => 'Wyślij sprzeciw';
@@ -14240,11 +14222,11 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get mpDeadlinePassed => 'Termin potwierdzenia minął .';
+  String get mpDeadlinePassed => 'Termin potwierdzenia minął.';
 
   @override
   String mpOrderLabel(Object order) {
-    return 'Kolejność $order';
+    return 'Zamówienie $order';
   }
 
   @override
@@ -14254,7 +14236,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get mpReasonLabel => 'Uzasadnienie';
 
   @override
-  String get mpCodeExecuted => 'Grzywna została wykonana .';
+  String get mpCodeExecuted => 'Grzywna została wykonana.';
 
   @override
   String get mpCodeDisputed =>
@@ -14269,11 +14251,11 @@ class AppLocalizationsPl extends AppLocalizations {
       'Ta grzywna jest pod kontrolą administracyjną';
 
   @override
-  String get mpCodeNotPending => 'Ta grzywna nie czeka teraz na decyzję .';
+  String get mpCodeNotPending => 'Ta grzywna nie czeka teraz na decyzję.';
 
   @override
   String get mpCodeGenericError =>
-      'Coś poszło nie tak . Proszę spróbować jeszcze raz .';
+      'Coś poszło nie tak. Proszę spróbować jeszcze raz.';
 
   @override
   String get adminMerchantPenaltiesTitle => 'Przegląd cenowy handlowca';
@@ -14288,10 +14270,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminMpFilterAll => 'Wszystkie';
 
   @override
-  String get adminMpEmpty => 'Nic do przeglądania .';
+  String get adminMpEmpty => 'Nic do przeglądania.';
 
   @override
-  String get adminMpEmptyHint => 'Żaden kupiec nie pasuje do tego filtra .';
+  String get adminMpEmptyHint => 'Żaden kupiec nie pasuje do tego filtra.';
 
   @override
   String get adminMpAccept => 'Utrzymaj karę';
@@ -14307,13 +14289,13 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminMpDecisionDone => 'Decyzja zachowana';
 
   @override
-  String get adminMpDecisionFailed => 'Decyzja nie mogła zostać zachowana .';
+  String get adminMpDecisionFailed => 'Decyzja nie mogła zostać zachowana.';
 
   @override
   String get adminMpTotalAmount => 'Całkowita grzywna';
 
   @override
-  String get adminMpCaptainShare => 'Podziel się kurierem .';
+  String get adminMpCaptainShare => 'Podziel się kurierem.';
 
   @override
   String get adminMpPlatformShare => 'Udział w platformie';
@@ -14334,25 +14316,25 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminMpEscalatedAt => 'Eskalowano o';
 
   @override
-  String get adminMpAckTimeoutLabel => 'Termin potwierdzenia kupca : godziny )';
+  String get adminMpAckTimeoutLabel => 'Termin potwierdzenia kupca: godziny )';
 
   @override
   String adminMpAckTimeoutCurrent(Object hours) {
-    return 'Bieżący deadlinee : $hours godziny';
+    return 'Bieżący deadlinee: $hours godziny';
   }
 
   @override
   String get adminMpAckTimeoutUnknown => 'Bieżący termin nie jest ustalony';
 
   @override
-  String get adminMpAckTimeoutHint => 'Godziny , np. 48';
+  String get adminMpAckTimeoutHint => 'Godziny, np. 48';
 
   @override
   String get adminMpAckTimeoutSave => 'Zapisz termin';
 
   @override
   String adminMpAckTimeoutSaved(Object hours) {
-    return 'Ostateczny termin : $hours godziny';
+    return 'Ostateczny termin: $hours godziny';
   }
 
   @override
@@ -14363,7 +14345,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get captainCompensationsEmpty =>
-      'Jeszcze żadnych rekompensat . Kiedy kupiec odwoła się po twoim przybyciu , twoja rekompensata pojawi się tutaj .';
+      'Jeszcze żadnych rekompensat. Kiedy kupiec odwoła się po twoim przybyciu, twoja rekompensata pojawi się tutaj.';
 
   @override
   String get capStatePendingAck => 'Czekając na potwierdzenie kupca';
@@ -14404,7 +14386,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminMpEvidenceAmount => 'Ogółem kara';
 
   @override
-  String get adminMpEvidenceCaptainShare => 'Podziel się kurierem .';
+  String get adminMpEvidenceCaptainShare => 'Podziel się kurierem.';
 
   @override
   String get adminMpEvidencePlatformShare => 'Udział w platformie';
@@ -14413,7 +14395,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminMpEvidenceReason => 'Powód anulowania';
 
   @override
-  String get adminMpEvidenceCreatedAt => 'Kara odnotowana w :';
+  String get adminMpEvidenceCreatedAt => 'Kara odnotowana w:';
 
   @override
   String get adminMpEvidenceDeadline => 'Termin ack';
@@ -14443,11 +14425,11 @@ class AppLocalizationsPl extends AppLocalizations {
       'Działania następcze w zakresie przekazywania danych';
 
   @override
-  String get handoffFollowupsEmpty => 'Nic nie wymaga obserwacji .';
+  String get handoffFollowupsEmpty => 'Nic nie wymaga obserwacji.';
 
   @override
   String get handoffFollowupsEmptyBody =>
-      'Pojawia się tu skarga , albo przekazanie jednej strony potwierdzone , a drugiej pozostawione na więcej niż 24 godziny .';
+      'Pojawia się tu skarga, albo przekazanie jednej strony potwierdzone, a drugiej pozostawione na więcej niż 24 godziny.';
 
   @override
   String get handoffFollowupOrder => 'Kolejność';
@@ -14456,7 +14438,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get handoffFollowupResolve => 'Zamknij kontynuację- up';
 
   @override
-  String get handoffFollowupResolveHint => 'Uwaga : Opcjonalna )';
+  String get handoffFollowupResolveHint => 'Uwaga: Opcjonalna )';
 
   @override
   String get handoffFollowupResolved => 'Follow- up zamknięty';
@@ -14466,11 +14448,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get handoffStateMerchantConfirmed =>
-      'Sklep potwierdzony , czeka na kuriera';
+      'Sklep potwierdzony, czeka na kuriera';
 
   @override
   String get handoffStateDriverConfirmed =>
-      'Kurier potwierdził , czeka na sklep .';
+      'Kurier potwierdził, czeka na sklep.';
 
   @override
   String get handoffStateComplaint => 'Skarga zostaje wniesiona';
@@ -14494,7 +14476,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get languageFirstRunTitle => 'Wybierz język';
 
   @override
-  String get authSignInCancelled => 'Sygnał został anulowany .';
+  String get authSignInCancelled => 'Sygnał został anulowany.';
 
   @override
   String get locationLatitudeLabel => 'Lokalizacja Bratysława )';

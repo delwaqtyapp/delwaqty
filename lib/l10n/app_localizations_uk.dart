@@ -231,7 +231,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get egyptStatementLead => 'Єгипет.';
 
   @override
-  String get egyptStatementBody => 'Завжди перемістіть світ вперед.';
+  String get egyptStatementBody => 'Завжди рухає світ уперед.';
 
   @override
   String get egyptStatementLeadAlt => 'Egypt.';
@@ -240,7 +240,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get egyptStatementBodyAlt => 'Always moving the world forward.';
 
   @override
-  String get madeInEgypt => 'Виготовлений в Єгипет';
+  String get madeInEgypt => 'Зроблено в Єгипті';
 
   @override
   String get madeInEgyptAlt => 'Made in Egypt 🇪🇬';

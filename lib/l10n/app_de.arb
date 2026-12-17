@@ -2496,7 +2496,7 @@
   "walletNumberLabel": "Wallet-Nummer",
   "instructionsLabel": "Anweisungen",
   "regionIdLabel": "Regionskennung (UUID)",
-  "addLabel": "Addition",
+  "addLabel": "Hinzufügen",
   "rejectTopUpTitle": "Top-Up ablehnen",
   "rejectTopUpReasonHint": "Grund (erforderlich)",
   "adminLabel": "Admin",

@@ -1661,7 +1661,7 @@
   "permOrdersView": "Visualizza gli ordini",
   "permOrdersManage": "Gestione degli ordini",
   "adminOrdersPage": "Ordini",
-  "adminDeliveries": "Liberazioni",
+  "adminDeliveries": "Consegne",
   "adminEscalations": "Escalation",
   "adminFinancialCenter": "Centro finanziario",
   "adminTransactionLedger": "Transazione Ledger",
@@ -2019,7 +2019,7 @@
   "profileUpdated": "Profilo aggiornato",
   "verificationDecisionSuccessful": "Decisione di verifica salvata",
   "adminProfile": "Profilo di amministratore",
-  "adminEarnings": "Le mie orecchie",
+  "adminEarnings": "I miei guadagni",
   "adminEarningsDesc": "Entrate guadagnate dalla vostra regione gestita",
   "adminRole": "Ruolo",
   "adminPosition": "Posizione",
@@ -2831,7 +2831,7 @@
   "@adjustWallet": {
     "description": "Owner wallet adjustment dialog"
   },
-  "adjustWalletSuccess": "Portafoglio regolato. Nuovo equilibrio: {balance}",
+  "adjustWalletSuccess": "Portafoglio regolato. Nuovo saldo: {balance}",
   "@adjustWalletSuccess": {
     "description": "Owner wallet adjustment dialog",
     "placeholders": {

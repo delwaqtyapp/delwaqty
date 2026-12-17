@@ -43,6 +43,7 @@ Widget _barApp({
   bool lightMode = false,
   bool busyBackground = false,
   bool checkerboardBackground = false,
+  List<Color>? richPalette,
   List<String>? taps,
 }) {
   return ProviderScope(
@@ -70,6 +71,8 @@ Widget _barApp({
           extendBody: true,
           body: checkerboardBackground
               ? const _CheckerboardBackground()
+              : richPalette != null
+              ? _RichBackground(palette: richPalette)
               : busyBackground
               ? _BusyBackground(base: background)
               : Container(color: background),
@@ -154,6 +157,50 @@ class _CheckerboardPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+
+/// Saturated vertical bands of uneven width: rich, font-independent
+/// content whose blurred wash must still vary across the bar. Two
+/// palettes (dark-rich, light-rich) give the round-2 pixel test two
+/// different backdrops to correlate against.
+class _RichBackground extends StatelessWidget {
+  const _RichBackground({required this.palette});
+
+  final List<Color> palette;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.expand(
+      child: CustomPaint(painter: _RichPainter(palette)),
+    );
+  }
+}
+
+class _RichPainter extends CustomPainter {
+  const _RichPainter(this.palette);
+
+  final List<Color> palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const widths = [70.0, 45.0, 90.0, 55.0, 80.0, 50.0];
+    var x = 0.0;
+    var i = 0;
+    while (x < size.width) {
+      final w = widths[i % widths.length];
+      canvas.drawRect(
+        Rect.fromLTWH(x, 0, w, size.height),
+        Paint()..color = palette[i % palette.length],
+      );
+      x += w;
+      i++;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RichPainter oldDelegate) =>
+      oldDelegate.palette != palette;
 }
 
 double _luminance(Color c) {
@@ -869,6 +916,144 @@ void main() {
         );
         await tester.pumpWidget(const SizedBox.shrink());
       }
+    });
+
+    testWidgets('round 2: bar luminance tracks the content behind it '
+        'and deepens to the reference median', (tester) async {
+      // ChatGPT round 2, background point. The reference bar
+      // (572958_1_jive.jpg) measures median luminance 23 with real
+      // spread (p25 0, p75 56): a deep transparent black over live
+      // blurred content, not a flat charcoal slab. The 0.82 tint
+      // composited to a uniform 46 over light content -- the
+      // rejected charcoal. At 0.90 the bar over uniform white must
+      // sit at ~25 (<= 30), and with rich content behind it the
+      // bar's own luminance must vary with that content: two rich
+      // backdrops of different mean brightness give measurably
+      // different bar means, each with real internal spread, while
+      // a uniform backdrop stays flat (the control proving the
+      // spread comes from the content, not the bar). The strip
+      // sampled is below every icon, so only backdrop paint is
+      // measured; the same strip above the bar is the positive
+      // control that each rich scene is really rich.
+      setGoldenViewport(tester);
+
+      const darkRich = [
+        Color(0xFF12121C),
+        Color(0xFF5E548E),
+        Color(0xFF1F2A2A),
+        Color(0xFF7A6A2F),
+        Color(0xFF2C2C3A),
+        Color(0xFF4A2C3D),
+      ];
+      const lightRich = [
+        Color(0xFFFFFFFF),
+        Color(0xFFA8C6FA),
+        Color(0xFFFFE9A8),
+        Color(0xFF9AD1A5),
+        Color(0xFFFFF6F0),
+        Color(0xFFC9B8F5),
+      ];
+
+      Future<({double mean, double std, double aboveStd})> measure({
+        Color background = Colors.white,
+        List<Color>? palette,
+      }) async {
+        await tester.pumpWidget(
+          _barApp(
+            locale: const Locale('en'),
+            brightness: Brightness.light,
+            background: background,
+            richPalette: palette,
+          ),
+        );
+        await tester.pump();
+        final pixelAt = await _pixels(tester);
+        final barTop = tester
+            .getTopLeft(find.byType(FounderBottomNav))
+            .dy
+            .round();
+
+        ({double mean, double std}) stats(int y0, int y1) {
+          var sum = 0.0;
+          var sumSq = 0.0;
+          var n = 0;
+          for (var y = y0; y <= y1; y++) {
+            for (var x = 4; x <= 385; x++) {
+              final c = pixelAt(x, y);
+              final gray = (c.r + c.g + c.b) / 3 * 255;
+              sum += gray;
+              sumSq += gray * gray;
+              n++;
+            }
+          }
+          final mean = sum / n;
+          return (mean: mean, std: math.sqrt(sumSq / n - mean * mean));
+        }
+
+        final inside = stats(barTop + 54, barTop + 67);
+        final above = stats(barTop - 40, barTop - 10);
+        await tester.pumpWidget(const SizedBox.shrink());
+        return (mean: inside.mean, std: inside.std, aboveStd: above.std);
+      }
+
+      final uniform = await measure();
+      final dark = await measure(palette: darkRich);
+      final light = await measure(palette: lightRich);
+
+      expect(
+        uniform.mean,
+        lessThanOrEqualTo(30),
+        reason:
+            'bar over uniform light content must deepen to the '
+            'reference median (~23-25 at 0.90), got ${uniform.mean} '
+            '-- 46 is the rejected 0.82 charcoal',
+      );
+      expect(
+        uniform.std,
+        lessThanOrEqualTo(1.0),
+        reason:
+            'control: a uniform backdrop must leave the bar flat, '
+            'std ${uniform.std}',
+      );
+      for (final (name, m) in [('dark', dark), ('light', light)]) {
+        expect(
+          m.aboveStd,
+          greaterThan(15),
+          reason:
+              'positive control: the $name rich scene above the bar '
+              'must really vary, std ${m.aboveStd}',
+        );
+        expect(
+          m.std,
+          greaterThanOrEqualTo(1.6),
+          reason:
+              'bar over $name rich content must carry the blurred '
+              'content variance, std ${m.std}',
+        );
+      }
+      expect(
+        dark.mean,
+        lessThanOrEqualTo(30),
+        reason:
+            'bar over dark rich content must stay near the '
+            'reference median, got ${dark.mean}',
+      );
+      expect(
+        (light.mean - dark.mean).abs(),
+        greaterThanOrEqualTo(6),
+        reason:
+            'bar mean must track the backdrop: dark ${dark.mean}, '
+            'light ${light.mean}',
+      );
+      // ignore: avoid_print
+      print(
+        'FOUNDER_NAV_ROUND2 uniform mean=${uniform.mean.toStringAsFixed(1)} '
+        'std=${uniform.std.toStringAsFixed(2)} '
+        'dark mean=${dark.mean.toStringAsFixed(1)} '
+        'std=${dark.std.toStringAsFixed(2)} '
+        'light mean=${light.mean.toStringAsFixed(1)} '
+        'std=${light.std.toStringAsFixed(2)}',
+      );
     });
   });
 

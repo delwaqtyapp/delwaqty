@@ -120,4 +120,4 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-# Measurement head: dynamic-languages after the didChangeLocales fix (retrigger).
+# Measurement head: dynamic-languages final head (goldens + sensitive-keys review + ARB word fixes).

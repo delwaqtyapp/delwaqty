@@ -168,7 +168,7 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get merchantDeliveryPolicyMinutes => 'min min min';
+  String get merchantDeliveryPolicyMinutes => 'min';
 
   @override
   String get merchantDeliveryPolicyReasonOptional => 'Facoltativo';
@@ -608,7 +608,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get estimatedArrival => 'Arrivo stimato';
 
   @override
-  String get minutes => 'min min min';
+  String get minutes => 'min';
 
   @override
   String get orderStatus => 'Stato dell\'ordine';
@@ -1087,7 +1087,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String homeDistanceMeters(String m) {
-    return '$m m m m m';
+    return '$m m';
   }
 
   @override
@@ -1325,7 +1325,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String avgPrepTime(Object minutes) {
-    return 'Avg. $minutes min min min';
+    return 'Media $minutes min';
   }
 
   @override
@@ -1392,7 +1392,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String minutesValue(Object value) {
-    return '$value min min min';
+    return '$value min';
   }
 
   @override
@@ -1438,12 +1438,12 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String percentageOff(Object value) {
-    return '$value% in %';
+    return '$value% di sconto';
   }
 
   @override
   String fixedOff(Object amount, Object currency) {
-    return '$amount $currency Fuori di qui';
+    return '$amount $currency di sconto';
   }
 
   @override
@@ -1468,7 +1468,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String estimatedDeliveryTime(Object minutes) {
-    return '- Sì.$minutes min min min';
+    return '~$minutes min';
   }
 
   @override
@@ -1851,7 +1851,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String atTime(Object time) {
-    return 'a) $time';
+    return 'alle $time';
   }
 
   @override
@@ -1969,7 +1969,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String estimatedArrivalTime(Object minutes) {
-    return 'Arrivo previsto: $minutes min min min';
+    return 'Arrivo previsto: $minutes min';
   }
 
   @override
@@ -2496,7 +2496,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get distanceLabel => 'Distanza';
 
   @override
-  String get minutesShort => 'min min min';
+  String get minutesShort => 'min';
 
   @override
   String get kmShort => 'km';
@@ -2569,17 +2569,17 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String daysAgo(Object count) {
-    return '$count#';
+    return '$count g fa';
   }
 
   @override
   String hoursAgo(Object count) {
-    return '$count# E\' vero #';
+    return '$count h fa';
   }
 
   @override
   String minutesAgo(Object count) {
-    return '${count}m\'importa';
+    return '$count min fa';
   }
 
   @override
@@ -2661,7 +2661,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String arrivesInMinutes(Object minutes) {
-    return 'Arriva in $minutes min min min';
+    return 'Arriva tra $minutes min';
   }
 
   @override
@@ -2978,7 +2978,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get replaceDocument => 'Sostituisci documento';
 
   @override
-  String get expiresOn => 'Scadenze su';
+  String get expiresOn => 'Scade il';
 
   @override
   String get rejectionReason => 'Motivo di iniezione';
@@ -4719,7 +4719,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String discountPercent(Object percent) {
-    return '$percent% in %';
+    return '$percent% di sconto';
   }
 
   @override
@@ -5555,7 +5555,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get allGovernorates => 'Tutti i governatorati';
 
   @override
-  String get weeksAgo => '#';
+  String get weeksAgo => 'sett. fa';
 
   @override
   String get recentActivityTitle => 'Attività recenti';
@@ -5885,17 +5885,17 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String sinceMinutes(Object count) {
-    return 'Da allora $count min min min';
+    return 'Da $count min';
   }
 
   @override
   String sinceHours(Object count) {
-    return 'Da allora $count h';
+    return 'Da $count h';
   }
 
   @override
   String sinceDays(Object count) {
-    return 'Da allora $count D';
+    return 'Da $count g';
   }
 
   @override
@@ -6023,7 +6023,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String expiresIn(Object expiry) {
-    return 'scadute $expiry';
+    return 'scade $expiry';
   }
 
   @override
@@ -7367,7 +7367,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String expectedMinutes(Object minutes) {
-    return '$minutes min min min';
+    return '$minutes min';
   }
 
   @override
@@ -7392,16 +7392,16 @@ class AppLocalizationsIt extends AppLocalizations {
   String get additionalNotes => 'Note aggiuntive (opzionale)';
 
   @override
-  String get submitSettlement => 'Inviare Settlement';
+  String get submitSettlement => 'Invia liquidazione';
 
   @override
   String get instapay => 'InstaPay';
 
   @override
-  String get settlementSubmitted => 'Settlement presentato';
+  String get settlementSubmitted => 'Liquidazione inviata';
 
   @override
-  String get settlements => 'Settlement';
+  String get settlements => 'Liquidazioni';
 
   @override
   String get addPlatformReceivingAccount =>
@@ -7429,7 +7429,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get recentCollections => 'Collezioni recenti';
 
   @override
-  String get recentSettlements => 'Ultimi insediamenti';
+  String get recentSettlements => 'Liquidazioni recenti';
 
   @override
   String get graceLimitUpdated => 'Limite di grazia aggiornato';
@@ -7447,10 +7447,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get regionalCollections => 'Collezioni regionali';
 
   @override
-  String get settlementApproved => 'Approvazione del regolamento';
+  String get settlementApproved => 'Liquidazione approvata';
 
   @override
-  String get settlementRejected => 'Settlement respinta';
+  String get settlementRejected => 'Liquidazione respinta';
 
   @override
   String get confirmApprove => 'Approvo';
@@ -7480,7 +7480,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get approveConfirmBody =>
-      'Approva questo accordo? L\'importo verrà rilasciato.';
+      'Approvare questa liquidazione? L\'importo verrà rilasciato.';
 
   @override
   String get rejectConfirmBody =>
@@ -7585,11 +7585,11 @@ class AppLocalizationsIt extends AppLocalizations {
   String get adminServiceBookings => 'Prenotazioni di servizio';
 
   @override
-  String get noSettlementsYet => 'Non ci sono ancora insediamenti.';
+  String get noSettlementsYet => 'Nessuna liquidazione finora.';
 
   @override
   String get submitSettlementHint =>
-      'Inserire un regolamento per spostare i fondi raccolti.';
+      'Invia una liquidazione per spostare i fondi raccolti.';
 
   @override
   String get lookupAccount => 'Account di ricerca';
@@ -7863,7 +7863,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String estimatedMinutesValue(int minutes) {
-    return '$minutes min min min';
+    return '$minutes min';
   }
 
   @override
@@ -8086,7 +8086,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String minutesAgoShort(int minutes) {
-    return '${minutes}m m m m';
+    return '$minutes min';
   }
 
   @override
@@ -8096,7 +8096,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String daysAgoShort(int days) {
-    return '${days}D';
+    return '$days g';
   }
 
   @override
@@ -8658,17 +8658,17 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String minutesAway(Object minutes) {
-    return '$minutes min min min';
+    return '$minutes min';
   }
 
   @override
   String sinceMinutesAgo(Object minutes) {
-    return '$minutes minaccioso';
+    return '$minutes min fa';
   }
 
   @override
   String sinceHoursAgo(Object hours) {
-    return '$hours # E\' vero #';
+    return '$hours h fa';
   }
 
   @override
@@ -9194,7 +9194,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String cashCollectedBody(String amount) {
-    return 'Collezionato $amount. Si mostra nel vostro insediamento.';
+    return 'Raccolti $amount. Appare nella tua liquidazione.';
   }
 
   @override
@@ -9318,7 +9318,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get totalCollected => 'Totale raccolto';
 
   @override
-  String get approvedSettlements => 'Settlement approvati';
+  String get approvedSettlements => 'Liquidazioni approvate';
 
   @override
   String get closingOutstanding => 'Chiusura eccezionale';
@@ -9339,7 +9339,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get platformSettlementsAllRegions =>
-      'Settlements Piattaforma (tutte le regioni)';
+      'Liquidazioni piattaforma (tutte le regioni)';
 
   @override
   String get graceLimitLabel => 'Limite';
@@ -9487,7 +9487,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String cashierLicenseExpiresOn(String date) {
-    return 'Scadenze $date';
+    return 'Scade il $date';
   }
 
   @override
@@ -11351,7 +11351,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'Spese di consegna complete per gli ordini di trasferimento diretto completati. Segnare un pagamento non si risolve fino a quando il proprietario conferma. Ultimi 200 voci.';
 
   @override
-  String get directDuesEmpty => 'Nessun costo di consegna deve ancora';
+  String get directDuesEmpty => 'Nessuna spesa di consegna dovuta finora';
 
   @override
   String get directDueOpen => 'Pagamento dovuto';
@@ -11495,7 +11495,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String directExpiresIn(String time) {
-    return 'Scadenze in $time min min min';
+    return 'Scade tra $time min';
   }
 
   @override
@@ -11510,7 +11510,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get directDriverOffer => 'Il negozio offre questa tassa di consegna';
 
   @override
-  String get directDuesShort => 'Le tasse devono';
+  String get directDuesShort => 'Spese dovute';
 
   @override
   String get directCustomerExplain =>
@@ -12157,7 +12157,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get permFinancialView => 'Vedere le schermate di denaro';
 
   @override
-  String get permFinancialSettlementApprove => 'Approvi gli insediamenti';
+  String get permFinancialSettlementApprove => 'Approva liquidazioni';
 
   @override
   String get permFinancialTopupApprove => 'Approvo top-up';
@@ -12281,10 +12281,10 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get permStateOn => 'Su';
+  String get permStateOn => 'Attivo';
 
   @override
-  String get permStateOff => 'Fuori!';
+  String get permStateOff => 'Disattivo';
 
   @override
   String get permStateOwnerOnly => 'Solo proprietario';
@@ -12318,7 +12318,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'Questo permesso esiste già per questo amministratore in un\'area diversa. Toglila prima.';
 
   @override
-  String get permStateOnOwnerOnly => 'Su · proprietario solo';
+  String get permStateOnOwnerOnly => 'Attivo · solo proprietario';
 
   @override
   String get idVerificationTitle => 'Verifica ID';
@@ -12704,7 +12704,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get rejectReasonMissing => 'Un motivo è tenuto a rifiutare';
 
   @override
-  String get insuranceExpires => 'Scadenze';
+  String get insuranceExpires => 'Scade';
 
   @override
   String get insuranceExpired => 'Assicurazione scaduta';
@@ -12826,7 +12826,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get insYouAlreadyHaveASettlement =>
-      'Hai già una richiesta di regolamento in esame.';
+      'Hai già una richiesta di liquidazione in esame.';
 
   @override
   String get insEnterTheAccountNumberThe =>
@@ -12922,7 +12922,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get insTopUpRejected => 'Top-up respinta.';
 
   @override
-  String get insSettlementRequests => 'Richiesta di regolamento';
+  String get insSettlementRequests => 'Richieste di liquidazione';
 
   @override
   String insAccountRequestedTime(String p1, String p2) {
@@ -12930,23 +12930,23 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get insApproveSettlement => 'insediamento approssimativo';
+  String get insApproveSettlement => 'Approva liquidazione';
 
   @override
   String get insTransferTimeForExampleToday =>
       'Tempo di trasferimento (ad esempio: oggi dopo la preghiera pomeridiana)';
 
   @override
-  String get insSettlementApproved => 'Approvazione del regolamento.';
+  String get insSettlementApproved => 'Liquidazione approvata.';
 
   @override
-  String get insPostponeSettlement => 'Postposta di regolamento';
+  String get insPostponeSettlement => 'Rinvia liquidazione';
 
   @override
   String get insReasonForPostponing => 'Motivo per l\'invio';
 
   @override
-  String get insSettlementPostponed => 'Settlement rinviato.';
+  String get insSettlementPostponed => 'Liquidazione rinviata.';
 
   @override
   String get insTransfersWaiting => 'Trasferimenti in attesa';
@@ -13046,7 +13046,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'La richiesta top-up è stata inviata. Dopo aver esaminato l\'equilibrio va in su.';
 
   @override
-  String get insSettlementRequestTitle => 'Richiesta di regolamento';
+  String get insSettlementRequestTitle => 'Richiesta di liquidazione';
 
   @override
   String insAmountLine(String p1) {
@@ -13082,12 +13082,12 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String insYouAreAskingToSettle(String p1) {
-    return 'Stai chiedendo di accontentarti. $p1. Dopo il trasferimento si dispone di un periodo di grazia per salire di nuovo, altrimenti il conto si ferma.';
+    return 'Stai chiedendo la liquidazione di $p1. Dopo il trasferimento hai un periodo di grazia per ricaricare, altrimenti il conto si ferma.';
   }
 
   @override
   String get insTheSettlementRequestWasSent =>
-      'La richiesta di insediamento è stata inviata. È possibile modificare il numero entro mezz\'ora.';
+      'La richiesta di liquidazione è stata inviata. Puoi modificare il numero entro mezz\'ora.';
 
   @override
   String get insNo => 'No.';
@@ -13140,7 +13140,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get insAfterTheLastSettlementThe =>
-      'Dopo l\'ultimo insediamento il periodo di grazia superiore è passato. Al massimo fino al minimo.';
+      'Dopo l\'ultima liquidazione il periodo di grazia per la ricarica è scaduto. Ricarica fino al minimo.';
 
   @override
   String get insTopUpInsurance => 'Assicurazione top up';
@@ -13178,14 +13178,14 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get insYouCanRequestASettlement =>
-      'È possibile richiedere un regolamento del vostro saldo libero. Il proprietario lo valuta e imposta il tempo di trasferimento.';
+      'Puoi richiedere la liquidazione del tuo saldo libero. Il proprietario la esamina e imposta l’orario del trasferimento.';
 
   @override
-  String get insRequestASettlement => 'Richiedi un regolamento';
+  String get insRequestASettlement => 'Richiedi una liquidazione';
 
   @override
   String insSettlementRequestAmount(String p1) {
-    return 'Richiesta di regolamento $p1';
+    return 'Richiesta di liquidazione $p1';
   }
 
   @override
@@ -13958,7 +13958,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String pharmacyLicenseExpiresOn(String date) {
-    return 'Scadenze $date';
+    return 'Scade il $date';
   }
 
   @override
@@ -14474,7 +14474,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String adminMpEvidenceDistanceM(String value) {
-    return '$value m m m m';
+    return '$value m';
   }
 
   @override

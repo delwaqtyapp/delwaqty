@@ -1856,7 +1856,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String atTime(Object time) {
-    return 'at $time';
+    return 'o $time';
   }
 
   @override
@@ -1925,7 +1925,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get favoriteMerchants => 'Sprzedawcy';
 
   @override
-  String get favoriteProviders => '( Dz.U. L 298 z 26.10.2012, s. 1 )';
+  String get favoriteProviders => 'Sprzedawcy (usługi)';
 
   @override
   String get favoriteProducts => 'Produkty';
@@ -4419,7 +4419,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get chatOriginAdmin => 'Od zarządzania';
 
   @override
-  String get chatOriginProvider => '( Dz.U. L 298 z 26.10.2012, s. 1 ).';
+  String get chatOriginProvider => 'Sprzedawca (usługi)';
 
   @override
   String get originTag => 'Otwarte przez';
@@ -5295,7 +5295,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get commissionChange => 'Zmiana stopy procentowej';
 
   @override
-  String get commissionNewRate => 'Nowa stopa oprocentowania )';
+  String get commissionNewRate => 'Nowa stawka (%)';
 
   @override
   String get commissionRateHint => 'Stawka od 0 do 50';
@@ -5893,7 +5893,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get deliveryPerformance => 'Wydajność dostawy';
 
   @override
-  String get driverEarnings => 'Zasiłki dla kierowców';
+  String get driverEarnings => 'Zarobki kierowcy';
 
   @override
   String get withdrawalsSection => 'Wypłaty';
@@ -6897,7 +6897,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get provider => 'Sprzedawca';
 
   @override
-  String get providerAdminLabel => '( Dz.U. L 298 z 26.10.2012, s. 1 ).';
+  String get providerAdminLabel => 'Sprzedawca (usługi)';
 
   @override
   String get note => 'Uwaga';
@@ -7371,13 +7371,13 @@ class AppLocalizationsPl extends AppLocalizations {
   String get additionalNotes => 'Dodatkowe uwagi';
 
   @override
-  String get submitSettlement => 'Prześlij rozrachunek';
+  String get submitSettlement => 'Prześlij rozliczenie';
 
   @override
   String get instapay => 'InstaPay';
 
   @override
-  String get settlementSubmitted => 'Przekazane rozliczenie';
+  String get settlementSubmitted => 'Rozliczenie przesłane';
 
   @override
   String get settlements => 'Rozliczenia';
@@ -7425,10 +7425,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get regionalCollections => 'Zbiory regionalne';
 
   @override
-  String get settlementApproved => 'Zatwierdzone rozliczenie';
+  String get settlementApproved => 'Rozliczenie zatwierdzone';
 
   @override
-  String get settlementRejected => 'Odrzucone rozliczenie';
+  String get settlementRejected => 'Rozliczenie odrzucone';
 
   @override
   String get confirmApprove => 'Zatwierdzenie';
@@ -7458,7 +7458,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get approveConfirmBody =>
-      'Zatwierdzić to osiedle? Kwota zostanie uwolniona.';
+      'Zatwierdzić to rozliczenie? Kwota zostanie wypłacona.';
 
   @override
   String get rejectConfirmBody =>
@@ -7562,11 +7562,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminServiceBookings => 'Rezerwacje usług';
 
   @override
-  String get noSettlementsYet => 'Jeszcze nie ma osadnictwa.';
+  String get noSettlementsYet => 'Brak rozliczeń.';
 
   @override
   String get submitSettlementHint =>
-      'Prześlij ugodę, aby przenieść zgromadzone fundusze.';
+      'Prześlij rozliczenie, aby przenieść zebrane środki.';
 
   @override
   String get lookupAccount => 'Konto wyszukiwania';
@@ -7622,7 +7622,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Nie ma żadnych dodatkowych żądań w tym zakresie.';
 
   @override
-  String get settlementsGraceLimit => 'Nowa granica graniczna';
+  String get settlementsGraceLimit => 'Nowy limit karencji';
 
   @override
   String get settlementsGraceLimitHint => '0, 1, 2, 3, 4, 5, 6, 10...';
@@ -8258,7 +8258,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get bannerTitleEn => 'Tytuł: angielski )';
 
   @override
-  String get bannerSubtitleAr => 'Data urodzenia: 21.3.1956';
+  String get bannerSubtitleAr => 'Podtytuł (arabski)';
 
   @override
   String get bannerSubtitleEn => 'Napisy angielskie )';
@@ -8760,7 +8760,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String merchantPriceHelperLive(String rate, String net) {
-    return 'To jest cena, którą klient płaci. Prowizja jest ${rate}Rozstrzyganie, odliczane po dostarczeniu: za cenę 100 otrzymasz $net.';
+    return 'To jest cena, którą płaci klient. Prowizja wynosi $rate%, odliczana po dostawie: za cenę 100 otrzymasz $net.';
   }
 
   @override
@@ -8768,7 +8768,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String merchantOrderCommission(String rate) {
-    return 'Prowizja ($rate( Dz.U. L 298 z 26.10.2012, s. 1 )';
+    return 'Prowizja ($rate%)';
   }
 
   @override
@@ -9264,7 +9264,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get approved => 'Zatwierdzone';
 
   @override
-  String get settled => 'Ustalone';
+  String get settled => 'Rozliczone';
 
   @override
   String get collected => 'Kolekcjonowane';
@@ -9285,7 +9285,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get totalCollected => 'Zgromadzone ogółem';
 
   @override
-  String get approvedSettlements => 'Zatwierdzone ustalenia';
+  String get approvedSettlements => 'Zatwierdzone rozliczenia';
 
   @override
   String get closingOutstanding => 'Zamknięcie w trybie nadzwyczajnym';
@@ -9306,7 +9306,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get platformSettlementsAllRegions =>
-      'Instalacje platformy dla wszystkich regionów )';
+      'Rozliczenia platformy (wszystkie regiony)';
 
   @override
   String get graceLimitLabel => 'Granica';
@@ -9634,7 +9634,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminReturnKind => 'Return accordcash )';
 
   @override
-  String get adminRefundKind => 'Refund Jugosławlette )';
+  String get adminRefundKind => 'Zwrot (portfel)';
 
   @override
   String get adminReturnCondition => 'Towary są w dobrym stanie';
@@ -10034,7 +10034,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get workRequestTypeMerchant => 'Sprzedawca';
 
   @override
-  String get workRequestTypeProvider => '( Dz.U. L 298 z 26.10.2012, s. 1 ).';
+  String get workRequestTypeProvider => 'Sprzedawca (usługi)';
 
   @override
   String get workRequestTypeDriver => 'Kurier dostawy';
@@ -10715,7 +10715,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminDeliveryMsgPaymentSettled =>
-      'Ta przesyłka jest już gotowa. Anuluj ją z zamówienia, żeby była nieskazitelna.';
+      'Ta dostawa jest już opłacona. Anuluj ją z zamówienia, aby kwota została zwrócona.';
 
   @override
   String get adminDeliveryMsgInCustody =>
@@ -11329,7 +11329,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get directDueMarked => 'Czekając na potwierdzenie właściciela';
 
   @override
-  String get directDueSettled => 'Ustalone';
+  String get directDueSettled => 'Rozliczone';
 
   @override
   String get directDueWaived => 'Umorzono';
@@ -11614,7 +11614,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get walletCredit => 'Twoja zasługa';
 
   @override
-  String get walletSettled => 'Konto jest jasne.';
+  String get walletSettled => 'Brak zaległości';
 
   @override
   String get walletStateGrace =>
@@ -12124,7 +12124,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get permFinancialView => 'Zobacz ekrany finansowe';
 
   @override
-  String get permFinancialSettlementApprove => 'Zatwierdzanie ugód';
+  String get permFinancialSettlementApprove => 'Zatwierdzaj rozliczenia';
 
   @override
   String get permFinancialTopupApprove => 'Zatwierdzanie uzupełnień';
@@ -12247,13 +12247,13 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get permStateOn => 'On';
+  String get permStateOn => 'Włączony';
 
   @override
   String get permStateOff => 'Wyłączony';
 
   @override
-  String get permStateOwnerOnly => 'Wyłącznie właściciel';
+  String get permStateOwnerOnly => 'Tylko właściciel';
 
   @override
   String get permLockedReason =>
@@ -12284,7 +12284,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Zezwolenie to istnieje już dla tego administratora w innym obszarze. Najpierw ją usuń.';
 
   @override
-  String get permStateOnOwnerOnly => 'Tylko na · właściciela';
+  String get permStateOnOwnerOnly => 'Włączony · tylko właściciel';
 
   @override
   String get idVerificationTitle => 'Weryfikacja tożsamości';
@@ -12460,7 +12460,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get extraRoleDelivery => 'Kurier dostawy';
 
   @override
-  String get extraRoleProvider => '( Dz.U. L 298 z 26.10.2012, s. 1 ).';
+  String get extraRoleProvider => 'Sprzedawca (usługi)';
 
   @override
   String get extraRoleRemoveTitle => 'Usunąć tę rolkę?';
@@ -12787,7 +12787,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get insYouAlreadyHaveASettlement =>
-      'Masz już wniosek o ugodę pod przeglądem.';
+      'Masz już wniosek o rozliczenie w trakcie przeglądu.';
 
   @override
   String get insEnterTheAccountNumberThe =>
@@ -12880,7 +12880,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get insTopUpRejected => 'Odrzucone.';
 
   @override
-  String get insSettlementRequests => 'Wnioski o rozrachunek';
+  String get insSettlementRequests => 'Wnioski o rozliczenie';
 
   @override
   String insAccountRequestedTime(String p1, String p2) {
@@ -12888,23 +12888,23 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get insApproveSettlement => 'Zatwierdzanie rozrachunku';
+  String get insApproveSettlement => 'Zatwierdź rozliczenie';
 
   @override
   String get insTransferTimeForExampleToday =>
       'Czas transferu na przykład: dziś po południu modlitwy )';
 
   @override
-  String get insSettlementApproved => 'Uzgodniono ugodę.';
+  String get insSettlementApproved => 'Rozliczenie zatwierdzone.';
 
   @override
-  String get insPostponeSettlement => 'Rozliczenie odroczone';
+  String get insPostponeSettlement => 'Odrocz rozliczenie';
 
   @override
   String get insReasonForPostponing => 'Powód odroczenia';
 
   @override
-  String get insSettlementPostponed => 'Odraczanie rozliczeń.';
+  String get insSettlementPostponed => 'Rozliczenie odroczone.';
 
   @override
   String get insTransfersWaiting => 'Transfery oczekujące';
@@ -12975,7 +12975,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get insRefundToACustomer => 'Zwrot do klienta';
 
   @override
-  String get insSettlement => 'Rozrachunek';
+  String get insSettlement => 'Rozliczenie';
 
   @override
   String get insUnderReview => 'W trakcie przeglądu';
@@ -13004,7 +13004,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Prośba o uzupełnienie została wysłuchana. Po przejrzeniu równowagi idzie w górę.';
 
   @override
-  String get insSettlementRequestTitle => 'Wniosek o rozrachunek';
+  String get insSettlementRequestTitle => 'Wniosek o rozliczenie';
 
   @override
   String insAmountLine(String p1) {
@@ -13039,12 +13039,12 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String insYouAreAskingToSettle(String p1) {
-    return 'Prosisz o ugodę. $p1. Po transferze masz okres karencji, aby uzupełnić ponownie, w przeciwnym razie konto przestaje.';
+    return 'Prosisz o rozliczenie $p1. Po przelewie masz okres karencji na ponowne doładowanie, w przeciwnym razie konto zostanie zatrzymane.';
   }
 
   @override
   String get insTheSettlementRequestWasSent =>
-      'Wniosek o ugodę został rozpatrzony. Możesz edytować numer w ciągu pół godziny.';
+      'Wniosek o rozliczenie został wysłany. Możesz edytować numer w ciągu pół godziny.';
 
   @override
   String get insNo => 'Nie.';
@@ -13097,7 +13097,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get insAfterTheLastSettlementThe =>
-      'Po ostatniej ugodzie okres karencji uzupełniającej, który upłynął. Dopełnij do minimum.';
+      'Po ostatnim rozliczeniu okres karencji na doładowanie minął. Doładuj do minimum.';
 
   @override
   String get insTopUpInsurance => 'Uzupełniające ubezpieczenie';
@@ -13134,14 +13134,14 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get insYouCanRequestASettlement =>
-      'Możesz poprosić o ugodę darmowego balansu. Właściciel dokonuje przeglądu i ustala czas transferu.';
+      'Możesz poprosić o rozliczenie wolnego salda. Właściciel je przegląda i ustala czas przelewu.';
 
   @override
-  String get insRequestASettlement => 'Wniosek o ugodę';
+  String get insRequestASettlement => 'Poproś o rozliczenie';
 
   @override
   String insSettlementRequestAmount(String p1) {
-    return 'Wniosek o rozrachunek $p1';
+    return 'Wniosek o rozliczenie $p1';
   }
 
   @override

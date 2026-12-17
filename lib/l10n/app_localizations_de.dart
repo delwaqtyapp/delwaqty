@@ -1444,7 +1444,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String fixedOff(Object amount, Object currency) {
-    return '$amount $currency aus';
+    return '$amount $currency Rabatt';
   }
 
   @override
@@ -1857,7 +1857,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String atTime(Object time) {
-    return 'bei $time';
+    return 'um $time';
   }
 
   @override
@@ -2576,17 +2576,17 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String daysAgo(Object count) {
-    return '${count}d vor';
+    return 'vor $count T.';
   }
 
   @override
   String hoursAgo(Object count) {
-    return '${count}h vor';
+    return 'vor $count Std.';
   }
 
   @override
   String minutesAgo(Object count) {
-    return '${count}m vor';
+    return 'vor $count Min.';
   }
 
   @override
@@ -5559,7 +5559,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get allGovernorates => 'Alle Gouvernements';
 
   @override
-  String get weeksAgo => 'w vor';
+  String get weeksAgo => 'Wo. vor';
 
   @override
   String get recentActivityTitle => 'Jüngste Tätigkeit';
@@ -5887,17 +5887,17 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String sinceMinutes(Object count) {
-    return 'Seit $count min';
+    return 'Seit $count Min.';
   }
 
   @override
   String sinceHours(Object count) {
-    return 'Seit $count h';
+    return 'Seit $count Std.';
   }
 
   @override
   String sinceDays(Object count) {
-    return 'Seit $count d';
+    return 'Seit $count T.';
   }
 
   @override
@@ -6025,7 +6025,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String expiresIn(Object expiry) {
-    return 'abläuft $expiry';
+    return 'läuft ab $expiry';
   }
 
   @override
@@ -7405,10 +7405,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get instapay => 'InstaPay';
 
   @override
-  String get settlementSubmitted => 'Eingereichter Vergleich';
+  String get settlementSubmitted => 'Abrechnung eingereicht';
 
   @override
-  String get settlements => 'Siedlungen';
+  String get settlements => 'Abrechnungen';
 
   @override
   String get addPlatformReceivingAccount =>
@@ -7436,7 +7436,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get recentCollections => 'Jüngste Sammlungen';
 
   @override
-  String get recentSettlements => 'Jüngste Siedlungen';
+  String get recentSettlements => 'Letzte Abrechnungen';
 
   @override
   String get graceLimitUpdated => 'Grace Limit aktualisiert';
@@ -7454,10 +7454,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get regionalCollections => 'Regionale Sammlungen';
 
   @override
-  String get settlementApproved => 'Abwicklung genehmigt';
+  String get settlementApproved => 'Abrechnung genehmigt';
 
   @override
-  String get settlementRejected => 'Vergleich abgelehnt';
+  String get settlementRejected => 'Abrechnung abgelehnt';
 
   @override
   String get confirmApprove => 'Genehmigen';
@@ -7487,7 +7487,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get approveConfirmBody =>
-      'Genehmigen Sie diese Regelung? Der Betrag wird freigegeben.';
+      'Diese Abrechnung genehmigen? Der Betrag wird freigegeben.';
 
   @override
   String get rejectConfirmBody =>
@@ -7591,11 +7591,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get adminServiceBookings => 'Servicebuchungen';
 
   @override
-  String get noSettlementsYet => 'Noch keine Siedlungen.';
+  String get noSettlementsYet => 'Noch keine Abrechnungen.';
 
   @override
   String get submitSettlementHint =>
-      'Reichen Sie eine Vereinbarung ein, um gesammelte Gelder zu bewegen.';
+      'Reichen Sie eine Abrechnung ein, um gesammelte Gelder zu bewegen.';
 
   @override
   String get lookupAccount => 'Lookup-Konto';
@@ -7651,7 +7651,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Es gibt keine Top-up-Anfragen in diesem Bereich.';
 
   @override
-  String get settlementsGraceLimit => 'Neue Gnadengrenze';
+  String get settlementsGraceLimit => 'Neue Nachfrist-Grenze';
 
   @override
   String get settlementsGraceLimitHint => '0, 1, 2, 3, 4, 5, 6, 10 ...';
@@ -8091,17 +8091,17 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String minutesAgoShort(int minutes) {
-    return '${minutes}m';
+    return '$minutes Min.';
   }
 
   @override
   String hoursAgoShort(int hours) {
-    return '${hours}h';
+    return '$hours Std.';
   }
 
   @override
   String daysAgoShort(int days) {
-    return '${days}d';
+    return '$days T.';
   }
 
   @override
@@ -8671,12 +8671,12 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String sinceMinutesAgo(Object minutes) {
-    return '$minutes vor min';
+    return 'vor $minutes Min.';
   }
 
   @override
   String sinceHoursAgo(Object hours) {
-    return '$hours h vor';
+    return 'vor $hours Std.';
   }
 
   @override
@@ -9203,7 +9203,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String cashCollectedBody(String amount) {
-    return 'Gesammelt $amount. Es zeigt sich in Ihrer Siedlung.';
+    return 'Gesammelt $amount. Erscheint in Ihrer Abrechnung.';
   }
 
   @override
@@ -9326,7 +9326,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get totalCollected => 'Gesammelt insgesamt';
 
   @override
-  String get approvedSettlements => 'Genehmigte Siedlungen';
+  String get approvedSettlements => 'Genehmigte Abrechnungen';
 
   @override
   String get closingOutstanding => 'Abschluss herausragend';
@@ -9347,7 +9347,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get platformSettlementsAllRegions =>
-      'Plattformsiedlungen (alle Regionen)';
+      'Plattform-Abrechnungen (alle Regionen)';
 
   @override
   String get graceLimitLabel => 'Begrenzung';
@@ -12182,7 +12182,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get permFinancialView => 'Sehen Sie die Geld-Bildschirme';
 
   @override
-  String get permFinancialSettlementApprove => 'Genehmigung von Siedlungen';
+  String get permFinancialSettlementApprove => 'Abrechnungen genehmigen';
 
   @override
   String get permFinancialTopupApprove => 'Genehmigung von Top-ups';
@@ -12308,10 +12308,10 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get permStateOn => 'am';
+  String get permStateOn => 'Ein';
 
   @override
-  String get permStateOff => 'Ausgeschaltet';
+  String get permStateOff => 'Aus';
 
   @override
   String get permStateOwnerOnly => 'Nur Eigentümer';
@@ -12344,7 +12344,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Diese Berechtigung existiert bereits für diesen Administrator in einem anderen Bereich. Entfernen Sie es zuerst dort.';
 
   @override
-  String get permStateOnOwnerOnly => 'On · Nur Eigentümer';
+  String get permStateOnOwnerOnly => 'Ein · nur Eigentümer';
 
   @override
   String get idVerificationTitle => 'ID-Prüfung';
@@ -12732,7 +12732,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get rejectReasonMissing => 'Ein Grund ist erforderlich, um abzulehnen';
 
   @override
-  String get insuranceExpires => 'Ablauft ab';
+  String get insuranceExpires => 'Läuft ab';
 
   @override
   String get insuranceExpired => 'Versicherung abgelaufen';
@@ -12855,7 +12855,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get insYouAlreadyHaveASettlement =>
-      'Sie haben bereits einen Abwicklungsantrag geprüft.';
+      'Sie haben bereits einen Abrechnungsantrag in Prüfung.';
 
   @override
   String get insEnterTheAccountNumberThe =>
@@ -12951,7 +12951,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get insTopUpRejected => 'Top-up abgelehnt.';
 
   @override
-  String get insSettlementRequests => 'Abwicklungsanträge';
+  String get insSettlementRequests => 'Abrechnungsanträge';
 
   @override
   String insAccountRequestedTime(String p1, String p2) {
@@ -12959,23 +12959,23 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get insApproveSettlement => 'Genehmigung des Vergleichs';
+  String get insApproveSettlement => 'Abrechnung genehmigen';
 
   @override
   String get insTransferTimeForExampleToday =>
       'Transferzeit (zum Beispiel: heute nach dem Nachmittagsgebet)';
 
   @override
-  String get insSettlementApproved => 'Vergleich genehmigt.';
+  String get insSettlementApproved => 'Abrechnung genehmigt.';
 
   @override
-  String get insPostponeSettlement => 'Vertagte Abwicklung';
+  String get insPostponeSettlement => 'Abrechnung verschieben';
 
   @override
   String get insReasonForPostponing => 'Grund für den Aufschub';
 
   @override
-  String get insSettlementPostponed => 'Settlement verschoben.';
+  String get insSettlementPostponed => 'Abrechnung verschoben.';
 
   @override
   String get insTransfersWaiting => 'Transfers warten';
@@ -13075,7 +13075,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Die Top-up-Anfrage wurde gesendet. Nach der Überprüfung geht das Gleichgewicht nach oben.';
 
   @override
-  String get insSettlementRequestTitle => 'Abwicklungsantrag';
+  String get insSettlementRequestTitle => 'Abrechnungsantrag';
 
   @override
   String insAmountLine(String p1) {
@@ -13116,7 +13116,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get insTheSettlementRequestWasSent =>
-      'Der Vergleichsantrag wurde versandt. Sie können die Zahl innerhalb einer halben Stunde bearbeiten.';
+      'Der Abrechnungsantrag wurde gesendet. Sie können die Nummer innerhalb einer halben Stunde ändern.';
 
   @override
   String get insNo => 'Nein';
@@ -13169,7 +13169,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get insAfterTheLastSettlementThe =>
-      'Nach der letzten Besiedlung verging die Aufstockungsfrist. Auffüllen bis zum Minimum.';
+      'Nach der letzten Abrechnung ist die Nachfrist für die Aufladung abgelaufen. Laden Sie bis zum Minimum auf.';
 
   @override
   String get insTopUpInsurance => 'Top-up Versicherung';
@@ -13207,14 +13207,14 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get insYouCanRequestASettlement =>
-      'Sie können eine Abrechnung Ihres freien Guthabens beantragen. Der Besitzer überprüft es und legt die Transferzeit fest.';
+      'Sie können eine Abrechnung Ihres freien Guthabens beantragen. Der Eigentümer prüft sie und legt die Transferzeit fest.';
 
   @override
-  String get insRequestASettlement => 'Beantragen eines Vergleichs';
+  String get insRequestASettlement => 'Abrechnung beantragen';
 
   @override
   String insSettlementRequestAmount(String p1) {
-    return 'Abwicklungsantrag $p1';
+    return 'Abrechnungsantrag $p1';
   }
 
   @override

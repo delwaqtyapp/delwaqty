@@ -1091,7 +1091,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String homeDistanceMeters(String m) {
-    return '${m}Z';
+    return '$m м';
   }
 
   @override
@@ -1427,7 +1427,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String minOrderRequired(Object amount, Object currency) {
-    return 'Мин. Заказ $amount ${currency}Z';
+    return 'Мин. заказ $amount $currency';
   }
 
   @override
@@ -1446,7 +1446,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String fixedOff(Object amount, Object currency) {
-    return '$amount $currency $amount $currency';
+    return '$amount $currency скидка';
   }
 
   @override
@@ -1855,7 +1855,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String atTime(Object time) {
-    return 'Производитель $time';
+    return 'в $time';
   }
 
   @override
@@ -1882,12 +1882,12 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String maxQuantity(Object quantity) {
-    return 'Max ${quantity}Z';
+    return 'Макс. $quantity';
   }
 
   @override
   String minQuantity(Object quantity) {
-    return 'Минь ${quantity}Z';
+    return 'Мин. $quantity';
   }
 
   @override
@@ -2565,17 +2565,17 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String daysAgo(Object count) {
-    return '${count}Z назад';
+    return '$count дн. назад';
   }
 
   @override
   String hoursAgo(Object count) {
-    return '${count}Z';
+    return '$count ч. назад';
   }
 
   @override
   String minutesAgo(Object count) {
-    return '$count назад';
+    return '$count мин. назад';
   }
 
   @override
@@ -2975,7 +2975,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get replaceDocument => 'Заменить документ';
 
   @override
-  String get expiresOn => 'Продлевается';
+  String get expiresOn => 'Истекает';
 
   @override
   String get rejectionReason => 'Причина отказа';
@@ -4616,7 +4616,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get opSetDeposit => 'Запросить депозит';
 
   @override
-  String get opPercent => '%';
+  String get opPercent => 'Процент';
 
   @override
   String get opFixedAmount => 'Фиксированная сумма';
@@ -5540,7 +5540,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get allGovernorates => 'Все губернаторы';
 
   @override
-  String get weeksAgo => 'В прошлом';
+  String get weeksAgo => 'нед. назад';
 
   @override
   String get recentActivityTitle => 'Недавние мероприятия';
@@ -5873,12 +5873,12 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String sinceHours(Object count) {
-    return 'С $count H';
+    return 'С $count ч.';
   }
 
   @override
   String sinceDays(Object count) {
-    return 'С $count d';
+    return 'С $count дн.';
   }
 
   @override
@@ -6006,7 +6006,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String expiresIn(Object expiry) {
-    return 'Срок действия $expiry';
+    return 'истекает $expiry';
   }
 
   @override
@@ -7372,16 +7372,16 @@ class AppLocalizationsRu extends AppLocalizations {
   String get additionalNotes => 'Дополнительные примечания (факультативно)';
 
   @override
-  String get submitSettlement => 'Урегулирование представления';
+  String get submitSettlement => 'Отправить расчёт';
 
   @override
   String get instapay => 'InstaPay';
 
   @override
-  String get settlementSubmitted => 'Представленное урегулирование';
+  String get settlementSubmitted => 'Расчёт отправлен';
 
   @override
-  String get settlements => 'Поселения';
+  String get settlements => 'Расчёты';
 
   @override
   String get addPlatformReceivingAccount =>
@@ -7409,7 +7409,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get recentCollections => 'Последние коллекции';
 
   @override
-  String get recentSettlements => 'Недавние поселения';
+  String get recentSettlements => 'Недавние расчёты';
 
   @override
   String get graceLimitUpdated => 'Обновленный лимит Grace';
@@ -7427,10 +7427,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get regionalCollections => 'Региональные коллекции';
 
   @override
-  String get settlementApproved => 'Утверждено соглашение';
+  String get settlementApproved => 'Расчёт утверждён';
 
   @override
-  String get settlementRejected => 'Урегулирование отклонено';
+  String get settlementRejected => 'Расчёт отклонён';
 
   @override
   String get confirmApprove => 'одобрять';
@@ -7460,7 +7460,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get approveConfirmBody =>
-      'Утвердить это соглашение? Сумма будет освобождена.';
+      'Утвердить этот расчёт? Сумма будет выплачена.';
 
   @override
   String get rejectConfirmBody =>
@@ -7564,11 +7564,11 @@ class AppLocalizationsRu extends AppLocalizations {
   String get adminServiceBookings => 'Бронирование услуг';
 
   @override
-  String get noSettlementsYet => 'Населённых пунктов пока нет.';
+  String get noSettlementsYet => 'Расчётов пока нет.';
 
   @override
   String get submitSettlementHint =>
-      'Подать расчет на перемещение собранных средств.';
+      'Отправьте расчёт, чтобы переместить собранные средства.';
 
   @override
   String get lookupAccount => 'Поисковый аккаунт';
@@ -7624,7 +7624,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Запросов на пополнение в этой области нет.';
 
   @override
-  String get settlementsGraceLimit => 'Новый лимит благодати';
+  String get settlementsGraceLimit => 'Новый льготный лимит';
 
   @override
   String get settlementsGraceLimitHint => '0, 1, 2, 3, 4, 5, 6, 10 ...';
@@ -8061,17 +8061,17 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String minutesAgoShort(int minutes) {
-    return '${minutes}Z';
+    return '$minutes мин';
   }
 
   @override
   String hoursAgoShort(int hours) {
-    return '${hours}Z';
+    return '$hours ч';
   }
 
   @override
   String daysAgoShort(int days) {
-    return '${days}Z';
+    return '$days дн.';
   }
 
   @override
@@ -8636,12 +8636,12 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String sinceMinutesAgo(Object minutes) {
-    return '$minutes Минуту назад';
+    return '$minutes мин. назад';
   }
 
   @override
   String sinceHoursAgo(Object hours) {
-    return '$hours в прошлом году';
+    return '$hours ч. назад';
   }
 
   @override
@@ -9164,7 +9164,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String cashCollectedBody(String amount) {
-    return 'Сборник $amount. Это видно в вашем поселении.';
+    return 'Собрано $amount. Отображается в вашем расчёте.';
   }
 
   @override
@@ -9266,7 +9266,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get approved => 'Утвержденный';
 
   @override
-  String get settled => 'Устанавливается';
+  String get settled => 'Рассчитано';
 
   @override
   String get collected => 'собранный';
@@ -9287,7 +9287,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get totalCollected => 'Всего собрано';
 
   @override
-  String get approvedSettlements => 'Утвержденные поселения';
+  String get approvedSettlements => 'Утверждённые расчёты';
 
   @override
   String get closingOutstanding => 'Закрытие выдающееся';
@@ -9306,8 +9306,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Коллекции платформ (все регионы)';
 
   @override
-  String get platformSettlementsAllRegions =>
-      'Платформенные поселения (все регионы)';
+  String get platformSettlementsAllRegions => 'Расчёты платформы (все регионы)';
 
   @override
   String get graceLimitLabel => 'предел';
@@ -9456,7 +9455,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String cashierLicenseExpiresOn(String date) {
-    return 'Производитель $date';
+    return 'Истекает $date';
   }
 
   @override
@@ -10726,7 +10725,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get adminDeliveryMsgPaymentSettled =>
-      'Эта доставка уже оплачена. Отмените его из заказа, чтобы он был возвращен.';
+      'Эта доставка уже оплачена. Отмените её из заказа, чтобы сумма вернулась.';
 
   @override
   String get adminDeliveryMsgInCustody =>
@@ -11328,7 +11327,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Полная плата за доставку завершенных заказов на прямые переводы. Маркировка платежа не урегулирует его до тех пор, пока владелец не подтвердит. Последние 200 записей.';
 
   @override
-  String get directDuesEmpty => 'Сборы за доставку пока не задолжали';
+  String get directDuesEmpty => 'Сборов за доставку к оплате пока нет';
 
   @override
   String get directDueOpen => 'Оплата взноса';
@@ -11337,7 +11336,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get directDueMarked => 'В ожидании подтверждения владельца';
 
   @override
-  String get directDueSettled => 'Устанавливается';
+  String get directDueSettled => 'Рассчитано';
 
   @override
   String get directDueWaived => 'освобожденный';
@@ -11470,7 +11469,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String directExpiresIn(String time) {
-    return 'Прохождение $time min';
+    return 'Истекает через $time мин';
   }
 
   @override
@@ -11485,7 +11484,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get directDriverOffer => 'Магазин предлагает эту плату за доставку';
 
   @override
-  String get directDuesShort => 'Сборы причитаются';
+  String get directDuesShort => 'Сборы к оплате';
 
   @override
   String get directCustomerExplain =>
@@ -11622,7 +11621,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get walletCredit => 'Ваш кредит';
 
   @override
-  String get walletSettled => 'Счет ясен';
+  String get walletSettled => 'Долгов нет';
 
   @override
   String get walletStateGrace =>
@@ -12133,7 +12132,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get permFinancialView => 'Посмотреть Денежные экраны';
 
   @override
-  String get permFinancialSettlementApprove => 'Утвердить поселения';
+  String get permFinancialSettlementApprove => 'Утверждать расчёты';
 
   @override
   String get permFinancialTopupApprove => 'Утвердить топ-апы';
@@ -12262,10 +12261,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get permStateOn => 'Включено';
 
   @override
-  String get permStateOff => 'Остановиться';
+  String get permStateOff => 'Выкл.';
 
   @override
-  String get permStateOwnerOnly => 'Владелец только';
+  String get permStateOwnerOnly => 'Только владелец';
 
   @override
   String get permLockedReason =>
@@ -12296,7 +12295,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Это разрешение уже существует для этого администратора в другой области. Сначала удалите его там.';
 
   @override
-  String get permStateOnOwnerOnly => 'Только для собственника';
+  String get permStateOnOwnerOnly => 'Вкл. · только владелец';
 
   @override
   String get idVerificationTitle => 'Проверка удостоверений личности';
@@ -12685,7 +12684,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get rejectReasonMissing => 'Требуется причина для отклонения';
 
   @override
-  String get insuranceExpires => 'Исчезает';
+  String get insuranceExpires => 'Истекает';
 
   @override
   String get insuranceExpired => 'Страхование истекло';
@@ -12804,7 +12803,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get insYouAlreadyHaveASettlement =>
-      'У вас уже есть запрос на урегулирование в стадии рассмотрения.';
+      'У вас уже есть запрос на расчёт на рассмотрении.';
 
   @override
   String get insEnterTheAccountNumberThe =>
@@ -12897,7 +12896,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get insTopUpRejected => 'Пополнение отклонено.';
 
   @override
-  String get insSettlementRequests => 'Просьбы об урегулировании';
+  String get insSettlementRequests => 'Запросы на расчёт';
 
   @override
   String insAccountRequestedTime(String p1, String p2) {
@@ -12905,23 +12904,23 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get insApproveSettlement => 'Утвердить урегулирование';
+  String get insApproveSettlement => 'Утвердить расчёт';
 
   @override
   String get insTransferTimeForExampleToday =>
       'Перенос времени (например: сегодня после полуденной молитвы)';
 
   @override
-  String get insSettlementApproved => 'Урегулирование одобрено.';
+  String get insSettlementApproved => 'Расчёт утверждён.';
 
   @override
-  String get insPostponeSettlement => 'Отсрочка урегулирования';
+  String get insPostponeSettlement => 'Отложить расчёт';
 
   @override
   String get insReasonForPostponing => 'Причины отсрочки';
 
   @override
-  String get insSettlementPostponed => 'Урегулирование отложено.';
+  String get insSettlementPostponed => 'Расчёт отложен.';
 
   @override
   String get insTransfersWaiting => 'Трансферы в ожидании';
@@ -12992,7 +12991,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get insRefundToACustomer => 'Возврат клиенту';
 
   @override
-  String get insSettlement => 'Поселение';
+  String get insSettlement => 'Расчёт';
 
   @override
   String get insUnderReview => 'В ходе обзора';
@@ -13021,7 +13020,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Запрос сверху был отправлен. После пересмотра баланс увеличивается.';
 
   @override
-  String get insSettlementRequestTitle => 'Запрос об урегулировании';
+  String get insSettlementRequestTitle => 'Запрос на расчёт';
 
   @override
   String insAmountLine(String p1) {
@@ -13048,7 +13047,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String insTheMoneyWillBeSent(String p1) {
-    return 'Деньги будут отправлены именно на этот номер:\n${p1}Z\nЭто правильно?';
+    return 'Деньги будут отправлены именно на этот номер:\n$p1\nЭто правильно?';
   }
 
   @override
@@ -13056,12 +13055,12 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String insYouAreAskingToSettle(String p1) {
-    return 'Вы просите урегулировать $p1. После перевода у вас есть льготный период для пополнения снова, иначе счет останавливается.';
+    return 'Вы запрашиваете расчёт $p1. После перевода у вас есть льготный период для повторного пополнения, иначе счёт остановится.';
   }
 
   @override
   String get insTheSettlementRequestWasSent =>
-      'Запрос об урегулировании был направлен. Вы можете отредактировать номер за полчаса.';
+      'Запрос на расчёт отправлен. Номер можно изменить в течение получаса.';
 
   @override
   String get insNo => 'Нет.';
@@ -13114,7 +13113,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get insAfterTheLastSettlementThe =>
-      'После последнего заселения прошёл восходящий благодатный период. Наверху до минимума.';
+      'После последнего расчёта льготный период пополнения истёк. Пополните до минимума.';
 
   @override
   String get insTopUpInsurance => 'Сверху страховка';
@@ -13151,14 +13150,14 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get insYouCanRequestASettlement =>
-      'Вы можете запросить урегулирование вашего свободного баланса. Владелец просматривает его и устанавливает время передачи.';
+      'Вы можете запросить расчёт свободного баланса. Владелец рассматривает его и назначает время перевода.';
 
   @override
-  String get insRequestASettlement => 'Запросить урегулирование';
+  String get insRequestASettlement => 'Запросить расчёт';
 
   @override
   String insSettlementRequestAmount(String p1) {
-    return 'Запрос об урегулировании $p1';
+    return 'Запрос на расчёт $p1';
   }
 
   @override
@@ -13242,7 +13241,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String pswitchIfYouStopItTheir(String p1) {
-    return '${p1}Z\n\nЕсли вы остановите его: их кошелек исчезает из приложения, и нет пополнения или новой обложки. Их деньги не тронуты, и каждый из них все равно может открыть свой кошелек, запросить расчет и вывести свой баланс.\n\nПродолжаешь останавливать?';
+    return '$p1\n\nЕсли вы остановите его: их кошелёк исчезнет из приложения, пополнения и нового покрытия не будет. Их деньги не тронуты, каждый из них по-прежнему может открыть кошелёк, запросить расчёт и вывести баланс.\n\nПродолжить остановку?';
   }
 
   @override
@@ -13580,7 +13579,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String supplyReceiptsCaptainName(String name) {
-    return 'Курьер ${name}Z';
+    return 'Курьер $name';
   }
 
   @override
@@ -13926,7 +13925,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String pharmacyLicenseExpiresOn(String date) {
-    return 'Производитель $date';
+    return 'Истекает $date';
   }
 
   @override
@@ -14438,7 +14437,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String adminMpEvidenceDistanceM(String value) {
-    return '${value}Z';
+    return '$value м';
   }
 
   @override

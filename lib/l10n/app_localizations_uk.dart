@@ -1445,7 +1445,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String fixedOff(Object amount, Object currency) {
-    return '$amount $currency Відправити';
+    return '$amount $currency знижка';
   }
 
   @override
@@ -1853,7 +1853,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String atTime(Object time) {
-    return 'написати $time';
+    return 'о $time';
   }
 
   @override
@@ -2565,17 +2565,17 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String daysAgo(Object count) {
-    return '$countапошні';
+    return '$count дн. тому';
   }
 
   @override
   String hoursAgo(Object count) {
-    return '$countапошні';
+    return '$count год тому';
   }
 
   @override
   String minutesAgo(Object count) {
-    return '$countп»ї';
+    return '$count хв тому';
   }
 
   @override
@@ -3522,7 +3522,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get ppSection5Body =>
-      'Ми впроваджуємо галузеві заходи безпеки для захисту вашої особистої інформації, включаючи шифрування в транзиті та в іншому випадку, безпечні сервери та регулярні перевірки безпеки. Якщо ми прагнемо захистити ваші дані, немає способу електронного передачі або зберігання, ми не можемо гарантувати абсолютну безпеку.';
+      'Ми впроваджуємо галузеві заходи безпеки для захисту вашої особистої інформації, включаючи шифрування під час передачі та у стані спокою, безпечні сервери та регулярні перевірки безпеки. Ми прагнемо захистити ваші дані, але жоден спосіб електронної передачі або зберігання не є безпечним на 100%, і ми не можемо гарантувати абсолютну безпеку.';
 
   @override
   String get ppSection6Title => '6. Жнівень Ваше право';
@@ -5536,7 +5536,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get allGovernorates => 'Всі губернатори';
 
   @override
-  String get weeksAgo => 'жопи';
+  String get weeksAgo => 'тиж. тому';
 
   @override
   String get recentActivityTitle => 'Недавня діяльність';
@@ -5692,7 +5692,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get grossEarnings => 'Валовий Заробіток';
 
   @override
-  String get commissionRate => 'Нормативний курс';
+  String get commissionRate => 'Ставка комісії';
 
   @override
   String get netEarnings => 'Чистий Заробіток';
@@ -5863,17 +5863,17 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String sinceMinutes(Object count) {
-    return 'Так як $count хв';
+    return 'З $count хв';
   }
 
   @override
   String sinceHours(Object count) {
-    return 'Так як $count пн';
+    return 'З $count год';
   }
 
   @override
   String sinceDays(Object count) {
-    return 'Так як $count й';
+    return 'З $count дн.';
   }
 
   @override
@@ -7366,7 +7366,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get additionalNotes => 'Додаткові ноти (необов\'язково)';
 
   @override
-  String get submitSettlement => 'Посвідчення';
+  String get submitSettlement => 'Надіслати розрахунок';
 
   @override
   String get instapay => 'Інсталяція';
@@ -7375,7 +7375,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get settlementSubmitted => 'Розрахунок надіслано';
 
   @override
-  String get settlements => 'Поселенці';
+  String get settlements => 'Розрахунки';
 
   @override
   String get addPlatformReceivingAccount =>
@@ -7403,7 +7403,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get recentCollections => 'Останні колекції';
 
   @override
-  String get recentSettlements => 'Останні поселення';
+  String get recentSettlements => 'Останні розрахунки';
 
   @override
   String get graceLimitUpdated => 'Грайний ліміт оновлений';
@@ -7421,10 +7421,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get regionalCollections => 'Регіональні колекції';
 
   @override
-  String get settlementApproved => 'Розрахунки, затверджені';
+  String get settlementApproved => 'Розрахунок затверджено';
 
   @override
-  String get settlementRejected => 'Поселення відхилено';
+  String get settlementRejected => 'Розрахунок відхилено';
 
   @override
   String get confirmApprove => 'Затвердити';
@@ -7454,7 +7454,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get approveConfirmBody =>
-      'Затвердити це поселення? Сума буде випущена.';
+      'Затвердити цей розрахунок? Суму буде виплачено.';
 
   @override
   String get rejectConfirmBody =>
@@ -7557,11 +7557,11 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminServiceBookings => 'Сервісні книги';
 
   @override
-  String get noSettlementsYet => 'Ніяких населених пунктів.';
+  String get noSettlementsYet => 'Розрахунків ще немає.';
 
   @override
   String get submitSettlementHint =>
-      'Подати поселення для переміщення зібраних коштів.';
+      'Подайте розрахунок, щоб перемістити зібрані кошти.';
 
   @override
   String get lookupAccount => 'Перегляд облікового запису';
@@ -7616,7 +7616,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get noTopUpRequestsScope => 'У цій сфері немає вихідних запитів.';
 
   @override
-  String get settlementsGraceLimit => 'Новий ліміт грації';
+  String get settlementsGraceLimit => 'Новий пільговий ліміт';
 
   @override
   String get settlementsGraceLimitHint => '0, 1, 2, 3, 4, 5, 6, 10 ...';
@@ -8052,17 +8052,17 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String minutesAgoShort(int minutes) {
-    return '$minutesм.кв';
+    return '$minutes хв';
   }
 
   @override
   String hoursAgoShort(int hours) {
-    return '$hoursпн';
+    return '$hours год';
   }
 
   @override
   String daysAgoShort(int days) {
-    return '$daysй';
+    return '$days дн.';
   }
 
   @override
@@ -8247,7 +8247,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get bannerTitleEn => 'Назва (англійська)';
 
   @override
-  String get bannerSubtitleAr => 'Субтитри (Arabic)';
+  String get bannerSubtitleAr => 'Підзаголовок (арабською)';
 
   @override
   String get bannerSubtitleEn => 'Субтитри (Ukrainian)';
@@ -8626,12 +8626,12 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String sinceMinutesAgo(Object minutes) {
-    return '$minutes хв назад';
+    return '$minutes хв тому';
   }
 
   @override
   String sinceHoursAgo(Object hours) {
-    return '$hours апошні';
+    return '$hours год тому';
   }
 
   @override
@@ -9251,7 +9251,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get approved => 'Затверджено';
 
   @override
-  String get settled => 'Шахрайство';
+  String get settled => 'Розраховано';
 
   @override
   String get collected => 'Збірний';
@@ -9272,7 +9272,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get totalCollected => 'Зібрано';
 
   @override
-  String get approvedSettlements => 'Затверджені поселення';
+  String get approvedSettlements => 'Затверджені розрахунки';
 
   @override
   String get closingOutstanding => 'Закриття Outstanding';
@@ -9291,7 +9291,8 @@ class AppLocalizationsUk extends AppLocalizations {
       'Платформові колекції (всі регіони)';
 
   @override
-  String get platformSettlementsAllRegions => 'Платформи (всі регіони)';
+  String get platformSettlementsAllRegions =>
+      'Розрахунки платформи (всі регіони)';
 
   @override
   String get graceLimitLabel => 'Ліміт';
@@ -9559,7 +9560,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get refundStatusApproved => 'Повернення коштів до вашого гаманця:';
 
   @override
-  String get refundStatusRejected => 'Заява про повернення коштів';
+  String get refundStatusRejected => 'Запит на повернення відхилено';
 
   @override
   String get refundErrorAlready =>
@@ -9575,7 +9576,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get refundErrorGeneric =>
-      'Не відправляйте запит на повернення коштів. Спробуйте ще раз.';
+      'Не вдалося надіслати запит на повернення. Спробуйте ще раз.';
 
   @override
   String get returnRequestTitle => 'Замовити зворотній дзвінок';
@@ -9662,7 +9663,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Повернення коштів, затверджених та зарахованих';
 
   @override
-  String get adminRefundRejected => 'Заява про повернення коштів';
+  String get adminRefundRejected => 'Запит на повернення відхилено';
 
   @override
   String get merchantPayouts => 'Платежі та під керівництвом';
@@ -11292,14 +11293,14 @@ class AppLocalizationsUk extends AppLocalizations {
       'Виконуючи замовлення, виконайте свої оригінальні деталі отримання.';
 
   @override
-  String get directDues => 'Плата за доставку';
+  String get directDues => 'Збори за доставку до сплати';
 
   @override
   String get directDuesHelp =>
       'Повна комісія з доставки для виконаних оперативно-транспортних замовлень. Розмітка платежу не оплачує її до моменту підтвердження власника. Останні 200 записів.';
 
   @override
-  String get directDuesEmpty => 'Немає комісій з доставки, що надійшло ще';
+  String get directDuesEmpty => 'Зборів за доставку до сплати ще немає';
 
   @override
   String get directDueOpen => 'Оплата за рахунок';
@@ -11308,7 +11309,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get directDueMarked => 'Очікується підтвердження власника';
 
   @override
-  String get directDueSettled => 'Шахрайство';
+  String get directDueSettled => 'Розраховано';
 
   @override
   String get directDueWaived => 'Вуаєрист';
@@ -11457,7 +11458,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get directDriverOffer => 'Магазин пропонує цю послугу доставки';
 
   @override
-  String get directDuesShort => 'Феї кинули';
+  String get directDuesShort => 'Збори до сплати';
 
   @override
   String get directCustomerExplain =>
@@ -11594,7 +11595,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get walletCredit => 'Ваш кредит';
 
   @override
-  String get walletSettled => 'Очистити обліковий запис';
+  String get walletSettled => 'Боргів немає';
 
   @override
   String get walletStateGrace =>
@@ -12105,7 +12106,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get permFinancialView => 'Переглядайте екрани грошових коштів';
 
   @override
-  String get permFinancialSettlementApprove => 'Затвердження населених пунктів';
+  String get permFinancialSettlementApprove => 'Затверджувати розрахунки';
 
   @override
   String get permFinancialTopupApprove => 'Затвердження топ-ап';
@@ -12232,10 +12233,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get permStateOn => 'Увімкнено';
 
   @override
-  String get permStateOff => 'Відправлення';
+  String get permStateOff => 'Вимкнено';
 
   @override
-  String get permStateOwnerOnly => 'Власник тільки';
+  String get permStateOwnerOnly => 'Тільки власник';
 
   @override
   String get permLockedReason =>
@@ -12265,7 +12266,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Цей дозвіл вже існує для цього адміністратора в різних областях. Зніміть його спочатку.';
 
   @override
-  String get permStateOnOwnerOnly => 'Для власника тільки';
+  String get permStateOnOwnerOnly => 'Увімкнено · тільки власник';
 
   @override
   String get idVerificationTitle => 'Перевірка посвідчення особи';
@@ -12769,7 +12770,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get insYouAlreadyHaveASettlement =>
-      'Ви вже маєте запит на поселення під рецензією.';
+      'У вас уже є запит на розрахунок на розгляді.';
 
   @override
   String get insEnterTheAccountNumberThe =>
@@ -12863,7 +12864,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get insTopUpRejected => 'Поповнення відхилено.';
 
   @override
-  String get insSettlementRequests => 'Розрахункові запити';
+  String get insSettlementRequests => 'Запити на розрахунок';
 
   @override
   String insAccountRequestedTime(String p1, String p2) {
@@ -12871,23 +12872,23 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get insApproveSettlement => 'Затвердження поселення';
+  String get insApproveSettlement => 'Затвердити розрахунок';
 
   @override
   String get insTransferTimeForExampleToday =>
       'Час трансферу (наприклад: сьогодні після денний молитви)';
 
   @override
-  String get insSettlementApproved => 'Поселення затверджено.';
+  String get insSettlementApproved => 'Розрахунок затверджено.';
 
   @override
-  String get insPostponeSettlement => 'Поштове поселення';
+  String get insPostponeSettlement => 'Відкласти розрахунок';
 
   @override
   String get insReasonForPostponing => 'Причини післяповіді';
 
   @override
-  String get insSettlementPostponed => 'Поселення перенесено.';
+  String get insSettlementPostponed => 'Розрахунок відкладено.';
 
   @override
   String get insTransfersWaiting => 'Очікується трансфер';
@@ -12987,7 +12988,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'За запитом у верхній частині було відправлено. Після перегляду балансу йде вгору.';
 
   @override
-  String get insSettlementRequestTitle => 'Вимоги до оформлення';
+  String get insSettlementRequestTitle => 'Запит на розрахунок';
 
   @override
   String insAmountLine(String p1) {
@@ -13022,12 +13023,12 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String insYouAreAskingToSettle(String p1) {
-    return 'Ви просите розрахуватися за $p1. Після переказу у вас є пільговий період для повторного поповнення, інакше обліковий запис зупиниться.';
+    return 'Ви просите розрахунок $p1. Після переказу у вас є пільговий період для повторного поповнення, інакше обліковий запис зупиниться.';
   }
 
   @override
   String get insTheSettlementRequestWasSent =>
-      'Заява про поселення відправлено. Ви можете редагувати кількість протягом півгодини.';
+      'Запит на розрахунок надіслано. Номер можна змінити протягом пів години.';
 
   @override
   String get insNo => 'Без категорії';
@@ -13080,7 +13081,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get insAfterTheLastSettlementThe =>
-      'Після останнього поселення пропущений верхній період благодатного періоду. До мінімуму.';
+      'Після останнього розрахунку пільговий період поповнення минув. Поповніть до мінімуму.';
 
   @override
   String get insTopUpInsurance => 'Попереднє страхування';
@@ -13117,14 +13118,14 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get insYouCanRequestASettlement =>
-      'Ви можете замовити поселення вашого безкоштовного балансу. Власник перевіряє його і встановлює час передачі.';
+      'Ви можете запросити розрахунок вільного балансу. Власник розглядає його і встановлює час переказу.';
 
   @override
-  String get insRequestASettlement => 'Запит на поселення';
+  String get insRequestASettlement => 'Запросити розрахунок';
 
   @override
   String insSettlementRequestAmount(String p1) {
-    return 'Вимоги до оформлення $p1';
+    return 'Запит на розрахунок $p1';
   }
 
   @override

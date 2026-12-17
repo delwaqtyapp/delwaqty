@@ -1767,7 +1767,8 @@ class AppLocalizationsDe extends AppLocalizations {
   String get productSaved => 'Gespartes Produkt';
 
   @override
-  String get productSaveFailed => 'Save failed, versuchen Sie es noch einmal';
+  String get productSaveFailed =>
+      'Speichern fehlgeschlagen, versuchen Sie es noch einmal';
 
   @override
   String get saveChanges => 'Änderungen speichern';
@@ -3596,7 +3597,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get faqAnswer5 =>
-      'Sie können unser Support-Team erreichen, indem Sie support@delwaqty.com per E-Mail oder über den Abschnitt Kontakt mit uns in der App senden. Unser Team steht 24/7 zur Verfügung, um Sie bei allen Fragen oder Fragen zu unterstützen.';
+      'Sie können unser Support-Team per E-Mail an support@delwaqty.com oder über den Abschnitt „Kontakt“ in der App erreichen. Unser Team ist 24/7 für Sie da und hilft Ihnen bei Problemen oder Fragen.';
 
   @override
   String get faqQuestion6 => 'Wie kann man ein Problem melden?';
@@ -10164,7 +10165,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get authAgreeTo => 'Ich stimme dem zu';
 
   @override
-  String get authTermsLink => 'Bedingungen und Bedingungen';
+  String get authTermsLink => 'Allgemeine Geschäftsbedingungen';
 
   @override
   String get authTermsRequired =>

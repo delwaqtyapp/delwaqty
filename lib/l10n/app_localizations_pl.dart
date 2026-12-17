@@ -4056,14 +4056,15 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get bookingErrInvalidTransition =>
-      'Ta zmiana statusu jest dozwolona dla tej rezerwacji';
+      'Ta zmiana statusu nie jest dozwolona dla tej rezerwacji';
 
   @override
   String get bookingErrInvalidPrice =>
       'Wprowadź poprawną cenę większą niż zero';
 
   @override
-  String get bookingErrNotYours => 'Ta rezerwacja jest przypisany do Ciebie';
+  String get bookingErrNotYours =>
+      'Ta rezerwacja nie jest przypisana do Ciebie';
 
   @override
   String get bookingErrTerminal => 'Ta rezerwacja jest już zamknięta';
@@ -7517,7 +7518,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get unsupportedImageType =>
-      'Ten typ pliku jest wspierany. Wybierz zdjęcie';
+      'Ten typ pliku nie jest obsługiwany. Wybierz zdjęcie';
 
   @override
   String get imageTooLarge =>
@@ -9603,8 +9604,7 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get returnFoodNotAllowed =>
-      'Żywność i napoje mogą zostać przywrócone.';
+  String get returnFoodNotAllowed => 'Żywności i napojów nie można zwrócić.';
 
   @override
   String get returnUseReturn =>
@@ -12351,7 +12351,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get idVerificationUnsupportedType =>
-      'Ten typ pliku jest wspierany. Wybierz zdjęcie';
+      'Ten typ pliku nie jest obsługiwany. Wybierz zdjęcie';
 
   @override
   String get idVerificationTooLarge =>

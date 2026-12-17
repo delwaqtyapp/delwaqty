@@ -4577,7 +4577,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get opDeposit => 'Deposito richiesto';
 
   @override
-  String get opDepositNone => 'Deposito richiesto';
+  String get opDepositNone => 'Nessun deposito richiesto';
 
   @override
   String get opPaid => 'Pagato';
@@ -5627,7 +5627,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get lastLocationUpdate => 'Ultimo aggiornamento della posizione';
 
   @override
-  String get activityTimelineSection => 'AttivitÃ Timeline';
+  String get activityTimelineSection => 'Cronologia delle attività';
 
   @override
   String get failedToLoadTimeline => 'Non caricate la linea temporale';
@@ -9306,7 +9306,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get underReview => 'Sottotitoli';
 
   @override
-  String get failed => 'Sfigato';
+  String get failed => 'Non riuscito';
 
   @override
   String get reconciliation => 'Riconciliazione';
@@ -11111,7 +11111,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get problemRadarStatusDelivered => 'Consegnato';
 
   @override
-  String get problemRadarStatusFailed => 'Sfigato';
+  String get problemRadarStatusFailed => 'Non riuscito';
 
   @override
   String get problemRadarStatusSent => 'Inviato';

@@ -57,6 +57,9 @@ Widget _barApp({
       home: RepaintBoundary(
         key: const ValueKey('capture'),
         child: Scaffold(
+          // The real shell extends the body behind the bar, so the
+          // golden scene does too: content must read through the blur.
+          extendBody: true,
           body: busyBackground
               ? _BusyBackground(base: background)
               : Container(color: background),

@@ -799,7 +799,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get addressLocationRequired =>
-      'Wybierz lokalizację na mapie, aby zapisać te adresatów.';
+      'Wybierz lokalizację na mapie, aby zapisać ten adres.';
 
   @override
   String get addressSaved => 'Adres zapisany.';
@@ -5096,7 +5096,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminMerchants => 'Sprzedawcy';
 
   @override
-  String get adminDrivers => 'Sterowniki';
+  String get adminDrivers => 'Kierowcy';
 
   @override
   String get permOrdersView => 'Wyświetlanie zleceń';

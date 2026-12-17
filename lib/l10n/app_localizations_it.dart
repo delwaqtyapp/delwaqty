@@ -5123,7 +5123,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get adminOrdersPage => 'Ordini';
 
   @override
-  String get adminDeliveries => 'Liberazioni';
+  String get adminDeliveries => 'Consegne';
 
   @override
   String get adminEscalations => 'Escalation';
@@ -6191,7 +6191,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get adminProfile => 'Profilo di amministratore';
 
   @override
-  String get adminEarnings => 'Le mie orecchie';
+  String get adminEarnings => 'I miei guadagni';
 
   @override
   String get adminEarningsDesc =>
@@ -8352,7 +8352,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String adjustWalletSuccess(String balance) {
-    return 'Portafoglio regolato. Nuovo equilibrio: $balance';
+    return 'Portafoglio regolato. Nuovo saldo: $balance';
   }
 
   @override

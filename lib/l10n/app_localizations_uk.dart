@@ -5212,10 +5212,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminShellMenu => 'Меню адміністратора';
 
   @override
-  String get adminCommissions => 'Угоди';
+  String get adminCommissions => 'Комісії';
 
   @override
-  String get adminCommissionManagement => 'Угоди';
+  String get adminCommissionManagement => 'Комісії';
 
   @override
   String get adminCommissionManagementDesc =>
@@ -8181,7 +8181,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get confirmBookingMessage => 'Підтвердити бронювання цього сервісу?';
 
   @override
-  String get addressRequired => 'Введіть адресу електронної пошти';
+  String get addressRequired => 'Введіть адресу доставки';
 
   @override
   String get orderCancelled => 'Відміна замовлення';

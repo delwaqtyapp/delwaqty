@@ -7635,7 +7635,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get regionIdLabel => 'Regionskennung (UUID)';
 
   @override
-  String get addLabel => 'Addition';
+  String get addLabel => 'Hinzufügen';
 
   @override
   String get rejectTopUpTitle => 'Top-Up ablehnen';

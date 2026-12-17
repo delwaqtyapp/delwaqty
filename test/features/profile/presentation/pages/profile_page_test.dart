@@ -335,9 +335,7 @@ void main() {
     );
     expect(find.text('Apply'), findsNothing);
 
-    await tester.tap(
-      find.byKey(const ValueKey<String>('language-picker-ar')),
-    );
+    await tester.tap(find.byKey(const ValueKey<String>('language-picker-ar')));
     await tester.pump(const Duration(milliseconds: 400));
 
     final container = ProviderScope.containerOf(

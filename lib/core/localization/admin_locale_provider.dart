@@ -36,7 +36,8 @@ class _AdminLocaleChangeObserver extends WidgetsBindingObserver {
 
 class AdminLocaleSelectionNotifier extends Notifier<LocaleSelection> {
   bool _built = false;
-  static const String _firstRunSeenKey = '${StorageKeys.adminLocale}_first_run_seen';
+  static const String _firstRunSeenKey =
+      '${StorageKeys.adminLocale}_first_run_seen';
 
   @override
   LocaleSelection build() {
@@ -58,7 +59,8 @@ class AdminLocaleSelectionNotifier extends Notifier<LocaleSelection> {
     return LocaleSelection(
       locale: resolution.locale,
       isManual: resolution.fromSaved,
-      needsFirstRunChoice: !resolution.fromSaved && !resolution.matched && !seen,
+      needsFirstRunChoice:
+          !resolution.fromSaved && !resolution.matched && !seen,
     );
   }
 

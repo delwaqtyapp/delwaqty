@@ -61,8 +61,7 @@ class LanguagePickerList extends StatelessWidget {
               subtitle: null,
               icon: Icons.language_rounded,
               selected:
-                  selection.isManual &&
-                  selection.locale.languageCode == code,
+                  selection.isManual && selection.locale.languageCode == code,
               onTap: () => onPickLanguage(code),
             ),
       ],
@@ -137,9 +136,8 @@ Future<void> showLanguagePickerSheet(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
               child: Text(
                 l10n.chooseAppLanguage,
-                style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+                style: Theme.of(sheetContext).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w800),
               ),
             ),
             Flexible(

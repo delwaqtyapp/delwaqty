@@ -313,11 +313,9 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          ref
-                                  .watch(adminLocaleSelectionProvider)
-                                  .isManual
+                          ref.watch(adminLocaleSelectionProvider).isManual
                               ? (kLanguageAutonyms[locale.languageCode] ??
-                                  locale.languageCode)
+                                    locale.languageCode)
                               : l10n.languagePhoneOption,
                           style: context.textTheme.bodySmall?.copyWith(
                             color: context.colorScheme.onSurfaceVariant,

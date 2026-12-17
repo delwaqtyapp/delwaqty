@@ -153,14 +153,13 @@ class _DriverAppState extends ConsumerState<DriverApp>
 
     return MaterialApp.router(
       builder: (context, child) => FirstRunLanguageGate(
-          selection: localeSelection,
-          onPickLanguage: (code) => ref
-              .read(localeSelectionProvider.notifier)
-              .setLocale(Locale(code)),
-          onPickPhone: () =>
-              ref.read(localeSelectionProvider.notifier).usePhoneLanguage(),
-          child: MinVersionGate(child: child),
-        ),
+        selection: localeSelection,
+        onPickLanguage: (code) =>
+            ref.read(localeSelectionProvider.notifier).setLocale(Locale(code)),
+        onPickPhone: () =>
+            ref.read(localeSelectionProvider.notifier).usePhoneLanguage(),
+        child: MinVersionGate(child: child),
+      ),
       title: 'Delwaqty Delivery',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme(),

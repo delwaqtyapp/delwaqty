@@ -207,9 +207,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
                                   icon: const Icon(Icons.language_rounded),
                                   label: Text(
                                     ref
-                                            .watch(
-                                              adminLocaleSelectionProvider,
-                                            )
+                                            .watch(adminLocaleSelectionProvider)
                                             .isManual
                                         ? (kLanguageAutonyms[adminLocale
                                                   .languageCode] ??

@@ -98,15 +98,14 @@ class _AppAdminState extends ConsumerState<AppAdmin>
 
     return MaterialApp.router(
       builder: (context, child) => FirstRunLanguageGate(
-          selection: localeSelection,
-          onPickLanguage: (code) => ref
-              .read(adminLocaleSelectionProvider.notifier)
-              .setLocale(Locale(code)),
-          onPickPhone: () => ref
-              .read(adminLocaleSelectionProvider.notifier)
-              .usePhoneLanguage(),
-          child: MinVersionGate(child: child),
-        ),
+        selection: localeSelection,
+        onPickLanguage: (code) => ref
+            .read(adminLocaleSelectionProvider.notifier)
+            .setLocale(Locale(code)),
+        onPickPhone: () =>
+            ref.read(adminLocaleSelectionProvider.notifier).usePhoneLanguage(),
+        child: MinVersionGate(child: child),
+      ),
       title: 'Delwaqty Admin',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme(),

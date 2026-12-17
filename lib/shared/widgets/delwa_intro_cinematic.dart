@@ -398,7 +398,7 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontFamily: 'Cairo',
-                      fontFamilyFallback: ['NotoSansCyrillic'],
+                  fontFamilyFallback: ['NotoSansCyrillic'],
                   fontSize: 13.5,
                   fontWeight: FontWeight.w700,
                   color: Color(0xFFFFFDF7),
@@ -416,7 +416,7 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
             textDirection: _directionFor(_l10n.splashTaglineAlt),
             style: TextStyle(
               fontFamily: 'Cairo',
-                      fontFamilyFallback: ['NotoSansCyrillic'],
+              fontFamilyFallback: ['NotoSansCyrillic'],
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
               color: const Color(0xFFF6E3B4).withValues(alpha: 0.86),

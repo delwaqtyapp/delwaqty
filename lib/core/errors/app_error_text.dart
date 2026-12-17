@@ -163,7 +163,8 @@ String? captainOnboardingErrorText(AppLocalizations l10n, Object? error) {
       code == '23505' &&
       (message.contains('DUPLICATE_DRIVER_PHONE') ||
           message.contains('DUPLICATE_DRIVER_NATIONAL_ID'));
-  final usableHint = (hint != null && hint.isNotEmpty && l10n.localeName == 'ar')
+  final usableHint =
+      (hint != null && hint.isNotEmpty && l10n.localeName == 'ar')
       ? hint
       : null;
   if (duplicate) {

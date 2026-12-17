@@ -85,16 +85,54 @@ const Map<String, String> _legacyLanguageCodes = <String, String>{
 /// resolves to Russian, the supported Cyrillic language with the widest
 /// reach among Egypt's residents and visitors.
 const Set<String> _cyrillicLanguages = <String>{
-  'ab', 'ady', 'alt', 'av', 'ba', 'be', 'bg', 'bxr', 'ce', 'dar', 'inh',
-  'kbd', 'kk', 'kom', 'krc', 'ky', 'lbe', 'lez', 'mhr', 'mk', 'mn', 'mrj',
-  'os', 'sah', 'sr', 'tab', 'tg', 'tt', 'tyv', 'udm',
+  'ab',
+  'ady',
+  'alt',
+  'av',
+  'ba',
+  'be',
+  'bg',
+  'bxr',
+  'ce',
+  'dar',
+  'inh',
+  'kbd',
+  'kk',
+  'kom',
+  'krc',
+  'ky',
+  'lbe',
+  'lez',
+  'mhr',
+  'mk',
+  'mn',
+  'mrj',
+  'os',
+  'sah',
+  'sr',
+  'tab',
+  'tg',
+  'tt',
+  'tyv',
+  'udm',
 };
 
 /// Languages written in the Arabic script by default. An unsupported one
 /// resolves to Arabic.
 const Set<String> _arabicScriptLanguages = <String>{
-  'azb', 'bal', 'ckb', 'fa', 'glk', 'ks', 'lrc', 'mzn', 'ps', 'sd',
-  'skr', 'ug', 'ur',
+  'azb',
+  'bal',
+  'ckb',
+  'fa',
+  'glk',
+  'ks',
+  'lrc',
+  'mzn',
+  'ps',
+  'sd',
+  'skr',
+  'ug',
+  'ur',
 };
 
 /// Unsupported Germanic Latin languages that resolve to German. The
@@ -102,13 +140,16 @@ const Set<String> _arabicScriptLanguages = <String>{
 /// served by the English fallback and the first-run picker rather than
 /// by a German guess.
 const Set<String> _germanicToGerman = <String>{
-  'af', 'fy', 'gsw', 'lb', 'nds', 'nl',
+  'af',
+  'fy',
+  'gsw',
+  'lb',
+  'nds',
+  'nl',
 };
 
 /// Unsupported Slavic Latin languages that resolve to Polish.
-const Set<String> _slavicLatinToPolish = <String>{
-  'bs', 'cs', 'hr', 'sk', 'sl',
-};
+const Set<String> _slavicLatinToPolish = <String>{'bs', 'cs', 'hr', 'sk', 'sl'};
 
 /// Normalizes a raw language tag or code to a lowercase language code:
 /// `ar_EG` -> `ar`, `RU-ru` -> `ru`, legacy `iw` -> `he`.
@@ -160,8 +201,7 @@ DynamicLocaleResolution resolveDynamicLocale({
   required List<Locale> supported,
 }) {
   final supportedCodes = <String>{
-    for (final locale in supported)
-      normalizeLanguageCode(locale.languageCode),
+    for (final locale in supported) normalizeLanguageCode(locale.languageCode),
   };
 
   if (savedCode != null && savedCode.trim().isNotEmpty) {

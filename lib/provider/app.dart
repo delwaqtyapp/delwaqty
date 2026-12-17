@@ -149,14 +149,13 @@ class _ProviderAppState extends ConsumerState<ProviderApp>
 
     return MaterialApp.router(
       builder: (context, child) => FirstRunLanguageGate(
-          selection: localeSelection,
-          onPickLanguage: (code) => ref
-              .read(localeSelectionProvider.notifier)
-              .setLocale(Locale(code)),
-          onPickPhone: () =>
-              ref.read(localeSelectionProvider.notifier).usePhoneLanguage(),
-          child: MinVersionGate(child: child),
-        ),
+        selection: localeSelection,
+        onPickLanguage: (code) =>
+            ref.read(localeSelectionProvider.notifier).setLocale(Locale(code)),
+        onPickPhone: () =>
+            ref.read(localeSelectionProvider.notifier).usePhoneLanguage(),
+        child: MinVersionGate(child: child),
+      ),
       onGenerateTitle: (ctx) => AppLocalizations.of(ctx).appTitle,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme(),

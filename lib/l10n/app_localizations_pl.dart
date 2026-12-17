@@ -3563,7 +3563,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Po potwierdzeniu zamówienia, można go śledzić w czasie rzeczywistym z tabeli Zamówienia. Zobaczysz lokalizację kierowcy, szacowany czas przyjazdu, i aktualizacje statusu na każdym etapie dostawie.';
 
   @override
-  String get faqQuestion3 => 'Jak zostać dostawcą?';
+  String get faqQuestion3 => 'Jak zostać kurierem?';
 
   @override
   String get faqAnswer3 =>

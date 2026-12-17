@@ -2316,7 +2316,7 @@
   "openInMapsHint": "Zobacz położenie samochodu driverens na mapie",
   "fillRequiredFields": "Proszę wypełnić wszystkie wymagane pola",
   "enterPickupHint": "np. 15 Talaat Harb St., Downtown",
-  "enterDropoffHint": "np. Nowy Cairo- piąte rozliczenie",
+  "enterDropoffHint": "np. Nowy Kair, Fifth Settlement",
   "enterPhoneHint": "np. 01012345678",
   "enterNoteHint": "Notatka fakultatywna dla kierowcy",
   "seatsLabel": "siedzenia",
@@ -5055,7 +5055,7 @@
   "@insInsuranceIsOn": {
     "description": "Insurance wallets and platform switches"
   },
-  "insStoppedBalancesStillOut": "Ubezpieczenie zostaje zatrzymane, a saldo bilansowe może być nadal wycofywane poprzez uregulowanie )",
+  "insStoppedBalancesStillOut": "Ubezpieczenie jest zatrzymane (salda można nadal wypłacić w ramach rozliczenia)",
   "@insStoppedBalancesStillOut": {
     "description": "Insurance wallets and platform switches"
   },

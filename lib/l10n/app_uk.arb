@@ -2452,7 +2452,7 @@
   "reviewedByAdmin": "Відгук від адміністратора",
   "topupConfirmBody": "Затвердити поповнення на {amount} {symbol}? Кошти одразу надійдуть на гаманець учасника.",
   "approveConfirmBody": "Затвердити цей розрахунок? Суму буде виплачено.",
-  "rejectConfirmBody": "Відхилити це поселення? Це не може бути неоновим з цього екрану.",
+  "rejectConfirmBody": "Відхилити цей розрахунок? Цю дію не можна скасувати з цього екрана.",
   "approveDeletionTitle": "Затвердити видалення облікового запису?",
   "approveDeletionBody": "Це остаточно видаляє обліковий запис користувача та його дані. Не може бути неоновим.",
   "rejectDeletionTitle": "Відхилити запит на видалення?",
@@ -5055,7 +5055,7 @@
   "@insInsuranceIsOn": {
     "description": "Insurance wallets and platform switches"
   },
-  "insStoppedBalancesStillOut": "Страхування припиняється (баланси можуть бути вилучені через поселення)",
+  "insStoppedBalancesStillOut": "Страхування зупинено (баланси досі можна вивести через розрахунок)",
   "@insStoppedBalancesStillOut": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5389,7 +5389,7 @@
   "@insThisServiceIsNotAvailable": {
     "description": "Insurance wallets and platform switches"
   },
-  "insStoppedBanner": "Страхування припиняється прямо зараз. Ваші гроші є безпечними і ви можете запитати поселення, щоб вивести його. Не існує верхнього або нового чохла, поки він знову працює.",
+  "insStoppedBanner": "Страхування зараз зупинено. Ваші гроші в безпеці, і ви можете запросити розрахунок, щоб вивести їх. Поповнення та нового покриття немає, доки воно знову не запрацює.",
   "@insStoppedBanner": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5628,7 +5628,7 @@
   "@pswitchPeopleStillHoldMoneyInside": {
     "description": "Insurance wallets and platform switches"
   },
-  "pswitchIfYouStopItTheir": "{p1}\n\nЯкщо ви зупините це: ваш гаманець зникне з програми, і немає верхнього або нового чохла. Ці гроші не доторкнулися, і кожен з них ще може відкрити свій гаманець, запитати поселення і відкликати свій баланс.\n\nПродовжити припинення?",
+  "pswitchIfYouStopItTheir": "{p1}\n\nЯкщо ви зупините його: їхній гаманець зникне з їхнього застосунку, поповнення та нового покриття не буде. Їхні гроші не чіпатимуть, і кожен із них досі може відкрити свій гаманець, запросити розрахунок і вивести баланс.\n\nПродовжити зупинку?",
   "@pswitchIfYouStopItTheir": {
     "description": "Insurance wallets and platform switches",
     "placeholders": {

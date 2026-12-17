@@ -74,8 +74,7 @@ class _Tab extends FeatureModule {
   );
 }
 
-Widget _stub(String label) =>
-    Scaffold(body: Center(child: Text(label)));
+Widget _stub(String label) => Scaffold(body: Center(child: Text(label)));
 
 Widget _homeList() => Scaffold(
   body: ListView.builder(
@@ -108,23 +107,29 @@ void main() {
   setUpAll(() {
     FeatureRegistry.instance
       ..registerAll([
-        _Tab('home', '/home', 10, _homeList(), entries: [
-          DrawerEntry(
-            id: 'orders',
-            label: (ctx) => AppLocalizations.of(ctx).orders,
-            icon: Icons.receipt_long_outlined,
-            onTap: (ctx, ref) => ctx.go('/orders'),
-          ),
-          // The real SupportChatModule registers this entry for every
-          // app; the customer shell filter must drop it (chat is a
-          // bottom-bar destination in the customer app now).
-          DrawerEntry(
-            id: 'support_chat',
-            label: (ctx) => AppLocalizations.of(ctx).supportChat,
-            icon: Icons.chat_bubble_outline_rounded,
-            onTap: (ctx, ref) => ctx.push('/support'),
-          ),
-        ]),
+        _Tab(
+          'home',
+          '/home',
+          10,
+          _homeList(),
+          entries: [
+            DrawerEntry(
+              id: 'orders',
+              label: (ctx) => AppLocalizations.of(ctx).orders,
+              icon: Icons.receipt_long_outlined,
+              onTap: (ctx, ref) => ctx.go('/orders'),
+            ),
+            // The real SupportChatModule registers this entry for every
+            // app; the customer shell filter must drop it (chat is a
+            // bottom-bar destination in the customer app now).
+            DrawerEntry(
+              id: 'support_chat',
+              label: (ctx) => AppLocalizations.of(ctx).supportChat,
+              icon: Icons.chat_bubble_outline_rounded,
+              onTap: (ctx, ref) => ctx.push('/support'),
+            ),
+          ],
+        ),
         _Tab('search', '/search', 20, _stub('SEARCH_STUB')),
         _Tab('profile', '/profile', 40, _stub('PROFILE_STUB')),
       ])
@@ -151,10 +156,7 @@ void main() {
         GoRoute(path: '/support', builder: (c, s) => _stub('SUPPORT_STUB')),
         GoRoute(path: '/login', builder: (c, s) => _stub('LOGIN_STUB')),
         GoRoute(path: '/orders', builder: (c, s) => _stub('ORDERS_STUB')),
-        GoRoute(
-          path: '/market/cart',
-          builder: (c, s) => _stub('CART_STUB'),
-        ),
+        GoRoute(path: '/market/cart', builder: (c, s) => _stub('CART_STUB')),
       ],
     );
     return ProviderScope(
@@ -164,16 +166,12 @@ void main() {
         shellBottomNavStyleProvider.overrideWithValue(
           ShellBottomNavStyle.founder,
         ),
-        shellFloatingPillProvider.overrideWithValue(
-          const CartFloatingPill(),
-        ),
+        shellFloatingPillProvider.overrideWithValue(const CartFloatingPill()),
         drawerEntryFilterProvider.overrideWithValue(
           (id) => id != 'support_chat',
         ),
         cartProvider.overrideWith(() => _FakeCartNotifier(carts)),
-        unreadCountStreamProvider.overrideWith(
-          (_) => Stream.value(unread),
-        ),
+        unreadCountStreamProvider.overrideWith((_) => Stream.value(unread)),
       ],
       child: MaterialApp.router(
         routerConfig: router,

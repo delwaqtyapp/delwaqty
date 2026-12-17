@@ -163,9 +163,7 @@ class FounderBottomNav extends ConsumerWidget {
                             children: [
                               Expanded(
                                 child: _NavButton(
-                                  buttonKey: const ValueKey(
-                                    'founder-nav-home',
-                                  ),
+                                  buttonKey: const ValueKey('founder-nav-home'),
                                   icon: FounderNavIcon.home,
                                   label: l10n.home,
                                   isSelected: selectedModuleId == 'home',
@@ -190,9 +188,7 @@ class FounderBottomNav extends ConsumerWidget {
                               ),
                               Expanded(
                                 child: _NavButton(
-                                  buttonKey: const ValueKey(
-                                    'founder-nav-chat',
-                                  ),
+                                  buttonKey: const ValueKey('founder-nav-chat'),
                                   icon: FounderNavIcon.chat,
                                   label: l10n.supportChat,
                                   isSelected: false,
@@ -216,9 +212,7 @@ class FounderBottomNav extends ConsumerWidget {
                               ),
                               Expanded(
                                 child: _NavButton(
-                                  buttonKey: const ValueKey(
-                                    'founder-nav-menu',
-                                  ),
+                                  buttonKey: const ValueKey('founder-nav-menu'),
                                   anchorKey: menuKey,
                                   icon: FounderNavIcon.menu,
                                   label: l10n.menu,
@@ -232,8 +226,7 @@ class FounderBottomNav extends ConsumerWidget {
                                             as RenderBox?;
                                     if (box == null || !box.hasSize) return;
                                     onMenuTap(
-                                      box.localToGlobal(Offset.zero) &
-                                          box.size,
+                                      box.localToGlobal(Offset.zero) & box.size,
                                     );
                                   },
                                 ),
@@ -410,10 +403,9 @@ class _FounderIconPainter extends CustomPainter {
       case FounderNavIcon.home:
         return _homePath();
       case FounderNavIcon.search:
-        return Path()
-          ..addOval(
-            const Rect.fromCircle(center: Offset(13.6, 13.6), radius: 8.6),
-          );
+        return Path()..addOval(
+          const Rect.fromCircle(center: Offset(13.6, 13.6), radius: 8.6),
+        );
       case FounderNavIcon.chat:
         return Path()
           ..addRRect(

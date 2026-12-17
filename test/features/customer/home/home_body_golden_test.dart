@@ -323,9 +323,7 @@ List<Override> _overrides() {
     unreadSupportCountProvider.overrideWith((_) => Stream.value(0)),
     // The customer shell renders the Founder bottom bar (2026-12-17);
     // the golden must show the bar the customer actually ships with.
-    shellBottomNavStyleProvider.overrideWithValue(
-      ShellBottomNavStyle.founder,
-    ),
+    shellBottomNavStyleProvider.overrideWithValue(ShellBottomNavStyle.founder),
     unreadCountStreamProvider.overrideWith((_) => Stream.value(0)),
     cachedServiceBookingRepositoryProvider.overrideWithValue(serviceRepo),
     merchantRepositoryProvider.overrideWithValue(_FakeMerchantRepository()),

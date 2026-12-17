@@ -256,8 +256,7 @@ class AppShell extends ConsumerWidget {
     final style = ref.watch(shellBottomNavStyleProvider);
     final Widget scaffold;
     if (style == ShellBottomNavStyle.founder) {
-      final currentModuleId =
-          navigationShell.currentIndex < navModules.length
+      final currentModuleId = navigationShell.currentIndex < navModules.length
           ? navModules[navigationShell.currentIndex].id
           : null;
       scaffold = _FounderChrome(

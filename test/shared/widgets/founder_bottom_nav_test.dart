@@ -123,9 +123,7 @@ Future<ui.Image> _capture(WidgetTester tester) async {
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(const ValueKey('capture')),
   );
-  final image = await tester.runAsync(
-    () => boundary.toImage(pixelRatio: 1.0),
-  );
+  final image = await tester.runAsync(() => boundary.toImage(pixelRatio: 1.0));
   return image!;
 }
 
@@ -297,7 +295,10 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.byKey(const ValueKey('founder-nav-home-dot')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('founder-nav-home-dot')),
+        findsOneWidget,
+      );
 
       await tester.pumpWidget(
         _barApp(
@@ -318,7 +319,13 @@ void main() {
         _barApp(locale: const Locale('en'), brightness: Brightness.light),
       );
       await tester.pump();
-      for (final label in ['Home', 'Search', 'Support Chat', 'Profile', 'Menu']) {
+      for (final label in [
+        'Home',
+        'Search',
+        'Support Chat',
+        'Profile',
+        'Menu',
+      ]) {
         expect(find.bySemanticsLabel(label), findsWidgets, reason: label);
       }
     });
@@ -336,68 +343,69 @@ void main() {
     };
 
     for (final brightness in [Brightness.light, Brightness.dark]) {
-      for (final background in [Colors.white, Colors.black, const Color(0xFF808080)]) {
-        testWidgets(
-          'icons stay readable: $brightness over $background',
-          (tester) async {
-            setGoldenViewport(tester);
-            await tester.pumpWidget(
-              _barApp(
-                locale: const Locale('en'),
-                brightness: brightness,
-                background: background,
-              ),
-            );
-            await tester.pump();
-            final pixelAt = await _pixels(tester);
+      for (final background in [
+        Colors.white,
+        Colors.black,
+        const Color(0xFF808080),
+      ]) {
+        testWidgets('icons stay readable: $brightness over $background', (
+          tester,
+        ) async {
+          setGoldenViewport(tester);
+          await tester.pumpWidget(
+            _barApp(
+              locale: const Locale('en'),
+              brightness: brightness,
+              background: background,
+            ),
+          );
+          await tester.pump();
+          final pixelAt = await _pixels(tester);
 
-            // Bar background: midway between the home and search slots.
-            final home = tester.getCenter(
-              find.byKey(const ValueKey('founder-nav-home')),
-            );
-            final search = tester.getCenter(
-              find.byKey(const ValueKey('founder-nav-search')),
-            );
-            final bar = pixelAt(
-              ((home.dx + search.dx) / 2).round(),
-              home.dy.round(),
-            );
+          // Bar background: midway between the home and search slots.
+          final home = tester.getCenter(
+            find.byKey(const ValueKey('founder-nav-home')),
+          );
+          final search = tester.getCenter(
+            find.byKey(const ValueKey('founder-nav-search')),
+          );
+          final bar = pixelAt(
+            ((home.dx + search.dx) / 2).round(),
+            home.dy.round(),
+          );
 
-            var worst = double.infinity;
-            var worstKey = '';
-            for (final entry in coreOffsets.entries) {
-              final centre = tester.getCenter(
-                find.byKey(ValueKey(entry.key)),
-              );
-              final core = pixelAt(
-                (centre.dx + entry.value.dx).round(),
-                (centre.dy + entry.value.dy).round(),
-              );
-              final ratio = _contrast(core, bar);
-              if (ratio < worst) {
-                worst = ratio;
-                worstKey = entry.key;
-              }
-              // Selected (home) must clear 4.5:1; idle icons are
-              // non-text graphics and must clear 3:1 (WCAG 1.4.11).
-              final floor = entry.key == 'founder-nav-home' ? 4.5 : 3.0;
-              expect(
-                ratio,
-                greaterThanOrEqualTo(floor),
-                reason:
-                    '${entry.key} core $core on bar $bar = '
-                    '${ratio.toStringAsFixed(2)}:1 ($brightness over '
-                    '$background)',
-              );
+          var worst = double.infinity;
+          var worstKey = '';
+          for (final entry in coreOffsets.entries) {
+            final centre = tester.getCenter(find.byKey(ValueKey(entry.key)));
+            final core = pixelAt(
+              (centre.dx + entry.value.dx).round(),
+              (centre.dy + entry.value.dy).round(),
+            );
+            final ratio = _contrast(core, bar);
+            if (ratio < worst) {
+              worst = ratio;
+              worstKey = entry.key;
             }
-            // ignore: avoid_print
-            print(
-              'FOUNDER_NAV_CONTRAST brightness=$brightness '
-              'background=$background worst=${worst.toStringAsFixed(2)} '
-              'icon=$worstKey bar=$bar',
+            // Selected (home) must clear 4.5:1; idle icons are
+            // non-text graphics and must clear 3:1 (WCAG 1.4.11).
+            final floor = entry.key == 'founder-nav-home' ? 4.5 : 3.0;
+            expect(
+              ratio,
+              greaterThanOrEqualTo(floor),
+              reason:
+                  '${entry.key} core $core on bar $bar = '
+                  '${ratio.toStringAsFixed(2)}:1 ($brightness over '
+                  '$background)',
             );
-          },
-        );
+          }
+          // ignore: avoid_print
+          print(
+            'FOUNDER_NAV_CONTRAST brightness=$brightness '
+            'background=$background worst=${worst.toStringAsFixed(2)} '
+            'icon=$worstKey bar=$bar',
+          );
+        });
       }
     }
 

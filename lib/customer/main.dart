@@ -140,9 +140,7 @@ void main() async {
         shellBottomNavStyleProvider.overrideWithValue(
           ShellBottomNavStyle.founder,
         ),
-        shellFloatingPillProvider.overrideWithValue(
-          const CartFloatingPill(),
-        ),
+        shellFloatingPillProvider.overrideWithValue(const CartFloatingPill()),
         drawerEntryFilterProvider.overrideWithValue(
           (id) => id != 'support_chat',
         ),

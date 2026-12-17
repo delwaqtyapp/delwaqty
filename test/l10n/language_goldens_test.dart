@@ -20,7 +20,10 @@ import 'package:delwaqty/shared/widgets/language_picker.dart';
 import '../helpers/golden_harness.dart';
 
 Future<void> _loadFonts(WidgetTester tester) async {
-  await loadGoldenFonts(cairoWeights: const [400, 600, 700, 800]);
+  await loadGoldenFonts(
+    cairoWeights: const [400, 600, 700, 800],
+    materialIcons: true,
+  );
   final noto = FontLoader('NotoSansCyrillic');
   for (final w in const [400, 700, 800]) {
     noto.addFont(rootBundle.load('fonts/NotoSansCyrillic-$w.ttf'));

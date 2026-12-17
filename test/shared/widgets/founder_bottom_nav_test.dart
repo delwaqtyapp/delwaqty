@@ -1079,7 +1079,10 @@ void main() {
             }
           }
           final mean = sum / n;
-          return (mean: mean, std: math.sqrt(sumSq / n - mean * mean));
+          return (
+            mean: mean,
+            std: math.sqrt(math.max(0.0, sumSq / n - mean * mean)),
+          );
         }
 
         final inside = stats(barTop + 54, barTop + 67);

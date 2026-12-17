@@ -50,7 +50,9 @@ void main() {
     return ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWith((ref) => prefsService),
-        adminLocaleProvider.overrideWith(AdminLocaleNotifier.new),
+        adminLocaleSelectionProvider.overrideWith(
+          AdminLocaleSelectionNotifier.new,
+        ),
       ],
       child: MaterialApp.router(
         routerConfig: router,
@@ -61,7 +63,7 @@ void main() {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-        supportedLocales: const [Locale('en'), Locale('ar')],
+        supportedLocales: AppLocalizations.supportedLocales,
       ),
     );
   }

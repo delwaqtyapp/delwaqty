@@ -51,4 +51,24 @@ void main() {
     // The weights the walk saw 404 on every load.
     expect(weights, containsAll(<int>[400, 500, 600, 700, 800]));
   });
+
+  test('NotoSansCyrillic fallback assets resolve and every named asset '
+      'loads', () async {
+    final manifest =
+        jsonDecode(await rootBundle.loadString('FontManifest.json')) as List;
+    final noto = manifest.cast<Map<String, dynamic>>().firstWhere(
+      (f) => f['family'] == 'NotoSansCyrillic',
+      orElse: () => throw StateError('NotoSansCyrillic family missing'),
+    );
+    final fonts = (noto['fonts'] as List).cast<Map<String, dynamic>>();
+    final weights = <int>{};
+    for (final font in fonts) {
+      final asset = font['asset'] as String;
+      weights.add(font['weight'] as int);
+      expect(asset.startsWith('assets/'), isFalse, reason: asset);
+      final data = await rootBundle.load(asset);
+      expect(data.lengthInBytes, greaterThan(0), reason: asset);
+    }
+    expect(weights, containsAll(<int>[400, 500, 600, 700, 800, 900]));
+  });
 }

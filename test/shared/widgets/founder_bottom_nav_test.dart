@@ -11,12 +11,19 @@ import 'package:delwaqty/shared/widgets/founder_bottom_nav.dart';
 
 import '../../helpers/golden_harness.dart';
 
-// The Founder bottom bar (approved image 2026-12-17): black blurred
-// full-width bar, five glossy filled icons, red dot on home while
-// notifications are unread, glow that follows scroll velocity, and an
-// adaptive light mode for weak devices. Contrast is measured from the
-// rendered pixels (icon core against the bar beside it), never from
-// the token arithmetic alone.
+// The Founder bottom bar (approved image 2026-12-17, ChatGPT 15-point
+// fix list): rgba(0,0,0,0.82) bar, 22px backdrop blur behind it (the
+// list's 110% saturation dropped: Flutter has no colour-matrix
+// backdrop filter and a saturation overlay measured hue-dependent),
+// no top hairline, 69dp tall with icon centres
+// 30dp from the top at x 47/122/195/268/344 (390dp), five flat filled
+// icons (menu 20x17, face 20x22, chat/search/home 20x20) with real
+// cutouts (chat lines, home door), a 6dp #F04468 dot physically at
+// left:-3/top:-3 of the home icon box while notifications are unread,
+// scroll glow as faint icon halos only, and an adaptive light mode
+// for weak devices. Geometry and contrast are measured from the
+// rendered pixels and the laid-out boxes, never from token arithmetic
+// alone.
 
 const _keys = [
   'founder-nav-home',
@@ -35,6 +42,7 @@ Widget _barApp({
   double glow = 0,
   bool lightMode = false,
   bool busyBackground = false,
+  bool checkerboardBackground = false,
   List<String>? taps,
 }) {
   return ProviderScope(
@@ -60,7 +68,9 @@ Widget _barApp({
           // The real shell extends the body behind the bar, so the
           // golden scene does too: content must read through the blur.
           extendBody: true,
-          body: busyBackground
+          body: checkerboardBackground
+              ? const _CheckerboardBackground()
+              : busyBackground
               ? _BusyBackground(base: background)
               : Container(color: background),
           bottomNavigationBar: FounderBottomNav(
@@ -108,6 +118,44 @@ class _BusyBackground extends StatelessWidget {
   }
 }
 
+/// A 6px black/white checkerboard behind the bar: the busiest
+/// possible backdrop, with a hard edge every 6px in both directions.
+/// A working backdrop blur (sigma 22, or 8 in light mode) diffuses
+/// it to a uniform wash; sharp transmission keeps every cell edge.
+/// Font-independent, unlike the text scene, so the edge count is
+/// deterministic.
+class _CheckerboardBackground extends StatelessWidget {
+  const _CheckerboardBackground();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox.expand(
+      child: CustomPaint(painter: _CheckerboardPainter()),
+    );
+  }
+}
+
+class _CheckerboardPainter extends CustomPainter {
+  const _CheckerboardPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const cell = 6.0;
+    final black = Paint()..color = Colors.black;
+    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    for (var y = 0; y < size.height / cell; y++) {
+      for (var x = 0; x < size.width / cell; x++) {
+        if ((x + y) % 2 == 0) {
+          canvas.drawRect(Rect.fromLTWH(x * cell, y * cell, cell, cell), black);
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
 double _luminance(Color c) {
   double channel(double v) =>
       v <= 0.03928 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
@@ -128,6 +176,33 @@ Future<ui.Image> _capture(WidgetTester tester) async {
   );
   final image = await tester.runAsync(() => boundary.toImage(pixelRatio: 1.0));
   return image!;
+}
+
+/// Centre of an icon's painted box. The menu paint carries the menu
+/// anchor GlobalKey instead of a ValueKey, so it is found inside its
+/// button.
+Offset _iconCenter(WidgetTester tester, String name) {
+  if (name == 'menu') {
+    return tester.getCenter(
+      find.descendant(
+        of: find.byKey(const ValueKey('founder-nav-menu')),
+        matching: find.byType(CustomPaint),
+      ),
+    );
+  }
+  return tester.getCenter(find.byKey(ValueKey('founder-nav-icon-$name')));
+}
+
+Size _iconSize(WidgetTester tester, String name) {
+  if (name == 'menu') {
+    return tester.getSize(
+      find.descendant(
+        of: find.byKey(const ValueKey('founder-nav-menu')),
+        matching: find.byType(CustomPaint),
+      ),
+    );
+  }
+  return tester.getSize(find.byKey(ValueKey('founder-nav-icon-$name')));
 }
 
 Future<Color Function(int, int)> _pixels(WidgetTester tester) async {
@@ -317,47 +392,70 @@ void main() {
       expect(find.byKey(const ValueKey('founder-nav-home-dot')), findsNothing);
     });
 
-    testWidgets('red dot sits on the centre-side slope of the home roof', (
-      tester,
-    ) async {
-      // Approved image, measured from its pixels: the dot (x 1081-1098)
-      // sits just left of the home icon (x 1096-1160) -- above the roof
-      // slope facing the bar's centre, not the screen edge. RTL home is
-      // the rightmost slot, so the dot's centre is left of the home
-      // button's centre; LTR mirrors it.
+    testWidgets('red dot is 6dp at physical left:-3/top:-3 of the home '
+        'icon box in both directions', (tester) async {
+      // Fix list points 12-13: 6dp #F04468, physically left:-3/top:-3
+      // of the home icon box, not touching the house. The dot centre
+      // therefore lands on the icon box's top-left corner in RTL and
+      // LTR alike (no directional mirroring).
+      for (final locale in [const Locale('ar'), const Locale('en')]) {
+        setGoldenViewport(tester);
+        await tester.pumpWidget(
+          _barApp(locale: locale, brightness: Brightness.light, unread: 2),
+        );
+        await tester.pump();
+        final dotSize = tester.getSize(
+          find.byKey(const ValueKey('founder-nav-home-dot')),
+        );
+        expect(dotSize.width, closeTo(6, 1), reason: '$locale dot width');
+        expect(dotSize.height, closeTo(6, 1), reason: '$locale dot height');
+        final dot = tester.getCenter(
+          find.byKey(const ValueKey('founder-nav-home-dot')),
+        );
+        final iconTopLeft = tester.getTopLeft(
+          find.byKey(const ValueKey('founder-nav-icon-home')),
+        );
+        expect(dot.dx, closeTo(iconTopLeft.dx, 1.5), reason: '$locale dot x');
+        expect(dot.dy, closeTo(iconTopLeft.dy, 1.5), reason: '$locale dot y');
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+
+    testWidgets('bar is 69dp tall, icon centres 30dp from the top, at '
+        'x 47/122/195/268/344 on a 390dp screen', (tester) async {
       setGoldenViewport(tester);
       await tester.pumpWidget(
-        _barApp(
-          locale: const Locale('ar'),
-          brightness: Brightness.light,
-          unread: 2,
-        ),
+        _barApp(locale: const Locale('en'), brightness: Brightness.light),
       );
       await tester.pump();
-      final rtlDot = tester.getCenter(
-        find.byKey(const ValueKey('founder-nav-home-dot')),
-      );
-      final rtlHome = tester.getCenter(
-        find.byKey(const ValueKey('founder-nav-home')),
-      );
-      expect(rtlDot.dx, lessThan(rtlHome.dx));
+      final barSize = tester.getSize(find.byType(FounderBottomNav));
+      expect(barSize.height, closeTo(69, 0.5));
+      final barTop = tester.getTopLeft(find.byType(FounderBottomNav)).dy;
 
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpWidget(
-        _barApp(
-          locale: const Locale('en'),
-          brightness: Brightness.light,
-          unread: 2,
-        ),
-      );
-      await tester.pump();
-      final ltrDot = tester.getCenter(
-        find.byKey(const ValueKey('founder-nav-home-dot')),
-      );
-      final ltrHome = tester.getCenter(
-        find.byKey(const ValueKey('founder-nav-home')),
-      );
-      expect(ltrDot.dx, greaterThan(ltrHome.dx));
+      const expectedX = [47.0, 122.0, 195.0, 268.0, 344.0];
+      final centres = [
+        for (final name in ['home', 'search', 'chat', 'face', 'menu'])
+          _iconCenter(tester, name),
+      ]..sort((a, b) => a.dx.compareTo(b.dx));
+      for (var i = 0; i < 5; i++) {
+        expect(
+          centres[i].dx,
+          closeTo(expectedX[i], 2),
+          reason: 'icon centre $i at ${centres[i].dx}',
+        );
+        expect(
+          centres[i].dy - barTop,
+          closeTo(30, 1),
+          reason: 'icon centre $i y at ${centres[i].dy - barTop}',
+        );
+      }
+
+      // Fix list point 6: per-icon display sizes.
+      expect(_iconSize(tester, 'menu'), const Size(20, 17));
+      expect(_iconSize(tester, 'face'), const Size(20, 22));
+      expect(_iconSize(tester, 'chat'), const Size(20, 20));
+      expect(_iconSize(tester, 'search'), const Size(20, 20));
+      expect(_iconSize(tester, 'home'), const Size(20, 20));
     });
 
     testWidgets('semantics name every destination in both languages', (
@@ -383,12 +481,16 @@ void main() {
   group('contrast measured from rendered pixels', () {
     // Sample points inside each icon's filled core, relative to the
     // button centre (the 30dp icon is centred in its slot).
+    // Sample points inside each icon's filled core, relative to the
+    // icon box centre (24-unit viewBox scaled to the display size):
+    // home wall left of the door cutout, lens centre, bubble corner
+    // clear of the cut lines, left eye pill, middle menu capsule.
     const coreOffsets = <String, Offset>{
-      'founder-nav-home': Offset(0, 1),
-      'founder-nav-search': Offset(-1.4, -1.4),
-      'founder-nav-chat': Offset(-8, -7),
-      'founder-nav-profile': Offset(-3.4, -7.4),
-      'founder-nav-menu': Offset(0, 0),
+      'home': Offset(-6, 3),
+      'search': Offset(-1.3, -1.3),
+      'chat': Offset(-7, -6),
+      'face': Offset(-3.7, -6),
+      'menu': Offset(0, 0),
     };
 
     for (final brightness in [Brightness.light, Brightness.dark]) {
@@ -426,7 +528,7 @@ void main() {
           var worst = double.infinity;
           var worstKey = '';
           for (final entry in coreOffsets.entries) {
-            final centre = tester.getCenter(find.byKey(ValueKey(entry.key)));
+            final centre = _iconCenter(tester, entry.key);
             final core = pixelAt(
               (centre.dx + entry.value.dx).round(),
               (centre.dy + entry.value.dy).round(),
@@ -438,7 +540,7 @@ void main() {
             }
             // Selected (home) must clear 4.5:1; idle icons are
             // non-text graphics and must clear 3:1 (WCAG 1.4.11).
-            final floor = entry.key == 'founder-nav-home' ? 4.5 : 3.0;
+            final floor = entry.key == 'home' ? 4.5 : 3.0;
             expect(
               ratio,
               greaterThanOrEqualTo(floor),
@@ -458,16 +560,12 @@ void main() {
       }
     }
 
-    testWidgets('bar reads black over a white page, yet stays translucent', (
-      tester,
-    ) async {
-      // The approved image's bar is black (median (0,0,0)) with blurred
-      // content ghosting through it. At tint alpha 0.72 the light-mode
-      // bar rendered charcoal (64,64,64, luminance 0.051) and failed UI
-      // review; this test pins the fix: over white the bar's own
-      // luminance stays at or under 0.02, and it still transmits the
-      // backdrop (brighter over white than over black), so the blur
-      // keeps ghosting content instead of painting an opaque slab.
+    testWidgets('bar is rgba(0,0,0,0.82): luminance and transmission '
+        'pinned over white and black', (tester) async {
+      // Fix list point 8: black at 0.82 over white composites to
+      // RGB(46,46,46) (luminance 0.027); over black it stays 0. The
+      // pixel measurements pin both the luminance and the 18%
+      // backdrop transmission the blur ghosts through.
       setGoldenViewport(tester);
       Future<Color> barOver(Color background) async {
         await tester.pumpWidget(
@@ -491,18 +589,28 @@ void main() {
       final overWhite = await barOver(Colors.white);
       final overBlack = await barOver(Colors.black);
       expect(
+        overWhite.r * 255,
+        closeTo(46, 5),
+        reason: 'bar over white is $overWhite (0.82 black => 46)',
+      );
+      expect(
         _luminance(overWhite),
-        lessThanOrEqualTo(0.02),
+        closeTo(0.027, 0.008),
         reason:
-            'bar over white is $overWhite, luminance '
+            'bar over white luminance '
             '${_luminance(overWhite).toStringAsFixed(4)}',
       );
       expect(
+        overBlack.r * 255,
+        lessThanOrEqualTo(3),
+        reason: 'bar over black is $overBlack',
+      );
+      expect(
         overWhite.r,
-        greaterThan(overBlack.r + 0.04),
+        greaterThan(overBlack.r + 0.12),
         reason:
-            'bar must transmit the backdrop: over white $overWhite, '
-            'over black $overBlack',
+            'bar must transmit 18% of the backdrop: over white '
+            '$overWhite, over black $overBlack',
       );
       // ignore: avoid_print
       print(
@@ -512,9 +620,84 @@ void main() {
       );
     });
 
-    testWidgets('scroll glow brightens the bar top edge', (tester) async {
+    testWidgets('chat lines and the home door are real cutouts, and the '
+        'dot paints #F04468 only in the alert state', (tester) async {
       setGoldenViewport(tester);
-      Future<double> edgeLuminance(double glow) async {
+      await tester.pumpWidget(
+        _barApp(
+          locale: const Locale('en'),
+          brightness: Brightness.light,
+          background: Colors.white,
+          unread: 2,
+        ),
+      );
+      await tester.pump();
+      final pixelAt = await _pixels(tester);
+
+      Color at(Offset centre, double dx, double dy) =>
+          pixelAt((centre.dx + dx).round(), (centre.dy + dy).round());
+
+      // Chat: bubble core bright, first cut line dark (bar shows
+      // through the difference cutout, no dark ink painted).
+      final chat = _iconCenter(tester, 'chat');
+      expect(_luminance(at(chat, -7, -6)), greaterThan(0.4));
+      expect(
+        _luminance(at(chat, 0, -2.6)),
+        lessThan(0.06),
+        reason: 'chat line cutout must show the bar, got ${at(chat, 0, -2.6)}',
+      );
+      // Home: wall bright, door arch dark.
+      final home = _iconCenter(tester, 'home');
+      expect(_luminance(at(home, -6, 3)), greaterThan(0.4));
+      expect(
+        _luminance(at(home, 0, 6)),
+        lessThan(0.06),
+        reason: 'home door cutout must show the bar, got ${at(home, 0, 6)}',
+      );
+      // Face: eye pill and spiral mouth bottom are painted.
+      final face = _iconCenter(tester, 'face');
+      expect(_luminance(at(face, -3.7, -6)), greaterThan(0.4));
+      expect(_luminance(at(face, -0.5, 8)), greaterThan(0.4));
+
+      // Alert dot: centre pixel is #F04468 (240,68,104).
+      final dot = tester.getCenter(
+        find.byKey(const ValueKey('founder-nav-home-dot')),
+      );
+      final dotPixel = pixelAt(dot.dx.round(), dot.dy.round());
+      expect(dotPixel.r * 255, closeTo(240, 4), reason: 'dot $dotPixel');
+      expect(dotPixel.g * 255, closeTo(68, 4), reason: 'dot $dotPixel');
+      expect(dotPixel.b * 255, closeTo(104, 4), reason: 'dot $dotPixel');
+
+      // No-alert state: the same corner pixel is bar, not red.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        _barApp(
+          locale: const Locale('en'),
+          brightness: Brightness.light,
+          background: Colors.white,
+          unread: 0,
+        ),
+      );
+      await tester.pump();
+      final pixelAt2 = await _pixels(tester);
+      final corner = tester.getTopLeft(
+        find.byKey(const ValueKey('founder-nav-icon-home')),
+      );
+      final cornerPixel = pixelAt2(corner.dx.round(), corner.dy.round());
+      expect(
+        cornerPixel.r * 255,
+        lessThan(90),
+        reason: 'no dot without unread, got $cornerPixel',
+      );
+    });
+
+    testWidgets('no top hairline; scroll glow shows only as icon halos', (
+      tester,
+    ) async {
+      // Fix list point 10: the top divider line is gone for good; the
+      // scroll glow may only brighten faint halos around the icons.
+      setGoldenViewport(tester);
+      Future<({double topRow, double halo})> sample(double glow) async {
         await tester.pumpWidget(
           _barApp(
             locale: const Locale('en'),
@@ -524,18 +707,168 @@ void main() {
         );
         await tester.pump();
         final pixelAt = await _pixels(tester);
-        final home = tester.getCenter(
-          find.byKey(const ValueKey('founder-nav-home')),
-        );
-        // The hairline is the bar's first pixel row: sample exactly
-        // there, at the home slot's centre x.
         final barTop = tester.getTopLeft(find.byType(FounderBottomNav)).dy;
-        return _luminance(pixelAt(home.dx.round(), barTop.round()));
+        final home = _iconCenter(tester, 'home');
+        // Brightest pixel on the bar's first two rows (a hairline
+        // would light the whole row).
+        var topRow = 0.0;
+        for (var x = 20; x < 390; x += 10) {
+          for (var dy = 0; dy <= 1; dy++) {
+            topRow = math.max(
+              topRow,
+              _luminance(pixelAt(x, barTop.round() + dy)),
+            );
+          }
+        }
+        // Halo zone: between the home roof apex (centre-7.8) and
+        // the halo's scaled apex (centre-9.6) -- halo paint only,
+        // no icon paint.
+        final halo = _luminance(
+          pixelAt(home.dx.round(), (home.dy - 9).round()),
+        );
+        return (topRow: topRow, halo: halo);
       }
 
-      final rest = await edgeLuminance(0);
-      final glowing = await edgeLuminance(1);
-      expect(glowing, greaterThan(rest + 0.05));
+      final rest = await sample(0);
+      final glowing = await sample(1);
+      expect(
+        rest.topRow,
+        lessThan(0.06),
+        reason: 'top rows must stay bar-dark at rest, got ${rest.topRow}',
+      );
+      expect(
+        glowing.topRow,
+        lessThan(0.06),
+        reason: 'top rows must stay bar-dark under glow, got ${glowing.topRow}',
+      );
+      expect(
+        glowing.halo,
+        greaterThan(rest.halo + 0.015),
+        reason:
+            'glow must brighten the icon halo: rest ${rest.halo}, '
+            'glowing ${glowing.halo}',
+      );
+    });
+
+    testWidgets('backdrop blur diffuses busy content behind the bar '
+        '(hard-edge count inside the bar stays near zero)', (tester) async {
+      // Fix point 9 regression guard. A saveLayer around the
+      // BackdropFilter (e.g. a ColorFiltered wrapper) starves it of
+      // the page behind the bar: the blur never samples the
+      // backdrop, so busy content shows through the 0.82 tint sharp
+      // at full 18% transmission. Uniform-background pixel tests
+      // cannot see that loss -- blur of a uniform field is the same
+      // field -- which is how the wrapped structure shipped green.
+      // A 6px checkerboard can: blurred at sigma 22 (8 in light
+      // mode) it diffuses to a uniform wash with no hard edges,
+      // while sharp transmission keeps a hard edge at every cell
+      // border. The strip sampled is the bar's bottom strip, below
+      // every icon (icons end 41dp from the bar's top), so only
+      // backdrop paint is measured. The same count above the bar is
+      // the positive control: it must register thousands of edges,
+      // proving the scene is busy and the metric is live.
+      setGoldenViewport(tester);
+
+      Future<({int inside, double insideMax, int above, double mean})> measure(
+        bool lightMode,
+      ) async {
+        await tester.pumpWidget(
+          _barApp(
+            locale: const Locale('en'),
+            brightness: Brightness.light,
+            lightMode: lightMode,
+            checkerboardBackground: true,
+          ),
+        );
+        await tester.pump();
+        final pixelAt = await _pixels(tester);
+        final barTop = tester
+            .getTopLeft(find.byType(FounderBottomNav))
+            .dy
+            .round();
+
+        ({int edges, double maxJump}) stats(int y0, int y1) {
+          var edges = 0;
+          var maxJump = 0.0;
+          for (var y = y0; y <= y1; y++) {
+            for (var x = 4; x < 385; x++) {
+              final jump =
+                  (_luminance(pixelAt(x + 1, y)) - _luminance(pixelAt(x, y)))
+                      .abs();
+              if (jump > 0.008) edges++;
+              maxJump = math.max(maxJump, jump);
+            }
+          }
+          for (var y = y0; y < y1; y++) {
+            for (var x = 4; x <= 385; x++) {
+              final jump =
+                  (_luminance(pixelAt(x, y + 1)) - _luminance(pixelAt(x, y)))
+                      .abs();
+              if (jump > 0.008) edges++;
+              maxJump = math.max(maxJump, jump);
+            }
+          }
+          return (edges: edges, maxJump: maxJump);
+        }
+
+        final inside = stats(barTop + 54, barTop + 67);
+        final above = stats(barTop - 40, barTop - 10);
+        var sum = 0.0;
+        var n = 0;
+        for (var y = barTop + 54; y <= barTop + 67; y++) {
+          for (var x = 4; x <= 385; x++) {
+            sum += _luminance(pixelAt(x, y));
+            n++;
+          }
+        }
+        return (
+          inside: inside.edges,
+          insideMax: inside.maxJump,
+          above: above.edges,
+          mean: sum / n,
+        );
+      }
+
+      for (final lightMode in [false, true]) {
+        final m = await measure(lightMode);
+        expect(
+          m.above,
+          greaterThan(500),
+          reason:
+              'positive control: the checkerboard above the bar must '
+              'register hard edges, got ${m.above}',
+        );
+        expect(
+          m.inside,
+          lessThanOrEqualTo(4),
+          reason:
+              'blurred checkerboard inside the bar must keep ~no hard '
+              'edges (lightMode=$lightMode), got ${m.inside} -- sharp '
+              'transmission means the backdrop blur is not sampling '
+              'the page behind the bar',
+        );
+        expect(
+          m.insideMax,
+          lessThan(0.008),
+          reason:
+              'worst adjacent luminance jump inside the bar '
+              '(lightMode=$lightMode) is ${m.insideMax}',
+        );
+        expect(
+          m.mean,
+          greaterThan(0.005),
+          reason:
+              'the bar strip must still transmit the diffused '
+              'backdrop wash (not opaque), mean luminance ${m.mean}',
+        );
+        // ignore: avoid_print
+        print(
+          'FOUNDER_NAV_BLUR lightMode=$lightMode insideEdges=${m.inside} '
+          'insideMax=${m.insideMax.toStringAsFixed(4)} '
+          'aboveEdges=${m.above} mean=${m.mean.toStringAsFixed(4)}',
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
     });
   });
 
@@ -544,6 +877,8 @@ void main() {
       await loadGoldenFonts(cairoWeights: const [400, 700]);
     });
 
+    // Alert state (unread dot visible) in all four variants, plus the
+    // no-alert state: fix list point 15 verifies both.
     for (final dark in [false, true]) {
       for (final ar in [true, false]) {
         final variant = '${ar ? 'ar' : 'en'}_${dark ? 'dark' : 'light'}';
@@ -567,5 +902,24 @@ void main() {
         });
       }
     }
+
+    testWidgets('founder bottom nav golden ar_light_noalert', (tester) async {
+      setGoldenViewport(tester);
+      await tester.pumpWidget(
+        _barApp(
+          locale: const Locale('ar'),
+          brightness: Brightness.light,
+          background: Colors.white,
+          unread: 0,
+          busyBackground: true,
+        ),
+      );
+      await tester.pump();
+      await expectLater(
+        find.byKey(const ValueKey('capture')),
+        matchesGoldenFile('goldens/founder_bottom_nav_ar_light_noalert.png'),
+      );
+      await drainSystemFontsChange(tester);
+    });
   });
 }

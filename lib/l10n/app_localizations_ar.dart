@@ -871,6 +871,10 @@ class AppLocalizationsAr extends AppLocalizations {
       count,
       locale: localeName,
       other: '$count منتج',
+      many: '$count منتجًا',
+      few: '$count منتجات',
+      two: 'منتجان',
+      one: 'منتج واحد',
       zero: 'لا منتجات',
     );
     return '$_temp0';
@@ -8649,8 +8653,7 @@ class AppLocalizationsAr extends AppLocalizations {
       'رسوم التوصيل مسعّرة من المنصة لهذا المحل. تغييرها من إعدادات سعر التوصيل.';
 
   @override
-  String get adminPricingModeTitle =>
-      'وضع أجرة التوصيل';
+  String get adminPricingModeTitle => 'وضع أجرة التوصيل';
 
   @override
   String adminPricingModeCurrent(String mode) {
@@ -8658,12 +8661,10 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get adminPricingModeManual =>
-      'يدوي';
+  String get adminPricingModeManual => 'يدوي';
 
   @override
-  String get adminPricingModeAuto =>
-      'تلقائي (مسافة الطريق)';
+  String get adminPricingModeAuto => 'تلقائي (مسافة الطريق)';
 
   @override
   String get adminPricingModeManualHint =>
@@ -8674,12 +8675,10 @@ class AppLocalizationsAr extends AppLocalizations {
       'الأجرة تُحسب من مسافة الطريق بالسعر التلقائي التالي.';
 
   @override
-  String get adminPricingDefaultPrice =>
-      'الأجرة الافتراضية (جنيه)';
+  String get adminPricingDefaultPrice => 'الأجرة الافتراضية (جنيه)';
 
   @override
-  String get adminPricingConfirmModeTitle =>
-      'تغيير وضع أجرة التوصيل؟';
+  String get adminPricingConfirmModeTitle => 'تغيير وضع أجرة التوصيل؟';
 
   @override
   String get adminPricingConfirmModeManual =>
@@ -8690,52 +8689,42 @@ class AppLocalizationsAr extends AppLocalizations {
       'الطلبات الجديدة ستُسعّر من مسافة الطريق.';
 
   @override
-  String get adminPricingActiveSection =>
-      'مفعّل الآن';
+  String get adminPricingActiveSection => 'مفعّل الآن';
 
   @override
-  String get adminPricingRulesTitle =>
-      'قواعد التسعير اليدوي';
+  String get adminPricingRulesTitle => 'قواعد التسعير اليدوي';
 
   @override
   String get adminPricingPrecedence =>
       'الأسبقية: محل بعينه > مكان/قرية/مدينة/مركز > محافظة > الأجرة الافتراضية. الحد الأدنى للأجرة 15 جنيهًا دائمًا.';
 
   @override
-  String get adminPricingScopeShop =>
-      'محل بعينه';
+  String get adminPricingScopeShop => 'محل بعينه';
 
   @override
-  String get adminPricingScopeRegion =>
-      'منطقة';
+  String get adminPricingScopeRegion => 'منطقة';
 
   @override
-  String get adminPricingSearchShopHint =>
-      'ابحث عن محل بالاسم';
+  String get adminPricingSearchShopHint => 'ابحث عن محل بالاسم';
 
   @override
-  String get adminPricingSearchRegionHint =>
-      'ابحث عن منطقة بالاسم';
+  String get adminPricingSearchRegionHint => 'ابحث عن منطقة بالاسم';
 
   @override
-  String get adminPricingSearchEmpty =>
-      'لا توجد نتائج';
+  String get adminPricingSearchEmpty => 'لا توجد نتائج';
 
   @override
-  String get adminPricingRuleAmount =>
-      'أجرة التوصيل (جنيه)';
+  String get adminPricingRuleAmount => 'أجرة التوصيل (جنيه)';
 
   @override
-  String get adminPricingAddRule =>
-      'إضافة قاعدة';
+  String get adminPricingAddRule => 'إضافة قاعدة';
 
   @override
   String get adminPricingNoRules =>
       'لا توجد قواعد يدوية بعد. الأجرة الافتراضية تسري على كل الطلبات.';
 
   @override
-  String get adminPricingRuleInactive =>
-      'غير مفعّلة';
+  String get adminPricingRuleInactive => 'غير مفعّلة';
 
   @override
   String adminPricingAmountEgp(String amount) {
@@ -8743,8 +8732,7 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get adminPricingDeleteRuleTitle =>
-      'حذف هذه القاعدة؟';
+  String get adminPricingDeleteRuleTitle => 'حذف هذه القاعدة؟';
 
   @override
   String adminPricingDeleteRuleBody(String name) {
@@ -8752,32 +8740,26 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get adminPricingRuleSaved =>
-      'تم حفظ القاعدة';
+  String get adminPricingRuleSaved => 'تم حفظ القاعدة';
 
   @override
-  String get adminPricingRuleDeleted =>
-      'تم حذف القاعدة';
+  String get adminPricingRuleDeleted => 'تم حذف القاعدة';
 
   @override
-  String get adminPricingSelectTarget =>
-      'اختر محلًا أو منطقة أولًا';
+  String get adminPricingSelectTarget => 'اختر محلًا أو منطقة أولًا';
 
   @override
-  String get adminPricingAmountInvalid =>
-      'أدخل أجرة بين 15 و500 جنيه';
+  String get adminPricingAmountInvalid => 'أدخل أجرة بين 15 و500 جنيه';
 
   @override
-  String get adminPricingAutoTitle =>
-      'التسعير التلقائي';
+  String get adminPricingAutoTitle => 'التسعير التلقائي';
 
   @override
   String get adminPricingAutoFormula =>
       'الأجرة = max(15, رسوم البداية + سعر الكيلومتر × مسافة الطريق بالكم)';
 
   @override
-  String get adminPricingExampleDistance =>
-      'مسافة مثال (كم)';
+  String get adminPricingExampleDistance => 'مسافة مثال (كم)';
 
   @override
   String adminPricingPreviewFare(String km, String fare) {
@@ -10864,6 +10846,7 @@ class AppLocalizationsAr extends AppLocalizations {
       few: '$n دقائق',
       two: 'دقيقتان',
       one: 'دقيقة',
+      zero: 'الآن',
     );
     return '$_temp0';
   }
@@ -10878,6 +10861,7 @@ class AppLocalizationsAr extends AppLocalizations {
       few: '$n ساعات',
       two: 'ساعتان',
       one: 'ساعة',
+      zero: 'الآن',
     );
     return '$_temp0';
   }
@@ -10892,6 +10876,7 @@ class AppLocalizationsAr extends AppLocalizations {
       few: '$n أيام',
       two: 'يومان',
       one: 'يوم',
+      zero: 'اليوم',
     );
     return '$_temp0';
   }
@@ -11065,7 +11050,7 @@ class AppLocalizationsAr extends AppLocalizations {
       few: 'تعذّر إضافة $count منتجات: غير متاحة أو تحتاج اختيارات من صفحاتها.',
       two: 'تعذّر إضافة منتجين: غير متاحين أو يحتاجان اختيارات من صفحتيهما.',
       one: 'تعذّر إضافة منتج واحد: غير متاح أو يحتاج اختيارات من صفحته.',
-      zero: '',
+      zero: 'كل المنتجات متاحة للإضافة من جديد.',
     );
     return '$_temp0';
   }
@@ -11539,6 +11524,7 @@ class AppLocalizationsAr extends AppLocalizations {
       few: 'نفس الرقم اتحط في ‎⁦$count⁩‎ طلبات قبل كده واتراجعت',
       two: 'نفس الرقم اتحط في طلبين قبل كده واتراجعوا',
       one: 'نفس الرقم اتحط في طلب واحد قبل كده واتراجع',
+      zero: 'نفس الرقم لم يُستخدم في أي طلب سابق',
     );
     return '$_temp0';
   }
@@ -13749,6 +13735,130 @@ class AppLocalizationsAr extends AppLocalizations {
   String get pharmacyLicenseAdminFailed => 'حصلت مشكلة. جرّب تاني';
 
   @override
+  String get pharmacyLicenseAdminVersionChanged =>
+      'الإثبات اتغيّر بعد ما شفته — راجعه من جديد قبل ما تقرر';
+
+  @override
+  String get typePharmacy => 'صيدلية';
+
+  @override
+  String get typeJuiceShop => 'عصير';
+
+  @override
+  String get typeFood => 'أكل جاهز';
+
+  @override
+  String get typeGeneral => 'محل عام';
+
+  @override
+  String get shopTypeRequestsTitle => 'طلبات أنواع المحلات';
+
+  @override
+  String get shopTypeRequestsSubtitle =>
+      'تجار كتبوا نشاطهم يدويًا وينتظرون قرار النوع';
+
+  @override
+  String get shopTypeCurrentType => 'النوع الحالي:';
+
+  @override
+  String get shopTypeRequestedActivity => 'النشاط المطلوب';
+
+  @override
+  String shopTypeRequestedNameValue(String name) {
+    return 'النشاط المطلوب: $name';
+  }
+
+  @override
+  String shopTypeSubmittedAt(String date) {
+    return 'أُرسل $date';
+  }
+
+  @override
+  String shopTypeReviewedAt(String date) {
+    return 'رُوجع $date';
+  }
+
+  @override
+  String shopTypeApprovedType(String type) {
+    return 'النوع المعتمد: $type';
+  }
+
+  @override
+  String shopTypeReviewNote(String note) {
+    return 'ملاحظة المراجعة: $note';
+  }
+
+  @override
+  String get shopTypeApproveTitle => 'اعتماد نوع المحل';
+
+  @override
+  String get shopTypeRejectTitle => 'رفض الطلب';
+
+  @override
+  String get shopTypeSearchType => 'ابحث عن نوع المحل';
+
+  @override
+  String get shopTypeNoTypeMatches => 'لا يوجد نوع مطابق لبحثك';
+
+  @override
+  String get shopTypeNoteOptional => 'ملاحظة (اختيارية)';
+
+  @override
+  String get shopTypePickTypeRequired => 'اختر نوع المحل للمتابعة';
+
+  @override
+  String get shopTypeConfirmApprove => 'تأكيد الموافقة';
+
+  @override
+  String get shopTypeConfirmReject => 'تأكيد الرفض';
+
+  @override
+  String get shopTypeApprovedDone => 'تمت الموافقة على الطلب';
+
+  @override
+  String get shopTypeRejectedDone => 'تم رفض الطلب';
+
+  @override
+  String get shopTypeEmptyPending => 'لا توجد طلبات أنواع محلات معلقة';
+
+  @override
+  String get shopTypeEmptyApproved => 'لا توجد طلبات معتمدة بعد';
+
+  @override
+  String get shopTypeEmptyRejected => 'لا توجد طلبات مرفوضة بعد';
+
+  @override
+  String get shopTypeUnavailableTitle => 'غير متاح بعد';
+
+  @override
+  String get shopTypeUnavailableBody =>
+      'طلبات أنواع المحلات لم تُفعَّل بعد. حاول مرة أخرى لاحقًا.';
+
+  @override
+  String get shopTypeLoadFailed => 'تعذّر تحميل طلبات أنواع المحلات';
+
+  @override
+  String get shopTypeLoadMore => 'تحميل المزيد';
+
+  @override
+  String get shopTypeNotCashierType =>
+      'هذا النوع غير صالح للكاشير. اختر نوعًا آخر.';
+
+  @override
+  String get shopTypeAlreadyDecided =>
+      'هذا الطلب حُسم بالفعل وأُزيل من القائمة.';
+
+  @override
+  String get shopTypeNotFound => 'هذا الطلب لم يعد موجودًا وأُزيل من القائمة.';
+
+  @override
+  String get shopTypeMerchantNotFound =>
+      'التاجر لم يعد موجودًا، فأُزيل هذا الطلب من القائمة.';
+
+  @override
+  String get shopTypeDecideFailed => 'تعذّر حفظ القرار. حاول مرة أخرى.';
+
+  @override
   String get merchantPenaltiesTitle => 'غرامات إلغاء بعد وصول الكابتن';
 
   @override
@@ -14011,130 +14121,6 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get pharmacyLicenseAdminVersionChanged =>
-      'الإثبات اتغيّر بعد ما شفته — راجعه من جديد قبل ما تقرر';
-
-  @override
-  String get typePharmacy => 'صيدلية';
-
-  @override
-  String get typeJuiceShop => 'عصير';
-
-  @override
-  String get typeFood => 'أكل جاهز';
-
-  @override
-  String get typeGeneral => 'محل عام';
-
-  @override
-  String get shopTypeRequestsTitle => 'طلبات أنواع المحلات';
-
-  @override
-  String get shopTypeRequestsSubtitle =>
-      'تجار كتبوا نشاطهم يدويًا وينتظرون قرار النوع';
-
-  @override
-  String get shopTypeCurrentType => 'النوع الحالي:';
-
-  @override
-  String get shopTypeRequestedActivity => 'النشاط المطلوب';
-
-  @override
-  String shopTypeRequestedNameValue(String name) {
-    return 'النشاط المطلوب: $name';
-  }
-
-  @override
-  String shopTypeSubmittedAt(String date) {
-    return 'أُرسل $date';
-  }
-
-  @override
-  String shopTypeReviewedAt(String date) {
-    return 'رُوجع $date';
-  }
-
-  @override
-  String shopTypeApprovedType(String type) {
-    return 'النوع المعتمد: $type';
-  }
-
-  @override
-  String shopTypeReviewNote(String note) {
-    return 'ملاحظة المراجعة: $note';
-  }
-
-  @override
-  String get shopTypeApproveTitle => 'اعتماد نوع المحل';
-
-  @override
-  String get shopTypeRejectTitle => 'رفض الطلب';
-
-  @override
-  String get shopTypeSearchType => 'ابحث عن نوع المحل';
-
-  @override
-  String get shopTypeNoTypeMatches => 'لا يوجد نوع مطابق لبحثك';
-
-  @override
-  String get shopTypeNoteOptional => 'ملاحظة (اختيارية)';
-
-  @override
-  String get shopTypePickTypeRequired => 'اختر نوع المحل للمتابعة';
-
-  @override
-  String get shopTypeConfirmApprove => 'تأكيد الموافقة';
-
-  @override
-  String get shopTypeConfirmReject => 'تأكيد الرفض';
-
-  @override
-  String get shopTypeApprovedDone => 'تمت الموافقة على الطلب';
-
-  @override
-  String get shopTypeRejectedDone => 'تم رفض الطلب';
-
-  @override
-  String get shopTypeEmptyPending => 'لا توجد طلبات أنواع محلات معلقة';
-
-  @override
-  String get shopTypeEmptyApproved => 'لا توجد طلبات معتمدة بعد';
-
-  @override
-  String get shopTypeEmptyRejected => 'لا توجد طلبات مرفوضة بعد';
-
-  @override
-  String get shopTypeUnavailableTitle => 'غير متاح بعد';
-
-  @override
-  String get shopTypeUnavailableBody =>
-      'طلبات أنواع المحلات لم تُفعَّل بعد. حاول مرة أخرى لاحقًا.';
-
-  @override
-  String get shopTypeLoadFailed => 'تعذّر تحميل طلبات أنواع المحلات';
-
-  @override
-  String get shopTypeLoadMore => 'تحميل المزيد';
-
-  @override
-  String get shopTypeNotCashierType =>
-      'هذا النوع غير صالح للكاشير. اختر نوعًا آخر.';
-
-  @override
-  String get shopTypeAlreadyDecided =>
-      'هذا الطلب حُسم بالفعل وأُزيل من القائمة.';
-
-  @override
-  String get shopTypeNotFound => 'هذا الطلب لم يعد موجودًا وأُزيل من القائمة.';
-
-  @override
-  String get shopTypeMerchantNotFound =>
-      'التاجر لم يعد موجودًا، فأُزيل هذا الطلب من القائمة.';
-
-  @override
-  String get shopTypeDecideFailed => 'تعذّر حفظ القرار. حاول مرة أخرى.';
-
-  @override
   String get adminHandoffFollowups => 'متابعة التسليمات المعلّقة';
 
   @override
@@ -14179,4 +14165,78 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get handoffStateResolved => 'اتقفلت';
+
+  @override
+  String get languagePhoneOption => 'حسب لغة الهاتف';
+
+  @override
+  String get languageFirstRunTitle => 'اختر لغتك';
+
+  @override
+  String get authSignInCancelled => 'تم إلغاء تسجيل الدخول.';
+
+  @override
+  String get locationLatitudeLabel => 'الموقع (خط العرض)';
+
+  @override
+  String get locationLongitudeLabel => 'الموقع (خط الطول)';
+
+  @override
+  String get unitKilo => 'كيلو';
+
+  @override
+  String unitKilos(int count) {
+    return '$count كيلو';
+  }
+
+  @override
+  String get unitKiloAndQuarter => 'كيلو وربع';
+
+  @override
+  String get unitKiloAndHalf => 'كيلو ونص';
+
+  @override
+  String get unitThreeQuarterKilo => 'تلات أرباع كيلو';
+
+  @override
+  String unitGrams(int count) {
+    return '$count جرام';
+  }
+
+  @override
+  String unitForAmount(String amount) {
+    return 'بـ $amount جنيه';
+  }
+
+  @override
+  String get unitBundle => 'ربطة';
+
+  @override
+  String get unitOnePiece => 'وحدة واحدة';
+
+  @override
+  String unitPack(int count) {
+    return 'عبوة $count';
+  }
+
+  @override
+  String get unitCarton => 'كرتونة';
+
+  @override
+  String get unitLiter => 'لتر';
+
+  @override
+  String unitLiters(String count) {
+    return '$count لتر';
+  }
+
+  @override
+  String unitApproxKilo(String count) {
+    return '≈ $count كيلو';
+  }
+
+  @override
+  String unitApproxGrams(int count) {
+    return '≈ $count جرام';
+  }
 }

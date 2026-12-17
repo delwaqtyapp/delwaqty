@@ -1,0 +1,82 @@
+name: l10n generate
+
+# Regenerates lib/l10n/app_localizations*.dart from the ARB files with
+# the official Flutter generator and commits the result to the branch
+# it was dispatched on. This is the review tool for language work: the
+# generated files in a pull request must be exactly what
+# `flutter gen-l10n` produces from the ARB files in the same pull
+# request, never hand-edited. A run that changes nothing fails: it
+# means the ARB files and the generated files already agreed, and
+# there is nothing new to review.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: l10n-generate-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    name: Regenerate localizations
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FLUTTER_VERSION: '3.50.1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Record the toolchain
+        run: |
+          set -euo pipefail
+          flutter --version | tee /tmp/flutter_version.txt
+          dart --version
+          {
+            echo "## Toolchain"
+            echo '```'
+            cat /tmp/flutter_version.txt
+            dart --version 2>&1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate localizations
+        run: flutter gen-l10n
+
+      - name: Format the generated files
+        run: dart format lib/l10n/app_localizations.dart lib/l10n/app_localizations_*.dart
+
+      - name: Commit the generated files to this branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add lib/l10n/app_localizations.dart lib/l10n/app_localizations_*.dart
+          if git diff --cached --quiet; then
+            echo "::error::flutter gen-l10n changed nothing. The ARB files and the generated files already agree, so this run produced no reviewable change."
+            exit 1
+          fi
+          git diff --cached --stat
+          {
+            echo "## Generated files committed"
+            echo '```'
+            git diff --cached --stat
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          git commit -m "l10n: regenerate app_localizations (flutter gen-l10n)" -m "Produced by: muse lane."
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          echo "pushed $(git rev-parse HEAD) to ${GITHUB_REF_NAME}"

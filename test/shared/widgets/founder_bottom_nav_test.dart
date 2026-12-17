@@ -12,7 +12,8 @@ import 'package:delwaqty/shared/widgets/founder_bottom_nav.dart';
 import '../../helpers/golden_harness.dart';
 
 // The Founder bottom bar (approved image 2026-12-17, ChatGPT 15-point
-// fix list): rgba(0,0,0,0.82) bar, 22px backdrop blur behind it (the
+// fix list, round-2 deepening): rgba(0,0,0,0.90) bar, 22px backdrop
+// blur behind it (the
 // list's 110% saturation dropped: Flutter has no colour-matrix
 // backdrop filter and a saturation overlay measured hue-dependent),
 // no top hairline, 69dp tall with icon centres
@@ -43,6 +44,8 @@ Widget _barApp({
   bool lightMode = false,
   bool busyBackground = false,
   bool checkerboardBackground = false,
+  List<Color>? richPalette,
+  bool richCards = false,
   List<String>? taps,
 }) {
   return ProviderScope(
@@ -70,6 +73,10 @@ Widget _barApp({
           extendBody: true,
           body: checkerboardBackground
               ? const _CheckerboardBackground()
+              : richCards
+              ? const _RichCardsBackground()
+              : richPalette != null
+              ? _RichBackground(palette: richPalette)
               : busyBackground
               ? _BusyBackground(base: background)
               : Container(color: background),
@@ -154,6 +161,136 @@ class _CheckerboardPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Saturated vertical bands of uneven width: rich, font-independent
+/// content whose blurred wash must still vary across the bar. Two
+/// palettes (dark-rich, light-rich) give the round-2 pixel test two
+/// different backdrops to correlate against.
+class _RichBackground extends StatelessWidget {
+  const _RichBackground({required this.palette});
+
+  final List<Color> palette;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.expand(child: CustomPaint(painter: _RichPainter(palette)));
+  }
+}
+
+class _RichPainter extends CustomPainter {
+  const _RichPainter(this.palette);
+
+  final List<Color> palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const widths = [70.0, 45.0, 90.0, 55.0, 80.0, 50.0];
+    var x = 0.0;
+    var i = 0;
+    while (x < size.width) {
+      final w = widths[i % widths.length];
+      canvas.drawRect(
+        Rect.fromLTWH(x, 0, w, size.height),
+        Paint()..color = palette[i % palette.length],
+      );
+      x += w;
+      i++;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RichPainter oldDelegate) =>
+      oldDelegate.palette != palette;
+}
+
+/// Rich scrolled content for the round-2 scroll golden: coloured
+/// cards with image blocks and text bars, scrolled so cards cross
+/// the bar's strip and must read through it blurred. Deterministic
+/// (no fonts, no images), tall enough to extend well behind the bar.
+class _RichCardsBackground extends StatelessWidget {
+  const _RichCardsBackground();
+
+  static const _cardColors = [
+    Color(0xFFFF8A65),
+    Color(0xFF4FC3F7),
+    Color(0xFFAED581),
+    Color(0xFFFFD54F),
+    Color(0xFFBA68C8),
+    Color(0xFF4DB6AC),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Colors.white,
+      child: ListView.builder(
+        controller: ScrollController(initialScrollOffset: 195),
+        itemCount: 12,
+        itemBuilder: (context, i) {
+          final color = _cardColors[i % _cardColors.length];
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Container(
+              height: 118,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFFE3E0F5)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 118,
+                    height: 118,
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          height: 14,
+                          width: 150,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2A2440),
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          height: 10,
+                          width: 200,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFB9B3D9),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          height: 10,
+                          width: 110,
+                          decoration: BoxDecoration(
+                            color: color,
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
 double _luminance(Color c) {
@@ -487,9 +624,9 @@ void main() {
     // clear of the cut lines, left eye pill, middle menu capsule.
     const coreOffsets = <String, Offset>{
       'home': Offset(-6, 3),
-      'search': Offset(-1.3, -1.3),
+      'search': Offset(-1.7, -1.7),
       'chat': Offset(-7, -6),
-      'face': Offset(-3.7, -6),
+      'face': Offset(-3.0, -6.9),
       'menu': Offset(0, 0),
     };
 
@@ -560,12 +697,13 @@ void main() {
       }
     }
 
-    testWidgets('bar is rgba(0,0,0,0.82): luminance and transmission '
+    testWidgets('bar is rgba(0,0,0,0.90): luminance and transmission '
         'pinned over white and black', (tester) async {
-      // Fix list point 8: black at 0.82 over white composites to
-      // RGB(46,46,46) (luminance 0.027); over black it stays 0. The
-      // pixel measurements pin both the luminance and the 18%
-      // backdrop transmission the blur ghosts through.
+      // Fix list point 8 with the round-2 deepening: black at 0.90
+      // over white composites to RGB(26,26,26) (luminance 0.010,
+      // the reference bar's measured median 23); over black it
+      // stays 0. The pixel measurements pin both the luminance and
+      // the 10% backdrop transmission the blur ghosts through.
       setGoldenViewport(tester);
       Future<Color> barOver(Color background) async {
         await tester.pumpWidget(
@@ -590,12 +728,12 @@ void main() {
       final overBlack = await barOver(Colors.black);
       expect(
         overWhite.r * 255,
-        closeTo(46, 5),
-        reason: 'bar over white is $overWhite (0.82 black => 46)',
+        closeTo(26, 5),
+        reason: 'bar over white is $overWhite (0.90 black => 26)',
       );
       expect(
         _luminance(overWhite),
-        closeTo(0.027, 0.008),
+        closeTo(0.010, 0.005),
         reason:
             'bar over white luminance '
             '${_luminance(overWhite).toStringAsFixed(4)}',
@@ -607,9 +745,9 @@ void main() {
       );
       expect(
         overWhite.r,
-        greaterThan(overBlack.r + 0.12),
+        greaterThan(overBlack.r + 0.06),
         reason:
-            'bar must transmit 18% of the backdrop: over white '
+            'bar must transmit 10% of the backdrop: over white '
             '$overWhite, over black $overBlack',
       );
       // ignore: avoid_print
@@ -642,9 +780,9 @@ void main() {
       final chat = _iconCenter(tester, 'chat');
       expect(_luminance(at(chat, -7, -6)), greaterThan(0.4));
       expect(
-        _luminance(at(chat, 0, -2.6)),
+        _luminance(at(chat, 1, -4)),
         lessThan(0.06),
-        reason: 'chat line cutout must show the bar, got ${at(chat, 0, -2.6)}',
+        reason: 'chat line cutout must show the bar, got ${at(chat, 1, -4)}',
       );
       // Home: wall bright, door arch dark.
       final home = _iconCenter(tester, 'home');
@@ -654,10 +792,10 @@ void main() {
         lessThan(0.06),
         reason: 'home door cutout must show the bar, got ${at(home, 0, 6)}',
       );
-      // Face: eye pill and spiral mouth bottom are painted.
+      // Face: tilted eye pill and spiral mouth bottom are painted.
       final face = _iconCenter(tester, 'face');
-      expect(_luminance(at(face, -3.7, -6)), greaterThan(0.4));
-      expect(_luminance(at(face, -0.5, 8)), greaterThan(0.4));
+      expect(_luminance(at(face, -3.0, -6.9)), greaterThan(0.4));
+      expect(_luminance(at(face, 0, 9)), greaterThan(0.4));
 
       // Alert dot: centre pixel is #F04468 (240,68,104).
       final dot = tester.getCenter(
@@ -720,11 +858,11 @@ void main() {
             );
           }
         }
-        // Halo zone: between the home roof apex (centre-7.8) and
-        // the halo's scaled apex (centre-9.6) -- halo paint only,
+        // Halo zone: between the home roof apex (centre-9.7) and
+        // the halo's scaled apex (centre-11.8) -- halo paint only,
         // no icon paint.
         final halo = _luminance(
-          pixelAt(home.dx.round(), (home.dy - 9).round()),
+          pixelAt(home.dx.round(), (home.dy - 11).round()),
         );
         return (topRow: topRow, halo: halo);
       }
@@ -755,8 +893,8 @@ void main() {
       // Fix point 9 regression guard. A saveLayer around the
       // BackdropFilter (e.g. a ColorFiltered wrapper) starves it of
       // the page behind the bar: the blur never samples the
-      // backdrop, so busy content shows through the 0.82 tint sharp
-      // at full 18% transmission. Uniform-background pixel tests
+      // backdrop, so busy content shows through the 0.90 tint sharp
+      // at full 10% transmission. Uniform-background pixel tests
       // cannot see that loss -- blur of a uniform field is the same
       // field -- which is how the wrapped structure shipped green.
       // A 6px checkerboard can: blurred at sigma 22 (8 in light
@@ -856,10 +994,11 @@ void main() {
         );
         expect(
           m.mean,
-          greaterThan(0.005),
+          greaterThan(0.002),
           reason:
               'the bar strip must still transmit the diffused '
-              'backdrop wash (not opaque), mean luminance ${m.mean}',
+              'backdrop wash (not opaque; 10% of the checkerboard '
+              'wash is ~0.004), mean luminance ${m.mean}',
         );
         // ignore: avoid_print
         print(
@@ -869,6 +1008,147 @@ void main() {
         );
         await tester.pumpWidget(const SizedBox.shrink());
       }
+    });
+
+    testWidgets('round 2: bar luminance tracks the content behind it '
+        'and deepens to the reference median', (tester) async {
+      // ChatGPT round 2, background point. The reference bar
+      // (572958_1_jive.jpg) measures median luminance 23 with real
+      // spread (p25 0, p75 56): a deep transparent black over live
+      // blurred content, not a flat charcoal slab. The 0.82 tint
+      // composited to a uniform 46 over light content -- the
+      // rejected charcoal. At 0.90 the bar over uniform white must
+      // sit at ~25 (<= 30), and with rich content behind it the
+      // bar's own luminance must vary with that content: two rich
+      // backdrops of different mean brightness give measurably
+      // different bar means, each with real internal spread, while
+      // a uniform backdrop stays flat (the control proving the
+      // spread comes from the content, not the bar). The strip
+      // sampled is below every icon, so only backdrop paint is
+      // measured; the same strip above the bar is the positive
+      // control that each rich scene is really rich.
+      setGoldenViewport(tester);
+
+      const darkRich = [
+        Color(0xFF12121C),
+        Color(0xFF5E548E),
+        Color(0xFF1F2A2A),
+        Color(0xFF7A6A2F),
+        Color(0xFF2C2C3A),
+        Color(0xFF4A2C3D),
+      ];
+      const lightRich = [
+        Color(0xFFFFFFFF),
+        Color(0xFFA8C6FA),
+        Color(0xFFFFE9A8),
+        Color(0xFF9AD1A5),
+        Color(0xFFFFF6F0),
+        Color(0xFFC9B8F5),
+      ];
+
+      Future<({double mean, double std, double aboveStd})> measure({
+        Color background = Colors.white,
+        List<Color>? palette,
+      }) async {
+        await tester.pumpWidget(
+          _barApp(
+            locale: const Locale('en'),
+            brightness: Brightness.light,
+            background: background,
+            richPalette: palette,
+          ),
+        );
+        await tester.pump();
+        final pixelAt = await _pixels(tester);
+        final barTop = tester
+            .getTopLeft(find.byType(FounderBottomNav))
+            .dy
+            .round();
+
+        ({double mean, double std}) stats(int y0, int y1) {
+          var sum = 0.0;
+          var sumSq = 0.0;
+          var n = 0;
+          for (var y = y0; y <= y1; y++) {
+            for (var x = 4; x <= 385; x++) {
+              final c = pixelAt(x, y);
+              final gray = (c.r + c.g + c.b) / 3 * 255;
+              sum += gray;
+              sumSq += gray * gray;
+              n++;
+            }
+          }
+          final mean = sum / n;
+          return (
+            mean: mean,
+            std: math.sqrt(math.max(0.0, sumSq / n - mean * mean)),
+          );
+        }
+
+        final inside = stats(barTop + 54, barTop + 67);
+        final above = stats(barTop - 40, barTop - 10);
+        await tester.pumpWidget(const SizedBox.shrink());
+        return (mean: inside.mean, std: inside.std, aboveStd: above.std);
+      }
+
+      final uniform = await measure();
+      final dark = await measure(palette: darkRich);
+      final light = await measure(palette: lightRich);
+
+      expect(
+        uniform.mean,
+        lessThanOrEqualTo(30),
+        reason:
+            'bar over uniform light content must deepen to the '
+            'reference median (~23-25 at 0.90), got ${uniform.mean} '
+            '-- 46 is the rejected 0.82 charcoal',
+      );
+      expect(
+        uniform.std,
+        lessThanOrEqualTo(1.0),
+        reason:
+            'control: a uniform backdrop must leave the bar flat, '
+            'std ${uniform.std}',
+      );
+      for (final (name, m) in [('dark', dark), ('light', light)]) {
+        expect(
+          m.aboveStd,
+          greaterThan(15),
+          reason:
+              'positive control: the $name rich scene above the bar '
+              'must really vary, std ${m.aboveStd}',
+        );
+        expect(
+          m.std,
+          greaterThanOrEqualTo(1.6),
+          reason:
+              'bar over $name rich content must carry the blurred '
+              'content variance, std ${m.std}',
+        );
+      }
+      expect(
+        dark.mean,
+        lessThanOrEqualTo(30),
+        reason:
+            'bar over dark rich content must stay near the '
+            'reference median, got ${dark.mean}',
+      );
+      expect(
+        (light.mean - dark.mean).abs(),
+        greaterThanOrEqualTo(6),
+        reason:
+            'bar mean must track the backdrop: dark ${dark.mean}, '
+            'light ${light.mean}',
+      );
+      // ignore: avoid_print
+      print(
+        'FOUNDER_NAV_ROUND2 uniform mean=${uniform.mean.toStringAsFixed(1)} '
+        'std=${uniform.std.toStringAsFixed(2)} '
+        'dark mean=${dark.mean.toStringAsFixed(1)} '
+        'std=${dark.std.toStringAsFixed(2)} '
+        'light mean=${light.mean.toStringAsFixed(1)} '
+        'std=${light.std.toStringAsFixed(2)}',
+      );
     });
   });
 
@@ -918,6 +1198,29 @@ void main() {
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/founder_bottom_nav_ar_light_noalert.png'),
+      );
+      await drainSystemFontsChange(tester);
+    });
+
+    // Round-2 scroll state: rich card content scrolled behind the
+    // bar, showing through the deep tint blurred (never a flat
+    // slab), with the scroll glow up.
+    testWidgets('founder bottom nav golden ar_light_scroll', (tester) async {
+      setGoldenViewport(tester);
+      await tester.pumpWidget(
+        _barApp(
+          locale: const Locale('ar'),
+          brightness: Brightness.light,
+          background: Colors.white,
+          unread: 2,
+          glow: 0.6,
+          richCards: true,
+        ),
+      );
+      await tester.pump();
+      await expectLater(
+        find.byKey(const ValueKey('capture')),
+        matchesGoldenFile('goldens/founder_bottom_nav_ar_light_scroll.png'),
       );
       await drainSystemFontsChange(tester);
     });

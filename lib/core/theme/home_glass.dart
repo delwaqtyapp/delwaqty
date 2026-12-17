@@ -232,17 +232,19 @@ abstract final class HomeGlass {
   // -- founder bottom navigation (approved image 2026-12-17) --------------
   // Full-width black bar in BOTH themes: real backdrop blur so the page
   // behind reads through it blurred, filled icons on top. Values below
-  // are the ChatGPT 15-point fix list measured at 390dp width: tint
-  // rgba(0,0,0,0.82) (over white composites to RGB(46,46,46), luminance
-  // 0.027), backdrop blur 22px on the content behind the bar (never on
+  // are the ChatGPT 15-point fix list measured at 390dp width, with
+  // the round-2 deepening: tint rgba(0,0,0,0.90) (over white
+  // composites to RGB(26,26,26), luminance 0.010 -- the reference
+  // bar's measured median 23, not the 0.82 charcoal 46), backdrop
+  // blur 22px on the content behind the bar (never on
   // the icons), no top hairline, bar height 69dp with the icon centre
   // 30dp from the top and the system bottom inset kept separate below
   // the 69. The fix list's 110% saturation is dropped: Flutter offers
   // no colour-matrix backdrop filter, and a BlendMode.saturation
   // overlay measured hue-dependent with luminance contamination (see
-  // founder_bottom_nav.dart); at 18% transmission its visible
+  // founder_bottom_nav.dart); at 10% transmission its visible
   // contribution is small. The widget test re-measures the bar
-  // luminance, the 0.82 transmission, the backdrop blur over busy
+  // luminance, the 0.90 transmission, the backdrop blur over busy
   // content, the icon centres, the dot geometry and the icon contrast
   // from rendered pixels.
   static const double founderNavBlur = 22.0;
@@ -253,7 +255,7 @@ abstract final class HomeGlass {
   /// and removes the scroll-glow halos.
   static const double founderNavBlurLight = 8.0;
 
-  static const Color founderNavTint = Color.fromRGBO(0, 0, 0, 0.82);
+  static const Color founderNavTint = Color.fromRGBO(0, 0, 0, 0.90);
 
   /// Per-icon idle colours from the fix list (flat, no violet tint, no
   /// metallic gradient); the selected icon is [founderNavIconSelected].

@@ -6688,7 +6688,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String deleteCategoryConfirm(Object name) {
-    return 'Usuń sprostowanie$name- Co? To nie może być cofnięte.';
+    return 'Usunąć \"$name\"? Tego nie można cofnąć.';
   }
 
   @override

@@ -3772,7 +3772,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get deleteAccountConfirm =>
-      'Ця дія не може бути неоновою. Всі ваші дані будуть остаточно видалені.';
+      'Цю дію не можна скасувати. Усі ваші дані буде видалено назавжди.';
 
   @override
   String get accountDeleted => 'Постійно видалено';
@@ -6154,7 +6154,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String ownerPermanentDeleteConfirm(Object name) {
-    return 'Члени $name буде остаточно видалено з платформи і не повернеться. Це не може бути неоновим.';
+    return 'Учасника $name буде назавжди видалено з платформи, і він не зможе повернутися. Цю дію не можна скасувати.';
   }
 
   @override
@@ -6686,7 +6686,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String deleteCategoryConfirm(Object name) {
-    return 'Видалити \"$name\"?\"? Це не може бути неоновим.';
+    return 'Видалити \"$name\"? Цю дію не можна скасувати.';
   }
 
   @override
@@ -7124,7 +7124,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get purgeDemoShopConfirm =>
-      'Це остаточно видаляє магазин і ВСЕ під ним: товари, замовлення, атракціони, відгуки, виплати та приводні рядки. Це не може бути неоновим. Введіть ім\'я магазину нижче, щоб підтвердити.';
+      'Це назавжди видаляє магазин і ВСЕ, що під ним: товари, замовлення, поїздки, відгуки, виплати та записи журналу. Цю дію не можна скасувати. Введіть назву магазину нижче, щоб підтвердити.';
 
   @override
   String get purgeDemoShopTypeName => 'Тип назви магазину';
@@ -7465,7 +7465,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get approveDeletionBody =>
-      'Це остаточно видаляє обліковий запис користувача та його дані. Не може бути неоновим.';
+      'Це назавжди видаляє обліковий запис учасника та його дані. Цю дію не можна скасувати.';
 
   @override
   String get rejectDeletionTitle => 'Відхилити запит на видалення?';
@@ -10720,7 +10720,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get adminOrderCancelConfirmBody =>
-      'Якщо клієнт вже оплачений, сума повертається на свій гаманець. Випущена кількість акцій. Це не може бути неоновим.';
+      'Якщо клієнт уже оплатив, сума повертається в його гаманець. Товар повертається на склад. Цю дію не можна скасувати.';
 
   @override
   String get adminOrderKeepOrder => 'Залишити замовлення';

@@ -28,7 +28,8 @@ void main() {
         contains(
           '<link rel="preload" href="assets/fonts/NotoSansCyrillic-$weight.ttf" as="font" type="font/ttf" crossorigin>',
         ),
-        reason: 'NotoSansCyrillic-$weight must be preloaded so Russian '
+        reason:
+            'NotoSansCyrillic-$weight must be preloaded so Russian '
             'and Ukrainian text does not paint as tofu on web',
       );
     }

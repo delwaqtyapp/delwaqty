@@ -32,8 +32,9 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('every language is named in itself, phone row first',
-      (tester) async {
+  testWidgets('every language is named in itself, phone row first', (
+    tester,
+  ) async {
     final picks = <String>[];
     final phonePicks = <bool>[];
     await pumpPicker(
@@ -68,8 +69,7 @@ void main() {
     expect(phonePicks, [true]);
   });
 
-  testWidgets('while dynamic, the check sits on the phone row',
-      (tester) async {
+  testWidgets('while dynamic, the check sits on the phone row', (tester) async {
     await pumpPicker(
       tester,
       selection: const LocaleSelection(
@@ -91,8 +91,9 @@ void main() {
     );
   });
 
-  testWidgets('first-run gate asks only when the phone matched nothing',
-      (tester) async {
+  testWidgets('first-run gate asks only when the phone matched nothing', (
+    tester,
+  ) async {
     Future<void> pumpGate(bool needsChoice) async {
       await tester.pumpWidget(
         MaterialApp(

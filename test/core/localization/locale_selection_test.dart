@@ -26,8 +26,7 @@ void main() {
     return (container, service);
   }
 
-  test('no saved choice: dynamic, and nothing is written to storage',
-      () async {
+  test('no saved choice: dynamic, and nothing is written to storage', () async {
     final (container, service) = await makeContainer({});
     final selection = container.read(localeSelectionProvider);
     expect(selection.isManual, isFalse);
@@ -50,25 +49,32 @@ void main() {
     expect(selection.locale, isNot(const Locale('xx')));
   });
 
-  test('setLocale saves a supported choice and refuses an unsupported one',
-      () async {
-    final (container, service) = await makeContainer({});
-    final notifier = container.read(localeSelectionProvider.notifier);
-    await notifier.setLocale(const Locale('de'));
-    expect(container.read(localeSelectionProvider).locale,
-        const Locale('de'));
-    expect(container.read(localeSelectionProvider).isManual, isTrue);
-    expect(service.getString(key: StorageKeys.locale), 'de');
+  test(
+    'setLocale saves a supported choice and refuses an unsupported one',
+    () async {
+      final (container, service) = await makeContainer({});
+      final notifier = container.read(localeSelectionProvider.notifier);
+      await notifier.setLocale(const Locale('de'));
+      expect(
+        container.read(localeSelectionProvider).locale,
+        const Locale('de'),
+      );
+      expect(container.read(localeSelectionProvider).isManual, isTrue);
+      expect(service.getString(key: StorageKeys.locale), 'de');
 
-    await notifier.setLocale(const Locale('xx'));
-    expect(container.read(localeSelectionProvider).locale,
-        const Locale('de'));
-    expect(service.getString(key: StorageKeys.locale), 'de');
-  });
+      await notifier.setLocale(const Locale('xx'));
+      expect(
+        container.read(localeSelectionProvider).locale,
+        const Locale('de'),
+      );
+      expect(service.getString(key: StorageKeys.locale), 'de');
+    },
+  );
 
   test('usePhoneLanguage clears the manual choice', () async {
-    final (container, service) =
-        await makeContainer({StorageKeys.locale: 'pl'});
+    final (container, service) = await makeContainer({
+      StorageKeys.locale: 'pl',
+    });
     final notifier = container.read(localeSelectionProvider.notifier);
     expect(container.read(localeSelectionProvider).isManual, isTrue);
     await notifier.usePhoneLanguage();
@@ -77,10 +83,11 @@ void main() {
   });
 
   test('admin selection is independent of the app selection', () async {
-    final (container, _) =
-        await makeContainer({StorageKeys.adminLocale: 'uk'});
-    expect(container.read(adminLocaleSelectionProvider).locale,
-        const Locale('uk'));
+    final (container, _) = await makeContainer({StorageKeys.adminLocale: 'uk'});
+    expect(
+      container.read(adminLocaleSelectionProvider).locale,
+      const Locale('uk'),
+    );
     expect(container.read(adminLocaleSelectionProvider).isManual, isTrue);
     expect(container.read(localeSelectionProvider).isManual, isFalse);
     expect(container.read(adminLocaleProvider), const Locale('uk'));
@@ -89,9 +96,7 @@ void main() {
   testWidgets('a phone-language change is followed live until a manual '
       'pick pins the language', (tester) async {
     addTearDown(() {
-      tester.platformDispatcher.localesTestValue = const [
-        Locale('en', 'US'),
-      ];
+      tester.platformDispatcher.localesTestValue = const [Locale('en', 'US')];
     });
     final (container, _) = await makeContainer({});
     await tester.pumpWidget(
@@ -107,9 +112,7 @@ void main() {
                 ...GlobalMaterialLocalizations.delegates,
               ],
               supportedLocales: AppLocalizations.supportedLocales,
-              home: Scaffold(
-                body: Text(selection.locale.languageCode),
-              ),
+              home: Scaffold(body: Text(selection.locale.languageCode)),
             );
           },
         ),

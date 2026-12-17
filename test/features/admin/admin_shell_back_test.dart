@@ -39,8 +39,8 @@ void main() {
         overrides: [
           sharedPreferencesProvider.overrideWith((ref) => prefs),
           adminLocaleSelectionProvider.overrideWith(
-          AdminLocaleSelectionNotifier.new,
-        ),
+            AdminLocaleSelectionNotifier.new,
+          ),
           notificationsProvider.overrideWith(
             (ref) async => const <AppNotification>[],
           ),

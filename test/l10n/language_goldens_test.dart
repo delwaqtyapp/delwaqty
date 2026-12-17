@@ -85,20 +85,20 @@ void main() {
                 final l10n = AppLocalizations.of(context);
                 final theme = Theme.of(context);
                 Widget row(String label, String value) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(child: Text(label)),
-                          Text(
-                            value,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(child: Text(label)),
+                      Text(
+                        value,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
-                    );
+                    ],
+                  ),
+                );
                 return SafeArea(
                   child: Padding(
                     padding: const EdgeInsets.all(20),

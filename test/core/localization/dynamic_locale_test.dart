@@ -53,27 +53,29 @@ void main() {
 
   group('direct device matches', () {
     test('language + region matches by language code', () {
-      expect(resolve(device: const [Locale('ru', 'RU')]).locale,
-          const Locale('ru'));
-      expect(resolve(device: const [Locale('ar', 'EG')]).locale,
-          const Locale('ar'));
-      expect(resolve(device: const [Locale('de', 'AT')]).locale,
-          const Locale('de'));
+      expect(
+        resolve(device: const [Locale('ru', 'RU')]).locale,
+        const Locale('ru'),
+      );
+      expect(
+        resolve(device: const [Locale('ar', 'EG')]).locale,
+        const Locale('ar'),
+      );
+      expect(
+        resolve(device: const [Locale('de', 'AT')]).locale,
+        const Locale('de'),
+      );
     });
 
     test('the first direct match in phone order wins', () {
-      final r = resolve(
-        device: const [Locale('uk', 'UA'), Locale('ru', 'RU')],
-      );
+      final r = resolve(device: const [Locale('uk', 'UA'), Locale('ru', 'RU')]);
       expect(r.locale, const Locale('uk'));
     });
 
     test('a later exact preference beats an earlier family guess', () {
       // Bulgarian alone would fall back to Russian; the phone also
       // lists English, and the person's own preference wins.
-      final r = resolve(
-        device: const [Locale('bg', 'BG'), Locale('en', 'US')],
-      );
+      final r = resolve(device: const [Locale('bg', 'BG'), Locale('en', 'US')]);
       expect(r.locale, const Locale('en'));
       expect(r.matched, isTrue);
     });
@@ -81,31 +83,23 @@ void main() {
 
   group('family/script table', () {
     test('unsupported Cyrillic resolves to Russian', () {
-      expect(resolve(device: const [Locale('bg')]).locale,
-          const Locale('ru'));
-      expect(resolve(device: const [Locale('kk')]).locale,
-          const Locale('ru'));
-      expect(resolve(device: const [Locale('sr')]).locale,
-          const Locale('ru'));
+      expect(resolve(device: const [Locale('bg')]).locale, const Locale('ru'));
+      expect(resolve(device: const [Locale('kk')]).locale, const Locale('ru'));
+      expect(resolve(device: const [Locale('sr')]).locale, const Locale('ru'));
     });
 
     test('unsupported Arabic-script resolves to Arabic', () {
-      expect(resolve(device: const [Locale('fa')]).locale,
-          const Locale('ar'));
-      expect(resolve(device: const [Locale('ur')]).locale,
-          const Locale('ar'));
+      expect(resolve(device: const [Locale('fa')]).locale, const Locale('ar'));
+      expect(resolve(device: const [Locale('ur')]).locale, const Locale('ar'));
     });
 
     test('unsupported Germanic Latin resolves to German', () {
-      expect(resolve(device: const [Locale('nl')]).locale,
-          const Locale('de'));
-      expect(resolve(device: const [Locale('af')]).locale,
-          const Locale('de'));
+      expect(resolve(device: const [Locale('nl')]).locale, const Locale('de'));
+      expect(resolve(device: const [Locale('af')]).locale, const Locale('de'));
     });
 
     test('unsupported Slavic Latin resolves to Polish', () {
-      expect(resolve(device: const [Locale('cs')]).locale,
-          const Locale('pl'));
+      expect(resolve(device: const [Locale('cs')]).locale, const Locale('pl'));
       expect(
         resolve(
           device: const [
@@ -166,8 +160,7 @@ void main() {
     test('every display-order code has an autonym', () {
       for (final code in kLanguageDisplayOrder) {
         expect(kLanguageAutonyms[code], isNotNull, reason: code);
-        expect(isSupportedLanguageCode(code, supported), isTrue,
-            reason: code);
+        expect(isSupportedLanguageCode(code, supported), isTrue, reason: code);
       }
     });
   });

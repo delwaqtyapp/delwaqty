@@ -11,7 +11,6 @@ const _raw =
     "'x.supabase.co' (OS Error: No address associated with hostname, "
     "errno = 7), uri=https://x.supabase.co/auth/v1/token?grant_type=refresh_token";
 
-
 class _FakeDbError {
   const _FakeDbError({
     required this.message,
@@ -135,15 +134,20 @@ void main() {
       final unknown = authFailureText(l, 'database exploded xyz');
       expect(unknown, l.somethingWentWrong);
       expect(unknown.contains('xyz'), isFalse);
-      expect(classifyAuthFailure(kForbiddenFailureText),
-          AuthFailureKind.forbidden);
       expect(
-          classifyAuthFailure(kNotFoundFailureText), AuthFailureKind.notFound);
+        classifyAuthFailure(kForbiddenFailureText),
+        AuthFailureKind.forbidden,
+      );
+      expect(
+        classifyAuthFailure(kNotFoundFailureText),
+        AuthFailureKind.notFound,
+      );
     }
   });
 
-  testWidgets('captain onboarding hint is shown only in an Arabic UI',
-      (t) async {
+  testWidgets('captain onboarding hint is shown only in an Arabic UI', (
+    t,
+  ) async {
     const error = _FakeDbError(
       message: 'DUPLICATE_DRIVER_PHONE',
       code: '23505',
@@ -153,8 +157,11 @@ void main() {
     expect(captainOnboardingErrorText(ar, error), 'رقم الهاتف مسجل بالفعل');
     for (final code in ['en', 'ru', 'uk']) {
       final l = await _l10n(t, code);
-      expect(captainOnboardingErrorText(l, error), l.errorConflict,
-          reason: code);
+      expect(
+        captainOnboardingErrorText(l, error),
+        l.errorConflict,
+        reason: code,
+      );
     }
   });
 }

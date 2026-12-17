@@ -27,11 +27,8 @@ void main() {
     return l10n;
   }
 
-  SellingUnitConfig weight(int grams) => SellingUnitConfig(
-        id: 'u',
-        kind: SellingUnitKind.weight,
-        grams: grams,
-      );
+  SellingUnitConfig weight(int grams) =>
+      SellingUnitConfig(id: 'u', kind: SellingUnitKind.weight, grams: grams);
 
   testWidgets('weight labels follow the UI language', (tester) async {
     final en = await l10nFor(tester, 'en');
@@ -49,8 +46,9 @@ void main() {
     expect(sellingUnitLabel(de, weight(1500)), 'Eineinhalb Kilo');
   });
 
-  testWidgets('money, pack, bundle and liter labels are localized',
-      (tester) async {
+  testWidgets('money, pack, bundle and liter labels are localized', (
+    tester,
+  ) async {
     final en = await l10nFor(tester, 'en');
     expect(
       sellingUnitLabel(
@@ -111,8 +109,9 @@ void main() {
     );
   });
 
-  testWidgets('money weight preview uses the localized measure words',
-      (tester) async {
+  testWidgets('money weight preview uses the localized measure words', (
+    tester,
+  ) async {
     final en = await l10nFor(tester, 'en');
     expect(sellingUnitMoneyPreview(en, 10, 200), '≈ 50 g');
     final ru = await l10nFor(tester, 'ru');
@@ -120,8 +119,9 @@ void main() {
     expect(sellingUnitMoneyPreview(ru, 400, 200), '≈ 2 кг');
   });
 
-  testWidgets('a merchant custom label still wins in every language',
-      (tester) async {
+  testWidgets('a merchant custom label still wins in every language', (
+    tester,
+  ) async {
     final de = await l10nFor(tester, 'de');
     expect(
       sellingUnitLabel(

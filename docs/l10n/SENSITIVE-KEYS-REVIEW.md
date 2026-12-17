@@ -8,7 +8,7 @@ Human review sheet for the money/auth-sensitive UI strings. Machine translation 
 - Method 2, keys referenced from sensitive-path files: the plan scan (`scan-results.json`, `sensitive_path_keys`) collected every l10n key referenced from files whose path matches `wallet|payment|checkout|order|settle|remit|cash|refund|commission|topup|insurance|receipt|invoice|billing`. Matches: **550 keys**.
 - Union (the review scope): **1003 keys** (overlap 267). On the original 4,356 keys this union is 1,002; the dynamic-languages change added 20 keys, of which `unitForAmount` is sensitive, giving the actual count above.
 - Source column: `K` = keyword method only, `P` = sensitive-path method only, `K+P` = both.
-- Generated from the final branch ARBs at head `5613cfcfbb865b2c829268e1faaa1521066f5d30` (4,376 keys per language).
+- Generated from the final branch ARBs at head `de4f3c05a2000d0a400ceba95dd8b600f8fd3dd3` (4,376 keys per language).
 
 Reviewer guidance: check amounts, commission/settlement wording, plural forms with counts, and that no row promises money behaviour the app does not have (tips are off-platform, refunds to wallet except eligible returns, cash is collected by the captain and settled to the merchant). Glossary: `docs/l10n/GLOSSARY.md`.
 
@@ -902,7 +902,7 @@ Reviewer guidance: check amounts, commission/settlement wording, plural forms wi
 | `supplyReceiptsTotalLabel` | K | Total received | إجمالي المستلم | Всего получено | Erhaltene Gesamtsumme | Сума отримана | Totale ricevuto | Ogółem otrzymane |
 | `supplyReceiptsTotalMixed` | K | This period holds more than one currency, so there is no single total. | أكتر من عملة في الفترة دي، فمفيش إجمالي واحد. | Этот период имеет более одной валюты, поэтому нет единой суммы. | Dieser Zeitraum enthält mehr als eine Währung, so dass es keine einzige Gesamtsumme gibt. | Цей період займає більше однієї валюти, тому не існує єдиного в цілому. | Questo periodo ha più di una moneta, quindi non c'è un totale unico. | Okres ten obejmuje więcej niż jedną przyszłość, więc nie istnieje jedna całość. |
 | `supplyReceiptsTotalNote` | K | Computed from the receipts at read time — not a stored balance | محسوب من الإيصالات وقت القراءة — مش رصيد مخزّن | Вычисленные из квитанций во время чтения, а не сохраненный баланс | Berechnet aus den Quittungen zum Lesezeitpunkt - kein gespeicherter Saldo | Визначені з квитанцій в часі зчитування — не зберігають баланс | Effettuato dalle ricevute al momento della lettura — non un saldo memorizzato | Skomputeryzowane z paragonów w czasie odczytu nie jest przechowywane saldo |
-| `supportChat` | P | Support Chat | الدردشة | Поддержка Chat | Support Chat | Підтримка чату | Chat di supporto | Obsługa czatu |
+| `supportChat` | P | Support Chat | الدردشة | Поддержка Chat | Support-Chat | Підтримка чату | Chat di supporto | Obsługa czatu |
 | `tapToAddProof` | P | Tap to attach transfer proof | اضغط لإرفاق إثبات التحويل | Кнопка для прикрепления доказательства передачи | Tap zum Anbringen des Transfernachweises | Натисніть, щоб прикріпити доказ передачі | Toccare per fissare la prova di trasferimento | Dotknij, aby dołączyć dowód transferu |
 | `thankYou` | P | Thank You! | شكراً لك! | Спасибо! | Vielen Dank! | Дякуємо! | Grazie! | Dziękuję! |
 | `todayEarnings` | K | Today | اليوم | Сегодня | Heute | Сьогодні | Oggi | Dzisiaj |

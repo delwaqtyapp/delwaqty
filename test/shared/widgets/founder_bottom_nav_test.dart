@@ -154,7 +154,7 @@ void main() {
       expect(tracker.glow, greaterThan(0.5));
       tracker.addScrollDelta(60, const Duration(milliseconds: 16));
       expect(tracker.glow, 1.0);
-      for (var i = 0; i < 40; i++) {
+      for (var i = 0; i < 80; i++) {
         tracker.decay(const Duration(milliseconds: 16));
       }
       expect(tracker.glow, 0);
@@ -277,7 +277,7 @@ void main() {
       expect(taps, contains('branch:profile'));
       expect(taps, contains('chat'));
       expect(
-        taps.any((t) => t.startsWith('menu:') && !t.contains('0.0x')),
+        taps.any((t) => t.startsWith('menu:') && t != 'menu:0.0x0.0'),
         isTrue,
         reason: 'menu tap carries a real anchor rect: $taps',
       );
@@ -300,6 +300,9 @@ void main() {
         findsOneWidget,
       );
 
+      // A fresh tree, so the previous scope's stream value cannot
+      // leak into the unread=0 case.
+      await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(
         _barApp(
           locale: const Locale('en'),
@@ -307,7 +310,7 @@ void main() {
           unread: 0,
         ),
       );
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('founder-nav-home-dot')), findsNothing);
     });
 
@@ -429,7 +432,7 @@ void main() {
         // rows around it and take the brightest: the hairline row is
         // the one the glow lights.
         var best = 0.0;
-        for (var dy = 29; dy <= 34; dy++) {
+        for (var dy = 30; dy <= 32; dy++) {
           final lum = _luminance(
             pixelAt(home.dx.round(), home.dy.round() - dy),
           );

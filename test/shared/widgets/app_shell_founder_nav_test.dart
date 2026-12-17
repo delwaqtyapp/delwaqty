@@ -208,6 +208,7 @@ void main() {
     await tapKey(tester, 'founder-nav-chat');
     expect(find.text('SUPPORT_STUB'), findsOneWidget);
 
+    await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(buildApp(auth: const AuthState.guest()));
     await tester.pumpAndSettle();
     await tapKey(tester, 'founder-nav-chat');
@@ -237,6 +238,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('cart-floating-pill')), findsNothing);
 
+    await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(buildApp(carts: [_cartWithItems()]));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('cart-floating-pill')), findsOneWidget);
@@ -252,6 +254,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('founder-nav-home-dot')), findsOneWidget);
 
+    await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(buildApp(unread: 0));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('founder-nav-home-dot')), findsNothing);

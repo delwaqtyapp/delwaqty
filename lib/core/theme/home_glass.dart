@@ -232,9 +232,9 @@ abstract final class HomeGlass {
   // -- founder bottom navigation (approved image 2026-12-17) --------------
   // Full-width black bar in BOTH themes: real backdrop blur so the page
   // behind reads through it blurred, white filled icons on top. The tint
-  // alpha is set by contrast, not by taste: black at 0.66 over a pure
-  // white page composites to RGB(87,87,87), against which the white
-  // selected icon measures 7.27:1 and the 0.82-alpha idle icon 5.6:1
+  // alpha is set by contrast, not by taste: black at 0.72 over a pure
+  // white page composites to RGB(71,71,71), against which the white
+  // selected icon measures 9.4:1 and the 0.92-alpha idle icon 7.1:1
   // (WCAG relative luminance, worst-case white background). The widget
   // test re-measures both ratios from rendered pixels over white, black
   // and mid-grey backgrounds; the analytic numbers here are the design
@@ -247,7 +247,7 @@ abstract final class HomeGlass {
   /// and removes the scroll-glow halos.
   static const double founderNavBlurLight = 8.0;
 
-  static const Color founderNavTint = Color.fromRGBO(0, 0, 0, 0.66);
+  static const Color founderNavTint = Color.fromRGBO(0, 0, 0, 0.72);
 
   /// Hairline along the bar's top edge; its alpha rises with the scroll
   /// glow (0.14 at rest, up to 0.64 at full glow).
@@ -257,8 +257,8 @@ abstract final class HomeGlass {
   /// bottom [founderNavIconBottom]); idle icons render the same gradient
   /// at [founderNavIconIdleAlpha].
   static const Color founderNavIconTop = Color(0xFFFFFFFF);
-  static const Color founderNavIconBottom = Color(0xFFC7C7CF);
-  static const double founderNavIconIdleAlpha = 0.82;
+  static const Color founderNavIconBottom = Color(0xFFDCDCE4);
+  static const double founderNavIconIdleAlpha = 0.92;
 
   /// Alert dot on the home icon (the red dot in the approved image).
   static const Color founderNavDot = Color(0xFFFF3B5C);

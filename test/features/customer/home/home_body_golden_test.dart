@@ -29,8 +29,9 @@ import 'package:delwaqty/features/customer/home/presentation/pages/home_page.dar
 import 'package:delwaqty/features/customer/home/presentation/providers/home_area_provider.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/module/shell_customization.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
-import 'package:delwaqty/shared/widgets/nav_pill_button.dart';
+import 'package:delwaqty/shared/widgets/founder_bottom_nav.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -320,6 +321,10 @@ List<Override> _overrides() {
     activeCampaignsProvider.overrideWith((_) async => const <Campaign>[]),
     unreadCountProvider.overrideWith((_) async => 0),
     unreadSupportCountProvider.overrideWith((_) => Stream.value(0)),
+    // The customer shell renders the Founder bottom bar (2026-12-17);
+    // the golden must show the bar the customer actually ships with.
+    shellBottomNavStyleProvider.overrideWithValue(ShellBottomNavStyle.founder),
+    unreadCountStreamProvider.overrideWith((_) => Stream.value(0)),
     cachedServiceBookingRepositoryProvider.overrideWithValue(serviceRepo),
     merchantRepositoryProvider.overrideWithValue(_FakeMerchantRepository()),
     favoriteRepositoryProvider.overrideWithValue(_FakeFavoriteRepository()),
@@ -500,18 +505,10 @@ void main() {
         ),
         _CustomerTab(
           'search',
-          '/cart',
+          '/search',
           20,
-          Icons.shopping_cart_outlined,
-          (l10n) => l10n.cart,
-          const Scaffold(body: SizedBox.shrink()),
-        ),
-        _CustomerTab(
-          'orders',
-          '/orders',
-          30,
-          Icons.receipt_long_outlined,
-          (l10n) => l10n.orders,
+          Icons.search_rounded,
+          (l10n) => l10n.search,
           const Scaffold(body: SizedBox.shrink()),
         ),
         _CustomerTab(
@@ -555,8 +552,17 @@ void main() {
       expect(find.text('المفضلة'), findsOneWidget);
       expect(find.byType(PremiumMerchantCard), findsWidgets);
       expect(find.text('كشري أبو طارق'), findsOneWidget);
-      expect(find.byType(NavPillButton), findsNWidgets(4));
-      expect(find.text('الرئيسية'), findsOneWidget);
+      // Founder bottom bar: five icon destinations, no text labels.
+      expect(find.byType(FounderBottomNav), findsOneWidget);
+      for (final key in const [
+        'founder-nav-home',
+        'founder-nav-search',
+        'founder-nav-chat',
+        'founder-nav-profile',
+        'founder-nav-menu',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
       expect(tester.takeException(), isNull);
 
       await expectLater(

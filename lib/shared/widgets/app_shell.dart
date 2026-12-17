@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,6 +17,8 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/nav_pill_button.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
+import 'package:delwaqty/shared/widgets/founder_bottom_nav.dart';
+import 'package:delwaqty/shared/widgets/glass_side_menu.dart';
 
 /// Vertical space (in logical pixels) reserved below the shell's body so pages
 /// scrolled to their end never hide their last item behind the floating bottom
@@ -231,32 +234,50 @@ class AppShell extends ConsumerWidget {
       (e) => e.key == navigationShell.currentIndex,
     );
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        _handlePop(context, ref);
+    final body = TweenAnimationBuilder<double>(
+      key: ValueKey<int>(navigationShell.currentIndex),
+      tween: Tween<double>(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) {
+        final scale = 0.985 + (0.015 * value);
+        final dy = (1.0 - value) * 8.0;
+        return Opacity(
+          opacity: value.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, dy),
+            child: Transform.scale(scale: scale, child: child),
+          ),
+        );
       },
-      child: Scaffold(
+      child: navigationShell,
+    );
+
+    final style = ref.watch(shellBottomNavStyleProvider);
+    final Widget scaffold;
+    if (style == ShellBottomNavStyle.founder) {
+      final currentModuleId = navigationShell.currentIndex < navModules.length
+          ? navModules[navigationShell.currentIndex].id
+          : null;
+      scaffold = _FounderChrome(
+        body: body,
+        selectedModuleId: currentModuleId,
+        onBranchSelected: (moduleId) {
+          final branch = navModules.indexWhere((m) => m.id == moduleId);
+          if (branch >= 0) _onTap(branch);
+        },
+        onMenuTap: (rect) =>
+            GlassSideMenuController.open(context, ref, anchor: rect),
+        onChatTap: () {
+          final guest = ref.read(authStateProvider) is AuthGuest;
+          context.push(guest ? '/login' : '/support');
+        },
+        floatingPill: ref.watch(shellFloatingPillProvider),
+      );
+    } else {
+      scaffold = Scaffold(
         extendBody: true,
-        body: TweenAnimationBuilder<double>(
-          key: ValueKey<int>(navigationShell.currentIndex),
-          tween: Tween<double>(begin: 0.0, end: 1.0),
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          builder: (context, value, child) {
-            final scale = 0.985 + (0.015 * value);
-            final dy = (1.0 - value) * 8.0;
-            return Opacity(
-              opacity: value.clamp(0.0, 1.0),
-              child: Transform.translate(
-                offset: Offset(0, dy),
-                child: Transform.scale(scale: scale, child: child),
-              ),
-            );
-          },
-          child: navigationShell,
-        ),
+        body: body,
         bottomNavigationBar: _TransparentBottomNav(
           selectedIndex: currentVisible,
           onDestinationSelected: (i) => _onTap(visible[i].key),
@@ -264,6 +285,140 @@ class AppShell extends ConsumerWidget {
           labelOverride: (m) => config?.labelFor?.call(m.id, l10n),
           colorScheme: cs,
         ),
+      );
+    }
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        _handlePop(context, ref);
+      },
+      child: scaffold,
+    );
+  }
+}
+
+/// Customer shell chrome for the Founder bottom bar: owns the scroll
+/// glow (fed by scroll notifications from the shell body, decayed by a
+/// ticker), the frame-time monitor behind the bar's adaptive light
+/// mode, and the floating pill slot above the bar.
+class _FounderChrome extends StatefulWidget {
+  const _FounderChrome({
+    required this.body,
+    required this.selectedModuleId,
+    required this.onBranchSelected,
+    required this.onMenuTap,
+    required this.onChatTap,
+    required this.floatingPill,
+  });
+
+  final Widget body;
+  final String? selectedModuleId;
+  final ValueChanged<String> onBranchSelected;
+  final ValueChanged<Rect> onMenuTap;
+  final VoidCallback onChatTap;
+  final Widget? floatingPill;
+
+  @override
+  State<_FounderChrome> createState() => _FounderChromeState();
+}
+
+class _FounderChromeState extends State<_FounderChrome>
+    with SingleTickerProviderStateMixin {
+  final ScrollGlowTracker _tracker = ScrollGlowTracker();
+  final ValueNotifier<double> _glow = ValueNotifier<double>(0);
+  final ValueNotifier<bool> _lightMode = ValueNotifier<bool>(false);
+  final List<Duration> _frameSpans = [];
+  late final Ticker _ticker;
+  DateTime _lastScrollAt = DateTime.now();
+  Duration _lastTick = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = createTicker(_onTick);
+    SchedulerBinding.instance.addTimingsCallback(_onTimings);
+  }
+
+  @override
+  void dispose() {
+    SchedulerBinding.instance.removeTimingsCallback(_onTimings);
+    _ticker.dispose();
+    _glow.dispose();
+    _lightMode.dispose();
+    super.dispose();
+  }
+
+  void _onTimings(List<FrameTiming> timings) {
+    for (final timing in timings) {
+      _frameSpans.add(timing.totalSpan);
+    }
+    if (_frameSpans.length > 60) {
+      _frameSpans.removeRange(0, _frameSpans.length - 60);
+    }
+    final next = founderNavLightModeNext(
+      current: _lightMode.value,
+      totalSpans: _frameSpans,
+    );
+    if (next != _lightMode.value) _lightMode.value = next;
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification is ScrollUpdateNotification &&
+        notification.depth == 0 &&
+        notification.scrollDelta != null) {
+      final now = DateTime.now();
+      var elapsed = now.difference(_lastScrollAt);
+      _lastScrollAt = now;
+      if (elapsed <= Duration.zero) {
+        elapsed = const Duration(milliseconds: 16);
+      }
+      _tracker.addScrollDelta(notification.scrollDelta!, elapsed);
+      _glow.value = _tracker.glow;
+      if (_tracker.glow > 0 && !_ticker.isActive) {
+        _lastTick = Duration.zero;
+        _ticker.start();
+      }
+    }
+    return false;
+  }
+
+  void _onTick(Duration elapsed) {
+    final dt = elapsed - _lastTick;
+    _lastTick = elapsed;
+    _tracker.decay(dt);
+    _glow.value = _tracker.glow;
+    if (_tracker.glow == 0) _ticker.stop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pill = widget.floatingPill;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return Scaffold(
+      extendBody: true,
+      body: Stack(
+        children: [
+          NotificationListener<ScrollNotification>(
+            onNotification: _onScroll,
+            child: widget.body,
+          ),
+          if (pill != null)
+            PositionedDirectional(
+              end: AppSpacing.d16,
+              bottom: HomeGlass.founderNavHeight + bottomInset + AppSpacing.d12,
+              child: pill,
+            ),
+        ],
+      ),
+      bottomNavigationBar: FounderBottomNav(
+        selectedModuleId: widget.selectedModuleId,
+        onBranchSelected: widget.onBranchSelected,
+        onMenuTap: widget.onMenuTap,
+        onChatTap: widget.onChatTap,
+        glowListenable: _glow,
+        lightModeListenable: _lightMode,
       ),
     );
   }

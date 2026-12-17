@@ -366,34 +366,17 @@ class _HeroImage extends StatelessWidget {
 // bell. The Row follows the ambient Directionality, so Arabic (RTL)
 // puts the menu on the right and the pin/bell/search column on the
 // left, and English mirrors it automatically.
-// Chat is not here: it lives inside the side menu (see _homeDrawerEntries).
+// Chat is not here: since the Founder bottom bar (2026-12-17) it is a
+// bar destination, and the customer shell filters its old side-menu
+// entry out (drawerEntryFilterProvider in the customer main).
 // ---------------------------------------------------------------------------
 
-/// The side-menu entries for the home header: every registered drawer entry,
-/// plus the support chat with its unread badge. The chat module registers no
-/// drawer entry of its own, so the entry is added here to keep the move
-/// inside the home files; its lasting home is
-/// SupportChatModule.drawerEntries. Note the menu panel does not render
-/// [DrawerEntry.badgeStream] yet (the notifications entry has the same gap),
-/// so the badge shows once the panel learns to render it.
+/// The side-menu entries for the home header: every registered drawer
+/// entry. The support chat registers its own entry in
+/// SupportChatModule.drawerEntries; the customer app's drawer filter
+/// removes it here because chat moved to the bottom bar.
 List<DrawerEntry> _homeDrawerEntries() {
-  final entries = [...FeatureRegistry.instance.allDrawerEntries];
-  if (entries.any((entry) => entry.id == 'support_chat')) return entries;
-  return [
-    ...entries,
-    DrawerEntry(
-      id: 'support_chat',
-      label: (ctx) => AppLocalizations.of(ctx).supportChat,
-      icon: Icons.chat_bubble_outline_rounded,
-      badgeStream: (ref) => ref
-          .watch(unreadSupportCountProvider)
-          .whenOrNull(data: (count) => Stream.value(count)),
-      onTap: (ctx, ref) {
-        final guest = ref.read(authStateProvider) is AuthGuest;
-        ctx.push(guest ? '/login' : '/support');
-      },
-    ),
-  ];
+  return [...FeatureRegistry.instance.allDrawerEntries];
 }
 
 class _HeaderRow extends StatelessWidget {

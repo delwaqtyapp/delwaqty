@@ -3180,7 +3180,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get unitPiece => 'кусочек';
 
   @override
-  String get unitNone => 'Никто.';
+  String get unitNone => 'Нет';
 
   @override
   String get pieceUnitBox => 'Коробка';
@@ -5414,7 +5414,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get reason => 'Причина';
 
   @override
-  String get noPendingApprovals => 'Заявки на официальное утверждение';
+  String get noPendingApprovals => 'Нет ожидающих запросов на одобрение';
 
   @override
   String get reqTypeAdminCreate => 'Создать admin';
@@ -6480,7 +6480,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get adminMgmtSelectRegion => 'Выберите регион';
 
   @override
-  String get adminMgmtNone => 'Никто.';
+  String get adminMgmtNone => 'Нет';
 
   @override
   String get adminMgmtCancel => 'отменять';
@@ -8221,10 +8221,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get draft => 'Проект проекта';
 
   @override
-  String get searchHintRestaurants => 'Поиск ресторанов или ресторанов...';
+  String get searchHintRestaurants => 'Поиск ресторанов или блюд...';
 
   @override
-  String get searchHintMarket => 'Поиск продуктов или продуктов...';
+  String get searchHintMarket => 'Поиск продуктов или товаров...';
 
   @override
   String get searchHintServices => 'Поисковые услуги или ремонт...';
@@ -9278,7 +9278,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get underReview => 'В рамках обзора';
 
   @override
-  String get failed => 'неудачник';
+  String get failed => 'Не удалось';
 
   @override
   String get reconciliation => 'Примирение';
@@ -9979,7 +9979,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get adminWorkRequests => 'Запросы на работу';
 
   @override
-  String get workRequestsEmpty => 'Заявки на незавершенную работу';
+  String get workRequestsEmpty => 'Нет ожидающих рабочих запросов';
 
   @override
   String get workRequestsEmptyApproved => 'Нет утвержденных заявок';
@@ -11089,7 +11089,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get problemRadarStatusDelivered => 'доставленный';
 
   @override
-  String get problemRadarStatusFailed => 'неудачник';
+  String get problemRadarStatusFailed => 'Не удалось';
 
   @override
   String get problemRadarStatusSent => 'отправленный';

@@ -719,7 +719,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get couponApplied => 'Застосувати купон!';
 
   @override
-  String get couponInvalid => 'Код купона Invalid';
+  String get couponInvalid => 'Недійсний код купона';
 
   @override
   String get quantity => 'Кількість';
@@ -1081,7 +1081,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get nearbyEmptyHint =>
-      'Поблизу знаходяться торгові марки. Спробуйте розширення вашого пошуку.';
+      'Поблизу продавців не знайдено. Спробуйте розширити пошук.';
 
   @override
   String homeDistanceKm(String km) {
@@ -1166,7 +1166,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get noDataAvailable => 'Немає даних, доступних';
 
   @override
-  String get noRecentActivity => 'Нещодавня діяльність';
+  String get noRecentActivity => 'Немає недавньої активності';
 
   @override
   String get errorLoadingMetrics => 'метрика завантаження помилок';
@@ -1275,7 +1275,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get account => 'Бухгалтерія';
 
   @override
-  String get privacySecurity => 'Безпека та безпека';
+  String get privacySecurity => 'Конфіденційність та безпека';
 
   @override
   String get helpCenter => 'Довідковий центр';
@@ -1299,7 +1299,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get searchingForLocation => 'Пошук по місцезнаходження...';
 
   @override
-  String get locationUnavailable => 'Місцезнаходження 0';
+  String get locationUnavailable => 'Місцезнаходження недоступне';
 
   @override
   String get dineIn => 'Діна в';
@@ -1772,7 +1772,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get saveChanges => 'Збереження змін';
 
   @override
-  String get invalidImageUrl => 'URL-адреса зображення';
+  String get invalidImageUrl => 'Недійсна URL-адреса зображення';
 
   @override
   String get addProductImage => 'Додати зображення товару';
@@ -2074,7 +2074,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get accessStatus => 'Статус';
 
   @override
-  String get accessUnavailable => 'Доступні дані доступні прямо зараз.';
+  String get accessUnavailable => 'Дані доступу зараз недоступні.';
 
   @override
   String get online => 'Онлайн';
@@ -2376,7 +2376,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get applePay => 'Apple Pay';
 
   @override
-  String get noTrackingData => 'Відстежити дані';
+  String get noTrackingData => 'Немає даних відстеження';
 
   @override
   String get trackingUpdatesHint => 'Відстеження оновлень з\'явиться тут.';
@@ -2531,7 +2531,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get promoApplied => 'Промо-застосування';
 
   @override
-  String get promoInvalid => 'Промокод Invalid';
+  String get promoInvalid => 'Недійсний промокод';
 
   @override
   String get copyCode => 'Копіювати код';
@@ -3091,7 +3091,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get previousOrders => 'Попереднє замовлення';
 
   @override
-  String get noPreviousOrders => 'Попереднє замовлення';
+  String get noPreviousOrders => 'Попередніх замовлень ще немає';
 
   @override
   String get priceListReceived => 'Отримано прайс-лист';
@@ -3178,7 +3178,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get unitPiece => 'Кількість';
 
   @override
-  String get unitNone => 'Ніна';
+  String get unitNone => 'Немає';
 
   @override
   String get pieceUnitBox => 'Колеса';
@@ -3581,7 +3581,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get faqAnswer5 =>
-      'Ви можете отримати нашу службу підтримки електронною поштою support@delwaqty.com або через розділ Контактна інформація в додатку. Наша команда доступна цілодобово, щоб допомогти вам з будь-якими питаннями або питаннями.';
+      'Ви можете зв\'язатися з нашою службою підтримки, написавши на support@delwaqty.com, або через розділ «Зв\'яжіться з нами» у застосунку. Наша команда доступна цілодобово, щоб допомогти вам з будь-якими проблемами або питаннями.';
 
   @override
   String get faqQuestion6 => 'Як звітувати проблему?';
@@ -4521,7 +4521,7 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get sendFailed => 'Відправити повідомлення';
+  String get sendFailed => 'Не вдалося надіслати сповіщення';
 
   @override
   String get loadDevicesFailed =>
@@ -4800,7 +4800,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get noBiometricAccountSaved =>
-      'Не збережений обліковий запис увімкнено логін відбитків пальців. Ввімкніть і ввімкніть його в налаштуваннях.';
+      'Жоден збережений обліковий запис не має увімкненого входу за відбитком пальця. Увійдіть і увімкніть його в налаштуваннях.';
 
   @override
   String get biometricNotEnrolled =>
@@ -4995,7 +4995,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get documentsUploadFailed =>
-      'Завантажити документи. Будь ласка, спробуйте ще раз.';
+      'Не вдалося завантажити документи. Будь ласка, спробуйте ще раз.';
 
   @override
   String get selectRegion => 'Виберіть регіон';
@@ -5219,7 +5219,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get adminCommissionManagementDesc =>
-      'Настроювання діючих правил комісій для кожного типу облікового запису, категорії послуг та послуг';
+      'Налаштування діючих правил комісій для кожного типу облікового запису, типу послуги та категорії послуги';
 
   @override
   String get adminApprovals => 'Затвердження';
@@ -5397,7 +5397,8 @@ class AppLocalizationsUk extends AppLocalizations {
   String get approvalConfirmReject => 'Відхилити цей запит?';
 
   @override
-  String get approvalDecisionFailed => 'Вирішити запит';
+  String get approvalDecisionFailed =>
+      'Не вдалося прийняти рішення щодо запиту';
 
   @override
   String get requestedBy => 'Запит від';
@@ -5632,7 +5633,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get jobsSection => 'Вакансії';
 
   @override
-  String get ordersRequestsSection => 'Замовлення та замовлення';
+  String get ordersRequestsSection => 'Замовлення та запити';
 
   @override
   String get responseRate => 'Оцініть відгук';
@@ -5830,7 +5831,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String failedWithError(Object error) {
-    return 'В\'язаний: $error';
+    return 'Не вдалося: $error';
   }
 
   @override
@@ -6360,7 +6361,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get adminMgmtVerificationGrantOwnerOnly =>
-      'Цей адміністратор має грант на перевірку. Тільки власник може деактивувати або деактивувати їх.';
+      'Цей адміністратор має грант на перевірку. Тільки власник може понизити або деактивувати його.';
 
   @override
   String get adminMgmtPermSearch => 'Пошук дозволів...';
@@ -6476,7 +6477,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminMgmtSelectRegion => 'Виберіть область';
 
   @override
-  String get adminMgmtNone => 'Ніна';
+  String get adminMgmtNone => 'Немає';
 
   @override
   String get adminMgmtCancel => 'Скасувати';
@@ -6540,7 +6541,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminMgmtAudit => 'Історія аудиторської діяльності';
 
   @override
-  String get adminMgmtNoAudit => 'Історія аудиту';
+  String get adminMgmtNoAudit => 'Немає історії аудиту';
 
   @override
   String get adminMgmtDeactivate => 'Деактивація';
@@ -6805,7 +6806,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get customersCanPlaceOrders => 'Клієнти можуть розмістити замовлення';
 
   @override
-  String get temporarilyUnavailable => 'Тимчасово 0';
+  String get temporarilyUnavailable => 'Тимчасово недоступно';
 
   @override
   String get storeOpenForBusiness => 'Магазин відкритий для бізнесу';
@@ -6818,7 +6819,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get weeklySchedule => 'Графік роботи';
 
   @override
-  String get noScheduleSet => 'Набір графіків';
+  String get noScheduleSet => 'Графік не встановлено';
 
   @override
   String get configureWorkingHours =>
@@ -8515,7 +8516,7 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get checkoutMerchantUnavailable => 'Цей магазин працює зараз';
+  String get checkoutMerchantUnavailable => 'Цей магазин зараз недоступний';
 
   @override
   String get checkoutEmptyCartError => 'Ваш кошик порожній';
@@ -9263,7 +9264,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get underReview => 'На розгляді';
 
   @override
-  String get failed => 'В\'язниця';
+  String get failed => 'Не вдалося';
 
   @override
   String get reconciliation => 'Зволоження';
@@ -10095,7 +10096,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get authAgreeTo => 'Я погоджуюсь з';
 
   @override
-  String get authTermsLink => 'Умови та умови';
+  String get authTermsLink => 'Умови та положення';
 
   @override
   String get authTermsRequired => 'Ви повинні прийняти умови для продовження.';
@@ -10407,7 +10408,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String verifiedBadgeMissingDocs(String docs) {
-    return 'Документи: $docs';
+    return 'Відсутні документи: $docs';
   }
 
   @override
@@ -11063,7 +11064,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get problemRadarStatusDelivered => 'Доставлено';
 
   @override
-  String get problemRadarStatusFailed => 'В\'язниця';
+  String get problemRadarStatusFailed => 'Не вдалося';
 
   @override
   String get problemRadarStatusSent => 'Сент';
@@ -11187,7 +11188,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get problemRadarSignalPushFailed => 'Відхилені повідомлення';
 
   @override
-  String get problemRadarSignalPaymentFailed => 'Платежі за роз\'ємом';
+  String get problemRadarSignalPaymentFailed => 'Невдалі платежі';
 
   @override
   String get problemRadarSignalOtpLockouts =>
@@ -11394,11 +11395,11 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get directInactive =>
-      'Непрямий трансферний потік для цього замовлення';
+      'Немає потоку прямих переказів для цього замовлення';
 
   @override
   String get directUnknown =>
-      'UKRSIBBANK BNP Paribas Group відкрив можливість покупки валюти онлайн через UKRSIB online Рефреш перед прийомом дії.';
+      'Статус оплати недоступний. Оновіть, перш ніж діяти.';
 
   @override
   String get directNoOffers => 'Відсутність прямих трансферних замовлень';
@@ -11924,7 +11925,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get walletAccountsUnavailable =>
-      'Платіжні реквізити 1.00. Притягнути до освіження.';
+      'Платіжні реквізити недоступні. Потягніть, щоб оновити.';
 
   @override
   String get walletErrKeyStore =>
@@ -12702,7 +12703,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get setExpiryDate => 'Встановити ексіри';
 
   @override
-  String get missingDocuments => 'Місіонерські документи';
+  String get missingDocuments => 'Відсутні документи';
 
   @override
   String homeMoreCategories(int count) {

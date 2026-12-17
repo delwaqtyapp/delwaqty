@@ -1,0 +1,3 @@
+"NSLocationWhenInUseUsageDescription" = "Delwaqty używa Twojej lokalizacji, aby pokazywać pobliskie usługi i śledzić dostawy.";
+"NSCameraUsageDescription" = "Delwaqty używa aparatu, aby wykonać zdjęcie dowodu osobistego i zdjęcia profilowego w celu weryfikacji konta oraz skanować kody kreskowe produktów przy kasie.";
+"NSPhotoLibraryUsageDescription" = "Delwaqty uzyskuje dostęp do Twojej biblioteki zdjęć, aby umożliwić przesłanie dowodu osobistego i zdjęcia profilowego w celu weryfikacji konta.";

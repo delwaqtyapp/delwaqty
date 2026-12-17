@@ -181,6 +181,7 @@ void main() {
       child: RepaintBoundary(
         key: const ValueKey('capture'),
         child: MaterialApp.router(
+          debugShowCheckedModeBanner: false,
           routerConfig: router,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,

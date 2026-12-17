@@ -8,14 +8,25 @@ import 'package:delwaqty/core/theme/home_glass.dart';
 import 'package:delwaqty/features/_shared/notifications/notifications_module.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-/// The Founder-approved customer bottom navigation (image 2026-12-17):
-/// a full-width black bar with a real backdrop blur -- the page behind
-/// it stays visible, blurred -- and five wide, filled, rounded, glossy
-/// white icons drawn to match the image: home, search lens, chat
-/// bubble, face (account), menu. A red dot sits on the home icon while
-/// unread notifications exist. The bar brightens while the page scrolls
-/// (top hairline + icon halos follow scroll velocity) and settles back
-/// at rest. The same black bar renders in light and dark themes.
+/// The Founder-approved customer bottom navigation (image 2026-12-17,
+/// ChatGPT 15-point fix list applied): a full-width black bar
+/// (rgba(0,0,0,0.82)) with a real backdrop blur (22px on the content
+/// behind it, never on the icons; the list's 110% saturation is
+/// dropped -- Flutter has no colour-matrix backdrop filter and a
+/// saturation overlay measured hue-dependent, see the build method)
+/// and five
+/// filled, rounded icons drawn to the image: home (white, door cut
+/// out), search lens, chat bubble (lines cut out), face (narrow oval
+/// eyes, asymmetric spiral mouth), menu (three capsules). Display
+/// sizes at 390dp: menu 20x17, face 20x22, chat/search/home 20x20,
+/// each drawn in a 24-unit viewBox; icon centres sit at
+/// 47/122/195/268/344 (9.5dp horizontal padding + equal slots), the
+/// bar is 69dp tall with the icon centre 30dp from its top, and the
+/// system bottom inset stays separate below the 69. A 6dp #F04468 dot
+/// sits physically at left:-3/top:-3 of the home icon box while
+/// unread notifications exist. No top hairline: the scroll glow shows
+/// only as a faint halo around the icons. The same black bar renders
+/// in light and dark themes.
 ///
 /// Order is start-to-end (home first), so RTL puts home on the right
 /// exactly as in the approved image and LTR mirrors it.
@@ -132,16 +143,31 @@ class FounderBottomNav extends ConsumerWidget {
           valueListenable: glowListenable,
           builder: (context, glow, _) {
             final effectiveGlow = lightMode ? 0.0 : glow;
+            final blur = ImageFilter.blur(
+              sigmaX: lightMode
+                  ? HomeGlass.founderNavBlurLight
+                  : HomeGlass.founderNavBlur,
+              sigmaY: lightMode
+                  ? HomeGlass.founderNavBlurLight
+                  : HomeGlass.founderNavBlur,
+            );
+            // Backdrop layer: blur + tint. The BackdropFilter sits
+            // directly under the ClipRect with no intermediate
+            // layer: any saveLayer wrapper around it (a
+            // ColorFiltered, say) starves the filter of the page
+            // behind the bar, the blur samples nothing, and busy
+            // content shows through the tint sharp -- the
+            // checkerboard blur test pins this structure. The fix
+            // list's 110% saturation is dropped: Flutter offers no
+            // colour-matrix backdrop filter (ImageFilter.matrix is
+            // geometric), and a BlendMode.saturation overlay
+            // measured hue-dependent with luminance contamination
+            // in the attempt-2 lab; at 18% transmission its visible
+            // contribution is small. The icons paint above the tint
+            // inside the same DecoratedBox, never filtered.
             return ClipRect(
               child: BackdropFilter(
-                filter: ImageFilter.blur(
-                  sigmaX: lightMode
-                      ? HomeGlass.founderNavBlurLight
-                      : HomeGlass.founderNavBlur,
-                  sigmaY: lightMode
-                      ? HomeGlass.founderNavBlurLight
-                      : HomeGlass.founderNavBlur,
-                ),
+                filter: blur,
                 child: DecoratedBox(
                   decoration: const BoxDecoration(
                     color: HomeGlass.founderNavTint,
@@ -149,16 +175,12 @@ class FounderBottomNav extends ConsumerWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        height: 1,
-                        color: HomeGlass.founderNavEdge.withValues(
-                          alpha: 0.14 + 0.5 * effectiveGlow,
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: HomeGlass.founderNavHorizontalPadding,
                         ),
-                      ),
-                      SafeArea(
-                        top: false,
                         child: SizedBox(
-                          height: HomeGlass.founderNavHeight - 1,
+                          height: HomeGlass.founderNavHeight,
                           child: Row(
                             children: [
                               Expanded(
@@ -235,6 +257,9 @@ class FounderBottomNav extends ConsumerWidget {
                           ),
                         ),
                       ),
+                      // The system bottom inset is separate, below the
+                      // 69dp bar; the tint and blur still cover it.
+                      const SafeArea(top: false, child: SizedBox.shrink()),
                     ],
                   ),
                 ),
@@ -244,6 +269,21 @@ class FounderBottomNav extends ConsumerWidget {
         );
       },
     );
+  }
+}
+
+/// Display size of each icon at the 390dp reference width (fix list
+/// point 6). The full 69dp-tall slot stays the touch target.
+Size _iconDisplaySize(FounderNavIcon icon) {
+  switch (icon) {
+    case FounderNavIcon.menu:
+      return const Size(20, 17);
+    case FounderNavIcon.face:
+      return const Size(20, 22);
+    case FounderNavIcon.chat:
+    case FounderNavIcon.search:
+    case FounderNavIcon.home:
+      return const Size(20, 20);
   }
 }
 
@@ -272,6 +312,7 @@ class _NavButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final iconSize = _iconDisplaySize(icon);
     return Semantics(
       container: true,
       button: true,
@@ -282,45 +323,55 @@ class _NavButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox(
-          height: HomeGlass.founderNavHeight - 1,
-          child: Center(
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                CustomPaint(
-                  key: anchorKey,
-                  size: const Size(30, 30),
-                  painter: _FounderIconPainter(
-                    icon: icon,
-                    isSelected: isSelected,
-                    glow: glow,
-                    lightMode: lightMode,
-                  ),
-                ),
-                if (showDot)
-                  // End side, not start: in the approved image the dot
-                  // sits above the home roof's centre-side slope (the
-                  // slope facing the middle of the bar), slightly
-                  // overlapping the roof edge. `end` mirrors with
-                  // direction, so the dot stays on the centre side in
-                  // both RTL (home at the right) and LTR.
-                  const PositionedDirectional(
-                    end: -2,
-                    top: -2,
-                    child: SizedBox(
-                      key: ValueKey('founder-nav-home-dot'),
-                      width: 9,
-                      height: 9,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: HomeGlass.founderNavDot,
-                          shape: BoxShape.circle,
+          height: HomeGlass.founderNavHeight,
+          child: Stack(
+            children: [
+              Positioned(
+                // Icon centre 30dp from the bar's top edge.
+                top: HomeGlass.founderNavIconCenterTop - iconSize.height / 2,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      CustomPaint(
+                        key:
+                            anchorKey ??
+                            ValueKey('founder-nav-icon-${icon.name}'),
+                        size: iconSize,
+                        painter: _FounderIconPainter(
+                          icon: icon,
+                          isSelected: isSelected,
+                          glow: glow,
+                          lightMode: lightMode,
                         ),
                       ),
-                    ),
+                      if (showDot)
+                        // Physical left:-3/top:-3 of the home icon
+                        // box (fix list point 13): the dot hangs off
+                        // the icon's top-left corner without touching
+                        // the house, identically in RTL and LTR.
+                        const Positioned(
+                          left: -3,
+                          top: -3,
+                          child: SizedBox(
+                            key: ValueKey('founder-nav-home-dot'),
+                            width: HomeGlass.founderNavDotSize,
+                            height: HomeGlass.founderNavDotSize,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: HomeGlass.founderNavDot,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-              ],
-            ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -328,11 +379,12 @@ class _NavButton extends StatelessWidget {
   }
 }
 
-/// Draws one bar icon in a 30x30 box: a filled, rounded shape with a
-/// glossy white gradient (bright top, silver bottom) like the approved
-/// image, plus a soft halo while the scroll glow is up. Idle icons use
-/// the same gradient at reduced alpha; the selected icon is full
-/// white. Light mode flattens the gradient and drops the halo.
+/// Draws one bar icon in a 24-unit viewBox scaled to its display size:
+/// a flat filled shape in the icon's fix-list colour (white when
+/// selected) with a faint soft sheen -- no metallic gradient, no
+/// violet tint, no strong shadow -- plus a faint halo while the
+/// scroll glow is up. Chat lines and the home door are real cutouts
+/// (Path.combine difference), so the blurred bar shows through them.
 class _FounderIconPainter extends CustomPainter {
   const _FounderIconPainter({
     required this.icon,
@@ -346,61 +398,54 @@ class _FounderIconPainter extends CustomPainter {
   final double glow;
   final bool lightMode;
 
+  Color get _color {
+    if (isSelected) return HomeGlass.founderNavIconSelected;
+    switch (icon) {
+      case FounderNavIcon.menu:
+        return HomeGlass.founderNavIconMenu;
+      case FounderNavIcon.face:
+        return HomeGlass.founderNavIconFace;
+      case FounderNavIcon.chat:
+        return HomeGlass.founderNavIconChat;
+      case FounderNavIcon.search:
+        return HomeGlass.founderNavIconSearch;
+      case FounderNavIcon.home:
+        return HomeGlass.founderNavIconHome;
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = size.width / 30;
-    canvas.scale(scale);
-
-    final alpha = isSelected ? 1.0 : HomeGlass.founderNavIconIdleAlpha;
-    final fill = Paint()
-      ..style = PaintingStyle.fill
-      ..shader = lightMode
-          ? null
-          : const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                HomeGlass.founderNavIconTop,
-                HomeGlass.founderNavIconBottom,
-              ],
-            ).createShader(const Rect.fromLTWH(0, 0, 30, 30))
-      ..color = HomeGlass.founderNavIconTop.withValues(alpha: alpha);
-    // A shader ignores Paint.color, so idle dimming rides on a layer:
-    // draw at full gloss, then the layer alpha applies when idle.
-    final needsLayer = !isSelected;
-    if (needsLayer) {
-      canvas.saveLayer(
-        const Rect.fromLTWH(0, 0, 30, 30),
-        Paint()..color = Colors.white.withValues(alpha: alpha),
-      );
-    }
+    canvas.scale(size.width / 24, size.height / 24);
 
     if (glow > 0 && !lightMode) {
       final halo = Paint()
         ..style = PaintingStyle.fill
-        ..color = Colors.white.withValues(alpha: 0.45 * glow)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+        ..color = _color.withValues(alpha: 0.38 * glow)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.5);
       canvas.save();
-      canvas.translate(15, 15);
-      canvas.scale(1.18);
-      canvas.translate(-15, -15);
+      canvas.translate(12, 12);
+      canvas.scale(1.22);
+      canvas.translate(-12, -12);
       _drawShape(canvas, halo, halo: true);
       canvas.restore();
     }
 
+    final fill = Paint()
+      ..style = PaintingStyle.fill
+      ..color = _color;
     _drawShape(canvas, fill);
-    _drawGloss(canvas);
-    if (needsLayer) canvas.restore();
+    _drawSheen(canvas);
   }
 
-  void _drawGloss(Canvas canvas) {
+  void _drawSheen(Canvas canvas) {
     if (lightMode) return;
     canvas.save();
     canvas.clipPath(_clipPath());
-    final gloss = Paint()
-      ..color = Colors.white.withValues(alpha: 0.30)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
-    canvas.drawOval(const Rect.fromLTWH(6, 1, 18, 9), gloss);
+    final sheen = Paint()
+      ..color = Colors.white.withValues(alpha: 0.16)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5);
+    canvas.drawOval(const Rect.fromLTWH(4, 1.5, 16, 7), sheen);
     canvas.restore();
   }
 
@@ -409,26 +454,20 @@ class _FounderIconPainter extends CustomPainter {
       case FounderNavIcon.home:
         return _homePath();
       case FounderNavIcon.search:
-        return Path()
-          ..addOval(Rect.fromCircle(center: Offset(13.6, 13.6), radius: 8.6));
+        return Path()..addOval(
+          Rect.fromCircle(center: const Offset(10.4, 10.4), radius: 7.9),
+        );
       case FounderNavIcon.chat:
-        return Path()
-          ..addRRect(
-            RRect.fromRectAndRadius(
-              const Rect.fromLTWH(3.4, 4.6, 23.2, 16.4),
-              const Radius.circular(5.5),
-            ),
-          )
-          ..addPath(_chatTail(), Offset.zero);
+        return _chatPath();
       case FounderNavIcon.face:
         return Path()
-          ..addRRect(_eyePill(9.2))
-          ..addRRect(_eyePill(16.2));
+          ..addRRect(_eyePill(6.9))
+          ..addRRect(_eyePill(14.0));
       case FounderNavIcon.menu:
         return Path()
-          ..addRRect(_menuBar(6.2))
-          ..addRRect(_menuBar(12.8))
-          ..addRRect(_menuBar(19.4));
+          ..addRRect(_menuBar(0.6))
+          ..addRRect(_menuBar(9.2))
+          ..addRRect(_menuBar(17.8));
     }
   }
 
@@ -437,103 +476,113 @@ class _FounderIconPainter extends CustomPainter {
       case FounderNavIcon.home:
         canvas.drawPath(_homePath(), fill);
       case FounderNavIcon.search:
-        canvas.drawCircle(const Offset(13.6, 13.6), 8.6, fill);
+        canvas.drawCircle(const Offset(10.4, 10.4), 7.9, fill);
         final handle = Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 4.8
+          ..strokeWidth = 4.7
           ..strokeCap = StrokeCap.round
-          ..shader = fill.shader
           ..color = fill.color;
         canvas.drawLine(
-          const Offset(19.6, 19.6),
-          const Offset(25.2, 25.2),
+          const Offset(16.3, 16.3),
+          const Offset(21.2, 21.2),
           handle,
         );
       case FounderNavIcon.chat:
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTWH(3.4, 4.6, 23.2, 16.4),
-            const Radius.circular(5.5),
-          ),
-          fill,
-        );
-        canvas.drawPath(_chatTail(), fill);
-        if (!halo) {
-          final ink = Paint()
-            ..style = PaintingStyle.fill
-            ..color = const Color(0xFF1A1A1E).withValues(alpha: 0.85);
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(
-              const Rect.fromLTWH(8.2, 9.4, 12.4, 2.7),
-              const Radius.circular(1.35),
-            ),
-            ink,
-          );
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(
-              const Rect.fromLTWH(8.2, 14.2, 8.2, 2.7),
-              const Radius.circular(1.35),
-            ),
-            ink,
-          );
-        }
+        canvas.drawPath(_chatPath(), fill);
       case FounderNavIcon.face:
-        canvas.drawRRect(_eyePill(9.2), fill);
-        canvas.drawRRect(_eyePill(16.2), fill);
-        final smile = Paint()
+        canvas.drawRRect(_eyePill(6.9), fill);
+        canvas.drawRRect(_eyePill(14.0), fill);
+        final mouth = Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 4.6
+          ..strokeWidth = 3.3
           ..strokeCap = StrokeCap.round
-          ..shader = fill.shader
           ..color = fill.color;
-        canvas.drawArc(
-          Rect.fromCircle(center: Offset(15, 14.6), radius: 8.2),
-          0.35,
-          math.pi - 0.7,
-          false,
-          smile,
-        );
+        canvas.drawPath(_spiralMouth(), mouth);
       case FounderNavIcon.menu:
-        canvas.drawRRect(_menuBar(6.2), fill);
-        canvas.drawRRect(_menuBar(12.8), fill);
-        canvas.drawRRect(_menuBar(19.4), fill);
+        canvas.drawRRect(_menuBar(0.6), fill);
+        canvas.drawRRect(_menuBar(9.2), fill);
+        canvas.drawRRect(_menuBar(17.8), fill);
     }
   }
 
+  /// Wide-roof house with vertical walls; the arched door is cut out
+  /// for real so the bar shows through it.
   Path _homePath() {
-    return Path()
-      ..moveTo(15, 3.8)
-      ..lineTo(26.2, 13.6)
-      ..lineTo(23.6, 13.6)
-      ..lineTo(23.6, 25.4)
-      ..quadraticBezierTo(23.6, 26.6, 22.4, 26.6)
-      ..lineTo(7.6, 26.6)
-      ..quadraticBezierTo(6.4, 26.6, 6.4, 25.4)
-      ..lineTo(6.4, 13.6)
-      ..lineTo(3.8, 13.6)
+    final house = Path()
+      ..moveTo(12, 2.6)
+      ..lineTo(22.4, 10.8)
+      ..lineTo(20.2, 10.8)
+      ..lineTo(20.2, 20.6)
+      ..quadraticBezierTo(20.2, 21.8, 19, 21.8)
+      ..lineTo(5, 21.8)
+      ..quadraticBezierTo(3.8, 21.8, 3.8, 20.6)
+      ..lineTo(3.8, 10.8)
+      ..lineTo(1.6, 10.8)
       ..close();
+    final door = Path()
+      ..moveTo(9.9, 21.8)
+      ..lineTo(9.9, 15.4)
+      ..quadraticBezierTo(9.9, 13.2, 12, 13.2)
+      ..quadraticBezierTo(14.1, 13.2, 14.1, 15.4)
+      ..lineTo(14.1, 21.8)
+      ..close();
+    return Path.combine(PathOperation.difference, house, door);
   }
 
-  Path _chatTail() {
-    return Path()
-      ..moveTo(9, 20.4)
-      ..lineTo(9, 26.6)
-      ..quadraticBezierTo(9, 27.4, 9.8, 26.9)
-      ..lineTo(15.6, 20.4)
+  /// Wide bubble with a clear bottom tail; the two message lines are
+  /// cut out for real (difference), never painted dark.
+  Path _chatPath() {
+    final bubble = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(1.6, 3.2, 20.8, 14.6),
+          const Radius.circular(4.6),
+        ),
+      )
+      ..moveTo(5.2, 17.2)
+      ..lineTo(4.4, 22.6)
+      ..quadraticBezierTo(4.3, 23.4, 5.1, 22.9)
+      ..lineTo(11.4, 17.4)
       ..close();
+    final lines = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(6.2, 7.4, 11.6, 2.7),
+          const Radius.circular(1.35),
+        ),
+      )
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(6.2, 11.7, 7.8, 2.7),
+          const Radius.circular(1.35),
+        ),
+      );
+    return Path.combine(PathOperation.difference, bubble, lines);
+  }
+
+  /// Asymmetric spiral mouth from the reference image: the stroke
+  /// starts high on the right, sweeps under and up the left, then
+  /// curls inward to a small off-centre hook -- not a smile arc.
+  Path _spiralMouth() {
+    return Path()
+      ..moveTo(17.4, 13.0)
+      ..cubicTo(18.0, 17.2, 15.2, 20.9, 11.4, 20.9)
+      ..cubicTo(7.8, 20.9, 5.3, 18.2, 5.9, 15.2)
+      ..cubicTo(6.4, 12.6, 9.0, 11.3, 11.2, 12.2)
+      ..cubicTo(13.1, 13.0, 13.4, 15.3, 12.0, 16.4);
   }
 
   RRect _eyePill(double x) {
     return RRect.fromRectAndRadius(
-      Rect.fromLTWH(x, 4.8, 4.6, 7.4),
-      const Radius.circular(2.3),
+      Rect.fromLTWH(x, 2.2, 3.1, 7.6),
+      const Radius.circular(1.55),
     );
   }
 
   RRect _menuBar(double y) {
     return RRect.fromRectAndRadius(
-      Rect.fromLTWH(4.5, y, 21, 4.4),
-      const Radius.circular(2.2),
+      Rect.fromLTWH(0, y, 24, 5.6),
+      const Radius.circular(2.8),
     );
   }
 

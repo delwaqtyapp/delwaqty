@@ -231,24 +231,21 @@ abstract final class HomeGlass {
 
   // -- founder bottom navigation (approved image 2026-12-17) --------------
   // Full-width black bar in BOTH themes: real backdrop blur so the page
-  // behind reads through it blurred, white filled icons on top. The tint
-  // alpha is set by the approved image first and by contrast second: the
-  // image's bar is black (median pixel (0,0,0)) with blurred content
-  // ghosting through it, so the alpha must be high enough that the bar
-  // reads black over a light page yet low enough that the backdrop
-  // still ghosts. Black at 0.88 over a pure white page composites to
-  // RGB(31,31,31), luminance 0.014 -- black to the eye -- while 12% of
-  // the backdrop still transmits, so blurred shapes stay readable
-  // through the blur. (At the previous 0.72 the light-mode bar rendered
-  // charcoal (64,64,64), luminance 0.051, and failed the UI review on
-  // PR #1976; 0.88 is the fix.) Contrast at 0.88, worst-case white
-  // background: the white selected icon measures 16.5:1 and the
-  // 0.92-alpha idle icon's darkest gradient stop 10.4:1 (WCAG relative
-  // luminance). The widget test re-measures both ratios, and the bar's
-  // own luminance, from rendered pixels over white, black and mid-grey
-  // backgrounds; the analytic numbers here are the design target those
-  // pixel measurements must meet or beat.
-  static const double founderNavBlur = 24.0;
+  // behind reads through it blurred, filled icons on top. Values below
+  // are the ChatGPT 15-point fix list measured at 390dp width: tint
+  // rgba(0,0,0,0.82) (over white composites to RGB(46,46,46), luminance
+  // 0.027), backdrop blur 22px on the content behind the bar (never on
+  // the icons), no top hairline, bar height 69dp with the icon centre
+  // 30dp from the top and the system bottom inset kept separate below
+  // the 69. The fix list's 110% saturation is dropped: Flutter offers
+  // no colour-matrix backdrop filter, and a BlendMode.saturation
+  // overlay measured hue-dependent with luminance contamination (see
+  // founder_bottom_nav.dart); at 18% transmission its visible
+  // contribution is small. The widget test re-measures the bar
+  // luminance, the 0.82 transmission, the backdrop blur over busy
+  // content, the icon centres, the dot geometry and the icon contrast
+  // from rendered pixels.
+  static const double founderNavBlur = 22.0;
 
   /// Light-mode blur for weak devices: the backdrop blur is the bar's
   /// dominant raster cost, so the adaptive light mode (frame-time
@@ -256,26 +253,29 @@ abstract final class HomeGlass {
   /// and removes the scroll-glow halos.
   static const double founderNavBlurLight = 8.0;
 
-  static const Color founderNavTint = Color.fromRGBO(0, 0, 0, 0.88);
+  static const Color founderNavTint = Color.fromRGBO(0, 0, 0, 0.82);
 
-  /// Hairline along the bar's top edge; its alpha rises with the scroll
-  /// glow (0.14 at rest, up to 0.64 at full glow).
-  static const Color founderNavEdge = Color.fromRGBO(255, 255, 255, 0.14);
+  /// Per-icon idle colours from the fix list (flat, no violet tint, no
+  /// metallic gradient); the selected icon is [founderNavIconSelected].
+  static const Color founderNavIconMenu = Color(0xFFC9C9C9);
+  static const Color founderNavIconFace = Color(0xFFCECECE);
+  static const Color founderNavIconChat = Color(0xFFD0D0D0);
+  static const Color founderNavIconSearch = Color(0xFFCECECE);
+  static const Color founderNavIconHome = Color(0xFFFFFFFF);
+  static const Color founderNavIconSelected = Color(0xFFFFFFFF);
 
-  /// Icon paint: glossy white gradient (top [founderNavIconTop] to
-  /// bottom [founderNavIconBottom]); idle icons render the same gradient
-  /// at [founderNavIconIdleAlpha].
-  static const Color founderNavIconTop = Color(0xFFFFFFFF);
-  static const Color founderNavIconBottom = Color(0xFFDCDCE4);
-  static const double founderNavIconIdleAlpha = 0.92;
+  /// Alert dot on the home icon: 6dp, #F04468, placed physically at
+  /// left:-3 / top:-3 of the home icon box.
+  static const Color founderNavDot = Color(0xFFF04468);
+  static const double founderNavDotSize = 6.0;
 
-  /// Alert dot on the home icon (the red dot in the approved image).
-  static const Color founderNavDot = Color(0xFFFF3B5C);
-
-  /// Bar height above the system bottom inset. Five equal slots make
-  /// every touch target at least 44dp wide on a 220dp-wide screen and
-  /// 64dp tall everywhere.
-  static const double founderNavHeight = 64.0;
+  /// Bar height above the system bottom inset; the icon centre sits
+  /// [founderNavIconCenterTop] dp below the bar's top edge. Five equal
+  /// slots inside 9.5dp horizontal padding keep every touch target at
+  /// least 44dp wide on a 240dp-wide screen and 69dp tall everywhere.
+  static const double founderNavHeight = 69.0;
+  static const double founderNavIconCenterTop = 30.0;
+  static const double founderNavHorizontalPadding = 9.5;
 
   // -- brand wordmark -----------------------------------------------------
   // Over the light day photo the wordmark is deep purple; over the dark

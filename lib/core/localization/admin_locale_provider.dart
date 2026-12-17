@@ -69,8 +69,10 @@ class AdminLocaleSelectionNotifier extends Notifier<LocaleSelection> {
 
   void _onDeviceLocalesChanged(List<Locale>? locales) {
     if (!_built || state.isManual) return;
-    state = _resolve(ref.read(sharedPreferencesProvider),
-        deviceLocales: locales);
+    state = _resolve(
+      ref.read(sharedPreferencesProvider),
+      deviceLocales: locales,
+    );
   }
 
   Future<void> setLocale(Locale locale) async {

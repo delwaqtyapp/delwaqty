@@ -86,8 +86,10 @@ class LocaleSelectionNotifier extends Notifier<LocaleSelection> {
 
   void _onDeviceLocalesChanged(List<Locale>? locales) {
     if (!_built || state.isManual) return;
-    state = _resolve(ref.read(sharedPreferencesProvider),
-        deviceLocales: locales);
+    state = _resolve(
+      ref.read(sharedPreferencesProvider),
+      deviceLocales: locales,
+    );
   }
 
   /// Saves a manual choice. An unsupported code is refused outright, so

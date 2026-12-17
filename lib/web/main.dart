@@ -8,6 +8,8 @@ import 'package:delwaqty/config/config_validator.dart';
 import 'package:delwaqty/core/bootstrap/startup_error_page.dart';
 import 'package:delwaqty/core/bootstrap/backend_bootstrap.dart';
 import 'package:delwaqty/core/localization/admin_locale_provider.dart';
+import 'package:delwaqty/core/localization/dynamic_locale.dart';
+import 'package:delwaqty/core/localization/locale_provider.dart';
 import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/widgets/auth_scope_gate.dart';
 import 'package:delwaqty/core/theme/app_theme.dart';
@@ -59,7 +61,9 @@ void main() async {
         if (sharedPrefsService != null)
           sharedPreferencesProvider.overrideWithValue(sharedPrefsService),
       ],
-      child: const AdminWebApp(),
+      child: sharedPrefsService == null
+          ? const _AdminWebFallbackApp()
+          : const AdminWebApp(),
     ),
   );
 }
@@ -83,6 +87,78 @@ class AdminWebApp extends ConsumerWidget {
             .setLocale(Locale(code)),
         onPickPhone: () =>
             ref.read(adminLocaleSelectionProvider.notifier).usePhoneLanguage(),
+        child: child ?? const SizedBox.shrink(),
+      ),
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const AdminWebGate(),
+    );
+  }
+}
+
+/// Provider-free fallback for the (near-impossible) case that
+/// SharedPreferences cannot be opened on web: the language still
+/// follows the browser dynamically and the first-run picker still
+/// asks, but a manual pick lasts only for the session because there
+/// is nowhere to save it. The locale notifiers are not watched here:
+/// they require the preferences service this path could not build.
+class _AdminWebFallbackApp extends StatefulWidget {
+  const _AdminWebFallbackApp();
+
+  @override
+  State<_AdminWebFallbackApp> createState() => _AdminWebFallbackAppState();
+}
+
+class _AdminWebFallbackAppState extends State<_AdminWebFallbackApp> {
+  late LocaleSelection _selection;
+
+  @override
+  void initState() {
+    super.initState();
+    final resolution = resolveDynamicLocale(
+      savedCode: null,
+      deviceLocales: PlatformDispatcher.instance.locales,
+      supported: AppLocalizations.supportedLocales,
+    );
+    _selection = LocaleSelection(
+      locale: resolution.locale,
+      isManual: false,
+      needsFirstRunChoice: !resolution.matched,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Delwaqty Admin',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.lightTheme(),
+      locale: _selection.locale,
+      builder: (context, child) => FirstRunLanguageGate(
+        selection: _selection,
+        onPickLanguage: (code) async {
+          setState(() {
+            _selection = LocaleSelection(
+              locale: Locale(code),
+              isManual: true,
+              needsFirstRunChoice: false,
+            );
+          });
+        },
+        onPickPhone: () async {
+          setState(() {
+            _selection = LocaleSelection(
+              locale: _selection.locale,
+              isManual: false,
+              needsFirstRunChoice: false,
+            );
+          });
+        },
         child: child ?? const SizedBox.shrink(),
       ),
       localizationsDelegates: const [

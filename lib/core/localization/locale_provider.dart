@@ -44,10 +44,10 @@ final localeProvider = Provider<Locale>(
 class _LocaleChangeObserver extends WidgetsBindingObserver {
   _LocaleChangeObserver(this.onChange);
 
-  final void Function() onChange;
+  final void Function(List<Locale>? locales) onChange;
 
   @override
-  void didChangeLocales() => onChange();
+  void didChangeLocales(List<Locale>? locales) => onChange(locales);
 }
 
 class LocaleSelectionNotifier extends Notifier<LocaleSelection> {
@@ -66,10 +66,13 @@ class LocaleSelectionNotifier extends Notifier<LocaleSelection> {
     return _resolve(sharedPrefs);
   }
 
-  LocaleSelection _resolve(SharedPreferencesService sharedPrefs) {
+  LocaleSelection _resolve(
+    SharedPreferencesService sharedPrefs, {
+    List<Locale>? deviceLocales,
+  }) {
     final resolution = resolveDynamicLocale(
       savedCode: sharedPrefs.getString(key: storageKey),
-      deviceLocales: PlatformDispatcher.instance.locales,
+      deviceLocales: deviceLocales ?? PlatformDispatcher.instance.locales,
       supported: AppLocalizations.supportedLocales,
     );
     final seen = sharedPrefs.getBool(key: _firstRunSeenKey);
@@ -81,9 +84,10 @@ class LocaleSelectionNotifier extends Notifier<LocaleSelection> {
     );
   }
 
-  void _onDeviceLocalesChanged() {
+  void _onDeviceLocalesChanged(List<Locale>? locales) {
     if (!_built || state.isManual) return;
-    state = _resolve(ref.read(sharedPreferencesProvider));
+    state = _resolve(ref.read(sharedPreferencesProvider),
+        deviceLocales: locales);
   }
 
   /// Saves a manual choice. An unsupported code is refused outright, so

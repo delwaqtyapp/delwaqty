@@ -44,6 +44,7 @@ Widget _barApp({
   bool lightMode = false,
   bool busyBackground = false,
   bool checkerboardBackground = false,
+  bool richTextBackground = false,
   List<Color>? richPalette,
   bool richCards = false,
   List<String>? taps,
@@ -71,7 +72,9 @@ Widget _barApp({
           // The real shell extends the body behind the bar, so the
           // golden scene does too: content must read through the blur.
           extendBody: true,
-          body: checkerboardBackground
+          body: richTextBackground
+              ? const _RichTextBackground()
+              : checkerboardBackground
               ? const _CheckerboardBackground()
               : richCards
               ? const _RichCardsBackground()
@@ -288,6 +291,90 @@ class _RichCardsBackground extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// Rich neutral text scene for the round-3 pixel test: a near-black
+/// page carrying a white article panel whose text lines cross the
+/// bar's strip, plus a bold white text line on the dark page inside
+/// the strip. Neutral (channel spread ~0) so the bar's own tint
+/// neutrality is what the spread assertion measures. Geometry at
+/// 390x844 (bar top 775): the panel spans y 688-812, so the sampled
+/// strip (barTop+2 .. barTop+63) sits deep inside the panel for its
+/// upper rows and on the dark page below it -- broad bright regions
+/// are what a sigma-22 blur transmits (glyph strokes alone blur to
+/// almost nothing), and the dark rows hold the strip mean in the
+/// reference band.
+class _RichTextBackground extends StatelessWidget {
+  const _RichTextBackground();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: const Color(0xFF0B0B0D),
+      child: Stack(
+        children: [
+          Positioned(
+            left: 16,
+            right: 16,
+            top: 688,
+            height: 124,
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Padding(
+                padding: EdgeInsets.fromLTRB(16, 14, 16, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'عنوان المقال الرئيسي هنا',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.black,
+                      ),
+                    ),
+                    SizedBox(height: 8),
+                    Text(
+                      'سطر نصي غني يعبر منطقة الشريط السفلي للتحقق من انتقال البلور',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.black,
+                      ),
+                    ),
+                    Spacer(),
+                    Text(
+                      'سطر أخير يعبر الشريط نفسه',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.black,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const Positioned(
+            left: 16,
+            top: 822,
+            child: Text(
+              'نص أبيض عريض يعبر الشريط',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1148,6 +1235,180 @@ void main() {
         'std=${dark.std.toStringAsFixed(2)} '
         'light mean=${light.mean.toStringAsFixed(1)} '
         'std=${light.std.toStringAsFixed(2)}',
+      );
+    });
+
+    testWidgets('round 3: rich neutral text reads through the bar '
+        '(percentiles, transmission, tint neutrality)', (tester) async {
+      // ChatGPT round 3, background point. The reference bar
+      // (572958_1_jive.jpg, coordinator measurements 2026-12-17)
+      // is a near-black base (median 2) carrying readable blurred
+      // text: p90 62, p95 82, 21.2% of pixels above 40, channel
+      // spread 0.08. The 0.90 bar on master 97f47b36 measured
+      // p95 25.07, 0.000 above 40 and spread 5.80 on the coloured
+      // scroll scene -- flat and cast. Targets on this rich
+      // neutral text fixture (icon cells excluded, lum on the
+      // 0-255 scale): p90 >= 45, frac>40 >= 0.12, mean 12-35,
+      // mean channel spread <= 2. The p95 target is 50, not the
+      // reference's 82: at tint 0.78 pure white transmits
+      // 255*0.22 = 56.1, so 56 is the physical cap of any backdrop
+      // pixel and a >= 60 assertion could never pass; 50 keeps the
+      // red proof (master measures 25.07, and the 0.90 cap is 26)
+      // while sitting under the cap with margin. Red proof: on
+      // the 0.90 code this test fails p90/p95/frac>40 outright
+      // (cap 26); the spread assertion guards tint neutrality
+      // going forward (a coloured tint would raise it; master's
+      // coloured-scene spread was 5.80).
+      setGoldenViewport(tester);
+      await tester.pumpWidget(
+        _barApp(
+          locale: const Locale('ar'),
+          brightness: Brightness.light,
+          richTextBackground: true,
+        ),
+      );
+      await tester.pump();
+      final pixelAt = await _pixels(tester);
+      final barTop = tester.getTopLeft(find.byType(FounderBottomNav)).dy;
+      final centres = [
+        for (final name in ['home', 'search', 'chat', 'face', 'menu'])
+          _iconCenter(tester, name),
+      ];
+      bool inIconCell(int x, int y) {
+        for (final c in centres) {
+          if ((x - c.dx).abs() <= 16 && (y - c.dy).abs() <= 17) return true;
+        }
+        return false;
+      }
+
+      final lums = <double>[];
+      var spreadSum = 0.0;
+      for (var y = (barTop + 2).round(); y <= (barTop + 63).round(); y++) {
+        for (var x = 4; x <= 385; x++) {
+          if (inIconCell(x, y)) continue;
+          final c = pixelAt(x, y);
+          final r = c.r * 255, g = c.g * 255, b = c.b * 255;
+          lums.add((r + g + b) / 3);
+          spreadSum += math.max(r, math.max(g, b)) - math.min(r, math.min(g, b));
+        }
+      }
+      lums.sort();
+      double pct(double p) => lums[(p * (lums.length - 1)).round()];
+      final mean = lums.reduce((a, b) => a + b) / lums.length;
+      final frac40 = lums.where((v) => v > 40).length / lums.length;
+      final spread = spreadSum / lums.length;
+      // ignore: avoid_print
+      print(
+        'FOUNDER_NAV_RICHTEXT p90=${pct(0.90).toStringAsFixed(1)} '
+        'p95=${pct(0.95).toStringAsFixed(1)} '
+        'frac40=${frac40.toStringAsFixed(3)} '
+        'mean=${mean.toStringAsFixed(1)} '
+        'spread=${spread.toStringAsFixed(2)} n=${lums.length}',
+      );
+      expect(
+        pct(0.90),
+        greaterThanOrEqualTo(45),
+        reason: 'rich text must read through the bar: p90 ${pct(0.90)}',
+      );
+      expect(
+        pct(0.95),
+        greaterThanOrEqualTo(50),
+        reason:
+            'p95 ${pct(0.95)} (cap 56 at tint 0.78; master 97f47b36 '
+            'measured 25.07)',
+      );
+      expect(
+        frac40,
+        greaterThanOrEqualTo(0.12),
+        reason: 'frac lum>40 is $frac40 (master measured 0.000)',
+      );
+      expect(
+        mean,
+        inInclusiveRange(12, 35),
+        reason: 'strip mean $mean must stay in the reference band',
+      );
+      expect(
+        spread,
+        lessThanOrEqualTo(2),
+        reason:
+            'tint must stay neutral: mean channel spread $spread '
+            '(reference 0.08; master coloured scene 5.80)',
+      );
+    });
+
+    testWidgets('round 3: rest has no halo band, scroll glow raises it',
+        (tester) async {
+      // Founder order: the icons glow with scroll movement; at
+      // rest they stay sharp with no halo (round-3 measurements:
+      // rest halo/core ratios 0.11-0.52 are antialias greys only).
+      // Band = ring around each icon box (expanded 17/18, minus
+      // expanded 12/13); baseline = the bar strip below the icons
+      // in the same render. At glow 0 the band mean must sit at
+      // the baseline (no halo paint exists); at glow 1 it must
+      // rise clearly above the rest band.
+      setGoldenViewport(tester);
+      Future<({double band, double strip})> measure(double glow) async {
+        await tester.pumpWidget(
+          _barApp(
+            locale: const Locale('en'),
+            brightness: Brightness.light,
+            glow: glow,
+          ),
+        );
+        await tester.pump();
+        final pixelAt = await _pixels(tester);
+        final barTop = tester.getTopLeft(find.byType(FounderBottomNav)).dy;
+        double lum255(int x, int y) {
+          final c = pixelAt(x, y);
+          return (c.r + c.g + c.b) / 3 * 255;
+        }
+
+        var bandSum = 0.0;
+        var bandN = 0;
+        for (final name in ['home', 'search', 'chat', 'face', 'menu']) {
+          final c = _iconCenter(tester, name);
+          for (var y = (c.dy - 18).round(); y <= (c.dy + 18).round(); y++) {
+            for (var x = (c.dx - 17).round(); x <= (c.dx + 17).round(); x++) {
+              if ((x - c.dx).abs() <= 12 && (y - c.dy).abs() <= 13) continue;
+              bandSum += lum255(x, y);
+              bandN++;
+            }
+          }
+        }
+        var stripSum = 0.0;
+        var stripN = 0;
+        for (var y = (barTop + 54).round(); y <= (barTop + 67).round(); y++) {
+          for (var x = 4; x <= 385; x++) {
+            stripSum += lum255(x, y);
+            stripN++;
+          }
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        return (band: bandSum / bandN, strip: stripSum / stripN);
+      }
+
+      final rest = await measure(0);
+      final scroll = await measure(1);
+      // ignore: avoid_print
+      print(
+        'FOUNDER_NAV_HALO restBand=${rest.band.toStringAsFixed(1)} '
+        'restStrip=${rest.strip.toStringAsFixed(1)} '
+        'scrollBand=${scroll.band.toStringAsFixed(1)} '
+        'scrollStrip=${scroll.strip.toStringAsFixed(1)}',
+      );
+      expect(
+        rest.band,
+        lessThanOrEqualTo(rest.strip + 3),
+        reason:
+            'at rest the halo band must equal the bar baseline: '
+            'band ${rest.band}, baseline ${rest.strip}',
+      );
+      expect(
+        scroll.band,
+        greaterThan(rest.band + 4),
+        reason:
+            'scroll glow must raise the halo band: rest ${rest.band}, '
+            'scroll ${scroll.band}',
       );
     });
   });

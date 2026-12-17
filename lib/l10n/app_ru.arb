@@ -390,7 +390,7 @@
       }
     }
   },
-  "homeDistanceMeters": "{m}Z",
+  "homeDistanceMeters": "{m} м",
   "@homeDistanceMeters": {
     "placeholders": {
       "m": {
@@ -503,12 +503,12 @@
   "activeOffers": "Активные предложения",
   "noOffersAvailable": "Нет доступных предложений",
   "validUntil": "Действует до {date}",
-  "minOrderRequired": "Мин. Заказ {amount} {currency}Z",
+  "minOrderRequired": "Мин. заказ {amount} {currency}",
   "useOffer": "Используйте предложение",
   "offerExpired": "Предложение истекло",
   "automaticOffers": "Автоматические предложения",
   "percentageOff": "{value}% скидка",
-  "fixedOff": "{amount} {currency} {amount} {currency}",
+  "fixedOff": "{amount} {currency} скидка",
   "deliveryZones": "Зоны доставки",
   "deliveryAvailableFeeAtCheckout": "Доставка доступна для этого магазина — плата за доставку и время указаны при оформлении заказа",
   "deliversTo": "Доставка до",
@@ -637,15 +637,15 @@
   "productDeleted": "Продукт удален",
   "reservationDetails": "Подробности бронирования",
   "partyOf": "Партия {count}",
-  "atTime": "Производитель {time}",
+  "atTime": "в {time}",
   "onDate": "О компании {date}",
   "table": "Таблица {number}",
   "seatInfo": "Информация о сидении",
   "noItems": "Никаких предметов",
   "addItem": "Добавить пункт",
   "removeItem": "Удалить",
-  "maxQuantity": "Max {quantity}Z",
-  "minQuantity": "Минь {quantity}Z",
+  "maxQuantity": "Макс. {quantity}",
+  "minQuantity": "Мин. {quantity}",
   "monday": "понедельник",
   "tuesday": "вторник",
   "wednesday": "среда",
@@ -858,9 +858,9 @@
   "fileComplaint": "Подать жалобу",
   "support": "Поддержка",
   "favoriteDrivers": "Любимые водители",
-  "daysAgo": "{count}Z назад",
-  "hoursAgo": "{count}Z",
-  "minutesAgo": "{count} назад",
+  "daysAgo": "{count} дн. назад",
+  "hoursAgo": "{count} ч. назад",
+  "minutesAgo": "{count} мин. назад",
   "weekdayMon": "Мон Мон",
   "weekdayTue": "Тюи",
   "weekdayWed": "Свадьба",
@@ -988,7 +988,7 @@
   "documentRejected": "отклонено",
   "noDocuments": "Документов еще не загружено",
   "replaceDocument": "Заменить документ",
-  "expiresOn": "Продлевается",
+  "expiresOn": "Истекает",
   "rejectionReason": "Причина отказа",
   "walletBreakdown": "Распад кошелька",
   "bonusBalance": "Бонусы",
@@ -1509,7 +1509,7 @@
   "opStatusConfirmed": "Подтверждено",
   "opStatusRejected": "отклонено",
   "opSetDeposit": "Запросить депозит",
-  "opPercent": "%",
+  "opPercent": "Процент",
   "opFixedAmount": "Фиксированная сумма",
   "opDepositSaved": "Депозит сохранен",
   "opConfirmReceived": "Подтверждено полученное",
@@ -1811,7 +1811,7 @@
   "noOperationalAlerts": "Никаких предупреждений",
   "platformHealthy": "Платформа работает в обычном режиме",
   "allGovernorates": "Все губернаторы",
-  "weeksAgo": "В прошлом",
+  "weeksAgo": "нед. назад",
   "recentActivityTitle": "Недавние мероприятия",
   "memberNotFound": "Член не найден",
   "memberNotFoundMessage": "Этот член не существует или у вас нет доступа.",
@@ -1926,8 +1926,8 @@
   "noCriticalIssues": "Никакие критические вопросы не требуют вмешательства.",
   "timeNow": "Теперь",
   "sinceMinutes": "С {count} мин.",
-  "sinceHours": "С {count} H",
-  "sinceDays": "С {count} d",
+  "sinceHours": "С {count} ч.",
+  "sinceDays": "С {count} дн.",
   "driversSection": "Водители",
   "totalDrivers": "Всего водителей",
   "verifiedStat": "проверенный",
@@ -1967,7 +1967,7 @@
   "restore": "Восстановление",
   "submitted": "Представленный",
   "activeStat": "Активный",
-  "expiresIn": "Срок действия {expiry}",
+  "expiresIn": "истекает {expiry}",
   "onlineStat": "Онлайн",
   "pendingStat": "В ожидании",
   "unverified": "непроверенный",
@@ -2423,10 +2423,10 @@
   "bookingDateTime": "Дата и время бронирования",
   "problemDescriptionHint": "Подробно опишите проблему...",
   "additionalNotes": "Дополнительные примечания (факультативно)",
-  "submitSettlement": "Урегулирование представления",
+  "submitSettlement": "Отправить расчёт",
   "instapay": "InstaPay",
-  "settlementSubmitted": "Представленное урегулирование",
-  "settlements": "Поселения",
+  "settlementSubmitted": "Расчёт отправлен",
+  "settlements": "Расчёты",
   "addPlatformReceivingAccount": "Добавить Платформу Получающий счет",
   "receivingAccountAdded": "Добавлен счет для приема",
   "addReceivingWallet": "Добавить приемный кошелек",
@@ -2435,14 +2435,14 @@
   "globalFinancialAudit": "Глобальный финансовый аудит",
   "byRegion": "по регионам",
   "recentCollections": "Последние коллекции",
-  "recentSettlements": "Недавние поселения",
+  "recentSettlements": "Недавние расчёты",
   "graceLimitUpdated": "Обновленный лимит Grace",
   "graceManagement": "Управление Грейс",
   "fetch": "приносить",
   "updateGraceLimit": "Обновление Grace Limit",
   "regionalCollections": "Региональные коллекции",
-  "settlementApproved": "Утверждено соглашение",
-  "settlementRejected": "Урегулирование отклонено",
+  "settlementApproved": "Расчёт утверждён",
+  "settlementRejected": "Расчёт отклонён",
   "confirmApprove": "одобрять",
   "confirmReject": "Отклонить",
   "areYouSure": "Ты уверен?",
@@ -2451,7 +2451,7 @@
   "rejectReason": "Причина отказа",
   "reviewedByAdmin": "Проверено admin",
   "topupConfirmBody": "Утвердить пополнение {amount} {symbol}? Он будет немедленно зачислен в кошелек участника.",
-  "approveConfirmBody": "Утвердить это соглашение? Сумма будет освобождена.",
+  "approveConfirmBody": "Утвердить этот расчёт? Сумма будет выплачена.",
   "rejectConfirmBody": "Отклонить это соглашение? Это не может быть снято с этого экрана.",
   "approveDeletionTitle": "Утвердить удаление аккаунта?",
   "approveDeletionBody": "Это навсегда удаляет учетную запись участника и его данные. Его нельзя отменить.",
@@ -2482,8 +2482,8 @@
   "adminTotalOrders": "Общие заказы",
   "adminActiveDrivers": "Активные водители",
   "adminServiceBookings": "Бронирование услуг",
-  "noSettlementsYet": "Населённых пунктов пока нет.",
-  "submitSettlementHint": "Подать расчет на перемещение собранных средств.",
+  "noSettlementsYet": "Расчётов пока нет.",
+  "submitSettlementHint": "Отправьте расчёт, чтобы переместить собранные средства.",
   "lookupAccount": "Поисковый аккаунт",
   "noGraceAccount": "Нет счета",
   "graceAccountHint": "Введите действительный аккаунт UUID для управления его лимитом благодати.",
@@ -2501,7 +2501,7 @@
   "rejectTopUpReasonHint": "Причина (обязательно)",
   "adminLabel": "Администрировать",
   "noTopUpRequestsScope": "Запросов на пополнение в этой области нет.",
-  "settlementsGraceLimit": "Новый лимит благодати",
+  "settlementsGraceLimit": "Новый льготный лимит",
   "settlementsGraceLimitHint": "0, 1, 2, 3, 4, 5, 6, 10 ...",
   "adminOwnerGlobalAudit": "Владелец глобального аудита",
   "chatPermissionsShort": "Доступ к Chat",
@@ -2704,7 +2704,7 @@
   "ownerAllModesUnlocked": "Доступ для владельцев: все сервисные вертикали разблокированы",
   "multiServiceRequestsTitle": "Запросы на расширение мультисервиса",
   "noMultiServiceRequests": "Отсутствуют ожидающие многосервисные запросы",
-  "minutesAgoShort": "{minutes}Z",
+  "minutesAgoShort": "{minutes} мин",
   "@minutesAgoShort": {
     "placeholders": {
       "minutes": {
@@ -2712,7 +2712,7 @@
       }
     }
   },
-  "hoursAgoShort": "{hours}Z",
+  "hoursAgoShort": "{hours} ч",
   "@hoursAgoShort": {
     "placeholders": {
       "hours": {
@@ -2720,7 +2720,7 @@
       }
     }
   },
-  "daysAgoShort": "{days}Z",
+  "daysAgoShort": "{days} дн.",
   "@daysAgoShort": {
     "placeholders": {
       "days": {
@@ -3042,14 +3042,14 @@
       "minutes": {}
     }
   },
-  "sinceMinutesAgo": "{minutes} Минуту назад",
+  "sinceMinutesAgo": "{minutes} мин. назад",
   "@sinceMinutesAgo": {
     "description": "Elapsed time in minutes",
     "placeholders": {
       "minutes": {}
     }
   },
-  "sinceHoursAgo": "{hours} в прошлом году",
+  "sinceHoursAgo": "{hours} ч. назад",
   "@sinceHoursAgo": {
     "description": "Elapsed time in hours",
     "placeholders": {
@@ -3450,7 +3450,7 @@
   "@cashCollectedTitle": {
     "description": "تأكيد التحصيل"
   },
-  "cashCollectedBody": "Сборник {amount}. Это видно в вашем поселении.",
+  "cashCollectedBody": "Собрано {amount}. Отображается в вашем расчёте.",
   "@cashCollectedBody": {
     "description": "تأكيد تفاصيل التحصيل",
     "placeholders": {
@@ -3496,20 +3496,20 @@
   "whatsappOtpRateLimited": "Слишком много запросов. Пожалуйста, попробуйте еще раз позже.",
   "whatsappNotConfigured": "Проверка WhatsApp пока не доступна. Вы все еще можете войти с Google.",
   "approved": "Утвержденный",
-  "settled": "Устанавливается",
+  "settled": "Рассчитано",
   "collected": "собранный",
   "outstanding": "выдающийся",
   "underReview": "В рамках обзора",
   "failed": "неудачник",
   "reconciliation": "Примирение",
   "totalCollected": "Всего собрано",
-  "approvedSettlements": "Утвержденные поселения",
+  "approvedSettlements": "Утверждённые расчёты",
   "closingOutstanding": "Закрытие выдающееся",
   "collectionLedger": "Коллекция Ledger",
   "noCollections": "Никаких коллекций",
   "noCollectionsYet": "В этом регионе пока нет пополнений.",
   "platformCollectionsAllRegions": "Коллекции платформ (все регионы)",
-  "platformSettlementsAllRegions": "Платформенные поселения (все регионы)",
+  "platformSettlementsAllRegions": "Расчёты платформы (все регионы)",
   "graceLimitLabel": "предел",
   "graceUsedLabel": "использованный",
   "graceRemainingLabel": "Сохранение",
@@ -3552,7 +3552,7 @@
   "cashierLicenseIssueFailed": "Лицензию выдать не удалось. Попробуй еще раз.",
   "cashierLicenseInvalidDays": "Дни должны быть от 1 до 400.",
   "cashierLicenseNeverExpires": "Никогда не истекает",
-  "cashierLicenseExpiresOn": "Производитель {date}",
+  "cashierLicenseExpiresOn": "Истекает {date}",
   "@cashierLicenseExpiresOn": {
     "placeholders": {
       "date": {
@@ -4054,7 +4054,7 @@
   "adminDeliveryMsgLinkedToOrder": "Эта доставка принадлежит заказу. Измените его из заказа.",
   "adminDeliveryMsgNotDelivery": "Это не доставка.",
   "adminDeliveryMsgProofRequired": "Для доставки сначала нужна фотография с доказательством или собранные деньги.",
-  "adminDeliveryMsgPaymentSettled": "Эта доставка уже оплачена. Отмените его из заказа, чтобы он был возвращен.",
+  "adminDeliveryMsgPaymentSettled": "Эта доставка уже оплачена. Отмените её из заказа, чтобы сумма вернулась.",
   "adminDeliveryMsgInCustody": "Товары с водителем. Это инцидент, а не отмена.",
   "adminOrderMsgNotCancellable": "Этот заказ больше не может быть отменен.",
   "adminOrderMsgOutForDelivery": "Заказ отправляется на доставку и не может быть отменен.",
@@ -4306,10 +4306,10 @@
   "directRemoveHelp": "Существующие заказы сохраняют свои первоначальные данные.",
   "directDues": "Плата за доставку причитается",
   "directDuesHelp": "Полная плата за доставку завершенных заказов на прямые переводы. Маркировка платежа не урегулирует его до тех пор, пока владелец не подтвердит. Последние 200 записей.",
-  "directDuesEmpty": "Сборы за доставку пока не задолжали",
+  "directDuesEmpty": "Сборов за доставку к оплате пока нет",
   "directDueOpen": "Оплата взноса",
   "directDueMarked": "В ожидании подтверждения владельца",
-  "directDueSettled": "Устанавливается",
+  "directDueSettled": "Рассчитано",
   "directDueWaived": "освобожденный",
   "directDisputed": "Обзор собственника",
   "directDueDate": "Срок давности",
@@ -4348,7 +4348,7 @@
   "directFeeBounds": "Плата за доставку находится вне пределов владельца. Попросите поддержки для разрешенного диапазона.",
   "directNoDriver": "Водитель должен быть назначен, прежде чем предлагать плату.",
   "directLimitsMissing": "Владелец еще не установил лимиты платы за доставку.",
-  "directExpiresIn": "Прохождение {time} min",
+  "directExpiresIn": "Истекает через {time} мин",
   "@directExpiresIn": {
     "placeholders": {
       "time": {
@@ -4366,7 +4366,7 @@
   },
   "directTimeExpired": "Исчезла. Обновление для последнего статуса.",
   "directDriverOffer": "Магазин предлагает эту плату за доставку",
-  "directDuesShort": "Сборы причитаются",
+  "directDuesShort": "Сборы к оплате",
   "directCustomerExplain": "Вы оплачиваете магазин непосредственно после принятия платы за доставку и общей суммы. Никакие деньги не переводятся автоматически.",
   "directOffersShort": "Предложения по доставке",
   "podTitle": "Доказательство доставки",
@@ -4407,7 +4407,7 @@
   "walletCompensations": "Компенсации",
   "walletPrepaidCredit": "Предоплаченный кредит",
   "walletCredit": "Ваш кредит",
-  "walletSettled": "Счет ясен",
+  "walletSettled": "Долгов нет",
   "walletStateGrace": "Оплатите в течение льготного периода, чтобы продолжать принимать заказы.",
   "walletStateWarning": "Ваш магазин скоро закроется, если вы не закроете его.",
   "walletStateLocked": "Ваш магазин закрыт для новых заказов, пока вы не пополните его. Заказы, которые уже находятся в процессе выполнения, будут завершены.",
@@ -4591,7 +4591,7 @@
   "permOfferApprove": "Утвердить предложения",
   "permOfferPublish": "Опубликовать предложения",
   "permFinancialView": "Посмотреть Денежные экраны",
-  "permFinancialSettlementApprove": "Утвердить поселения",
+  "permFinancialSettlementApprove": "Утверждать расчёты",
   "permFinancialTopupApprove": "Утвердить топ-апы",
   "permFinancialWalletManage": "Управлять кошельками",
   "permFinancialCollect": "Собирайте наличные",
@@ -4663,8 +4663,8 @@
     }
   },
   "permStateOn": "Включено",
-  "permStateOff": "Остановиться",
-  "permStateOwnerOnly": "Владелец только",
+  "permStateOff": "Выкл.",
+  "permStateOwnerOnly": "Только владелец",
   "permLockedReason": "Изменить такое разрешение может только владелец аккаунта.",
   "permSearchEmpty": "Никакое разрешение не совпадает с вашим поиском.",
   "permConfirmTitle": "Дайте это разрешение?",
@@ -4686,7 +4686,7 @@
     }
   },
   "permDifferentScope": "Это разрешение уже существует для этого администратора в другой области. Сначала удалите его там.",
-  "permStateOnOwnerOnly": "Только для собственника",
+  "permStateOnOwnerOnly": "Вкл. · только владелец",
   "idVerificationTitle": "Проверка удостоверений личности",
   "idVerificationNone": "Не представлено",
   "idVerificationNoneSubtitle": "Сфотографируйте свой ID и отправьте его",
@@ -4925,7 +4925,7 @@
   "backgroundCheckNote": "Замечание",
   "backgroundNoteMissing": "Требуется примечание для проверки биографии",
   "rejectReasonMissing": "Требуется причина для отклонения",
-  "insuranceExpires": "Исчезает",
+  "insuranceExpires": "Истекает",
   "insuranceExpired": "Страхование истекло",
   "readyToApproveHint": "В заявке отсутствуют необходимые документы",
   "activeVehicleRequired": "Требуется активный автомобиль",
@@ -4987,7 +4987,7 @@
   "@insThereIsNoFreeBalance": {
     "description": "Insurance wallets and platform switches"
   },
-  "insYouAlreadyHaveASettlement": "У вас уже есть запрос на урегулирование в стадии рассмотрения.",
+  "insYouAlreadyHaveASettlement": "У вас уже есть запрос на расчёт на рассмотрении.",
   "@insYouAlreadyHaveASettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5119,7 +5119,7 @@
   "@insTopUpRejected": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequests": "Просьбы об урегулировании",
+  "insSettlementRequests": "Запросы на расчёт",
   "@insSettlementRequests": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5135,7 +5135,7 @@
       }
     }
   },
-  "insApproveSettlement": "Утвердить урегулирование",
+  "insApproveSettlement": "Утвердить расчёт",
   "@insApproveSettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5143,11 +5143,11 @@
   "@insTransferTimeForExampleToday": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementApproved": "Урегулирование одобрено.",
+  "insSettlementApproved": "Расчёт утверждён.",
   "@insSettlementApproved": {
     "description": "Insurance wallets and platform switches"
   },
-  "insPostponeSettlement": "Отсрочка урегулирования",
+  "insPostponeSettlement": "Отложить расчёт",
   "@insPostponeSettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5155,7 +5155,7 @@
   "@insReasonForPostponing": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementPostponed": "Урегулирование отложено.",
+  "insSettlementPostponed": "Расчёт отложен.",
   "@insSettlementPostponed": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5266,7 +5266,7 @@
   "@insRefundToACustomer": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlement": "Поселение",
+  "insSettlement": "Расчёт",
   "@insSettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5302,7 +5302,7 @@
   "@insTheTopUpRequestWas": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequestTitle": "Запрос об урегулировании",
+  "insSettlementRequestTitle": "Запрос на расчёт",
   "@insSettlementRequestTitle": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5339,7 +5339,7 @@
   "@insConfirmTheNumber": {
     "description": "Insurance wallets and platform switches"
   },
-  "insTheMoneyWillBeSent": "Деньги будут отправлены именно на этот номер:\n{p1}Z\nЭто правильно?",
+  "insTheMoneyWillBeSent": "Деньги будут отправлены именно на этот номер:\n{p1}\nЭто правильно?",
   "@insTheMoneyWillBeSent": {
     "description": "Insurance wallets and platform switches",
     "placeholders": {
@@ -5352,7 +5352,7 @@
   "@insFinalConfirmation": {
     "description": "Insurance wallets and platform switches"
   },
-  "insYouAreAskingToSettle": "Вы просите урегулировать {p1}. После перевода у вас есть льготный период для пополнения снова, иначе счет останавливается.",
+  "insYouAreAskingToSettle": "Вы запрашиваете расчёт {p1}. После перевода у вас есть льготный период для повторного пополнения, иначе счёт остановится.",
   "@insYouAreAskingToSettle": {
     "description": "Insurance wallets and platform switches",
     "placeholders": {
@@ -5361,7 +5361,7 @@
       }
     }
   },
-  "insTheSettlementRequestWasSent": "Запрос об урегулировании был направлен. Вы можете отредактировать номер за полчаса.",
+  "insTheSettlementRequestWasSent": "Запрос на расчёт отправлен. Номер можно изменить в течение получаса.",
   "@insTheSettlementRequestWasSent": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5432,7 +5432,7 @@
   "@insBelowMinimumMerchant": {
     "description": "Insurance wallets and platform switches"
   },
-  "insAfterTheLastSettlementThe": "После последнего заселения прошёл восходящий благодатный период. Наверху до минимума.",
+  "insAfterTheLastSettlementThe": "После последнего расчёта льготный период пополнения истёк. Пополните до минимума.",
   "@insAfterTheLastSettlementThe": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5481,15 +5481,15 @@
   "@insWithdrawBalance": {
     "description": "Insurance wallets and platform switches"
   },
-  "insYouCanRequestASettlement": "Вы можете запросить урегулирование вашего свободного баланса. Владелец просматривает его и устанавливает время передачи.",
+  "insYouCanRequestASettlement": "Вы можете запросить расчёт свободного баланса. Владелец рассматривает его и назначает время перевода.",
   "@insYouCanRequestASettlement": {
     "description": "Insurance wallets and platform switches"
   },
-  "insRequestASettlement": "Запросить урегулирование",
+  "insRequestASettlement": "Запросить расчёт",
   "@insRequestASettlement": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequestAmount": "Запрос об урегулировании {p1}",
+  "insSettlementRequestAmount": "Запрос на расчёт {p1}",
   "@insSettlementRequestAmount": {
     "description": "Insurance wallets and platform switches",
     "placeholders": {
@@ -5628,7 +5628,7 @@
   "@pswitchPeopleStillHoldMoneyInside": {
     "description": "Insurance wallets and platform switches"
   },
-  "pswitchIfYouStopItTheir": "{p1}Z\n\nЕсли вы остановите его: их кошелек исчезает из приложения, и нет пополнения или новой обложки. Их деньги не тронуты, и каждый из них все равно может открыть свой кошелек, запросить расчет и вывести свой баланс.\n\nПродолжаешь останавливать?",
+  "pswitchIfYouStopItTheir": "{p1}\n\nЕсли вы остановите его: их кошелёк исчезнет из приложения, пополнения и нового покрытия не будет. Их деньги не тронуты, каждый из них по-прежнему может открыть кошелёк, запросить расчёт и вывести баланс.\n\nПродолжить остановку?",
   "@pswitchIfYouStopItTheir": {
     "description": "Insurance wallets and platform switches",
     "placeholders": {
@@ -5942,7 +5942,7 @@
     "description": "A refresh of the range already on screen failed; the rows shown are the previous successful read."
   },
   "supplyReceiptsPayerCounter": "Кассир",
-  "supplyReceiptsCaptainName": "Курьер {name}Z",
+  "supplyReceiptsCaptainName": "Курьер {name}",
   "@supplyReceiptsCaptainName": {
     "placeholders": {
       "name": {
@@ -6100,7 +6100,7 @@
       }
     }
   },
-  "pharmacyLicenseExpiresOn": "Производитель {date}",
+  "pharmacyLicenseExpiresOn": "Истекает {date}",
   "@pharmacyLicenseExpiresOn": {
     "placeholders": {
       "date": {
@@ -6311,7 +6311,7 @@
       }
     }
   },
-  "adminMpEvidenceDistanceM": "{value}Z",
+  "adminMpEvidenceDistanceM": "{value} м",
   "@adminMpEvidenceDistanceM": {
     "placeholders": {
       "value": {

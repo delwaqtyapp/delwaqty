@@ -508,7 +508,7 @@
   "offerExpired": "Angebot abgelaufen",
   "automaticOffers": "Auto-appled Angebote",
   "percentageOff": "{value} % Rabatt",
-  "fixedOff": "{amount} {currency} aus",
+  "fixedOff": "{amount} {currency} Rabatt",
   "deliveryZones": "Lieferzonen",
   "deliveryAvailableFeeAtCheckout": "Die Lieferung ist für diesen Shop verfügbar - die Liefergebühr und die Uhrzeit werden an der Kasse angezeigt",
   "deliversTo": "Lieferungen an",
@@ -637,7 +637,7 @@
   "productDeleted": "Gelöschtes Produkt",
   "reservationDetails": "Reservierung Details",
   "partyOf": "Partei von {count}",
-  "atTime": "bei {time}",
+  "atTime": "um {time}",
   "onDate": "über {date}",
   "table": "Tabelle {number}",
   "seatInfo": "Sitzende Informationen",
@@ -858,9 +858,9 @@
   "fileComplaint": "Eine Beschwerde einreichen",
   "support": "Support",
   "favoriteDrivers": "Lieblingsfahrer",
-  "daysAgo": "{count}d vor",
-  "hoursAgo": "{count}h vor",
-  "minutesAgo": "{count}m vor",
+  "daysAgo": "vor {count} T.",
+  "hoursAgo": "vor {count} Std.",
+  "minutesAgo": "vor {count} Min.",
   "weekdayMon": "Monmon",
   "weekdayTue": "Kabeljau",
   "weekdayWed": "Mi",
@@ -1811,7 +1811,7 @@
   "noOperationalAlerts": "Keine Ausschreibungen",
   "platformHealthy": "Die Plattform funktioniert normal",
   "allGovernorates": "Alle Gouvernements",
-  "weeksAgo": "w vor",
+  "weeksAgo": "Wo. vor",
   "recentActivityTitle": "Jüngste Tätigkeit",
   "memberNotFound": "Mitglied nicht gefunden",
   "memberNotFoundMessage": "Dieses mitglied existiert nicht oder ihnen fehlt der zugang.",
@@ -1925,9 +1925,9 @@
   "noCriticalAlerts": "Keine kritischen Warnungen",
   "noCriticalIssues": "Keine kritischen Probleme erfordern Intervention",
   "timeNow": "Jetzt",
-  "sinceMinutes": "Seit {count} min",
-  "sinceHours": "Seit {count} h",
-  "sinceDays": "Seit {count} d",
+  "sinceMinutes": "Seit {count} Min.",
+  "sinceHours": "Seit {count} Std.",
+  "sinceDays": "Seit {count} T.",
   "driversSection": "Kuriere",
   "totalDrivers": "Fahrer insgesamt",
   "verifiedStat": "Geprüft",
@@ -1967,7 +1967,7 @@
   "restore": "Wiederherstellung",
   "submitted": "Eingereicht",
   "activeStat": "Aktiv",
-  "expiresIn": "abläuft {expiry}",
+  "expiresIn": "läuft ab {expiry}",
   "onlineStat": "Online",
   "pendingStat": "Ausstehend",
   "unverified": "Nicht verifiziert",
@@ -2425,8 +2425,8 @@
   "additionalNotes": "Zusätzliche Anmerkungen (fakultativ)",
   "submitSettlement": "Abrechnung einreichen",
   "instapay": "InstaPay",
-  "settlementSubmitted": "Eingereichter Vergleich",
-  "settlements": "Siedlungen",
+  "settlementSubmitted": "Abrechnung eingereicht",
+  "settlements": "Abrechnungen",
   "addPlatformReceivingAccount": "Plattform-Empfangskonto hinzufügen",
   "receivingAccountAdded": "Zusätzliches Empfängerkonto",
   "addReceivingWallet": "Empfänger-Wallet hinzufügen",
@@ -2435,14 +2435,14 @@
   "globalFinancialAudit": "Globale Finanzprüfung",
   "byRegion": "Nach Regionen",
   "recentCollections": "Jüngste Sammlungen",
-  "recentSettlements": "Jüngste Siedlungen",
+  "recentSettlements": "Letzte Abrechnungen",
   "graceLimitUpdated": "Grace Limit aktualisiert",
   "graceManagement": "Kulanzverwaltung",
   "fetch": "Abrufen",
   "updateGraceLimit": "Kulanzlimit aktualisieren",
   "regionalCollections": "Regionale Sammlungen",
-  "settlementApproved": "Abwicklung genehmigt",
-  "settlementRejected": "Vergleich abgelehnt",
+  "settlementApproved": "Abrechnung genehmigt",
+  "settlementRejected": "Abrechnung abgelehnt",
   "confirmApprove": "Genehmigen",
   "confirmReject": "Ablehnung",
   "areYouSure": "Sind Sie sicher?",
@@ -2451,7 +2451,7 @@
   "rejectReason": "Ablehnungsgrund",
   "reviewedByAdmin": "Bewertet von Admin",
   "topupConfirmBody": "Genehmigen Sie das Top-up von {amount} {symbol}? Es wird sofort der Mitglieder-Wallet gutgeschrieben.",
-  "approveConfirmBody": "Genehmigen Sie diese Regelung? Der Betrag wird freigegeben.",
+  "approveConfirmBody": "Diese Abrechnung genehmigen? Der Betrag wird freigegeben.",
   "rejectConfirmBody": "Lehnen Sie diese Einigung ab? Dies kann von diesem Bildschirm nicht rückgängig gemacht werden.",
   "approveDeletionTitle": "Genehmigen Sie die Löschung des Kontos?",
   "approveDeletionBody": "Dadurch werden das Mitgliedskonto und dessen Daten dauerhaft gelöscht. Es kann nicht rückgängig gemacht werden.",
@@ -2482,8 +2482,8 @@
   "adminTotalOrders": "Bestellungen insgesamt",
   "adminActiveDrivers": "Aktive Fahrer",
   "adminServiceBookings": "Servicebuchungen",
-  "noSettlementsYet": "Noch keine Siedlungen.",
-  "submitSettlementHint": "Reichen Sie eine Vereinbarung ein, um gesammelte Gelder zu bewegen.",
+  "noSettlementsYet": "Noch keine Abrechnungen.",
+  "submitSettlementHint": "Reichen Sie eine Abrechnung ein, um gesammelte Gelder zu bewegen.",
   "lookupAccount": "Lookup-Konto",
   "noGraceAccount": "Kein Konto",
   "graceAccountHint": "Geben Sie eine gültige UUID ein, um das Gnadenlimit zu verwalten.",
@@ -2501,7 +2501,7 @@
   "rejectTopUpReasonHint": "Grund (erforderlich)",
   "adminLabel": "Admin",
   "noTopUpRequestsScope": "Es gibt keine Top-up-Anfragen in diesem Bereich.",
-  "settlementsGraceLimit": "Neue Gnadengrenze",
+  "settlementsGraceLimit": "Neue Nachfrist-Grenze",
   "settlementsGraceLimitHint": "0, 1, 2, 3, 4, 5, 6, 10 ...",
   "adminOwnerGlobalAudit": "Eigentümer Global Audit",
   "chatPermissionsShort": "Chat-Zugang",
@@ -2704,7 +2704,7 @@
   "ownerAllModesUnlocked": "Owner Access: Alle Service Verticals freigeschaltet",
   "multiServiceRequestsTitle": "Multi-Service-Erweiterungsanforderungen",
   "noMultiServiceRequests": "Keine anhängigen Multi-Service-Anfragen",
-  "minutesAgoShort": "{minutes}m",
+  "minutesAgoShort": "{minutes} Min.",
   "@minutesAgoShort": {
     "placeholders": {
       "minutes": {
@@ -2712,7 +2712,7 @@
       }
     }
   },
-  "hoursAgoShort": "{hours}h",
+  "hoursAgoShort": "{hours} Std.",
   "@hoursAgoShort": {
     "placeholders": {
       "hours": {
@@ -2720,7 +2720,7 @@
       }
     }
   },
-  "daysAgoShort": "{days}d",
+  "daysAgoShort": "{days} T.",
   "@daysAgoShort": {
     "placeholders": {
       "days": {
@@ -3042,14 +3042,14 @@
       "minutes": {}
     }
   },
-  "sinceMinutesAgo": "{minutes} vor min",
+  "sinceMinutesAgo": "vor {minutes} Min.",
   "@sinceMinutesAgo": {
     "description": "Elapsed time in minutes",
     "placeholders": {
       "minutes": {}
     }
   },
-  "sinceHoursAgo": "{hours} h vor",
+  "sinceHoursAgo": "vor {hours} Std.",
   "@sinceHoursAgo": {
     "description": "Elapsed time in hours",
     "placeholders": {
@@ -3450,7 +3450,7 @@
   "@cashCollectedTitle": {
     "description": "تأكيد التحصيل"
   },
-  "cashCollectedBody": "Gesammelt {amount}. Es zeigt sich in Ihrer Siedlung.",
+  "cashCollectedBody": "Gesammelt {amount}. Erscheint in Ihrer Abrechnung.",
   "@cashCollectedBody": {
     "description": "تأكيد تفاصيل التحصيل",
     "placeholders": {
@@ -3503,13 +3503,13 @@
   "failed": "Fehlgeschlagen",
   "reconciliation": "Abgleich",
   "totalCollected": "Gesammelt insgesamt",
-  "approvedSettlements": "Genehmigte Siedlungen",
+  "approvedSettlements": "Genehmigte Abrechnungen",
   "closingOutstanding": "Abschluss herausragend",
   "collectionLedger": "Sammlung Ledger",
   "noCollections": "Keine Sammlungen",
   "noCollectionsYet": "Es wurden noch keine Top-ups in dieser Region erhalten.",
   "platformCollectionsAllRegions": "Plattformsammlungen (alle Regionen)",
-  "platformSettlementsAllRegions": "Plattformsiedlungen (alle Regionen)",
+  "platformSettlementsAllRegions": "Plattform-Abrechnungen (alle Regionen)",
   "graceLimitLabel": "Begrenzung",
   "graceUsedLabel": "Verwendet",
   "graceRemainingLabel": "Verbleibend",
@@ -4591,7 +4591,7 @@
   "permOfferApprove": "Genehmigen von Angeboten",
   "permOfferPublish": "Veröffentlichung von Angeboten",
   "permFinancialView": "Sehen Sie die Geld-Bildschirme",
-  "permFinancialSettlementApprove": "Genehmigung von Siedlungen",
+  "permFinancialSettlementApprove": "Abrechnungen genehmigen",
   "permFinancialTopupApprove": "Genehmigung von Top-ups",
   "permFinancialWalletManage": "Verwalten von Wallets",
   "permFinancialCollect": "Sammeln Sie Bargeld",
@@ -4662,8 +4662,8 @@
       }
     }
   },
-  "permStateOn": "am",
-  "permStateOff": "Ausgeschaltet",
+  "permStateOn": "Ein",
+  "permStateOff": "Aus",
   "permStateOwnerOnly": "Nur Eigentümer",
   "permLockedReason": "Nur der Kontoinhaber kann diese Berechtigung ändern.",
   "permSearchEmpty": "Keine Erlaubnis passt zu Ihrer Suche.",
@@ -4686,7 +4686,7 @@
     }
   },
   "permDifferentScope": "Diese Berechtigung existiert bereits für diesen Administrator in einem anderen Bereich. Entfernen Sie es zuerst dort.",
-  "permStateOnOwnerOnly": "On · Nur Eigentümer",
+  "permStateOnOwnerOnly": "Ein · nur Eigentümer",
   "idVerificationTitle": "ID-Prüfung",
   "idVerificationNone": "Nicht vorgelegt",
   "idVerificationNoneSubtitle": "Machen Sie ein Foto von Ihrem Ausweis und senden Sie es",
@@ -4925,7 +4925,7 @@
   "backgroundCheckNote": "Anmerkung:",
   "backgroundNoteMissing": "Eine Notiz ist für eine Hintergrundprüfung erforderlich",
   "rejectReasonMissing": "Ein Grund ist erforderlich, um abzulehnen",
-  "insuranceExpires": "Ablauft ab",
+  "insuranceExpires": "Läuft ab",
   "insuranceExpired": "Versicherung abgelaufen",
   "readyToApproveHint": "Dem Antrag fehlen die erforderlichen Dokumente",
   "activeVehicleRequired": "Ein aktives Fahrzeug ist erforderlich",
@@ -4987,7 +4987,7 @@
   "@insThereIsNoFreeBalance": {
     "description": "Insurance wallets and platform switches"
   },
-  "insYouAlreadyHaveASettlement": "Sie haben bereits einen Abwicklungsantrag geprüft.",
+  "insYouAlreadyHaveASettlement": "Sie haben bereits einen Abrechnungsantrag in Prüfung.",
   "@insYouAlreadyHaveASettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5119,7 +5119,7 @@
   "@insTopUpRejected": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequests": "Abwicklungsanträge",
+  "insSettlementRequests": "Abrechnungsanträge",
   "@insSettlementRequests": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5135,7 +5135,7 @@
       }
     }
   },
-  "insApproveSettlement": "Genehmigung des Vergleichs",
+  "insApproveSettlement": "Abrechnung genehmigen",
   "@insApproveSettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5143,11 +5143,11 @@
   "@insTransferTimeForExampleToday": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementApproved": "Vergleich genehmigt.",
+  "insSettlementApproved": "Abrechnung genehmigt.",
   "@insSettlementApproved": {
     "description": "Insurance wallets and platform switches"
   },
-  "insPostponeSettlement": "Vertagte Abwicklung",
+  "insPostponeSettlement": "Abrechnung verschieben",
   "@insPostponeSettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5155,7 +5155,7 @@
   "@insReasonForPostponing": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementPostponed": "Settlement verschoben.",
+  "insSettlementPostponed": "Abrechnung verschoben.",
   "@insSettlementPostponed": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5302,7 +5302,7 @@
   "@insTheTopUpRequestWas": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequestTitle": "Abwicklungsantrag",
+  "insSettlementRequestTitle": "Abrechnungsantrag",
   "@insSettlementRequestTitle": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5361,7 +5361,7 @@
       }
     }
   },
-  "insTheSettlementRequestWasSent": "Der Vergleichsantrag wurde versandt. Sie können die Zahl innerhalb einer halben Stunde bearbeiten.",
+  "insTheSettlementRequestWasSent": "Der Abrechnungsantrag wurde gesendet. Sie können die Nummer innerhalb einer halben Stunde ändern.",
   "@insTheSettlementRequestWasSent": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5432,7 +5432,7 @@
   "@insBelowMinimumMerchant": {
     "description": "Insurance wallets and platform switches"
   },
-  "insAfterTheLastSettlementThe": "Nach der letzten Besiedlung verging die Aufstockungsfrist. Auffüllen bis zum Minimum.",
+  "insAfterTheLastSettlementThe": "Nach der letzten Abrechnung ist die Nachfrist für die Aufladung abgelaufen. Laden Sie bis zum Minimum auf.",
   "@insAfterTheLastSettlementThe": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5481,15 +5481,15 @@
   "@insWithdrawBalance": {
     "description": "Insurance wallets and platform switches"
   },
-  "insYouCanRequestASettlement": "Sie können eine Abrechnung Ihres freien Guthabens beantragen. Der Besitzer überprüft es und legt die Transferzeit fest.",
+  "insYouCanRequestASettlement": "Sie können eine Abrechnung Ihres freien Guthabens beantragen. Der Eigentümer prüft sie und legt die Transferzeit fest.",
   "@insYouCanRequestASettlement": {
     "description": "Insurance wallets and platform switches"
   },
-  "insRequestASettlement": "Beantragen eines Vergleichs",
+  "insRequestASettlement": "Abrechnung beantragen",
   "@insRequestASettlement": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequestAmount": "Abwicklungsantrag {p1}",
+  "insSettlementRequestAmount": "Abrechnungsantrag {p1}",
   "@insSettlementRequestAmount": {
     "description": "Insurance wallets and platform switches",
     "placeholders": {

@@ -508,7 +508,7 @@
   "offerExpired": "Пропозиція завершена",
   "automaticOffers": "Автозапчасті пропозиції",
   "percentageOff": "{value}% від",
-  "fixedOff": "{amount} {currency} Відправити",
+  "fixedOff": "{amount} {currency} знижка",
   "deliveryZones": "Зони доставки",
   "deliveryAvailableFeeAtCheckout": "Доставка доступна для цього магазину — плата за доставку та час, показаний при оформленні замовлення",
   "deliversTo": "Достави",
@@ -637,7 +637,7 @@
   "productDeleted": "Видалено продукт",
   "reservationDetails": "Деталі бронювання",
   "partyOf": "Партія {count}",
-  "atTime": "написати {time}",
+  "atTime": "о {time}",
   "onDate": "Про нас {date}",
   "table": "Табл. {number}",
   "seatInfo": "Інформація про морепродукти",
@@ -858,9 +858,9 @@
   "fileComplaint": "Файл Скарги",
   "support": "Підтримка",
   "favoriteDrivers": "Вибрані драйвери",
-  "daysAgo": "{count}апошні",
-  "hoursAgo": "{count}апошні",
-  "minutesAgo": "{count}п»ї",
+  "daysAgo": "{count} дн. тому",
+  "hoursAgo": "{count} год тому",
+  "minutesAgo": "{count} хв тому",
   "weekdayMon": "Пн",
   "weekdayTue": "Твитнуть",
   "weekdayWed": "Прованс",
@@ -1162,7 +1162,7 @@
   "ppSection4Title": "4. Умань Обмін даними",
   "ppSection4Body": "Ми ділимося інформацією з драйверами та торговими компаніями тільки для виконання Ваших замовлень (наприклад, Ваше ім'я та адреса доставки для доставки). Ми можемо поділитися даними з платіжними процесорами, постачальниками хмарних сервісів та аналітичними послугами. Ми не продаємо Вашу персональну інформацію третім особам для своїх маркетингових цілей.",
   "ppSection5Title": "5. Умань Безпека даних",
-  "ppSection5Body": "Ми впроваджуємо галузеві заходи безпеки для захисту вашої особистої інформації, включаючи шифрування в транзиті та в іншому випадку, безпечні сервери та регулярні перевірки безпеки. Якщо ми прагнемо захистити ваші дані, немає способу електронного передачі або зберігання, ми не можемо гарантувати абсолютну безпеку.",
+  "ppSection5Body": "Ми впроваджуємо галузеві заходи безпеки для захисту вашої особистої інформації, включаючи шифрування під час передачі та у стані спокою, безпечні сервери та регулярні перевірки безпеки. Ми прагнемо захистити ваші дані, але жоден спосіб електронної передачі або зберігання не є безпечним на 100%, і ми не можемо гарантувати абсолютну безпеку.",
   "ppSection6Title": "6. Жнівень Ваше право",
   "ppSection6Body": "Ви маєте право на доступ, виправлення або видалення вашої особистої інформації в будь-який час через налаштування програми. Ви також можете запросити копію ваших даних, вимкніть маркетингові комунікації, а також керувати налаштуваннями конфіденційності. Щоб здійснити ці права, зв'яжіться з нами support@delwaqty.com.",
   "ppSection7Title": "7. Навігація Конфіденційність дітей",
@@ -1811,7 +1811,7 @@
   "noOperationalAlerts": "Не оповіщення",
   "platformHealthy": "Платформа працює нормально",
   "allGovernorates": "Всі губернатори",
-  "weeksAgo": "жопи",
+  "weeksAgo": "тиж. тому",
   "recentActivityTitle": "Недавня діяльність",
   "memberNotFound": "Учасника не знайдено",
   "memberNotFoundMessage": "Цей учасник не існує або ви не маєте доступу.",
@@ -1874,7 +1874,7 @@
     "description": "Driver financial center: trip + bonus + adjustments over all rows (migration 617)"
   },
   "grossEarnings": "Валовий Заробіток",
-  "commissionRate": "Нормативний курс",
+  "commissionRate": "Ставка комісії",
   "netEarnings": "Чистий Заробіток",
   "paid": "Оплачено",
   "complaintsSection": "Скарги",
@@ -1925,9 +1925,9 @@
   "noCriticalAlerts": "Не критичні сповіщення",
   "noCriticalIssues": "Не критичні питання вимагають втручання",
   "timeNow": "Зараз",
-  "sinceMinutes": "Так як {count} хв",
-  "sinceHours": "Так як {count} пн",
-  "sinceDays": "Так як {count} й",
+  "sinceMinutes": "З {count} хв",
+  "sinceHours": "З {count} год",
+  "sinceDays": "З {count} дн.",
   "driversSection": "Кур'єри",
   "totalDrivers": "Всього драйверів",
   "verifiedStat": "Перевірено",
@@ -2423,10 +2423,10 @@
   "bookingDateTime": "Дата бронювання та час",
   "problemDescriptionHint": "Опишіть проблему деталь...",
   "additionalNotes": "Додаткові ноти (необов'язково)",
-  "submitSettlement": "Посвідчення",
+  "submitSettlement": "Надіслати розрахунок",
   "instapay": "Інсталяція",
   "settlementSubmitted": "Розрахунок надіслано",
-  "settlements": "Поселенці",
+  "settlements": "Розрахунки",
   "addPlatformReceivingAccount": "Додати обліковий запис платформи Отримання облікового запису",
   "receivingAccountAdded": "При отриманні облікового запису",
   "addReceivingWallet": "Додати Отримання гаманця",
@@ -2435,14 +2435,14 @@
   "globalFinancialAudit": "Глобальний фінансовий аудит",
   "byRegion": "За регіоном",
   "recentCollections": "Останні колекції",
-  "recentSettlements": "Останні поселення",
+  "recentSettlements": "Останні розрахунки",
   "graceLimitUpdated": "Грайний ліміт оновлений",
   "graceManagement": "Управління грою",
   "fetch": "Фетиш",
   "updateGraceLimit": "Update Grace Ліміт",
   "regionalCollections": "Регіональні колекції",
-  "settlementApproved": "Розрахунки, затверджені",
-  "settlementRejected": "Поселення відхилено",
+  "settlementApproved": "Розрахунок затверджено",
+  "settlementRejected": "Розрахунок відхилено",
   "confirmApprove": "Затвердити",
   "confirmReject": "Відхилити",
   "areYouSure": "Ви впевнені?",
@@ -2451,7 +2451,7 @@
   "rejectReason": "Причини введення",
   "reviewedByAdmin": "Відгук від адміністратора",
   "topupConfirmBody": "Затвердити поповнення на {amount} {symbol}? Кошти одразу надійдуть на гаманець учасника.",
-  "approveConfirmBody": "Затвердити це поселення? Сума буде випущена.",
+  "approveConfirmBody": "Затвердити цей розрахунок? Суму буде виплачено.",
   "rejectConfirmBody": "Відхилити це поселення? Це не може бути неоновим з цього екрану.",
   "approveDeletionTitle": "Затвердити видалення облікового запису?",
   "approveDeletionBody": "Це остаточно видаляє обліковий запис користувача та його дані. Не може бути неоновим.",
@@ -2482,8 +2482,8 @@
   "adminTotalOrders": "Всього замовлень",
   "adminActiveDrivers": "Активні драйвери",
   "adminServiceBookings": "Сервісні книги",
-  "noSettlementsYet": "Ніяких населених пунктів.",
-  "submitSettlementHint": "Подати поселення для переміщення зібраних коштів.",
+  "noSettlementsYet": "Розрахунків ще немає.",
+  "submitSettlementHint": "Подайте розрахунок, щоб перемістити зібрані кошти.",
   "lookupAccount": "Перегляд облікового запису",
   "noGraceAccount": "Немає акаунту",
   "graceAccountHint": "Введіть дійсний обліковий запис UUID, щоб управляти його граціонерським лімітом.",
@@ -2501,7 +2501,7 @@
   "rejectTopUpReasonHint": "Причини (обов'язково)",
   "adminLabel": "Адмін",
   "noTopUpRequestsScope": "У цій сфері немає вихідних запитів.",
-  "settlementsGraceLimit": "Новий ліміт грації",
+  "settlementsGraceLimit": "Новий пільговий ліміт",
   "settlementsGraceLimitHint": "0, 1, 2, 3, 4, 5, 6, 10 ...",
   "adminOwnerGlobalAudit": "Власник Глобального аудиту",
   "chatPermissionsShort": "Доступ до чату",
@@ -2704,7 +2704,7 @@
   "ownerAllModesUnlocked": "Доступ до власника: всі вертикальні служби розблоковані",
   "multiServiceRequestsTitle": "Multi-Service Expansion Запити",
   "noMultiServiceRequests": "Відсутність запитань про багатосервісне обслуговування",
-  "minutesAgoShort": "{minutes}м.кв",
+  "minutesAgoShort": "{minutes} хв",
   "@minutesAgoShort": {
     "placeholders": {
       "minutes": {
@@ -2712,7 +2712,7 @@
       }
     }
   },
-  "hoursAgoShort": "{hours}пн",
+  "hoursAgoShort": "{hours} год",
   "@hoursAgoShort": {
     "placeholders": {
       "hours": {
@@ -2720,7 +2720,7 @@
       }
     }
   },
-  "daysAgoShort": "{days}й",
+  "daysAgoShort": "{days} дн.",
   "@daysAgoShort": {
     "placeholders": {
       "days": {
@@ -2804,7 +2804,7 @@
   "specificGovernorate": "Спеціалізована",
   "bannerTitleAr": "Назва (Арабська)",
   "bannerTitleEn": "Назва (англійська)",
-  "bannerSubtitleAr": "Субтитри (Arabic)",
+  "bannerSubtitleAr": "Підзаголовок (арабською)",
   "bannerSubtitleEn": "Субтитри (Ukrainian)",
   "selectBannerImage": "Виберіть банер зображення",
   "submitForApproval": "Надіслати на затвердження",
@@ -3042,14 +3042,14 @@
       "minutes": {}
     }
   },
-  "sinceMinutesAgo": "{minutes} хв назад",
+  "sinceMinutesAgo": "{minutes} хв тому",
   "@sinceMinutesAgo": {
     "description": "Elapsed time in minutes",
     "placeholders": {
       "minutes": {}
     }
   },
-  "sinceHoursAgo": "{hours} апошні",
+  "sinceHoursAgo": "{hours} год тому",
   "@sinceHoursAgo": {
     "description": "Elapsed time in hours",
     "placeholders": {
@@ -3496,20 +3496,20 @@
   "whatsappOtpRateLimited": "Занадто багато запитів. Будь ласка, спробуйте ще раз.",
   "whatsappNotConfigured": "Перевірка WhatsApp ще не доступний. Ви ще можете зареєструватися в Google.",
   "approved": "Затверджено",
-  "settled": "Шахрайство",
+  "settled": "Розраховано",
   "collected": "Збірний",
   "outstanding": "Непогашено",
   "underReview": "На розгляді",
   "failed": "В'язниця",
   "reconciliation": "Зволоження",
   "totalCollected": "Зібрано",
-  "approvedSettlements": "Затверджені поселення",
+  "approvedSettlements": "Затверджені розрахунки",
   "closingOutstanding": "Закриття Outstanding",
   "collectionLedger": "Колекція Ledger",
   "noCollections": "Немає колекцій",
   "noCollectionsYet": "Ні надійшло топ-ап у цій області ще.",
   "platformCollectionsAllRegions": "Платформові колекції (всі регіони)",
-  "platformSettlementsAllRegions": "Платформи (всі регіони)",
+  "platformSettlementsAllRegions": "Розрахунки платформи (всі регіони)",
   "graceLimitLabel": "Ліміт",
   "graceUsedLabel": "Використовуються",
   "graceRemainingLabel": "Залишилося",
@@ -3613,11 +3613,11 @@
   "refundRequestSent": "Подати заявку на повернення коштів",
   "refundStatusPending": "Запит на повернення коштів за відгуками",
   "refundStatusApproved": "Повернення коштів до вашого гаманця:",
-  "refundStatusRejected": "Заява про повернення коштів",
+  "refundStatusRejected": "Запит на повернення відхилено",
   "refundErrorAlready": "Для цього замовлення вже існує запит на повернення коштів.",
   "refundErrorWindow": "Пройшов вікно повернення 14-денного повернення коштів.",
   "refundErrorNotEligible": "Це замовлення не має права на повернення коштів.",
-  "refundErrorGeneric": "Не відправляйте запит на повернення коштів. Спробуйте ще раз.",
+  "refundErrorGeneric": "Не вдалося надіслати запит на повернення. Спробуйте ще раз.",
   "returnRequestTitle": "Замовити зворотній дзвінок",
   "returnPolicyWarning": "Готівка повертається тільки шляхом повернення замовлення. Товари повинні бути в хорошому стані і не повинні бути харчовими або напоями. Вартість доставки: оригінальна доставка та доставка.",
   "returnCashBackHint": "Ціна товару: {goods} ЕГП. Оригінальна доставка{delivery} EGP не повертається; доставка повертається з повернення коштів.",
@@ -3653,7 +3653,7 @@
   "adminRefundRejectHint": "Причини, що відображаються замовнику",
   "adminRefundNoteRequired": "Причина необхідно відхилити",
   "adminRefundApproved": "Повернення коштів, затверджених та зарахованих",
-  "adminRefundRejected": "Заява про повернення коштів",
+  "adminRefundRejected": "Запит на повернення відхилено",
   "merchantPayouts": "Платежі та під керівництвом",
   "payoutRequest": "Заява про виплату",
   "payoutRequested": "Оплатити замовлення відправлено",
@@ -4304,12 +4304,12 @@
   "directSaved": "Збережено",
   "directRemove": "Видалити спосіб оплати?",
   "directRemoveHelp": "Виконуючи замовлення, виконайте свої оригінальні деталі отримання.",
-  "directDues": "Плата за доставку",
+  "directDues": "Збори за доставку до сплати",
   "directDuesHelp": "Повна комісія з доставки для виконаних оперативно-транспортних замовлень. Розмітка платежу не оплачує її до моменту підтвердження власника. Останні 200 записів.",
-  "directDuesEmpty": "Немає комісій з доставки, що надійшло ще",
+  "directDuesEmpty": "Зборів за доставку до сплати ще немає",
   "directDueOpen": "Оплата за рахунок",
   "directDueMarked": "Очікується підтвердження власника",
-  "directDueSettled": "Шахрайство",
+  "directDueSettled": "Розраховано",
   "directDueWaived": "Вуаєрист",
   "directDisputed": "Огляд власника",
   "directDueDate": "За датою",
@@ -4366,7 +4366,7 @@
   },
   "directTimeExpired": "Очікується. Refresh для останнього стану.",
   "directDriverOffer": "Магазин пропонує цю послугу доставки",
-  "directDuesShort": "Феї кинули",
+  "directDuesShort": "Збори до сплати",
   "directCustomerExplain": "Ви оплачуєте магазин безпосередньо після прийняття оплати доставки та загальної суми. Немає грошей автоматично передається.",
   "directOffersShort": "Доставка пропозицій",
   "podTitle": "Доставка доказом",
@@ -4407,7 +4407,7 @@
   "walletCompensations": "Компенсація",
   "walletPrepaidCredit": "Кредитний кредит",
   "walletCredit": "Ваш кредит",
-  "walletSettled": "Очистити обліковий запис",
+  "walletSettled": "Боргів немає",
   "walletStateGrace": "Сплачуйте за пільговий період, щоб тримати замовлення.",
   "walletStateWarning": "Ваш магазин буде найближчим часом, якщо ви готуєте.",
   "walletStateLocked": "Ваш магазин закритий для нових замовлень, поки ви не зберетесь. Накази вже в процесі роботи все ще закінчуються.",
@@ -4591,7 +4591,7 @@
   "permOfferApprove": "Затвердження пропозицій",
   "permOfferPublish": "Публікаційні пропозиції",
   "permFinancialView": "Переглядайте екрани грошових коштів",
-  "permFinancialSettlementApprove": "Затвердження населених пунктів",
+  "permFinancialSettlementApprove": "Затверджувати розрахунки",
   "permFinancialTopupApprove": "Затвердження топ-ап",
   "permFinancialWalletManage": "Управління гаманцями",
   "permFinancialCollect": "Збір готівки",
@@ -4663,8 +4663,8 @@
     }
   },
   "permStateOn": "Увімкнено",
-  "permStateOff": "Відправлення",
-  "permStateOwnerOnly": "Власник тільки",
+  "permStateOff": "Вимкнено",
+  "permStateOwnerOnly": "Тільки власник",
   "permLockedReason": "Тільки власник облікового запису може змінити цей дозвіл.",
   "permSearchEmpty": "Немає дозволу на пошук.",
   "permConfirmTitle": "Подаруйте це дозвіл?",
@@ -4686,7 +4686,7 @@
     }
   },
   "permDifferentScope": "Цей дозвіл вже існує для цього адміністратора в різних областях. Зніміть його спочатку.",
-  "permStateOnOwnerOnly": "Для власника тільки",
+  "permStateOnOwnerOnly": "Увімкнено · тільки власник",
   "idVerificationTitle": "Перевірка посвідчення особи",
   "idVerificationNone": "Не подано",
   "idVerificationNoneSubtitle": "Візьміть фото вашого ідентифікатора і відправте його",
@@ -4987,7 +4987,7 @@
   "@insThereIsNoFreeBalance": {
     "description": "Insurance wallets and platform switches"
   },
-  "insYouAlreadyHaveASettlement": "Ви вже маєте запит на поселення під рецензією.",
+  "insYouAlreadyHaveASettlement": "У вас уже є запит на розрахунок на розгляді.",
   "@insYouAlreadyHaveASettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5119,7 +5119,7 @@
   "@insTopUpRejected": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequests": "Розрахункові запити",
+  "insSettlementRequests": "Запити на розрахунок",
   "@insSettlementRequests": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5135,7 +5135,7 @@
       }
     }
   },
-  "insApproveSettlement": "Затвердження поселення",
+  "insApproveSettlement": "Затвердити розрахунок",
   "@insApproveSettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5143,11 +5143,11 @@
   "@insTransferTimeForExampleToday": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementApproved": "Поселення затверджено.",
+  "insSettlementApproved": "Розрахунок затверджено.",
   "@insSettlementApproved": {
     "description": "Insurance wallets and platform switches"
   },
-  "insPostponeSettlement": "Поштове поселення",
+  "insPostponeSettlement": "Відкласти розрахунок",
   "@insPostponeSettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5155,7 +5155,7 @@
   "@insReasonForPostponing": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementPostponed": "Поселення перенесено.",
+  "insSettlementPostponed": "Розрахунок відкладено.",
   "@insSettlementPostponed": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5302,7 +5302,7 @@
   "@insTheTopUpRequestWas": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequestTitle": "Вимоги до оформлення",
+  "insSettlementRequestTitle": "Запит на розрахунок",
   "@insSettlementRequestTitle": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5352,7 +5352,7 @@
   "@insFinalConfirmation": {
     "description": "Insurance wallets and platform switches"
   },
-  "insYouAreAskingToSettle": "Ви просите розрахуватися за {p1}. Після переказу у вас є пільговий період для повторного поповнення, інакше обліковий запис зупиниться.",
+  "insYouAreAskingToSettle": "Ви просите розрахунок {p1}. Після переказу у вас є пільговий період для повторного поповнення, інакше обліковий запис зупиниться.",
   "@insYouAreAskingToSettle": {
     "description": "Insurance wallets and platform switches",
     "placeholders": {
@@ -5361,7 +5361,7 @@
       }
     }
   },
-  "insTheSettlementRequestWasSent": "Заява про поселення відправлено. Ви можете редагувати кількість протягом півгодини.",
+  "insTheSettlementRequestWasSent": "Запит на розрахунок надіслано. Номер можна змінити протягом пів години.",
   "@insTheSettlementRequestWasSent": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5432,7 +5432,7 @@
   "@insBelowMinimumMerchant": {
     "description": "Insurance wallets and platform switches"
   },
-  "insAfterTheLastSettlementThe": "Після останнього поселення пропущений верхній період благодатного періоду. До мінімуму.",
+  "insAfterTheLastSettlementThe": "Після останнього розрахунку пільговий період поповнення минув. Поповніть до мінімуму.",
   "@insAfterTheLastSettlementThe": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5481,15 +5481,15 @@
   "@insWithdrawBalance": {
     "description": "Insurance wallets and platform switches"
   },
-  "insYouCanRequestASettlement": "Ви можете замовити поселення вашого безкоштовного балансу. Власник перевіряє його і встановлює час передачі.",
+  "insYouCanRequestASettlement": "Ви можете запросити розрахунок вільного балансу. Власник розглядає його і встановлює час переказу.",
   "@insYouCanRequestASettlement": {
     "description": "Insurance wallets and platform switches"
   },
-  "insRequestASettlement": "Запит на поселення",
+  "insRequestASettlement": "Запросити розрахунок",
   "@insRequestASettlement": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequestAmount": "Вимоги до оформлення {p1}",
+  "insSettlementRequestAmount": "Запит на розрахунок {p1}",
   "@insSettlementRequestAmount": {
     "description": "Insurance wallets and platform switches",
     "placeholders": {

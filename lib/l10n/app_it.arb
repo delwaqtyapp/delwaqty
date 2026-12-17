@@ -67,7 +67,7 @@
       }
     }
   },
-  "merchantDeliveryPolicyMinutes": "min min min",
+  "merchantDeliveryPolicyMinutes": "min",
   "merchantDeliveryPolicyReasonOptional": "Facoltativo",
   "cancel": "Annulla",
   "delete": "Elimina",
@@ -223,7 +223,7 @@
   "total": "Totale",
   "estimatedTime": "Tempo stimato",
   "estimatedArrival": "Arrivo stimato",
-  "minutes": "min min min",
+  "minutes": "min",
   "orderStatus": "Stato dell'ordine",
   "deliveryStatus": "Stato di consegna",
   "driverAssignedPending": "Autista sarà assegnato presto",
@@ -390,7 +390,7 @@
       }
     }
   },
-  "homeDistanceMeters": "{m} m m m m",
+  "homeDistanceMeters": "{m} m",
   "@homeDistanceMeters": {
     "placeholders": {
       "m": {
@@ -474,7 +474,7 @@
   "distanceAway": "via via via",
   "km": "km",
   "prepTime": "Tempo di preparazione",
-  "avgPrepTime": "Avg. {minutes} min min min",
+  "avgPrepTime": "Media {minutes} min",
   "opensAt": "Apre a {time}",
   "closesAt": "Chiude a {time}",
   "closedToday": "Chiuso oggi",
@@ -494,7 +494,7 @@
   "specialRequests": "Richieste speciali",
   "specialRequestsHint": "Qualche esigenza alimentare o preferenze per i posti a sedere?",
   "duration": "Durata",
-  "minutesValue": "{value} min min min",
+  "minutesValue": "{value} min",
   "myReservations": "Le mie prenotazioni",
   "noReservations": "Nessuna prenotazione",
   "noReservationsMessage": "Prenota un tavolo al tuo ristorante preferito.",
@@ -507,14 +507,14 @@
   "useOffer": "Utilizzo dell'offerta",
   "offerExpired": "L'offerta scaduta",
   "automaticOffers": "Offerte auto-applied",
-  "percentageOff": "{value}% in %",
-  "fixedOff": "{amount} {currency} Fuori di qui",
+  "percentageOff": "{value}% di sconto",
+  "fixedOff": "{amount} {currency} di sconto",
   "deliveryZones": "Zone di consegna",
   "deliveryAvailableFeeAtCheckout": "La consegna è disponibile per questo negozio — la tassa di consegna e il tempo sono mostrati al momento del checkout",
   "deliversTo": "Forniture a",
   "zoneDeliveryFee": "Consegna: {fee} {currency}",
   "zoneMinOrder": "Min. ordine: {amount} {currency}",
-  "estimatedDeliveryTime": "- Sì.{minutes} min min min",
+  "estimatedDeliveryTime": "~{minutes} min",
   "chooseOptions": "Scegli le opzioni",
   "requiredOption": "Obbligo",
   "optionalOption": "Facoltativo",
@@ -637,7 +637,7 @@
   "productDeleted": "Prodotto cancellato",
   "reservationDetails": "Informazioni sulla prenotazione",
   "partyOf": "Partito di {count}",
-  "atTime": "a) {time}",
+  "atTime": "alle {time}",
   "onDate": "su {date}",
   "table": "Tabella {number}",
   "seatInfo": "Informazioni sul soggiorno",
@@ -671,7 +671,7 @@
   "addOns": "Extra",
   "orderCompletedTitle": "Ordine posto!",
   "orderCompletedMessage": "Il vostro ordine è stato effettuato con successo. Puoi rintracciarlo in tempo reale.",
-  "estimatedArrivalTime": "Arrivo previsto: {minutes} min min min",
+  "estimatedArrivalTime": "Arrivo previsto: {minutes} min",
   "glassCardLabel": "Carta di vetro",
   "skeletonLoading": "Caricamento...",
   "menuCategories": "Categorie",
@@ -834,7 +834,7 @@
   "driverOnTheWay": "Il conducente sta arrivando.",
   "driverArrived": "Il tuo autista è arrivato",
   "distanceLabel": "Distanza",
-  "minutesShort": "min min min",
+  "minutesShort": "min",
   "kmShort": "km",
   "savedPlaces": "Luoghi salvati",
   "addHome": "Aggiungi a casa",
@@ -858,9 +858,9 @@
   "fileComplaint": "Compilare un reclamo",
   "support": "Assistenza",
   "favoriteDrivers": "Driver preferiti",
-  "daysAgo": "{count}#",
-  "hoursAgo": "{count}# E' vero #",
-  "minutesAgo": "{count}m'importa",
+  "daysAgo": "{count} g fa",
+  "hoursAgo": "{count} h fa",
+  "minutesAgo": "{count} min fa",
   "weekdayMon": "Lun",
   "weekdayTue": "Mar",
   "weekdayWed": "Mer",
@@ -885,7 +885,7 @@
   "driversNearby": "{count} piloti nelle vicinanze",
   "yourDriver": "Il tuo autista",
   "vehicleDetails": "Dettagli del veicolo",
-  "arrivesInMinutes": "Arriva in {minutes} min min min",
+  "arrivesInMinutes": "Arriva tra {minutes} min",
   "loadingMap": "Caricamento della mappa...",
   "seatsAndBags": "{seats} sedili, {bags} sacchetti",
   "seatsOnly": "{seats} sedili",
@@ -988,7 +988,7 @@
   "documentRejected": "Rifiutato",
   "noDocuments": "Nessun documento caricato ancora",
   "replaceDocument": "Sostituisci documento",
-  "expiresOn": "Scadenze su",
+  "expiresOn": "Scade il",
   "rejectionReason": "Motivo di iniezione",
   "walletBreakdown": "Ripartizione del portafoglio",
   "bonusBalance": "Bonus",
@@ -1538,7 +1538,7 @@
   "searchInMerchant": "Ricerca in: {name}...",
   "showingNProducts": "Mostrare {count} Articolo",
   "noResultsInMerchant": "Nessun risultato trovato",
-  "discountPercent": "{percent}% in %",
+  "discountPercent": "{percent}% di sconto",
   "platformCredit": "Delwaqty regalo regalo",
   "platformCreditAutoApplied": "Hai un regalo Delwaqty di {amount} EGP. Viene detratto automaticamente da questo ordine.",
   "mostOrdered": "Più ordinato",
@@ -1811,7 +1811,7 @@
   "noOperationalAlerts": "Nessun avviso",
   "platformHealthy": "La piattaforma funziona normalmente",
   "allGovernorates": "Tutti i governatorati",
-  "weeksAgo": "#",
+  "weeksAgo": "sett. fa",
   "recentActivityTitle": "Attività recenti",
   "memberNotFound": "Iscritto non trovato",
   "memberNotFoundMessage": "Questo membro non esiste o non ha accesso.",
@@ -1925,9 +1925,9 @@
   "noCriticalAlerts": "Nessuna segnalazione critica",
   "noCriticalIssues": "Nessun problema critico richiede un intervento",
   "timeNow": "Ora.",
-  "sinceMinutes": "Da allora {count} min min min",
-  "sinceHours": "Da allora {count} h",
-  "sinceDays": "Da allora {count} D",
+  "sinceMinutes": "Da {count} min",
+  "sinceHours": "Da {count} h",
+  "sinceDays": "Da {count} g",
   "driversSection": "Corrieri",
   "totalDrivers": "Totale driver",
   "verifiedStat": "Verificato",
@@ -1967,7 +1967,7 @@
   "restore": "Ripristino",
   "submitted": "Inviato",
   "activeStat": "Attivo",
-  "expiresIn": "scadute {expiry}",
+  "expiresIn": "scade {expiry}",
   "onlineStat": "Online Online",
   "pendingStat": "Finanziamenti",
   "unverified": "Non verificato",
@@ -2416,17 +2416,17 @@
   "orderNotFound": "Ordine non trovato",
   "items": "Articoli",
   "fare": "Tariffe tariffarie",
-  "expectedMinutes": "{minutes} min min min",
+  "expectedMinutes": "{minutes} min",
   "expectedKm": "{km} km",
   "selectServiceProvider": "Scegli un mercante",
   "noProvidersDescription": "Non sono stati trovati venditori per questa categoria.",
   "bookingDateTime": "Data e ora di prenotazione",
   "problemDescriptionHint": "Descrivi il problema in dettaglio...",
   "additionalNotes": "Note aggiuntive (opzionale)",
-  "submitSettlement": "Inviare Settlement",
+  "submitSettlement": "Invia liquidazione",
   "instapay": "InstaPay",
-  "settlementSubmitted": "Settlement presentato",
-  "settlements": "Settlement",
+  "settlementSubmitted": "Liquidazione inviata",
+  "settlements": "Liquidazioni",
   "addPlatformReceivingAccount": "Aggiungere il conto di ricezione della piattaforma",
   "receivingAccountAdded": "Conto di ricezione aggiunto",
   "addReceivingWallet": "Aggiungi Ricezione Wallet",
@@ -2435,14 +2435,14 @@
   "globalFinancialAudit": "Audit finanziario globale",
   "byRegion": "Per regione",
   "recentCollections": "Collezioni recenti",
-  "recentSettlements": "Ultimi insediamenti",
+  "recentSettlements": "Liquidazioni recenti",
   "graceLimitUpdated": "Limite di grazia aggiornato",
   "graceManagement": "Gestione della grazia",
   "fetch": "Scambio",
   "updateGraceLimit": "Aggiornamento del limite di grazia",
   "regionalCollections": "Collezioni regionali",
-  "settlementApproved": "Approvazione del regolamento",
-  "settlementRejected": "Settlement respinta",
+  "settlementApproved": "Liquidazione approvata",
+  "settlementRejected": "Liquidazione respinta",
   "confirmApprove": "Approvo",
   "confirmReject": "Rifiuta",
   "areYouSure": "Sei sicuro?",
@@ -2451,7 +2451,7 @@
   "rejectReason": "Motivo di iniezione",
   "reviewedByAdmin": "Recensione scritta da admin",
   "topupConfirmBody": "Approva il top-up di {amount} {symbol}? Sarà accreditato immediatamente al portafoglio membro.",
-  "approveConfirmBody": "Approva questo accordo? L'importo verrà rilasciato.",
+  "approveConfirmBody": "Approvare questa liquidazione? L'importo verrà rilasciato.",
   "rejectConfirmBody": "Rifiutare questo accordo? Questo non può essere annullato da questo schermo.",
   "approveDeletionTitle": "Cancellazione dell'account?",
   "approveDeletionBody": "Questo elimina definitivamente l'account membro e i suoi dati. Non può essere annullata.",
@@ -2482,8 +2482,8 @@
   "adminTotalOrders": "Ordini totali",
   "adminActiveDrivers": "Driver attivi",
   "adminServiceBookings": "Prenotazioni di servizio",
-  "noSettlementsYet": "Non ci sono ancora insediamenti.",
-  "submitSettlementHint": "Inserire un regolamento per spostare i fondi raccolti.",
+  "noSettlementsYet": "Nessuna liquidazione finora.",
+  "submitSettlementHint": "Invia una liquidazione per spostare i fondi raccolti.",
   "lookupAccount": "Account di ricerca",
   "noGraceAccount": "Nessun conto",
   "graceAccountHint": "Inserisci un account valido UUID per gestire il suo limite di grazia.",
@@ -2598,7 +2598,7 @@
   "dropoffPointLabel": "Punto di goccia (Customer)",
   "orderItemsSummary": "Articoli d'ordine",
   "deliveryNotesLabel": "Note di consegna",
-  "estimatedMinutesValue": "{minutes} min min min",
+  "estimatedMinutesValue": "{minutes} min",
   "@estimatedMinutesValue": {
     "placeholders": {
       "minutes": {
@@ -2704,7 +2704,7 @@
   "ownerAllModesUnlocked": "Accesso proprietario: Tutti i verticali di servizio sbloccati",
   "multiServiceRequestsTitle": "Richieste di espansione multi-servizio",
   "noMultiServiceRequests": "Nessuna richiesta multi-servizio in sospeso",
-  "minutesAgoShort": "{minutes}m m m m",
+  "minutesAgoShort": "{minutes} min",
   "@minutesAgoShort": {
     "placeholders": {
       "minutes": {
@@ -2720,7 +2720,7 @@
       }
     }
   },
-  "daysAgoShort": "{days}D",
+  "daysAgoShort": "{days} g",
   "@daysAgoShort": {
     "placeholders": {
       "days": {
@@ -3035,21 +3035,21 @@
       "km": {}
     }
   },
-  "minutesAway": "{minutes} min min min",
+  "minutesAway": "{minutes} min",
   "@minutesAway": {
     "description": "Drive time",
     "placeholders": {
       "minutes": {}
     }
   },
-  "sinceMinutesAgo": "{minutes} minaccioso",
+  "sinceMinutesAgo": "{minutes} min fa",
   "@sinceMinutesAgo": {
     "description": "Elapsed time in minutes",
     "placeholders": {
       "minutes": {}
     }
   },
-  "sinceHoursAgo": "{hours} # E' vero #",
+  "sinceHoursAgo": "{hours} h fa",
   "@sinceHoursAgo": {
     "description": "Elapsed time in hours",
     "placeholders": {
@@ -3450,7 +3450,7 @@
   "@cashCollectedTitle": {
     "description": "تأكيد التحصيل"
   },
-  "cashCollectedBody": "Collezionato {amount}. Si mostra nel vostro insediamento.",
+  "cashCollectedBody": "Raccolti {amount}. Appare nella tua liquidazione.",
   "@cashCollectedBody": {
     "description": "تأكيد تفاصيل التحصيل",
     "placeholders": {
@@ -3503,13 +3503,13 @@
   "failed": "Sfigato",
   "reconciliation": "Riconciliazione",
   "totalCollected": "Totale raccolto",
-  "approvedSettlements": "Settlement approvati",
+  "approvedSettlements": "Liquidazioni approvate",
   "closingOutstanding": "Chiusura eccezionale",
   "collectionLedger": "Collezione Ledger",
   "noCollections": "Nessuna raccolta",
   "noCollectionsYet": "Non hanno ancora ricevuto top-up in questa regione.",
   "platformCollectionsAllRegions": "Collezioni di Piattaforma (tutte le regioni)",
-  "platformSettlementsAllRegions": "Settlements Piattaforma (tutte le regioni)",
+  "platformSettlementsAllRegions": "Liquidazioni piattaforma (tutte le regioni)",
   "graceLimitLabel": "Limite",
   "graceUsedLabel": "Usato",
   "graceRemainingLabel": "Rimanere",
@@ -3552,7 +3552,7 @@
   "cashierLicenseIssueFailed": "Non poteva emettere la licenza. Riprova.",
   "cashierLicenseInvalidDays": "I giorni devono essere tra 1 e 400.",
   "cashierLicenseNeverExpires": "Non scade mai",
-  "cashierLicenseExpiresOn": "Scadenze {date}",
+  "cashierLicenseExpiresOn": "Scade il {date}",
   "@cashierLicenseExpiresOn": {
     "placeholders": {
       "date": {
@@ -4306,7 +4306,7 @@
   "directRemoveHelp": "Gli ordini esistenti mantengono i loro dati di ricezione originali.",
   "directDues": "Spese di consegna dovute",
   "directDuesHelp": "Spese di consegna complete per gli ordini di trasferimento diretto completati. Segnare un pagamento non si risolve fino a quando il proprietario conferma. Ultimi 200 voci.",
-  "directDuesEmpty": "Nessun costo di consegna deve ancora",
+  "directDuesEmpty": "Nessuna spesa di consegna dovuta finora",
   "directDueOpen": "Pagamento dovuto",
   "directDueMarked": "Attendere la conferma del proprietario",
   "directDueSettled": "Liquidato",
@@ -4348,7 +4348,7 @@
   "directFeeBounds": "La tassa di consegna è al di fuori dei limiti del proprietario. Chiedi supporto per la gamma consentita.",
   "directNoDriver": "Un autista deve essere assegnato prima di proporre una tassa.",
   "directLimitsMissing": "Il proprietario non ha ancora stabilito i limiti delle spese di consegna.",
-  "directExpiresIn": "Scadenze in {time} min min min",
+  "directExpiresIn": "Scade tra {time} min",
   "@directExpiresIn": {
     "placeholders": {
       "time": {
@@ -4366,7 +4366,7 @@
   },
   "directTimeExpired": "Scomparso. Refresh per l'ultimo stato.",
   "directDriverOffer": "Il negozio offre questa tassa di consegna",
-  "directDuesShort": "Le tasse devono",
+  "directDuesShort": "Spese dovute",
   "directCustomerExplain": "Si paga il negozio direttamente dopo aver accettato la tassa di consegna e totale. Nessun denaro viene trasferito automaticamente.",
   "directOffersShort": "Offerte di consegna",
   "podTitle": "Prova di consegna",
@@ -4591,7 +4591,7 @@
   "permOfferApprove": "Offerte di Approve",
   "permOfferPublish": "Offerte editoriali",
   "permFinancialView": "Vedere le schermate di denaro",
-  "permFinancialSettlementApprove": "Approvi gli insediamenti",
+  "permFinancialSettlementApprove": "Approva liquidazioni",
   "permFinancialTopupApprove": "Approvo top-up",
   "permFinancialWalletManage": "Gestione dei portafogli",
   "permFinancialCollect": "Raccogliere denaro",
@@ -4662,8 +4662,8 @@
       }
     }
   },
-  "permStateOn": "Su",
-  "permStateOff": "Fuori!",
+  "permStateOn": "Attivo",
+  "permStateOff": "Disattivo",
   "permStateOwnerOnly": "Solo proprietario",
   "permLockedReason": "Solo il proprietario dell'account può cambiare questa autorizzazione.",
   "permSearchEmpty": "Nessuna autorizzazione corrisponde alla tua ricerca.",
@@ -4686,7 +4686,7 @@
     }
   },
   "permDifferentScope": "Questo permesso esiste già per questo amministratore in un'area diversa. Toglila prima.",
-  "permStateOnOwnerOnly": "Su · proprietario solo",
+  "permStateOnOwnerOnly": "Attivo · solo proprietario",
   "idVerificationTitle": "Verifica ID",
   "idVerificationNone": "Non presentato",
   "idVerificationNoneSubtitle": "Fai una foto del tuo ID e invialo",
@@ -4925,7 +4925,7 @@
   "backgroundCheckNote": "Nota",
   "backgroundNoteMissing": "Una nota è richiesta per un controllo di sfondo",
   "rejectReasonMissing": "Un motivo è tenuto a rifiutare",
-  "insuranceExpires": "Scadenze",
+  "insuranceExpires": "Scade",
   "insuranceExpired": "Assicurazione scaduta",
   "readyToApproveHint": "La domanda manca documenti richiesti",
   "activeVehicleRequired": "È necessario un veicolo attivo",
@@ -4987,7 +4987,7 @@
   "@insThereIsNoFreeBalance": {
     "description": "Insurance wallets and platform switches"
   },
-  "insYouAlreadyHaveASettlement": "Hai già una richiesta di regolamento in esame.",
+  "insYouAlreadyHaveASettlement": "Hai già una richiesta di liquidazione in esame.",
   "@insYouAlreadyHaveASettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5119,7 +5119,7 @@
   "@insTopUpRejected": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequests": "Richiesta di regolamento",
+  "insSettlementRequests": "Richieste di liquidazione",
   "@insSettlementRequests": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5135,7 +5135,7 @@
       }
     }
   },
-  "insApproveSettlement": "insediamento approssimativo",
+  "insApproveSettlement": "Approva liquidazione",
   "@insApproveSettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5143,11 +5143,11 @@
   "@insTransferTimeForExampleToday": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementApproved": "Approvazione del regolamento.",
+  "insSettlementApproved": "Liquidazione approvata.",
   "@insSettlementApproved": {
     "description": "Insurance wallets and platform switches"
   },
-  "insPostponeSettlement": "Postposta di regolamento",
+  "insPostponeSettlement": "Rinvia liquidazione",
   "@insPostponeSettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5155,7 +5155,7 @@
   "@insReasonForPostponing": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementPostponed": "Settlement rinviato.",
+  "insSettlementPostponed": "Liquidazione rinviata.",
   "@insSettlementPostponed": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5302,7 +5302,7 @@
   "@insTheTopUpRequestWas": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequestTitle": "Richiesta di regolamento",
+  "insSettlementRequestTitle": "Richiesta di liquidazione",
   "@insSettlementRequestTitle": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5352,7 +5352,7 @@
   "@insFinalConfirmation": {
     "description": "Insurance wallets and platform switches"
   },
-  "insYouAreAskingToSettle": "Stai chiedendo di accontentarti. {p1}. Dopo il trasferimento si dispone di un periodo di grazia per salire di nuovo, altrimenti il conto si ferma.",
+  "insYouAreAskingToSettle": "Stai chiedendo la liquidazione di {p1}. Dopo il trasferimento hai un periodo di grazia per ricaricare, altrimenti il conto si ferma.",
   "@insYouAreAskingToSettle": {
     "description": "Insurance wallets and platform switches",
     "placeholders": {
@@ -5361,7 +5361,7 @@
       }
     }
   },
-  "insTheSettlementRequestWasSent": "La richiesta di insediamento è stata inviata. È possibile modificare il numero entro mezz'ora.",
+  "insTheSettlementRequestWasSent": "La richiesta di liquidazione è stata inviata. Puoi modificare il numero entro mezz'ora.",
   "@insTheSettlementRequestWasSent": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5432,7 +5432,7 @@
   "@insBelowMinimumMerchant": {
     "description": "Insurance wallets and platform switches"
   },
-  "insAfterTheLastSettlementThe": "Dopo l'ultimo insediamento il periodo di grazia superiore è passato. Al massimo fino al minimo.",
+  "insAfterTheLastSettlementThe": "Dopo l'ultima liquidazione il periodo di grazia per la ricarica è scaduto. Ricarica fino al minimo.",
   "@insAfterTheLastSettlementThe": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5481,15 +5481,15 @@
   "@insWithdrawBalance": {
     "description": "Insurance wallets and platform switches"
   },
-  "insYouCanRequestASettlement": "È possibile richiedere un regolamento del vostro saldo libero. Il proprietario lo valuta e imposta il tempo di trasferimento.",
+  "insYouCanRequestASettlement": "Puoi richiedere la liquidazione del tuo saldo libero. Il proprietario la esamina e imposta l’orario del trasferimento.",
   "@insYouCanRequestASettlement": {
     "description": "Insurance wallets and platform switches"
   },
-  "insRequestASettlement": "Richiedi un regolamento",
+  "insRequestASettlement": "Richiedi una liquidazione",
   "@insRequestASettlement": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequestAmount": "Richiesta di regolamento {p1}",
+  "insSettlementRequestAmount": "Richiesta di liquidazione {p1}",
   "@insSettlementRequestAmount": {
     "description": "Insurance wallets and platform switches",
     "placeholders": {
@@ -6100,7 +6100,7 @@
       }
     }
   },
-  "pharmacyLicenseExpiresOn": "Scadenze {date}",
+  "pharmacyLicenseExpiresOn": "Scade il {date}",
   "@pharmacyLicenseExpiresOn": {
     "placeholders": {
       "date": {
@@ -6311,7 +6311,7 @@
       }
     }
   },
-  "adminMpEvidenceDistanceM": "{value} m m m m",
+  "adminMpEvidenceDistanceM": "{value} m",
   "@adminMpEvidenceDistanceM": {
     "placeholders": {
       "value": {

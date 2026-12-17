@@ -11,10 +11,12 @@ import 'dart:ui';
 ///    code that is not supported (a removed language, a corrupt value) is
 ///    ignored as if it were absent.
 /// 2. The phone's ordered locale list ([deviceLocales]): the first entry
-///    that matches a supported language wins, by language + script/region
-///    first and by language code second (ru-RU -> ru, ar-EG -> ar). A
-///    later exact preference always beats an earlier family guess, so a
-///    phone set to [Bulgarian, English] gets English, not Russian.
+///    whose language code names a supported language wins (ru-RU -> ru,
+///    ar-EG -> ar). The supported set is bare language codes, so this
+///    pass matches on language code alone; script only enters in the
+///    family table below (Serbian Latin). A later exact preference
+///    always beats an earlier family guess, so a phone set to
+///    [Bulgarian, English] gets English, not Russian.
 /// 3. An explicit family/script table for unsupported languages: an
 ///    unsupported Cyrillic language resolves to Russian, an unsupported
 ///    Arabic-script language to Arabic, an unsupported Germanic Latin
@@ -215,9 +217,9 @@ DynamicLocaleResolution resolveDynamicLocale({
     }
   }
 
-  // Pass 1: direct matches across the whole ordered list. A language +
-  // script/region exact match and a plain language-code match both land
-  // here; walking the full list before any family guess means the
+  // Pass 1: direct language-code matches across the whole ordered list
+  // (the supported set is bare codes, so region/script do not narrow
+  // this pass). Walking the full list before any family guess means the
   // user's own later preference beats our earlier inference.
   for (final device in deviceLocales) {
     final code = normalizeLanguageCode(device.languageCode);

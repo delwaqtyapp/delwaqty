@@ -637,7 +637,7 @@
   "productDeleted": "Produkt usunięty",
   "reservationDetails": "Szczegółowe informacje dotyczące rezerwacji",
   "partyOf": "Strona {count}",
-  "atTime": "at {time}",
+  "atTime": "o {time}",
   "onDate": "dnia {date}",
   "table": "Tabela {number}",
   "seatInfo": "Uszczelnienie informacji",
@@ -657,7 +657,7 @@
   "perGuest": "za gościa",
   "myFavorites": "Moje ulubione",
   "favoriteMerchants": "Sprzedawcy",
-  "favoriteProviders": "( Dz.U. L 298 z 26.10.2012, s. 1 )",
+  "favoriteProviders": "Sprzedawcy (usługi)",
   "favoriteProducts": "Produkty",
   "noFavorites": "Jeszcze żadnych ulubionych.",
   "noFavoritesMessage": "Stuknij ikonę serca na każdym kupcu lub produkcie, aby zapisać ją tutaj.",
@@ -1440,7 +1440,7 @@
   "chatOriginCustomer": "Od klienta",
   "chatOriginDriver": "Od dostawy",
   "chatOriginAdmin": "Od zarządzania",
-  "chatOriginProvider": "( Dz.U. L 298 z 26.10.2012, s. 1 ).",
+  "chatOriginProvider": "Sprzedawca (usługi)",
   "originTag": "Otwarte przez",
   "noSupportRooms": "Brak czatów wsparcia",
   "startSupportChatDescription": "Rozpocząć rozmowę z zespołem wsparcia.",
@@ -1721,7 +1721,7 @@
   "commissionServiceTypeRide": "Jazda",
   "commissionServiceCategoryGroup": "Kategorie usług",
   "commissionChange": "Zmiana stopy procentowej",
-  "commissionNewRate": "Nowa stopa oprocentowania )",
+  "commissionNewRate": "Nowa stawka (%)",
   "commissionRateHint": "Stawka od 0 do 50",
   "commissionSave": "Zapisz stawkę",
   "commissionRateUpdated": "Aktualizacja stawki Prowizji",
@@ -1932,7 +1932,7 @@
   "totalDrivers": "Kierowcy ogółem",
   "verifiedStat": "Zweryfikowane",
   "deliveryPerformance": "Wydajność dostawy",
-  "driverEarnings": "Zasiłki dla kierowców",
+  "driverEarnings": "Zarobki kierowcy",
   "withdrawalsSection": "Wypłaty",
   "pendingWithdrawalsCount": "{count} w oczekiwaniu na wycofanie",
   "paidWithdrawalsCount": "{count} wypłacone wypłaty",
@@ -2259,7 +2259,7 @@
   "accountId": "Identyfikator rachunku",
   "accountType": "Rodzaj rachunku",
   "provider": "Sprzedawca",
-  "providerAdminLabel": "( Dz.U. L 298 z 26.10.2012, s. 1 ).",
+  "providerAdminLabel": "Sprzedawca (usługi)",
   "@providerAdminLabel": {
     "description": "Admin-only label for the service provider role, distinct from merchant."
   },
@@ -2423,9 +2423,9 @@
   "bookingDateTime": "Data i godzina rezerwacji",
   "problemDescriptionHint": "Opisz problem szczegółowo...",
   "additionalNotes": "Dodatkowe uwagi",
-  "submitSettlement": "Prześlij rozrachunek",
+  "submitSettlement": "Prześlij rozliczenie",
   "instapay": "InstaPay",
-  "settlementSubmitted": "Przekazane rozliczenie",
+  "settlementSubmitted": "Rozliczenie przesłane",
   "settlements": "Rozliczenia",
   "addPlatformReceivingAccount": "Dodaj konto odbiorcze platformy",
   "receivingAccountAdded": "Dodano rachunek otrzymujący",
@@ -2441,8 +2441,8 @@
   "fetch": "Pobierz",
   "updateGraceLimit": "Aktualizuj limit Grace",
   "regionalCollections": "Zbiory regionalne",
-  "settlementApproved": "Zatwierdzone rozliczenie",
-  "settlementRejected": "Odrzucone rozliczenie",
+  "settlementApproved": "Rozliczenie zatwierdzone",
+  "settlementRejected": "Rozliczenie odrzucone",
   "confirmApprove": "Zatwierdzenie",
   "confirmReject": "Odrzuć",
   "areYouSure": "Jesteś pewien?",
@@ -2451,7 +2451,7 @@
   "rejectReason": "Powód odrzucenia",
   "reviewedByAdmin": "Przegląd dokonany przez admin",
   "topupConfirmBody": "Zatwierdzenie uzupełnienia {amount} {symbol}? Zostanie on natychmiast zapisany do portfela członkowskiego.",
-  "approveConfirmBody": "Zatwierdzić to osiedle? Kwota zostanie uwolniona.",
+  "approveConfirmBody": "Zatwierdzić to rozliczenie? Kwota zostanie wypłacona.",
   "rejectConfirmBody": "Odrzucenie tej ugody? Nie można tego cofnąć z tego scenariusza.",
   "approveDeletionTitle": "Zatwierdzić usunięcie konta?",
   "approveDeletionBody": "To na stałe usuwa konto członka i jego dane. To nie może być oddane.",
@@ -2482,8 +2482,8 @@
   "adminTotalOrders": "Zamówienia ogółem",
   "adminActiveDrivers": "Aktywne sterowniki",
   "adminServiceBookings": "Rezerwacje usług",
-  "noSettlementsYet": "Jeszcze nie ma osadnictwa.",
-  "submitSettlementHint": "Prześlij ugodę, aby przenieść zgromadzone fundusze.",
+  "noSettlementsYet": "Brak rozliczeń.",
+  "submitSettlementHint": "Prześlij rozliczenie, aby przenieść zebrane środki.",
   "lookupAccount": "Konto wyszukiwania",
   "noGraceAccount": "Brak konta",
   "graceAccountHint": "Wpisz poprawny UUID konta, aby zarządzać limitem gracji.",
@@ -2501,7 +2501,7 @@
   "rejectTopUpReasonHint": "Wymagana przyczyna )",
   "adminLabel": "Admin",
   "noTopUpRequestsScope": "Nie ma żadnych dodatkowych żądań w tym zakresie.",
-  "settlementsGraceLimit": "Nowa granica graniczna",
+  "settlementsGraceLimit": "Nowy limit karencji",
   "settlementsGraceLimitHint": "0, 1, 2, 3, 4, 5, 6, 10...",
   "adminOwnerGlobalAudit": "Właściciel Globalny Audyt",
   "chatPermissionsShort": "Dostęp do czatu",
@@ -2804,7 +2804,7 @@
   "specificGovernorate": "Specyficzny gubernator",
   "bannerTitleAr": "Tytuł: Azerbejdżan )",
   "bannerTitleEn": "Tytuł: angielski )",
-  "bannerSubtitleAr": "Data urodzenia: 21.3.1956",
+  "bannerSubtitleAr": "Podtytuł (arabski)",
   "bannerSubtitleEn": "Napisy angielskie )",
   "selectBannerImage": "Wybierz obrazek bannera",
   "submitForApproval": "Przedstawienie do homologacji",
@@ -3181,7 +3181,7 @@
   "@merchantPriceHelper": {
     "description": "Merchant product form: what the price includes"
   },
-  "merchantPriceHelperLive": "To jest cena, którą klient płaci. Prowizja jest {rate}Rozstrzyganie, odliczane po dostarczeniu: za cenę 100 otrzymasz {net}.",
+  "merchantPriceHelperLive": "To jest cena, którą płaci klient. Prowizja wynosi {rate}%, odliczana po dostawie: za cenę 100 otrzymasz {net}.",
   "@merchantPriceHelperLive": {
     "description": "Merchant product form: price helper with the live commission rate and a net example for 100",
     "placeholders": {
@@ -3194,7 +3194,7 @@
     }
   },
   "merchantOrderGoods": "Towary",
-  "merchantOrderCommission": "Prowizja ({rate}( Dz.U. L 298 z 26.10.2012, s. 1 )",
+  "merchantOrderCommission": "Prowizja ({rate}%)",
   "merchantOrderNet": "Otrzymujesz",
   "@merchantOrderCommission": {
     "placeholders": {
@@ -3496,20 +3496,20 @@
   "whatsappOtpRateLimited": "Zbyt wiele żądań. Proszę spróbować później.",
   "whatsappNotConfigured": "WhatsApp weryfikacja nie jest jeszcze dostępna. Nadal możesz się zapisać z Googleyem.",
   "approved": "Zatwierdzone",
-  "settled": "Ustalone",
+  "settled": "Rozliczone",
   "collected": "Kolekcjonowane",
   "outstanding": "Wybitne",
   "underReview": "W trakcie przeglądu",
   "failed": "Nieudany",
   "reconciliation": "Pojednanie",
   "totalCollected": "Zgromadzone ogółem",
-  "approvedSettlements": "Zatwierdzone ustalenia",
+  "approvedSettlements": "Zatwierdzone rozliczenia",
   "closingOutstanding": "Zamknięcie w trybie nadzwyczajnym",
   "collectionLedger": "Kolekcja Ledger",
   "noCollections": "Brak kolekcji",
   "noCollectionsYet": "Nie otrzymano jeszcze żadnych dodatków w tym regionie.",
   "platformCollectionsAllRegions": "Platforma Kolekcje dla wszystkich regionów )",
-  "platformSettlementsAllRegions": "Instalacje platformy dla wszystkich regionów )",
+  "platformSettlementsAllRegions": "Rozliczenia platformy (wszystkie regiony)",
   "graceLimitLabel": "Granica",
   "graceUsedLabel": "Używane",
   "graceRemainingLabel": "Pozostały",
@@ -3639,7 +3639,7 @@
   "returnAwaitingHandover": "Gotówka zostanie ci przekazana, kiedy zwrot zostanie odebrany.",
   "returnHanded": "Gotówka z powrotem.",
   "adminReturnKind": "Return accordcash )",
-  "adminRefundKind": "Refund Jugosławlette )",
+  "adminRefundKind": "Zwrot (portfel)",
   "adminReturnCondition": "Towary są w dobrym stanie",
   "adminReturnConditionRequired": "Potwierdź, że towary są w dobrym stanie pierwszy",
   "adminReturnFeeHint": "Opłata zwrotna za przesyłkę WKP )",
@@ -3794,7 +3794,7 @@
   "workRequestDocuments": "Dokumenty",
   "adminUrgentInbox": "Potrzebuje teraz uwagi.",
   "workRequestTypeMerchant": "Sprzedawca",
-  "workRequestTypeProvider": "( Dz.U. L 298 z 26.10.2012, s. 1 ).",
+  "workRequestTypeProvider": "Sprzedawca (usługi)",
   "workRequestTypeDriver": "Kurier dostawy",
   "workRequestIdCard": "Krajowe zdjęcie identyfikacyjne",
   "workRequestViewIdCard": "Zobacz krajowe zdjęcie ID",
@@ -4054,7 +4054,7 @@
   "adminDeliveryMsgLinkedToOrder": "Ta dostawa należy do sanitariusza. Zmień to z porządkiem.",
   "adminDeliveryMsgNotDelivery": "To nie jest wybawienie.",
   "adminDeliveryMsgProofRequired": "Dostawa potrzebuje zdjęcia dowodu lub najpierw zbierane pieniądze.",
-  "adminDeliveryMsgPaymentSettled": "Ta przesyłka jest już gotowa. Anuluj ją z zamówienia, żeby była nieskazitelna.",
+  "adminDeliveryMsgPaymentSettled": "Ta dostawa jest już opłacona. Anuluj ją z zamówienia, aby kwota została zwrócona.",
   "adminDeliveryMsgInCustody": "Towary są z kierowcą. To przypadek, a nie odwołanie.",
   "adminOrderMsgNotCancellable": "Zlecenie to nie może być już anulowane. d",
   "adminOrderMsgOutForDelivery": "Zamówienie jest na dostawę i nie może zostać anulowane. d",
@@ -4309,7 +4309,7 @@
   "directDuesEmpty": "Brak zaległych opłat za dostawę",
   "directDueOpen": "Płatność należna",
   "directDueMarked": "Czekając na potwierdzenie właściciela",
-  "directDueSettled": "Ustalone",
+  "directDueSettled": "Rozliczone",
   "directDueWaived": "Umorzono",
   "directDisputed": "Przegląd właściciela",
   "directDueDate": "Termin płatności",
@@ -4407,7 +4407,7 @@
   "walletCompensations": "Wynagrodzenia",
   "walletPrepaidCredit": "Kredyt przedpłacony",
   "walletCredit": "Twoja zasługa",
-  "walletSettled": "Konto jest jasne.",
+  "walletSettled": "Brak zaległości",
   "walletStateGrace": "Zapłać w okresie karencji, aby kontynuować przyjmowanie zamówień.",
   "walletStateWarning": "Twój sklep wkrótce się zamknie, chyba że będziesz na górze.",
   "walletStateLocked": "Twój sklep jest zamknięty na nowe zamówienia, dopóki nie będziesz na szczycie. Rozkazy, które już są w toku, nadal będą kończyć się.",
@@ -4591,7 +4591,7 @@
   "permOfferApprove": "Zatwierdzenie ofert",
   "permOfferPublish": "Publikuj oferty",
   "permFinancialView": "Zobacz ekrany finansowe",
-  "permFinancialSettlementApprove": "Zatwierdzanie ugód",
+  "permFinancialSettlementApprove": "Zatwierdzaj rozliczenia",
   "permFinancialTopupApprove": "Zatwierdzanie uzupełnień",
   "permFinancialWalletManage": "Zarządzanie portfelami",
   "permFinancialCollect": "Zbieraj gotówkę",
@@ -4662,9 +4662,9 @@
       }
     }
   },
-  "permStateOn": "On",
+  "permStateOn": "Włączony",
   "permStateOff": "Wyłączony",
-  "permStateOwnerOnly": "Wyłącznie właściciel",
+  "permStateOwnerOnly": "Tylko właściciel",
   "permLockedReason": "Tylko właściciel konta może zmienić to pozwolenie.",
   "permSearchEmpty": "Żadne pozwolenie nie pasuje do twojego przeszukania.",
   "permConfirmTitle": "Dasz mi to pozwolenie?",
@@ -4686,7 +4686,7 @@
     }
   },
   "permDifferentScope": "Zezwolenie to istnieje już dla tego administratora w innym obszarze. Najpierw ją usuń.",
-  "permStateOnOwnerOnly": "Tylko na · właściciela",
+  "permStateOnOwnerOnly": "Włączony · tylko właściciel",
   "idVerificationTitle": "Weryfikacja tożsamości",
   "idVerificationNone": "Nieprzedłożone",
   "idVerificationNoneSubtitle": "Zrób zdjęcie swojego dowodu i wyślij go.",
@@ -4811,7 +4811,7 @@
   "@extraRoleDelivery": {
     "description": "Admin web roles and permissions page / extra roles card."
   },
-  "extraRoleProvider": "( Dz.U. L 298 z 26.10.2012, s. 1 ).",
+  "extraRoleProvider": "Sprzedawca (usługi)",
   "@extraRoleProvider": {
     "description": "Admin web roles and permissions page / extra roles card."
   },
@@ -4987,7 +4987,7 @@
   "@insThereIsNoFreeBalance": {
     "description": "Insurance wallets and platform switches"
   },
-  "insYouAlreadyHaveASettlement": "Masz już wniosek o ugodę pod przeglądem.",
+  "insYouAlreadyHaveASettlement": "Masz już wniosek o rozliczenie w trakcie przeglądu.",
   "@insYouAlreadyHaveASettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5119,7 +5119,7 @@
   "@insTopUpRejected": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequests": "Wnioski o rozrachunek",
+  "insSettlementRequests": "Wnioski o rozliczenie",
   "@insSettlementRequests": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5135,7 +5135,7 @@
       }
     }
   },
-  "insApproveSettlement": "Zatwierdzanie rozrachunku",
+  "insApproveSettlement": "Zatwierdź rozliczenie",
   "@insApproveSettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5143,11 +5143,11 @@
   "@insTransferTimeForExampleToday": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementApproved": "Uzgodniono ugodę.",
+  "insSettlementApproved": "Rozliczenie zatwierdzone.",
   "@insSettlementApproved": {
     "description": "Insurance wallets and platform switches"
   },
-  "insPostponeSettlement": "Rozliczenie odroczone",
+  "insPostponeSettlement": "Odrocz rozliczenie",
   "@insPostponeSettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5155,7 +5155,7 @@
   "@insReasonForPostponing": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementPostponed": "Odraczanie rozliczeń.",
+  "insSettlementPostponed": "Rozliczenie odroczone.",
   "@insSettlementPostponed": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5266,7 +5266,7 @@
   "@insRefundToACustomer": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlement": "Rozrachunek",
+  "insSettlement": "Rozliczenie",
   "@insSettlement": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5302,7 +5302,7 @@
   "@insTheTopUpRequestWas": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequestTitle": "Wniosek o rozrachunek",
+  "insSettlementRequestTitle": "Wniosek o rozliczenie",
   "@insSettlementRequestTitle": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5352,7 +5352,7 @@
   "@insFinalConfirmation": {
     "description": "Insurance wallets and platform switches"
   },
-  "insYouAreAskingToSettle": "Prosisz o ugodę. {p1}. Po transferze masz okres karencji, aby uzupełnić ponownie, w przeciwnym razie konto przestaje.",
+  "insYouAreAskingToSettle": "Prosisz o rozliczenie {p1}. Po przelewie masz okres karencji na ponowne doładowanie, w przeciwnym razie konto zostanie zatrzymane.",
   "@insYouAreAskingToSettle": {
     "description": "Insurance wallets and platform switches",
     "placeholders": {
@@ -5361,7 +5361,7 @@
       }
     }
   },
-  "insTheSettlementRequestWasSent": "Wniosek o ugodę został rozpatrzony. Możesz edytować numer w ciągu pół godziny.",
+  "insTheSettlementRequestWasSent": "Wniosek o rozliczenie został wysłany. Możesz edytować numer w ciągu pół godziny.",
   "@insTheSettlementRequestWasSent": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5432,7 +5432,7 @@
   "@insBelowMinimumMerchant": {
     "description": "Insurance wallets and platform switches"
   },
-  "insAfterTheLastSettlementThe": "Po ostatniej ugodzie okres karencji uzupełniającej, który upłynął. Dopełnij do minimum.",
+  "insAfterTheLastSettlementThe": "Po ostatnim rozliczeniu okres karencji na doładowanie minął. Doładuj do minimum.",
   "@insAfterTheLastSettlementThe": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5481,15 +5481,15 @@
   "@insWithdrawBalance": {
     "description": "Insurance wallets and platform switches"
   },
-  "insYouCanRequestASettlement": "Możesz poprosić o ugodę darmowego balansu. Właściciel dokonuje przeglądu i ustala czas transferu.",
+  "insYouCanRequestASettlement": "Możesz poprosić o rozliczenie wolnego salda. Właściciel je przegląda i ustala czas przelewu.",
   "@insYouCanRequestASettlement": {
     "description": "Insurance wallets and platform switches"
   },
-  "insRequestASettlement": "Wniosek o ugodę",
+  "insRequestASettlement": "Poproś o rozliczenie",
   "@insRequestASettlement": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSettlementRequestAmount": "Wniosek o rozrachunek {p1}",
+  "insSettlementRequestAmount": "Wniosek o rozliczenie {p1}",
   "@insSettlementRequestAmount": {
     "description": "Insurance wallets and platform switches",
     "placeholders": {

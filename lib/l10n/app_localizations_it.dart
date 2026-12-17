@@ -95,7 +95,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get findNearbyServices => 'Trova i servizi nelle vicinanze';
 
   @override
-  String get reviewAndConfirm => 'Recensione &amp; conferma';
+  String get reviewAndConfirm => 'Revisione e conferma';
 
   @override
   String get reviewSummaryHint =>
@@ -460,7 +460,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get bakery => 'Panificio';
 
   @override
-  String get sweets => 'Dolci & Dolci';
+  String get sweets => 'Dolci e dessert';
 
   @override
   String get flowers => 'Fiori e regali';
@@ -496,7 +496,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get petShop => 'Negozi di animali domestici';
 
   @override
-  String get fitness => 'Fitness &amp; Palestre';
+  String get fitness => 'Fitness e palestre';
 
   @override
   String get gas => 'Stazioni di gas';
@@ -2077,7 +2077,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'I dettagli di accesso non sono disponibili in questo momento.';
 
   @override
-  String get online => 'Online Online';
+  String get online => 'Online';
 
   @override
   String get offline => 'Offline';
@@ -2152,7 +2152,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get loginActivity => 'Attività di Login';
 
   @override
-  String get dataPrivacy => 'Dati &amp; Privacy';
+  String get dataPrivacy => 'Dati e privacy';
 
   @override
   String get locationSharing => 'Condivisione della posizione';
@@ -4052,7 +4052,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String clientPricedRatioLabel(Object lines, Object pct, Object total) {
-    return '$lines di $total linee prezzo da cassiere ($pct%';
+    return '$lines di $total righe prezzate dal cassiere ($pct%)';
   }
 
   @override
@@ -4544,7 +4544,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'Notifica istantanea in-app consegnata in tempo reale ai dispositivi collegati tramite Supabase Realtime';
 
   @override
-  String get devicesOnline => 'Online Online';
+  String get devicesOnline => 'Online';
 
   @override
   String get devicesOffline => 'Offline';
@@ -4721,7 +4721,7 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get platformCredit => 'Delwaqty regalo regalo';
+  String get platformCredit => 'Regalo Delwaqty';
 
   @override
   String platformCreditAutoApplied(Object amount) {
@@ -6024,7 +6024,7 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get onlineStat => 'Online Online';
+  String get onlineStat => 'Online';
 
   @override
   String get pendingStat => 'Finanziamenti';
@@ -6952,7 +6952,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String graceUsed(Object limit, Object remaining, Object used) {
-    return 'Usato $used / Limite $limit (*)$remaining rimanenti)';
+    return 'Usato $used / Limite $limit ($remaining rimanenti)';
   }
 
   @override
@@ -7844,7 +7844,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get liveDeliveryMapTitle =>
-      'Itinerario dal vivo &amp; Mappa del cliente';
+      'Itinerario in tempo reale e mappa del cliente';
 
   @override
   String get pickupPointLabel => 'Punto di ritiro (negozio)';
@@ -8326,7 +8326,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get bannerDeleted => 'Banner cancellato con successo';
 
   @override
-  String get manageRegions => 'Regioni &amp; Boundaries';
+  String get manageRegions => 'Regioni e confini';
 
   @override
   String get addSubRegion => 'Aggiungi città / villaggio / località';
@@ -10257,7 +10257,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get workSvcDoctor => 'Dottore';
 
   @override
-  String get workSvcClinic => 'Clinica clinica';
+  String get workSvcClinic => 'Clinica';
 
   @override
   String get workSvcHomeServices => 'Servizi di ristorazione';
@@ -13847,7 +13847,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get pickupQrStarted => 'La consegna è iniziata.';
 
   @override
-  String get merchantScanCaptainQr => 'Scansione corriere QR QR';
+  String get merchantScanCaptainQr => 'Scansiona il QR del corriere';
 
   @override
   String get merchantScanCaptainQrTitle => 'Scansiona il pick-up del corriere';

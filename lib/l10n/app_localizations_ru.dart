@@ -1461,7 +1461,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String zoneDeliveryFee(Object currency, Object fee) {
-    return 'Производитель: $fee $currency';
+    return 'Доставка: $fee $currency';
   }
 
   @override
@@ -2579,7 +2579,7 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get weekdayMon => 'Мон Мон';
+  String get weekdayMon => 'Пн';
 
   @override
   String get weekdayTue => 'Тюи';
@@ -2905,7 +2905,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get vehicleCar => 'Автомобиль';
 
   @override
-  String get vehicleVan => 'Ван Ван';
+  String get vehicleVan => 'Фургон';
 
   @override
   String get vehiclePickup => 'Пикап';
@@ -3204,7 +3204,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get weightHalf => 'Половина килограмма';
 
   @override
-  String get weightThird => 'Третий кг кг';
+  String get weightThird => 'Третий кг';
 
   @override
   String get weightThreeQuarters => 'Три четверти кг';
@@ -5769,7 +5769,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String issuedBy(Object issuer) {
-    return 'Производитель $issuer';
+    return 'от $issuer';
   }
 
   @override
@@ -8336,7 +8336,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get signedAmountHint =>
-      'Используйте отрицательную сумму для дебета (например). -750)';
+      'Используйте отрицательную сумму для списания (например, -750)';
 
   @override
   String get reviewDriverDocuments => 'Документы водителя';
@@ -10558,7 +10558,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get saveAccountOffNotice =>
-      'На этом телефоне отпечаток отпечатка отпечатка. Включите его обратно с выключателя в форме входа.';
+      'Сохранение по отпечатку пальца отключено на этом телефоне. Включите его снова переключателем в форме входа.';
 
   @override
   String get chooseSavedAccount => 'Выберите аккаунт';
@@ -13285,7 +13285,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get pswitchOn => 'Включено';
 
   @override
-  String get pswitchStopped => 'Остановиться';
+  String get pswitchStopped => 'Остановлено';
 
   @override
   String pswitchWhenOn(String p1) {

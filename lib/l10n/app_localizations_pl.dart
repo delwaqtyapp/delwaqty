@@ -497,7 +497,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get petShop => 'Sklepy dla zwierząt domowych';
 
   @override
-  String get fitness => 'Fitness Fitness Gyms';
+  String get fitness => 'Fitness i siłownie';
 
   @override
   String get gas => 'Stacje gazowe';
@@ -795,7 +795,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get addNewAddress => 'Dodaj nowy adres';
 
   @override
-  String get addressLabel => 'Określanie oznakowania np. Domek )';
+  String get addressLabel => 'Etykieta (np. Dom)';
 
   @override
   String get addressLocationRequired =>
@@ -814,7 +814,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get addAddress => 'Dodaj adres';
 
   @override
-  String get addressLabelHint => 'Imię i nazwisko Home.Workhome.)';
+  String get addressLabelHint => 'Nazwa (Dom, Praca...)';
 
   @override
   String get setAsDefaultAddress => 'Ustaw jako domyślny';
@@ -1646,7 +1646,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get enterOfferTitle => 'Wpisz tytuł oferty';
 
   @override
-  String get offerDescription => 'Wyszczególnienie )';
+  String get offerDescription => 'Opis (opcjonalnie)';
 
   @override
   String get enterOfferDescription => 'Wprowadź opis oferty';
@@ -1673,7 +1673,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get enterMinimumOrder => 'Wprowadź minimalną kwotę zamówienia';
 
   @override
-  String get maximumDiscount => 'Maksymalny rabat rabatowy )';
+  String get maximumDiscount => 'Maksymalny rabat (opcjonalnie)';
 
   @override
   String get enterMaximumDiscount => 'Wprowadź maksymalną zniżkę';
@@ -1758,7 +1758,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get productAvailable => 'Dostępne dla klientów';
 
   @override
-  String get productImageUrl => 'Image URL Remophoptional )';
+  String get productImageUrl => 'URL obrazu (opcjonalnie)';
 
   @override
   String get saveProduct => 'Zapisz produkt';
@@ -2612,7 +2612,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get dataCreditsBody =>
-      'Granice i nazwy miejsc: OCHA COD @-@ AB Egypt AIRCC BY- IGO)\nNazwy miejsc: GeoNames PRECCC BY 4.0) i OpenStreetMap współtwórców PRECODbL)';
+      'Granice i nazwy miejsc: OCHA COD-AB Egypt (CC BY-IGO)\nNazwy miejsc: GeoNames (CC BY 4.0) i współtwórcy OpenStreetMap (ODbL)';
 
   @override
   String get pageNotFound => 'Nie znaleziono strony';
@@ -3980,7 +3980,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get suggestionLinkedUrl =>
-      'Powiązane zagadnienie lub zadanie consignihttps links )';
+      'Powiązane zgłoszenie lub zadanie (link https)';
 
   @override
   String get suggestionOpenLink => 'Otwórz link';
@@ -4033,7 +4033,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get clientPricedSection =>
-      'Kasjerskie linie w ciągu ostatnich 30 dni )';
+      'Pozycje wycenione przez kasjera (ostatnie 30 dni)';
 
   @override
   String get noTamperSignals =>
@@ -4371,7 +4371,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get chatGlobalPermissions =>
-      'Globalne funkcje czatu dla wszystkich użytkowników )';
+      'Globalne funkcje czatu (dla wszystkich użytkowników)';
 
   @override
   String get chatGlobalPermissionsHint =>
@@ -4385,7 +4385,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Zezwalam na wysyłanie nagrań głosowych w czacie.';
 
   @override
-  String get chatMediaEnabled => 'Zdjęcia Zdjęcia Filmiki';
+  String get chatMediaEnabled => 'Zdjęcia i filmy';
 
   @override
   String get chatMediaEnabledHint =>
@@ -4516,7 +4516,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get typeReminder => 'Przypominanie';
 
   @override
-  String get deepLink => 'Deep Link Signioptional )';
+  String get deepLink => 'Deep Link (opcjonalnie)';
 
   @override
   String sentToDevices(int count) {
@@ -5680,14 +5680,13 @@ class AppLocalizationsPl extends AppLocalizations {
   String get noEarningsData => 'Brak danych dotyczących zarobków';
 
   @override
-  String get driverNetEarningsRecent =>
-      'Zyski netto w związku z ostatnimi wyborami )';
+  String get driverNetEarningsRecent => 'Zarobki netto (ostatnie kursy)';
 
   @override
-  String get driverTripNetEarnings => 'Zarobki wycieczkowe )';
+  String get driverTripNetEarnings => 'Zarobki z kursu (netto)';
 
   @override
-  String get driverEarningsAdjustments => 'Korekty korekt korekt )';
+  String get driverEarningsAdjustments => 'Korekty (poprawki)';
 
   @override
   String get driverTotalEarnings => 'Zyski ogółem';
@@ -6040,7 +6039,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get sanctionTypeLabel => 'Typ sankcji';
 
   @override
-  String get durationDays => 'Czas trwania )';
+  String get durationDays => 'Czas trwania (dni)';
 
   @override
   String get contact => 'Kontakt';
@@ -6082,7 +6081,7 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get amountDollars => 'Kwota wnioskowana )';
+  String get amountDollars => 'Kwota (\$)';
 
   @override
   String get homeServiceCategoryPlumbing => 'Instalacje instalacyjne';
@@ -6942,11 +6941,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get topUpHistory => 'Historia typu top @-@ up';
 
   @override
-  String get transferReference =>
-      'Referencyjny punkt odniesienia dla transferów )';
+  String get transferReference => 'Referencja przelewu (opcjonalnie)';
 
   @override
-  String get messageOptional => 'Referencyjny komunikat )';
+  String get messageOptional => 'Wiadomość (opcjonalnie)';
 
   @override
   String get paymentBankTransfer => 'Przelew bankowy';
@@ -7044,7 +7042,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get perHour => '/ Godzina';
 
   @override
-  String get scheduledTime => 'Zaplanowany termin &quot; support &quot; )';
+  String get scheduledTime => 'Zaplanowany czas (opcjonalnie)';
 
   @override
   String get openInMaps => 'Otwórz w mapach';
@@ -7281,7 +7279,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Fee dostawy, minimalne zamówienie, czas dostawy i kategorii sklepu są ustalane przez admin.';
 
   @override
-  String get deliveryTimeMinutes => 'Czas dostawy: minuty )';
+  String get deliveryTimeMinutes => 'Czas dostawy (minuty)';
 
   @override
   String get openAlerts => 'Otwórz';
@@ -7612,7 +7610,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get rejectTopUpTitle => 'Odrzucaj Top- Up';
 
   @override
-  String get rejectTopUpReasonHint => 'Wymagana przyczyna )';
+  String get rejectTopUpReasonHint => 'Powód (wymagany)';
 
   @override
   String get adminLabel => 'Admin';
@@ -7645,7 +7643,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get phoneNotVerifiedHint =>
-      'Zapisane jako numer kontaktowy nieużywany do rejestracji )';
+      'Zapisany jako numer kontaktowy (nie służy do logowania)';
 
   @override
   String get phoneAlreadyRegistered =>
@@ -7717,7 +7715,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String otpNotConfirmedYet(String phone) {
-    return 'Jeszcze nie potwierdzone. Upewnij się, że wysłałeś wiadomość ze swojej WhatsApp (${phone}Więc daj mu kilka sekund.';
+    return 'Jeszcze nie potwierdzone. Upewnij się, że wysłałeś wiadomość ze swojego WhatsApp ($phone), a potem daj mu kilka sekund.';
   }
 
   @override
@@ -7767,7 +7765,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String gpsLockedWithinMeters(String meters) {
-    return 'Wysoka dokładność GPS zablokowany${meters}m )';
+    return 'GPS o wysokiej dokładności zablokowany (±$meters m)';
   }
 
   @override
@@ -7824,10 +7822,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get liveDeliveryMapTitle => 'Mapa klienta trasy na żywo';
 
   @override
-  String get pickupPointLabel => 'Pickup Point SimpsonStore )';
+  String get pickupPointLabel => 'Punkt odbioru (sklep)';
 
   @override
-  String get dropoffPointLabel => 'Dropoff Point British Customer )';
+  String get dropoffPointLabel => 'Punkt dostawy (klient)';
 
   @override
   String get orderItemsSummary => 'Pozycje zamówienia';
@@ -7870,7 +7868,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get incidentKindOther => 'Coś innego.';
 
   @override
-  String get incidentNoteHint => 'Co się stało? Widmo )';
+  String get incidentNoteHint => 'Co się stało? (opcjonalnie)';
 
   @override
   String get incidentReported => 'Raport sent. Wsparcie się tym zajmie.';
@@ -8252,16 +8250,16 @@ class AppLocalizationsPl extends AppLocalizations {
   String get specificGovernorate => 'Specyficzny gubernator';
 
   @override
-  String get bannerTitleAr => 'Tytuł: Azerbejdżan )';
+  String get bannerTitleAr => 'Tytuł (arabski)';
 
   @override
-  String get bannerTitleEn => 'Tytuł: angielski )';
+  String get bannerTitleEn => 'Tytuł (angielski)';
 
   @override
   String get bannerSubtitleAr => 'Podtytuł (arabski)';
 
   @override
-  String get bannerSubtitleEn => 'Napisy angielskie )';
+  String get bannerSubtitleEn => 'Podtytuł (angielski)';
 
   @override
   String get selectBannerImage => 'Wybierz obrazek bannera';
@@ -8286,7 +8284,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get bannerPublished => 'Banner opublikowany pomyślnie';
 
   @override
-  String get scheduleBanner => 'Harmonogram SupportOptional )';
+  String get scheduleBanner => 'Harmonogram (opcjonalnie)';
 
   @override
   String get editBanner => 'Edytuj baner';
@@ -8310,7 +8308,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get regionCoordinates => 'Współrzędne lokalizacji';
 
   @override
-  String get boundaryRadiusKm => 'Granica Radius Xikm )';
+  String get boundaryRadiusKm => 'Promień graniczny (km)';
 
   @override
   String get pickFromMap => 'Wybierz na mapie';
@@ -8336,7 +8334,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get noteRequired => 'Do korekty wymagana jest nota';
 
   @override
-  String get signedAmountHint => 'Użyj kwoty ujemnej, aby obciążyć np. - 750 )';
+  String get signedAmountHint => 'Użyj kwoty ujemnej, aby obciążyć (np. -750)';
 
   @override
   String get reviewDriverDocuments => 'Przegląd dokumentów kierowcy';
@@ -8472,7 +8470,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get posSaleTotal => 'Całkowita opłata';
 
   @override
-  String get posCustomerNameOptional => 'Nazwa klienta Accordioptional )';
+  String get posCustomerNameOptional => 'Nazwa klienta (opcjonalnie)';
 
   @override
   String get posTapToAdd => 'Dotknij produktu, aby go dodać';
@@ -8711,7 +8709,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Abonament kasjerski zaginął lub wygasł, aby utrzymać go w sprzedaży.';
 
   @override
-  String get posCashReceived => 'Kwota otrzymana w gotówce )';
+  String get posCashReceived => 'Kwota otrzymana (gotówka)';
 
   @override
   String get posChangeDue => 'Zmień termin';
@@ -8728,7 +8726,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get posErrTransferRef =>
-      'Wprowadź referencje transferu: od 6 do 64 znaków ), tak aby można było dopasować transfer';
+      'Wprowadź referencję przelewu (od 6 do 64 znaków), aby można było dopasować przelew';
 
   @override
   String get posScanBarcode => 'Skanuj kod kreskowy';
@@ -8794,7 +8792,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminPricingModeManual => 'Podręcznik';
 
   @override
-  String get adminPricingModeAuto => 'Automatyczne oddalanie się od drogi )';
+  String get adminPricingModeAuto => 'Automatyczny (odległość drogowa)';
 
   @override
   String get adminPricingModeManualHint =>
@@ -8805,8 +8803,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Opłata obliczana jest z odległości drogi z automatyczną stawką.';
 
   @override
-  String get adminPricingDefaultPrice =>
-      'Domyślna opłata za przesyłkę WEREGP )';
+  String get adminPricingDefaultPrice => 'Domyślna opłata za dostawę (EGP)';
 
   @override
   String get adminPricingConfirmModeTitle => 'Zmienić sposób opłat za dostawę?';
@@ -8846,7 +8843,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminPricingSearchEmpty => 'Brak wyników';
 
   @override
-  String get adminPricingRuleAmount => 'Opłata za dostarczenie EGP )';
+  String get adminPricingRuleAmount => 'Opłata za dostawę (EGP)';
 
   @override
   String get adminPricingAddRule => 'Dodaj regułę';
@@ -8888,10 +8885,10 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminPricingAutoFormula =>
-      'Opłata = maksymalna 15, opłata podstawowa + per- km x odległość drogowa w km )';
+      'Opłata = max(15, opłata podstawowa + stawka za km x odległość drogowa w km)';
 
   @override
-  String get adminPricingExampleDistance => 'Przykładowa odległość Haxkm )';
+  String get adminPricingExampleDistance => 'Przykładowa odległość (km)';
 
   @override
   String adminPricingPreviewFare(String km, String fare) {
@@ -9098,7 +9095,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get providerPricingFixedMax => 'Cena stała';
 
   @override
-  String get providerPricingNote => 'Uwaga: Opcjonalna )';
+  String get providerPricingNote => 'Uwaga (opcjonalnie)';
 
   @override
   String get providerPricingCustom => 'Własny';
@@ -9175,7 +9172,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Nie można wczytać stanu kolekcji. Sprawdź połączenie i retrykę.';
 
   @override
-  String get driverReviewHint => 'Napisz recenzję kuriera Signioptional )';
+  String get driverReviewHint => 'Napisz opinię o kurierze (opcjonalnie)';
 
   @override
   String get providerPricingInvalidInput =>
@@ -9302,7 +9299,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get platformCollectionsAllRegions =>
-      'Platforma Kolekcje dla wszystkich regionów )';
+      'Kwoty pobrane przez platformę (wszystkie regiony)';
 
   @override
   String get platformSettlementsAllRegions =>
@@ -9428,7 +9425,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get cashierLicenseNone => 'Brak jeszcze licencji';
 
   @override
-  String get cashierLicenseDaysOptional => 'Days Supportional )';
+  String get cashierLicenseDaysOptional => 'Dni (opcjonalnie)';
 
   @override
   String get cashierLicenseTrialUsed =>
@@ -9631,7 +9628,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get returnHanded => 'Gotówka z powrotem.';
 
   @override
-  String get adminReturnKind => 'Return accordcash )';
+  String get adminReturnKind => 'Zwrot (gotówka)';
 
   @override
   String get adminRefundKind => 'Zwrot (portfel)';
@@ -9644,7 +9641,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Potwierdź, że towary są w dobrym stanie pierwszy';
 
   @override
-  String get adminReturnFeeHint => 'Opłata zwrotna za przesyłkę WKP )';
+  String get adminReturnFeeHint => 'Opłata za dostawę zwrotną (EGP)';
 
   @override
   String get adminReturnFeeRequired => 'Wpisz opłatę za zwrot';
@@ -10047,7 +10044,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get workRequestNoIdCard =>
-      'Brak zdjęcia ID nie jest wymagane dla merchants )';
+      'Brak zdjęcia dokumentu (nie jest wymagane od sprzedawców)';
 
   @override
   String get workRequestOptionalDocs => 'Przesłane dokumenty fakultatywne';
@@ -10501,10 +10498,10 @@ class AppLocalizationsPl extends AppLocalizations {
       'Dodaj najpierw nazwę użytkownika lub numer telefonu do swojego profilu, a następnie włącz logowanie odcisków palców.';
 
   @override
-  String get adminHeroGmv => 'Łączna sprzedaż GMV)';
+  String get adminHeroGmv => 'Łączna sprzedaż (GMV)';
 
   @override
-  String get adminHeroAccrued => 'Naliczenie niespłacone )';
+  String get adminHeroAccrued => 'Naliczone (niezarobione)';
 
   @override
   String get adminAllActions => 'Wszystkie działania';
@@ -10560,7 +10557,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get saveAccountSwitchLabel =>
-      'Zapisz to konto Signification sign- in- )';
+      'Zapisz to konto (logowanie odciskiem palca)';
 
   @override
   String get savedAccountStaysSignedIn =>
@@ -11158,10 +11155,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get problemRadarClassLabel => 'Klasa';
 
   @override
-  String get problemRadarActionEn => 'Proponowane działania w Anglii )';
+  String get problemRadarActionEn => 'Sugerowane działanie (angielski)';
 
   @override
-  String get problemRadarActionAr => 'Proponowane działanie Arabica )';
+  String get problemRadarActionAr => 'Sugerowane działanie (arabski)';
 
   @override
   String get problemRadarSaved => 'Zapisano';
@@ -11263,7 +11260,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get directPayee => 'Numer otrzymujący lub adres InstaPay';
 
   @override
-  String get directLabel => 'Etykieta SIGLOOPTIONAL )';
+  String get directLabel => 'Etykieta (opcjonalnie)';
 
   @override
   String get directWallet => 'Portfel komórkowy';
@@ -11796,7 +11793,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String commissionTopupConfirmCreditLower(Object credited, Object symbol) {
-    return 'Kredyt dla magazynu: $credited $symbol Mniej niż na żądanie )';
+    return 'Uznanie sklepu: $credited $symbol (mniej niż wnioskowano)';
   }
 
   @override
@@ -12217,7 +12214,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get permOwnerOnlyHint =>
-      'Niektóre uprawnienia do płatności, banki, skreślenia, zarządzania administracją i inne ) mogą być zmienione tylko przez właściciela konta.';
+      'Niektóre uprawnienia (pieniądze, bany, usuwanie, zarządzanie administratorami i inne) może zmienić tylko właściciel konta.';
 
   @override
   String get permNeedAreaFirst =>
@@ -12737,7 +12734,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Klient nie przyjmie zamówienia. Opłata za dostawę zostaje u nich, reszta jest nieskazitelna, a platforma płaci za dostawę.';
 
   @override
-  String get customerRefusedNoteHint => 'Uwaga Precyzyjna, do 300 znaków )';
+  String get customerRefusedNoteHint => 'Uwaga (opcjonalnie, do 300 znaków)';
 
   @override
   String get customerRefusedRecorded =>
@@ -12892,7 +12889,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get insTransferTimeForExampleToday =>
-      'Czas transferu na przykład: dziś po południu modlitwy )';
+      'Czas przelewu (na przykład: dziś po popołudniowej modlitwie)';
 
   @override
   String get insSettlementApproved => 'Rozliczenie zatwierdzone.';
@@ -12925,7 +12922,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get insOrdersWithoutFullCover14 =>
-      'Zamówienia bez pełnego pokrycia 14 dni )';
+      'Zamówienia bez pełnego pokrycia (14 dni)';
 
   @override
   String insOrdersShortByEgp(String p1, String p2) {
@@ -13113,7 +13110,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Wyślij kwotę na jedno z tych kont i wgraj screenshot transferu. Równowaga wzrasta po recenzji właściciela.';
 
   @override
-  String get insAmountEgp => 'Kwota EFZR )';
+  String get insAmountEgp => 'Kwota (EGP)';
 
   @override
   String get insReferenceNumberOptional => 'Numer referencyjny (opcjonalnie)';
@@ -13200,7 +13197,7 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get pswitchReasonRequired => 'Wymagana przyczyna )';
+  String get pswitchReasonRequired => 'Powód (wymagany)';
 
   @override
   String get pswitchTurnOnAction => 'Włącz';
@@ -13569,7 +13566,7 @@ class AppLocalizationsPl extends AppLocalizations {
       'Limit wypłat nie mógł być odczytywany, więc limit na tym zatwierdzeniu jest nieznany.';
 
   @override
-  String get reversalReasonRequired => 'Powód wsteczny, który jest wymagany )';
+  String get reversalReasonRequired => 'Powód cofnięcia (wymagany)';
 
   @override
   String get reversalReasonHint =>
@@ -13954,7 +13951,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get pharmacyLicenseProofTypeNotAllowed =>
-      'Plik ten nie jest akceptowany. Dowód musi być PDF lub obraz JPG, PNG lub WebP)';
+      'Ten plik nie jest akceptowany — dowód musi być plikiem PDF lub obrazem (JPG, PNG lub WebP)';
 
   @override
   String get pharmacyLicenseProofTooBig =>
@@ -13990,7 +13987,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get pharmacyLicenseAdminExpiryOptional =>
-      'Data wygaśnięcia zatwierdzenia )';
+      'Data ważności (opcjonalnie)';
 
   @override
   String get pharmacyLicenseAdminDone => 'Gotowe';
@@ -14088,7 +14085,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get shopTypeNoTypeMatches => 'Brak typu sklepu pasuje do wyszukiwania';
 
   @override
-  String get shopTypeNoteOptional => 'Uwaga: Opcjonalna )';
+  String get shopTypeNoteOptional => 'Uwaga (opcjonalnie)';
 
   @override
   String get shopTypePickTypeRequired => 'Wybierz typ sklepu, aby kontynuować';
@@ -14211,7 +14208,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get mpObjectNoteHint =>
-      'Dlaczego się sprzeciwiasz? Przysłany do przeglądu admin )';
+      'Dlaczego się sprzeciwiasz? (wysyłane do przeglądu administratora)';
 
   @override
   String get mpObjectSubmit => 'Wyślij sprzeciw';
@@ -14282,8 +14279,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminMpReject => 'Odrzuć fine';
 
   @override
-  String get adminMpDecisionNoteHint =>
-      'Notatka Decyzyjna &quot; skarżąca &quot; )';
+  String get adminMpDecisionNoteHint => 'Notatka decyzyjna (opcjonalnie)';
 
   @override
   String get adminMpDecisionDone => 'Decyzja zachowana';
@@ -14316,7 +14312,8 @@ class AppLocalizationsPl extends AppLocalizations {
   String get adminMpEscalatedAt => 'Eskalowano o';
 
   @override
-  String get adminMpAckTimeoutLabel => 'Termin potwierdzenia kupca: godziny )';
+  String get adminMpAckTimeoutLabel =>
+      'Termin potwierdzenia sprzedawcy (godziny)';
 
   @override
   String adminMpAckTimeoutCurrent(Object hours) {
@@ -14438,7 +14435,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get handoffFollowupResolve => 'Zamknij kontynuację- up';
 
   @override
-  String get handoffFollowupResolveHint => 'Uwaga: Opcjonalna )';
+  String get handoffFollowupResolveHint => 'Uwaga (opcjonalnie)';
 
   @override
   String get handoffFollowupResolved => 'Follow- up zamknięty';
@@ -14479,10 +14476,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get authSignInCancelled => 'Sygnał został anulowany.';
 
   @override
-  String get locationLatitudeLabel => 'Lokalizacja Bratysława )';
+  String get locationLatitudeLabel => 'Lokalizacja (szerokość geogr.)';
 
   @override
-  String get locationLongitudeLabel => 'Lokalizacja Adresat Lng)';
+  String get locationLongitudeLabel => 'Lokalizacja (długość geogr.)';
 
   @override
   String get unitKilo => 'Kilo';

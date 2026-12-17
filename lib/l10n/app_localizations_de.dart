@@ -755,7 +755,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get cancelled => 'Storniert';
 
   @override
-  String get rateOrder => 'Rate Order Order';
+  String get rateOrder => 'Bestellung bewerten';
 
   @override
   String get reorder => 'Übermittlung';
@@ -2917,7 +2917,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get vehicleCar => 'Fahrzeug';
 
   @override
-  String get vehicleVan => 'Van Van';
+  String get vehicleVan => 'Transporter';
 
   @override
   String get vehiclePickup => 'Abholung';
@@ -8371,7 +8371,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get signedAmountHint =>
-      'Verwenden Sie einen negativen Betrag zur Abbuchung (z.B.) -750)';
+      'Verwenden Sie einen negativen Betrag zur Abbuchung (z. B. -750)';
 
   @override
   String get reviewDriverDocuments => 'Überprüfung der Fahrerdokumente';

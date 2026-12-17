@@ -1440,7 +1440,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String percentageOff(Object value) {
-    return '$value% від';
+    return '$value% знижки';
   }
 
   @override
@@ -2165,7 +2165,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get sharePhoneWithCaptainSubtitle =>
-      'Відправлення за замовчуванням. Поверніть його, щоб показати свій номер кур\'єру і магазину під час замовлення на дорозі.';
+      'Вимкнено за замовчуванням. Увімкніть, щоб показувати свій номер кур’єру та магазину, доки замовлення в дорозі.';
 
   @override
   String get phoneShareTitle => 'Поділіться своїм номером з кур\'єром?';
@@ -2190,7 +2190,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get captainSharePhoneSettingSubtitle =>
-      'Відправлення за замовчуванням. Поверніть його, щоб показати свій номер до замовника, поки ви доставляєте.';
+      'Вимкнено за замовчуванням. Увімкніть, щоб показувати свій номер клієнту під час доставки.';
 
   @override
   String get captainPhoneShareTitle => 'Поділіться своїм номером з клієнтом?';
@@ -4705,7 +4705,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String discountPercent(Object percent) {
-    return '$percent% від';
+    return '$percent% знижки';
   }
 
   @override
@@ -5921,7 +5921,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String activeRulesCount(Object count) {
-    return 'Активні правила$countй )';
+    return 'Активні правила ($count)';
   }
 
   @override
@@ -6212,7 +6212,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get permissionDelegation => 'Знезараження';
 
   @override
-  String get deletionApprovalPending => 'Видалення затвердження затвердження';
+  String get deletionApprovalPending => 'Очікує затвердження видалення';
 
   @override
   String get approveDeletion => 'Затвердити видалення';
@@ -6224,7 +6224,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get deletionApproved => 'Затверджено видалення';
 
   @override
-  String get deletionRejected => 'Відхилення відхилення';
+  String get deletionRejected => 'Видалення відхилено';
 
   @override
   String get pendingDeletions => 'Закінчення видалень';
@@ -6932,7 +6932,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String graceUsed(Object limit, Object remaining, Object used) {
-    return 'Використовуються $used / Ліміт $limit (Українська)$remaining решта)';
+    return 'Використано $used / Ліміт $limit (залишилося $remaining)';
   }
 
   @override
@@ -7064,10 +7064,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get enterPickupHint => 'напр. 15 Talaat Harb St, Downtown';
 
   @override
-  String get enterDropoffHint => 'р.р. Новий Каїр, П\'ятий поселення';
+  String get enterDropoffHint => 'напр. Новий Каїр, П\'яте поселення';
 
   @override
-  String get enterPhoneHint => 'р.р. 01012345678, Україна';
+  String get enterPhoneHint => 'напр. 01012345678';
 
   @override
   String get enterNoteHint => 'Додаткова замітка для водія';
@@ -10838,7 +10838,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get orderChatClosedRated =>
-      'Закрило замовлення: замовлення було доставлено і оцінено.';
+      'Чат закрито: замовлення доставлено й оцінено.';
 
   @override
   String get orderChatClosedAuto => 'Закрийте автоматично після одного дня.';
@@ -11790,7 +11790,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String commissionTopupFailed(Object code) {
-    return 'Огляд не вдалося ()$codeй )';
+    return 'Перевірка не вдалася ($code)';
   }
 
   @override
@@ -12505,7 +12505,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String capEditorSave(int count) {
-    return 'Збереження змін (збереження змін)$countй )';
+    return 'Зберегти зміни ($count)';
   }
 
   @override

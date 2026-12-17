@@ -3449,7 +3449,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get tosSection2Body =>
-      'Delwaqty надає послуги з надання послуг з доставки, доставки, доставки, доставки, доставки та доставки. Ми виступаємо посередництвом клієнтів і постачальників послуг, а не безпосередньо надаємо послуги доставки.';
+      'Delwaqty надає платформу на вимогу, що з’єднує користувачів із місцевими ресторанами, магазинами та постачальниками доставки для доставки їжі, доставки замовлень і послуг доставки. Ми виступаємо посередником між клієнтами та постачальниками послуг і не надаємо послуги доставки безпосередньо.';
 
   @override
   String get tosSection3Title => '3. У. Облікові записи користувачів';
@@ -12250,7 +12250,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String permConfirmBody(String name) {
-    return '« » » » » » » » » » » » » » » » »$name\" надає доступ до грошей або для управління іншими адміністраторами. Ви впевнені?';
+    return '«$name» надає доступ до грошей або до керування іншими адміністраторами. Ви впевнені?';
   }
 
   @override
@@ -12843,7 +12843,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String insPartyLine(String p1, String p2, String p3) {
-    return '$p1Довідник $p2 · · · · $p3 ЕГП';
+    return '$p1 — $p2 · $p3 EGP';
   }
 
   @override
@@ -13145,7 +13145,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String insFromGoodsValue(String p1, String p2) {
-    return 'Віджети $p1 · · · · $p2';
+    return 'Від $p1 · $p2';
   }
 
   @override
@@ -13604,7 +13604,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String remittanceDueByMinutes(String due, int minutes) {
-    return 'Рука над $due · · · · $minutes ліворуч';
+    return 'Передати до $due · залишилося $minutes хв';
   }
 
   @override

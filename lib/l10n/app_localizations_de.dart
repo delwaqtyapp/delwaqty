@@ -2893,7 +2893,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get vehicleCategory => 'Fahrzeugklasse';
 
   @override
-  String get vehicleTukTuk => 'Tuk Tuk Tuk';
+  String get vehicleTukTuk => 'Tuk-Tuk';
 
   @override
   String get vehicleTricycle => 'Dreirad';

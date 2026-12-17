@@ -1255,7 +1255,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get defaultDeliveryRadiusKm =>
-      'Domyślny maksymalny promień dostawy promienia promienia promienia kmm )';
+      'Domyślny maksymalny promień dostawy (km)';
 
   @override
   String get maintenanceMode => 'Tryb utrzymania';

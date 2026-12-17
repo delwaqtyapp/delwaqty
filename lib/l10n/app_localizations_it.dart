@@ -168,7 +168,7 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get merchantDeliveryPolicyMinutes => 'min';
+  String get merchantDeliveryPolicyMinutes => 'min.';
 
   @override
   String get merchantDeliveryPolicyReasonOptional => 'Facoltativo';
@@ -608,7 +608,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get estimatedArrival => 'Arrivo stimato';
 
   @override
-  String get minutes => 'min';
+  String get minutes => 'min.';
 
   @override
   String get orderStatus => 'Stato dell\'ordine';
@@ -1315,7 +1315,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get primaryBranch => 'Principale';
 
   @override
-  String get distanceAway => 'via via via';
+  String get distanceAway => 'di distanza';
 
   @override
   String get km => 'km';
@@ -1392,7 +1392,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String minutesValue(Object value) {
-    return '$value min';
+    return '$value min.';
   }
 
   @override
@@ -1468,7 +1468,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String estimatedDeliveryTime(Object minutes) {
-    return '~$minutes min';
+    return '~$minutes min.';
   }
 
   @override
@@ -2496,7 +2496,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get distanceLabel => 'Distanza';
 
   @override
-  String get minutesShort => 'min';
+  String get minutesShort => 'min.';
 
   @override
   String get kmShort => 'km';
@@ -2733,7 +2733,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get confirmArrival => 'Sono arrivato';
 
   @override
-  String get away => 'via via via';
+  String get away => 'di distanza';
 
   @override
   String get plateNumber => 'Numero del piatto';
@@ -2908,7 +2908,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get vehicleCar => 'Carrozzeria';
 
   @override
-  String get vehicleVan => 'Van Van Van Van Van Van';
+  String get vehicleVan => 'Furgone';
 
   @override
   String get vehiclePickup => 'Ritiro';
@@ -3250,8 +3250,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'Carica ancora la consegna. Controlla la tua connessione e riprova.';
 
   @override
-  String get yesterday =>
-      'Ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri';
+  String get yesterday => 'Ieri';
 
   @override
   String get arabicLanguageName => 'العربية';
@@ -4328,8 +4327,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get chatToday => 'Oggi';
 
   @override
-  String get chatYesterday =>
-      'Ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri';
+  String get chatYesterday => 'Ieri';
 
   @override
   String get chatSearchInChat => 'Cerca in chat';
@@ -5068,8 +5066,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get notificationToday => 'Oggi';
 
   @override
-  String get notificationYesterday =>
-      'Ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri sera, ieri';
+  String get notificationYesterday => 'Ieri';
 
   @override
   String get notificationOlder => 'Vecchio';
@@ -7367,7 +7364,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String expectedMinutes(Object minutes) {
-    return '$minutes min';
+    return '$minutes min.';
   }
 
   @override
@@ -7863,7 +7860,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String estimatedMinutesValue(int minutes) {
-    return '$minutes min';
+    return '$minutes min.';
   }
 
   @override
@@ -8658,7 +8655,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String minutesAway(Object minutes) {
-    return '$minutes min';
+    return '$minutes min.';
   }
 
   @override
@@ -11026,7 +11023,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get problemRadarLevelRed => 'Problematiche';
 
   @override
-  String get problemRadarWindow15 => '15 min';
+  String get problemRadarWindow15 => '15 min.';
 
   @override
   String get problemRadarWindow60 => '1 ora';

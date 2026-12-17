@@ -2197,7 +2197,7 @@
   "roleUpdated": "Aktualizacja roli",
   "addCategory": "Dodaj kategorię",
   "deleteCategory": "Usuń kategorię",
-  "deleteCategoryConfirm": "Usuń sprostowanie{name}- Co? To nie może być cofnięte.",
+  "deleteCategoryConfirm": "Usunąć \"{name}\"? Tego nie można cofnąć.",
   "adminCategories": "Kategorie",
   "adminCategoriesSubtitle": "Zarządzaj magazynami, archiwizacjami, obrazkami i zamówieniami wyświetlania",
   "adminCategoriesEmpty": "Brak jeszcze kategorii",

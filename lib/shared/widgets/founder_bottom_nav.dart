@@ -298,8 +298,14 @@ class _NavButton extends StatelessWidget {
                   ),
                 ),
                 if (showDot)
+                  // End side, not start: in the approved image the dot
+                  // sits above the home roof's centre-side slope (the
+                  // slope facing the middle of the bar), slightly
+                  // overlapping the roof edge. `end` mirrors with
+                  // direction, so the dot stays on the centre side in
+                  // both RTL (home at the right) and LTR.
                   const PositionedDirectional(
-                    start: -2,
+                    end: -2,
                     top: -2,
                     child: SizedBox(
                       key: ValueKey('founder-nav-home-dot'),

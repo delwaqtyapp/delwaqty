@@ -317,6 +317,49 @@ void main() {
       expect(find.byKey(const ValueKey('founder-nav-home-dot')), findsNothing);
     });
 
+    testWidgets('red dot sits on the centre-side slope of the home roof', (
+      tester,
+    ) async {
+      // Approved image, measured from its pixels: the dot (x 1081-1098)
+      // sits just left of the home icon (x 1096-1160) -- above the roof
+      // slope facing the bar's centre, not the screen edge. RTL home is
+      // the rightmost slot, so the dot's centre is left of the home
+      // button's centre; LTR mirrors it.
+      setGoldenViewport(tester);
+      await tester.pumpWidget(
+        _barApp(
+          locale: const Locale('ar'),
+          brightness: Brightness.light,
+          unread: 2,
+        ),
+      );
+      await tester.pump();
+      final rtlDot = tester.getCenter(
+        find.byKey(const ValueKey('founder-nav-home-dot')),
+      );
+      final rtlHome = tester.getCenter(
+        find.byKey(const ValueKey('founder-nav-home')),
+      );
+      expect(rtlDot.dx, lessThan(rtlHome.dx));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        _barApp(
+          locale: const Locale('en'),
+          brightness: Brightness.light,
+          unread: 2,
+        ),
+      );
+      await tester.pump();
+      final ltrDot = tester.getCenter(
+        find.byKey(const ValueKey('founder-nav-home-dot')),
+      );
+      final ltrHome = tester.getCenter(
+        find.byKey(const ValueKey('founder-nav-home')),
+      );
+      expect(ltrDot.dx, greaterThan(ltrHome.dx));
+    });
+
     testWidgets('semantics name every destination in both languages', (
       tester,
     ) async {
@@ -414,6 +457,60 @@ void main() {
         });
       }
     }
+
+    testWidgets('bar reads black over a white page, yet stays translucent', (
+      tester,
+    ) async {
+      // The approved image's bar is black (median (0,0,0)) with blurred
+      // content ghosting through it. At tint alpha 0.72 the light-mode
+      // bar rendered charcoal (64,64,64, luminance 0.051) and failed UI
+      // review; this test pins the fix: over white the bar's own
+      // luminance stays at or under 0.02, and it still transmits the
+      // backdrop (brighter over white than over black), so the blur
+      // keeps ghosting content instead of painting an opaque slab.
+      setGoldenViewport(tester);
+      Future<Color> barOver(Color background) async {
+        await tester.pumpWidget(
+          _barApp(
+            locale: const Locale('en'),
+            brightness: Brightness.light,
+            background: background,
+          ),
+        );
+        await tester.pump();
+        final pixelAt = await _pixels(tester);
+        final home = tester.getCenter(
+          find.byKey(const ValueKey('founder-nav-home')),
+        );
+        final search = tester.getCenter(
+          find.byKey(const ValueKey('founder-nav-search')),
+        );
+        return pixelAt(((home.dx + search.dx) / 2).round(), home.dy.round());
+      }
+
+      final overWhite = await barOver(Colors.white);
+      final overBlack = await barOver(Colors.black);
+      expect(
+        _luminance(overWhite),
+        lessThanOrEqualTo(0.02),
+        reason:
+            'bar over white is $overWhite, luminance '
+            '${_luminance(overWhite).toStringAsFixed(4)}',
+      );
+      expect(
+        overWhite.r,
+        greaterThan(overBlack.r + 0.04),
+        reason:
+            'bar must transmit the backdrop: over white $overWhite, '
+            'over black $overBlack',
+      );
+      // ignore: avoid_print
+      print(
+        'FOUNDER_NAV_BAR overWhite=$overWhite '
+        'luminance=${_luminance(overWhite).toStringAsFixed(4)} '
+        'overBlack=$overBlack',
+      );
+    });
 
     testWidgets('scroll glow brightens the bar top edge', (tester) async {
       setGoldenViewport(tester);

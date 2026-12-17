@@ -232,13 +232,22 @@ abstract final class HomeGlass {
   // -- founder bottom navigation (approved image 2026-12-17) --------------
   // Full-width black bar in BOTH themes: real backdrop blur so the page
   // behind reads through it blurred, white filled icons on top. The tint
-  // alpha is set by contrast, not by taste: black at 0.72 over a pure
-  // white page composites to RGB(71,71,71), against which the white
-  // selected icon measures 9.4:1 and the 0.92-alpha idle icon 7.1:1
-  // (WCAG relative luminance, worst-case white background). The widget
-  // test re-measures both ratios from rendered pixels over white, black
-  // and mid-grey backgrounds; the analytic numbers here are the design
-  // target those pixel measurements must meet or beat.
+  // alpha is set by the approved image first and by contrast second: the
+  // image's bar is black (median pixel (0,0,0)) with blurred content
+  // ghosting through it, so the alpha must be high enough that the bar
+  // reads black over a light page yet low enough that the backdrop
+  // still ghosts. Black at 0.88 over a pure white page composites to
+  // RGB(31,31,31), luminance 0.014 -- black to the eye -- while 12% of
+  // the backdrop still transmits, so blurred shapes stay readable
+  // through the blur. (At the previous 0.72 the light-mode bar rendered
+  // charcoal (64,64,64), luminance 0.051, and failed the UI review on
+  // PR #1976; 0.88 is the fix.) Contrast at 0.88, worst-case white
+  // background: the white selected icon measures 16.5:1 and the
+  // 0.92-alpha idle icon's darkest gradient stop 10.4:1 (WCAG relative
+  // luminance). The widget test re-measures both ratios, and the bar's
+  // own luminance, from rendered pixels over white, black and mid-grey
+  // backgrounds; the analytic numbers here are the design target those
+  // pixel measurements must meet or beat.
   static const double founderNavBlur = 24.0;
 
   /// Light-mode blur for weak devices: the backdrop blur is the bar's
@@ -247,7 +256,7 @@ abstract final class HomeGlass {
   /// and removes the scroll-glow halos.
   static const double founderNavBlurLight = 8.0;
 
-  static const Color founderNavTint = Color.fromRGBO(0, 0, 0, 0.72);
+  static const Color founderNavTint = Color.fromRGBO(0, 0, 0, 0.88);
 
   /// Hairline along the bar's top edge; its alpha rises with the scroll
   /// glow (0.14 at rest, up to 0.64 at full glow).

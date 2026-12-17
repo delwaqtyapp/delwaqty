@@ -18,6 +18,8 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 import 'package:delwaqty/shared/widgets/founder_bottom_nav.dart';
 
+import '../../helpers/golden_harness.dart';
+
 // End-to-end shell behaviour for the Founder bottom bar: the five
 // destinations navigate for real (branches, chat push, side menu),
 // the cart pill appears only with items and opens the cart, and the
@@ -104,7 +106,8 @@ Cart _cartWithItems() => Cart(
 void main() {
   late SharedPreferencesService prefsService;
 
-  setUpAll(() {
+  setUpAll(() async {
+    await loadGoldenFonts(cairoWeights: const [400, 700], materialIcons: true);
     FeatureRegistry.instance
       ..registerAll([
         _Tab(
@@ -148,6 +151,8 @@ void main() {
     AuthState auth = const AuthState.unauthenticated(),
     List<Cart> carts = const [],
     int unread = 0,
+    Locale locale = const Locale('en'),
+    Brightness brightness = Brightness.light,
   }) {
     final router = GoRouter(
       initialLocation: '/home',
@@ -173,11 +178,22 @@ void main() {
         cartProvider.overrideWith(() => _FakeCartNotifier(carts)),
         unreadCountStreamProvider.overrideWith((_) => Stream.value(unread)),
       ],
-      child: MaterialApp.router(
-        routerConfig: router,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: const Locale('en'),
+      child: RepaintBoundary(
+        key: const ValueKey('capture'),
+        child: MaterialApp.router(
+          routerConfig: router,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: locale,
+          theme: ThemeData(
+            fontFamily: 'Cairo',
+            brightness: brightness,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFF5B3DF0),
+              brightness: brightness,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -277,5 +293,41 @@ void main() {
 
     await tester.pumpAndSettle();
     expect(glow(), 0);
+  });
+
+  group('goldens', () {
+    // The cart pill's visual state (UI review note on PR #1976: the
+    // pill had widget coverage only, no golden). The frame shows the
+    // pill floating above the black founder bar with the unread dot
+    // on home, Arabic, light and dark.
+    for (final dark in [false, true]) {
+      final variant = dark ? 'dark' : 'light';
+      testWidgets('cart pill golden ar $variant', (tester) async {
+        setGoldenViewport(tester);
+        await tester.pumpWidget(
+          buildApp(
+            carts: [_cartWithItems()],
+            unread: 2,
+            locale: const Locale('ar'),
+            brightness: dark ? Brightness.dark : Brightness.light,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('cart-floating-pill')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('115'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('founder-nav-home-dot')),
+          findsOneWidget,
+        );
+        await expectLater(
+          find.byKey(const ValueKey('capture')),
+          matchesGoldenFile('goldens/cart_pill_ar_$variant.png'),
+        );
+        await drainSystemFontsChange(tester);
+      });
+    }
   });
 }

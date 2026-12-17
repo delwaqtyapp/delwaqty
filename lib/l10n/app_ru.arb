@@ -512,7 +512,7 @@
   "deliveryZones": "Зоны доставки",
   "deliveryAvailableFeeAtCheckout": "Доставка доступна для этого магазина — плата за доставку и время указаны при оформлении заказа",
   "deliversTo": "Доставка до",
-  "zoneDeliveryFee": "Производитель: {fee} {currency}",
+  "zoneDeliveryFee": "Доставка: {fee} {currency}",
   "zoneMinOrder": "Мин. Заказ: {amount} {currency}",
   "estimatedDeliveryTime": "- {minutes} мин.",
   "chooseOptions": "Выберите варианты",
@@ -861,7 +861,7 @@
   "daysAgo": "{count} дн. назад",
   "hoursAgo": "{count} ч. назад",
   "minutesAgo": "{count} мин. назад",
-  "weekdayMon": "Мон Мон",
+  "weekdayMon": "Пн",
   "weekdayTue": "Тюи",
   "weekdayWed": "Свадьба",
   "weekdayThu": "Ту",
@@ -965,7 +965,7 @@
   "vehicleMiniScooter": "Мини-скутер",
   "vehicleBicycle": "Велосипед",
   "vehicleCar": "Автомобиль",
-  "vehicleVan": "Ван Ван",
+  "vehicleVan": "Фургон",
   "vehiclePickup": "Пикап",
   "vehicleLightTransport": "Легкий транспорт",
   "vehicleYear": "Автомобильный год",
@@ -1062,7 +1062,7 @@
   "weightNone": "Никакой фракции.",
   "weightQuarter": "Четверть килограмма",
   "weightHalf": "Половина килограмма",
-  "weightThird": "Третий кг кг",
+  "weightThird": "Третий кг",
   "weightThreeQuarters": "Три четверти кг",
   "weightEighth": "восьмой кг",
   "weightFifth": "Пятый килограмм",
@@ -1898,7 +1898,7 @@
   "enterSanctionReason": "Введите причину для санкции",
   "issue": "Вопрос",
   "sanctionIssued": "Санкции выданы",
-  "issuedBy": "Производитель {issuer}",
+  "issuedBy": "от {issuer}",
   "revoke": "отозвать",
   "revokeSanction": "Отменить санкции",
   "revokeQuestion": "Отменить {type}?",
@@ -2853,7 +2853,7 @@
   "@noteRequired": {
     "description": "Owner wallet adjustment dialog"
   },
-  "signedAmountHint": "Используйте отрицательную сумму для дебета (например). -750)",
+  "signedAmountHint": "Используйте отрицательную сумму для списания (например, -750)",
   "@signedAmountHint": {
     "description": "Owner wallet adjustment dialog"
   },
@@ -3992,7 +3992,7 @@
   "adminNavMore": "Больше",
   "savedAccountsTitle": "Сберегательные счета",
   "savedAccountNeedsPassword": "Зарегистрируйтесь со своим паролем",
-  "saveAccountOffNotice": "На этом телефоне отпечаток отпечатка отпечатка. Включите его обратно с выключателя в форме входа.",
+  "saveAccountOffNotice": "Сохранение по отпечатку пальца отключено на этом телефоне. Включите его снова переключателем в форме входа.",
   "chooseSavedAccount": "Выберите аккаунт",
   "saveAccountPromptMessageV2": "Ваш логин хранится в зашифрованном виде на этом телефоне и открывается с помощью отпечатка пальца. Когда вы выходите из системы, эта учетная запись остается зарегистрированной на этом телефоне, пока вы ее не удалите.",
   "saveAccountSwitchLabel": "Сохраните эту учетную запись (вход отпечатка пальца)",
@@ -5700,7 +5700,7 @@
   "@pswitchOn": {
     "description": "Insurance wallets and platform switches"
   },
-  "pswitchStopped": "Остановиться",
+  "pswitchStopped": "Остановлено",
   "@pswitchStopped": {
     "description": "Insurance wallets and platform switches"
   },

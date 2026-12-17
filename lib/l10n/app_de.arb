@@ -270,7 +270,7 @@
   "outForDelivery": "In Zustellung",
   "delivered": "Geliefert",
   "cancelled": "Storniert",
-  "rateOrder": "Rate Order Order",
+  "rateOrder": "Bestellung bewerten",
   "reorder": "Übermittlung",
   "callDriver": "Fahrer rufen",
   "chatDriver": "Chat mit dem Fahrer",
@@ -965,7 +965,7 @@
   "vehicleMiniScooter": "Mini-Scooter",
   "vehicleBicycle": "Fahrrad",
   "vehicleCar": "Fahrzeug",
-  "vehicleVan": "Van Van",
+  "vehicleVan": "Transporter",
   "vehiclePickup": "Abholung",
   "vehicleLightTransport": "Leichttransport",
   "vehicleYear": "Fahrzeugjahr",
@@ -2853,7 +2853,7 @@
   "@noteRequired": {
     "description": "Owner wallet adjustment dialog"
   },
-  "signedAmountHint": "Verwenden Sie einen negativen Betrag zur Abbuchung (z.B.) -750)",
+  "signedAmountHint": "Verwenden Sie einen negativen Betrag zur Abbuchung (z. B. -750)",
   "@signedAmountHint": {
     "description": "Owner wallet adjustment dialog"
   },

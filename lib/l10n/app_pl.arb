@@ -1057,7 +1057,7 @@
   "unitNone": "Brak",
   "pieceUnitBox": "Pole",
   "pieceUnitCarton": "Karton",
-  "pieceUnitLiter": "Liter",
+  "pieceUnitLiter": "Litr",
   "selectUnit": "Jednostka",
   "weightNone": "Brak frakcji",
   "weightQuarter": "Ćwierć kg",
@@ -6378,7 +6378,7 @@
     }
   },
   "unitCarton": "Karton",
-  "unitLiter": "Liter",
+  "unitLiter": "Litr",
   "unitLiters": "{count} l",
   "@unitLiters": {
     "placeholders": {

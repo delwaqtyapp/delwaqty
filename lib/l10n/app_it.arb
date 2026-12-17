@@ -1125,7 +1125,7 @@
   "typeShoes": "Scarpe sportive",
   "typeMobile": "Mobile",
   "typeAppliances": "Appliativi",
-  "typeCafe": "Café",
+  "typeCafe": "Caffè",
   "typePetShop": "Negozio di articoli per animali",
   "typeFitness": "Fitness",
   "typeGas": "Gas gasolio",
@@ -6339,7 +6339,7 @@
   "authSignInCancelled": "L'iscrizione e' stata cancellata.",
   "locationLatitudeLabel": "Posizione (Lat)",
   "locationLongitudeLabel": "Posizione (Lng)",
-  "unitKilo": "Kilo",
+  "unitKilo": "Chilo",
   "unitKilos": "{count} chilogrammi",
   "@unitKilos": {
     "placeholders": {

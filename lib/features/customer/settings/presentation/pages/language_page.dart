@@ -15,9 +15,18 @@ class LanguagePage extends ConsumerWidget {
   const LanguagePage({super.key});
 
   void _close(BuildContext context) {
-    if (context.canPop()) {
-      context.pop();
-    } else {
+    // canPop asserts when no GoRouter is in context (e.g. the page is
+    // hosted outside the router); fall back to the Navigator then.
+    var popped = false;
+    try {
+      if (context.canPop()) {
+        context.pop();
+        popped = true;
+      }
+    } catch (_) {
+      popped = false;
+    }
+    if (!popped) {
       Navigator.of(context).maybePop();
     }
   }

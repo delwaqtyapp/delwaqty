@@ -121,4 +121,4 @@ jobs:
           retention-days: 14
 
 # Measurement head: dynamic-languages final head after CI test fixes (PR #1978).
-# Final-head size measurement retrigger after QA attempt-3 fixes (58eed998 ARBs).
+# Last measurement retrigger: attempt-4 fix head (security 7806547281 + code 7806605473), ARB bytes moved -401 net vs ce31cc15.

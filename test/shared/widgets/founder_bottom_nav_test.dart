@@ -299,28 +299,29 @@ class _RichCardsBackground extends StatelessWidget {
 /// Rich neutral text scene for the round-3 pixel test: a near-black
 /// page carrying a white article panel whose text lines cross the
 /// bar's strip, plus a bold white text line on the dark page inside
-/// the strip. Neutral (channel spread ~0) so the bar's own tint
-/// neutrality is what the spread assertion measures. Geometry at
-/// 390x844 (bar top 775): the panel spans y 688-812, so the sampled
-/// strip (barTop+2 .. barTop+63) sits deep inside the panel for its
-/// upper rows and on the dark page below it -- broad bright regions
-/// are what a sigma-22 blur transmits (glyph strokes alone blur to
-/// almost nothing), and the dark rows hold the strip mean in the
-/// reference band.
+/// the strip. Fully neutral colours (channel spread 0) so the bar's
+/// own tint neutrality is what the spread assertion measures.
+/// Geometry at 390x844 (bar top 775): the panel spans x 60-330,
+/// y 620-830, so the sampled strip (barTop+2 .. barTop+63) sits
+/// deep inside the panel for its upper rows (53px from the panel's
+/// bottom edge at the strip top -- broad bright regions are what a
+/// sigma-22 blur transmits; glyph strokes alone blur to almost
+/// nothing) while the dark page around the panel holds the strip
+/// mean in the reference band.
 class _RichTextBackground extends StatelessWidget {
   const _RichTextBackground();
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: const Color(0xFF0B0B0D),
+      color: const Color(0xFF0A0A0A),
       child: Stack(
         children: [
           Positioned(
-            left: 16,
-            right: 16,
-            top: 688,
-            height: 124,
+            left: 60,
+            right: 60,
+            top: 620,
+            height: 210,
             child: Container(
               decoration: BoxDecoration(
                 color: Colors.white,
@@ -364,7 +365,7 @@ class _RichTextBackground extends StatelessWidget {
           ),
           const Positioned(
             left: 16,
-            top: 822,
+            top: 824,
             child: Text(
               'نص أبيض عريض يعبر الشريط',
               style: TextStyle(
@@ -1289,7 +1290,8 @@ void main() {
           final c = pixelAt(x, y);
           final r = c.r * 255, g = c.g * 255, b = c.b * 255;
           lums.add((r + g + b) / 3);
-          spreadSum += math.max(r, math.max(g, b)) - math.min(r, math.min(g, b));
+          spreadSum +=
+              math.max(r, math.max(g, b)) - math.min(r, math.min(g, b));
         }
       }
       lums.sort();
@@ -1336,8 +1338,9 @@ void main() {
       );
     });
 
-    testWidgets('round 3: rest has no halo band, scroll glow raises it',
-        (tester) async {
+    testWidgets('round 3: rest has no halo band, scroll glow raises it', (
+      tester,
+    ) async {
       // Founder order: the icons glow with scroll movement; at
       // rest they stay sharp with no halo (round-3 measurements:
       // rest halo/core ratios 0.11-0.52 are antialias greys only).

@@ -140,6 +140,50 @@ and the tool has to close both before this section can stop saying there is no r
    live functions it replaces, column-absence checks) abort BEFORE any
    mutation when the live state drifted. An abort means stop and
    reconcile, never force.
+
+   A guard must ask whether the live object IS the body it is entitled to
+   replace, and answer with the exact md5 and length. A guard written as "does
+   the source mention X" answers a different question from the one it was asked,
+   and it fails open - which is the only failure mode that matters in a
+   migration. Two lines, in this order: exact md5 and length to skip, saying by
+   name that the installed body is already this migration's; a mention without a
+   match to refuse, naming the live hash and the expected one so an operator sees
+   the drift; the apply path untouched.
+
+   Three cases on 2026-12-08 produced this rule, and the third is the one that
+   proves it rather than illustrating it:
+   - 1160: a skip that tested the wallet trigger's source for `withdrawn_at`
+     anywhere. A body that merely named the column would have been treated as
+     already done, and the postcondition that verifies the installed md5 never
+     runs on that path, because nothing was applied;
+   - 1161: the same shape in the incremental pull's tombstone comparison;
+   - 1135 replaces `products_stock_accounting` whole, and its pre-image gate
+     skipped the entitlement assertion when the live body carried the new
+     derivation anywhere - then went on to `CREATE OR REPLACE` it. A drifted body
+     carrying that fragment would have been replaced with the entitlement never
+     checked. A skip written to be careful became the thing that removed the
+     check.
+
+   A test that asserts a guard held is only a test if assertions are on:
+   `ASSERT` in a plain psql file does nothing unless `plpgsql.check_asserts` is
+   set, and the CI step forces it through `PGOPTIONS` for every file. A file of
+   asserts that run nowhere is the same defect as a guard that answers the wrong
+   question - it reports success having checked nothing.
+
+   Every measured claim about database behaviour carries the server version it
+   was measured on. Where CI and production differ, the measurement on the
+   production version decides.
+
+   Three cases on 2026-12-08 produced this rule, and in each one the missing
+   version was what made the claim false rather than merely imprecise:
+   - a preflight of the form `to_regclass(...) IS NOT NULL AND
+     has_table_privilege(...)` was reported to raise 42P01 where the table was
+     absent. On 16.2 it answers false. The unguarded call that does raise was a
+     different one, one block away;
+   - `DROP POLICY IF EXISTS ... ON <missing table>` emits a notice and skips on
+     16.2, and raises 42P01 on 17.11 and 17.12. The guard around it is load-
+     bearing on the servers the migration runs against and unnecessary on the
+     CI database - so CI cannot verify that guard, and only the measurement does.
 3. The apply tool records the version in `schema_migrations` in the same
    transaction as the file (see "The applier" above); run that migration's
    harness locally against a fresh clone when one exists.
@@ -183,6 +227,34 @@ That manual step has an order and a precondition, and both matter:
 If the ledger should ever be the rollback's, it is one change across every
 rollback plus a contract with the apply tool, never a special case inside one
 file.
+
+Two ways a rollback file does its work and then loses it, both found in 1150
+while it was in review:
+
+1. **A closing measurement that resolves a name the restore loop is written to
+   tolerate.** 1150's loop skips a relation that is not there, and then its last
+   statement called `has_table_privilege('anon', 'public.service_reviews',
+   'select')` and cast `'public.restaurant_settings'::regclass` directly. On a
+   database missing either relation the file raised 42P01 on that line, after the
+   loop had made its restores. Read a name through `to_regclass` and report
+   `absent`: a measurement that cannot run on the shape the loop exists to
+   tolerate is not a measurement.
+2. **Work that relies on the runner for its atomicity.** The raise above discarded
+   1150's restores only because the whole file is one `DO` block. Written as
+   separate top-level statements it would have committed the restore and then
+   failed on the report, which is the half-restored state described above. The
+   runner's single transaction with `ON_ERROR_STOP` makes a file safe under the
+   runner; a `psql -f` by hand does not, and a file that is one block does not
+   depend on either.
+
+The same shape appears in a preflight: `A AND B` where `B` raises on exactly the
+case `A` was meant to exclude. `to_regclass(x) IS NOT NULL AND
+has_table_privilege('anon', x, 'select')` answered false in the one place it was
+tested, so this is not a failure that reproduces on demand - but SQL does not
+promise that `AND` short-circuits, and `has_table_privilege(text, ...)` does
+raise 42P01 on a name that is not there. Read the privilege through `pg_class`
+with the `to_regclass` check as its filter, so the guard is structural rather
+than a property of one server's evaluation order.
 
 ## Verified unapplied set on prod (2026-11-25)
 

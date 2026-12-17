@@ -120,4 +120,4 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-# Measurement head: dynamic-languages final head (goldens + sensitive-keys review + ARB word fixes).
+# Measurement head: dynamic-languages final head after CI test fixes (PR #1978).

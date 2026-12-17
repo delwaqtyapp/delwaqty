@@ -225,7 +225,7 @@ class _RichCardsBackground extends StatelessWidget {
     return Container(
       color: Colors.white,
       child: ListView.builder(
-        controller: ScrollController(initialScrollOffset: 150),
+        controller: ScrollController(initialScrollOffset: 195),
         itemCount: 12,
         itemBuilder: (context, i) {
           final color = _cardColors[i % _cardColors.length];

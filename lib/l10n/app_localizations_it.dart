@@ -3406,7 +3406,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get typeAppliances => 'Appliativi';
 
   @override
-  String get typeCafe => 'Café';
+  String get typeCafe => 'Caffè';
 
   @override
   String get typePetShop => 'Negozio di articoli per animali';
@@ -14542,7 +14542,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get locationLongitudeLabel => 'Posizione (Lng)';
 
   @override
-  String get unitKilo => 'Kilo';
+  String get unitKilo => 'Chilo';
 
   @override
   String unitKilos(int count) {

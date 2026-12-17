@@ -4211,7 +4211,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get activeDriversList => 'Aktive Fahrer';
 
   @override
-  String get supportChat => 'Support Chat';
+  String get supportChat => 'Support-Chat';
 
   @override
   String get noChatRooms => 'Keine Chatrooms';

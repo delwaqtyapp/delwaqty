@@ -3188,7 +3188,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get pieceUnitCarton => 'Karton';
 
   @override
-  String get pieceUnitLiter => 'Liter';
+  String get pieceUnitLiter => 'Litr';
 
   @override
   String get selectUnit => 'Jednostka';
@@ -14526,7 +14526,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get unitCarton => 'Karton';
 
   @override
-  String get unitLiter => 'Liter';
+  String get unitLiter => 'Litr';
 
   @override
   String unitLiters(String count) {

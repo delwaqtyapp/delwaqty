@@ -1,0 +1,67 @@
+name: Format fix
+
+# Keeps the branch dartfmt-clean without a local toolchain: the
+# language lane commits through the Git Data API, so formatting is
+# applied here by the official formatter and committed back. The
+# format commit touches only .dart files; a second run then changes
+# nothing and commits nothing, so the workflow cannot loop.
+
+on:
+  push:
+    branches: [muse/dynamic-languages]
+    paths:
+      - 'lib/**/*.dart'
+      - 'test/**/*.dart'
+      - '.github/workflows/format-fix.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: format-fix-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  format:
+    name: dart format
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FLUTTER_VERSION: '3.50.1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Format
+        run: dart format lib test
+
+      - name: Commit formatting if anything changed
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- lib test
+          if git diff --cached --quiet; then
+            echo "Already formatted; nothing to commit."
+            exit 0
+          fi
+          git diff --cached --stat
+          git commit -m "style: dart format (CI)" -m "Produced by: muse lane."
+          for attempt in 1 2 3; do
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              echo "pushed $(git rev-parse HEAD)"
+              exit 0
+            fi
+            echo "push raced another lane commit; rebasing (attempt $attempt)"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+          done
+          echo "::error::format push failed after 3 attempts"
+          exit 1

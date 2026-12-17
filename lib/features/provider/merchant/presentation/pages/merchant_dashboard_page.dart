@@ -26,6 +26,8 @@ import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/localization/locale_provider.dart';
+import 'package:delwaqty/shared/widgets/language_picker.dart';
 
 final _merchantIdProvider = providerMerchantIdProvider;
 
@@ -390,6 +392,19 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
             tooltip: l10n.support,
             icon: const Icon(Icons.support_agent_rounded),
             onPressed: () => context.push('/support'),
+          ),
+          IconButton(
+            tooltip: l10n.language,
+            icon: const Icon(Icons.language_rounded),
+            onPressed: () => showLanguagePickerSheet(
+              context,
+              selection: ref.read(localeSelectionProvider),
+              onPickLanguage: (code) => ref
+                  .read(localeSelectionProvider.notifier)
+                  .setLocale(Locale(code)),
+              onPickPhone: () =>
+                  ref.read(localeSelectionProvider.notifier).usePhoneLanguage(),
+            ),
           ),
           const Center(
             child: Padding(

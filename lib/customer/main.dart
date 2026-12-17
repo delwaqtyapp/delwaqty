@@ -129,7 +129,9 @@ void main() async {
         profileRepositoryProvider.overrideWith(
           (ref) => ref.watch(profileRepositoryImplProvider),
         ),
-        localeProvider.overrideWith(() => CustomerLocaleNotifier()),
+        localeSelectionProvider.overrideWith(
+          () => CustomerLocaleSelectionNotifier(),
+        ),
         appFlavorProvider.overrideWithValue(AppFlavor.customer),
         themeModeProvider.overrideWith(() => CustomerThemeModeNotifier()),
         backendBootstrapProvider.overrideWithValue(backendBootstrap),

@@ -23,6 +23,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
 
 class IntroAssets {
   IntroAssets._();
@@ -357,6 +358,22 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
     );
   }
 
+  AppLocalizations get _l10n => AppLocalizations.of(context);
+
+  /// The bilingual intro lines keep their own direction: Arabic-script
+  /// text reads right-to-left, everything else left-to-right, whatever
+  /// the ambient UI direction is.
+  TextDirection _directionFor(String text) {
+    for (final rune in text.runes) {
+      if (rune >= 0x0600 && rune <= 0x06FF) return TextDirection.rtl;
+      if ((rune >= 0x41 && rune <= 0x5A) || (rune >= 0x61 && rune <= 0x7A)) {
+        return TextDirection.ltr;
+      }
+      if (rune >= 0x0400 && rune <= 0x04FF) return TextDirection.ltr;
+    }
+    return TextDirection.ltr;
+  }
+
   Widget _typography(double s, bool compact) {
     final tag1 = Curves.easeOutCubic.transform(_ph(s, 3.8, 4.2));
     final tag2 = Curves.easeOutCubic.transform(_ph(s, 3.9, 4.3));
@@ -374,13 +391,14 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
               borderRadius: BorderRadius.circular(999),
               border: Border.all(color: _gold.withValues(alpha: 0.34)),
             ),
-            child: const Directionality(
-              textDirection: TextDirection.rtl,
+            child: Directionality(
+              textDirection: _directionFor(_l10n.splashTagline),
               child: Text(
-                'كل احتياجاتك... في تطبيق واحد',
+                _l10n.splashTagline,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontFamily: 'Cairo',
+                      fontFamilyFallback: ['NotoSansCyrillic'],
                   fontSize: 13.5,
                   fontWeight: FontWeight.w700,
                   color: Color(0xFFFFFDF7),
@@ -394,10 +412,11 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
         Opacity(
           opacity: tag2,
           child: Text(
-            'Every need. One app.',
-            textDirection: TextDirection.ltr,
+            _l10n.splashTaglineAlt,
+            textDirection: _directionFor(_l10n.splashTaglineAlt),
             style: TextStyle(
               fontFamily: 'Cairo',
+                      fontFamilyFallback: ['NotoSansCyrillic'],
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
               color: const Color(0xFFF6E3B4).withValues(alpha: 0.86),
@@ -426,12 +445,13 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                const Directionality(
-                  textDirection: TextDirection.rtl,
+                Directionality(
+                  textDirection: _directionFor(_l10n.egyptStatementTitle),
                   child: Text(
-                    'مصر',
+                    _l10n.egyptStatementTitle,
                     style: TextStyle(
                       fontFamily: 'Cairo',
+                      fontFamilyFallback: ['NotoSansCyrillic'],
                       fontSize: 21,
                       fontWeight: FontWeight.w800,
                       color: Color(0xFFF7D47B),
@@ -447,12 +467,13 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Directionality(
-                  textDirection: TextDirection.rtl,
+                Directionality(
+                  textDirection: _directionFor(_l10n.egyptStatementBody),
                   child: Text(
-                    'دائمًا بتقدم للعالم',
+                    _l10n.egyptStatementBody,
                     style: TextStyle(
                       fontFamily: 'Cairo',
+                      fontFamilyFallback: ['NotoSansCyrillic'],
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
                       color: Color(0xFFFFF9EC),
@@ -462,11 +483,12 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
                 ),
                 const SizedBox(height: 4),
                 Directionality(
-                  textDirection: TextDirection.ltr,
+                  textDirection: _directionFor(_l10n.egyptStatementLeadAlt),
                   child: Text(
-                    'Egypt',
+                    _l10n.egyptStatementLeadAlt,
                     style: TextStyle(
                       fontFamily: 'Cairo',
+                      fontFamilyFallback: ['NotoSansCyrillic'],
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: const Color(0xFFF5D076).withValues(alpha: 0.9),
@@ -475,12 +497,13 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
                   ),
                 ),
                 Directionality(
-                  textDirection: TextDirection.ltr,
+                  textDirection: _directionFor(_l10n.egyptStatementBodyAlt),
                   child: Text(
-                    'Always moving the world forward',
+                    _l10n.egyptStatementBodyAlt,
                     textAlign: TextAlign.right,
                     style: TextStyle(
                       fontFamily: 'Cairo',
+                      fontFamilyFallback: ['NotoSansCyrillic'],
                       fontSize: 10,
                       fontWeight: FontWeight.w500,
                       color: _textNearWhite.withValues(alpha: 0.78),
@@ -513,12 +536,13 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Directionality(
-                  textDirection: TextDirection.rtl,
+                Directionality(
+                  textDirection: _directionFor(_l10n.madeInEgypt),
                   child: Text(
-                    'صنع في مصر 🇪🇬',
+                    '${_l10n.madeInEgypt} 🇪🇬',
                     style: TextStyle(
                       fontFamily: 'Cairo',
+                      fontFamilyFallback: ['NotoSansCyrillic'],
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
                       color: Color(0xFFF6D788),
@@ -528,11 +552,12 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
                 ),
                 const SizedBox(height: 1),
                 Directionality(
-                  textDirection: TextDirection.ltr,
+                  textDirection: _directionFor(_l10n.madeInEgyptAlt),
                   child: Text(
-                    'Made in Egypt 🇪🇬',
+                    _l10n.madeInEgyptAlt,
                     style: TextStyle(
                       fontFamily: 'Cairo',
+                      fontFamilyFallback: ['NotoSansCyrillic'],
                       fontSize: 10.5,
                       fontWeight: FontWeight.w600,
                       color: _textNearWhite.withValues(alpha: 0.85),

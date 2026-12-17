@@ -10,6 +10,8 @@ import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/constants/app_constants.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/localization/admin_locale_provider.dart';
+import 'package:delwaqty/core/localization/dynamic_locale.dart';
+import 'package:delwaqty/shared/widgets/language_picker.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/theme_mode_provider.dart';
@@ -311,9 +313,12 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          locale.languageCode == 'ar'
-                              ? l10n.arabicLanguageName
-                              : l10n.englishLanguageName,
+                          ref
+                                  .watch(adminLocaleSelectionProvider)
+                                  .isManual
+                              ? (kLanguageAutonyms[locale.languageCode] ??
+                                  locale.languageCode)
+                              : l10n.languagePhoneOption,
                           style: context.textTheme.bodySmall?.copyWith(
                             color: context.colorScheme.onSurfaceVariant,
                           ),
@@ -324,23 +329,19 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
                 ],
               ),
               const SizedBox(height: 14),
-              AppearanceSegmented<String>(
-                options: [
-                  AppearanceSegmentOption(
-                    'en',
-                    Icons.translate_rounded,
-                    l10n.englishLanguageName,
-                  ),
-                  AppearanceSegmentOption(
-                    'ar',
-                    Icons.language_rounded,
-                    l10n.arabicLanguageName,
-                  ),
-                ],
-                selected: locale.languageCode,
-                onChanged: (code) => ref
-                    .read(adminLocaleProvider.notifier)
-                    .setAdminLocale(Locale(code)),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.language_rounded),
+                label: Text(l10n.chooseAppLanguage),
+                onPressed: () => showLanguagePickerSheet(
+                  context,
+                  selection: ref.read(adminLocaleSelectionProvider),
+                  onPickLanguage: (code) => ref
+                      .read(adminLocaleSelectionProvider.notifier)
+                      .setLocale(Locale(code)),
+                  onPickPhone: () => ref
+                      .read(adminLocaleSelectionProvider.notifier)
+                      .usePhoneLanguage(),
+                ),
               ),
             ],
           ),

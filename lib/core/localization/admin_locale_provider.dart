@@ -1,49 +1,94 @@
 import 'dart:ui';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/constants/storage_keys.dart';
+import 'package:delwaqty/core/localization/dynamic_locale.dart';
+import 'package:delwaqty/core/localization/locale_provider.dart';
 import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
 
-/// Admin-only locale, independent from the main app language (STEP 18).
+/// Admin-only language selection, independent from the main app language.
 ///
-/// The Admin Command Center defaults to Arabic regardless of the app locale
-/// and persists its own choice across logout/login/restarts. It is switched
-/// from Admin Settings without restarting the app.
-final adminLocaleProvider = NotifierProvider<AdminLocaleNotifier, Locale>(
-  AdminLocaleNotifier.new,
+/// It follows the same dynamic rule as every other app (founder order
+/// 2026-12-17): no manual choice means the phone language, live; a
+/// manual pick is saved under the admin key and wins until "Phone
+/// language" clears it. The supported set is the generated
+/// `AppLocalizations.supportedLocales`, never a hand-kept ar/en pair.
+final adminLocaleSelectionProvider =
+    NotifierProvider<AdminLocaleSelectionNotifier, LocaleSelection>(
+      AdminLocaleSelectionNotifier.new,
+    );
+
+/// The admin locale to render in.
+final adminLocaleProvider = Provider<Locale>(
+  (ref) => ref.watch(adminLocaleSelectionProvider).locale,
 );
 
-class AdminLocaleNotifier extends Notifier<Locale> {
+class _AdminLocaleChangeObserver extends WidgetsBindingObserver {
+  _AdminLocaleChangeObserver(this.onChange);
+
+  final void Function() onChange;
+
   @override
-  Locale build() {
+  void didChangeLocales() => onChange();
+}
+
+class AdminLocaleSelectionNotifier extends Notifier<LocaleSelection> {
+  bool _built = false;
+  static const String _firstRunSeenKey = '${StorageKeys.adminLocale}_first_run_seen';
+
+  @override
+  LocaleSelection build() {
     final sharedPrefs = ref.watch(sharedPreferencesProvider);
-    final saved = sharedPrefs.getString(key: StorageKeys.adminLocale);
-    if (saved != null) {
-      return Locale(saved);
-    }
-    final system = PlatformDispatcher.instance.locale;
-    final code = system.languageCode.toLowerCase();
-    // Egypt-first: Arabic is the default; English only when the device/browser
-    // locale is explicitly English (or the user picked it before).
-    return code == 'en' ? const Locale('en') : const Locale('ar');
+    final observer = _AdminLocaleChangeObserver(_onDeviceLocalesChanged);
+    WidgetsBinding.instance.addObserver(observer);
+    ref.onDispose(() => WidgetsBinding.instance.removeObserver(observer));
+    _built = true;
+    return _resolve(sharedPrefs);
   }
 
-  Future<void> setAdminLocale(Locale locale) async {
-    if (locale.languageCode != 'ar' && locale.languageCode != 'en') {
+  LocaleSelection _resolve(SharedPreferencesService sharedPrefs) {
+    final resolution = resolveDynamicLocale(
+      savedCode: sharedPrefs.getString(key: StorageKeys.adminLocale),
+      deviceLocales: PlatformDispatcher.instance.locales,
+      supported: AppLocalizations.supportedLocales,
+    );
+    final seen = sharedPrefs.getBool(key: _firstRunSeenKey);
+    return LocaleSelection(
+      locale: resolution.locale,
+      isManual: resolution.fromSaved,
+      needsFirstRunChoice: !resolution.fromSaved && !resolution.matched && !seen,
+    );
+  }
+
+  void _onDeviceLocalesChanged() {
+    if (!_built || state.isManual) return;
+    state = _resolve(ref.read(sharedPreferencesProvider));
+  }
+
+  Future<void> setLocale(Locale locale) async {
+    if (!isSupportedLanguageCode(
+      locale.languageCode,
+      AppLocalizations.supportedLocales,
+    )) {
       return;
     }
+    final code = normalizeLanguageCode(locale.languageCode);
     final sharedPrefs = ref.read(sharedPreferencesProvider);
-    await sharedPrefs.saveString(
-      key: StorageKeys.adminLocale,
-      value: locale.languageCode,
+    await sharedPrefs.saveString(key: StorageKeys.adminLocale, value: code);
+    await sharedPrefs.saveBool(key: _firstRunSeenKey, value: true);
+    state = LocaleSelection(
+      locale: Locale(code),
+      isManual: true,
+      needsFirstRunChoice: false,
     );
-    state = locale;
   }
 
-  Future<void> toggleAdminLocale() async {
-    final next = state.languageCode == 'ar'
-        ? const Locale('en')
-        : const Locale('ar');
-    await setAdminLocale(next);
+  Future<void> usePhoneLanguage() async {
+    final sharedPrefs = ref.read(sharedPreferencesProvider);
+    await sharedPrefs.remove(key: StorageKeys.adminLocale);
+    await sharedPrefs.saveBool(key: _firstRunSeenKey, value: true);
+    state = _resolve(sharedPrefs);
   }
 }

@@ -2,14 +2,18 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/config/config_validator.dart';
 import 'package:delwaqty/core/bootstrap/startup_error_page.dart';
 import 'package:delwaqty/core/bootstrap/backend_bootstrap.dart';
+import 'package:delwaqty/core/localization/admin_locale_provider.dart';
+import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/widgets/auth_scope_gate.dart';
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_web_gate.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/language_picker.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,12 +30,23 @@ void main() async {
     return;
   }
 
+  // The admin web follows the same dynamic language rule as the apps:
+  // the browser language unless a manual choice is saved. That needs
+  // the preferences service the locale notifiers read.
+  SharedPreferencesService? sharedPrefsService;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    sharedPrefsService = SharedPreferencesService(prefs);
+  } catch (e) {
+    debugPrint('Local startup initialization failed: $e');
+  }
+
   await Supabase.initialize(
     url: const String.fromEnvironment('SUPABASE_URL'),
     publishableKey: const String.fromEnvironment('SUPABASE_ANON_KEY'),
     // The admin web signs in with email and password only. PKCE is pinned
     // and URL session detection is off, so a page URL carrying
-    // #access_token=... (someone else's tokens) can never become a session.
+    // #access_token=<redacted>
     authOptions: const FlutterAuthClientOptions(
       authFlowType: AuthFlowType.pkce,
       detectSessionInUri: false,
@@ -40,28 +55,43 @@ void main() async {
   runApp(
     AuthScopeGate(
       bootstrap: BackendBootstrap()..complete(),
-      overrides: const [],
+      overrides: [
+        if (sharedPrefsService != null)
+          sharedPreferencesProvider.overrideWithValue(sharedPrefsService),
+      ],
       child: const AdminWebApp(),
     ),
   );
 }
 
-class AdminWebApp extends StatelessWidget {
+class AdminWebApp extends ConsumerWidget {
   const AdminWebApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final locale = ref.watch(adminLocaleProvider);
+    final localeSelection = ref.watch(adminLocaleSelectionProvider);
     return MaterialApp(
       title: 'Delwaqty Admin',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme(),
+      locale: locale,
+      builder: (context, child) => FirstRunLanguageGate(
+        selection: localeSelection,
+        onPickLanguage: (code) => ref
+            .read(adminLocaleSelectionProvider.notifier)
+            .setLocale(Locale(code)),
+        onPickPhone: () =>
+            ref.read(adminLocaleSelectionProvider.notifier).usePhoneLanguage(),
+        child: child ?? const SizedBox.shrink(),
+      ),
       localizationsDelegates: const [
         AppLocalizations.delegate,
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      supportedLocales: const [Locale('en'), Locale('ar')],
+      supportedLocales: AppLocalizations.supportedLocales,
       home: const AdminWebGate(),
     );
   }

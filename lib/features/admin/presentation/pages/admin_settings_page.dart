@@ -15,6 +15,8 @@ import 'package:delwaqty/core/constants/app_constants.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/localization/admin_locale_provider.dart';
+import 'package:delwaqty/core/localization/dynamic_locale.dart';
+import 'package:delwaqty/shared/widgets/language_picker.dart';
 import 'package:delwaqty/core/theme/theme_mode_provider.dart';
 
 class AdminSettingsPage extends ConsumerStatefulWidget {
@@ -201,25 +203,34 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
                               children: [
                                 Text(l10n.adminLanguageDesc),
                                 const SizedBox(height: 8),
-                                SegmentedButton<String>(
-                                  segments: [
-                                    ButtonSegment(
-                                      value: 'ar',
-                                      label: Text(l10n.arabicAbbreviation),
-                                    ),
-                                    ButtonSegment(
-                                      value: 'en',
-                                      label: Text(l10n.englishAbbreviation),
-                                    ),
-                                  ],
-                                  selected: {adminLocale.languageCode},
-                                  onSelectionChanged: (selected) {
+                                OutlinedButton.icon(
+                                  icon: const Icon(Icons.language_rounded),
+                                  label: Text(
                                     ref
-                                        .read(adminLocaleProvider.notifier)
-                                        .setAdminLocale(Locale(selected.first));
-                                  },
-                                  style: const ButtonStyle(
-                                    visualDensity: VisualDensity.compact,
+                                            .watch(
+                                              adminLocaleSelectionProvider,
+                                            )
+                                            .isManual
+                                        ? (kLanguageAutonyms[adminLocale
+                                                  .languageCode] ??
+                                              adminLocale.languageCode)
+                                        : l10n.languagePhoneOption,
+                                  ),
+                                  onPressed: () => showLanguagePickerSheet(
+                                    context,
+                                    selection: ref.read(
+                                      adminLocaleSelectionProvider,
+                                    ),
+                                    onPickLanguage: (code) => ref
+                                        .read(
+                                          adminLocaleSelectionProvider.notifier,
+                                        )
+                                        .setLocale(Locale(code)),
+                                    onPickPhone: () => ref
+                                        .read(
+                                          adminLocaleSelectionProvider.notifier,
+                                        )
+                                        .usePhoneLanguage(),
                                   ),
                                 ),
                               ],

@@ -10,6 +10,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
 import 'package:delwaqty/core/localization/admin_locale_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/language_picker.dart';
 import 'package:delwaqty/services/ota/min_version_gate.dart';
 import 'package:delwaqty/services/ota/ota_update_dialog.dart';
 import 'package:delwaqty/services/push_notification/push_notification_service.dart';
@@ -93,9 +94,19 @@ class _AppAdminState extends ConsumerState<AppAdmin>
     final goRouter = ref.watch(adminGoRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
     final locale = ref.watch(adminLocaleProvider);
+    final localeSelection = ref.watch(adminLocaleSelectionProvider);
 
     return MaterialApp.router(
-      builder: (context, child) => MinVersionGate(child: child),
+      builder: (context, child) => FirstRunLanguageGate(
+          selection: localeSelection,
+          onPickLanguage: (code) => ref
+              .read(adminLocaleSelectionProvider.notifier)
+              .setLocale(Locale(code)),
+          onPickPhone: () => ref
+              .read(adminLocaleSelectionProvider.notifier)
+              .usePhoneLanguage(),
+          child: MinVersionGate(child: child),
+        ),
       title: 'Delwaqty Admin',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme(),
@@ -109,7 +120,7 @@ class _AppAdminState extends ConsumerState<AppAdmin>
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      supportedLocales: const [Locale('en'), Locale('ar')],
+      supportedLocales: AppLocalizations.supportedLocales,
     );
   }
 }

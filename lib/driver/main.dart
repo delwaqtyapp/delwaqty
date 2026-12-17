@@ -126,7 +126,9 @@ void main() async {
         profileRepositoryProvider.overrideWith(
           (ref) => ref.watch(profileRepositoryImplProvider),
         ),
-        localeProvider.overrideWith(() => DriverLocaleNotifier()),
+        localeSelectionProvider.overrideWith(
+          () => DriverLocaleSelectionNotifier(),
+        ),
         appFlavorProvider.overrideWithValue(AppFlavor.driver),
         themeModeProvider.overrideWith(() => DriverThemeModeNotifier()),
         backendBootstrapProvider.overrideWithValue(backendBootstrap),

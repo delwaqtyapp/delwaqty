@@ -88,7 +88,11 @@ class VerifiedBadgeSection extends ConsumerWidget {
                   ],
                   if (!badge && missing.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    Text(l10n.verifiedBadgeMissingDocs(missing.join('، '))),
+                    Text(
+                    l10n.verifiedBadgeMissingDocs(
+                      missing.join(l10n.localeName == 'ar' ? '، ' : ', '),
+                    ),
+                  ),
                   ],
                   if (canGrant) ...[
                     const SizedBox(height: 12),

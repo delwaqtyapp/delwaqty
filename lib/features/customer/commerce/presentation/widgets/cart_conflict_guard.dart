@@ -68,7 +68,9 @@ Future<CartSwitchDecision> confirmCartMerchantSwitch({
   }
   if (!context.mounted) return CartSwitchDecision.cancel;
   final l10n = AppLocalizations.of(context);
-  final existingNames = active.map((c) => c.merchantName).join('، ');
+  final existingNames = active
+      .map((c) => c.merchantName)
+      .join(l10n.localeName == 'ar' ? '، ' : ', ');
 
   // The multi-store path needs the platform flag AND a known delivery type
   // for every store involved, the new one included. Anything unknown fails

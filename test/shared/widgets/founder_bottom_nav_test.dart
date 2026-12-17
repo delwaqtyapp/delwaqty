@@ -217,11 +217,11 @@ void main() {
         _barApp(locale: const Locale('ar'), brightness: Brightness.light),
       );
       await tester.pump();
-      final home = tester.getCenter(find.byKey(const ValueKey(_keys[0])));
-      final search = tester.getCenter(find.byKey(const ValueKey(_keys[1])));
-      final chat = tester.getCenter(find.byKey(const ValueKey(_keys[2])));
-      final face = tester.getCenter(find.byKey(const ValueKey(_keys[3])));
-      final menu = tester.getCenter(find.byKey(const ValueKey(_keys[4])));
+      final home = tester.getCenter(find.byKey(ValueKey(_keys[0])));
+      final search = tester.getCenter(find.byKey(ValueKey(_keys[1])));
+      final chat = tester.getCenter(find.byKey(ValueKey(_keys[2])));
+      final face = tester.getCenter(find.byKey(ValueKey(_keys[3])));
+      final menu = tester.getCenter(find.byKey(ValueKey(_keys[4])));
       // Approved image, left to right: menu, face, chat, search, home.
       expect(home.dx, greaterThan(search.dx));
       expect(search.dx, greaterThan(chat.dx));
@@ -235,8 +235,8 @@ void main() {
         _barApp(locale: const Locale('en'), brightness: Brightness.light),
       );
       await tester.pump();
-      final home = tester.getCenter(find.byKey(const ValueKey(_keys[0])));
-      final menu = tester.getCenter(find.byKey(const ValueKey(_keys[4])));
+      final home = tester.getCenter(find.byKey(ValueKey(_keys[0])));
+      final menu = tester.getCenter(find.byKey(ValueKey(_keys[4])));
       expect(home.dx, lessThan(menu.dx));
     });
 

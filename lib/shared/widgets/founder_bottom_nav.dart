@@ -403,9 +403,8 @@ class _FounderIconPainter extends CustomPainter {
       case FounderNavIcon.home:
         return _homePath();
       case FounderNavIcon.search:
-        return Path()..addOval(
-          const Rect.fromCircle(center: Offset(13.6, 13.6), radius: 8.6),
-        );
+        return Path()
+          ..addOval(Rect.fromCircle(center: Offset(13.6, 13.6), radius: 8.6));
       case FounderNavIcon.chat:
         return Path()
           ..addRRect(
@@ -482,7 +481,7 @@ class _FounderIconPainter extends CustomPainter {
           ..shader = fill.shader
           ..color = fill.color;
         canvas.drawArc(
-          const Rect.fromCircle(center: Offset(15, 14.6), radius: 8.2),
+          Rect.fromCircle(center: Offset(15, 14.6), radius: 8.2),
           0.35,
           math.pi - 0.7,
           false,

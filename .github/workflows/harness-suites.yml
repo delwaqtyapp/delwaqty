@@ -60,7 +60,7 @@ jobs:
       # template must carry exactly this many applied migrations.
       EXPECTED_TEMPLATE_MIGRATIONS: '147'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: supabase/setup-cli@v1
         with:

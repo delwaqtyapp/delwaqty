@@ -37,7 +37,7 @@ jobs:
       FLUTTER_VERSION: '3.50.1'
       APK_TARGET_PLATFORMS: 'android-arm,android-arm64'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref }}
           fetch-depth: 0

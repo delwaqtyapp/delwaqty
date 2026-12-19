@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../helpers/golden_harness.dart';
 
 /// Unified-design Batch 1 showcase goldens (owner-approved proposals 1–3):
-/// default [GlassCard] (radius 24 + [AppElevation.shadowCard]), a primary
+/// default [GlassCard] (radius 24, no shadow), a primary
 /// button with the V2 brand gradient, a price in the tabular price style,
 /// and one order-status chip. Rendered AR + EN, light, at 360dp.
 Widget _showcase({required String locale}) {
@@ -59,7 +59,6 @@ Widget _showcase({required String locale}) {
                     borderRadius: BorderRadius.circular(
                       AppSpacing.radiusButton,
                     ),
-                    boxShadow: AppElevation.shadowGlow,
                   ),
                   child: Text(
                     isAr ? 'اطلب الآن' : 'Order now',

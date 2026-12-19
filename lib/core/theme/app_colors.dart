@@ -204,6 +204,18 @@ abstract final class AppColors {
   /// Lowest container surface for dark theme.
   static const Color surfaceContainerLowestDark = Color(0xFF0F0D13);
 
+  /// Card fill in light mode.
+  ///
+  /// A lavender-white, measured rather than chosen: #FAF8FF against the white
+  /// scaffold is 1.05:1, so it is neutral - it neither separates the card nor
+  /// dirties it. The boundary is carried entirely by the 1dp hairline in
+  /// PremiumCard, which is why that alpha is set from a measurement.
+  ///
+  /// The real fix is a page background a shade off white so that a card has a
+  /// surface to sit on. That changes every plain screen at once and belongs to
+  /// the design system, not here.
+  static const Color cardFillLight = Color(0xFFFAF8FF);
+
   /// Low container surface for light theme.
   static const Color surfaceContainerLowLight = Color(0xFFF7F2FA);
 

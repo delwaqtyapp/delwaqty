@@ -14,7 +14,7 @@ class GlassCard extends StatelessWidget {
     this.borderColor,
     this.backgroundColor,
     this.borderWidth = 1,
-    this.boxShadow = AppElevation.shadowCard,
+    this.boxShadow = AppElevation.shadowNone,
   });
 
   final Widget child;

@@ -95,7 +95,9 @@ class MerchantRepositoryImpl implements MerchantRepository {
   @override
   Future<List<Merchant>> getFeaturedMerchants() async {
     try {
-      return await _dataSource.getFeaturedMerchants();
+      return await _dataSource.getFeaturedMerchants().withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       _logger.e('Failed to get featured merchants', e);
       throw ServerException(message: e.toString());
@@ -105,7 +107,9 @@ class MerchantRepositoryImpl implements MerchantRepository {
   @override
   Future<List<Merchant>> searchMerchants(String query) async {
     try {
-      return await _dataSource.searchMerchants(query);
+      return await _dataSource.searchMerchants(query).withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       _logger.e('Failed to search merchants: $query', e);
       throw ServerException(message: e.toString());
@@ -115,7 +119,11 @@ class MerchantRepositoryImpl implements MerchantRepository {
   @override
   Future<List<Merchant>> getMerchantsByType(MerchantType type) async {
     try {
-      return await _dataSource.getMerchantsByType(type);
+      return await _dataSource
+          .getMerchantsByType(type)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       _logger.e('Failed to get merchants by type: ${type.name}', e);
       throw ServerException(message: e.toString());

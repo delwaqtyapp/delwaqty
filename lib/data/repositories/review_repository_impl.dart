@@ -32,11 +32,11 @@ class ReviewRepositoryImpl implements ReviewRepository {
     int? offset,
   }) async {
     try {
-      return await _dataSource.getProductReviews(
-        productId,
-        limit: limit,
-        offset: offset,
-      );
+      return await _dataSource
+          .getProductReviews(productId, limit: limit, offset: offset)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -45,7 +45,9 @@ class ReviewRepositoryImpl implements ReviewRepository {
   @override
   Future<Review?> getReviewById(String id) async {
     try {
-      return await _dataSource.getReviewById(id);
+      return await _dataSource.getReviewById(id).withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -131,7 +133,11 @@ class ReviewRepositoryImpl implements ReviewRepository {
   @override
   Future<ReviewSummary> getMerchantRatingSummary(String merchantId) async {
     try {
-      return await _dataSource.getMerchantRatingSummary(merchantId);
+      return await _dataSource
+          .getMerchantRatingSummary(merchantId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -140,7 +146,11 @@ class ReviewRepositoryImpl implements ReviewRepository {
   @override
   Future<ReviewSummary> getProductRatingSummary(String productId) async {
     try {
-      return await _dataSource.getProductRatingSummary(productId);
+      return await _dataSource
+          .getProductRatingSummary(productId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }

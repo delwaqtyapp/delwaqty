@@ -4,6 +4,24 @@
 # The Windows cashier (pos/) and the database (supabase/) are covered by
 # their own removal work and are out of scope here.
 #
+# Scope is sources, not derivatives. The seven generated localizations files
+# (lib/l10n/app_localizations*.dart) are excluded on purpose: each is produced
+# from its ARB, the ARBs are scanned, so a pharmacy term cannot reach one
+# without passing the ARB scan first. Scanning the derivatives added nothing but
+# hashes that broke on every copy change, and they taught people to re-pin
+# without looking. 434 of the 1128 audited entries existed only for those files.
+#
+# What replaces that coverage is a CI step, not a scan here: the workflow
+# regenerates l10n and fails if lib/l10n disagrees with the ARBs, so a generated
+# file cannot carry a term its ARB does not have and still reach a green run.
+#
+# The scan reads the tracked tree (git grep), never the working tree. A guard
+# whose verdict depends on whether pub get or build_runner has run in that
+# checkout is not measuring the commit, and two lanes disagreeing about a tree
+# is exactly how a green local run and a red CI run happen on one commit.
+# Ignored files (*.g.dart) are out of scope by construction, which is right:
+# they are generated from tracked sources that are scanned.
+#
 # Review-audited exceptions live in tool/pharmacy_purge_guard_allowlist.txt
 # as `path:linenumber:sha1(line content)` entries (one per line). A hit is
 # cleared by CONTENT: path plus sha1 of the line. The line number is for the
@@ -65,6 +83,49 @@ line_key() {
   printf '%s:%s:%s' "$path" "$lnum" "$(printf '%s' "$content" | sha1sum | cut -d' ' -f1)"
 }
 
+tracked_scan() {
+  # Scans the tracked tree with git grep: the file list is the index, so the
+  # answer does not depend on what has been generated into this checkout.
+  # Exit 1 (no hits) is clean; anything above it aborts rather than reporting
+  # clean, same contract as scan().
+  local roots=("$@")
+  local root out rc errf
+  for root in "${roots[@]}"; do
+    if [ ! -e "$root" ]; then
+      echo "pharmacy purge guard: scan root '$root' does not exist" >&2
+      return 2
+    fi
+  done
+  errf="$(mktemp)"
+  set +e
+  out="$(git grep -nHiE "$TERMS" -- "${roots[@]}" 2>"$errf")"
+  rc=$?
+  set -e
+  if [ "$rc" -ge 2 ]; then
+    echo "pharmacy purge guard: scan error, refusing to report clean:" >&2
+    cat "$errf" >&2
+    rm -f "$errf"
+    return 2
+  fi
+  rm -f "$errf"
+  printf '%s' "$out"
+}
+
+drop_derived() {
+  # Drops hits inside the generated localizations file. See the header: the ARB
+  # is the source and is scanned; this file is derived from it.
+  local hits="$1" line out=""
+  [ -z "$hits" ] && return 0
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    case "$(basename "${line%%:*}")" in
+      app_localizations*.dart) continue ;;
+    esac
+    out+="$line"$'\n'
+  done <<< "$hits"
+  printf '%s' "$out"
+}
+
 filtered_hits() {
   # Drops hits whose `path:sha1(content)` is allowlisted. The line number is
   # ignored. Each allowlist entry clears one occurrence (see header), so a
@@ -97,7 +158,12 @@ filtered_hits() {
 guard() {
   local roots=("$@")
   local hits
-  hits="$(scan "${roots[@]}")"
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    hits="$(tracked_scan "${roots[@]}")"
+  else
+    hits="$(scan "${roots[@]}")"
+  fi
+  hits="$(drop_derived "$hits")"
   hits="$(filtered_hits "$hits")"
   if [ -n "$hits" ]; then
     echo "FAIL: pharmacy trace found in Play-bound app sources:"
@@ -159,6 +225,22 @@ self_test() {
   remaining="$(ALLOWLIST="$allow" filtered_hits "$(scan "$tmp/lib")")"
   if [ -z "$remaining" ]; then
     echo "self-test FAIL: modified allowlisted line was cleared" >&2
+    return 1
+  fi
+
+  # The generated localizations file is out of scope, and only that file: a
+  # term in a source file beside it is still reported.
+  mkdir -p "$tmp/lib/l10n"
+  printf '  String get pharmacyX => "صيدلية";\n' > "$tmp/lib/l10n/app_localizations_ar.dart"
+  printf 'final pharmacyLabel = "pharmacy";\n' > "$tmp/lib/l10n/source.dart"
+  local derived_hits
+  derived_hits="$(drop_derived "$(scan "$tmp/lib/l10n")")"
+  if printf '%s' "$derived_hits" | grep -q 'app_localizations_ar.dart'; then
+    echo "self-test FAIL: a generated localizations file was scanned" >&2
+    return 1
+  fi
+  if ! printf '%s' "$derived_hits" | grep -q 'source.dart'; then
+    echo "self-test FAIL: dropping the generated file also dropped a source file" >&2
     return 1
   fi
 

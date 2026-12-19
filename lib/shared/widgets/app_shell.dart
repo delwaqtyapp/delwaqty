@@ -1,7 +1,6 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,12 +13,11 @@ import 'package:delwaqty/core/theme/home_glass.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/_shared/notifications/notifications_module.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/nav_pill_button.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
-import 'package:delwaqty/shared/widgets/founder_bottom_nav.dart';
 import 'package:delwaqty/shared/widgets/founder_glass_nav.dart';
-import 'package:delwaqty/shared/widgets/glass_side_menu.dart';
 
 /// Vertical space (in logical pixels) reserved below the shell's body so pages
 /// scrolled to their end never hide their last item behind the floating bottom
@@ -267,12 +265,7 @@ class AppShell extends ConsumerWidget {
           final branch = navModules.indexWhere((m) => m.id == moduleId);
           if (branch >= 0) _onTap(branch);
         },
-        onMenuTap: (rect) =>
-            GlassSideMenuController.open(context, ref, anchor: rect),
-        onChatTap: () {
-          final guest = ref.read(authStateProvider) is AuthGuest;
-          context.push(guest ? '/login' : '/support');
-        },
+        unread: ref.watch(unreadCountStreamProvider).value ?? 0,
         floatingPill: ref.watch(shellFloatingPillProvider),
       );
     } else {
@@ -300,115 +293,41 @@ class AppShell extends ConsumerWidget {
   }
 }
 
-/// Customer shell chrome for the Founder bottom bar: owns the scroll
-/// glow (fed by scroll notifications from the shell body, decayed by a
-/// ticker), the frame-time monitor behind the bar's adaptive light
-/// mode, and the floating pill slot above the bar.
-class _FounderChrome extends StatefulWidget {
+/// Customer shell chrome for the Founder glass bar: the shell body, the
+/// floating pill slot above the bar, and the bar's four destinations. Home
+/// and profile are shell branches; cart and orders are pushed routes.
+class _FounderChrome extends StatelessWidget {
   const _FounderChrome({
     required this.body,
     required this.selectedModuleId,
     required this.onBranchSelected,
-    required this.onMenuTap,
-    required this.onChatTap,
+    required this.unread,
     required this.floatingPill,
   });
 
   final Widget body;
   final String? selectedModuleId;
   final ValueChanged<String> onBranchSelected;
-  final ValueChanged<Rect> onMenuTap;
-  final VoidCallback onChatTap;
+
+  /// Unread notifications. Home's dot reports them; the bar has no other
+  /// notification surface, no count and no label.
+  final int unread;
+
   final Widget? floatingPill;
 
   @override
-  State<_FounderChrome> createState() => _FounderChromeState();
-}
-
-class _FounderChromeState extends State<_FounderChrome>
-    with SingleTickerProviderStateMixin {
-  final ScrollGlowTracker _tracker = ScrollGlowTracker();
-  final ValueNotifier<double> _glow = ValueNotifier<double>(0);
-  final ValueNotifier<bool> _lightMode = ValueNotifier<bool>(false);
-  final List<Duration> _frameSpans = [];
-  late final Ticker _ticker;
-  DateTime _lastScrollAt = DateTime.now();
-  Duration _lastTick = Duration.zero;
-
-  @override
-  void initState() {
-    super.initState();
-    _ticker = createTicker(_onTick);
-    SchedulerBinding.instance.addTimingsCallback(_onTimings);
-  }
-
-  @override
-  void dispose() {
-    SchedulerBinding.instance.removeTimingsCallback(_onTimings);
-    _ticker.dispose();
-    _glow.dispose();
-    _lightMode.dispose();
-    super.dispose();
-  }
-
-  void _onTimings(List<FrameTiming> timings) {
-    for (final timing in timings) {
-      _frameSpans.add(timing.totalSpan);
-    }
-    if (_frameSpans.length > 60) {
-      _frameSpans.removeRange(0, _frameSpans.length - 60);
-    }
-    final next = founderNavLightModeNext(
-      current: _lightMode.value,
-      totalSpans: _frameSpans,
-    );
-    if (next != _lightMode.value) _lightMode.value = next;
-  }
-
-  bool _onScroll(ScrollNotification notification) {
-    if (notification is ScrollUpdateNotification &&
-        notification.depth == 0 &&
-        notification.scrollDelta != null) {
-      final now = DateTime.now();
-      var elapsed = now.difference(_lastScrollAt);
-      _lastScrollAt = now;
-      if (elapsed <= Duration.zero) {
-        elapsed = const Duration(milliseconds: 16);
-      }
-      _tracker.addScrollDelta(notification.scrollDelta!, elapsed);
-      _glow.value = _tracker.glow;
-      if (_tracker.glow > 0 && !_ticker.isActive) {
-        _lastTick = Duration.zero;
-        _ticker.start();
-      }
-    }
-    return false;
-  }
-
-  void _onTick(Duration elapsed) {
-    final dt = elapsed - _lastTick;
-    _lastTick = elapsed;
-    _tracker.decay(dt);
-    _glow.value = _tracker.glow;
-    if (_tracker.glow == 0) _ticker.stop();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final pill = widget.floatingPill;
+    final pill = floatingPill;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       extendBody: true,
       body: Stack(
         children: [
-          NotificationListener<ScrollNotification>(
-            onNotification: _onScroll,
-            child: widget.body,
-          ),
+          body,
           if (pill != null)
             PositionedDirectional(
               end: AppSpacing.d16,
-              bottom: HomeGlass.founderNavHeight + bottomInset + AppSpacing.d12,
+              bottom: FounderGlassNav.barHeight + bottomInset + AppSpacing.d12,
               child: pill,
             ),
         ],
@@ -420,28 +339,33 @@ class _FounderChromeState extends State<_FounderChrome>
       bottomNavigationBar: FounderGlassNav(
         destinations: [
           FounderNavDestination(
+            id: 'home',
             icon: Icons.home_outlined,
             selectedIcon: Icons.home_rounded,
             label: AppLocalizations.of(context).home,
-            selected: widget.selectedModuleId == 'home',
-            onTap: () => widget.onBranchSelected('home'),
+            selected: selectedModuleId == 'home',
+            showDot: unread > 0,
+            onTap: () => onBranchSelected('home'),
           ),
           FounderNavDestination(
+            id: 'cart',
             icon: Icons.shopping_cart_outlined,
             label: AppLocalizations.of(context).cart,
             onTap: () => context.push('/market/cart'),
           ),
           FounderNavDestination(
+            id: 'orders',
             icon: Icons.receipt_long_outlined,
             label: AppLocalizations.of(context).myOrders,
             onTap: () => context.push('/orders'),
           ),
           FounderNavDestination(
+            id: 'profile',
             icon: Icons.person_outline_rounded,
             selectedIcon: Icons.person_rounded,
             label: AppLocalizations.of(context).profile,
-            selected: widget.selectedModuleId == 'profile',
-            onTap: () => widget.onBranchSelected('profile'),
+            selected: selectedModuleId == 'profile',
+            onTap: () => onBranchSelected('profile'),
           ),
         ],
       ),

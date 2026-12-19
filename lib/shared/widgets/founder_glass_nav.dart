@@ -18,6 +18,7 @@ import 'package:flutter/material.dart';
 /// frame can be rendered and shown before the shell is switched over.
 class FounderNavDestination {
   const FounderNavDestination({
+    required this.id,
     required this.icon,
     required this.label,
     required this.onTap,
@@ -25,6 +26,11 @@ class FounderNavDestination {
     this.selected = false,
     this.showDot = false,
   });
+
+  /// Stable name for this destination. The bar keys the destination
+  /// `founder-nav-<id>` and its dot `founder-nav-<id>-dot`, which is how a
+  /// test taps a destination by name instead of by position.
+  final String id;
 
   /// The outline icon, drawn when this destination is not the current one.
   final IconData icon;
@@ -85,6 +91,7 @@ class FounderGlassNav extends StatelessWidget {
                   for (final d in destinations)
                     Expanded(
                       child: _Destination(
+                        key: ValueKey('founder-nav-${d.id}'),
                         destination: d,
                         ink: ink,
                         onTap: d.onTap,
@@ -102,6 +109,7 @@ class FounderGlassNav extends StatelessWidget {
 
 class _Destination extends StatelessWidget {
   const _Destination({
+    super.key,
     required this.destination,
     required this.ink,
     required this.onTap,
@@ -124,31 +132,37 @@ class _Destination extends StatelessWidget {
       child: InkResponse(
         onTap: onTap,
         radius: 28,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 24,
-              // Selected is the filled twin in the app ink; the rest are the
-              // outline icon in the same ink at 0.6, so "selected" reads as a
-              // solid shape and the others read as lines.
-              color: selected ? ink : ink.withValues(alpha: 0.6),
-            ),
-            if (destination.showDot)
-              PositionedDirectional(
-                top: AppSpacing.d20,
-                start: AppSpacing.d28,
-                child: Container(
-                  width: 7,
-                  height: 7,
-                  decoration: const BoxDecoration(
-                    color: FounderGlassNav.dot,
-                    shape: BoxShape.circle,
+        // The cell, not the icon box: the dot's offsets below are measured
+        // from the bar's top edge and the destination's leading edge, and a
+        // Stack that shrank to the icon put the dot at the bottom of the bar.
+        child: SizedBox.expand(
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 24,
+                // Selected is the filled twin in the app ink; the rest are the
+                // outline icon in the same ink at 0.6, so "selected" reads as a
+                // solid shape and the others read as lines.
+                color: selected ? ink : ink.withValues(alpha: 0.6),
+              ),
+              if (destination.showDot)
+                PositionedDirectional(
+                  top: AppSpacing.d20,
+                  start: AppSpacing.d28,
+                  child: Container(
+                    key: ValueKey('founder-nav-${destination.id}-dot'),
+                    width: 7,
+                    height: 7,
+                    decoration: const BoxDecoration(
+                      color: FounderGlassNav.dot,
+                      shape: BoxShape.circle,
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

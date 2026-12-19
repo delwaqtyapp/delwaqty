@@ -22,6 +22,7 @@ void main() {
 
   List<FounderNavDestination> destinations() => [
     FounderNavDestination(
+      id: 'home',
       icon: Icons.home_outlined,
       selectedIcon: Icons.home_rounded,
       label: 'الرئيسية',
@@ -29,17 +30,20 @@ void main() {
       onTap: () {},
     ),
     FounderNavDestination(
+      id: 'cart',
       icon: Icons.shopping_cart_outlined,
       label: 'السلة',
       onTap: () {},
     ),
     FounderNavDestination(
+      id: 'orders',
       icon: Icons.receipt_long_outlined,
       label: 'طلباتي',
       showDot: true,
       onTap: () {},
     ),
     FounderNavDestination(
+      id: 'profile',
       icon: Icons.person_outline_rounded,
       selectedIcon: Icons.person_rounded,
       label: 'حسابي',

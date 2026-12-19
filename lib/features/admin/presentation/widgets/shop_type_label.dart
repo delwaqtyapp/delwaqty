@@ -2,11 +2,17 @@ import 'package:flutter/material.dart';
 
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-/// Localized name for a registered shop-type code. The 46 keys seeded by
-/// migration 1387 are covered below. If a newer server adds a key before this
-/// client is updated, the fallback splits it into readable words instead of
+/// Localized name for a shop-type code. Unknown codes are humanized instead of
 /// showing the raw database key.
 String shopTypeLabel(AppLocalizations l10n, String code) {
+  return registeredShopTypeLabel(l10n, code) ??
+      humanizeShopTypeCode(l10n, code);
+}
+
+/// Localized name for a registered shop-type code. The 46 keys seeded by
+/// migration 1387 are covered below. If a newer server adds a key before this
+/// client is updated, [shopTypeLabel] uses its readable fallback instead.
+String? registeredShopTypeLabel(AppLocalizations l10n, String code) {
   return switch (code) {
     'grocery' => l10n.typeGrocery,
     'supermarket' => l10n.typeSupermarket,
@@ -56,7 +62,7 @@ String shopTypeLabel(AppLocalizations l10n, String code) {
     'doctor' => l10n.workSvcDoctor,
     'clinic' => l10n.workSvcClinic,
     'other' => l10n.typeOther,
-    _ => humanizeShopTypeCode(l10n, code),
+    _ => null,
   };
 }
 

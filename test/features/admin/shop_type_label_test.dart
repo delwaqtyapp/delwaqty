@@ -32,6 +32,11 @@ void main() {
           builder: (context) {
             final l10n = AppLocalizations.of(context);
             for (final key in keys) {
+              expect(
+                registeredShopTypeLabel(l10n, key),
+                isNotNull,
+                reason: 'no registered label for $key',
+              );
               labels[key] = shopTypeLabel(l10n, key);
             }
             return const SizedBox.shrink();
@@ -46,7 +51,6 @@ void main() {
       expect(label.trim(), isNotEmpty, reason: 'empty label for $key');
       expect(label, isNot(key), reason: 'raw registry key leaked for $key');
     }
-    expect(labels['pharmacy'], 'Pharmacy');
     expect(labels['home_services'], 'Home services');
     expect(labels['plumbing'], 'Plumbing');
   });

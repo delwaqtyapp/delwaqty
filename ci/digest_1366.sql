@@ -25,6 +25,19 @@
 -- object_md5 that moved names which object to read. An '<absent>' definition is the chain
 -- not reaching 1366, and is a finding rather than a digest.
 --
+-- EXTENSION, 2026-12-20 01:47, on the security lane's reading. Two claims were wider than the
+-- comparison:
+--   1. the policy digest covered table, name, command, qual and with-check, but not polroles or
+--      polpermissive - so re-pointing a policy at a different role set, or flipping it between
+--      permissive and restrictive, left the digest identical and the pin green;
+--   2. nothing pinned relrowsecurity or relforcerowsecurity on the two tables. `ALTER TABLE
+--      products DISABLE ROW LEVEL SECURITY` leaves all four policies byte-identical and the pin
+--      green, while the protection the pin exists to record is gone.
+-- Both are now in the hashed text: the policy arm carries the role set (resolved to role NAMES,
+-- not oids, so the digest survives a different cluster) and polpermissive, and two new rows carry
+-- the RLS flags for products and merchants. Every digest changes with this arm; the numbers from
+-- job 50554989645 are superseded and must not be recorded against this file.
+--
 -- CORRECTION, 2026-12-20 01:40. The first cut of this query resolved policies by
 -- `c.relname = p.name` - the TABLE name - so the four policy rows asked for policies on tables
 -- named after the policies, found none, and reported four absent objects. That was a defect in
@@ -67,7 +80,9 @@ WITH pinned(ord, kind, name, rel) AS (VALUES
   (16, 'policy',   'products_no_medicine_to_anon',            'products'),
   (17, 'policy',   'products_no_medicine_to_customers',       'products'),
   (18, 'policy',   'merchants_no_pharmacy_to_anon',           'merchants'),
-  (19, 'policy',   'merchants_no_pharmacy_to_customers',      'merchants')
+  (19, 'policy',   'merchants_no_pharmacy_to_customers',      'merchants'),
+  (20, 'table',    'products',                                 NULL),
+  (21, 'table',    'merchants',                                NULL)
 ), resolved AS (
   SELECT p.ord, p.kind, p.name,
          CASE p.kind
@@ -84,7 +99,13 @@ WITH pinned(ord, kind, name, rel) AS (VALUES
               WHERE n.nspname = 'public' AND c.relname = p.name AND c.relkind IN ('v', 'm'))
            WHEN 'policy' THEN (
              SELECT string_agg(
-                      format('%s|%s|%s|%s|%s', c.relname, pol.polname, pol.polcmd,
+                      format('%s|%s|%s|permissive=%s|roles=%s|%s|%s',
+                             c.relname, pol.polname, pol.polcmd, pol.polpermissive,
+                             coalesce((SELECT string_agg(rn, ',' ORDER BY rn)
+                                         FROM (SELECT CASE WHEN ro = 0 THEN 'PUBLIC'
+                                                           ELSE (SELECT g.rolname FROM pg_roles g WHERE g.oid = ro)
+                                                      END AS rn
+                                                 FROM unnest(pol.polroles) AS ro) s), '-'),
                              coalesce(pg_get_expr(pol.polqual, pol.polrelid), '-'),
                              coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '-')),
                       E'\n' ORDER BY c.relname, pol.polname)
@@ -94,6 +115,11 @@ WITH pinned(ord, kind, name, rel) AS (VALUES
               WHERE n.nspname = 'public'
                 AND c.relname = p.rel
                 AND pol.polname = p.name)
+           WHEN 'table' THEN (
+             SELECT format('%s|rls=%s|force=%s', c.relname, c.relrowsecurity, c.relforcerowsecurity)
+               FROM pg_class c
+               JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public' AND c.relname = p.name AND c.relkind IN ('r', 'p'))
          END AS def
     FROM pinned p
 )
@@ -123,7 +149,9 @@ WITH pinned(ord, kind, name, rel) AS (VALUES
   (16, 'policy',   'products_no_medicine_to_anon',            'products'),
   (17, 'policy',   'products_no_medicine_to_customers',       'products'),
   (18, 'policy',   'merchants_no_pharmacy_to_anon',           'merchants'),
-  (19, 'policy',   'merchants_no_pharmacy_to_customers',      'merchants')
+  (19, 'policy',   'merchants_no_pharmacy_to_customers',      'merchants'),
+  (20, 'table',    'products',                                 NULL),
+  (21, 'table',    'merchants',                                NULL)
 ), resolved AS (
   SELECT p.ord, p.kind, p.name,
          CASE p.kind
@@ -140,7 +168,13 @@ WITH pinned(ord, kind, name, rel) AS (VALUES
               WHERE n.nspname = 'public' AND c.relname = p.name AND c.relkind IN ('v', 'm'))
            WHEN 'policy' THEN (
              SELECT string_agg(
-                      format('%s|%s|%s|%s|%s', c.relname, pol.polname, pol.polcmd,
+                      format('%s|%s|%s|permissive=%s|roles=%s|%s|%s',
+                             c.relname, pol.polname, pol.polcmd, pol.polpermissive,
+                             coalesce((SELECT string_agg(rn, ',' ORDER BY rn)
+                                         FROM (SELECT CASE WHEN ro = 0 THEN 'PUBLIC'
+                                                           ELSE (SELECT g.rolname FROM pg_roles g WHERE g.oid = ro)
+                                                      END AS rn
+                                                 FROM unnest(pol.polroles) AS ro) s), '-'),
                              coalesce(pg_get_expr(pol.polqual, pol.polrelid), '-'),
                              coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '-')),
                       E'\n' ORDER BY c.relname, pol.polname)
@@ -150,6 +184,11 @@ WITH pinned(ord, kind, name, rel) AS (VALUES
               WHERE n.nspname = 'public'
                 AND c.relname = p.rel
                 AND pol.polname = p.name)
+           WHEN 'table' THEN (
+             SELECT format('%s|rls=%s|force=%s', c.relname, c.relrowsecurity, c.relforcerowsecurity)
+               FROM pg_class c
+               JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public' AND c.relname = p.name AND c.relkind IN ('r', 'p'))
          END AS def
     FROM pinned p
 )

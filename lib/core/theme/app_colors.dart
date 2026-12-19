@@ -204,6 +204,13 @@ abstract final class AppColors {
   /// Lowest container surface for dark theme.
   static const Color surfaceContainerLowestDark = Color(0xFF0F0D13);
 
+  /// Card fill in light mode.
+  ///
+  /// Not pure white: the light scaffold is white, so a white card has no
+  /// surface to read against. This is the smallest tint that separates a card
+  /// from the page without becoming a visible colour.
+  static const Color cardFillLight = Color(0xFFFAF8FF);
+
   /// Low container surface for light theme.
   static const Color surfaceContainerLowLight = Color(0xFFF7F2FA);
 

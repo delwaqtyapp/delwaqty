@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 
 /// Premium card surface.
 ///
-/// 24px radius, soft brand-tinted shadow, optional press animation and ink
-/// ripple. The default for store cards and content sections.
+/// 24px radius, no shadow, optional press animation and ink ripple. The
+/// default for store cards and content sections. The card reads as a surface
+/// through its fill ([AppColors.cardFillLight] in light mode, which is
+/// deliberately not pure white) and a 1dp hairline, never through a halo.
 class PremiumCard extends StatelessWidget {
   const PremiumCard({
     super.key,
@@ -36,8 +39,14 @@ class PremiumCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final borderRadius = BorderRadius.circular(radius);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final effectiveColor =
-        color ?? (gradient != null ? null : colorScheme.surfaceContainerLowest);
+        color ??
+        (gradient != null
+            ? null
+            : (isDark
+                  ? colorScheme.surfaceContainerLowest
+                  : AppColors.cardFillLight));
 
     final Widget surface = Container(
       clipBehavior: Clip.antiAlias,
@@ -45,7 +54,9 @@ class PremiumCard extends StatelessWidget {
         color: effectiveColor,
         gradient: gradient,
         borderRadius: borderRadius,
-        border: borderColor != null ? Border.all(color: borderColor!) : null,
+        border: Border.all(
+          color: borderColor ?? colorScheme.outline.withValues(alpha: 0.10),
+        ),
         boxShadow: elevated ? shadow : null,
       ),
       child: padding != null ? Padding(padding: padding!, child: child) : child,

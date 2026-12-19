@@ -680,20 +680,30 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                           // One block per store (672). A single-store
                           // checkout renders the same rows as before.
                           for (var i = 0; i < active.length; i++) ...[
-                            if (active.length > 1) ...[
-                              Align(
-                                alignment: AlignmentDirectional.centerStart,
-                                child: Text(
-                                  active[i].merchantName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
+                            // Which shop, then what he is buying, then what
+                            // it costs. The summary used to open at the
+                            // subtotal, so a single-store checkout confirmed
+                            // a total with no shop name, no item and no
+                            // quantity on it (19 Dec founder report).
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                active[i].merchantName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.bold,
                                 ),
                               ),
-                              const SizedBox(height: 4),
-                            ],
+                            ),
+                            const SizedBox(height: 4),
+                            for (final item in active[i].items)
+                              _SummaryRow(
+                                label:
+                                    '${item.productName} \u00d7 ${item.quantity}',
+                                value:
+                                    '${formatMoney(item.unitPrice * item.quantity)} ${l10n.egp}',
+                              ),
                             _SummaryRow(
                               label: l10n.subtotal,
                               value:

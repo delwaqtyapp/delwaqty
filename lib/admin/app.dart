@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/bootstrap/backend_bootstrap.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
+import 'package:delwaqty/core/localization/language_sync.dart';
 import 'package:delwaqty/core/router/admin_router.dart';
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/core/theme/theme_mode_provider.dart';
@@ -59,6 +60,10 @@ class _AppAdminState extends ConsumerState<AppAdmin>
         debugPrint('Auth listener start failed: $e');
       }
       unawaited(_authNotifier.checkAuthStatus());
+
+      // Keeps users.language in step with the language this app renders
+      // in, and retries a change the server did not accept yet.
+      ref.read(adminLanguageSyncProvider);
       unawaited(ref.read(pushNotificationServiceProvider).initialize());
 
       unawaited(_checkOtaUpdate());

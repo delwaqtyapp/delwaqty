@@ -8453,7 +8453,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get recipientHandoffHint =>
-      'Dare questo codice al driver solo dopo aver ricevuto gli elementi. Per un altro destinatario, condividilo con loro, non con il conducente.';
+      'Dai questo codice al corriere solo dopo aver ricevuto l\'ordine. Se a ricevere è un\'altra persona, manda il codice a lei e non al corriere.';
 
   @override
   String get showHandoffCode => 'Mostra il codice handoff';

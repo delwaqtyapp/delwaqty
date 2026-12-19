@@ -2882,7 +2882,7 @@
   "pickupHandoffCode": "Kod odbioru",
   "recipientHandoffCode": "Kod odbiorcy przekazania",
   "pickupHandoffHint": "Podaj ten kod kierowcy tylko wtedy, gdy przekażesz mu informacje.",
-  "recipientHandoffHint": "Podaj ten kod kierowcy dopiero po otrzymaniu informacji. Dla innego recydywisty, podziel się nim z nimi, a nie z kierowcą.",
+  "recipientHandoffHint": "Podaj ten kod kurierowi dopiero po otrzymaniu zamówienia. Jeśli zamówienie odbiera ktoś inny, wyślij kod tej osobie, a nie kurierowi.",
   "showHandoffCode": "Pokaż kod przekazania",
   "askRecipientHandoff": "Poproś odbiorcę o ich kod po przekazaniu informacji.",
   "askPickupHandoff": "Poproś kupca lub nadawcę o ich kod podczas zbierania danych.",

@@ -8291,7 +8291,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get recipientHandoffHint =>
-      'قل الكود للكابتن فقط بعد استلام الطلب. لو المستلم شخص تاني، ابعتله الكود هو مش الكابتن.';
+      'قل الكود للكابتن بعد ما تستلم الطلب بس. ولو المستلم شخص تاني، ابعتله الكود، ومتبعتوش للكابتن.';
 
   @override
   String get showHandoffCode => 'عرض كود التسليم';

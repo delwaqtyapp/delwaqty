@@ -8421,7 +8421,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get recipientHandoffHint =>
-      'Подаруйте цей код водію тільки після отримання предметів. Для іншого одержувача, поділитися ним, а не водієм.';
+      'Передайте цей код кур\'єру лише після отримання замовлення. Якщо замовлення отримує хтось інший, надішліть код цій людині, а не кур\'єру.';
 
   @override
   String get showHandoffCode => 'Показати код товару';

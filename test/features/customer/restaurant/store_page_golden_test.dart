@@ -60,7 +60,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          merchantRepositoryProvider.overrideWithValue(_FixedMerchantRepository()),
+          merchantRepositoryProvider.overrideWithValue(
+            _FixedMerchantRepository(),
+          ),
           branchRepositoryProvider.overrideWithValue(_EmptyBranchRepository()),
           workingHoursRepositoryProvider.overrideWithValue(
             _EmptyHoursRepository(),

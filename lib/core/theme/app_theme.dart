@@ -27,7 +27,7 @@ abstract final class AppTheme {
       onPrimaryContainer: AppColors.brandPurpleDeep,
       secondaryContainer: AppColors.brandLavenderSoft,
       onSecondaryContainer: AppColors.brandPurpleDeep,
-      surfaceContainerLowest: Colors.white,
+      surfaceContainerLowest: AppColors.surfaceContainerLowestLight,
       surfaceContainerLow: AppColors.brandLavenderSoft,
       surfaceContainerHighest: const Color(0xFFEFEFF3),
       outlineVariant: const Color(0xFFE4E4EC),
@@ -53,6 +53,7 @@ abstract final class AppTheme {
       tertiary: AppColors.tertiaryDark,
       error: AppColors.errorDark,
       surface: AppColors.surfaceDark,
+      surfaceContainerLowest: AppColors.surfaceContainerLowestDark,
     );
 
     return _buildTheme(colorScheme, fontFamily, arabicFirstText);

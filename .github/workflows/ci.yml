@@ -333,6 +333,29 @@ jobs:
         run: |
           set -euo pipefail
           python3 tool/check_merchant_insert_arity.py
+      - name: Arabic copy stays in spoken Egyptian
+        # The Arabic set was rewritten from formal written Arabic into spoken
+        # Egyptian (docs/l10n/ar-style-guide.md). A rewrite of 4,376 strings does
+        # not stay true on its own: the next feature copies the tone of whatever
+        # is beside it, and the strings rewritten first are the oldest code in
+        # the file. This fails the run on a formal marker (يرجى، تم، تعذر، جارٍ،
+        # سيتم، يمكنك، يجب، غير متاح، حالياً، نأسف), on a banned token, and on
+        # placeholder drift against lib/l10n/app_en.arb, plural arms included.
+        #
+        # What it does NOT fail on: a banned synonym for a product noun (أوردر،
+        # ديسكاونت، السائق، رسوم التوصيل). Those print as review lines, because
+        # context decides whether a synonym is wrong, and a guard that fails on
+        # them teaches people to add exceptions instead of reading.
+        #
+        # What it does NOT enforce at all: the register itself. "نأسف للإزعاج"
+        # contains none of those words and still reads wrong; only a reader
+        # catches that. A green run means no forbidden word and no broken
+        # placeholder, never that the copy is right. The review-only rules are
+        # printed by name on every run so the reviewer can see the set.
+        run: |
+          set -euo pipefail
+          python3 tool/check_ar_register.py --self-test
+          python3 tool/check_ar_register.py
       - name: Every checker carries a self-test
         # A checker that has never been shown to fail on a broken input is a note
         # that exits 0. 613, 614 and 615 shipped rollbacks that did not parse and

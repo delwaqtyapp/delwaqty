@@ -1,3 +1,4 @@
+lib/l10n/app_localizations_ar.dart:13688:d71fb4040685d423e95a324e3f7efc44804b16b5
 lib/data/datasources/remote/supabase_category_data_source.dart:58:973bb80fe7a285db4a983f0505239adae3e064a4
 lib/data/datasources/remote/supabase_category_data_source.dart:61:b4ac95e1e8e75be536a4373ac76eeb89944784ed
 lib/data/datasources/remote/supabase_category_data_source.dart:63:3b1add984452a9b97455b780dca8b1326a9b7de8
@@ -263,7 +264,7 @@ lib/l10n/app_ar.arb:5389:d0aa5bf6efa326e3195529d03ed0b63c82ce0ead
 lib/l10n/app_ar.arb:5390:6e0100b371ced555ec151221235b75277590b540
 lib/l10n/app_ar.arb:5391:2b006f4c9a8cf30818f8980d69ac15b877170ad0
 lib/l10n/app_ar.arb:5392:8f57902396963ed983b48800cfcff41324cf6fbb
-lib/l10n/app_ar.arb:5393:35becbe82b6556cdf95f0b3ae569cd019ae66836
+lib/l10n/app_ar.arb:5479:92315b0788d5c5b9dcc18b55174ee7a037c543ca
 lib/l10n/app_ar.arb:5394:58d80d7856d6adc6cc2d30e27c04c079177ed1fb
 lib/l10n/app_ar.arb:5395:5e07c00489c125512cb7f2108cefe9d8e3c62df6
 lib/l10n/app_ar.arb:5396:ae29b59d827a9fa058aeccda1af444641c92a5f4

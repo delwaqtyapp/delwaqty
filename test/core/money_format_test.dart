@@ -28,9 +28,9 @@ const Map<String, List<String>> _permittedFewerDecimals = {
     "p.toStringAsFixed(0)}%",
   ],
   'lib/features/customer/restaurant/presentation/pages/restaurant_offers_page.dart':
-      ["offer.discountValue.toStringAsFixed(0)}%"],
+      ['percentageOff(offer.discountValue.toStringAsFixed(0))'],
   'lib/features/provider/merchant/presentation/pages/merchant_offers_page.dart':
-      ["offer.discountValue.toStringAsFixed(0)}%"],
+      ['percentageOff(offer.discountValue.toStringAsFixed(0))'],
   'lib/features/customer/restaurant/presentation/widgets/offer_banner_card.dart':
       ['percentageOff(offer.discountValue.toStringAsFixed(0))'],
   // A compass heading in degrees.
@@ -104,6 +104,15 @@ double _serverRound2(num value) {
   return negative && minor != 0 ? -rounded : rounded;
 }
 
+/// What a permitted entry and a line are compared as: the expression, not the
+/// layout. Whitespace is dropped and a trailing comma before the closing paren
+/// is ignored, so the same call matches whether it sits on one line or is
+/// wrapped across three by the formatter. A permit that only matched one
+/// formatting would switch itself off the first time somebody ran `dart
+/// format`, which is the same rot the list test exists to prevent.
+String _normalised(String text) =>
+    text.replaceAll(RegExp(r'\s+'), '').replaceAll(RegExp(r',\)'), ')');
+
 /// Every line in [sources] that formats money with fewer decimals than its
 /// currency has, or truncates it, without being on the permitted list, as
 /// `path:line: text`.
@@ -136,7 +145,12 @@ List<String> moneyFormatOffenders(Map<String, String> sources) {
           printedAndParsed ||
           _currencyInContext.hasMatch(lines.sublist(from, to).join('\n'));
       if (!money) continue;
-      if (permitted.any(line.contains)) continue;
+      // Compare against the whole window, normalised, so a permitted call that
+      // wraps across lines still matches the same entry as a call on one line.
+      final window = _normalised(lines.sublist(from, to).join('\n'));
+      if (permitted.any((snippet) => window.contains(_normalised(snippet)))) {
+        continue;
+      }
       offenders.add('$path:${i + 1}: ${line.trim()}');
     }
   });
@@ -358,14 +372,45 @@ void main() {
       _permittedFewerDecimals.forEach((path, snippets) {
         final source = sources[path];
         expect(source, isNotNull, reason: '$path is gone');
+        final normalisedSource = _normalised(source!);
         for (final snippet in snippets) {
           expect(
-            source!.contains(snippet),
+            normalisedSource.contains(_normalised(snippet)),
             isTrue,
             reason: '$path no longer holds "$snippet"; drop the permission',
           );
         }
       });
+    });
+
+    test('a permitted call is permitted however the formatter wraps it', () {
+      // The normalisation is what makes a permit describe an expression rather
+      // than a line. Without this test nobody can tell whether it works or the
+      // permits happen to match the current layout.
+      const path =
+          'lib/features/customer/restaurant/presentation/pages/restaurant_offers_page.dart';
+      final oneLine = moneyFormatOffenders({
+        path: 'final label = percentageOff(offer.discountValue.toStringAsFixed(0));',
+      });
+      expect(oneLine, isEmpty, reason: 'one line');
+
+      final wrapped = moneyFormatOffenders({
+        path:
+            'final label = percentageOff(\n'
+            '  offer.discountValue.toStringAsFixed(0),\n'
+            ');',
+      });
+      expect(wrapped, isEmpty, reason: 'wrapped across three lines');
+
+      // And the same call on a file with no permission is still refused, so the
+      // normalisation widened the permit and not the guard.
+      final unpermitted = moneyFormatOffenders({
+        'lib/features/customer/somewhere_else.dart':
+            'final label = percentageOff(\n'
+            '  offer.discountValue.toStringAsFixed(0),\n'
+            ');',
+      });
+      expect(unpermitted, isNotEmpty, reason: 'unpermitted file');
     });
   });
 }

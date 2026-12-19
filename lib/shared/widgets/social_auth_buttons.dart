@@ -5,7 +5,9 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Google sign-in with an "or continue with" divider.
 ///
-/// Registration supports Google or WhatsApp-verified phone only.
+/// Google is the only provider shown today; Facebook appears when the server
+/// turns it on through auth_methods. Phone verification by WhatsApp was
+/// cancelled in November, so there is no third path to describe here.
 /// The OAuth use cases and the `io.delwaqty://login-callback` deep-link
 /// return path already exist in the data layer; this widget is the UI entry
 /// point. White cards keep the brand logos readable on both the gradient

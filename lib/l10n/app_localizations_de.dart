@@ -8461,7 +8461,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get pickupHandoffHint =>
-      'Geben Sie diesen Code dem Fahrer nur bei der Übergabe der Artikel.';
+      'Gib diesen Code dem Fahrer erst, wenn er dir die Bestellung übergibt.';
 
   @override
   String get recipientHandoffHint =>

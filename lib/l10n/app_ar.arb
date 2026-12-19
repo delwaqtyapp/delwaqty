@@ -2739,7 +2739,7 @@
   "driverDocumentsMissingForReview": "ناقص مستند مطلوب للكابتن ده.",
   "pickupHandoffCode": "كود استلام الكابتن",
   "recipientHandoffCode": "كود تسليم الطلب",
-  "pickupHandoffHint": "قل الكود للمندوب فقط عند تسليمه الطلب فعليًا.",
+  "pickupHandoffHint": "قل الكود للمندوب بس لما يسلّمك الطلب.",
   "recipientHandoffHint": "قل الكود للكابتن بعد ما تستلم الطلب بس. ولو المستلم شخص تاني، ابعتله الكود، ومتبعتوش للكابتن.",
   "showHandoffCode": "عرض كود التسليم",
   "askRecipientHandoff": "اطلب كود التسليم من المستلم بعد ما تسلّمه الطلب فعلاً.",

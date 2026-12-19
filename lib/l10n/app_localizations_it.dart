@@ -8449,7 +8449,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get pickupHandoffHint =>
-      'Dare questo codice al driver solo quando si consegna gli elementi.';
+      'Dai questo codice al corriere solo quando ti consegna l\'ordine.';
 
   @override
   String get recipientHandoffHint =>

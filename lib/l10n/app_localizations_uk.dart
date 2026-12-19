@@ -8417,7 +8417,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get pickupHandoffHint =>
-      'Подаруйте цей код водію тільки під час передачі речей.';
+      'Передайте цей код кур\'єру лише коли він передає вам замовлення.';
 
   @override
   String get recipientHandoffHint =>

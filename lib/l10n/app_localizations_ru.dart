@@ -8426,7 +8426,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get pickupHandoffHint =>
-      'Отдайте этот код водителю только при передаче предметов.';
+      'Передайте этот код курьеру только когда он передаёт вам заказ.';
 
   @override
   String get recipientHandoffHint =>

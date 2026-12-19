@@ -8286,8 +8286,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get recipientHandoffCode => 'كود تسليم الطلب';
 
   @override
-  String get pickupHandoffHint =>
-      'قل الكود للمندوب فقط عند تسليمه الطلب فعليًا.';
+  String get pickupHandoffHint => 'قل الكود للمندوب بس لما يسلّمك الطلب.';
 
   @override
   String get recipientHandoffHint =>

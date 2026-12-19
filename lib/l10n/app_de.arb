@@ -2881,7 +2881,7 @@
   "driverDocumentsMissingForReview": "Diesem Kurier fehlt ein erforderliches Dokument.",
   "pickupHandoffCode": "Abhol-Handoff-Code",
   "recipientHandoffCode": "Empfänger-Handoff-Code",
-  "pickupHandoffHint": "Geben Sie diesen Code dem Fahrer nur bei der Übergabe der Artikel.",
+  "pickupHandoffHint": "Gib diesen Code dem Fahrer erst, wenn er dir die Bestellung übergibt.",
   "recipientHandoffHint": "Gib diesen Code dem Fahrer erst, wenn du die Bestellung erhalten hast. Wenn jemand anderes die Bestellung annimmt, schick den Code an diese Person und nicht an den Fahrer.",
   "showHandoffCode": "Handoff-Code anzeigen",
   "askRecipientHandoff": "Fragen Sie den Empfänger nach seinem Code, nachdem Sie die Artikel übergeben haben.",

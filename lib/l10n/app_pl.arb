@@ -2881,7 +2881,7 @@
   "driverDocumentsMissingForReview": "Ten kurier nie ma wymaganego dokumentu.",
   "pickupHandoffCode": "Kod odbioru",
   "recipientHandoffCode": "Kod odbiorcy przekazania",
-  "pickupHandoffHint": "Podaj ten kod kierowcy tylko wtedy, gdy przekażesz mu informacje.",
+  "pickupHandoffHint": "Podaj ten kod kurierowi dopiero, gdy przekazuje ci zamówienie.",
   "recipientHandoffHint": "Podaj ten kod kurierowi dopiero po otrzymaniu zamówienia. Jeśli zamówienie odbiera ktoś inny, wyślij kod tej osobie, a nie kurierowi.",
   "showHandoffCode": "Pokaż kod przekazania",
   "askRecipientHandoff": "Poproś odbiorcę o ich kod po przekazaniu informacji.",

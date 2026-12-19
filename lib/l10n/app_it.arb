@@ -2881,7 +2881,7 @@
   "driverDocumentsMissingForReview": "Questo corriere non ha un documento richiesto.",
   "pickupHandoffCode": "Pickup codice di handoff",
   "recipientHandoffCode": "Codice di consegna sensibile",
-  "pickupHandoffHint": "Dare questo codice al driver solo quando si consegna gli elementi.",
+  "pickupHandoffHint": "Dai questo codice al corriere solo quando ti consegna l'ordine.",
   "recipientHandoffHint": "Dai questo codice al corriere solo dopo aver ricevuto l'ordine. Se a ricevere è un'altra persona, manda il codice a lei e non al corriere.",
   "showHandoffCode": "Mostra il codice handoff",
   "askRecipientHandoff": "Chiedi al destinatario il loro codice dopo aver consegnato gli elementi.",

@@ -8424,7 +8424,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get pickupHandoffHint =>
-      'Podaj ten kod kierowcy tylko wtedy, gdy przekażesz mu informacje.';
+      'Podaj ten kod kurierowi dopiero, gdy przekazuje ci zamówienie.';
 
   @override
   String get recipientHandoffHint =>

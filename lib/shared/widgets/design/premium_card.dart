@@ -16,7 +16,7 @@ class PremiumCard extends StatelessWidget {
     this.color,
     this.gradient,
     this.borderColor,
-    this.shadow = AppElevation.shadowCard,
+    this.shadow = AppElevation.shadowNone,
     this.elevated = true,
     this.pressAnimation = true,
   });

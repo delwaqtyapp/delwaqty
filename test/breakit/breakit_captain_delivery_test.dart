@@ -202,6 +202,10 @@ Future<void> _case(
   final l10n = AppLocalizations.of(
     tester.element(find.byType(DriverDeliveryDetailPage)),
   );
+  if (status == 'inTrip') {
+    expect(find.text(l10n.inTransit), findsOneWidget);
+    expect(find.text('inTrip'), findsNothing);
+  }
   final call = _label(tester, l10n.callCustomer);
   final whats = _label(tester, l10n.whatsappCustomer);
   final exception = tester.takeException();
@@ -312,6 +316,16 @@ void main() {
         null,
       );
     }
+  });
+
+  testWidgets('inTrip status is shown in Arabic', (tester) async {
+    await _case(
+      tester,
+      'captain_delivery_in_trip_ar',
+      size: const Size(390, 844),
+      scale: 1.0,
+      status: 'inTrip',
+    );
   });
 
   testWidgets('360 ar 2x - where the truncation was measured', (tester) async {

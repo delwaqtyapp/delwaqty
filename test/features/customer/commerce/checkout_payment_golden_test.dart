@@ -29,6 +29,45 @@ void main() {
     // Unreachable on purpose: every other read fails fast, and the fee quote
     // is overridden with the 10 EGP create_order charges in this scenario.
     await Supabase.initialize(url: 'http://127.0.0.1:1', anonKey: 'anon');
+    // The checkout subtree can wake the deep-link plugin. Without a host
+    // platform its missing implementation surfaces as a services-library
+    // exception and fails whichever test happens to be running when it
+    // attaches - which is what made these two golden files look as if they
+    // interfered with each other.
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    // app_links listens on an event channel, so a method-channel mock is not
+    // enough: without a stream handler the listen call throws
+    // MissingPluginException and the test framework fails whichever test is
+    // running when it attaches.
+    messenger.setMockStreamHandler(
+      const EventChannel('com.llfbandit.app_links/events'),
+      MockStreamHandler.inline(onListen: (arguments, sink) {}),
+    );
+    // app_links still reports its listen through the services library even
+    // with the stream mocked (it keeps a static listener that attaches on its
+    // own schedule). There is no host platform here, so the exception says
+    // nothing about the frame; it is filtered by name and everything else is
+    // still reported. Nothing about the pixels is suppressed.
+    final previousOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      final exception = details.exception;
+      if (exception is MissingPluginException &&
+          (exception.message ?? '').contains('app_links')) {
+        return;
+      }
+      previousOnError?.call(details);
+    };
+    addTearDown(() => FlutterError.onError = previousOnError);
+    for (final channel in const [
+      'com.llfbandit.app_links/methods',
+      'plugins.flutter.io/url_launcher',
+    ]) {
+      messenger.setMockMethodCallHandler(
+        MethodChannel(channel),
+        (call) async => null,
+      );
+    }
     // The checkout subtree can wake the deep-link plugin; without a host
     // platform its missing implementation is thrown as a test failure that
     // has nothing to do with the pixels.

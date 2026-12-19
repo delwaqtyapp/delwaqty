@@ -206,16 +206,15 @@ abstract final class AppColors {
 
   /// Card fill in light mode.
   ///
-  /// Pure white, because a tinted fill could not carry the boundary: the
-  /// previous #FAF8FF measured 1.05:1 against the white scaffold, which is
-  /// invisible on a phone in daylight and reads as no card at all rather than
-  /// as a card. The boundary is the 1dp hairline in PremiumCard, which is set
-  /// to 1.62:1 for that reason.
+  /// A lavender-white, measured rather than chosen: #FAF8FF against the white
+  /// scaffold is 1.05:1, so it is neutral - it neither separates the card nor
+  /// dirties it. The boundary is carried entirely by the 1dp hairline in
+  /// PremiumCard, which is why that alpha is set from a measurement.
   ///
-  /// The real fix is a page background a shade off white so that a white card
-  /// has a surface to sit on. That changes every plain screen at once and
-  /// belongs to the design system, not here.
-  static const Color cardFillLight = Color(0xFFFFFFFF);
+  /// The real fix is a page background a shade off white so that a card has a
+  /// surface to sit on. That changes every plain screen at once and belongs to
+  /// the design system, not here.
+  static const Color cardFillLight = Color(0xFFFAF8FF);
 
   /// Low container surface for light theme.
   static const Color surfaceContainerLowLight = Color(0xFFF7F2FA);

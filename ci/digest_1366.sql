@@ -1,0 +1,148 @@
+-- 1366 post-image pin: the measurement query.
+--
+-- RUN AT: master 0335197fe47aed4421c2ed3967575d2dba7d51ad, on a database built by
+--         tool/apply_migration_chain.py that has reached 1366 (check part 0 below: it
+--         prints the registry row for 1366 and the count of files applied after it).
+-- RUN AS: postgres, one session, one statement block. Read-only: nothing here writes.
+-- OUTPUT:  part 1 - one row per pinned object, in fixed order, with its own md5.
+--          part 2 - ONE row: the overall md5 over the same objects in the same order.
+--
+-- WHY EACH OBJECT IS HERE. 1366 changes three kinds of thing, and a pin that covers only
+-- one kind is a pin a later migration can walk past:
+--   1. ten functions it creates or replaces outright (CREATE OR REPLACE in 1366);
+--   2. three functions it patches by string surgery on their live bodies - pos_create_sale,
+--      cashier_sync_push, cashier_sync_pull (1366:548-560 does pg_get_functiondef, replaces
+--      the medicine loop, and EXECUTEs the result) - these have no CREATE in 1366 and are
+--      exactly the ones a reader forgets;
+--   3. two views and four policies it redefines (products_public, merchant_storefront, and
+--      the anon/customer restrictions on products and merchants).
+--
+-- WHAT A MISMATCH MEANS, so the runner does not have to interpret it: if any object_md5
+-- differs from the pin's recorded value at the same head, the post-image 1366 produces is
+-- not the post-image the pin asserts - either a later migration re-emitted one of these
+-- objects (a re-emit silently undoes 1366's change), or the chain did not reach 1366, or
+-- the database was built from a different tree. The pin refuses in all three cases and the
+-- object_md5 that moved names which object to read. An '<absent>' definition is the chain
+-- not reaching 1366, and is a finding rather than a digest.
+--
+-- REPRODUCIBILITY. Every aggregate has a total order (ord for the object list, and
+-- oid::regprocedure::text inside a function's overloads), pg_get_viewdef is called with
+-- pretty-print OFF so whitespace is the catalogue's own, and nothing in the query depends
+-- on the current user, the clock, or a search_path. A second run on the same database
+-- reproduces both digests byte for byte.
+
+-- ── part 0: did the chain reach 1366 ────────────────────────────────────────────────
+SELECT
+  (SELECT count(*) FROM supabase_migrations.schema_migrations WHERE version LIKE '1366%') AS registry_rows_1366,
+  (SELECT count(*) FROM supabase_migrations.schema_migrations
+    WHERE substring(version from '^[0-9]+')::bigint > 1366)                             AS applied_after_1366,
+  current_database()                                                                     AS db,
+  (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname = '_product_is_medicine')                   AS probe_fn_present;
+
+-- ── part 1: one row per pinned object, fixed order ──────────────────────────────────
+WITH pinned(ord, kind, name) AS (VALUES
+  ( 1, 'function', '_medicine_category_match'),
+  ( 2, 'function', '_product_is_medicine'),
+  ( 3, 'function', '_medicine_lines_blocked'),
+  ( 4, 'function', '_medicine_assert_lines_allowed'),
+  ( 5, 'function', '_products_pharmacy_license_guard'),
+  ( 6, 'function', '_order_items_medicine_guard'),
+  ( 7, 'function', '_1366_storefront_preimage_assert'),
+  ( 8, 'function', '_pharmacy_merchant_staff'),
+  ( 9, 'function', '_pos_sales_medicine_guard'),
+  (10, 'function', '_valid_permission'),
+  (11, 'function', 'pos_create_sale'),
+  (12, 'function', 'cashier_sync_push'),
+  (13, 'function', 'cashier_sync_pull'),
+  (14, 'view',     'products_public'),
+  (15, 'view',     'merchant_storefront'),
+  (16, 'policy',   'products_no_medicine_to_anon'),
+  (17, 'policy',   'products_no_medicine_to_customers'),
+  (18, 'policy',   'merchants_no_pharmacy_to_anon'),
+  (19, 'policy',   'merchants_no_pharmacy_to_customers')
+), resolved AS (
+  SELECT p.ord, p.kind, p.name,
+         CASE p.kind
+           WHEN 'function' THEN (
+             SELECT string_agg(f.oid::regprocedure::text || E'\n' || pg_get_functiondef(f.oid),
+                               E'\n---\n' ORDER BY f.oid::regprocedure::text)
+               FROM pg_proc f
+               JOIN pg_namespace n ON n.oid = f.pronamespace
+              WHERE n.nspname = 'public' AND f.proname = p.name)
+           WHEN 'view' THEN (
+             SELECT pg_get_viewdef(c.oid, false)
+               FROM pg_class c
+               JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public' AND c.relname = p.name AND c.relkind IN ('v', 'm'))
+           WHEN 'policy' THEN (
+             SELECT string_agg(
+                      format('%s|%s|%s|%s', pol.polname, pol.polcmd,
+                             coalesce(pg_get_expr(pol.polqual, pol.polrelid), '-'),
+                             coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '-')),
+                      E'\n' ORDER BY pol.polname)
+               FROM pg_policy pol
+               JOIN pg_class c ON c.oid = pol.polrelid
+               JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public' AND c.relname = p.name)
+         END AS def
+    FROM pinned p
+)
+SELECT ord, kind, name,
+       md5(coalesce(def, '<absent>')) AS object_md5,
+       coalesce(length(def), 0)       AS bytes
+  FROM resolved
+ ORDER BY ord;
+
+-- ── part 2: the pin's digest, one row ───────────────────────────────────────────────
+WITH pinned(ord, kind, name) AS (VALUES
+  ( 1, 'function', '_medicine_category_match'),
+  ( 2, 'function', '_product_is_medicine'),
+  ( 3, 'function', '_medicine_lines_blocked'),
+  ( 4, 'function', '_medicine_assert_lines_allowed'),
+  ( 5, 'function', '_products_pharmacy_license_guard'),
+  ( 6, 'function', '_order_items_medicine_guard'),
+  ( 7, 'function', '_1366_storefront_preimage_assert'),
+  ( 8, 'function', '_pharmacy_merchant_staff'),
+  ( 9, 'function', '_pos_sales_medicine_guard'),
+  (10, 'function', '_valid_permission'),
+  (11, 'function', 'pos_create_sale'),
+  (12, 'function', 'cashier_sync_push'),
+  (13, 'function', 'cashier_sync_pull'),
+  (14, 'view',     'products_public'),
+  (15, 'view',     'merchant_storefront'),
+  (16, 'policy',   'products_no_medicine_to_anon'),
+  (17, 'policy',   'products_no_medicine_to_customers'),
+  (18, 'policy',   'merchants_no_pharmacy_to_anon'),
+  (19, 'policy',   'merchants_no_pharmacy_to_customers')
+), resolved AS (
+  SELECT p.ord, p.kind, p.name,
+         CASE p.kind
+           WHEN 'function' THEN (
+             SELECT string_agg(f.oid::regprocedure::text || E'\n' || pg_get_functiondef(f.oid),
+                               E'\n---\n' ORDER BY f.oid::regprocedure::text)
+               FROM pg_proc f
+               JOIN pg_namespace n ON n.oid = f.pronamespace
+              WHERE n.nspname = 'public' AND f.proname = p.name)
+           WHEN 'view' THEN (
+             SELECT pg_get_viewdef(c.oid, false)
+               FROM pg_class c
+               JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public' AND c.relname = p.name AND c.relkind IN ('v', 'm'))
+           WHEN 'policy' THEN (
+             SELECT string_agg(
+                      format('%s|%s|%s|%s', pol.polname, pol.polcmd,
+                             coalesce(pg_get_expr(pol.polqual, pol.polrelid), '-'),
+                             coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '-')),
+                      E'\n' ORDER BY pol.polname)
+               FROM pg_policy pol
+               JOIN pg_class c ON c.oid = pol.polrelid
+               JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public' AND c.relname = p.name)
+         END AS def
+    FROM pinned p
+)
+SELECT md5(string_agg(coalesce(def, '<absent>'), E'\n' ORDER BY ord)) AS pin_md5,
+       count(*)                                                       AS objects,
+       count(*) FILTER (WHERE def IS NULL)                            AS absent_objects
+  FROM resolved;

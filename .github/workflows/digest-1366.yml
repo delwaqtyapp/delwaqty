@@ -1,0 +1,27 @@
+name: Digest 1366
+
+# Scratch measurement job. Not for merge: this branch exists to build the chain
+# database at its own head and run one read-only query against it.
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+      - name: Install the SQL parser
+        run: python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+      - name: Start local database and apply the chain
+        run: tool/start_local_db.sh --debug
+      - name: Digest
+        run: |
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+            -v ON_ERROR_STOP=1 -f ci/digest_1366.sql

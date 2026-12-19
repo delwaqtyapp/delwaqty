@@ -570,13 +570,6 @@ class GlassMenuPanel extends StatelessWidget {
                   : Colors.black.withValues(alpha: 0.05),
               width: 0.5,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.14),
-                blurRadius: 44,
-                offset: const Offset(0, 14),
-              ),
-            ],
           ),
           child: SafeArea(
             top: false,

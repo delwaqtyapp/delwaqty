@@ -1279,21 +1279,13 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(26),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.14),
-            blurRadius: 44,
-            offset: const Offset(0, 14),
-          ),
-        ],
       ),
       child: GlassCard(
         padding: const EdgeInsets.all(AppSpacing.d12),
         borderRadius: 26,
         blurAmount: 40,
-        // No card shadow here: the outer DecoratedBox above already carries
-        // this panel's shadow; the GlassCard default would double it and
-        // tint the glass through the backdrop blur.
+        // No card shadow here, by design: this panel's depth is the backdrop
+        // blur plus a surface lighter than what is behind it, never a halo.
         boxShadow: AppElevation.shadowNone,
         // Dark panel: deep purple at 0.85, not white. Raising the white
         // tint would lighten the panel (simulated #C4B5FD 1.09-1.44:1);

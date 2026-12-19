@@ -1,4 +1,5 @@
 import 'package:delwaqty/core/errors/exceptions.dart';
+import 'package:delwaqty/core/net/read_timeout.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_product_data_source.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/product_repository.dart';
@@ -17,13 +18,17 @@ class ProductRepositoryImpl implements ProductRepository {
     int offset = 0,
   }) async {
     try {
-      return await _dataSource.getProducts(
-        merchantId: merchantId,
-        categoryId: categoryId,
-        isAvailable: isAvailable,
-        limit: limit,
-        offset: offset,
-      );
+      return await _dataSource
+          .getProducts(
+            merchantId: merchantId,
+            categoryId: categoryId,
+            isAvailable: isAvailable,
+            limit: limit,
+            offset: offset,
+          )
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -32,7 +37,11 @@ class ProductRepositoryImpl implements ProductRepository {
   @override
   Future<List<String>> getProductCategories(String merchantId) async {
     try {
-      return await _dataSource.getProductCategories(merchantId);
+      return await _dataSource
+          .getProductCategories(merchantId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -41,7 +50,9 @@ class ProductRepositoryImpl implements ProductRepository {
   @override
   Future<Product?> getProductById(String id) async {
     try {
-      return await _dataSource.getProductById(id);
+      return await _dataSource.getProductById(id).withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:delwaqty/features/customer/commerce/domain/cart_line_total.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
 import 'package:flutter/material.dart';
@@ -703,7 +704,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                 label:
                                     '${item.productName} \u00d7 ${item.quantity}',
                                 value:
-                                    '${formatMoney(item.unitPrice * item.quantity)} ${l10n.egp}',
+                                    '${formatMoney(cartLineTotal(item))} ${l10n.egp}',
                               ),
                             _SummaryRow(
                               label: l10n.subtotal,

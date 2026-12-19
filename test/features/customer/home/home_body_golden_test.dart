@@ -31,7 +31,7 @@ import 'package:delwaqty/features/customer/location/presentation/providers/locat
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/module/shell_customization.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
-import 'package:delwaqty/shared/widgets/founder_bottom_nav.dart';
+import 'package:delwaqty/shared/widgets/founder_glass_nav.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -552,14 +552,13 @@ void main() {
       expect(find.text('المفضلة'), findsOneWidget);
       expect(find.byType(PremiumMerchantCard), findsWidgets);
       expect(find.text('كشري أبو طارق'), findsOneWidget);
-      // Founder bottom bar: five icon destinations, no text labels.
-      expect(find.byType(FounderBottomNav), findsOneWidget);
+      // Founder glass bar: four icon destinations, no text labels.
+      expect(find.byType(FounderGlassNav), findsOneWidget);
       for (final key in const [
         'founder-nav-home',
-        'founder-nav-search',
-        'founder-nav-chat',
+        'founder-nav-cart',
+        'founder-nav-orders',
         'founder-nav-profile',
-        'founder-nav-menu',
       ]) {
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }

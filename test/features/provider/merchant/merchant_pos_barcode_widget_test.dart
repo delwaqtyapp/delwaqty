@@ -404,7 +404,7 @@ void main() {
       await tester.enterText(searchField, '9999999');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
-      expect(find.text('منتج جديد لهذا الباركود'), findsOneWidget);
+      expect(find.text('منتج جديد للباركود ده'), findsOneWidget);
       await tester.tap(find.text('إلغاء'));
       await tester.pumpAndSettle();
 
@@ -414,8 +414,8 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('أحد الأصناف لم يعد متاحًا'), findsOneWidget);
-      expect(find.text('منتج جديد لهذا الباركود'), findsNothing);
+      expect(find.text('صنف من الأصناف مابقاش متاح'), findsOneWidget);
+      expect(find.text('منتج جديد للباركود ده'), findsNothing);
 
       // Let the first snackbar leave the screen; the next one is queued.
       await tester.pump(const Duration(seconds: 5));

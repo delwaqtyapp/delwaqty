@@ -1,4 +1,5 @@
 import 'package:delwaqty/features/admin/presentation/pages/merchant_delivery_policy_dialog.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -77,5 +78,71 @@ void main() {
     expect(parseDeliveryPolicy(minOrder: '', minutes: '241'), isNull);
     expect(parseDeliveryPolicy(minOrder: 'abc', minutes: ''), isNull);
     expect(parseDeliveryPolicy(minOrder: '', minutes: ''), isNull);
+  });
+
+  // 1408: the refusal is a returned payload, not a thrown error. Before this the dialog
+  // discarded the result, so every refusal the server could return read as success.
+  test('a refusal payload yields the store names, a success yields none', () {
+    final refusal = {
+      'ok': false,
+      'code': 'FULFILLMENT_CHANGE_BLOCKED',
+      'blocked': [
+        {
+          'checkout_group_id': 'g1',
+          'started_at': '2026-12-19T20:00:00Z',
+          'stores': [
+            {'merchant_id': 'm1', 'merchant_name': 'zz-store-a'},
+            {'merchant_id': 'm2', 'merchant_name': 'zz-store-b'},
+          ],
+        },
+      ],
+    };
+    expect(blockedStoreNamesFrom(refusal), ['zz-store-a', 'zz-store-b']);
+  });
+  test('a success payload is not a refusal even when it carries blocked', () {
+    expect(
+      blockedStoreNamesFrom({
+        'ok': true,
+        'fulfillment_type': 'shipping',
+        'delivery_fee': 15,
+        'min_order': 0,
+        'delivery_time_min': 30,
+        'blocked': <Object>[],
+      }),
+      isEmpty,
+    );
+  });
+  test('another refusal code is not this refusal', () {
+    expect(
+      blockedStoreNamesFrom({'ok': false, 'code': 'DELIVERY_FEE_FIXED'}),
+      isEmpty,
+    );
+  });
+  test('a payload with no ok key at all is not read as a refusal', () {
+    // the pre-1408 shape: four keys, no discriminator. The dialog must not invent one.
+    expect(
+      blockedStoreNamesFrom({
+        'fulfillment_type': 'delivery',
+        'delivery_fee': 15,
+        'min_order': 0,
+        'delivery_time_min': 30,
+      }),
+      isEmpty,
+    );
+    expect(blockedStoreNamesFrom(null), isEmpty);
+  });
+
+  testWidgets('the blocked dialog shows every store name', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: FulfillmentBlockedDialog(
+          title: 'Could not update delivery terms',
+          storeNames: ['zz-store-a', 'zz-store-b'],
+        ),
+      ),
+    );
+    expect(find.text('Could not update delivery terms'), findsOneWidget);
+    expect(find.text('zz-store-a'), findsOneWidget);
+    expect(find.text('zz-store-b'), findsOneWidget);
   });
 }

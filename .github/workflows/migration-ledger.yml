@@ -1,0 +1,30 @@
+name: migration-ledger
+
+# The ledger is a set of claims about the tree; this runs the checkers that read them back.
+# Both are money by path (tool/): a wrong number here is a migration that lands under someone else's.
+
+on:
+  pull_request:
+    paths:
+      - 'docs/MIGRATION_NUMBERS.md'
+      - 'supabase/migrations/**'
+      - 'tool/check_ledger_state.py'
+      - 'tool/check_duplicate_migration_numbers.py'
+      - '.github/workflows/migration-ledger.yml'
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  ledger:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: fetch every branch, so claims on unmerged refs can be read
+        run: git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+      - name: ledger rows against the tree
+        run: python3 tool/check_ledger_state.py
+      - name: one number, one file
+        run: python3 tool/check_duplicate_migration_numbers.py

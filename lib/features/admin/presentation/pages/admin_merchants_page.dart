@@ -11,6 +11,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/cashier_license_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/merchant_delivery_policy_dialog.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/shop_type_label.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -1226,19 +1227,5 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
   }
 }
 
-String _merchantTypeLabel(AppLocalizations l10n, String type) {
-  switch (type) {
-    case 'restaurant':
-      return l10n.restaurant;
-    case 'grocery':
-      return l10n.grocery;
-    case 'market':
-      return l10n.market;
-    case 'bakery':
-      return l10n.bakery;
-    case 'cafe':
-      return l10n.cafe;
-    default:
-      return type;
-  }
-}
+String _merchantTypeLabel(AppLocalizations l10n, String type) =>
+    shopTypeLabel(l10n, type);

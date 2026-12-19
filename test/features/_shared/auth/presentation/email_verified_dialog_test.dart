@@ -32,7 +32,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    expect(find.text('تم تفعيل بريدك الإلكتروني'), findsOneWidget);
+    expect(find.text('إيميلك اتفعّل'), findsOneWidget);
     expect(
       find.textContaining('تم تأكيد بريدك الإلكتروني وتفعيل حسابك'),
       findsOneWidget,
@@ -41,7 +41,7 @@ void main() {
 
     await tester.tap(find.text('حسنًا، المتابعة'));
     await tester.pumpAndSettle();
-    expect(find.text('تم تفعيل بريدك الإلكتروني'), findsNothing);
+    expect(find.text('إيميلك اتفعّل'), findsNothing);
   });
 
   testWidgets('shows email-verified confirmation in English', (tester) async {

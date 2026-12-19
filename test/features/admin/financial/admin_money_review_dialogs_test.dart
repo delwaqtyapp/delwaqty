@@ -52,7 +52,7 @@ void main() {
 
   // The exact sentence the approve dialog shows when the limits call fails.
   const unknownCapsLine =
-      'تعذر قراءة حد السحب، لذا فإن حد هذه الموافقة غير معروف.';
+      'مقدرناش نقرا حد السحب، فمش عارفين حد الموافقة دي.';
 
   /// What /rpc/admin_payout_limits answers. Null means the call fails with 404,
   /// which is what a target without 1023 does, and is the state the approve
@@ -162,7 +162,7 @@ void main() {
     await tapButton(tester, 'رفض');
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(inDialog('رفض'), findsNWidgets(2)); // title + confirm
-    expect(inDialog('السبب الذي سيراه العميل'), findsOneWidget);
+    expect(inDialog('السبب اللي العميل هيشوفه'), findsOneWidget);
     expect(inDialog('عكس السحب'), findsNothing);
     await tester.tap(inDialog('إلغاء'));
     await tester.pump(const Duration(milliseconds: 400));
@@ -179,7 +179,7 @@ void main() {
     await tapButton(tester, 'عكس السحب');
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(inDialog('عكس السحب'), findsNWidgets(2)); // title + confirm
-    expect(inDialog('السبب الذي يظهر للتاجر'), findsOneWidget);
+    expect(inDialog('السبب اللي التاجر هيشوفه'), findsOneWidget);
     expect(inDialog('إلغاء'), findsOneWidget);
     await tester.tap(inDialog('إلغاء'));
     await tester.pump(const Duration(milliseconds: 400));

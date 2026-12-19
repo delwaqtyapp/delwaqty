@@ -72,7 +72,7 @@ void main() {
 
     expect(find.text('مبلغ مطلوب تحصيله'), findsOneWidget);
     expect(find.text('115 EGP'), findsOneWidget);
-    expect(find.text('تم التحصيل'), findsOneWidget);
+    expect(find.text('اتحصّل'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('cashCollectButton')));
     expect(taps, 1);
@@ -110,8 +110,8 @@ void main() {
     await tester.pumpWidget(app(collected: true, onDone: () => done++));
     await tester.pumpAndSettle();
 
-    expect(find.text('تم تحصيل المبلغ'), findsOneWidget);
-    expect(find.text('تم التحصيل'), findsNothing);
+    expect(find.text('المبلغ اتحصّل'), findsOneWidget);
+    expect(find.text('اتحصّل'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('cashCollectionDone')));
     expect(done, 1);
@@ -151,7 +151,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('تعذر تحميل حالة التحصيل. تحقق من الاتصال وأعد المحاولة.'),
+      find.text('مقدرناش نحمّل حالة التحصيل. شوف اتصالك وجرّب تاني.'),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const ValueKey('cashCollectionRetry')));

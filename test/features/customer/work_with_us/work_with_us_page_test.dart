@@ -261,7 +261,7 @@ void main() {
       expect(find.textContaining('مبروك!'), findsOneWidget);
       expect(find.text('تمت الموافقة على طلبك.'), findsOneWidget);
       expect(
-        find.text('أصبح بإمكانك الآن العمل معنا بصفتك ${c.$3}.'),
+        find.text('بقيت تقدر تشتغل معانا بصفتك ${c.$3}.'),
         findsOneWidget,
       );
       expect(find.text(c.$2), findsOneWidget);

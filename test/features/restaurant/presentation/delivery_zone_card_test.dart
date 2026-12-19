@@ -51,7 +51,7 @@ const _bannerEn =
     'Delivery is available for this store — the delivery fee and time '
     'are shown at checkout';
 const _bannerAr =
-    'التوصيل متاح لهذا المحل — رسوم التوصيل ووقته يظهران عند إتمام الطلب';
+    'التوصيل متاح للمحل ده — أجرة التوصيل ووقته بيظهروا وقت تأكيد الطلب';
 
 DeliveryZone _zone(String name, {required bool isActive}) => DeliveryZone(
   id: 'z-$name',

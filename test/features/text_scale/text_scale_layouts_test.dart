@@ -35,6 +35,18 @@ class _NoLocation extends UserLocationNotifier {
   Future<UserLocation?> build() async => null;
 }
 
+class _ImmediateLocation extends UserLocationNotifier {
+  @override
+  Future<UserLocation?> build() async => null;
+
+  @override
+  Future<UserLocation?> refreshDeepLocked() async => null;
+
+  @override
+  Future<String> reverseGeocodePoint(double latitude, double longitude) async =>
+      '';
+}
+
 class _FixedLocation extends UserLocationNotifier {
   @override
   Future<UserLocation?> build() async => UserLocation(
@@ -48,6 +60,7 @@ class _FixedLocation extends UserLocationNotifier {
 Widget _app(
   Widget child, {
   double textScale = 1.0,
+  Locale locale = const Locale('ar'),
   List<Override> overrides = const [],
 }) {
   return ProviderScope(
@@ -56,7 +69,7 @@ Widget _app(
       theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      locale: const Locale('ar'),
+      locale: locale,
       home: Builder(
         builder: (context) => MediaQuery(
           data: MediaQuery.of(context)
@@ -180,6 +193,34 @@ void main() {
     );
   });
 
+  testWidgets('map picker at 1.0: short screen scrolls bottom actions', (
+    tester,
+  ) async {
+    _smallScreen(tester);
+    _useMapPlaceholder();
+    await tester.pumpWidget(
+      _app(
+        const Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: SmartMapPickerSheet(),
+        ),
+        overrides: [userLocationProvider.overrideWith(_ImmediateLocation.new)],
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(SingleChildScrollView), findsOneWidget);
+
+    final label = AppLocalizations.of(
+      tester.element(find.byType(SmartMapPickerSheet)),
+    ).confirmSelectedLocation;
+    await tester.ensureVisible(find.text(label));
+    await tester.pump();
+    final action = tester.getRect(find.text(label));
+    final sheet = tester.getRect(find.byType(SmartMapPickerSheet));
+    expect(action.bottom, lessThanOrEqualTo(sheet.bottom));
+  });
+
   testWidgets('map picker at 2.0: acquiring state, overlays keep pin clear', (
     tester,
   ) async {
@@ -261,6 +302,14 @@ void main() {
 
     final mapRect = tester.getRect(find.byKey(_mapKey));
     expect(mapRect.height, greaterThan(120));
+    final titleRect = tester.getRect(
+      find.text(
+        AppLocalizations.of(tester.element(find.byType(SmartMapPickerSheet)))
+            .pickLocationOnMap,
+      ),
+    );
+    expect(titleRect.top, greaterThanOrEqualTo(0));
+    expect(titleRect.bottom, lessThanOrEqualTo(mapRect.top));
     final fab = tester.getRect(find.byType(FloatingActionButton));
     final pinZone = Rect.fromCenter(
       center: mapRect.center,
@@ -291,10 +340,96 @@ void main() {
     expect(kbError, isNull);
     final sheet = tester.getRect(find.byType(SmartMapPickerSheet));
     expect(sheet.bottom, lessThanOrEqualTo(568 - 240 + 1));
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(SmartMapPickerSheet)),
+    );
+    final instructionFinder = find.text(l10n.dragMapToRefineLocation);
+    final instruction = tester.widget<Text>(instructionFinder);
+    final instructionRect = tester.getRect(instructionFinder);
+    expect(instruction.maxLines, isNull);
+    expect(instruction.overflow, isNull);
+    expect(instructionRect.top, greaterThanOrEqualTo(sheet.top));
+    expect(instructionRect.bottom, lessThanOrEqualTo(sheet.bottom));
+    final confirmRect = tester.getRect(find.text(l10n.confirmSelectedLocation));
+    expect(confirmRect.bottom, lessThanOrEqualTo(sheet.bottom));
     await expectLater(
       find.byType(SmartMapPickerSheet),
       matchesGoldenFile('goldens/map_picker_keyboard_320_scale20.png'),
     );
+  });
+
+  testWidgets('map picker labels wrap at 2.0 in every locale', (tester) async {
+    _smallScreen(tester);
+    addTearDown(() {
+      SmartMapPickerSheet.debugLockingGps = null;
+      SmartMapPickerSheet.debugResolvedAddress = null;
+      SmartMapPickerSheet.debugAccuracyMeters = null;
+    });
+
+    for (final locale in AppLocalizations.supportedLocales) {
+      _useMapPlaceholder();
+      SmartMapPickerSheet.debugLockingGps = true;
+      await tester.pumpWidget(
+        _app(
+          const Scaffold(
+            resizeToAvoidBottomInset: false,
+            body: SmartMapPickerSheet(),
+          ),
+          textScale: 2.0,
+          locale: locale,
+          overrides: [
+            userLocationProvider.overrideWith(_ImmediateLocation.new),
+          ],
+        ),
+      );
+      await _settle(tester);
+      expect(tester.takeException(), isNull, reason: locale.languageCode);
+
+      final context = tester.element(find.byType(SmartMapPickerSheet));
+      final l10n = AppLocalizations.of(context);
+      final sheetRect = tester.getRect(find.byType(SmartMapPickerSheet));
+      final mapRect = tester.getRect(find.byKey(_mapKey));
+      final titleRect = tester.getRect(find.text(l10n.pickLocationOnMap));
+      final instructionFinder = find.text(l10n.dragMapToRefineLocation);
+      final gpsFinder = find.text(l10n.acquiringHighAccuracyGps);
+      final instruction = tester.widget<Text>(instructionFinder);
+      final gpsStatus = tester.widget<Text>(gpsFinder);
+      final instructionRect = tester.getRect(instructionFinder);
+      final gpsRect = tester.getRect(gpsFinder);
+
+      expect(mapRect.height, greaterThan(120), reason: locale.languageCode);
+      expect(titleRect.top, greaterThanOrEqualTo(sheetRect.top));
+      expect(titleRect.bottom, lessThanOrEqualTo(mapRect.top));
+      expect(instructionRect.bottom, lessThanOrEqualTo(mapRect.top));
+      expect(instruction.maxLines, isNull, reason: locale.languageCode);
+      expect(instruction.overflow, isNull, reason: locale.languageCode);
+      expect(gpsRect.top, greaterThanOrEqualTo(mapRect.bottom));
+      expect(
+        gpsRect.bottom,
+        lessThanOrEqualTo(sheetRect.bottom),
+        reason:
+            '${locale.languageCode}: GPS strip must fit below the map; map=$mapRect, status=$gpsRect, sheet=$sheetRect',
+      );
+      expect(gpsStatus.maxLines, isNull, reason: locale.languageCode);
+      expect(gpsStatus.overflow, isNull, reason: locale.languageCode);
+
+      await tester.ensureVisible(gpsFinder);
+      await tester.pump();
+      final visibleGpsRect = tester.getRect(gpsFinder);
+      expect(visibleGpsRect.top, greaterThanOrEqualTo(sheetRect.top));
+      expect(
+        visibleGpsRect.bottom,
+        lessThanOrEqualTo(sheetRect.bottom),
+        reason:
+            '${locale.languageCode}: full GPS status is reachable by scrolling',
+      );
+      final confirm = tester.getRect(find.text(l10n.confirmSelectedLocation));
+      expect(confirm.bottom, lessThanOrEqualTo(sheetRect.bottom));
+      final pinnedTitle = tester.getRect(find.text(l10n.pickLocationOnMap));
+      expect(pinnedTitle.top, titleRect.top);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
   });
 
   testWidgets('map picker at 2.0: search results dropdown fits', (

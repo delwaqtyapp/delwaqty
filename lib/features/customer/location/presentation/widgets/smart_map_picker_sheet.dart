@@ -403,18 +403,17 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    // Subtract the keyboard inset: with the keyboard open the sheet must
-    // shrink into the space above it instead of running off the top of the
-    // screen (#149 keyboard-open coverage).
-    final height =
-        (MediaQuery.sizeOf(context).height -
-            MediaQuery.viewInsetsOf(context).bottom) *
-        0.90;
+    // Subtract the keyboard inset. Large text uses all remaining height and
+    // scrolls the middle content between the pinned header and confirm action.
     final textScale = MediaQuery.textScalerOf(context).scale(1);
     // At large text scales the overlays (status banner, GPS action) must not
     // eat the map: the banner moves out of the map into a slim strip and the
     // GPS action compacts to a small circular button (#149).
     final compactOverlays = textScale > 1.3;
+    final height =
+        (MediaQuery.sizeOf(context).height -
+            MediaQuery.viewInsetsOf(context).bottom) *
+        (compactOverlays ? 1.0 : 0.90);
     final isLockingGps = SmartMapPickerSheet.debugLockingGps ?? _isLockingGps;
     final resolvedAddress =
         SmartMapPickerSheet.debugResolvedAddress ?? _resolvedAddress;
@@ -430,55 +429,81 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // With the keyboard open on a small phone the sheet is very
-          // short: fixed sections can no longer share the space, so
-          // everything scrolls and the map keeps a usable fixed height.
-          final tight = constraints.maxHeight < 380;
-          final topColumn = Column(
-            mainAxisSize: MainAxisSize.min,
+          // High text scale scrolls the sheet rather than clipping wrapped
+          // copy. With a keyboard-sized viewport, pin the title and instruction
+          // while the search and map content scroll below them.
+          final keyboardTight = constraints.maxHeight < 380;
+          final tight = keyboardTight || compactOverlays;
+          final titleAndInstruction = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Top bar
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 12, 6),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.satellite_alt_rounded,
-                      color: AppColors.brandPurple,
-                      size: 22,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l10n.pickLocationOnMap,
-                            style: AppTextStyles.titleMedium.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          Text(
-                            kIsWeb
-                                ? l10n.webMapSearchHint
-                                : l10n.dragMapToRefineLocation,
-                            style: AppTextStyles.bodySmall.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: l10n.close,
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
+              Text(
+                l10n.pickLocationOnMap,
+                style: AppTextStyles.titleMedium.copyWith(
+                  fontWeight: FontWeight.w800,
                 ),
               ),
+              Text(
+                kIsWeb ? l10n.webMapSearchHint : l10n.dragMapToRefineLocation,
+                style: AppTextStyles.bodySmall.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ],
+          );
+          final closeButton = IconButton(
+            visualDensity: compactOverlays
+                ? VisualDensity.compact
+                : VisualDensity.standard,
+            padding: compactOverlays ? EdgeInsets.zero : null,
+            constraints: compactOverlays
+                ? const BoxConstraints.tightFor(width: 36, height: 36)
+                : null,
+            tooltip: l10n.close,
+            icon: const Icon(Icons.close_rounded),
+            onPressed: () => Navigator.of(context).pop(),
+          );
+          final topBar = Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+              compactOverlays ? 12 : 20,
+              compactOverlays ? 8 : 12,
+              compactOverlays ? 8 : 12,
+              compactOverlays ? 4 : 6,
+            ),
+            child: compactOverlays
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Icon(
+                            Icons.satellite_alt_rounded,
+                            color: AppColors.brandPurple,
+                            size: 18,
+                          ),
+                          closeButton,
+                        ],
+                      ),
+                      titleAndInstruction,
+                    ],
+                  )
+                : Row(
+                    children: [
+                      const Icon(
+                        Icons.satellite_alt_rounded,
+                        color: AppColors.brandPurple,
+                        size: 22,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(child: titleAndInstruction),
+                      closeButton,
+                    ],
+                  ),
+          );
+          final searchSection = Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               // Live Search Bar
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -646,6 +671,10 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                   ),
                 ),
             ],
+          );
+          final topColumn = Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [topBar, searchSection],
           );
           final topSection = tight
               ? topColumn
@@ -847,50 +876,128 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
           final stripSection = compactOverlays
               ? Padding(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                  child: SizedBox(
-                    height: 28 * textScale.clamp(1.0, 1.6).toDouble(),
-                    child: Center(
-                      child: isLockingGps
-                          ? Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
+                  child: isLockingGps
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                l10n.acquiringHighAccuracyGps,
+                                style: AppTextStyles.labelSmall.copyWith(
+                                  fontWeight: FontWeight.w600,
                                 ),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  child: Text(
-                                    l10n.acquiringHighAccuracyGps,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTextStyles.labelSmall.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            )
-                          : accuracyMeters != null
-                          ? Text(
-                              l10n.gpsLockedWithinMeters(
-                                accuracyMeters!.toStringAsFixed(1),
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.labelSmall.copyWith(
-                                color: AppColors.successLight,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                  ),
+                            ),
+                          ],
+                        )
+                      : accuracyMeters != null
+                      ? Center(
+                          child: Text(
+                            l10n.gpsLockedWithinMeters(
+                              accuracyMeters!.toStringAsFixed(1),
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.labelSmall.copyWith(
+                              color: AppColors.successLight,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
                 )
               : const SizedBox.shrink();
+          final addressCard = Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppColors.brandPurple.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.place_rounded,
+                    color: AppColors.brandPurple,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.selectedAddressLabel,
+                        style: AppTextStyles.labelSmall.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _isGeocoding
+                            ? l10n.searchingForLocation
+                            : (resolvedAddress.isNotEmpty
+                                  ? resolvedAddress
+                                  : l10n.locationUnavailable),
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+          final confirmButton = SizedBox(
+            height: 52,
+            child: FilledButton.icon(
+              onPressed:
+                  _isConfirming ||
+                      _isGeocoding ||
+                      isLockingGps ||
+                      resolvedAddress.isEmpty
+                  ? null
+                  : _confirmSelection,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.brandPurple,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              icon: _isConfirming
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: cs.onPrimary,
+                      ),
+                    )
+                  : const Icon(Icons.check_circle_rounded),
+              label: Text(
+                l10n.confirmSelectedLocation,
+                style: AppTextStyles.titleSmall.copyWith(
+                  color: cs.onPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          );
           final bottomCard = SafeArea(
             top: false,
             child: Padding(
@@ -899,108 +1006,44 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: AppColors.brandPurple.withValues(
-                              alpha: 0.12,
-                            ),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                            Icons.place_rounded,
-                            color: AppColors.brandPurple,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                l10n.selectedAddressLabel,
-                                style: AppTextStyles.labelSmall.copyWith(
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                _isGeocoding
-                                    ? l10n.searchingForLocation
-                                    : (resolvedAddress.isNotEmpty
-                                          ? resolvedAddress
-                                          : l10n.locationUnavailable),
-                                style: AppTextStyles.bodyMedium.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  addressCard,
                   const SizedBox(height: 12),
-                  SizedBox(
-                    height: 52,
-                    child: FilledButton.icon(
-                      onPressed:
-                          _isConfirming ||
-                              _isGeocoding ||
-                              isLockingGps ||
-                              resolvedAddress.isEmpty
-                          ? null
-                          : _confirmSelection,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.brandPurple,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      icon: _isConfirming
-                          ? SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: cs.onPrimary,
-                              ),
-                            )
-                          : const Icon(Icons.check_circle_rounded),
-                      label: Text(
-                        l10n.confirmSelectedLocation,
-                        style: AppTextStyles.titleSmall.copyWith(
-                          color: cs.onPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
+                  confirmButton,
                 ],
               ),
             ),
           );
-          if (tight) {
-            return SingleChildScrollView(
-              child: Column(
-                children: [
-                  topSection,
-                  SizedBox(height: 160, child: mapSection),
-                  stripSection,
-                  bottomCard,
-                ],
-              ),
+          final pinnedConfirmAction = SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              child: confirmButton,
+            ),
+          );
+          if (keyboardTight || compactOverlays || constraints.maxHeight < 520) {
+            return Column(
+              children: [
+                topBar,
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        searchSection,
+                        SizedBox(
+                          height: compactOverlays ? 128 : 160,
+                          child: mapSection,
+                        ),
+                        stripSection,
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                          child: addressCard,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                pinnedConfirmAction,
+              ],
             );
           }
           return Column(

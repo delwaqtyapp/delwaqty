@@ -417,9 +417,13 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
           IconButton(
             tooltip: AppLocalizations.of(context).reviews,
             padding: EdgeInsets.zero,
-            icon: const Icon(
-              Icons.star_rounded,
-              color: AppColors.rating,
+            // A gold star in the app bar reads as the shop's score, and this
+            // button opens the reviews. The only star left on the screen is
+            // the rating row, which carries the number (19 Dec founder
+            // report).
+            icon: Icon(
+              Icons.rate_review_outlined,
+              color: theme.colorScheme.onSurface,
               size: AppSpacing.d24,
             ),
             onPressed: () =>
@@ -427,7 +431,12 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
           ),
         ),
         ShareMerchantButton(merchant: merchant),
-        CartBadge(onTap: () => context.push('/market/cart')),
+        // The actions sit flush against the end edge, so the cart was the
+        // one control whose glyph ran off the frame (19 Dec founder report).
+        Padding(
+          padding: const EdgeInsetsDirectional.only(end: AppSpacing.d8),
+          child: CartBadge(onTap: () => context.push('/market/cart')),
+        ),
       ],
       flexibleSpace: FlexibleSpaceBar(
         background: Hero(
@@ -452,6 +461,29 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                       Colors.transparent,
                       AppColors.brandPurpleDeep.withValues(alpha: 0.55),
                     ],
+                  ),
+                ),
+              ),
+              // The name is drawn on the cover photo, so it needs a ground of
+              // its own: the brand tint above is the design, not a guarantee,
+              // and on a light cover the white name disappeared (19 Dec
+              // founder report). Bottom-weighted scrim, from the theme's own
+              // scrim colour, transparent where there is no text to protect.
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      theme.colorScheme.scrim.withValues(alpha: 0.72),
+                    ],
+                    // 0.25, not 0.45. At 0.45 the scrim only reached the
+                    // name's first line at about 0.35 alpha, which over a
+                    // white photo leaves the small verified line under the
+                    // name near 2.5:1 - the same defect one size down. The
+                    // darkening starts where the text block starts.
+                    stops: const [0.25, 1.0],
                   ),
                 ),
               ),
@@ -511,7 +543,11 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
       children: [
         Row(
           children: [
-            RatingStars(rating: merchant.rating, count: merchant.ratingCount),
+            RatingStars(
+              rating: merchant.rating,
+              showCount: true,
+              count: merchant.ratingCount,
+            ),
             const Spacer(),
             OpenStatusBadge(manualOpen: merchant.isOpenNow, hours: hours),
           ],

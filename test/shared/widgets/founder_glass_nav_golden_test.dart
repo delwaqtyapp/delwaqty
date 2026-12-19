@@ -69,23 +69,45 @@ void main() {
               children: [
                 // Busy content that runs under the bar: the bar has to be seen
                 // over it, not over an empty background.
+                // Saturated cards on purpose: the glass has to show colour
+                // bleeding through, blurred, and pale content proves nothing
+                // about a blur. Same idea as the offers rail in the approved
+                // render.
                 ListView.builder(
                   padding: const EdgeInsets.only(bottom: 40),
-                  itemCount: 14,
-                  itemBuilder: (context, i) => Container(
-                    height: 64,
-                    margin: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    alignment: AlignmentDirectional.centerStart,
-                    padding: const EdgeInsetsDirectional.only(start: 16),
-                    child: Text('عنصر ${i + 1}'),
-                  ),
+                  itemCount: 12,
+                  itemBuilder: (context, i) {
+                    const palette = [
+                      Color(0xFF16A34A),
+                      Color(0xFFEC4899),
+                      Color(0xFFF59E0B),
+                      Color(0xFF2563EB),
+                      Color(0xFF7C3AED),
+                      Color(0xFFF97316),
+                    ];
+                    return Container(
+                      height: 96,
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            palette[i % palette.length],
+                            palette[(i + 1) % palette.length],
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      alignment: AlignmentDirectional.centerStart,
+                      padding: const EdgeInsetsDirectional.only(start: 20),
+                      child: const Text(
+                        'عرض اليوم',
+                        style: TextStyle(color: Colors.white, fontSize: 18),
+                      ),
+                    );
+                  },
                 ),
                 PositionedDirectional(
                   start: 0,

@@ -62,7 +62,7 @@ class FounderGlassNav extends StatelessWidget {
     // The tint is the theme's own surface at low alpha, so the bar is a
     // light frost in both themes and never a black slab.
     final tint = Theme.of(context).colorScheme.surface
-        .withValues(alpha: isDark ? 0.42 : 0.58);
+        .withValues(alpha: isDark ? 0.32 : 0.20);
 
     return ClipRect(
       child: BackdropFilter(

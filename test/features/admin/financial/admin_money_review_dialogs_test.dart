@@ -51,8 +51,7 @@ void main() {
   HttpServer? server;
 
   // The exact sentence the approve dialog shows when the limits call fails.
-  const unknownCapsLine =
-      'مقدرناش نقرا حد السحب، فمش عارفين حد الموافقة دي.';
+  const unknownCapsLine = 'مقدرناش نقرا حد السحب، فمش عارفين حد الموافقة دي.';
 
   /// What /rpc/admin_payout_limits answers. Null means the call fails with 404,
   /// which is what a target without 1023 does, and is the state the approve

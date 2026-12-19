@@ -260,10 +260,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.textContaining('مبروك!'), findsOneWidget);
       expect(find.text('تمت الموافقة على طلبك.'), findsOneWidget);
-      expect(
-        find.text('بقيت تقدر تشتغل معانا بصفتك ${c.$3}.'),
-        findsOneWidget,
-      );
+      expect(find.text('بقيت تقدر تشتغل معانا بصفتك ${c.$3}.'), findsOneWidget);
       expect(find.text(c.$2), findsOneWidget);
       expect(
         find.byKey(const ValueKey('work_approved_download')),

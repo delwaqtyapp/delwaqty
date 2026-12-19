@@ -67,7 +67,10 @@ void main() {
       controller.add(ride(collectedAt: DateTime(2026)));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('driverRatingCard')), findsOneWidget);
-      expect(find.text('تقدر تقييم الكابتن بعد ما المبلغ يتحصّل.'), findsNothing);
+      expect(
+        find.text('تقدر تقييم الكابتن بعد ما المبلغ يتحصّل.'),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
     },
   );

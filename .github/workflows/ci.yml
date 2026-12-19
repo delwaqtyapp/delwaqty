@@ -208,6 +208,25 @@ jobs:
       - name: Generate code
         if: ${{ needs.changes.outputs.dart != 'false' }}
         run: dart run build_runner build --delete-conflicting-outputs
+      - name: Generated localizations match their ARB
+        if: ${{ needs.changes.outputs.dart != 'false' }}
+        # The pharmacy guard no longer scans the seven generated localizations
+        # files, because they are derived from the ARBs the guard does scan and
+        # their hashes broke on every copy change. That is only safe if
+        # something says the committed copies still match the ARB they come
+        # from. This is that something, and it is the difference between a
+        # green local run and a red CI run on the same commit: regenerate, and
+        # fail on any change under lib/l10n rather than on a hash of it.
+        run: |
+          set -euo pipefail
+          flutter gen-l10n
+          changed="$(git status --porcelain -- lib/l10n)"
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            git --no-pager diff --stat -- lib/l10n
+            echo "::error::lib/l10n disagrees with its ARB. The committed generated file does not match what flutter gen-l10n produces from lib/l10n/app_*.arb. Run flutter gen-l10n and commit the result."
+            exit 1
+          fi
       - name: Check formatting
         if: ${{ needs.changes.outputs.dart != 'false' }}
         run: dart format --set-exit-if-changed .

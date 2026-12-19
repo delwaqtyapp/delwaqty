@@ -845,7 +845,8 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
               // large text scales so the label never clips and the pin
               // area stays clear; the full label lives in the tooltip.
               Positioned(
-                bottom: 16,
+                top: compactOverlays ? 0 : null,
+                bottom: compactOverlays ? null : 16,
                 right: 16,
                 child: compactOverlays
                     ? FloatingActionButton.small(
@@ -963,16 +964,15 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
               ],
             ),
           );
+          final canConfirm =
+              !_isConfirming &&
+              !_isGeocoding &&
+              !isLockingGps &&
+              resolvedAddress.isNotEmpty;
           final confirmButton = SizedBox(
             height: 52,
             child: FilledButton.icon(
-              onPressed:
-                  _isConfirming ||
-                      _isGeocoding ||
-                      isLockingGps ||
-                      resolvedAddress.isEmpty
-                  ? null
-                  : _confirmSelection,
+              onPressed: canConfirm ? _confirmSelection : null,
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.brandPurple,
                 shape: RoundedRectangleBorder(
@@ -992,7 +992,7 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
               label: Text(
                 l10n.confirmSelectedLocation,
                 style: AppTextStyles.titleSmall.copyWith(
-                  color: cs.onPrimary,
+                  color: canConfirm ? cs.onPrimary : cs.onSurface,
                   fontWeight: FontWeight.w700,
                 ),
               ),

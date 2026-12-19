@@ -133,6 +133,18 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+double _contrastRatio(Color first, Color second) {
+  final firstLuminance = first.computeLuminance();
+  final secondLuminance = second.computeLuminance();
+  final lighter = firstLuminance > secondLuminance
+      ? firstLuminance
+      : secondLuminance;
+  final darker = firstLuminance > secondLuminance
+      ? secondLuminance
+      : firstLuminance;
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -240,6 +252,22 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(tester.takeException(), isNull);
+    final context = tester.element(find.byType(SmartMapPickerSheet));
+    final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final disabledText = tester.widget<Text>(
+      find.text(l10n.confirmSelectedLocation),
+    );
+    const disabledFill = Color(0xFFE3E3E3);
+    expect(disabledText.style?.color, colorScheme.onSurface);
+    expect(
+      _contrastRatio(disabledText.style!.color!, disabledFill),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(
+      _contrastRatio(disabledFill, colorScheme.surface),
+      greaterThanOrEqualTo(1.2),
+    );
 
     final mapRect = tester.getRect(find.byKey(_mapKey));
     expect(mapRect.height, greaterThan(120));
@@ -299,7 +327,12 @@ void main() {
       print('SETTLE-ERROR: $settleError');
     }
     expect(settleError, isNull);
-
+    final context = tester.element(find.byType(SmartMapPickerSheet));
+    final l10n = AppLocalizations.of(context);
+    final enabledText = tester.widget<Text>(
+      find.text(l10n.confirmSelectedLocation),
+    );
+    expect(enabledText.style?.color, Theme.of(context).colorScheme.onPrimary);
     final mapRect = tester.getRect(find.byKey(_mapKey));
     expect(mapRect.height, greaterThan(120));
     final titleRect = tester.getRect(
@@ -340,17 +373,19 @@ void main() {
     expect(kbError, isNull);
     final sheet = tester.getRect(find.byType(SmartMapPickerSheet));
     expect(sheet.bottom, lessThanOrEqualTo(568 - 240 + 1));
-    final l10n = AppLocalizations.of(
+    final keyboardL10n = AppLocalizations.of(
       tester.element(find.byType(SmartMapPickerSheet)),
     );
-    final instructionFinder = find.text(l10n.dragMapToRefineLocation);
+    final instructionFinder = find.text(keyboardL10n.dragMapToRefineLocation);
     final instruction = tester.widget<Text>(instructionFinder);
     final instructionRect = tester.getRect(instructionFinder);
     expect(instruction.maxLines, isNull);
     expect(instruction.overflow, isNull);
     expect(instructionRect.top, greaterThanOrEqualTo(sheet.top));
     expect(instructionRect.bottom, lessThanOrEqualTo(sheet.bottom));
-    final confirmRect = tester.getRect(find.text(l10n.confirmSelectedLocation));
+    final confirmRect = tester.getRect(
+      find.text(keyboardL10n.confirmSelectedLocation),
+    );
     expect(confirmRect.bottom, lessThanOrEqualTo(sheet.bottom));
     await expectLater(
       find.byType(SmartMapPickerSheet),
@@ -460,10 +495,6 @@ void main() {
       print('SETTLE-ERROR: $settleError');
     }
     expect(settleError, isNull);
-    final mapRect = tester.getRect(find.byKey(_mapKey));
-    expect(mapRect.height, greaterThan(120));
-    // Scroll the top region so the search results are actually painted in
-    // the golden (they start below the fold at 2.0 on 320px).
     await tester.scrollUntilVisible(
       find.text('ميدان التحرير'),
       120,
@@ -471,6 +502,16 @@ void main() {
     );
     await tester.pump();
     expect(find.text('ميدان التحرير'), findsOneWidget);
+    final mapRect = tester.getRect(find.byKey(_mapKey));
+    expect(mapRect.height, greaterThan(120));
+    // The control must remain wholly visible within the clipped scroll viewport.
+    final fabRect = tester.getRect(find.byType(FloatingActionButton));
+    final scrollViewport = tester.getRect(find.byType(SingleChildScrollView));
+    final visibleMap = mapRect.intersect(scrollViewport);
+    expect(fabRect.left, greaterThanOrEqualTo(visibleMap.left));
+    expect(fabRect.right, lessThanOrEqualTo(visibleMap.right));
+    expect(fabRect.top, greaterThanOrEqualTo(visibleMap.top));
+    expect(fabRect.bottom, lessThanOrEqualTo(visibleMap.bottom));
     await expectLater(
       find.byType(SmartMapPickerSheet),
       matchesGoldenFile('goldens/map_picker_hits_320_scale20.png'),

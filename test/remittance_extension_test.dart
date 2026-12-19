@@ -267,7 +267,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('معرفناش نحمّل التزامات تسليم الكاش.'), findsOneWidget);
     fail = false;
-    await tester.tap(find.text('إعادة المحاولة'));
+    await tester.tap(find.text('جرّب تاني'));
     await tester.pumpAndSettle();
     expect(find.text('الموافقة على تمديد ساعة'), findsOneWidget);
   });

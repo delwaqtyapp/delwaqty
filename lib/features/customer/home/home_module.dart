@@ -16,6 +16,9 @@ class HomeModule extends FeatureModule {
   IconData get icon => Icons.home_outlined;
 
   @override
+  IconData? get selectedIcon => Icons.home_rounded;
+
+  @override
   bool get isNavModule => true;
 
   @override

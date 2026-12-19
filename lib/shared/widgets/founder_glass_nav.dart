@@ -1,6 +1,5 @@
 import 'dart:ui';
 
-import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:flutter/material.dart';
 
@@ -17,25 +16,33 @@ import 'package:flutter/material.dart';
 ///
 /// Kept as its own widget, beside the cancelled [FounderBottomNav], so the
 /// frame can be rendered and shown before the shell is switched over.
-class FounderGlassNav extends StatelessWidget {
-  const FounderGlassNav({
-    required this.navModules,
-    required this.selectedIndex,
-    required this.onDestinationSelected,
-    this.ordersIndex,
-    this.showOrdersDot = false,
-    super.key,
+class FounderNavDestination {
+  const FounderNavDestination({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.selectedIcon,
+    this.selected = false,
+    this.showDot = false,
   });
 
-  /// The bar's destinations, in the shell's order (home, orders, cart,
-  /// profile for the customer app).
-  final List<FeatureModule> navModules;
-  final int selectedIndex;
-  final ValueChanged<int> onDestinationSelected;
+  /// The outline icon, drawn when this destination is not the current one.
+  final IconData icon;
 
-  /// Index of the orders destination, for the dot. Null draws no dot.
-  final int? ordersIndex;
-  final bool showOrdersDot;
+  /// The filled twin, drawn when it is. Null keeps the outline icon.
+  final IconData? selectedIcon;
+  final String label;
+  final bool selected;
+  final bool showDot;
+  final VoidCallback onTap;
+}
+
+class FounderGlassNav extends StatelessWidget {
+  const FounderGlassNav({required this.destinations, super.key});
+
+  /// The bar's destinations, in the shell's order. For the customer app that
+  /// is home, cart, orders, profile - the order the approved render shows.
+  final List<FounderNavDestination> destinations;
 
   /// Height of the glass above the system inset.
   static const double barHeight = 72;
@@ -59,7 +66,7 @@ class FounderGlassNav extends StatelessWidget {
 
     return ClipRect(
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
         child: Container(
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -75,14 +82,12 @@ class FounderGlassNav extends StatelessWidget {
               height: barHeight,
               child: Row(
                 children: [
-                  for (var i = 0; i < navModules.length; i++)
+                  for (final d in destinations)
                     Expanded(
                       child: _Destination(
-                        module: navModules[i],
-                        selected: i == selectedIndex,
+                        destination: d,
                         ink: ink,
-                        showDot: showOrdersDot && i == ordersIndex,
-                        onTap: () => onDestinationSelected(i),
+                        onTap: d.onTap,
                       ),
                     ),
                 ],
@@ -97,26 +102,25 @@ class FounderGlassNav extends StatelessWidget {
 
 class _Destination extends StatelessWidget {
   const _Destination({
-    required this.module,
-    required this.selected,
+    required this.destination,
     required this.ink,
-    required this.showDot,
     required this.onTap,
   });
 
-  final FeatureModule module;
-  final bool selected;
+  final FounderNavDestination destination;
   final Color ink;
-  final bool showDot;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final icon = module.icon ?? Icons.circle_outlined;
+    final selected = destination.selected;
+    final icon = selected
+        ? (destination.selectedIcon ?? destination.icon)
+        : destination.icon;
     return Semantics(
       button: true,
       selected: selected,
-      label: module.name(context),
+      label: destination.label,
       child: InkResponse(
         onTap: onTap,
         radius: 28,
@@ -126,11 +130,12 @@ class _Destination extends StatelessWidget {
             Icon(
               icon,
               size: 24,
-              // Selected is the app ink at full strength, the rest the same
-              // ink dimmed: one glyph family, no second icon set.
-              color: selected ? ink : ink.withValues(alpha: 0.42),
+              // Selected is the filled twin in the app ink; the rest are the
+              // outline icon in the same ink at 0.6, so "selected" reads as a
+              // solid shape and the others read as lines.
+              color: selected ? ink : ink.withValues(alpha: 0.6),
             ),
-            if (showDot)
+            if (destination.showDot)
               PositionedDirectional(
                 top: AppSpacing.d20,
                 start: AppSpacing.d28,

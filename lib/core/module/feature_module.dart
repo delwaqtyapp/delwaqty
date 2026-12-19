@@ -45,6 +45,11 @@ abstract class FeatureModule {
 
   IconData? get icon;
 
+  /// The filled twin of [icon], drawn when this destination is the selected
+  /// one on the customer bottom bar. Null means the module has no filled
+  /// variant and the outline icon is used in both states.
+  IconData? get selectedIcon => null;
+
   bool get isNavModule;
 
   int get navPriority;

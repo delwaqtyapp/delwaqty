@@ -18,6 +18,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/nav_pill_button.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/shared/widgets/founder_bottom_nav.dart';
+import 'package:delwaqty/shared/widgets/founder_glass_nav.dart';
 import 'package:delwaqty/shared/widgets/glass_side_menu.dart';
 
 /// Vertical space (in logical pixels) reserved below the shell's body so pages
@@ -412,13 +413,37 @@ class _FounderChromeState extends State<_FounderChrome>
             ),
         ],
       ),
-      bottomNavigationBar: FounderBottomNav(
-        selectedModuleId: widget.selectedModuleId,
-        onBranchSelected: widget.onBranchSelected,
-        onMenuTap: widget.onMenuTap,
-        onChatTap: widget.onChatTap,
-        glowListenable: _glow,
-        lightModeListenable: _lightMode,
+      // The black bar he cancelled on 17 Dec is gone from the shell; this is
+      // the glass bar he asked for. Four destinations, in the order the
+      // approved render shows: home and profile are shell branches, cart and
+      // orders are pushed routes.
+      bottomNavigationBar: FounderGlassNav(
+        destinations: [
+          FounderNavDestination(
+            icon: Icons.home_outlined,
+            selectedIcon: Icons.home_rounded,
+            label: AppLocalizations.of(context).home,
+            selected: widget.selectedModuleId == 'home',
+            onTap: () => widget.onBranchSelected('home'),
+          ),
+          FounderNavDestination(
+            icon: Icons.shopping_cart_outlined,
+            label: AppLocalizations.of(context).cart,
+            onTap: () => context.push('/market/cart'),
+          ),
+          FounderNavDestination(
+            icon: Icons.receipt_long_outlined,
+            label: AppLocalizations.of(context).myOrders,
+            onTap: () => context.push('/orders'),
+          ),
+          FounderNavDestination(
+            icon: Icons.person_outline_rounded,
+            selectedIcon: Icons.person_rounded,
+            label: AppLocalizations.of(context).profile,
+            selected: widget.selectedModuleId == 'profile',
+            onTap: () => widget.onBranchSelected('profile'),
+          ),
+        ],
       ),
     );
   }

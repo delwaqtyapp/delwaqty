@@ -25,6 +25,13 @@
 -- object_md5 that moved names which object to read. An '<absent>' definition is the chain
 -- not reaching 1366, and is a finding rather than a digest.
 --
+-- CORRECTION, 2026-12-20 01:40. The first cut of this query resolved policies by
+-- `c.relname = p.name` - the TABLE name - so the four policy rows asked for policies on tables
+-- named after the policies, found none, and reported four absent objects. That was a defect in
+-- the measurement, not a fact about the database. Policies are now pinned as a (table, policy)
+-- pair, matched on pol.polname and resolved through pol.polrelid, because a policy name alone is
+-- not unique across tables.
+--
 -- REPRODUCIBILITY. Every aggregate has a total order (ord for the object list, and
 -- oid::regprocedure::text inside a function's overloads), pg_get_viewdef is called with
 -- pretty-print OFF so whitespace is the catalogue's own, and nothing in the query depends
@@ -41,26 +48,26 @@ SELECT
     WHERE n.nspname = 'public' AND p.proname = '_product_is_medicine')                   AS probe_fn_present;
 
 -- ── part 1: one row per pinned object, fixed order ──────────────────────────────────
-WITH pinned(ord, kind, name) AS (VALUES
-  ( 1, 'function', '_medicine_category_match'),
-  ( 2, 'function', '_product_is_medicine'),
-  ( 3, 'function', '_medicine_lines_blocked'),
-  ( 4, 'function', '_medicine_assert_lines_allowed'),
-  ( 5, 'function', '_products_pharmacy_license_guard'),
-  ( 6, 'function', '_order_items_medicine_guard'),
-  ( 7, 'function', '_1366_storefront_preimage_assert'),
-  ( 8, 'function', '_pharmacy_merchant_staff'),
-  ( 9, 'function', '_pos_sales_medicine_guard'),
-  (10, 'function', '_valid_permission'),
-  (11, 'function', 'pos_create_sale'),
-  (12, 'function', 'cashier_sync_push'),
-  (13, 'function', 'cashier_sync_pull'),
-  (14, 'view',     'products_public'),
-  (15, 'view',     'merchant_storefront'),
-  (16, 'policy',   'products_no_medicine_to_anon'),
-  (17, 'policy',   'products_no_medicine_to_customers'),
-  (18, 'policy',   'merchants_no_pharmacy_to_anon'),
-  (19, 'policy',   'merchants_no_pharmacy_to_customers')
+WITH pinned(ord, kind, name, rel) AS (VALUES
+  ( 1, 'function', '_medicine_category_match', NULL),
+  ( 2, 'function', '_product_is_medicine', NULL),
+  ( 3, 'function', '_medicine_lines_blocked', NULL),
+  ( 4, 'function', '_medicine_assert_lines_allowed', NULL),
+  ( 5, 'function', '_products_pharmacy_license_guard', NULL),
+  ( 6, 'function', '_order_items_medicine_guard', NULL),
+  ( 7, 'function', '_1366_storefront_preimage_assert', NULL),
+  ( 8, 'function', '_pharmacy_merchant_staff', NULL),
+  ( 9, 'function', '_pos_sales_medicine_guard', NULL),
+  (10, 'function', '_valid_permission', NULL),
+  (11, 'function', 'pos_create_sale', NULL),
+  (12, 'function', 'cashier_sync_push', NULL),
+  (13, 'function', 'cashier_sync_pull', NULL),
+  (14, 'view',     'products_public', NULL),
+  (15, 'view',     'merchant_storefront', NULL),
+  (16, 'policy',   'products_no_medicine_to_anon',            'products'),
+  (17, 'policy',   'products_no_medicine_to_customers',       'products'),
+  (18, 'policy',   'merchants_no_pharmacy_to_anon',           'merchants'),
+  (19, 'policy',   'merchants_no_pharmacy_to_customers',      'merchants')
 ), resolved AS (
   SELECT p.ord, p.kind, p.name,
          CASE p.kind
@@ -77,14 +84,16 @@ WITH pinned(ord, kind, name) AS (VALUES
               WHERE n.nspname = 'public' AND c.relname = p.name AND c.relkind IN ('v', 'm'))
            WHEN 'policy' THEN (
              SELECT string_agg(
-                      format('%s|%s|%s|%s', pol.polname, pol.polcmd,
+                      format('%s|%s|%s|%s|%s', c.relname, pol.polname, pol.polcmd,
                              coalesce(pg_get_expr(pol.polqual, pol.polrelid), '-'),
                              coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '-')),
-                      E'\n' ORDER BY pol.polname)
+                      E'\n' ORDER BY c.relname, pol.polname)
                FROM pg_policy pol
                JOIN pg_class c ON c.oid = pol.polrelid
                JOIN pg_namespace n ON n.oid = c.relnamespace
-              WHERE n.nspname = 'public' AND c.relname = p.name)
+              WHERE n.nspname = 'public'
+                AND c.relname = p.rel
+                AND pol.polname = p.name)
          END AS def
     FROM pinned p
 )
@@ -95,26 +104,26 @@ SELECT ord, kind, name,
  ORDER BY ord;
 
 -- ── part 2: the pin's digest, one row ───────────────────────────────────────────────
-WITH pinned(ord, kind, name) AS (VALUES
-  ( 1, 'function', '_medicine_category_match'),
-  ( 2, 'function', '_product_is_medicine'),
-  ( 3, 'function', '_medicine_lines_blocked'),
-  ( 4, 'function', '_medicine_assert_lines_allowed'),
-  ( 5, 'function', '_products_pharmacy_license_guard'),
-  ( 6, 'function', '_order_items_medicine_guard'),
-  ( 7, 'function', '_1366_storefront_preimage_assert'),
-  ( 8, 'function', '_pharmacy_merchant_staff'),
-  ( 9, 'function', '_pos_sales_medicine_guard'),
-  (10, 'function', '_valid_permission'),
-  (11, 'function', 'pos_create_sale'),
-  (12, 'function', 'cashier_sync_push'),
-  (13, 'function', 'cashier_sync_pull'),
-  (14, 'view',     'products_public'),
-  (15, 'view',     'merchant_storefront'),
-  (16, 'policy',   'products_no_medicine_to_anon'),
-  (17, 'policy',   'products_no_medicine_to_customers'),
-  (18, 'policy',   'merchants_no_pharmacy_to_anon'),
-  (19, 'policy',   'merchants_no_pharmacy_to_customers')
+WITH pinned(ord, kind, name, rel) AS (VALUES
+  ( 1, 'function', '_medicine_category_match', NULL),
+  ( 2, 'function', '_product_is_medicine', NULL),
+  ( 3, 'function', '_medicine_lines_blocked', NULL),
+  ( 4, 'function', '_medicine_assert_lines_allowed', NULL),
+  ( 5, 'function', '_products_pharmacy_license_guard', NULL),
+  ( 6, 'function', '_order_items_medicine_guard', NULL),
+  ( 7, 'function', '_1366_storefront_preimage_assert', NULL),
+  ( 8, 'function', '_pharmacy_merchant_staff', NULL),
+  ( 9, 'function', '_pos_sales_medicine_guard', NULL),
+  (10, 'function', '_valid_permission', NULL),
+  (11, 'function', 'pos_create_sale', NULL),
+  (12, 'function', 'cashier_sync_push', NULL),
+  (13, 'function', 'cashier_sync_pull', NULL),
+  (14, 'view',     'products_public', NULL),
+  (15, 'view',     'merchant_storefront', NULL),
+  (16, 'policy',   'products_no_medicine_to_anon',            'products'),
+  (17, 'policy',   'products_no_medicine_to_customers',       'products'),
+  (18, 'policy',   'merchants_no_pharmacy_to_anon',           'merchants'),
+  (19, 'policy',   'merchants_no_pharmacy_to_customers',      'merchants')
 ), resolved AS (
   SELECT p.ord, p.kind, p.name,
          CASE p.kind
@@ -131,14 +140,16 @@ WITH pinned(ord, kind, name) AS (VALUES
               WHERE n.nspname = 'public' AND c.relname = p.name AND c.relkind IN ('v', 'm'))
            WHEN 'policy' THEN (
              SELECT string_agg(
-                      format('%s|%s|%s|%s', pol.polname, pol.polcmd,
+                      format('%s|%s|%s|%s|%s', c.relname, pol.polname, pol.polcmd,
                              coalesce(pg_get_expr(pol.polqual, pol.polrelid), '-'),
                              coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '-')),
-                      E'\n' ORDER BY pol.polname)
+                      E'\n' ORDER BY c.relname, pol.polname)
                FROM pg_policy pol
                JOIN pg_class c ON c.oid = pol.polrelid
                JOIN pg_namespace n ON n.oid = c.relnamespace
-              WHERE n.nspname = 'public' AND c.relname = p.name)
+              WHERE n.nspname = 'public'
+                AND c.relname = p.rel
+                AND pol.polname = p.name)
          END AS def
     FROM pinned p
 )

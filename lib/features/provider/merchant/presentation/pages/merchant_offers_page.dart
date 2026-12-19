@@ -255,10 +255,21 @@ class _OfferCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
 
-    final isPercentage = offer.discountType == 'percentage';
-    final discountText = isPercentage
-        ? '${offer.discountValue.toStringAsFixed(0)}% OFF'
-        : '${formatMoney(offer.discountValue)} ${l10n.currencySymbol} OFF';
+    // Three types, three answers. A bogo offer carries discountValue 0 because
+    // it has no money value, and the old money fallback happily formatted the
+    // zero: "0 ج.م OFF" on a buy-one-get-one. A branch that prints no amount is
+    // the honest fix; a branch that prints a number it was never given is the
+    // bug. Fixed offers keep their amount, in the locale's own currency string.
+    final discountText = switch (offer.discountType) {
+      'percentage' => l10n.percentageOff(
+        offer.discountValue.toStringAsFixed(0),
+      ),
+      'fixed' => l10n.fixedOff(
+        formatMoney(offer.discountValue),
+        l10n.currencySymbol,
+      ),
+      _ => l10n.benefitOffer,
+    };
 
     final isExpired =
         offer.expiresAt != null && offer.expiresAt!.isBefore(DateTime.now());

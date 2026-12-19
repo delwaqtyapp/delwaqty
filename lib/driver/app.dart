@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/bootstrap/backend_bootstrap.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
+import 'package:delwaqty/core/localization/language_sync.dart';
 import 'package:delwaqty/core/localization/locale_provider.dart';
 import 'package:delwaqty/core/deep_link/deep_link_resolver.dart';
 import 'package:delwaqty/driver/app_router.dart';
@@ -65,6 +66,10 @@ class _DriverAppState extends ConsumerState<DriverApp>
         debugPrint('Auth listener start failed: $e');
       }
       unawaited(authNotifier.checkAuthStatus());
+
+      // Keeps users.language in step with the language this app renders
+      // in, and retries a change the server did not accept yet.
+      ref.read(languageSyncProvider);
       unawaited(ref.read(pushNotificationServiceProvider).initialize());
       _startDeepLinkListener();
       unawaited(_checkOtaUpdate());

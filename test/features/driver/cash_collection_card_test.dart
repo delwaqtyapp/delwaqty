@@ -58,7 +58,7 @@ void main() {
     );
   }
 
-  testWidgets('Arabic uncollected card shows amount and تم التحصيل', (
+  testWidgets('Arabic uncollected card shows amount and اتحصّل', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);

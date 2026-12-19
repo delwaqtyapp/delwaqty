@@ -196,7 +196,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get noData => 'مفيش بيانات';
 
   @override
-  String get retry => 'إعادة المحاولة';
+  String get retry => 'جرّب تاني';
 
   @override
   String get confirm => 'تأكيد';
@@ -1511,7 +1511,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String basedOnReviews(Object count) {
-    return 'على أساس $count تقييم';
+    return 'على أساس تقييمات العملاء ($count)';
   }
 
   @override
@@ -2793,7 +2793,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get updatedSuccessfully => 'اتحدّث';
 
   @override
-  String get tryAgain => 'إعادة المحاولة';
+  String get tryAgain => 'جرّب تاني';
 
   @override
   String get addFavorite => 'إضافة للمفضلة';
@@ -3002,7 +3002,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get superAdmin => 'مدير عام';
 
   @override
-  String get deliverTo => 'وصّل الى';
+  String get deliverTo => 'وصّل إلى';
 
   @override
   String get setMyLocation => 'حدد موقعي';
@@ -3200,7 +3200,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get improvingAccuracy => 'بنحسّن دقة الموقع…';
 
   @override
-  String get retryLocation => 'إعادة المحاولة';
+  String get retryLocation => 'جرّب تاني';
 
   @override
   String get retryNow => 'أعد المحاولة الآن';
@@ -4896,7 +4896,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get emailVerifiedBody =>
-      'إيميلك اتأكد وحسابك اتفعّل في دلوقتي. تقدر تسجّل دخول وتستخدم كل الخدمات.';
+      'إيميلك اتأكد وحسابك اتفعّل في تطبيق دلوقتي. تقدر تسجّل دخول وتستخدم كل الخدمات.';
 
   @override
   String get emailVerifiedOk => 'حسنًا، المتابعة';
@@ -5986,7 +5986,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get nameLabel => 'الاسم';
 
   @override
-  String get retryLabel => 'إعادة المحاولة';
+  String get retryLabel => 'جرّب تاني';
 
   @override
   String failedToIssueSanction(Object error) {

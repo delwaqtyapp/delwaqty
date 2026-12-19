@@ -196,7 +196,7 @@ void main() {
     // The control that fails without the fix: before it, this dialog carried no
     // cap line at all and read as "there is no cap".
     expect(inDialog(unknownCapsLine), findsOneWidget);
-    expect(inDialog('إعادة المحاولة'), findsOneWidget);
+    expect(inDialog('جرّب تاني'), findsOneWidget);
     await tester.tap(inDialog('إلغاء'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(AlertDialog), findsNothing);

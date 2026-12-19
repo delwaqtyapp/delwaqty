@@ -3,8 +3,12 @@
 `lib/l10n/app_localizations_ar.dart` is a build artifact of `flutter gen-l10n`.
 It has to be regenerated whenever the ARB changes, or CI (which regenerates
 before it checks) measures a different tree than the one that was committed.
-There is no Flutter SDK in this environment, so this script performs the same
-substitution gen-l10n would: it rewrites the string literal of every key whose
+Prefer `flutter gen-l10n` whenever an SDK is available; this script is the
+fallback for environments without one. It reproduces gen-l10n's literals but not
+its line wrapping, and it refuses plural arms it cannot parse rather than
+guessing them.
+
+This script performs the same substitution gen-l10n would: it rewrites the string literal of every key whose
 value changed, and rebuilds the plural arms from the ICU message.
 
 Usage:
@@ -43,17 +47,35 @@ def unescape(lit):
     return ''.join(out)
 
 
+PLACEHOLDER = '\x00'
+
+
 def escape(text):
-    """Dart single-quoted literal body for text."""
+    """Dart single-quoted literal body for text.
+
+    A literal `$` in the source copy is escaped; a placeholder is not, because
+    in the generated file it must interpolate. Placeholders are still marked
+    with PLACEHOLDER when this runs, so they survive the `$` escaping below.
+    """
     return (text.replace('\\', '\\\\')
                 .replace("'", "\\'")
                 .replace('$', '\\$')
-                .replace('\n', '\\n'))
+                .replace('\n', '\\n')
+                .replace(PLACEHOLDER, '$'))
 
 
 def interpolated(value):
-    """The ARB text as gen-l10n writes it: {name} becomes $name."""
-    return re.sub(r'\{(\w+)\}', r'$\1', value)
+    """The ARB text as gen-l10n writes it: {name} becomes $name.
+
+    Placeholders are marked with PLACEHOLDER until escape() has run, so a
+    literal `$` in the copy cannot be mistaken for one.
+    """
+    return re.sub(r'\{(\w+)\}', lambda m: PLACEHOLDER + m.group(1), value)
+
+
+def plain(value):
+    """The text a generated literal represents: placeholders as real $name."""
+    return interpolated(value).replace(PLACEHOLDER, '$')
 
 
 LIT = r"'((?:[^'\\]|\\.)*)'"
@@ -69,18 +91,18 @@ def audit(path=GEN, arb_path=ARB):
         value = arb.get(key)
         if value is None:
             bad.append((key, 'missing in ARB'))
-        elif unescape(lit) != interpolated(value):
+        elif unescape(lit) != plain(value):
             bad.append((key, 'value differs: %r != %r'
-                        % (unescape(lit), interpolated(value))))
+                        % (unescape(lit), plain(value))))
         checked += 1
     for m in re.finditer(r'  String (\w+)\([^)]*\) \{\n    return ' + LIT + r';\n  \}', src):
         key, lit = m.group(1), m.group(2)
         value = arb.get(key)
         if value is None:
             bad.append((key, 'missing in ARB'))
-        elif unescape(lit) != interpolated(value):
+        elif unescape(lit) != plain(value):
             bad.append((key, 'value differs: %r != %r'
-                        % (unescape(lit), interpolated(value))))
+                        % (unescape(lit), plain(value))))
         checked += 1
     print('audit: %d generated entries read, %d mismatched' % (checked, len(bad)))
     for row in bad[:15]:

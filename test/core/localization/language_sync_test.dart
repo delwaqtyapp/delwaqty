@@ -58,7 +58,7 @@ void main() {
   test('a change is pushed to the server and leaves nothing pending', () async {
     final h = await makeHarness();
     await h.sync.record('ru');
-    expect(h.pushed, ['user-1:ru']);
+    expect(h.pushed, ['ru']);
     expect(pending(h), isNull);
   });
 

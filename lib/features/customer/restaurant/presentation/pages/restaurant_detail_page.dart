@@ -478,7 +478,12 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                       Colors.transparent,
                       theme.colorScheme.scrim.withValues(alpha: 0.72),
                     ],
-                    stops: const [0.45, 1.0],
+                    // 0.25, not 0.45. At 0.45 the scrim only reached the
+                    // name's first line at about 0.35 alpha, which over a
+                    // white photo leaves the small verified line under the
+                    // name near 2.5:1 - the same defect one size down. The
+                    // darkening starts where the text block starts.
+                    stops: const [0.25, 1.0],
                   ),
                 ),
               ),

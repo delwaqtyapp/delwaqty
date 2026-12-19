@@ -104,6 +104,32 @@ def audit(path=GEN, arb_path=ARB):
             bad.append((key, 'value differs: %r != %r'
                         % (unescape(lit), plain(value))))
         checked += 1
+    # Plural methods carry their copy in Intl.pluralLogic arms, which the two
+    # patterns above never see. Compare every arm with the ARB's plural arms.
+    plural = re.compile(
+        r"  String (\w+)\([^)]*\) \{\n    String _temp\d+ = intl\.Intl\.pluralLogic\(\n"
+        r"(.*?)\n    \);\n    return '[_$\w]+';\n  \}", re.S)
+    arm_line = re.compile(r"      (zero|one|two|few|many|other): " + LIT + r",")
+    for m in plural.finditer(src):
+        key, block = m.group(1), m.group(2)
+        value = arb.get(key)
+        if value is None:
+            bad.append((key, 'missing in ARB'))
+            checked += 1
+            continue
+        want = arms(value)
+        for arm in arm_line.finditer(block):
+            name, lit = arm.group(1), arm.group(2)
+            checked += 1
+            if name not in want:
+                bad.append((key, 'arm %s not in ARB' % name))
+            elif unescape(lit) != plain(want[name]):
+                bad.append((key, 'arm %s differs: %r != %r'
+                            % (name, unescape(lit), plain(want[name]))))
+        seen = {a.group(1) for a in arm_line.finditer(block)}
+        for name in sorted(set(want) - seen):
+            bad.append((key, 'arm %s missing from the generated file' % name))
+
     print('audit: %d generated entries read, %d mismatched' % (checked, len(bad)))
     for row in bad[:15]:
         print('  ', row[0], '|', row[1])
@@ -114,15 +140,40 @@ ARM = re.compile(r'^(\s+)(zero|one|two|few|many|other): ' + LIT + r',$')
 
 
 def arms(value):
-    """The plural arms of an ICU message, keyed the way gen-l10n names them."""
+    """The plural arms of an ICU message, keyed the way gen-l10n names them.
+
+    Reads the plural block with brace counting, so an arm whose text contains
+    another placeholder or a nested block is still parsed whole.
+    """
     found = {}
-    for m in re.finditer(r'\{(\w+),\s*plural,([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}', value):
-        body = m.group(2)
-        for arm in re.finditer(r'(=\d+|\w+)\s*\{([^{}]*)\}', body):
-            name = arm.group(1)
-            if name.startswith('='):
-                name = {'=0': 'zero', '=1': 'one', '=2': 'two'}.get(name, name)
-            found[name] = arm.group(2)
+    i = value.find(',plural,')
+    if i < 0:
+        i = value.find(', plural,')
+    if i < 0:
+        return found
+    j = i + value[i:].index('plural') + len('plural')
+    while j < len(value) and value[j] in ' ,':
+        j += 1
+    while j < len(value) and value[j] != '}':
+        k = value.find('{', j)
+        if k < 0:
+            break
+        label = value[j:k].strip().rstrip(',').strip()
+        depth = 0
+        m = k
+        while m < len(value):
+            if value[m] == '{':
+                depth += 1
+            elif value[m] == '}':
+                depth -= 1
+                if depth == 0:
+                    break
+            m += 1
+        text = value[k + 1:m]
+        if label:
+            name = {'=0': 'zero', '=1': 'one', '=2': 'two'}.get(label, label)
+            found[name] = text
+        j = m + 1
     return found
 
 

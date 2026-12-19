@@ -14,6 +14,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/signup_error_text.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
+import 'package:delwaqty/shared/widgets/error_state.dart';
 
 /// Sign-up on the approved design. Every new account is a customer. The
 /// mobile number is a contact field only: it is never verified here and it
@@ -129,6 +130,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               padding: EdgeInsets.symmetric(vertical: 32),
               child: Center(child: CircularProgressIndicator()),
             )
+          else if (methods.hasError)
+            ErrorState(
+              message: l10n.errorLoading,
+              onRetry: () => ref.invalidate(authMethodsProvider),
+            )
           else if (!signupOpen)
             _SignupClosedCard(google: methods.asData?.value.google ?? false)
           else
@@ -241,12 +247,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   }
 }
 
-/// Shown instead of the form while the server keeps email sign-up closed
-/// (auth_methods.email false, or the lookup failed).
-///
-/// `google` is the server's own answer and nothing else: a failed or unreadable lookup passes
-/// false, so the card says nothing about Google rather than pointing someone at an OAuth sign-up
-/// the server would refuse (1364).
+/// Shown only when the server successfully reports email sign-up as closed.
 class _SignupClosedCard extends StatelessWidget {
   const _SignupClosedCard({required this.google});
 

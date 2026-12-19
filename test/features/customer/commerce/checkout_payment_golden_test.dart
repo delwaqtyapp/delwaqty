@@ -60,8 +60,14 @@ void main() {
           locale: const Locale('ar'),
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
-          theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
-          darkTheme: AppTheme.darkTheme(fontFamily: 'Cairo'),
+          // The app bar title style is the one style the theme gives no
+          // family to (AppTextStyles.titleLarge carries none), so on a device
+          // it falls back to the platform font and in this harness to Ahem,
+          // which draws every glyph as a box. Naming the family here is the
+          // harness supplying the platform font it does not have; which
+          // family a screen title should use is not this test's to decide.
+          theme: _withTitledFont(AppTheme.lightTheme(fontFamily: 'Cairo')),
+          darkTheme: _withTitledFont(AppTheme.darkTheme(fontFamily: 'Cairo')),
           themeMode: dark ? ThemeMode.dark : ThemeMode.light,
           home: const RepaintBoundary(
             key: ValueKey('capture'),
@@ -100,12 +106,28 @@ void main() {
       // error-state frame cannot pass as the payment surface.
       expect(find.text(l10n.paymentMethod), findsOneWidget);
       expect(find.text(l10n.cashOnDelivery), findsOneWidget);
+      // No glyph may be a box: a frame of missing fonts is not the screen,
+      // and a golden of one pins a broken frame as if it were the screen.
+      expectEveryGlyphHasALoadedFont(
+        tester,
+        loadedFamilies: const {'Cairo', 'NotoSansCyrillic', 'MaterialIcons'},
+      );
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/checkout_payment_390_$name.png'),
       );
     });
   }
+}
+
+ThemeData _withTitledFont(ThemeData theme) {
+  return theme.copyWith(
+    appBarTheme: theme.appBarTheme.copyWith(
+      titleTextStyle: theme.appBarTheme.titleTextStyle?.copyWith(
+        fontFamily: 'Cairo',
+      ),
+    ),
+  );
 }
 
 class _FakeAuth extends AuthStateNotifier {

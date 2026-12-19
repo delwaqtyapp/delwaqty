@@ -11,7 +11,6 @@ import 'package:delwaqty/core/module/shell_customization.dart';
 import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
-import 'package:delwaqty/features/_shared/notifications/notifications_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cart_floating_pill.dart';
@@ -22,10 +21,11 @@ import 'package:delwaqty/shared/widgets/founder_glass_nav.dart';
 import '../../helpers/golden_harness.dart';
 
 // End-to-end shell behaviour for the Founder glass bar: its four
-// destinations navigate for real (two shell branches, two pushed routes),
-// the cart pill appears only with items and opens the cart, and home's dot
-// follows unread notifications. The black bar the founder cancelled on
-// 17 Dec is gone, so nothing here looks for its keys.
+// destinations navigate for real (two shell branches, two pushed routes) and
+// the cart pill appears only with items and opens the cart. The black bar the
+// founder cancelled on 17 Dec is gone, so nothing here looks for its keys, and
+// the bar carries no unread dot: the only dot it knows is the orders one, and
+// that comes from the orders source, not from this shell.
 
 class _FakeAuthNotifier extends AuthStateNotifier {
   _FakeAuthNotifier(this._state);
@@ -146,7 +146,6 @@ void main() {
   Widget buildApp({
     AuthState auth = const AuthState.unauthenticated(),
     List<Cart> carts = const [],
-    int unread = 0,
     Locale locale = const Locale('en'),
     Brightness brightness = Brightness.light,
   }) {
@@ -168,7 +167,6 @@ void main() {
         ),
         shellFloatingPillProvider.overrideWithValue(const CartFloatingPill()),
         cartProvider.overrideWith(() => _FakeCartNotifier(carts)),
-        unreadCountStreamProvider.overrideWith((_) => Stream.value(unread)),
       ],
       child: RepaintBoundary(
         key: const ValueKey('capture'),
@@ -272,22 +270,10 @@ void main() {
     expect(find.text('CART_STUB'), findsOneWidget);
   });
 
-  testWidgets('home dot follows unread notifications', (tester) async {
-    await tester.pumpWidget(buildApp(unread: 2));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('founder-nav-home-dot')), findsOneWidget);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpWidget(buildApp(unread: 0));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('founder-nav-home-dot')), findsNothing);
-  });
-
   group('goldens', () {
     // The cart pill's visual state (UI review note on PR #1976: the
     // pill had widget coverage only, no golden). The frame shows the
-    // pill floating above the glass bar with the unread dot on home,
-    // Arabic, light and dark.
+    // pill floating above the glass bar, Arabic, light and dark.
     for (final dark in [false, true]) {
       final variant = dark ? 'dark' : 'light';
       testWidgets('cart pill golden ar $variant', (tester) async {
@@ -295,7 +281,6 @@ void main() {
         await tester.pumpWidget(
           buildApp(
             carts: [_cartWithItems()],
-            unread: 2,
             locale: const Locale('ar'),
             brightness: dark ? Brightness.dark : Brightness.light,
           ),
@@ -306,10 +291,6 @@ void main() {
           findsOneWidget,
         );
         expect(find.textContaining('115'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('founder-nav-home-dot')),
-          findsOneWidget,
-        );
         await expectLater(
           find.byKey(const ValueKey('capture')),
           matchesGoldenFile('goldens/cart_pill_ar_$variant.png'),

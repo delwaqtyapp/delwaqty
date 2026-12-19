@@ -1,5 +1,6 @@
-// The customer bottom bar the founder asked for: no black, a light blur, the
-// four destinations, an 8dp fade at the top so content runs under it.
+// The customer bottom bar the founder asked for: no black, a blur, a fill of
+// 6% in light and 14% in dark, the four destinations, and an 8dp fade at the
+// top so content runs under it.
 //
 // Rendered over a page scrolled to the bar's edge, because that is the case
 // the bar exists for: content must show through the glass, not be cut by a

@@ -13,7 +13,6 @@ import 'package:delwaqty/core/theme/home_glass.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
-import 'package:delwaqty/features/_shared/notifications/notifications_module.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/nav_pill_button.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
@@ -265,7 +264,6 @@ class AppShell extends ConsumerWidget {
           final branch = navModules.indexWhere((m) => m.id == moduleId);
           if (branch >= 0) _onTap(branch);
         },
-        unread: ref.watch(unreadCountStreamProvider).value ?? 0,
         floatingPill: ref.watch(shellFloatingPillProvider),
       );
     } else {
@@ -301,17 +299,12 @@ class _FounderChrome extends StatelessWidget {
     required this.body,
     required this.selectedModuleId,
     required this.onBranchSelected,
-    required this.unread,
     required this.floatingPill,
   });
 
   final Widget body;
   final String? selectedModuleId;
   final ValueChanged<String> onBranchSelected;
-
-  /// Unread notifications. Home's dot reports them; the bar has no other
-  /// notification surface, no count and no label.
-  final int unread;
 
   final Widget? floatingPill;
 
@@ -344,7 +337,6 @@ class _FounderChrome extends StatelessWidget {
             selectedIcon: Icons.home_rounded,
             label: AppLocalizations.of(context).home,
             selected: selectedModuleId == 'home',
-            showDot: unread > 0,
             onTap: () => onBranchSelected('home'),
           ),
           FounderNavDestination(

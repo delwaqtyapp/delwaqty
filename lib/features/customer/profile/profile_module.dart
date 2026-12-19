@@ -18,9 +18,6 @@ class ProfileModule extends FeatureModule {
   IconData? get icon => Icons.person_outline_rounded;
 
   @override
-  IconData? get selectedIcon => Icons.person_rounded;
-
-  @override
   bool get isNavModule => true;
 
   @override

@@ -6,9 +6,9 @@ import 'package:flutter/material.dart';
 /// The customer bottom bar the founder asked for on 17 Dec, replacing the
 /// black bar of 2026-12-17 that he cancelled.
 ///
-/// No black anywhere: a light blur over the last [barHeight] of the page, a
-/// glass tint that reads from the theme, and an 8dp fade at the top edge so
-/// the content passes under the bar instead of being cut by a frame. No card,
+/// No black anywhere: a blur of the last [barHeight] of the page, a fill of the
+/// theme's own surface at [lightFillAlpha] or [darkFillAlpha], and an 8dp fade at the top edge so the
+/// content passes under the bar instead of being cut by a frame. No card,
 /// no border, no labels. The four destinations are the app's own modules and
 /// the app's own icons; a destination that is selected is drawn in the app
 /// ink, the rest are dimmed to the same ink at low alpha. One red dot on the
@@ -50,11 +50,33 @@ class FounderGlassNav extends StatelessWidget {
   /// is home, cart, orders, profile - the order the approved render shows.
   final List<FounderNavDestination> destinations;
 
-  /// Height of the glass above the system inset.
-  static const double barHeight = 72;
+  /// The fill's alpha, per theme, measured rather than chosen: see [build].
+  ///
+  /// Dark needs 0.14 and no less - 0.12 leaves the orders icon at 2.99:1 over a
+  /// bright card, 0.14 puts it at 3.04:1. Light stays at 0.06: the same test
+  /// only clears 3:1 at 0.40, which is the grey box this bar was asked to stop
+  /// being, and the ceiling there is the unselected ink's own 0.6 alpha, not
+  /// the fill.
+  static const double lightFillAlpha = 0.06;
+  static const double darkFillAlpha = 0.14;
 
-  /// Height of the fade at the top edge.
+  /// Height of the fade at the top edge, inside [barHeight].
   static const double topFade = 8;
+
+  /// The unselected ink's alpha, per theme. Light needs the heavier 0.75 to
+  /// hold its icons over saturated content; dark clears the same bar at 0.6 and
+  /// keeps it, because a heavier ink there reads as a different weight beside
+  /// the selected icon rather than as the same icon, unselected.
+  static const double lightUnselectedAlpha = 0.75;
+  static const double darkUnselectedAlpha = 0.6;
+
+  /// Height of the glass above the system inset.
+  ///
+  /// 64dp, and the height of the bar is not the height of the target: the cell
+  /// is 64dp tall because the bar is, and a destination is as wide as a
+  /// quarter of the screen, so the tappable box is well over the 48dp a
+  /// finger needs even when the text scale changes nothing here.
+  static const double barHeight = 64;
 
   /// The app ink, and the same ink lifted for the dark theme.
   static const Color lightInk = Color(0xFF1C1430);
@@ -65,10 +87,16 @@ class FounderGlassNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final ink = isDark ? darkInk : lightInk;
-    // The tint is the theme's own surface at low alpha, so the bar is a
-    // light frost in both themes and never a black slab.
+
+    // The fill over the blur, both themes, and it is here for two measured
+    // reasons rather than taste: it carries the [topFade] fade at the top edge
+    // (a fade is a gradient of paint; a mask over a BackdropFilter puts the
+    // filter inside a saveLayer where it filters that layer's empty backdrop,
+    // and the frame comes back sharp), and it lifts the ink off saturated
+    // content, where the unselected icons sat under the 3:1 a non-text element
+    // should hold.
     final tint = Theme.of(context).colorScheme.surface
-        .withValues(alpha: isDark ? 0.32 : 0.20);
+        .withValues(alpha: isDark ? darkFillAlpha : lightFillAlpha);
 
     return ClipRect(
       child: BackdropFilter(
@@ -94,6 +122,9 @@ class FounderGlassNav extends StatelessWidget {
                         key: ValueKey('founder-nav-${d.id}'),
                         destination: d,
                         ink: ink,
+                        unselectedAlpha: isDark
+                            ? darkUnselectedAlpha
+                            : lightUnselectedAlpha,
                         onTap: d.onTap,
                       ),
                     ),
@@ -112,11 +143,13 @@ class _Destination extends StatelessWidget {
     super.key,
     required this.destination,
     required this.ink,
+    required this.unselectedAlpha,
     required this.onTap,
   });
 
   final FounderNavDestination destination;
   final Color ink;
+  final double unselectedAlpha;
   final VoidCallback onTap;
 
   @override
@@ -145,7 +178,7 @@ class _Destination extends StatelessWidget {
                 // Selected is the filled twin in the app ink; the rest are the
                 // outline icon in the same ink at 0.6, so "selected" reads as a
                 // solid shape and the others read as lines.
-                color: selected ? ink : ink.withValues(alpha: 0.6),
+                color: selected ? ink : ink.withValues(alpha: unselectedAlpha),
               ),
               if (destination.showDot)
                 PositionedDirectional(

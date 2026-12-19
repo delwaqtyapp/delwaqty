@@ -227,6 +227,17 @@ jobs:
             echo "::error::lib/l10n disagrees with its ARB. The committed generated file does not match what flutter gen-l10n produces from lib/l10n/app_*.arb. Run flutter gen-l10n and commit the result."
             exit 1
           fi
+      - name: Upload the regenerated localizations when they disagree
+        # The fix for a disagreement is a download, not a re-run somewhere else:
+        # whatever gen-l10n produced is the authority, so hand it over instead of
+        # asking the next person to reproduce the toolchain.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gen-l10n-output
+          path: lib/l10n
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Check formatting
         if: ${{ needs.changes.outputs.dart != 'false' }}
         run: dart format --set-exit-if-changed .

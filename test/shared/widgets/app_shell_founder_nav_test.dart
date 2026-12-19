@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,14 +17,15 @@ import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cart_floating_pill.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
-import 'package:delwaqty/shared/widgets/founder_bottom_nav.dart';
+import 'package:delwaqty/shared/widgets/founder_glass_nav.dart';
 
 import '../../helpers/golden_harness.dart';
 
-// End-to-end shell behaviour for the Founder bottom bar: the five
-// destinations navigate for real (branches, chat push, side menu),
-// the cart pill appears only with items and opens the cart, and the
-// scroll glow follows a fling and settles at rest.
+// End-to-end shell behaviour for the Founder glass bar: its four
+// destinations navigate for real (two shell branches, two pushed routes),
+// the cart pill appears only with items and opens the cart, and home's dot
+// follows unread notifications. The black bar the founder cancelled on
+// 17 Dec is gone, so nothing here looks for its keys.
 
 class _FakeAuthNotifier extends AuthStateNotifier {
   _FakeAuthNotifier(this._state);
@@ -103,6 +105,9 @@ Cart _cartWithItems() => Cart(
   updatedAt: DateTime(2026, 12, 17),
 );
 
+/// The bar's destinations, by the ids the bar keys them with.
+const _destinations = ['home', 'cart', 'orders', 'profile'];
+
 void main() {
   late SharedPreferencesService prefsService;
 
@@ -121,15 +126,6 @@ void main() {
               label: (ctx) => AppLocalizations.of(ctx).orders,
               icon: Icons.receipt_long_outlined,
               onTap: (ctx, ref) => ctx.go('/orders'),
-            ),
-            // The real SupportChatModule registers this entry for every
-            // app; the customer shell filter must drop it (chat is a
-            // bottom-bar destination in the customer app now).
-            DrawerEntry(
-              id: 'support_chat',
-              label: (ctx) => AppLocalizations.of(ctx).supportChat,
-              icon: Icons.chat_bubble_outline_rounded,
-              onTap: (ctx, ref) => ctx.push('/support'),
             ),
           ],
         ),
@@ -158,7 +154,6 @@ void main() {
       initialLocation: '/home',
       routes: [
         FeatureRegistry.instance.buildShellRoute(),
-        GoRoute(path: '/support', builder: (c, s) => _stub('SUPPORT_STUB')),
         GoRoute(path: '/login', builder: (c, s) => _stub('LOGIN_STUB')),
         GoRoute(path: '/orders', builder: (c, s) => _stub('ORDERS_STUB')),
         GoRoute(path: '/market/cart', builder: (c, s) => _stub('CART_STUB')),
@@ -172,9 +167,6 @@ void main() {
           ShellBottomNavStyle.founder,
         ),
         shellFloatingPillProvider.overrideWithValue(const CartFloatingPill()),
-        drawerEntryFilterProvider.overrideWithValue(
-          (id) => id != 'support_chat',
-        ),
         cartProvider.overrideWith(() => _FakeCartNotifier(carts)),
         unreadCountStreamProvider.overrideWith((_) => Stream.value(unread)),
       ],
@@ -204,13 +196,43 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('bar destinations switch branches', (tester) async {
+  testWidgets('the bar is the glass bar, four destinations, home selected', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
     await tester.pumpWidget(buildApp());
     await tester.pumpAndSettle();
-    expect(find.byType(FounderBottomNav), findsOneWidget);
 
-    await tapKey(tester, 'founder-nav-search');
-    expect(find.text('SEARCH_STUB'), findsOneWidget);
+    expect(find.byType(FounderGlassNav), findsOneWidget);
+    for (final id in _destinations) {
+      expect(
+        find.byKey(ValueKey('founder-nav-$id')),
+        findsOneWidget,
+        reason: id,
+      );
+    }
+    // The bar the founder cancelled is gone: no search, chat or menu
+    // destination, and no dot on orders until something says what it counts.
+    for (final gone in ['search', 'chat', 'menu', 'orders-dot']) {
+      expect(
+        find.byKey(ValueKey('founder-nav-$gone')),
+        findsNothing,
+        reason: gone,
+      );
+    }
+    expect(
+      tester
+          .getSemantics(find.byKey(const ValueKey('founder-nav-home')))
+          .hasFlag(SemanticsFlag.isSelected),
+      isTrue,
+      reason: 'home is the open branch, so home is the solid icon',
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('destinations switch branches', (tester) async {
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
 
     await tapKey(tester, 'founder-nav-profile');
     expect(find.text('PROFILE_STUB'), findsOneWidget);
@@ -219,32 +241,16 @@ void main() {
     expect(find.text('row 0'), findsOneWidget);
   });
 
-  testWidgets('chat opens support; guests go to login', (tester) async {
+  testWidgets('cart and orders open their routes', (tester) async {
     await tester.pumpWidget(buildApp());
     await tester.pumpAndSettle();
-    await tapKey(tester, 'founder-nav-chat');
-    expect(find.text('SUPPORT_STUB'), findsOneWidget);
+    await tapKey(tester, 'founder-nav-cart');
+    expect(find.text('CART_STUB'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpWidget(buildApp(auth: const AuthState.guest()));
-    await tester.pumpAndSettle();
-    await tapKey(tester, 'founder-nav-chat');
-    expect(find.text('LOGIN_STUB'), findsOneWidget);
-  });
-
-  testWidgets('menu opens the side menu with orders inside', (tester) async {
     await tester.pumpWidget(buildApp());
     await tester.pumpAndSettle();
-    await tapKey(tester, 'founder-nav-menu');
-    expect(find.byType(GlassMenuPanel), findsOneWidget);
-    // Orders left the bar but stay one tap away in the side menu.
-    expect(find.text('Orders'), findsWidgets);
-    // Chat moved to the bar: its side-menu entry is gone in the
-    // customer shell.
-    expect(find.text('Support Chat'), findsNothing);
-
-    await tester.tap(find.text('Orders').last);
-    await tester.pumpAndSettle();
+    await tapKey(tester, 'founder-nav-orders');
     expect(find.text('ORDERS_STUB'), findsOneWidget);
   });
 
@@ -277,30 +283,11 @@ void main() {
     expect(find.byKey(const ValueKey('founder-nav-home-dot')), findsNothing);
   });
 
-  testWidgets('scroll glow rises on a fling and settles at rest', (
-    tester,
-  ) async {
-    await tester.pumpWidget(buildApp());
-    await tester.pumpAndSettle();
-    double glow() => tester
-        .widget<FounderBottomNav>(find.byType(FounderBottomNav))
-        .glowListenable
-        .value;
-    expect(glow(), 0);
-
-    await tester.fling(find.byType(ListView), const Offset(0, -500), 2400);
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(glow(), greaterThan(0));
-
-    await tester.pumpAndSettle();
-    expect(glow(), 0);
-  });
-
   group('goldens', () {
     // The cart pill's visual state (UI review note on PR #1976: the
     // pill had widget coverage only, no golden). The frame shows the
-    // pill floating above the black founder bar with the unread dot
-    // on home, Arabic, light and dark.
+    // pill floating above the glass bar with the unread dot on home,
+    // Arabic, light and dark.
     for (final dark in [false, true]) {
       final variant = dark ? 'dark' : 'light';
       testWidgets('cart pill golden ar $variant', (tester) async {

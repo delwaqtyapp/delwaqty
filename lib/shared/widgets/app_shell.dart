@@ -449,16 +449,6 @@ class _TransparentBottomNav extends StatelessWidget {
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final bar = Container(
       margin: EdgeInsets.fromLTRB(wide ? 0 : 16, 0, wide ? 0 : 16, 12),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppSpacing.radiusSheet),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.08),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppSpacing.radiusDialog),
         child: BackdropFilter(

@@ -592,3 +592,10 @@
 # body's carry refusal its splice preserves. Number issued by the acting
 # DB keeper 2026-12-15 (issue #1933, comment 7743910311).
 1405 requires 1174 1289 1324
+
+# 1408 fixes #910's fulfillment-type defect (todo opened 2026-12-06): the setter could flip a
+# store to 'shipping' while a multi-store basket was mid-checkout, so the next store's
+# create_order was refused MIXED_FULFILLMENT after the first store's order had committed. 673
+# leaves the setter, orders.checkout_group_id, the 30-minute group freshness rule and the 10-arg
+# create_order this file reads. Number issued by the acting DB keeper 2026-12-19.
+1408 requires 673

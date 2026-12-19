@@ -1,4 +1,5 @@
 import 'package:delwaqty/core/errors/exceptions.dart';
+import 'package:delwaqty/core/net/read_timeout.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_review_data_source.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/review.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/review_repository.dart';
@@ -14,11 +15,11 @@ class ReviewRepositoryImpl implements ReviewRepository {
     int? offset,
   }) async {
     try {
-      return await _dataSource.getMerchantReviews(
-        merchantId,
-        limit: limit,
-        offset: offset,
-      );
+      return await _dataSource
+          .getMerchantReviews(merchantId, limit: limit, offset: offset)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }

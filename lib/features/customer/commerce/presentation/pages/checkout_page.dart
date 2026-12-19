@@ -19,6 +19,7 @@ import 'package:delwaqty/features/customer/wallet/wallet_flags.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/net/read_timeout.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
@@ -1335,7 +1336,8 @@ final checkoutSavedAddressesProvider =
           .select('id,label,address,latitude,longitude,is_default')
           .eq('user_id', uid)
           .order('is_default', ascending: false)
-          .order('created_at');
+          .order('created_at')
+          .withCustomerReadTimeout();
       return (rows as List<dynamic>).cast<Map<String, dynamic>>();
     });
 
@@ -1351,10 +1353,9 @@ final _platformCreditProvider = FutureProvider.autoDispose
       if (auth is! AuthAuthenticated) return 0;
       final client = Supabase.instance.client;
       try {
-        final res = await client.rpc(
-          'my_platform_credit',
-          params: {'p_amount_due': amountDue},
-        );
+        final res = await client
+            .rpc('my_platform_credit', params: {'p_amount_due': amountDue})
+            .withCustomerReadTimeout();
         final map = Map<String, dynamic>.from(res as Map);
         if (map['ok'] != true) return 0;
         return (map['applies'] as num?)?.toDouble() ?? 0;
@@ -1384,14 +1385,19 @@ final deliveryFeeQuoteProvider =
     FutureProvider.family<double, DeliveryFeeQuoteRequest>((ref, quote) async {
       if (quote.merchantId.isEmpty) return 0;
       return settleDeliveryFeeQuote(() async {
-        final res = await Supabase.instance.client.rpc(
-          'quote_delivery_fee',
-          params: {
-            'p_merchant_id': quote.merchantId,
-            'p_dest_lat': quote.latitude,
-            'p_dest_lng': quote.longitude,
-          },
-        );
+        // The fee quote is what the customer confirms and what the server
+        // charges, so a stall here is the checkout's own dead spinner: it
+        // has to become the fee-failed state with its retry.
+        final res = await Supabase.instance.client
+            .rpc(
+              'quote_delivery_fee',
+              params: {
+                'p_merchant_id': quote.merchantId,
+                'p_dest_lat': quote.latitude,
+                'p_dest_lng': quote.longitude,
+              },
+            )
+            .withCustomerReadTimeout();
         final row = res is List && res.isNotEmpty ? res.first : res;
         final feeRaw = row is Map ? row['fee'] : null;
         final fee = feeRaw is num

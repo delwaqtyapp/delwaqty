@@ -101,6 +101,12 @@ void main() {
       // Positive control: the page is the store page, not an error or an
       // empty shell, so a golden that lost its content cannot pass.
       expect(find.text('مطعم البرنس'), findsOneWidget);
+      // No glyph may be a box: the hero's name is the text this page exists
+      // to get right, and a frame of missing fonts would pin it wrong.
+      expectEveryGlyphHasALoadedFont(
+        tester,
+        loadedFamilies: const {'Cairo', 'NotoSansCyrillic', 'MaterialIcons'},
+      );
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/store_page_390_$name.png'),

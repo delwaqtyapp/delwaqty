@@ -23,6 +23,8 @@ import 'package:delwaqty/features/customer/restaurant/presentation/widgets/offer
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
+import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
+import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/shared/widgets/section_header.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/shared/widgets/glass_card.dart';
@@ -148,10 +150,13 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
           return _buildBody(context, l10n, theme, merchant);
         },
         loading: () => const RestaurantDetailSkeleton(),
-        error: (_, _) => Center(
+        // The message names what failed. "Error loading data" for a socket
+        // that never answered is the same dead end the spinner was: the
+        // customer cannot tell a slow connection from a broken store.
+        error: (error, _) => Center(
           child: ErrorState(
             art: GenieKind.error,
-            message: l10n.errorLoading,
+            message: appErrorMessage(l10n, error),
             onRetry: _onRefresh,
           ),
         ),
@@ -206,7 +211,11 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                       );
                     },
                     loading: () => const SizedBox.shrink(),
-                    error: (_, _) => const SizedBox.shrink(),
+                    error: (error, _) => InlineRetryNotice(
+                      message: appErrorMessage(l10n, error),
+                      onRetry: () =>
+                          ref.invalidate(_settingsProvider(widget.merchantId)),
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.d16),
                   AnimatedFadeIn(
@@ -234,7 +243,11 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                       );
                     },
                     loading: () => const SizedBox.shrink(),
-                    error: (_, _) => const SizedBox.shrink(),
+                    error: (error, _) => InlineRetryNotice(
+                      message: appErrorMessage(l10n, error),
+                      onRetry: () =>
+                          ref.invalidate(_branchesProvider(widget.merchantId)),
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.d16),
                   AnimatedFadeIn(
@@ -246,7 +259,11 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                       },
                       loading: () =>
                           const SizedBox(height: 60, child: ShimmerCard()),
-                      error: (_, _) => const SizedBox.shrink(),
+                      error: (error, _) => InlineRetryNotice(
+                        message: appErrorMessage(l10n, error),
+                        onRetry: () =>
+                            ref.invalidate(_hoursProvider(widget.merchantId)),
+                      ),
                     ),
                   ),
                   const SizedBox(height: AppSpacing.d20),
@@ -281,7 +298,11 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                       );
                     },
                     loading: () => const SizedBox.shrink(),
-                    error: (_, _) => const SizedBox.shrink(),
+                    error: (error, _) => InlineRetryNotice(
+                      message: appErrorMessage(l10n, error),
+                      onRetry: () =>
+                          ref.invalidate(_offersProvider(widget.merchantId)),
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.d20),
                   AnimatedFadeIn(

@@ -17,6 +17,8 @@ import 'package:delwaqty/features/customer/location/presentation/providers/locat
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/pressable_scale.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
+import 'package:delwaqty/shared/widgets/error_state.dart';
+import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/home/domain/discovery_distance.dart';
@@ -766,14 +768,21 @@ class _DiscoveryContent extends ConsumerWidget {
               ),
           ],
         ),
-        error: (_, _) => Padding(
+        // A failed read is not an empty result: "no results" with no way to
+        // ask again left the customer unable to tell a slow connection from a
+        // broken one, and the store list is the whole point of this screen
+        // (19 Dec founder report).
+        error: (error, _) => Padding(
           key: const ValueKey('error'),
           padding: const EdgeInsets.all(20),
-          child: PremiumEmptyState(
-            art: GenieKind.trackSearching,
-            icon: Icons.store_outlined,
-            title: AppLocalizations.of(context).noResults,
-            message: AppLocalizations.of(context).errorLoading,
+          child: ErrorState(
+            art: GenieKind.error,
+            message: appErrorMessage(l10n, error),
+            onRetry: () {
+              ref.invalidate(discoveryBaseEntriesProvider);
+              ref.invalidate(discoveryEntriesProvider);
+            },
+            retryLabel: l10n.retry,
           ),
         ),
         data: (entries) {

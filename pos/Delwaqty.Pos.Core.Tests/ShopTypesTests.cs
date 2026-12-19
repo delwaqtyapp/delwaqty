@@ -84,7 +84,45 @@ namespace Delwaqty.Pos.Core.Tests
         {
             // CreateShopWindow selects index 0; the default a new buyer sees
             // must not drift when the list grows.
-            Assert.Equal("grocery", ShopTypes.All[0].Value);
+            Assert.Equal("grocery", ShopTypes.Offered[0].Value);
+        }
+
+        [Fact]
+        public void A_Shop_Cannot_Choose_The_Pharmacy_Type_For_Itself()
+        {
+            // 1355: "approval also sets merchants.type = 'pharmacy'; the type
+            // alone opens nothing". A pharmacy is a licence verdict, so the
+            // create-shop screen must not offer the type to a shop that has no
+            // licence - any grocery could otherwise become a pharmacy by
+            // picking it from the list.
+            Assert.DoesNotContain(ShopTypes.Offered, t => t.Value == ShopTypes.PharmacyType);
+            Assert.Equal("PHARMACY_TYPE_LICENCE_ONLY",
+                ShopTypes.SelfAssignmentRefusal(ShopTypes.PharmacyType));
+            Assert.Null(ShopTypes.SelfAssignmentRefusal("grocery"));
+            Assert.Null(ShopTypes.SelfAssignmentRefusal("general"));
+            Assert.Null(ShopTypes.SelfAssignmentRefusal(null));
+
+            // The type stays in the server mirror: the server still classifies
+            // a pharmacy as a cashier type, and the label must resolve when
+            // the licence approval writes the type onto the shop.
+            Assert.Contains(ShopTypes.CashierTypes, t => t.Value == ShopTypes.PharmacyType);
+            Assert.True(ShopTypes.IsCashierType(ShopTypes.PharmacyType));
+            Assert.Equal("صيدلية", ShopTypes.LabelFor(ShopTypes.PharmacyType));
+        }
+
+        [Fact]
+        public void The_Screen_Offers_Every_Self_Assignable_Type_And_Withholds_Only_The_Pharmacy()
+        {
+            // Offered is not a second list to keep in step: it is CashierTypes
+            // minus the one type a shop may not pick, in the same order, with
+            // the request entry last. A type added to the server mirror shows
+            // up on the screen without a second edit here.
+            var expected = ShopTypes.CashierTypes
+                .Where(t => t.Value != ShopTypes.PharmacyType)
+                .Select(t => t.Value);
+            var offered = ShopTypes.Offered.Take(ShopTypes.Offered.Count - 1).Select(t => t.Value);
+            Assert.Equal(expected, offered);
+            Assert.Equal(ShopTypes.CashierTypes.Count - 1, ShopTypes.Offered.Count - 1);
         }
 
         [Fact]
@@ -108,8 +146,10 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.NotNull(ShopTypes.TypeRequest);
             Assert.True(ShopTypes.TypeRequest.IsTypeRequest);
             Assert.Null(ShopTypes.TypeRequest.Value);
-            Assert.Same(ShopTypes.TypeRequest, ShopTypes.All[ShopTypes.All.Count - 1]);
-            Assert.Equal(ShopTypes.CashierTypes.Count + 1, ShopTypes.All.Count);
+            Assert.Same(ShopTypes.TypeRequest, ShopTypes.Offered[ShopTypes.Offered.Count - 1]);
+            // One cashier type is withheld (the pharmacy) and the request
+            // entry is added, so the count matches the mirror's.
+            Assert.Equal(ShopTypes.CashierTypes.Count, ShopTypes.Offered.Count);
         }
 
         [Fact]

@@ -689,7 +689,7 @@ jobs:
         run: touch "$RUNNER_TEMP/golden-run-start"
       - name: Run tests with coverage
         if: ${{ needs.changes.outputs.dart != 'false' }}
-        run: flutter test --coverage
+        run: TZ=UTC flutter test --coverage
       - name: Upload coverage
         if: ${{ needs.changes.outputs.dart != 'false' }}
         uses: actions/upload-artifact@v4
@@ -872,7 +872,7 @@ jobs:
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
       - name: Update goldens
-        run: flutter test --update-goldens test/features/customer/home/home_search_panel_golden_test.dart test/features/customer/home/home_body_golden_test.dart
+        run: TZ=UTC flutter test --update-goldens test/features/customer/home/home_search_panel_golden_test.dart test/features/customer/home/home_body_golden_test.dart
       - name: Upload generated goldens
         # Same shape as the golden-failures upload: the artifact is the
         # evidence, and the lane commits it via the API after looking at it.

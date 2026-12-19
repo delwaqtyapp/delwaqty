@@ -206,10 +206,16 @@ abstract final class AppColors {
 
   /// Card fill in light mode.
   ///
-  /// Not pure white: the light scaffold is white, so a white card has no
-  /// surface to read against. This is the smallest tint that separates a card
-  /// from the page without becoming a visible colour.
-  static const Color cardFillLight = Color(0xFFFAF8FF);
+  /// Pure white, because a tinted fill could not carry the boundary: the
+  /// previous #FAF8FF measured 1.05:1 against the white scaffold, which is
+  /// invisible on a phone in daylight and reads as no card at all rather than
+  /// as a card. The boundary is the 1dp hairline in PremiumCard, which is set
+  /// to 1.62:1 for that reason.
+  ///
+  /// The real fix is a page background a shade off white so that a white card
+  /// has a surface to sit on. That changes every plain screen at once and
+  /// belongs to the design system, not here.
+  static const Color cardFillLight = Color(0xFFFFFFFF);
 
   /// Low container surface for light theme.
   static const Color surfaceContainerLowLight = Color(0xFFF7F2FA);

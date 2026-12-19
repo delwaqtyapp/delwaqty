@@ -7,8 +7,9 @@ import 'package:delwaqty/core/theme/app_spacing.dart';
 ///
 /// 24px radius, no shadow, optional press animation and ink ripple. The
 /// default for store cards and content sections. The card reads as a surface
-/// through its fill ([AppColors.cardFillLight] in light mode, which is
-/// deliberately not pure white) and a 1dp hairline, never through a halo.
+/// through its fill ([AppColors.cardFillLight], white in light mode) and a 1dp
+/// hairline, never through a halo. On a white page the hairline is the whole
+/// boundary, so its alpha is chosen for that: see the border below.
 class PremiumCard extends StatelessWidget {
   const PremiumCard({
     super.key,
@@ -55,7 +56,11 @@ class PremiumCard extends StatelessWidget {
         gradient: gradient,
         borderRadius: borderRadius,
         border: Border.all(
-          color: borderColor ?? colorScheme.outline.withValues(alpha: 0.10),
+          // The boundary is this line and nothing else, so it is measured
+          // rather than picked: outline at 0.10 renders 1.18:1 on white,
+          // which disappears in daylight. At 0.28 it is 1.62:1, the strength
+          // Material's own outlineVariant is meant to have.
+          color: borderColor ?? colorScheme.outline.withValues(alpha: 0.28),
         ),
         boxShadow: elevated ? shadow : null,
       ),

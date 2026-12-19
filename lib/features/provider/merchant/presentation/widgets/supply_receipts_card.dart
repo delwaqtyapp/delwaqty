@@ -107,10 +107,9 @@ String supplyReceiptsMethodLabel(MerchantReceipt r, AppLocalizations l) =>
 /// Three rules are enforced here rather than left to the caller, because a
 /// screen that breaks one of them tells a merchant something untrue about his
 /// own money:
-///  * a null total renders as a dash, never as 0 - the server withholds a total
-///    when the range mixes currencies or holds nothing, and 0 would say "you
-///    were paid nothing";
-///  * a null amount on a row renders as a dash for the same reason;
+///  * a null total on a non-empty range is shown as not specified, never as 0;
+///    a dash is reserved for an empty range where there is nothing to total;
+///  * a null amount on a receipt is shown as not specified, never as 0;
 ///  * 'unknown' method keeps its own label and never borrows the cash one;
 ///  * rows read for one range are never printed under another range's label -
 ///    after a failed read for اليوم, the rows still in hand answer الشهر, and
@@ -276,13 +275,18 @@ class SupplyReceiptsCard extends StatelessWidget {
     );
   }
 
-  /// The server's total, or a dash. Never 0, never a sum of the rows above.
+  /// The server's total, or a dash when there is nothing to total.
   ///
+  /// A non-empty range without a single computable total gets an explicit
+  /// not-specified label, rather than a dash that reads like zero.
   /// While a new range is being read the figure is a dash even if the previous
   /// range's total is still in hand: 1,250 under اليوم when the merchant has
   /// just tapped الشهر is a wrong number, not a slow one.
   String _total(AppLocalizations l, MerchantReceipts? r) {
-    if (loading || r == null || r.total == null) return '—';
+    if (loading || r == null) return '—';
+    if (r.total == null) {
+      return r.count == 0 ? '—' : l.supplyReceiptsAmountUnspecified;
+    }
     return l.amountWithCurrency(
       supplyReceiptsMoney(r.total!),
       supplyReceiptsCurrency(r.currency, l),
@@ -367,7 +371,7 @@ class _ReceiptRow extends StatelessWidget {
     ].join(' • ');
 
     final amountText = receipt.amount == null
-        ? '—'
+        ? l.supplyReceiptsAmountUnspecified
         : l.amountWithCurrency(
             supplyReceiptsMoney(receipt.amount!),
             supplyReceiptsCurrency(receipt.currency, l),

@@ -24706,6 +24706,12 @@ abstract class AppLocalizations {
   /// **'The last refresh failed. What you see is the last successful read.'**
   String get supplyReceiptsRefreshFailed;
 
+  /// Shown when a receipt amount or a non-empty receipt total is not available from the server.
+  ///
+  /// In en, this message translates to:
+  /// **'Not specified'**
+  String get supplyReceiptsAmountUnspecified;
+
   /// No description provided for @supplyReceiptsPayerCounter.
   ///
   /// In en, this message translates to:

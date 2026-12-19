@@ -13634,6 +13634,9 @@ class AppLocalizationsDe extends AppLocalizations {
       'Der letzte Refresh ist fehlgeschlagen. Was Sie sehen, ist die letzte erfolgreiche Lektüre.';
 
   @override
+  String get supplyReceiptsAmountUnspecified => 'Nicht angegeben';
+
+  @override
   String get supplyReceiptsPayerCounter => 'Kassierer';
 
   @override

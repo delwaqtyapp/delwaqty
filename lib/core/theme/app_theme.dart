@@ -89,6 +89,7 @@ abstract final class AppTheme {
         titleTextStyle: AppTextStyles.titleLarge.copyWith(
           color: colorScheme.onSurface,
           fontWeight: FontWeight.w800,
+          fontFamily: resolvedFamily,
         ),
       ),
       scaffoldBackgroundColor: colorScheme.surface,

@@ -1,0 +1,13 @@
+{
+  "branch": "master",
+  "strict": true,
+  "contexts": [
+    "Analyze & Format",
+    "Test",
+    "Secret scan",
+    "pgTAP RLS negative tests",
+    "adr-convention",
+    "verdict-lanes"
+  ],
+  "why": "This file exists because the protection on master was edited on 2026-12-20 to land two reviewed PRs: the verdict-lanes required context was removed for 33 seconds, both merges attempted, and the context restored. That was a deliberate, documented act - and the only record of it was API reads taken by hand at the time. Nothing in the repository would have shown the change, and nothing would have shown it if the restore had failed. This file is the expectation the live configuration is compared against, so a protection edit becomes a red check with a name rather than a fact someone has to remember. If a change here is genuinely wanted, change this file in the same pull request that changes the protection, and say why in the commit - a diff against this file is the question, not the answer."
+}

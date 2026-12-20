@@ -31,6 +31,14 @@
 -- normalises: the label's meaning does not change, only its spelling, and a data migration that
 -- rewrites updated_at makes every downstream "changed since" read lie.
 --
+-- REVERSAL. There is no rollback file with this migration. What is reversible is the
+-- constraint: DROP CONSTRAINT product_selling_units_label_ar_check restores the ability to
+-- insert a blank label. What is not reversible is the normalisation - blanks became NULL and
+-- nothing records which rows they were, because a blank and a NULL mean the same thing to
+-- every reader of this column, and the index treats them the same once they are normalised.
+-- Written down here rather than left to be worked out, so nobody later restores a
+-- distinction that carried no meaning.
+--
 -- No top-level BEGIN/COMMIT (migration_txn_lint.sh). Idempotent: the normalise is a no-op on a
 -- second run, and the CHECK is added only when an equivalent one is absent.
 

@@ -135,7 +135,22 @@ void main() {
           '${dark ? 'dark' : 'light'}_${scrolled ? 'scrolled' : 'rest'}';
       testWidgets('founder floating nav 390 $name', (tester) async {
         await pump(tester, dark: dark, scrolled: scrolled);
-        expect(find.byIcon(Icons.home_rounded), findsOneWidget);
+        final homeDestination = find.byKey(const ValueKey('founder-nav-home'));
+        for (final size in const [24.0, 26.0]) {
+          expect(
+            find.descendant(
+              of: homeDestination,
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Icon &&
+                    widget.icon == Icons.home_rounded &&
+                    widget.size == size,
+              ),
+            ),
+            findsOneWidget,
+            reason: 'home glyph layer at $size dp',
+          );
+        }
         // expectEveryGlyphHasALoadedFont lands with the harness patch; until
         // then the capture is checked by eye for boxes.
         await expectLater(

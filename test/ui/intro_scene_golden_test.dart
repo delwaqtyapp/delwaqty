@@ -1,125 +1,149 @@
-// Golden renders of the intro at the settled frame (4.6 s): the genie's
-// face and the دلوقتي wordmark inside the ChatGPT scene asset must be
-// fully inside the screen at every size (visual defect 2, 2026-12-16).
+import 'package:delwaqty/core/theme/app_theme.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/delwa_intro_cinematic.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:delwaqty/shared/widgets/delwa_intro_cinematic.dart';
 
 import '../helpers/golden_harness.dart';
 
 void main() {
-  const sizes = <String, Size>{
-    '360x800': Size(360, 800),
-    '360x640': Size(360, 640),
-    '412x915': Size(412, 915),
-    '800x1280': Size(800, 1280),
-  };
+  setUpAll(() async {
+    await loadGoldenFonts(cairoWeights: const [400, 600, 700, 800]);
+  });
 
-  sizes.forEach((name, size) {
-    testWidgets('intro settled frame $name', (tester) async {
-      await loadGoldenFonts(cairoWeights: const [400, 600, 700, 800]);
-      await drainSystemFontsChange(tester);
-      setGoldenViewport(tester, size: size);
-      await tester.pumpWidget(
-        const MaterialApp(
-          debugShowCheckedModeBanner: false,
-          locale: Locale('ar'),
-          localizationsDelegates: [
-            AppLocalizations.delegate,
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Directionality(
-            textDirection: TextDirection.rtl,
-            child: DelwaIntroScene(),
-          ),
+  Future<void> pumpSettled(
+    WidgetTester tester, {
+    required Size logicalSize,
+    required double textScale,
+    required String theme,
+  }) async {
+    final dpr = tester.view.devicePixelRatio;
+    setGoldenViewport(
+      tester,
+      size: Size(logicalSize.width * dpr, logicalSize.height * dpr),
+      devicePixelRatio: dpr,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        locale: const Locale('ar'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
+        darkTheme: AppTheme.darkTheme(fontFamily: 'Cairo'),
+        themeMode: theme == 'dark' ? ThemeMode.dark : ThemeMode.light,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
         ),
-      );
-      // Image codecs resolve on the real event loop; precache so the
-      // golden shows the artwork, not a still-decoding placeholder.
-      final ctx = tester.element(find.byType(DelwaIntroScene));
-      await tester.runAsync(
-        () => precacheImage(const AssetImage(IntroAssets.scene), ctx),
-      );
-      // Advance to the settled frame (4.6 s of the 5.6 s timeline).
-      var elapsed = Duration.zero;
-      while (elapsed < const Duration(milliseconds: 4600)) {
-        await tester.pump(const Duration(milliseconds: 200));
-        elapsed += const Duration(milliseconds: 200);
-      }
-      // Let the resized scene decode finish on the real event loop, then
-      // render the same settled frame.
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 600)),
-      );
-      await tester.pump();
-      await expectLater(
-        find.byType(DelwaIntroScene),
-        matchesGoldenFile('goldens/intro_scene_$name.png'),
-      );
+        home: const DelwaIntroScene(),
+      ),
+    );
+    final context = tester.element(find.byType(DelwaIntroScene));
+    expect(MediaQuery.sizeOf(context), logicalSize);
+    await drainSystemFontsChange(tester);
+    await tester.runAsync(() async {
+      await precacheImage(const AssetImage(IntroAssets.skyline), context);
+      await precacheImage(const AssetImage(IntroAssets.lockup), context);
     });
+    await tester.pump(IntroTimeline.minimumLook);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  }
 
-    testWidgets('face and wordmark fully on screen $name', (tester) async {
-      setGoldenViewport(tester, size: size);
-      await tester.pumpWidget(
-        const MaterialApp(
-          debugShowCheckedModeBanner: false,
-          locale: Locale('ar'),
-          localizationsDelegates: [
-            AppLocalizations.delegate,
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Directionality(
-            textDirection: TextDirection.rtl,
-            child: DelwaIntroScene(),
-          ),
-        ),
-      );
-      var elapsed = Duration.zero;
-      while (elapsed < const Duration(milliseconds: 4600)) {
-        await tester.pump(const Duration(milliseconds: 200));
-        elapsed += const Duration(milliseconds: 200);
-      }
-      final sceneImage = find.byWidgetPredicate(
-        (w) => w is Image && w.fit == BoxFit.contain,
-      );
-      expect(sceneImage, findsOneWidget);
-      final rect = tester.getRect(sceneImage);
-      final screen = Rect.fromLTWH(0, 0, size.width, size.height);
-      Rect frac(double l, double t, double r, double b) => Rect.fromLTRB(
-        rect.left + rect.width * l,
-        rect.top + rect.height * t,
-        rect.left + rect.width * r,
-        rect.top + rect.height * b,
-      );
-      final face = frac(
-        IntroAssets.faceLeft,
-        IntroAssets.faceTop,
-        IntroAssets.faceRight,
-        IntroAssets.faceBottom,
-      );
-      final word = frac(
-        IntroAssets.wordLeft,
-        IntroAssets.wordTop,
-        IntroAssets.wordRight,
-        IntroAssets.wordBottom,
-      );
-      expect(screen.contains(face.topLeft), isTrue, reason: 'face $face');
-      expect(screen.contains(face.bottomRight), isTrue, reason: 'face $face');
-      expect(screen.contains(word.topLeft), isTrue, reason: 'word $word');
-      expect(screen.contains(word.bottomRight), isTrue, reason: 'word $word');
-      // Taglines sit below the wordmark, never over it.
-      final tagline = tester.getRect(
-        find.text('كل احتياجاتك... في تطبيق واحد'),
-      );
-      expect(tagline.top, greaterThanOrEqualTo(word.bottom));
-    });
+  testWidgets('settled splash at the 360x780 mockup frame', (tester) async {
+    tester.view.devicePixelRatio = 3;
+    await pumpSettled(
+      tester,
+      logicalSize: const Size(360, 780),
+      textScale: 1,
+      theme: 'light',
+    );
+
+    final lockup = tester.getRect(
+      find.byKey(const ValueKey('intro-lockup-image')),
+    );
+    final skyline = tester.getRect(
+      find.byKey(const ValueKey('intro-skyline-image')),
+    );
+    final taglineRect = tester.getRect(
+      find.byKey(const ValueKey('intro-tagline-text')),
+    );
+    final rule = tester.getRect(find.byKey(const ValueKey('intro-gold-rule')));
+    final tagline = find.text('كل احتياجاتك... في تطبيق واحد');
+    expect(tagline, findsOneWidget);
+    expect(lockup.top, closeTo(780 * 0.185, 0.1));
+    expect(lockup.width, closeTo(360 * 0.703, 0.1));
+    expect(skyline.width, 360);
+    expect(skyline.bottom, closeTo(780 * 0.79, 0.1));
+    expect(rule.top, closeTo(780 * 0.625, 0.5));
+    expect(rule.top - taglineRect.bottom, greaterThanOrEqualTo(11));
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byType(DelwaIntroScene),
+      matchesGoldenFile('goldens/splash_settled_360x780.png'),
+    );
+  });
+
+  testWidgets('320x568 at 2x text keeps the tagline clear of the skyline', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 3;
+    await pumpSettled(
+      tester,
+      logicalSize: const Size(320, 568),
+      textScale: 2,
+      theme: 'dark',
+    );
+
+    final lockup = tester.getRect(
+      find.byKey(const ValueKey('intro-lockup-image')),
+    );
+    final skyline = tester.getRect(
+      find.byKey(const ValueKey('intro-skyline-image')),
+    );
+    final taglineRect = tester.getRect(
+      find.byKey(const ValueKey('intro-tagline-text')),
+    );
+    final rule = tester.getRect(find.byKey(const ValueKey('intro-gold-rule')));
+    expect(find.text('كل احتياجاتك... في تطبيق واحد'), findsOneWidget);
+    expect(lockup.width, lessThan(320 * 0.703));
+    expect(lockup.bottom, lessThan(568 * 0.593));
+    expect(taglineRect.left, greaterThanOrEqualTo(20));
+    expect(taglineRect.right, lessThanOrEqualTo(300));
+    expect(rule.top - taglineRect.bottom, greaterThanOrEqualTo(11));
+    expect(skyline.top, greaterThan(568 * 0.625));
+    expect(rule.bottom, lessThan(skyline.top));
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byType(DelwaIntroScene),
+      matchesGoldenFile('goldens/splash_settled_320x568_text2.png'),
+    );
+  });
+
+  testWidgets('320x568 tagline at 3x text stays on one line', (tester) async {
+    tester.view.devicePixelRatio = 3;
+    await pumpSettled(
+      tester,
+      logicalSize: const Size(320, 568),
+      textScale: 3,
+      theme: 'dark',
+    );
+
+    final taglineRect = tester.getRect(
+      find.byKey(const ValueKey('intro-tagline-text')),
+    );
+    final rule = tester.getRect(find.byKey(const ValueKey('intro-gold-rule')));
+    expect(taglineRect.left, greaterThanOrEqualTo(20));
+    expect(taglineRect.right, lessThanOrEqualTo(300));
+    expect(rule.top - taglineRect.bottom, greaterThanOrEqualTo(11));
+    expect(tester.takeException(), isNull);
   });
 }

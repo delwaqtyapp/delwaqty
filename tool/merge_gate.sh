@@ -58,7 +58,43 @@ SECURITY_LANE="security reviewer"
 CODE_LANE="code reviewer"
 VERDICT_LOGIN=${VERDICT_LOGIN:-delwaqtyapp}
 TOKEN=${GITHUB_TOKEN:-${TOKEN:-}}
-MUTANT=${MUTANT:-none}
+
+# --- the mutant is chosen on the command line, never inherited -------------------------------------
+# MUTANT is read here and by every rule below, several of them at startup before the dispatch at the
+# bottom of the file has looked at an argument, so it has to be settled before the first read: a flag
+# parsed there would arrive after the rules that were already read.
+# An inherited mutant is worse than no mutant. It rewrites the baseline every case in the suite is
+# compared against, so a self-test run in that state proves nothing about the tree; and in a --pr run
+# it turns a rule off in a real gate run that still looks green. The harness passes its mutant on the
+# command line, so nothing legitimate needs the environment for this.
+MUTANT_FLAG=""
+MUTANT_FLAG_SET=0
+for _arg in "$@"; do
+  case "$_arg" in
+    --mutant=*) MUTANT_FLAG=${_arg#--mutant=}; MUTANT_FLAG_SET=1 ;;
+  esac
+done
+unset _arg
+if [ -n "${MUTANT:-}" ] && [ "${MUTANT}" != "none" ]; then
+  echo "REFUSED: MUTANT is set in the environment (MUTANT=${MUTANT}). A mutant is chosen on the command line (--mutant=<name>), never inherited: an inherited one rewrites every case in the suite, so a run in that state cannot be read as a self-test or as a gate result. Unset it and pass --mutant." >&2
+  exit 2
+fi
+# The mutants this harness knows, by name: every rule that reads MUTANT compares it with one of these.
+# A name that is not on this list is not a mutant, it is a typo, and a typo runs the baseline while the
+# harness reports a clean suite for a rule it never disabled - the same failure as an inherited MUTANT,
+# arriving as a misspelling instead of an environment variable, and quieter: in a --pr run it would
+# print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
+# mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
+# `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
+MUTANT_NAMES="baseline_ignored baseline_missing_ok carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
+  case " $MUTANT_NAMES " in
+    *" $MUTANT_FLAG "*) ;;
+    *) echo "REFUSED: --mutant='${MUTANT_FLAG}' is not a mutant this harness knows (an empty --mutant= names nothing), so a run with it would report the baseline as a clean suite for a rule it never disabled. Known mutants: $MUTANT_NAMES" >&2
+       exit 2 ;;
+  esac
+fi
+MUTANT=${MUTANT_FLAG:-none}
 
 # --- the required contexts, read from the file that records the decision ----------------------------
 # tool/required_contexts_baseline.txt is where the decision about what blocks a merge on master is
@@ -1015,6 +1051,14 @@ self_test() {
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/customer/wallet/presentation/wallet_page.dart\"],\"rpc_hits\":[{\"file\":\"lib/features/customer/wallet/presentation/wallet_page.dart\",\"rpc\":\"wallet_topup\"}]}" > "$tmp/client.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[]}" > "$tmp/empty.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/stale.json"
+  # Carry fixtures. The carry block is what live() writes from the API; here it is written by hand so
+  # each case can break exactly one of its fields and nothing else.
+  local car="3333333333333333333333333333333333333333"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"carry\":{\"head\":\"$car\",\"ancestor\":true,\"first_parent\":\"$car\",\"changed\":[]}}" > "$tmp/carry_ok.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"carry\":{\"head\":\"$car\",\"ancestor\":false,\"first_parent\":\"$car\",\"changed\":[]}}" > "$tmp/carry_anc.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"carry\":{\"head\":\"$car\",\"ancestor\":true,\"first_parent\":\"$car\",\"changed\":[\"lib/features/cart/presentation/cart_page.dart\"]}}" > "$tmp/carry_moved.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"carry\":{\"head\":\"$car\",\"ancestor\":true,\"first_parent\":\"$other\",\"changed\":[]}}" > "$tmp/carry_rebase.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"supabase/migrations/1256_qr_shortfall_insurance_closed.sql\"],\"carry\":{\"head\":\"$car\",\"ancestor\":true,\"first_parent\":\"$car\",\"changed\":[]}}" > "$tmp/carry_money.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_ok.json"
   printf '%s' '[]' > "$tmp/checks_none.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .==$names[-1] then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
@@ -1061,6 +1105,11 @@ PRODUCED BY: CI lane" 1)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane
   w "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'security reviewer')" 3)" > "$tmp/i.json"
   w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'migration keeper' 'CI lane')" 3)" > "$tmp/l.json"
   w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/bp.json"
+  # A GO at the carry head, and one that names the head being merged instead. The second is the case
+  # that catches a carry with nothing on it: a GO at the new head is not a GO at the old one.
+  w "$(cmt "$(body "$car" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/carry_code.json"
+  w "$(cmt "$(body "$car" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$car" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/carry_both.json"
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/carry_head_only.json"
   w "$(cmt "HEAD: $head
 VERDICT: GO
 APPROVED BY: code reviewer
@@ -1183,6 +1232,38 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   det_merge_case "v19 the merge deleted the file and the head matches no parent: not a revert" EMPTY "$cm" NOTFOUND BLOBB OTHERBLOB DIFFERENT
   det_case "v6 a forbidden contents read is unreadable, not absent" '^unreadable	f.txt' "$c1" '{"message":"Forbidden"}'
   det_case "v7 a file that did not exist before master's change has nothing to restore" EMPTY "$c1" '{"message":"Not Found"}'
+  # carry_evidence reads the API and decides whether the carry head is an ancestor of the head being
+  # merged. The seven carry cases above hand in a finished carry block, so without these the one
+  # function that decides whether a carry is legitimate has no case that watches it fail. The status
+  # semantics are GitHub's, read here rather than assumed: ahead and identical mean the carry head is
+  # an ancestor, behind and diverged do not, and the merge base must be the carry head as well - a
+  # status that says ahead for some other reason does not pass.
+  carry_stub() {
+    local u; for u; do :; done
+    case "$u" in
+      */commits/*) [ -f "$tmp/stub/carry_commit.json" ] || return 22; cat "$tmp/stub/carry_commit.json" ;;
+      */compare/*) [ -f "$tmp/stub/carry_compare.json" ] || return 22; cat "$tmp/stub/carry_compare.json" ;;
+      *) return 22 ;;
+    esac
+  }
+  ce_case() { # name want-jq-expression commit-body compare-body
+    local name=$1 want=$2 out ok=1
+    rm -f "$tmp/stub"/*
+    [ -z "$3" ] || printf '%s' "$3" > "$tmp/stub/carry_commit.json"
+    [ -z "$4" ] || printf '%s' "$4" > "$tmp/stub/carry_compare.json"
+    out=$( api() { carry_stub "$@"; }; carry_evidence "https://stub" "$head" "$car" )
+    printf '%s' "$out" | jq -e "$want" >/dev/null 2>&1 || ok=0
+    if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name"; else failn=$((failn+1)); echo "FAIL  $name (got: ${out:-nothing})"; fi
+  }
+  local cp1='{"parents":[{"sha":"p0"}]}' cnot="9999999999999999999999999999999999999999"
+  ce_case "ce1 status ahead with the carry head as merge base: ancestor" '.ancestor == true and .first_parent == "p0" and .unreadable == [] and .changed == ["x.dart"]' "$cp1" "{\"status\":\"ahead\",\"merge_base_commit\":{\"sha\":\"$car\"},\"files\":[{\"filename\":\"x.dart\"}]}"
+  ce_case "ce2 status identical: ancestor" '.ancestor == true and .changed == []' "$cp1" "{\"status\":\"identical\",\"merge_base_commit\":{\"sha\":\"$car\"},\"files\":[]}"
+  ce_case "ce3 status diverged: not an ancestor" '.ancestor == false' "$cp1" "{\"status\":\"diverged\",\"merge_base_commit\":{\"sha\":\"$cnot\"},\"files\":[{\"filename\":\"x.dart\"}]}"
+  ce_case "ce4 status behind: not an ancestor" '.ancestor == false' "$cp1" "{\"status\":\"behind\",\"merge_base_commit\":{\"sha\":\"$car\"},\"files\":[]}"
+  ce_case "ce5 ahead but the merge base is not the carry head: not an ancestor" '.ancestor == false' "$cp1" "{\"status\":\"ahead\",\"merge_base_commit\":{\"sha\":\"$cnot\"},\"files\":[]}"
+  ce_case "ce6 the comparison cannot be read: unreadable, not absent" '.ancestor == false and (.unreadable|length) == 1' "$cp1" ""
+  ce_case "ce8 a comparison at the API's 300-file cap is unreadable, not a short list" '.ancestor == true and (.unreadable|length) == 1' "$cp1" "{\"status\":\"ahead\",\"merge_base_commit\":{\"sha\":\"$car\"},\"files\":$(jq -nc '[range(300)|{filename:("f\(.)")}]')}"
+  ce_case "ce7 the parents cannot be read: unreadable, not absent" '(.unreadable|length) == 1 and .first_parent == ""' "" "{\"status\":\"ahead\",\"merge_base_commit\":{\"sha\":\"$car\"},\"files\":[]}"
   det_retry_case() { rm -f "$tmp/stub"/*; printf '%s' '{"message":"API rate limit exceeded"}' > "$tmp/stub/commits_f.txt.first"
     printf '%s' "$c1" > "$tmp/stub/commits_f.txt"; printf '%s' '{"sha":"BLOBB"}' > "$tmp/stub/contents_p0_f.txt"
     printf '%s' '[{"filename":"f.txt","status":"modified","sha":"BLOBB"}]' > "$tmp/stub_files.json"
@@ -1592,6 +1673,19 @@ PRODUCED BY: |" 2)" \
   # must not be blocked by its absence. One direction without the other is how a conditional control
   # becomes a permanent block, and a case for one direction only is how it becomes nothing.
   run_case "zctx7 a diff that cannot start Harness suites passes without it, and the line says what matched" 0 "$tmp/code.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_noharness.json" "no file in the diff is under supabase/"
+
+  # Carry. Four refusals and two passes, each fixture breaking exactly one thing so a case that goes
+  # green cannot be green for the wrong rule. A carry that is allowed prints the CARRY line, which is
+  # what stops it being silent; the two passes are one non-money and one money path with both
+  # approvals, because a carry that quietly halves the money-path requirement is the failure this
+  # whole feature is one step away from.
+  run_case "carry1 a carry head that is not an ancestor is refused" 2 "$tmp/carry_anc.json" "code reviewer" "" "$tmp/carry_code.json" "" "is not an ancestor"
+  run_case "carry2 a carry whose tree moved on a path this PR touches is refused" 2 "$tmp/carry_moved.json" "code reviewer" "" "$tmp/carry_code.json" "" "differ between"
+  run_case "carry3 a carry from a head that is not the first parent is refused" 2 "$tmp/carry_rebase.json" "code reviewer" "" "$tmp/carry_code.json" "" "is not a merge of"
+  run_case "carry4 a carry from a head nobody approved is refused" 2 "$tmp/carry_ok.json" "code reviewer" "" "$tmp/carry_head_only.json" "" "there is nothing to carry"
+  run_case "carry5 a money path carried with one approval is refused" 2 "$tmp/carry_money.json" "code reviewer" "" "$tmp/carry_code.json" "" "needs two distinct APPROVED BY"
+  run_case "carry6 a merge-up with the same blobs and a GO is carried, and says so" 0 "$tmp/carry_ok.json" "code reviewer" "" "$tmp/carry_code.json" "" "CARRY:"
+  run_case "carry7 a money path carried with both approvals passes" 0 "$tmp/carry_money.json" "code reviewer" "" "$tmp/carry_both.json" "" "CARRY:"
   # zctx8: the startup path. A baseline that cannot be read at startup must refuse the whole run
   # rather than continue with an empty required list. This is a real invocation of the script in a
   # directory with no baseline in it - the only way to reach the startup fallback, which until now had
@@ -1619,6 +1713,22 @@ PRODUCED BY: |" 2)" \
     failn=$((failn+1)); echo "FAIL  zctx9 a fixture baseline's own context was not required: $(printf '%s' "$out9" | tr '\n' ' ')"
   fi
   rm -rf "$sb2"
+  # zm1-zm2: a mutant name that is not a mutant. The suite reports a clean run either way, so a typo
+  # used to run the baseline silently, and in a --pr run it printed "MUTANT <typo> active" while no
+  # rule of that name existed. Both cases check the refusal text and not only the exit code, because
+  # an unreadable baseline also exits 2 and a case that reads the code alone would go green for it.
+  zm1=$(bash "${BASH_SOURCE[0]}" --print-mutant --mutant=no_securty 2>&1); zm1rc=$?
+  if [ "$zm1rc" = 2 ] && grep -qF 'is not a mutant this harness knows' <<<"$zm1" && grep -qF 'no_securty' <<<"$zm1"; then
+    pass=$((pass+1)); echo "PASS  zm1 a mutant name this harness does not know is refused, naming the value"
+  else
+    failn=$((failn+1)); echo "FAIL  zm1 an unknown mutant name was not refused (exit $zm1rc): $(printf '%s' "$zm1" | head -1)"
+  fi
+  zm2=$(bash "${BASH_SOURCE[0]}" --print-mutant --mutant= 2>&1); zm2rc=$?
+  if [ "$zm2rc" = 2 ] && grep -qF 'is not a mutant this harness knows' <<<"$zm2"; then
+    pass=$((pass+1)); echo "PASS  zm2 an empty --mutant= is refused rather than read as none"
+  else
+    failn=$((failn+1)); echo "FAIL  zm2 an empty --mutant= was accepted as the baseline (exit $zm2rc)"
+  fi
   rm -rf "$tmp"
   # zc1-zc4: the workflow's fallback step. zc1 is the false failure measured on 2026-12-11 at
   # 8466a031: a superseded comment run is cancelled, its gate step has no 'success' outcome, and the
@@ -1696,7 +1806,15 @@ mutations() {
     # mutant sets a variable that nothing will read again and the case stays green. That made a
     # registration print BAD while the same mutant, run as its own process, killed its case. The
     # runner must exercise the script the way it is invoked.
-    out=$(MUTANT="$m" "$0" --self-test 2>&1)
+    # The mutant travels on the command line, so the child provably inherits nothing: there is no
+    # environment variable for a caller to set and none for the harness to leak into the baseline.
+    # The other side of that: MUTANT is a plain shell variable here, not exported, so a mutant no
+    # longer propagates to a child process at all. Nothing depends on that today - the only child
+    # that is the real gate is zc7, which asserts PUBLISH for a genuine death and reads the same
+    # either way, and the rest are fixtures - but a case that spawns the gate expecting a mutant to
+    # apply will get a clean child and pass for the wrong reason. If such a case is ever written, it
+    # passes --mutant itself rather than relying on the environment.
+    out=$(env -u MUTANT "$0" --self-test --mutant="$m" 2>&1)
     reds=$(printf '%s\n' "$out" | grep -c '^FAIL')
     echo "=== MUTANT $m -> $reds case(s) red"
     printf '%s\n' "$out" | grep -E '^(FAIL|self-test)'
@@ -1707,6 +1825,8 @@ mutations() {
     [ "$reds" = 0 ] && { echo "    BAD: nothing went red at all"; rc=1; }
   }
   mutate no_security l
+  mutate no_carry carry1 carry2 carry3 carry4 carry5 carry6 carry7
+  mutate carry_ancestor_always ce3 ce4 ce5
   mutate no_lane_registry z4
   mutate naive_lane_registry zdb
   mutate no_sticky_hold d
@@ -1948,13 +2068,81 @@ revert_refusal() {
   return $rc
 }
 
+# carry_refusal <dir> <head> -> prints why a carry cannot be honoured, and returns 0.
+# Returns 1 when there is no carry block, or when the carry holds.
+#
+# A carry moves a verdict, never a head. The block is written by live() from the API and never by a
+# person, so every field below is something the gate read rather than something it was told:
+#   carry: {head, ancestor, first_parent, changed: [path], unreadable: [why]}
+# The rules are the ones R3 has always described and the gate stopped enforcing when the old
+# --carry-from path was removed: the carry head must be a full sha, an ancestor, the first parent of
+# the head being merged (a merge-up, not a rebase), must carry a GO of its own, and every path this
+# pull request touches must have the same blob at both heads. What it does not relax is anything
+# downstream: the carried verdicts are judged at their own head by the same rules, so a money path
+# still needs two distinct approvals there, one of them the security lane.
+carry_refusal() {
+  local dir=$1 head=$2 c csha anc fp unread moved
+  c="$dir/pr.json"
+  csha=$(jq -r '.carry.head // empty' "$c" 2>/dev/null)
+  [ -n "$csha" ] || return 1
+  if ! printf '%s' "$csha" | grep -Eq '^[0-9a-f]{40}$'; then
+    echo "REFUSED: the carry head '$csha' is not a full 40-character lowercase commit sha. A branch or a short sha names a different commit tomorrow."
+    return 0
+  fi
+  if [ "$csha" = "$head" ]; then
+    echo "REFUSED: the carry head is the head being judged ($head). A carry from a head to itself approves nothing."
+    return 0
+  fi
+  unread=$(jq -r '(.carry.unreadable // [])[]?' "$c" 2>/dev/null)
+  if [ -n "$unread" ]; then
+    echo "REFUSED: could not tell whether the verdicts at the carry head still apply to this head. This is a read failure, not a judgement: re-run the gate."
+    printf '%s\n' "$unread" | sed 's/^/  /'
+    return 0
+  fi
+  anc=$(jq -r '.carry.ancestor // false' "$c" 2>/dev/null)
+  fp=$(jq -r '.carry.first_parent // empty' "$c" 2>/dev/null)
+  if [ "$anc" != "true" ]; then
+    echo "REFUSED: $csha is not an ancestor of $head, so the content the verdicts approved is not in this branch. A carry across a rebase or a force-push would apply a verdict to a tree nobody read."
+    return 0
+  fi
+  if [ "$fp" != "$csha" ]; then
+    echo "REFUSED: $head is not a merge of $csha (its first parent is ${fp:-not stated}). A carry is only for a merge-up, where the reviewed content is the first parent and everything else is the base branch arriving."
+    return 0
+  fi
+  if [ "$(gos_at_head "$dir/comments.json" "$csha")" = 0 ]; then
+    echo "REFUSED: no GO verdict names the carry head $csha, so there is nothing to carry. A carry is not a way to merge a head nobody approved."
+    return 0
+  fi
+  jq -r '(.carry.changed // [])[]?' "$c" 2>/dev/null | sort -u > "$dir/carry_changed.txt"
+  jq -r '(.files // [])[]?' "$c" 2>/dev/null | sort -u > "$dir/carry_files.txt"
+  moved=$(comm -12 "$dir/carry_changed.txt" "$dir/carry_files.txt")
+  if [ -n "$moved" ]; then
+    echo "REFUSED: these paths this pull request touches differ between $csha and $head, so the verdicts at $csha did not read what would merge:"
+    printf '%s\n' "$moved" | sed 's/^/  /'
+    return 0
+  fi
+  return 1
+}
+
 judge_head() { # <dir> [approved] [produced_raw]
-  local dir=$1 approved=${2:-} produced_raw=${3:-} head produced ngo
+  local dir=$1 approved=${2:-} produced_raw=${3:-} head produced ngo vhead gate_dir
   head=$(jq -r .head "$dir/pr.json")
-  [ -n "$produced_raw" ] || produced_raw=$(producers_at_head "$dir/comments.json" "$head")
-  produced=$(canon_set "$produced_raw")
-  ngo=$(gos_at_head "$dir/comments.json" "$head")
   echo "head: $head"
+  # A carry moves the verdicts, not the head. Every rule below still decides; the only thing that
+  # changes is which head the verdicts are read at, and the CARRY line says so in the run.
+  vhead=$head; gate_dir=$dir
+  if [ "$MUTANT" != "no_carry" ] && [ -n "$(jq -r '.carry.head // empty' "$dir/pr.json" 2>/dev/null)" ]; then
+    if carry_refusal "$dir" "$head"; then echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
+    vhead=$(jq -r '.carry.head' "$dir/pr.json")
+    gate_dir="$dir/carry"; mkdir -p "$gate_dir"
+    jq --arg v "$vhead" '.head = $v' "$dir/pr.json" > "$gate_dir/pr.json"
+    [ -f "$dir/comments.json" ] && cp "$dir/comments.json" "$gate_dir/comments.json"
+    [ -f "$dir/checks.json" ] && cp "$dir/checks.json" "$gate_dir/checks.json"
+    echo "CARRY: no verdict names $head. The verdicts at $vhead apply: $head is a merge of $vhead (first parent, and an ancestor), every path this pull request touches has the same blob at both heads, and a GO names $vhead. They are read at $vhead and judged by the same rules - a money path still needs two distinct approvals there, one of them $SECURITY_LANE."
+  fi
+  [ -n "$produced_raw" ] || produced_raw=$(producers_at_head "$dir/comments.json" "$vhead")
+  produced=$(canon_set "$produced_raw")
+  ngo=$(gos_at_head "$dir/comments.json" "$vhead")
   echo "produced by (read from the verdict text, not authenticated): ${produced_raw:-not stated}"
   # A producer spelling the alias map resolved is printed, not absorbed. The ambiguity stays visible
   # in the run, and the lanes get a signal that converges them on the canonical spelling without
@@ -1977,11 +2165,53 @@ judge_head() { # <dir> [approved] [produced_raw]
     echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
     return 4
   fi
-  gate "$dir" "$produced" "$approved" "$produced_raw"
+  gate "$gate_dir" "$produced" "$approved" "$produced_raw"
+}
+
+# carry_evidence <api base url> <head> <carry head> -> the carry block, one JSON line.
+#
+# GitHub's compare semantics, read rather than assumed: for compare/A...B, "ahead" means B contains A
+# and "identical" means the two trees match; "behind" and "diverged" both mean A is not an ancestor
+# of B, which is the rebase and force-push shape a carry must refuse. The merge base is required to
+# be A as well, so a status that says ahead for some other reason does not pass. A failed read is
+# recorded in unreadable, never turned into an absence: a carry that could not be checked is a
+# refusal with a reason, not a pass with a shrug.
+carry_evidence() {
+  local api=$1 head=$2 c=$3 ccom='' ccmp='' fp='' anc=false changed='[]' unread='[]'
+  if ! ccom=$(api "$api/commits/$head" 2>/dev/null); then
+    unread=$(jq -n --arg r "the parents of $head could not be read" '[$r]')
+  fi
+  fp=$(printf '%s' "$ccom" | jq -r '.parents[0].sha // empty' 2>/dev/null)
+  if ! ccmp=$(api "$api/compare/$c...$head" 2>/dev/null); then
+    unread=$(jq -n --arg r "the comparison $c...$head could not be read" '[$r]')
+  else
+    local st mb
+    st=$(printf '%s' "$ccmp" | jq -r '.status // empty' 2>/dev/null)
+    mb=$(printf '%s' "$ccmp" | jq -r '.merge_base_commit.sha // empty' 2>/dev/null)
+    if { [ "$st" = ahead ] || [ "$st" = identical ]; } && [ "$mb" = "$c" ]; then anc=true; fi
+    # The mutant that proves the cases above bite: force the reading true and the three not-an-ancestor
+    # cases must go red. A status reader nobody has watched fail is the one thing in this feature that
+    # decides, and it was the gap that held the first cut back.
+    if [ "$MUTANT" = "carry_ancestor_always" ]; then anc=true; fi
+    changed=$(printf '%s' "$ccmp" | jq -c '[.files[]?.filename]' 2>/dev/null) || changed='[]'
+    [ -n "$changed" ] || changed='[]'
+    # The comparison endpoint returns at most 300 files and says nothing when it cuts the list, so a
+    # merge-up bigger than that hands back a partial changed set. The intersection in carry_refusal
+    # would then pass a path this PR touches that the merge-up did change - the ride-through the
+    # feature exists to stop, failing in the direction of allowing. A capped list is unreadable, not a
+    # short one: measured 2026-12-20, a 464-file comparison returns exactly 300 with status ahead and
+    # nothing in the payload saying it was cut, and page 2 returns no files at all.
+    if [ "$(printf '%s' "$ccmp" | jq -r '(.files // []) | length' 2>/dev/null || echo 0)" -ge 300 ]; then
+      unread=$(printf '%s' "$unread" | jq --arg r "the comparison $c...$head returned 300 files, which is the API's cap, so the changed set may be cut and cannot be intersected with this pull request" '. + [$r]')
+    fi
+  fi
+  jq -n --arg h "$c" --argjson anc "$anc" --arg fp "${fp:-}" --argjson changed "$changed" \
+        --argjson unread "$unread" \
+     '{head:$h, ancestor:$anc, first_parent:$fp, changed:$changed, unreadable:$unread}'
 }
 
 live() {
-  local n=$1 repo=$2 dir; dir=$(mktemp -d)
+  local n=$1 repo=$2 carry_from=${3:-} dir; dir=$(mktemp -d)
   : "${TOKEN:?live mode needs GITHUB_TOKEN (or TOKEN)}"
   local api="https://api.github.com/repos/$repo"
   local pr; pr=$(api "$api/pulls/$n")
@@ -2038,9 +2268,21 @@ live() {
   reverts=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="revert"{print $2}' | jq -R . | jq -s 'map(select(length>0))')
   unreadable=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="unreadable"{print $2 ": " $3}' | jq -R . | jq -s 'map(select(length>0))')
 
+  # The carry is asked for explicitly, never inferred: --carry-from names the head whose verdicts the
+  # operator says still apply, and carry_evidence records what the API says about that claim.
+  local carry_json='null'
+  if [ -n "$carry_from" ]; then
+    if ! printf '%s' "$carry_from" | grep -Eq '^[0-9a-f]{40}$'; then
+      echo "REFUSED: --carry-from '$carry_from' is not a full 40-character lowercase commit sha. A branch or a short sha names a different commit tomorrow."
+      echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+    fi
+    carry_json=$(carry_evidence "$api" "$head" "$carry_from")
+  fi
+
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
      --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson rv "${reverts:-[]}" --argjson ru "${unreadable:-[]}" \
-     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru}' > "$dir/pr.json"
+     --argjson cy "${carry_json}" \
+     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru, carry:$cy}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), up:((.updated_at // .created_at)|fromdateiso8601), id:(.id // 0)} ]' \
@@ -2124,6 +2366,10 @@ fallback_step_decision() {
 
 lane_alias_load
 
+# A --mutant= flag may come before the mode as well as after it. It was read at the top of the file,
+# where it has to be read, so the dispatch drops it here rather than reading it as a mode.
+while [ $# -gt 0 ]; do case "$1" in --mutant=*) shift ;; *) break ;; esac; done
+
 case "${1:-}" in
   --self-test)
     if [ "${2:-}" = "--mutants" ]; then mutations; exit $?; fi
@@ -2134,10 +2380,26 @@ case "${1:-}" in
     fallback_step_decision "${2:-}" "${3:-}"; exit 0 ;;
   --print-required-contexts)
     printf '%s\n' "${REQUIRED_CONTEXTS[@]}"; exit 0 ;;
+  --print-mutant)
+    printf '%s\n' "$MUTANT"; exit 0 ;;
   --pr)
-    shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-}
-    while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; *) shift ;; esac; done
-    live "$PRN" "$REPO"; exit $? ;;
-  "") echo "usage: merge_gate.sh --pr N --repo owner/name | --self-test [--mutants]" >&2; exit 2 ;;
+    shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-} CARRY_FROM=''
+    while [ $# -gt 0 ]; do case "$1" in
+      --repo) REPO=$2; shift 2 ;;
+      --carry-from) CARRY_FROM=${2:-}; shift 2 ;;
+      --mutant=*) shift ;;
+      *) shift ;;
+    esac; done
+    # A mutant that is on in a gate run is a rule that is off. It says so at the top of the run and in
+    # the step summary, so a verdict published with a rule disabled cannot be read as a clean one. The
+    # command line is the only way in: an inherited MUTANT is refused above.
+    if [ "$MUTANT" != "none" ]; then
+      printf 'MUTANT %s active: the rule is disabled in this run\n' "$MUTANT"
+      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        printf '**MUTANT %s active: the rule is disabled in this run**\n' "$MUTANT" >> "$GITHUB_STEP_SUMMARY"
+      fi
+    fi
+    live "$PRN" "$REPO" "$CARRY_FROM"; exit $? ;;
+  "") echo "usage: merge_gate.sh --pr N --repo owner/name [--carry-from SHA] [--mutant=NAME] | --self-test [--mutants] [--mutant=NAME] | --print-mutant" >&2; exit 2 ;;
   *) echo "merge_gate.sh: merge-side mode is not wired; use --pr N or --self-test" >&2; exit 9 ;;
 esac

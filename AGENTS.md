@@ -164,12 +164,13 @@ copy of the source with a verdict attached.**
   reviewer's. `supabase/tests/1366_pharmacy_license_gaps_test.sql` is the first member: it pins the
   six objects whose silent change has no behavioural signature, its R1-R6 sections beside it call
   the functions 1366 patches and assert what they did, and its baseline line carries the reason.
-- **What the exception costs, stated rather than hidden.** Such a pin moves when a comment inside one
-  of the hashed bodies changes. In this repository that can only happen through a migration that
-  re-emits the body, which is exactly the drift the pin exists to catch - but a reader who does not
-  know that will read the pin as brittle, so the baseline reason says it. And a mismatch means what
-  it says: the security posture of 1366's post-image changed and no decision was recorded, not "the
-  test broke".
+- **What the exception costs, stated rather than hidden.** Such a pin moves when a migration re-emits
+  one of the four policies - its predicate, its role set or its permissive flag - or turns row level
+  security off on `products` or `merchants`. In this repository that can only happen through a
+  migration that re-emits or alters them, which is exactly the drift the pin exists to catch - but a
+  reader who does not know that will read the pin as brittle, so the baseline reason says it. And a
+  mismatch means what it says: the security posture of 1366's post-image changed and no decision was
+  recorded, not "the test broke".
 
 ### The honest state of this table
 

@@ -36,7 +36,9 @@ THE GUARANTEES
     row's INSERT is the last statement before COMMIT, so "applied" and
     "recorded" cannot disagree: a failure anywhere rolls back the schema change
     and the row together, and a committed transaction leaves both.
-  * Refuses a file whose number is at or below the registry's high-water. The
+  * Refuses a file whose number is at or below the registry's high-water, and the
+    refusal names the remedy - re-cut above it, or write a forward repair - rather
+    than only the rule. The
     high-water is computed from the digits of `version`, not from max(version):
     as text, '877' sorts above '675' and below '945_x', so a text maximum is not
     an ordering at all.
@@ -879,8 +881,9 @@ def build_batch(migration):
         "    INTO v_hw FROM %(ledger)s WHERE version ~ '^[0-9]';\n"
         "  IF v_hw >= %(digits)d THEN\n"
         "    RAISE EXCEPTION 'refused: version %% is at or below the registry "
-        "high-water %% and was not applied; re-cut it above the high-water "
-        "before applying', %(v)s, v_hw;\n"
+        "high-water %% and was not applied; re-cut it above the high-water, "
+        "or, if this file must land before something already applied, write a "
+        "forward repair instead', %(v)s, v_hw;\n"
         "  END IF;\n"
         "END\n"
         "%(t)s;\n"
@@ -975,7 +978,9 @@ def plan(transport, migrations):
                          " with different text" if md5 and md5 != migration.md5 else ""))
         elif migration.digits <= hw:
             reason = ("at or below the registry high-water %d - not applied; "
-                      "re-cut it above the high-water before applying" % hw)
+                      "re-cut it above the high-water, or, if this file must land "
+                      "before something already applied, write a forward repair "
+                      "instead" % hw)
         decisions.append((migration, reason))
     return hw, decisions
 

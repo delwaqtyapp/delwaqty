@@ -45,8 +45,11 @@ pin makes baseline lines stale - the checker then says "is in the baseline and n
 longer asserts on source text: delete the line" - and deleting those lines is only
 correct where the new rule is. On a branch that still carries the old classifier the
 same files are flagged, so the deletion turns them into new violations instead. A
-branch with the rule and not the baseline, or the baseline and not the rule, fails in
-opposite directions and both look like a defect in whichever half moved second.
+branch with the rule and not the baseline fails here, because the file is flagged as
+new. The other direction does not: a branch with the baseline and not the rule passes and
+prints "0 are new", because this check reads one tree and never reads AGENTS.md. R13 names
+that direction NOT ENFORCED for exactly that reason, so it is a reviewer's obligation and
+not something this file can be trusted to catch.
 
 What it cannot distinguish, stated so nobody reads more into a pass than is there:
 * a 32-hex literal in the file that has nothing to do with the body it also reads

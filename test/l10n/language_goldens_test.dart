@@ -157,17 +157,11 @@ void main() {
       setGoldenViewport(tester, size: const Size(390, 844));
       await tester.pumpWidget(_app(code, const DelwaIntroScene()));
       final ctx = tester.element(find.byType(DelwaIntroScene));
-      await tester.runAsync(
-        () => precacheImage(const AssetImage(IntroAssets.scene), ctx),
-      );
-      var elapsed = Duration.zero;
-      while (elapsed < const Duration(milliseconds: 4600)) {
-        await tester.pump(const Duration(milliseconds: 200));
-        elapsed += const Duration(milliseconds: 200);
-      }
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 600)),
-      );
+      await tester.runAsync(() async {
+        await precacheImage(const AssetImage(IntroAssets.skyline), ctx);
+        await precacheImage(const AssetImage(IntroAssets.lockup), ctx);
+      });
+      await tester.pump(IntroTimeline.minimumLook);
       await tester.pump();
       await expectLater(
         find.byType(DelwaIntroScene),

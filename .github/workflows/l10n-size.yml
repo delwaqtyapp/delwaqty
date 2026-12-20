@@ -34,7 +34,6 @@ jobs:
       matrix:
         flavor: [customer, provider, driver, admin]
     env:
-      FLUTTER_VERSION: '3.50.1'
       APK_TARGET_PLATFORMS: 'android-arm,android-arm64'
     steps:
       - uses: actions/checkout@v4
@@ -42,9 +41,12 @@ jobs:
           ref: ${{ github.ref }}
           fetch-depth: 0
 
+      - name: Read the pinned Flutter version
+        id: pin
+        run: echo "version=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ steps.pin.outputs.version }}
           channel: stable
           cache: true
 

@@ -32,6 +32,7 @@ import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/customer/settings/data/phone_sharing_repository.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/cash_collection.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/delivery_order.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
@@ -126,6 +127,8 @@ List<Override> _overrides({String status = 'accepted', bool cash = false}) =>
               )
             : null,
       ),
+      sharePhoneDuringOrdersProvider.overrideWith((_) async => false),
+      orderShareChoiceProvider(_rideId).overrideWith((_) async => null),
     ];
 
 ({bool found, bool clipped, Rect? rect}) _label(
@@ -153,6 +156,9 @@ Future<void> _case(
   String status = 'accepted',
   bool cash = false,
   bool scrollToEnd = false,
+  bool assertContactLabels = true,
+  bool assertCompletionVisible = false,
+  String? goldenFile,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -202,8 +208,16 @@ Future<void> _case(
   final l10n = AppLocalizations.of(
     tester.element(find.byType(DriverDeliveryDetailPage)),
   );
+  if (goldenFile != null) {
+    await expectLater(
+      find.byKey(const ValueKey('shot')),
+      matchesGoldenFile(goldenFile),
+    );
+  }
   final call = _label(tester, l10n.callCustomer);
   final whats = _label(tester, l10n.whatsappCustomer);
+  final mapTitle = _label(tester, l10n.liveDeliveryMapTitle);
+  final completion = _label(tester, l10n.completeDelivery);
   final exception = tester.takeException();
   print(
     'BREAKIT[captain_delivery $name] size=$size textScale=$scale '
@@ -234,7 +248,7 @@ Future<void> _case(
       greaterThan(0),
       reason: 'the scroll did not move at $size @${scale}x',
     );
-  } else {
+  } else if (assertContactLabels) {
     expect(
       call.found,
       isTrue,
@@ -254,6 +268,21 @@ Future<void> _case(
       whats.clipped,
       isFalse,
       reason: 'WhatsApp label exceeded its line at $size @${scale}x',
+    );
+  }
+  if (assertCompletionVisible) {
+    expect(mapTitle.found, isTrue, reason: 'map title must render');
+    expect(completion.found, isTrue, reason: 'completion action must render');
+    expect(mapTitle.clipped, isFalse, reason: 'map title must stay readable');
+    expect(
+      mapTitle.rect!.bottom,
+      lessThan(completion.rect!.top),
+      reason: 'map title must not be clipped by the fixed action bar',
+    );
+    expect(
+      completion.rect!.bottom,
+      lessThanOrEqualTo(size.height),
+      reason: 'completion action must stay in the 320dp viewport',
     );
   }
 }
@@ -362,6 +391,52 @@ void main() {
       cash: true,
     );
   });
+
+  testWidgets(
+    '320x568 ar 2x, in-trip actions and sharing prompt stay visible',
+    (tester) async {
+      await _case(
+        tester,
+        'captain_delivery_320x568_ar_2x_in_trip',
+        size: const Size(320, 568),
+        scale: 2.0,
+        status: 'inTrip',
+        assertContactLabels: false,
+        assertCompletionVisible: true,
+        goldenFile: 'goldens/captain_delivery_detail_320_ar_2x.png',
+      );
+    },
+  );
+
+  testWidgets(
+    'share prompt body can scroll clear of the fixed completion CTA',
+    (tester) async {
+      await _case(
+        tester,
+        'captain_delivery_320x568_ar_2x_share_clearance',
+        size: const Size(320, 568),
+        scale: 2.0,
+        status: 'inTrip',
+        assertContactLabels: false,
+        assertCompletionVisible: true,
+      );
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(DriverDeliveryDetailPage)),
+      );
+      await tester.ensureVisible(find.text(l10n.captainPhoneShareBody));
+      await tester.pumpAndSettle();
+      final body = _label(tester, l10n.captainPhoneShareBody);
+      final completion = _label(tester, l10n.completeDelivery);
+      expect(body.found, isTrue);
+      expect(body.rect!.bottom, lessThan(completion.rect!.top));
+      await expectLater(
+        find.byKey(const ValueKey('shot')),
+        matchesGoldenFile(
+          'goldens/captain_delivery_detail_320_ar_2x_share_scrolled.png',
+        ),
+      );
+    },
+  );
 
   testWidgets('390x844 ar 1x - what a normal phone shows', (tester) async {
     await _case(

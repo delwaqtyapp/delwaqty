@@ -307,9 +307,9 @@ class _DrawerHeader extends StatelessWidget {
                         Flexible(
                           child: _Badge(
                             label: l10n.onlineBadge,
-                            color: AppColors.memberStatusChipSuccessTextLight,
+                            color: AppColors.statusChipSuccessTextLight,
                             backgroundColor:
-                                AppColors.memberStatusChipSuccessFillLight,
+                                AppColors.statusChipSuccessFillLight,
                           ),
                         ),
                       ],
@@ -370,31 +370,31 @@ typedef _BadgeColors = ({Color foreground, Color background});
 _BadgeColors _accountStatusBadgeColors(String status, {required bool dark}) =>
     switch (status) {
       'active' => _statusBadgeColors(
-        textLight: AppColors.memberStatusChipSuccessTextLight,
-        fillLight: AppColors.memberStatusChipSuccessFillLight,
-        textDark: AppColors.memberStatusChipSuccessTextDark,
-        fillDark: AppColors.memberStatusChipSuccessFillDark,
+        textLight: AppColors.statusChipSuccessTextLight,
+        fillLight: AppColors.statusChipSuccessFillLight,
+        textDark: AppColors.statusChipSuccessTextDark,
+        fillDark: AppColors.statusChipSuccessFillDark,
         dark: dark,
       ),
       'restricted' => _statusBadgeColors(
-        textLight: AppColors.memberStatusChipWarningTextLight,
-        fillLight: AppColors.memberStatusChipWarningFillLight,
-        textDark: AppColors.memberStatusChipWarningTextDark,
-        fillDark: AppColors.memberStatusChipWarningFillDark,
+        textLight: AppColors.statusChipWarningTextLight,
+        fillLight: AppColors.statusChipWarningFillLight,
+        textDark: AppColors.statusChipWarningTextDark,
+        fillDark: AppColors.statusChipWarningFillDark,
         dark: dark,
       ),
       'suspended' || 'banned' => _statusBadgeColors(
-        textLight: AppColors.memberStatusChipErrorTextLight,
-        fillLight: AppColors.memberStatusChipErrorFillLight,
-        textDark: AppColors.memberStatusChipErrorTextDark,
-        fillDark: AppColors.memberStatusChipErrorFillDark,
+        textLight: AppColors.statusChipErrorTextLight,
+        fillLight: AppColors.statusChipErrorFillLight,
+        textDark: AppColors.statusChipErrorTextDark,
+        fillDark: AppColors.statusChipErrorFillDark,
         dark: dark,
       ),
       _ => _statusBadgeColors(
-        textLight: AppColors.memberStatusChipNeutralTextLight,
-        fillLight: AppColors.memberStatusChipNeutralFillLight,
-        textDark: AppColors.memberStatusChipNeutralTextDark,
-        fillDark: AppColors.memberStatusChipNeutralFillDark,
+        textLight: AppColors.statusChipNeutralTextLight,
+        fillLight: AppColors.statusChipNeutralFillLight,
+        textDark: AppColors.statusChipNeutralTextDark,
+        fillDark: AppColors.statusChipNeutralFillDark,
         dark: dark,
       ),
     };
@@ -3855,7 +3855,11 @@ class MemberPermissionChip extends StatelessWidget {
       fill = enabled
           ? solid
           : memberChipGrantedFill(
-              Color.lerp(solid, AppColors.memberChipDisabledGrey, 0.3)!,
+              Color.lerp(
+                solid,
+                AppColors.memberPermissionChipDisabledTint,
+                0.3,
+              )!,
             );
       labelColor = Colors.white;
       side = enabled

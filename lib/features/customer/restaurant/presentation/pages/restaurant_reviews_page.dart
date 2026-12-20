@@ -228,10 +228,20 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
                 );
               },
               loading: () => const RestaurantReviewsSkeleton(),
+              // Same rule as the offers page: a failed read is a retry, not a
+              // dead end. The summary strip above keeps its blank - the list
+              // below it carries the action, and a retry that reloads the list
+              // reloads the summary with it.
               error: (_, _) => Center(
                 child: ErrorState(
                   art: GenieKind.error,
                   message: l10n.errorLoading,
+                  onRetry: () {
+                    ref.invalidate(
+                      restaurantReviewsProvider(widget.merchantId),
+                    );
+                    ref.invalidate(_summaryProvider(widget.merchantId));
+                  },
                 ),
               ),
             ),

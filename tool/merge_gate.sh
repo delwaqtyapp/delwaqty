@@ -1713,6 +1713,22 @@ PRODUCED BY: |" 2)" \
     failn=$((failn+1)); echo "FAIL  zctx9 a fixture baseline's own context was not required: $(printf '%s' "$out9" | tr '\n' ' ')"
   fi
   rm -rf "$sb2"
+  # zm1-zm2: a mutant name that is not a mutant. The suite reports a clean run either way, so a typo
+  # used to run the baseline silently, and in a --pr run it printed "MUTANT <typo> active" while no
+  # rule of that name existed. Both cases check the refusal text and not only the exit code, because
+  # an unreadable baseline also exits 2 and a case that reads the code alone would go green for it.
+  zm1=$(bash "${BASH_SOURCE[0]}" --print-mutant --mutant=no_securty 2>&1); zm1rc=$?
+  if [ "$zm1rc" = 2 ] && grep -qF 'is not a mutant this harness knows' <<<"$zm1" && grep -qF 'no_securty' <<<"$zm1"; then
+    pass=$((pass+1)); echo "PASS  zm1 a mutant name this harness does not know is refused, naming the value"
+  else
+    failn=$((failn+1)); echo "FAIL  zm1 an unknown mutant name was not refused (exit $zm1rc): $(printf '%s' "$zm1" | head -1)"
+  fi
+  zm2=$(bash "${BASH_SOURCE[0]}" --print-mutant --mutant= 2>&1); zm2rc=$?
+  if [ "$zm2rc" = 2 ] && grep -qF 'is not a mutant this harness knows' <<<"$zm2"; then
+    pass=$((pass+1)); echo "PASS  zm2 an empty --mutant= is refused rather than read as none"
+  else
+    failn=$((failn+1)); echo "FAIL  zm2 an empty --mutant= was accepted as the baseline (exit $zm2rc)"
+  fi
   rm -rf "$tmp"
   # zc1-zc4: the workflow's fallback step. zc1 is the false failure measured on 2026-12-11 at
   # 8466a031: a superseded comment run is cancelled, its gate step has no 'success' outcome, and the

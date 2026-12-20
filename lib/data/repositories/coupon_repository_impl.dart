@@ -1,4 +1,5 @@
 import 'package:delwaqty/core/errors/exceptions.dart';
+import 'package:delwaqty/core/net/read_timeout.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_coupon_data_source.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/coupon.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/coupon_repository.dart';
@@ -10,7 +11,9 @@ class CouponRepositoryImpl implements CouponRepository {
   @override
   Future<List<Coupon>> getAvailableCoupons() async {
     try {
-      return await _dataSource.getAvailableCoupons();
+      return await _dataSource.getAvailableCoupons().withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -19,7 +22,9 @@ class CouponRepositoryImpl implements CouponRepository {
   @override
   Future<Coupon?> getCouponByCode(String code) async {
     try {
-      return await _dataSource.getCouponByCode(code);
+      return await _dataSource.getCouponByCode(code).withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -28,7 +33,11 @@ class CouponRepositoryImpl implements CouponRepository {
   @override
   Future<Coupon?> validateCoupon(String code, double orderTotal) async {
     try {
-      return await _dataSource.validateCoupon(code, orderTotal);
+      return await _dataSource
+          .validateCoupon(code, orderTotal)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -55,7 +64,11 @@ class CouponRepositoryImpl implements CouponRepository {
   @override
   Future<List<Coupon>> getMerchantCoupons(String merchantId) async {
     try {
-      return await _dataSource.getMerchantCoupons(merchantId);
+      return await _dataSource
+          .getMerchantCoupons(merchantId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -64,10 +77,17 @@ class CouponRepositoryImpl implements CouponRepository {
   @override
   Future<CouponStatus> getCouponStatus(String code) async {
     try {
-      final coupon = await _dataSource.getCouponByCode(code);
+      // The status itself is derived locally from the coupon this method has
+      // already read; only the read above touches the network, so only it
+      // carries the bound.
+      final coupon = await _dataSource
+          .getCouponByCode(code)
+          .withCustomerReadTimeout();
       if (coupon == null)
         throw const ServerException(message: 'Coupon not found');
       return _dataSource.getCouponStatus(coupon);
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }

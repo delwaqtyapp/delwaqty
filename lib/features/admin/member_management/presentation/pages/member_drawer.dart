@@ -21,6 +21,7 @@ import 'package:delwaqty/features/admin/member_management/presentation/widgets/e
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/permission_denials_section.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/permission_reach_section.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/verified_badge_section.dart';
+import 'package:delwaqty/features/_shared/admin_registered_value_labels.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
@@ -169,25 +170,30 @@ class _DrawerHeader extends StatelessWidget {
     final accountStatus = basic['account_status'] as String? ?? 'active';
     final verificationStatus =
         basic['verification_status'] as String? ?? 'unverified';
+    final roleLabel = AdminRegisteredValueLabels.label(
+      AdminRegisteredValueLabels.userRoles(l10n),
+      role,
+    );
+    final verificationStatusLabel =
+        AdminRegisteredValueLabels.userVerificationStatusLabel(
+          l10n,
+          verificationStatus,
+        );
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accountBadgeColors = _accountStatusBadgeColors(
+      accountStatus,
+      dark: isDark,
+    );
+    final verificationBadgeColors = _userVerificationBadgeColors(
+      verificationStatus,
+      dark: isDark,
+    );
+    final statusColor = accountBadgeColors.foreground;
+    final badgeRowHeight = MediaQuery.textScalerOf(context).scale(11) * 1.4 + 6;
     final avatarUrl = basic['avatar_url'] as String?;
     final isOnline = basic['is_online'] as bool? ?? false;
     final lastSeenAt = basic['last_seen_at'] as String?;
     final regionLabel = region['hierarchical_label'] as String?;
-
-    final statusColor = switch (accountStatus) {
-      'active' => Colors.green,
-      'restricted' => Colors.orange,
-      'suspended' => Colors.red,
-      'banned' => Colors.red.shade900,
-      _ => Colors.grey,
-    };
-
-    final verificationColor = switch (verificationStatus) {
-      'verified' => Colors.green,
-      'pending' => Colors.orange,
-      'rejected' => Colors.red,
-      _ => Colors.grey,
-    };
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -251,16 +257,66 @@ class _DrawerHeader extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              _Badge(label: role, color: cs.primaryForeground),
-              _Badge(label: accountStatus, color: statusColor),
-              _Badge(label: verificationStatus, color: verificationColor),
-              if (isOnline)
-                _Badge(label: l10n.onlineBadge, color: Colors.green),
-            ],
+          // Keep the badges in two single-line slots. Locale-dependent labels
+          // can wrap across rows, but their text length will not move the
+          // content below the header up or down.
+          SizedBox(
+            key: const ValueKey('member-drawer-badge-block'),
+            height: badgeRowHeight * 2 + 6,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  height: badgeRowHeight,
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: _Badge(
+                          label: roleLabel,
+                          color: cs.primaryForeground,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: _Badge(
+                          label: AdminRegisteredValueLabels.label(
+                            AdminRegisteredValueLabels.accountStatuses(l10n),
+                            accountStatus,
+                          ),
+                          color: accountBadgeColors.foreground,
+                          backgroundColor: accountBadgeColors.background,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  height: badgeRowHeight,
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: _Badge(
+                          label: verificationStatusLabel,
+                          color: verificationBadgeColors.foreground,
+                          backgroundColor: verificationBadgeColors.background,
+                        ),
+                      ),
+                      if (isOnline) ...[
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: _Badge(
+                            label: l10n.onlineBadge,
+                            color: const Color(0xFF1B5E20),
+                            backgroundColor: const Color(0xFFE8F5E9),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           if (regionLabel != null && regionLabel.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -308,26 +364,93 @@ class _DrawerHeader extends StatelessWidget {
   }
 }
 
+typedef _BadgeColors = ({Color foreground, Color background});
+
+_BadgeColors _accountStatusBadgeColors(String status, {required bool dark}) =>
+    switch (status) {
+      'active' =>
+        dark
+            ? (
+                foreground: const Color(0xFFA5D6A7),
+                background: const Color(0xFF1B5E20),
+              )
+            : (
+                foreground: const Color(0xFF1B5E20),
+                background: const Color(0xFFE8F5E9),
+              ),
+      'restricted' =>
+        dark
+            ? (
+                foreground: const Color(0xFFFFD180),
+                background: const Color(0xFF8D2D00),
+              )
+            : (
+                foreground: const Color(0xFF8D2D00),
+                background: const Color(0xFFFFF3E0),
+              ),
+      'suspended' || 'banned' =>
+        dark
+            ? (
+                foreground: const Color(0xFFEF9A9A),
+                background: const Color(0xFF7F0000),
+              )
+            : (
+                foreground: const Color(0xFFB71C1C),
+                background: const Color(0xFFFFEBEE),
+              ),
+      _ =>
+        dark
+            ? (
+                foreground: const Color(0xFFE0E0E0),
+                background: const Color(0xFF424242),
+              )
+            : (
+                foreground: const Color(0xFF424242),
+                background: const Color(0xFFEEEEEE),
+              ),
+    };
+
+_BadgeColors _userVerificationBadgeColors(
+  String status, {
+  required bool dark,
+}) => switch (status) {
+  'approved' => _accountStatusBadgeColors('active', dark: dark),
+  'pending' => _accountStatusBadgeColors('restricted', dark: dark),
+  'rejected' => _accountStatusBadgeColors('rejected', dark: dark),
+  _ => _accountStatusBadgeColors('unverified', dark: dark),
+};
+
 class _Badge extends StatelessWidget {
-  const _Badge({required this.label, required this.color});
+  const _Badge({
+    required this.label,
+    required this.color,
+    this.backgroundColor,
+  });
 
   final String label;
   final Color color;
+  final Color? backgroundColor;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontWeight: FontWeight.w600,
-          fontSize: 11,
+    return Tooltip(
+      message: label,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: backgroundColor ?? color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: color,
+            fontWeight: FontWeight.w600,
+            fontSize: 11,
+          ),
         ),
       ),
     );
@@ -400,7 +523,15 @@ class _IdentitySection extends StatelessWidget {
     final tradeLicenseUrl = basic['trade_license_url'] as String?;
     final drivingLicenseUrl = basic['driving_license_url'] as String?;
     final userType = basic['user_type'] as String? ?? '-';
+    final userTypeLabel = AdminRegisteredValueLabels.label(
+      AdminRegisteredValueLabels.verificationUserTypes(l10n),
+      userType,
+    );
     final role = basic['role'] as String? ?? '-';
+    final roleLabel = AdminRegisteredValueLabels.label(
+      AdminRegisteredValueLabels.userRoles(l10n),
+      role,
+    );
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -436,8 +567,8 @@ class _IdentitySection extends StatelessWidget {
             value: dob,
             icon: Icons.cake_outlined,
           ),
-          _InfoTile(label: l10n.role, value: role),
-          _InfoTile(label: l10n.userTypeLabel, value: userType),
+          _InfoTile(label: l10n.role, value: roleLabel),
+          _InfoTile(label: l10n.userTypeLabel, value: userTypeLabel),
           _InfoTile(label: l10n.avatarUrl, value: avatarUrl),
           if (idCardUrl != null)
             _InfoTile(
@@ -510,6 +641,10 @@ class _VerificationSection extends ConsumerWidget {
                 );
               }
               final status = attempt['status'] as String? ?? 'pending';
+              final statusLabel = AdminRegisteredValueLabels.label(
+                AdminRegisteredValueLabels.attemptVerificationStatuses(l10n),
+                status,
+              );
               final attemptsCount =
                   (attempt['attempts_count'] as num?)?.toInt() ?? 0;
               final rejectionReason = attempt['rejection_reason'] as String?;
@@ -518,7 +653,7 @@ class _VerificationSection extends ConsumerWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _InfoTile(label: l10n.status, value: status),
+                  _InfoTile(label: l10n.status, value: statusLabel),
                   _InfoTile(
                     label: l10n.attempts,
                     value: attemptsCount.toString(),

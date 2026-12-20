@@ -21,6 +21,33 @@ import '../../../helpers/golden_harness.dart';
 /// the lookup as "not the owner", so the card never appeared there. That is how
 /// it shipped reading one word per line at 320 dp and text scale 2, which is the
 /// width this drawer actually gets. Pinning the state here keeps it readable.
+void _expectBadgeContrast(WidgetTester tester, String label) {
+  final textFinder = find.text(label);
+  expect(textFinder, findsOneWidget);
+  final text = tester.widget<Text>(textFinder);
+  final badge = tester.widget<Container>(
+    find.ancestor(of: textFinder, matching: find.byType(Container)).first,
+  );
+  final background = (badge.decoration! as BoxDecoration).color!;
+  expect(
+    _contrastRatio(text.style!.color!, background),
+    greaterThanOrEqualTo(4.5),
+    reason: 'Badge label "$label" must meet 4.5:1 contrast',
+  );
+}
+
+double _contrastRatio(Color foreground, Color background) {
+  final foregroundLuminance = foreground.computeLuminance();
+  final backgroundLuminance = background.computeLuminance();
+  final lighter = foregroundLuminance > backgroundLuminance
+      ? foregroundLuminance
+      : backgroundLuminance;
+  final darker = foregroundLuminance > backgroundLuminance
+      ? backgroundLuminance
+      : foregroundLuminance;
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 void main() {
   setUpAll(() async {
     await loadGoldenFonts(
@@ -134,6 +161,19 @@ void main() {
       // The card has to be there at all: a missing card would otherwise only
       // show up as a pixel difference, with no clue which way it went.
       expect(find.byIcon(Icons.error_outline), findsWidgets);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(MemberDrawer)),
+      );
+      _expectBadgeContrast(tester, l10n.active);
+      _expectBadgeContrast(tester, l10n.unverified);
+      expect(find.text(l10n.customer), findsOneWidget);
+      final badgeBlock = tester.getSize(
+        find.byKey(const ValueKey('member-drawer-badge-block')),
+      );
+      final textScale = MediaQuery.textScalerOf(
+        tester.element(find.byType(MemberDrawer)),
+      ).scale(11);
+      expect(badgeBlock.height, closeTo((textScale * 1.4 + 6) * 2 + 6, 0.01));
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile(

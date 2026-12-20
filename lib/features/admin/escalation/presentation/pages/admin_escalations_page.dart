@@ -8,6 +8,7 @@ import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/features/_shared/admin_registered_value_labels.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 
 class AdminEscalationsPage extends ConsumerStatefulWidget {
@@ -83,14 +84,11 @@ class _EscalationTile extends StatelessWidget {
     }
   }
 
-  String _entityTypeLabel(String type, AppLocalizations l10n) {
-    switch (type) {
-      case 'complaint':
-        return l10n.complaint;
-      default:
-        return type;
-    }
-  }
+  String _entityTypeLabel(String type, AppLocalizations l10n) =>
+      AdminRegisteredValueLabels.label(
+        AdminRegisteredValueLabels.escalationEntityTypes(l10n),
+        type,
+      );
 
   @override
   Widget build(BuildContext context) {

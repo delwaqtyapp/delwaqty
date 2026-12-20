@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:delwaqty/core/errors/commission_rate_reporting.dart';
+import 'package:delwaqty/core/net/read_timeout.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
@@ -20,7 +21,8 @@ class ServiceBookingRepositoryImpl implements ServiceBookingRepository {
         .from('service_categories')
         .select()
         .eq('is_active', true)
-        .order('name_en');
+        .order('name_en')
+        .withCustomerReadTimeout();
     return (response as List)
         .map((json) => ServiceCategory.fromJson(json))
         .toList();
@@ -44,7 +46,8 @@ class ServiceBookingRepositoryImpl implements ServiceBookingRepository {
     }
     final response = await query
         .eq('is_available', true)
-        .order('rating', ascending: false);
+        .order('rating', ascending: false)
+        .withCustomerReadTimeout();
     // Honest catalog: never substitute other categories or re-stamp
     // category_type. An empty list renders the no-providers empty state.
     return (response as List)
@@ -58,7 +61,8 @@ class ServiceBookingRepositoryImpl implements ServiceBookingRepository {
         .from('service_providers_with_effective_pricing')
         .select()
         .eq('id', id)
-        .maybeSingle();
+        .maybeSingle()
+        .withCustomerReadTimeout();
     if (response == null) return null;
     return ServiceProvider.fromJson(response);
   }
@@ -69,7 +73,9 @@ class ServiceBookingRepositoryImpl implements ServiceBookingRepository {
     if (userId != null) {
       query = query.eq('user_id', userId);
     }
-    final response = await query.order('created_at', ascending: false);
+    final response = await query
+        .order('created_at', ascending: false)
+        .withCustomerReadTimeout();
     return (response as List)
         .map((json) => ServiceBooking.fromJson(json))
         .toList();
@@ -81,7 +87,8 @@ class ServiceBookingRepositoryImpl implements ServiceBookingRepository {
         .from('service_bookings')
         .select()
         .eq('id', id)
-        .maybeSingle();
+        .maybeSingle()
+        .withCustomerReadTimeout();
     if (response == null) return null;
     return ServiceBooking.fromJson(response);
   }

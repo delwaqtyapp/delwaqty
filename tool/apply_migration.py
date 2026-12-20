@@ -879,7 +879,8 @@ def build_batch(migration):
         "    INTO v_hw FROM %(ledger)s WHERE version ~ '^[0-9]';\n"
         "  IF v_hw >= %(digits)d THEN\n"
         "    RAISE EXCEPTION 'refused: version %% is at or below the registry "
-        "high-water %%', %(v)s, v_hw;\n"
+        "high-water %% and was not applied; re-cut it above the high-water "
+        "before applying', %(v)s, v_hw;\n"
         "  END IF;\n"
         "END\n"
         "%(t)s;\n"
@@ -973,7 +974,8 @@ def plan(transport, migrations):
                       % (name or migration.name,
                          " with different text" if md5 and md5 != migration.md5 else ""))
         elif migration.digits <= hw:
-            reason = "at or below the registry high-water %d" % hw
+            reason = ("at or below the registry high-water %d - not applied; "
+                      "re-cut it above the high-water before applying" % hw)
         decisions.append((migration, reason))
     return hw, decisions
 
@@ -1664,6 +1666,24 @@ def self_test():
          "'878'" in batch and "'878_probe'" in batch)
     case("the batch records the file text", "ARRAY[$migration_body_878$SELECT 1;$migration_body_878$]" in batch)
     case("the guard refuses at or below high-water", "high-water" in batch)
+    # The remedy, not only the rule: a refusal an author reads has to say what to do
+    # about it. Both sites carry it, because either can be the one that fires.
+    case("the guard names the remedy, not only the rule",
+         "high-water" in batch and "re-cut" in batch)
+
+    class StubTransport:
+        """Enough transport for plan(): a high-water and nothing recorded."""
+        def rows(self, sql):
+            if sql is HIGH_WATER_SQL:
+                return [("1405",)]
+            return []
+
+    probe = tmp / "1303_probe.sql"
+    probe.write_text("SELECT 1;\n", encoding="utf-8")
+    _, decisions = plan(StubTransport(), [Migration(probe)])
+    reason = decisions[0][1]
+    case("the plan reason names the remedy, not only the rule",
+         reason is not None and "high-water" in reason and "re-cut" in reason)
     case("the guard refuses an already recorded version", "already recorded" in batch)
 
     # A tag that collides with the file is escaped rather than trusted.

@@ -39,6 +39,7 @@ Every rule below names the check that fails when it is broken. Where no such che
 | R14 | A verdict's approval identity is asserted by the comment, not verified by anything. | **NOT ENFORCED, and no check is possible in this tree while every lane posts from one GitHub account.** The gate reads `APPROVED BY` and `PRODUCED BY` as text and checks the lane name against `tool/lanes.txt`; it cannot check who wrote it, so any lane can write another lane's name. A GATE PASS means the comments at this head name two distinct registered lanes, neither of them the producing lane (money/tool paths also require the security lane), and it does not mean two different lanes signed. See the note at the top of `tool/merge_gate.sh`. |
 | R15 | A pull request closed without merging states why and names its successor, in the close comment. | **NOT ENFORCED by a check: the close comment is the record.** #1586 was closed on 2026-12-10 with two GO verdicts as its last comments and no reason given, and its content survived only because someone found it inside another pull request by reading the file. |
 | R16 | A commit sha proves the identity of a commit; a tree sha proves the identity of a state, and only the tree sha survives a replay. | **NOT ENFORCED by a check: it is a rule about what evidence proves.** A commit sha hashes the committer identity and the timestamp as well as the tree, so the same change replayed by another identity is a different commit. When the question is "is this the same state", compare tree shas. |
+| R17 | A migration that has been applied is never edited; a delivered version is superseded, never swapped. | **NOT ENFORCED by a check.** The applier cannot see history, and the registry stores statement text for only some of its rows, so nothing detects an in-place edit; the keeper's ledger and the reviewer are what enforce it. The reason it is a rule: the registry records what ran, and a file edited underneath it makes the record disagree with the tree - the same defect as a test that passes on a changed body. **One exception, closed and enumerated:** an applied file may be edited in place to remove a credential, or a personal identifier that should not be public, and for nothing else - not a typo, not a comment that reads badly, not a number that is wrong. Five conditions: (a) every changed line is a comment, or a string literal whose value is the secret; (b) the file's shipped behaviour is unchanged, the commit says so, and the ledger row carries the measurement that shows it rather than the assertion; (c) the ledger records the edit with its date, reason, measurement and residue, and says why this identifier is one that should not be public; (d) no route removes the secret without editing the applied file - a condition about a file on master, because a later migration cannot unsay what an earlier one printed; an applied file that never reached master is not covered by this exception at all, since its branch can be dropped or amended and neither of those edits an applied file; (e) if a body-identity pin covers a body whose text changes, it is re-measured on the chain build and the ledger row names the pin and the run. **The edit is exposure reduction in the tree, not revocation:** a live credential is published the moment it lands, the only remedy is rotation, and rotation is main's call - no lane does it on its own. The list is closed and a new member needs a named decision. |
 
 ### The money list, in full
 
@@ -151,9 +152,62 @@ copy of the source with a verdict attached.**
   A test that fails on a comment trains everyone to edit the test, and the edit is always to the
   expected value, which is how a real regression gets waved through.
 
+### R17 in full
+
+**A migration that has been applied is a published fact. You can add to the record; you cannot rewrite it.**
+
+- **Why it is not merely tidy.** The registry records what ran. A file edited after it ran makes the tree
+  disagree with the record, and the disagreement is invisible in exactly the case that matters - the one
+  where somebody is trying to establish what production actually carries. It is the same defect as a test
+  that passes on a changed body: the artifact still looks right.
+- **The one exception, and it is closed.** An applied file may be edited in place to remove a credential, or
+  a personal identifier that should not be public. Nothing else is on this list - not a typo, not a comment
+  that reads badly, not a number that is wrong. Five conditions: (a) every changed line is a comment, or a
+  string literal whose value is the secret; (b) the shipped behaviour is unchanged, the commit says so, and the
+  ledger row carries the measurement that shows it rather than the assertion; (c) the ledger records the edit
+  with its date, reason, measurement and residue, and says why this identifier is one that should not be
+  public; (d) no route removes the secret without editing the applied file; (e) if a body-identity pin covers a
+  body whose text changes, it is re-measured on the chain build and the ledger row names the pin and the run.
+- **What the edit buys, and what it does not.** It buys the tree. A credential in a public repository is
+  published the moment it lands, and the only remedy for that is rotation - which main does, and which no lane
+  does on its own. A reader who treats redaction as revocation will redact a token, call it handled, and leave
+  it live. That is why the exception removes an exposure from the tree and never closes it.
+- **What the diff proves, and what it does not.** It proves every changed line is a comment. It does not prove
+  the installed body did not move: a comment inside a dollar-quoted body is a comment in the file and part of
+  `prosrc` in the database. For 749 the body did move, by comments. Those are two separate claims and a row
+  that makes only the first is not making the second.
+- **Why (d) is scoped to master.** A later migration cannot unsay what an earlier one printed, so for a file
+  on master there is no route that removes the secret without editing it. An applied file that never reached
+  master is a different case and is not covered by this exception at all: its branch can be dropped, or the
+  commit amended on that branch, and neither of those edits an applied file. A lane in that position drops or
+  amends the branch, and the ledger records that the secret was published on the branch and is gone.
+- **Why (e) exists, and why it is cheap.** A comment-only edit can still move what the chain installs, so the
+  first question after such an edit is whether anything pins the body it moved. The check is one grep over the
+  files that take a body digest, and the answer belongs in the ledger row rather than in someone's memory.
+- **The first member, and why it is one.** `supabase/migrations/749_settlement_fix.sql` was edited on master on
+  2026-12-19 (e010aa263, through #2005) to remove real WhatsApp message ids from its comments. The measurement,
+  not the assertion: 13 insertions, 11 deletions, and zero changed lines that are not comments. Why a message id
+  is a personal identifier that should not be public: a wamid addresses one specific message on Meta's platform,
+  so publishing it exposes who was writing to whom and when - the thing the id exists to keep private. The
+  alternative - revert and re-emit the affected bodies in a new migration - was rejected because reverting
+  re-publishes real message ids in a public repository; that trade, a documented divergence for a privacy
+  exposure, is the wrong way round. Condition (e): no test in the tree pins a 749 body by digest - every file
+  taking `md5(pg_get_functiondef(...))` or `md5(prosrc)` names no 749 function - so there is nothing to
+  re-measure, and the ledger row says so rather than leaving it to be assumed.
+- **What it leaves behind, and why that is defensible.** One real wamid stays in `v_r1`, because `v_r1` is
+  passed to `replace()` and becomes the installed function's prosrc; removing it would change what 749 ships.
+  It is defensible for three reasons, and they have to be said together: the id addresses the user's own
+  number, not a customer's; a wamid is an identifier rather than a credential, so there is nothing to rotate;
+  and the same id is in public history at e010aa263's parent, so a tree edit cannot unpublish it. A privacy fix
+  that leaves a real id behind and does not say all three is the defect, not the id.
+- **What it costs.** A chain rebuild now yields prosrc for the affected functions that differs from
+  production's installed bodies by comments. Any body-identity pin over a 749 function must be measured on
+  the chain build, and anyone comparing production's 749 bodies to the tree will see a difference that is not
+  drift.
+
 ### The honest state of this table
 
-R7 is checked for the refusal half: every code `pos_create_sale` raises is enumerated from its own body and exercised, and none of them leaves a row behind. What is not checked is the clearing half - that a clearing path exists and is reachable from the app - and the payments clause of (b) waits on #1256. R5 has none and will not get one - its substitute is the discipline in its row. R4 has a check only where a file is read by path. R6's check covers the applier only: a hand-run psql in production leaves no trace this repository can check. R3's check is a merge gate that lives outside this repository. R1 and R2 are written and tested but not merged. R8's rule text in this table is a reconstruction and its tests are in #1252, unmerged. R9 has no check: the reviewer is what enforces it, and a wrong non-zero total is outside what a runner can see. R10 is the zero case, and that one is checked. R11 fixes nothing today and says so in its own entry. R12 is checked for the two shapes a file can be read for, a pin beside a clock and a pin written into a window key, and not for whether the pinned value meets a clock inside a function: the files that trip the first shape are baselined with what each pin is for, the second has no baseline, and the check prints both counts rather than this paragraph carrying a number. R13 is checked for the two shapes it can read for, an md5 of a source object and a policy's qual text; the substring and constraint-list shapes are counted and printed rather than failed, because the fix is a decision about live tests. R14 has no check and cannot get one from this repository: it is a limit of the mechanism, stated so that a green gate is not read as two signatures. R15 is enforced by whoever closes a pull request, not by a runner. R16 is a rule about what evidence proves, and the evidence is a tree sha. One thing outside this table is recorded here because a reader of the state will look here and not in the code: R3's row above still describes a `--carry-from` refusal at exit 12, and the current `tool/merge_gate.sh` contains no carry path and no exit 12 - that part of the row is stale, is not corrected by this change, and should not be read as the gate's present behaviour. Those are the gaps, named rather than implied.
+R7 is checked for the refusal half: every code `pos_create_sale` raises is enumerated from its own body and exercised, and none of them leaves a row behind. What is not checked is the clearing half - that a clearing path exists and is reachable from the app - and the payments clause of (b) waits on #1256. R5 has none and will not get one - its substitute is the discipline in its row. R4 has a check only where a file is read by path. R6's check covers the applier only: a hand-run psql in production leaves no trace this repository can check. R3's check is a merge gate that lives outside this repository. R1 and R2 are written and tested but not merged. R8's rule text in this table is a reconstruction and its tests are in #1252, unmerged. R9 has no check: the reviewer is what enforces it, and a wrong non-zero total is outside what a runner can see. R10 is the zero case, and that one is checked. R11 fixes nothing today and says so in its own entry. R12 is checked for the two shapes a file can be read for, a pin beside a clock and a pin written into a window key, and not for whether the pinned value meets a clock inside a function: the files that trip the first shape are baselined with what each pin is for, the second has no baseline, and the check prints both counts rather than this paragraph carrying a number. R13 is checked for the two shapes it can read for, an md5 of a source object and a policy's qual text; the substring and constraint-list shapes are counted and printed rather than failed, because the fix is a decision about live tests. R17 has no check either: an in-place edit to an applied file is invisible to a runner that reads one tree, so the ledger and the reviewer are what enforce it. R14 has no check and cannot get one from this repository: it is a limit of the mechanism, stated so that a green gate is not read as two signatures. R15 is enforced by whoever closes a pull request, not by a runner. R16 is a rule about what evidence proves, and the evidence is a tree sha. One thing outside this table is recorded here because a reader of the state will look here and not in the code: R3's row above still describes a `--carry-from` refusal at exit 12, and the current `tool/merge_gate.sh` contains no carry path and no exit 12 - that part of the row is stale, is not corrected by this change, and should not be read as the gate's present behaviour. Those are the gaps, named rather than implied.
 
 ---
 

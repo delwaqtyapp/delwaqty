@@ -56,7 +56,11 @@ class ReviewRepositoryImpl implements ReviewRepository {
   @override
   Future<bool> hasDeliveredOrderForMerchant(String merchantId) async {
     try {
-      return await _dataSource.hasDeliveredOrderForMerchant(merchantId);
+      return await _dataSource
+          .hasDeliveredOrderForMerchant(merchantId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -65,7 +69,11 @@ class ReviewRepositoryImpl implements ReviewRepository {
   @override
   Future<bool> hasOrderlessMerchantReview(String merchantId) async {
     try {
-      return await _dataSource.hasOrderlessMerchantReview(merchantId);
+      return await _dataSource
+          .hasOrderlessMerchantReview(merchantId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }

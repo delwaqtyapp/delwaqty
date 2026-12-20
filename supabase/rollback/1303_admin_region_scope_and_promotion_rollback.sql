@@ -313,58 +313,58 @@ $post_assign$;
 
 -- ── The promotion RPC's caller goes back to the three-argument call ──────────
 --
--- The forward file re-emitted `_legacy_admin_promote_and_configure_member` to
--- call the four-argument `assign_admin_role`. This file drops that signature and
--- restores the three-argument one, so the wrapper has to go back with it: a
--- rollback that leaves the four-argument call behind restores a function that
--- cannot resolve, which is the same defect in the other direction. The body
--- below is the 554 text verbatim, positional call included, because that is the
--- pre-state this rollback is defined as returning to.
-CREATE OR REPLACE FUNCTION public._legacy_admin_promote_and_configure_member(p_member_id uuid, p_role text, p_region_id uuid DEFAULT NULL::uuid, p_permissions text[] DEFAULT NULL::text[])
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+-- The forward file patches `_legacy_admin_promote_and_configure_member` in
+-- place to call the four-argument `assign_admin_role`, and this file drops that
+-- signature, so the wrapper has to go back with it: a rollback that leaves the
+-- four-argument call behind restores a function that cannot resolve, which is
+-- the same defect in the other direction.
+--
+-- It goes back in place, for the same reason the forward file does not re-emit
+-- 554's text: the live body also carries 603 H6's region scoping of the grant
+-- block, and writing 554's text here would roll 603 back as a side effect of
+-- rolling 1303 back. A rollback that quietly drops a control that predates the
+-- file it is undoing is worse than no rollback. So this replaces the one call
+-- and refuses if the scoping is not there before or after.
+DO $r1303_named_call$
 DECLARE
-  v_perm text;
+  v_oid oid := to_regprocedure('public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])');
+  v_def text;
+  v_clean text;
+  v_before text;
 BEGIN
-  IF NOT public._is_country_admin_uid(auth.uid()) THEN
-    RAISE EXCEPTION 'Not authorized';
+  IF v_oid IS NULL THEN
+    RAISE EXCEPTION 'ROLLBACK_1303: _legacy_admin_promote_and_configure_member is missing';
+  END IF;
+  v_def := pg_get_functiondef(v_oid);
+  v_clean := regexp_replace(regexp_replace(v_def, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
+
+  IF position('region_id IS NOT DISTINCT FROM p_region_id' in v_clean) = 0
+     OR position('granted_by, region_id' in v_clean) = 0 THEN
+    RAISE EXCEPTION 'ROLLBACK_1303: the live promote body does not carry 603 H6''s region scoping, so rewriting it would carry the loss forward: %', left(v_clean, 400);
   END IF;
 
-  PERFORM public.assign_admin_role(p_member_id::text, p_role, 'Configured from Member Operations Center');
-
-  IF p_region_id IS NOT NULL AND p_role NOT IN ('customer', 'driver', 'merchant', 'provider', 'delivery') THEN
-    PERFORM public.admin_assign_region_by_id(p_member_id::text, p_region_id, 'descendants');
+  IF position('p_region_id => p_region_id' in v_clean) = 0 THEN
+    RAISE NOTICE 'ROLLBACK_1303: the promote body already calls the three-argument form';
+    RETURN;
   END IF;
 
-  IF p_permissions IS NOT NULL AND p_role NOT IN ('customer', 'driver', 'merchant', 'provider', 'delivery') THEN
-    DELETE FROM public.admin_permission_grants
-     WHERE admin_id = p_member_id
-       AND NOT (permission = ANY(p_permissions));
-
-    FOREACH v_perm IN ARRAY p_permissions LOOP
-      IF public._valid_permission(v_perm) THEN
-        -- 554: the (admin_id, permission) PK is gone, so there is no conflict
-        -- target to name; skip when the admin already has any row for it.
-        INSERT INTO public.admin_permission_grants (admin_id, permission, granted_by)
-        SELECT p_member_id, v_perm, auth.uid()
-         WHERE NOT EXISTS (SELECT 1 FROM public.admin_permission_grants g
-                            WHERE g.admin_id = p_member_id AND g.permission = v_perm)
-        ON CONFLICT DO NOTHING;
-      END IF;
-    END LOOP;
+  v_before := v_def;
+  v_def := regexp_replace(v_def,
+    'public\.assign_admin_role\(\s*p_email\s*=>[^)]*\)',
+    'public.assign_admin_role(p_member_id::text, p_role, ''Configured from Member Operations Center'')');
+  IF v_def = v_before THEN
+    RAISE EXCEPTION 'ROLLBACK_1303: the named assign_admin_role call was not found in the promote body';
   END IF;
 
-  RETURN jsonb_build_object(
-    'ok', true,
-    'member_id', p_member_id,
-    'role', p_role,
-    'region_id', p_region_id
-  );
-END;
-$function$;
+  EXECUTE v_def;
+
+  v_def := pg_get_functiondef(v_oid);
+  v_clean := regexp_replace(regexp_replace(v_def, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
+  IF position('region_id IS NOT DISTINCT FROM p_region_id' in v_clean) = 0 THEN
+    RAISE EXCEPTION 'ROLLBACK_1303: 603 H6''s region scoping is gone from the promote body after the rollback';
+  END IF;
+END
+$r1303_named_call$;
 REVOKE ALL ON FUNCTION public._legacy_admin_promote_and_configure_member(uuid, text, uuid, text[]) FROM PUBLIC, anon, authenticated;
 
 DO $post$

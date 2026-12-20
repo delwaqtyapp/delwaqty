@@ -484,9 +484,14 @@ $function$;
 -- REGION_REQUIRED, which is the behaviour section 3 was written for. The text
 -- that used to sit in that slot becomes the fourth argument, p_reason.
 --
--- The body below is the 554 text with that one line changed, and the gate
--- refuses to run against any other text: a later rewrite that drops the fix is
--- caught here rather than by the first promotion attempt in production.
+-- The patch below changes that one call in the live body rather than
+-- re-emitting 554's text. The body in the chain is not 554's text: 603 H6
+-- scoped this function's grant block to p_region_id, and a re-emit reverted it -
+-- the promote went back to deleting grants in every region and writing an
+-- unscoped row, which is what this branch's first CI run measured. The block
+-- refuses to run unless the scoping is there before it patches and after, so a
+-- later rewrite that drops either the fix or the scoping fails here rather than
+-- in production.
 --
 -- The named-argument call belongs here rather than in 1312, and 1312 was
 -- withdrawn on 2026-12-20 for two reasons. Its pre-image pinned the body 361
@@ -500,83 +505,55 @@ $function$;
 -- it moves the call to named arguments, in the body 1303 breaks, and leaves the
 -- wrapper's gate alone.
 
-DO $gate4$
+DO $m1303_named_call$
 DECLARE
-  v_body text;
+  v_oid oid := to_regprocedure('public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])');
+  v_def text;
+  v_clean text;
+  v_old constant text := 'public.assign_admin_role(p_member_id::text, p_role, ''Configured from Member Operations Center'')';
+  v_new constant text := 'public.assign_admin_role(p_email     => p_member_id::text,' || chr(10)
+                      || '                                   p_role      => p_role,' || chr(10)
+                      || '                                   p_region_id => p_region_id,' || chr(10)
+                      || '                                   p_reason    => ''Configured from Member Operations Center'')';
 BEGIN
-  IF to_regprocedure('public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])') IS NULL THEN
+  IF v_oid IS NULL THEN
     RAISE EXCEPTION '1303 abort: _legacy_admin_promote_and_configure_member(uuid,text,uuid,text[]) is missing';
   END IF;
-  SELECT prosrc INTO v_body
-    FROM pg_proc WHERE oid = 'public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])'::regprocedure;
-  -- Comments out, whitespace collapsed, before anything is matched: the text
-  -- this gate looks for is also the text the file's own comment quotes, and a
-  -- presence check over raw text passes when the code is deleted and the
-  -- comment left behind. The same shape was in 1312's postcheck, which was
-  -- withdrawn on 2026-12-20; the pattern is worth recognising wherever it
-  -- appears, because a presence check over raw text cannot tell code from the
-  -- comment that quotes it.
-  v_body := regexp_replace(regexp_replace(v_body, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
-  IF position('public.assign_admin_role(p_member_id::text, p_role, ''Configured from Member Operations Center'')' in v_body) = 0 THEN
-    RAISE EXCEPTION '1303 abort: _legacy_admin_promote_and_configure_member is not the 554 body this file rewrites (the positional call at 000_baseline.sql:4346, re-emitted by 554); it reads: %', left(v_body, 400);
+  v_def := pg_get_functiondef(v_oid);
+
+  -- A re-run finds the named call and stops.
+  IF position('p_region_id => p_region_id' in v_def) > 0 THEN
+    RAISE NOTICE '1303: the promote body already carries the named call';
+    RETURN;
+  END IF;
+
+  -- The pre-image must be the chained body. Comments are stripped before
+  -- matching, so a comment that quotes the scoping cannot satisfy the check.
+  v_clean := regexp_replace(regexp_replace(v_def, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
+  IF position('region_id IS NOT DISTINCT FROM p_region_id' in v_clean) = 0
+     OR position('granted_by, region_id' in v_clean) = 0 THEN
+    RAISE EXCEPTION '1303 abort: the live promote body does not carry 603 H6''s region scoping, so patching it would carry the wrong text forward: %', left(v_clean, 400);
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old) <> 1 THEN
+    RAISE EXCEPTION '1303 abort: the positional assign_admin_role call is not exactly once in the promote body';
+  END IF;
+
+  EXECUTE replace(v_def, v_old, v_new);
+
+  v_def := pg_get_functiondef(v_oid);
+  v_clean := regexp_replace(regexp_replace(v_def, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
+  IF position('p_region_id => p_region_id' in v_clean) = 0 THEN
+    RAISE EXCEPTION '1303 postcheck: the promote body still calls assign_admin_role positionally';
+  END IF;
+  IF position('public.assign_admin_role(p_member_id::text, p_role,' in v_clean) > 0 THEN
+    RAISE EXCEPTION '1303 postcheck: the positional call survived the rewrite';
+  END IF;
+  IF position('region_id IS NOT DISTINCT FROM p_region_id' in v_clean) = 0
+     OR position('granted_by, region_id' in v_clean) = 0 THEN
+    RAISE EXCEPTION '1303 postcheck: 603 H6''s region scoping is gone from the promote body';
   END IF;
 END
-$gate4$;
-
-CREATE OR REPLACE FUNCTION public._legacy_admin_promote_and_configure_member(p_member_id uuid, p_role text, p_region_id uuid DEFAULT NULL::uuid, p_permissions text[] DEFAULT NULL::text[])
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-DECLARE
-  v_perm text;
-BEGIN
-  IF NOT public._is_country_admin_uid(auth.uid()) THEN
-    RAISE EXCEPTION 'Not authorized';
-  END IF;
-
-  -- 1303: the four-argument form, by name, carrying the branch the caller
-  -- supplied. Named rather than positional for the reason 1312 gave: the
-  -- positional form is what broke here when the signature changed, and a named
-  -- call fails where a reviewer can see it rather than at run time in
-  -- production. The three-argument signature it used to resolve against is
-  -- dropped above.
-  PERFORM public.assign_admin_role(p_email     => p_member_id::text,
-                                   p_role      => p_role,
-                                   p_region_id => p_region_id,
-                                   p_reason    => 'Configured from Member Operations Center');
-
-  IF p_region_id IS NOT NULL AND p_role NOT IN ('customer', 'driver', 'merchant', 'provider', 'delivery') THEN
-    PERFORM public.admin_assign_region_by_id(p_member_id::text, p_region_id, 'descendants');
-  END IF;
-
-  IF p_permissions IS NOT NULL AND p_role NOT IN ('customer', 'driver', 'merchant', 'provider', 'delivery') THEN
-    DELETE FROM public.admin_permission_grants
-     WHERE admin_id = p_member_id
-       AND NOT (permission = ANY(p_permissions));
-
-    FOREACH v_perm IN ARRAY p_permissions LOOP
-      IF public._valid_permission(v_perm) THEN
-        -- 554: the (admin_id, permission) PK is gone, so there is no conflict
-        -- target to name; skip when the admin already has any row for it.
-        INSERT INTO public.admin_permission_grants (admin_id, permission, granted_by)
-        SELECT p_member_id, v_perm, auth.uid()
-         WHERE NOT EXISTS (SELECT 1 FROM public.admin_permission_grants g
-                            WHERE g.admin_id = p_member_id AND g.permission = v_perm)
-        ON CONFLICT DO NOTHING;
-      END IF;
-    END LOOP;
-  END IF;
-
-  RETURN jsonb_build_object(
-    'ok', true,
-    'member_id', p_member_id,
-    'role', p_role,
-    'region_id', p_region_id
-  );
-END;
-$function$;
+$m1303_named_call$;
 REVOKE ALL ON FUNCTION public._legacy_admin_promote_and_configure_member(uuid, text, uuid, text[]) FROM PUBLIC, anon, authenticated;
 
 -- ── Postcheck ────────────────────────────────────────────────────────────────

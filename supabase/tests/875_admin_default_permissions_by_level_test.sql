@@ -40,10 +40,17 @@ BEGIN
   UPDATE public.users SET role = 'admin', account_status = 'active' WHERE id IN (v, c, g);
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
     VALUES (v, g, true, o), (c, g, true, o), (g, o, true, o);
-  INSERT INTO public.regions(id, code, type, name_ar) VALUES
-    (rg, '875-GOV', 'governorate', 'محافظة ٨٧٥'),
-    (rc, '875-MKZ', 'markaz', 'مركز ٨٧٥'),
-    (rv, '875-VIL', 'village', 'قرية ٨٧٥');
+  -- The tree is linked, not flat. 1303 put a scope door in front of
+  -- admin_assign_region_by_id: a caller must have the target region in scope
+  -- before the 885 appointment gate runs. With these three regions as siblings,
+  -- the governorate admin's 'descendants' scope reached none of the others and
+  -- the scope door answered 'Not authorized' - a correct refusal, but not the
+  -- one this file is measuring. Linked, the markaz is inside the governorate, so
+  -- the call reaches 885 and the code refusal is what answers.
+  INSERT INTO public.regions(id, code, type, name_ar, parent_region_id) VALUES
+    (rg, '875-GOV', 'governorate', 'محافظة ٨٧٥', NULL),
+    (rc, '875-MKZ', 'markaz', 'مركز ٨٧٥', rg),
+    (rv, '875-VIL', 'village', 'قرية ٨٧٥', rc);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, created_by, scope) VALUES
     (v, rv, o, 'self'), (c, rc, o, 'self'), (g, rg, o, 'descendants');
 END $fx$;

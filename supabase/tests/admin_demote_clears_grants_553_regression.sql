@@ -43,6 +43,10 @@ BEGIN
     (s,o,true,o),(t,s,true,o),(t2,s,true,o),(t3,s,true,o),(t4,s,true,o);
   INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES
     (t,'MEMBER_VIEW',o),(t,'ORDERS_VIEW',o),(t3,'VERIFICATION_GRANT',o),(t4,'USERS_VIEW',o);
+  -- 1303: a promotion to admin now needs the branch the admin will run, so the
+  -- re-promotion in case 3 supplies one and the fixture has to provide it.
+  INSERT INTO public.regions(id, code, type, name_ar, name_en)
+    VALUES ('00000000-0000-4000-8000-0000000f5531', 'zz553-r', 'governorate', 'zz553', 'zz553');
 
   -- act as the owner
   PERFORM set_config('request.jwt.claims', json_build_object('sub',o,'role','authenticated')::text, true);
@@ -77,7 +81,7 @@ BEGIN
   IF n <> 0 THEN RAISE EXCEPTION 'cleanup audit row written with no grants'; END IF;
 
   -- 3. re-promote t: grant set must start empty
-  PERFORM public.assign_admin_role(t::text, 'admin', '553 test');
+  PERFORM public.assign_admin_role(t::text, 'admin', '00000000-0000-4000-8000-0000000f5531'::uuid, '553 test');
   SELECT count(*) INTO n FROM public.admin_permission_grants WHERE admin_id = t;
   IF n <> 0 THEN RAISE EXCEPTION 'grants resurrected on re-promotion: %', n; END IF;
 

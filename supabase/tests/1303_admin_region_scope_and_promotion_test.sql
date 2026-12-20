@@ -118,7 +118,11 @@ BEGIN
   -- fixture without it would fail on the guard instead of measuring 1303.
   INSERT INTO public.admin_permission_grants(admin_id, permission, granted_by, region_id) VALUES
     (v_admin_a, 'ADMIN_CREATE', v_owner, NULL),
-    (v_admin_a, 'ADMIN_REGION_ASSIGN', v_owner, v_region_a);
+    (v_admin_a, 'ADMIN_REGION_ASSIGN', v_owner, v_region_a),
+    -- 885 gated the role-assign wrappers on ADMIN_ROLE_ASSIGN: without it the
+    -- demotion in section 2 is refused by the gate, the tree row survives, and
+    -- the re-insert below dies on a duplicate key instead of reporting a case.
+    (v_admin_a, 'ADMIN_ROLE_ASSIGN', v_owner, v_region_a);
 
   -- ── 1. an admin with no assignments is scoped to nothing ───────────────────
   SELECT public._region_in_scope(v_admin_0, v_region_b) INTO v_bool;
@@ -166,8 +170,12 @@ BEGIN
   -- and this section runs as one.
   PERFORM set_config('role', 'postgres', true);
   UPDATE public.users SET role = 'admin', user_type = 'admin' WHERE id = v_admin_2;
+  -- ON CONFLICT DO NOTHING: if the demotion above is refused for any reason the
+  -- tree row is still there, and this must leave the failure in v_fail rather
+  -- than abort the whole probe with a duplicate key.
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
-  VALUES (v_admin_2, v_admin_a, true, v_owner);
+  VALUES (v_admin_2, v_admin_a, true, v_owner)
+  ON CONFLICT DO NOTHING;
   PERFORM set_config('role', 'authenticated', true);
 
   -- the promotion with a branch inside the caller's scope succeeds

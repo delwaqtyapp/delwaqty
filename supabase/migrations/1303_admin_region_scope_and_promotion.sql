@@ -53,18 +53,27 @@
 --     owner, because the owner is allowed to change their own and the rule the
 --     owner asked for is "refused unless the caller is the owner".
 --
--- WHO MAY PROMOTE, stated because this file changes it and nothing else says so.
--- The baseline gates `admin_promote_and_configure_member` on
--- `is_admin() OR _is_owner_uid(auth.uid())` (000_baseline.sql:4342). After 1312
--- the same RPC gates on `_is_country_admin_uid(auth.uid())` (1312:121), and
--- section 3 here gates `assign_admin_role` the same way. The set of callers
--- therefore shrinks: a `governorate_admin`, a `center_admin` and a `village_admin`
--- who can promote through that RPC today cannot after this. Nothing is granted to
--- anyone new, which is why it fails closed rather than widening - but it is a
--- change in who may perform an admin action, the app calls this RPC from
--- `lib/features/admin/member_management/presentation/pages/member_operations_center.dart:1222`,
--- and a screen that worked for a village admin will now refuse. Recorded as a
--- decision, not left as a side effect of a helper swap.
+-- WHO MAY PROMOTE, stated because a reader will otherwise assume the region
+-- control is the whole of it. Two doors, and this file changes only the second:
+--
+--   * `admin_promote_and_configure_member`, the RPC the app calls
+--     (member_operations_center.dart:1222), is owner-only. 534 replaced the
+--     baseline's `is_admin() OR _is_owner_uid(auth.uid())` gate
+--     (000_baseline.sql:4342) with a wrapper that raises 'forbidden: owner only'
+--     unless `_is_owner_uid(auth.uid())`, and then delegates by name to
+--     `_legacy_admin_promote_and_configure_member`. That is unchanged here.
+--
+--   * `assign_admin_role` itself is granted to `authenticated` and gated on
+--     `_is_country_admin_uid(auth.uid())`, here (section 3) and before this file
+--     as well. So a `country_admin` who calls that RPC directly can promote a
+--     member to admin without going through the owner-only wrapper - a
+--     governorate, center or village admin cannot, and the owner can.
+--
+-- That second door is the wider one, and it PREDATES this file: withdrawing 1312
+-- on 2026-12-20 does not close it, and nothing here closes it either. It is
+-- written down so the next reader does not conclude from "the RPC is owner-only"
+-- that promotion is owner-only everywhere. Closing it is a separate decision
+-- about who should hold `assign_admin_role`, not a side effect of a helper swap.
 --
 -- WHAT THIS CHANGES BEYOND THE THREE DOORS. Any admin row that exists today
 -- with no assignment loses global reach the moment this applies: they will fail
@@ -461,18 +470,17 @@ $function$;
 -- refuses to run against any other text: a later rewrite that drops the fix is
 -- caught here rather than by the first promotion attempt in production.
 --
--- 1312 cannot do this job, and that is a finding rather than a preference. Its
--- pre-image pins the body 361 wrote for `admin_promote_and_configure_member`,
--- but 534 renamed that body to `_legacy_admin_promote_and_configure_member` and
--- replaced the public function with a wrapper whose gate is
--- `auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid())` - owner only.
--- 1312's replacement body gates on `_is_country_admin_uid`, so applying it as
--- written would swap 534's owner-only check for a country-admin one and drop
--- the delegation: promotion widened from the owner to any country admin. It
--- cannot pass its own pre-image on a clean chain either, because the body it
--- pins no longer exists at that point. So the named-argument call belongs here,
--- in the body 1303 breaks, and 1312 has to be withdrawn or reduced to a
--- postcheck over this body rather than a rewrite of the public wrapper.
+-- The named-argument call belongs here rather than in 1312, and 1312 was
+-- withdrawn on 2026-12-20 for two reasons. Its pre-image pinned the body 361
+-- wrote for `admin_promote_and_configure_member`, but 534 renamed that body to
+-- `_legacy_admin_promote_and_configure_member` and replaced the public function
+-- with an owner-only wrapper, so the body it pinned no longer existed at that
+-- point and its gate could not pass on a clean chain. And its replacement body
+-- gated on `_is_country_admin_uid`, which would have swapped 534's owner-only
+-- check for a country-admin one and dropped the delegation - promotion widened
+-- from the owner to any country admin. Section 5 does the part that was right:
+-- it moves the call to named arguments, in the body 1303 breaks, and leaves the
+-- wrapper's gate alone.
 
 DO $gate4$
 DECLARE
@@ -486,8 +494,10 @@ BEGIN
   -- Comments out, whitespace collapsed, before anything is matched: the text
   -- this gate looks for is also the text the file's own comment quotes, and a
   -- presence check over raw text passes when the code is deleted and the
-  -- comment left behind. The same shape is at 1312:171-179, which 1303 cannot
-  -- edit; it is named here so the next reader finds it rather than re-derives it.
+  -- comment left behind. The same shape was in 1312's postcheck, which was
+  -- withdrawn on 2026-12-20; the pattern is worth recognising wherever it
+  -- appears, because a presence check over raw text cannot tell code from the
+  -- comment that quotes it.
   v_body := regexp_replace(regexp_replace(v_body, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
   IF position('public.assign_admin_role(p_member_id::text, p_role, ''Configured from Member Operations Center'')' in v_body) = 0 THEN
     RAISE EXCEPTION '1303 abort: _legacy_admin_promote_and_configure_member is not the 554 body this file rewrites (the positional call at 000_baseline.sql:4346, re-emitted by 554); it reads: %', left(v_body, 400);
@@ -509,7 +519,7 @@ BEGIN
   END IF;
 
   -- 1303: the four-argument form, by name, carrying the branch the caller
-  -- supplied. Named rather than positional for the reason 1312 gives: the
+  -- supplied. Named rather than positional for the reason 1312 gave: the
   -- positional form is what broke here when the signature changed, and a named
   -- call fails where a reviewer can see it rather than at run time in
   -- production. The three-argument signature it used to resolve against is

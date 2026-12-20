@@ -66,7 +66,10 @@ abstract final class AppTheme {
   ) {
     final resolvedFamily = fontFamily ?? _defaultFontFamily;
     final baseTextTheme =
-        AppTextStyles.toTextTheme(arabicFirst: arabicFirstText).apply(
+        AppTextStyles.toTextTheme(
+          arabicFirst: arabicFirstText,
+          fontFamily: resolvedFamily,
+        ).apply(
           bodyColor: colorScheme.onSurface,
           displayColor: colorScheme.onSurface,
           // Cairo has no Cyrillic glyphs (measured: 0/256). The subset
@@ -220,7 +223,11 @@ abstract final class AppTheme {
           color: colorScheme.inverseSurface,
           borderRadius: BorderRadius.circular(8),
         ),
-        textStyle: TextStyle(color: colorScheme.onInverseSurface, fontSize: 12),
+        textStyle: TextStyle(
+          color: colorScheme.onInverseSurface,
+          fontSize: 12,
+          fontFamily: resolvedFamily,
+        ),
         waitDuration: const Duration(milliseconds: 400),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
@@ -305,10 +312,12 @@ abstract final class AppTheme {
         labelStyle: AppTextStyles.labelLarge.copyWith(
           fontWeight: FontWeight.w600,
           color: colorScheme.onSurface,
+          fontFamily: resolvedFamily,
         ),
         secondaryLabelStyle: AppTextStyles.labelLarge.copyWith(
           fontWeight: FontWeight.w700,
           color: colorScheme.onPrimary,
+          fontFamily: resolvedFamily,
         ),
       ),
       dividerTheme: DividerThemeData(
@@ -357,7 +366,7 @@ abstract final class AppElevationValues {
 /// typeface with Latin support, improving legibility for both locales.
 abstract final class AppFontFamily {
   static const String notoSansCyrillic = 'NotoSansCyrillic';
-  static const String cairo = 'Cairo';
+  static const String cairo = AppTextStyles.defaultFontFamily;
 }
 
 const String _defaultFontFamily = AppFontFamily.cairo;

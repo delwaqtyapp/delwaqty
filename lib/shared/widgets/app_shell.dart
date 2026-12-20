@@ -317,9 +317,9 @@ class _FounderChrome extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final pill = floatingPill;
     return Scaffold(
-      // Keep the page body above the transparent navigation row. Extending
-      // would let page content paint underneath the floating icons.
-      extendBody: false,
+      // Let page art show behind the frameless nav; Scaffold exposes the
+      // measured bottom chrome as body padding so scroll content can clear it.
+      extendBody: true,
       body: body,
       // Reserve the pill's real height in the bottom chrome instead of
       // painting it over the page's last content.

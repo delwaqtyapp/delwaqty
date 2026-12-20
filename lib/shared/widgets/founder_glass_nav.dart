@@ -77,6 +77,7 @@ class FounderGlassNav extends StatelessWidget {
                   unselectedAlpha: isDark
                       ? darkUnselectedAlpha
                       : lightUnselectedAlpha,
+                  isDark: isDark,
                   onTap: d.onTap,
                 ),
               ),
@@ -93,12 +94,14 @@ class _Destination extends StatelessWidget {
     required this.destination,
     required this.ink,
     required this.unselectedAlpha,
+    required this.isDark,
     required this.onTap,
   });
 
   final FounderNavDestination destination;
   final Color ink;
   final double unselectedAlpha;
+  final bool isDark;
   final VoidCallback onTap;
 
   @override
@@ -121,6 +124,15 @@ class _Destination extends StatelessWidget {
           child: Stack(
             alignment: Alignment.center,
             children: [
+              // A one-dp glyph outline keeps the ink legible when a dark
+              // photo scrolls beneath it, without adding a surface to the row.
+              Icon(
+                icon,
+                size: 26,
+                color: isDark
+                    ? Colors.black.withValues(alpha: 0.8)
+                    : Colors.white.withValues(alpha: 0.9),
+              ),
               Icon(
                 icon,
                 size: 24,

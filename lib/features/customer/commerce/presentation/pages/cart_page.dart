@@ -195,20 +195,12 @@ class CartPage extends ConsumerWidget {
                   children: children,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.d16),
-                decoration: BoxDecoration(
-                  gradient: _summaryBarGradient(colorScheme),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: AppColors.shadowFloat,
-                      blurRadius: AppSpacing.d16,
-                      offset: Offset(0, -4),
-                    ),
-                  ],
-                ),
-                child: SafeArea(
-                  top: false,
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.d16,
+                  ),
                   child: Column(
                     children: [
                       _SummaryRow(

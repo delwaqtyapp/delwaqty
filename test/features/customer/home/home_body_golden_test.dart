@@ -589,7 +589,7 @@ void main() {
       );
       expect(nav.top - pill.bottom, 12);
       final shellBody = tester.getRect(find.byType(StatefulNavigationShell));
-      expect(shellBody.bottom, lessThanOrEqualTo(pill.top));
+      expect(shellBody.bottom, greaterThan(nav.top));
       expect(find.text('كشري أبو طارق'), findsOneWidget);
       // Founder floating icon row: four icon destinations, no text labels.
       expect(find.byType(FounderGlassNav), findsOneWidget);
@@ -631,8 +631,23 @@ void main() {
       );
       expect(nav.top - pill.bottom, 12);
       final shellBody = tester.getRect(find.byType(StatefulNavigationShell));
-      expect(shellBody.bottom, lessThanOrEqualTo(pill.top));
-      expect(find.byIcon(Icons.home_rounded), findsOneWidget);
+      expect(shellBody.bottom, greaterThan(nav.top));
+      final homeDestination = find.byKey(const ValueKey('founder-nav-home'));
+      for (final size in const [24.0, 26.0]) {
+        expect(
+          find.descendant(
+            of: homeDestination,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Icon &&
+                  widget.icon == Icons.home_rounded &&
+                  widget.size == size,
+            ),
+          ),
+          findsOneWidget,
+          reason: 'home glyph layer at $size dp',
+        );
+      }
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byKey(const ValueKey('capture')),

@@ -705,7 +705,7 @@ void main() {
     testWidgets(
       'home last card clears the bottom nav at ${bottomInset.toInt()}dp inset',
       (tester) async {
-        setGoldenViewport(tester, size: const Size(390, 844));
+        setGoldenViewport(tester, size: const Size(320, 568));
         tester.view.padding = FakeViewPadding(bottom: bottomInset);
         addTearDown(tester.view.reset);
         await tester.pumpWidget(_homeApp(dark: false));
@@ -723,16 +723,20 @@ void main() {
         position.jumpTo(position.maxScrollExtent);
         await tester.pump();
 
-        final pill = tester.getRect(
-          find.byKey(const ValueKey('cart-floating-pill')),
-        );
+        final navRect = tester.getRect(find.byType(FounderGlassNav));
         final lastCardRect = tester.getRect(lastCard);
-        final requiredClearance = 120 + bottomInset;
         expect(
           lastCardRect.bottom,
-          lessThanOrEqualTo(pill.top - requiredClearance),
+          lessThanOrEqualTo(navRect.top),
           reason:
-              'last home card must clear the nav spacer plus the $bottomInset dp bottom inset',
+              'last home card intersects the bottom nav at a $bottomInset dp bottom inset',
+        );
+        final requiredInsetClearance = bottomInset;
+        expect(
+          lastCardRect.bottom,
+          lessThanOrEqualTo(navRect.top - requiredInsetClearance),
+          reason:
+              'last home card does not clear the bottom nav by the $bottomInset dp system inset',
         );
         expect(tester.takeException(), isNull);
         await _teardown(tester);

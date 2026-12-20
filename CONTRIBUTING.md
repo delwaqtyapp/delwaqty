@@ -185,6 +185,36 @@ follow it), then download from the signed URL with plain `urllib` (no auth).
 - Helper: `~/workspace/gh_download.py <api-path> <out-path>` (uses
   `add_surrogate_to_request` from the custom-connector-setup bin).
 
+## A golden is never committed from a sandbox
+
+A golden PNG is an assertion about what the app draws, so it has to be produced
+by the renderer CI uses and no other. A sandbox has its own SDK, its own font
+cache and its own locale; an image made there encodes that machine, not the
+pinned toolchain. It then either fails on every lane for a reason nobody can
+reproduce, or passes for a reason nobody can explain.
+
+The route, and there is no other:
+
+```bash
+# 1. Regenerate at the exact head that will carry the image (full 40-char sha).
+gh workflow run golden-regenerate.yml -f ref=<40-char-sha> -f path=<test file or directory>
+# 2. Wait for it, then take the run id.
+gh run list --workflow golden-regenerate.yml --limit 5
+# 3. Download the artifact named for that sha and commit those bytes unmodified.
+gh run download <run-id> -n goldens-<40-char-sha> -D /tmp/goldens
+```
+
+If the run fails with "changed no PNG", the path names no golden test or the
+images already matched. Neither is a success and neither is a reason to render
+somewhere else.
+
+What this cannot prove: nothing verifies that the committed bytes are the
+artifact's bytes, so a hand-edited or elsewhere-rendered image passes. The
+comparison asks whether the file matches what the pinned renderer draws, not
+who produced it. The review of the image is the control; the artifact and the
+run summary are the record. `docs/FLUTTER_RENDER_HARNESS.md` states the hole in
+full.
+
 ## Code Standards
 
 - Follow `analysis_options.yaml` rules

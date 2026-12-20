@@ -754,7 +754,7 @@ jobs:
                 | select(.head_sha==$h) ]
               | sort_by([.started_at, .id])
               | (if length > 1 then "MANY" else "-" end) as $dup
-              | "\($dup) \(.[0].id // "") \(.[0].status // "") \(.[0].conclusion // "") \(.[0].completed_at // "")"') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
+              | "\($dup) \(.[-1].id // "") \(.[-1].status // "") \(.[-1].conclusion // "") \(.[-1].completed_at // "")"') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
           existing=$(printf '%s' "$runs" | awk '{print $2}')
           existing_status=$(printf '%s' "$runs" | awk '{print $3}')
           existing_concl=$(printf '%s' "$runs" | awk '{print $4}')

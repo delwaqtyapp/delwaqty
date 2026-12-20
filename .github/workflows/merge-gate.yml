@@ -23,13 +23,36 @@ name: Merge gate
 # mergeable=true / unstable rather than blocked. The gate caught a HOLD and could not catch silence.
 #
 # Why unfinished rather than absent: absence also blocks, and an unfinished run is something the
-# comment path can complete. This paragraph used to add a reason that was wrong: it said a check run
-# CREATED by an issue_comment-triggered run is not evaluated. Measured on 2026-12-20 at head
-# 7bdaceb3, the run created by the PUSH path - completed, successful, in suite 136722593828 - was
-# refused by the merge endpoint with 405 "Required status check verdict-lanes is expected", because
-# the newest check suite at that head was not the one it lived in. Evaluation follows the newest
-# suite at the head, not the event that created the run. That measurement is also why a conclusion
-# is published as a NEW run: it lands in a new suite, which is the suite the merge reads.
+# comment path can complete. This paragraph used to add a reason that is not established - it said a
+# check run CREATED by an issue_comment-triggered run is not evaluated - and the record below is what
+# replaced it. It is stated as what was seen, not as a rule, because the record does not settle the
+# rule.
+#
+# SEEN on 2026-12-20, at head 7bdaceb3: the merge endpoint refused four times (08:14:28Z, 08:14:57Z,
+# 08:16:38Z and a direct PUT at 08:17:20Z) with 405 "Required status check verdict-lanes is expected",
+# while the only verdict-lanes run at that head - id 156121365241, suite 136722593828 - had been
+# completed and successful since 08:10:45Z, three minutes earlier. The newest suites at that head
+# were created at 08:11:09Z by later workflow runs and did not contain the context.
+#
+# SEEN at head 6a31aaf1 the same morning: verdict-lanes id 156138562020, suite 136736980328,
+# completed and successful at 08:45:30Z, with the newest suite at the head (136736981723, created
+# 08:27:41Z) not containing it - and #1994 merged at 08:49:29Z with no protection change.
+#
+# So the run was concluded at both heads and only one was refused. The only visible difference is
+# WHEN the newest suite was created relative to the push: at 6a31aaf1 every suite at the head was
+# created inside a five-second window at push time and the verdict-lanes suite is one of them, while
+# at 7bdaceb3 the newest suites were created five minutes after the push by later workflow runs. The
+# best reading of that is that a suite created later by a workflow run can displace the one carrying
+# the context; it is a reading and not a fact, and nothing here should be cited as GitHub's rule.
+#
+# One thing that must not be read as evidence either way: #1995 merged at 08:26:54Z inside a 33-second
+# window when verdict-lanes was temporarily not a required context at all. That merge says nothing
+# about suites, and a reader who counts it as a counter-example will reach a wrong conclusion twice.
+#
+# Why a conclusion is still published as a NEW run: it is harmless under either reading - it puts a
+# concluded verdict-lanes run in the newest suite, which satisfies the strict one, and changes nothing
+# under the narrow one - and it makes the dispatch path and the gate path behave the same, which is
+# worth having on its own.
 #
 # The failure direction is safe: an unfinished run does not satisfy a required check, so a gate that
 # never completes leaves the head blocked rather than open. (An earlier draft claimed a run goes
@@ -371,10 +394,10 @@ jobs:
 
           # The comment and dispatch paths may not create the FIRST run at a head: a head nobody
           # pushed should not be judged by a run that merely happened to fire. They may publish a
-          # conclusion, and since this change they do it by creating a new run - a conclusion patched
-          # into the push-time suite is invisible to the merge endpoint (measured at 7bdaceb3 on
-          # 2026-12-20). This guard therefore sits before the conclusion is published, and it is
-          # about creation at a head with no run, not about who may conclude.
+          # conclusion, and since this change they do it by creating a new run, so a concluded run
+          # exists in the newest suite as well as in the one the push created - see the header for
+          # what was seen and what is a reading. This guard is about creation at a head with no run,
+          # not about who may conclude.
           if [ -z "$existing" ] && [ "$EVENT_NAME" != "pull_request" ]; then
             echo "no verdict-lanes run exists at $head and a $EVENT_NAME run may not create one; a push publishes it"
             exit 0

@@ -700,4 +700,43 @@ void main() {
       await _teardown(tester);
     });
   }
+
+  for (final bottomInset in [0.0, 34.0]) {
+    testWidgets(
+      'home last card clears the bottom nav at ${bottomInset.toInt()}dp inset',
+      (tester) async {
+        setGoldenViewport(tester, size: const Size(390, 844));
+        tester.view.padding = FakeViewPadding(bottom: bottomInset);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(_homeApp(dark: false));
+        await _settle(tester, dark: false);
+
+        final lastCard = find.byType(PremiumMerchantCard).last;
+        expect(find.byType(PremiumMerchantCard), findsWidgets);
+        final homeScroll = find
+            .descendant(
+              of: find.byType(CustomScrollView).first,
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final position = tester.state<ScrollableState>(homeScroll).position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pump();
+
+        final pill = tester.getRect(
+          find.byKey(const ValueKey('cart-floating-pill')),
+        );
+        final lastCardRect = tester.getRect(lastCard);
+        final requiredClearance = 120 + bottomInset;
+        expect(
+          lastCardRect.bottom,
+          lessThanOrEqualTo(pill.top - requiredClearance),
+          reason:
+              'last home card must clear the nav spacer plus the $bottomInset dp bottom inset',
+        );
+        expect(tester.takeException(), isNull);
+        await _teardown(tester);
+      },
+    );
+  }
 }

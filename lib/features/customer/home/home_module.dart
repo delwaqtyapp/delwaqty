@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/module/feature_module.dart';
-import 'package:delwaqty/features/customer/home/presentation/pages/all_services_page.dart';
 import 'package:delwaqty/features/customer/home/presentation/pages/home_page.dart';
 import 'package:delwaqty/features/_shared/feature_tour/feature_tour_gate.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -36,24 +35,7 @@ class HomeModule extends FeatureModule {
     );
   }
 
-  @override
-  List<RouteBase> get standaloneRoutes => [
-    GoRoute(
-      path: '/services',
-      name: 'all-services',
-      builder: (context, state) => const AllServicesPage(),
-    ),
-  ];
-
-  @override
-  List<DrawerEntry> get drawerEntries => [
-    DrawerEntry(
-      id: 'services',
-      label: (ctx) => AppLocalizations.of(ctx).allServices,
-      icon: Icons.grid_view_rounded,
-      onTap: (ctx, ref) {
-        ctx.push('/services');
-      },
-    ),
-  ];
+  // «جميع الخدمات» page removed by Founder direction 2026-12-11
+  // 17:01 EET: no /services route and no drawer entry point, so no
+  // dead navigation remains. Categories live on the home strip.
 }

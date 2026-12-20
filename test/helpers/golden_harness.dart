@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -13,7 +14,7 @@ Future<void> loadGoldenFonts({
 }) async {
   final cairo = FontLoader('Cairo');
   for (final w in cairoWeights) {
-    cairo.addFont(rootBundle.load('assets/fonts/Cairo-$w.ttf'));
+    cairo.addFont(rootBundle.load('fonts/Cairo-$w.ttf'));
   }
   await cairo.load();
   if (materialIcons) {
@@ -33,4 +34,50 @@ void setGoldenViewport(
   tester.view.devicePixelRatio = devicePixelRatio;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+/// Drain the engine's 'fonts_change' message after a font load.
+///
+/// Registering a font makes the engine send a system message that every live paragraph answers by
+/// scheduling a relayout frame. It arrives on the real event loop rather than in the test's fake
+/// async zone, so a test that loads fonts and then finishes can leave that callback pending: the
+/// scheduler then reports "an animation is still running even after the widget tree was disposed"
+/// and the failure names a test whose assertions all passed. This gives the message a turn to
+/// arrive and a frame to consume it.
+Future<void> drainSystemFontsChange(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  await tester.pump();
+}
+
+/// Fails when any text in the tree is laid out in a font this run never
+/// loaded.
+///
+/// The engine's fallback font in a test is Ahem, which draws every glyph as a
+/// box. A golden taken over that frame pins a picture of a broken screen as if
+/// it were the screen, and it passes for as long as nothing else in the
+/// process happens to supply the missing family - which is why this is an
+/// assertion and not something a reviewer is expected to notice.
+///
+/// Pass exactly the families the harness registered (usually 'Cairo',
+/// 'NotoSansCyrillic' and 'MaterialIcons'). A style with no family at all is a
+/// failure too: it resolves to the test default, which is the box font.
+void expectEveryGlyphHasALoadedFont(
+  WidgetTester tester, {
+  required Set<String> loadedFamilies,
+}) {
+  final unbacked = <String>{};
+  for (final element in find.byType(RichText).evaluate()) {
+    final rich = element.widget as RichText;
+    final family = rich.text.style?.fontFamily;
+    if (family == null || !loadedFamilies.contains(family)) {
+      unbacked.add('${family ?? '<no family>'} :: ${rich.text.toPlainText()}');
+    }
+  }
+  expect(
+    unbacked,
+    isEmpty,
+    reason:
+        'these runs are laid out in a font this test never loaded, so they '
+        'render as boxes and the golden would pin a broken frame: $unbacked',
+  );
 }

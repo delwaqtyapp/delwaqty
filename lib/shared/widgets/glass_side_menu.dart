@@ -131,6 +131,10 @@ class _GlassSideMenuOverlayState extends State<GlassSideMenuOverlay>
     const margin = 12.0;
 
     final anchor = widget.anchor;
+    // A bottom-bar menu button anchors from below: the panel floats
+    // above the bar and grows upward from the button. Header anchors
+    // keep the original drop-down placement.
+    final bottomAnchored = anchor != null && anchor.top > size.height * 0.5;
     double left, top;
     if (anchor != null) {
       left = isRtl
@@ -139,16 +143,18 @@ class _GlassSideMenuOverlayState extends State<GlassSideMenuOverlay>
               size.width - margin - panelWidth,
             )
           : anchor.left.clamp(margin, size.width - margin - panelWidth);
-      top = (anchor.bottom + 4).clamp(safeTop + 8, size.height * 0.55);
+      top = bottomAnchored
+          ? safeTop + 8
+          : (anchor.bottom + 4).clamp(safeTop + 8, size.height * 0.55);
     } else {
       left = isRtl ? size.width - margin - panelWidth : margin;
       top = safeTop + 8;
     }
 
-    final maxPanelHeight = (size.height - top - size.height * 0.18).clamp(
-      240.0,
-      size.height,
-    );
+    final maxPanelHeight = bottomAnchored
+        ? (anchor.top - safeTop - 24).clamp(240.0, size.height)
+        : (size.height - top - size.height * 0.18).clamp(240.0, size.height);
+    final panelBottom = bottomAnchored ? size.height - anchor.top + 8 : null;
 
     final anchorCenterX = anchor?.center.dx;
     final alignX = anchorCenterX == null
@@ -180,17 +186,18 @@ class _GlassSideMenuOverlayState extends State<GlassSideMenuOverlay>
               final t = _pop.value;
               return Positioned(
                 left: left,
-                top: top,
+                top: panelBottom == null ? top : null,
+                bottom: panelBottom,
                 child: Opacity(
                   opacity: t.clamp(0.0, 1.0),
                   child: FractionalTranslation(
                     translation: Offset(
                       (isRtl ? 0.06 : -0.06) * (1 - t),
-                      -0.05 * (1 - t),
+                      (bottomAnchored ? 0.05 : -0.05) * (1 - t),
                     ),
                     child: Transform.scale(
                       scale: 0.35 + 0.65 * t,
-                      alignment: Alignment(alignX, -0.9),
+                      alignment: Alignment(alignX, bottomAnchored ? 0.9 : -0.9),
                       child: child,
                     ),
                   ),

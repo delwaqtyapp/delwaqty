@@ -106,7 +106,6 @@ class SupabaseDispatchDataSource {
     return DriverEarningsSummary(
       tripNet: (map['trip_net'] as num?)?.toDouble() ?? 0,
       bonus: (map['bonus'] as num?)?.toDouble() ?? 0,
-      tips: (map['tips'] as num?)?.toDouble() ?? 0,
       withdrawals: (map['withdrawals'] as num?)?.toDouble() ?? 0,
       adjustments: (map['adjustments'] as num?)?.toDouble() ?? 0,
       total: (map['total'] as num?)?.toDouble() ?? 0,

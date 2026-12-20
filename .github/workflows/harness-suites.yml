@@ -194,7 +194,12 @@ jobs:
           # own stubs, so the template's hold-back at 430 does not matter. Its arm 0 is an assertion
           # that the leak exists on the pre-907 state, so the cases after it cannot pass for a reason
           # that has nothing to do with the fix.
-          for suite in 439_harness 441_harness 442_harness 444_harness 877_lock_order_harness 945_idempotent_sale_harness 907_insurance_reassign_harness; do
+          # 1387 proves the registry rollback contract (T6) against the real
+          # rollback file: refusal over a post-registry shop, verbatim
+          # restore, and a clean re-apply. It carries the template clone
+          # to the full chain with tool/apply_migration_chain.py, the same
+          # builder the pgTAP job uses.
+          for suite in 439_harness 441_harness 442_harness 444_harness 877_lock_order_harness 945_idempotent_sale_harness 907_insurance_reassign_harness 1387_harness; do
             echo "== harness $suite"
             bash "supabase/harness/${suite}.sh" "$ADMIN_URL"
           done

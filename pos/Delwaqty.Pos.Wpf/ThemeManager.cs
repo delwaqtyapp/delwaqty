@@ -136,8 +136,24 @@ namespace Delwaqty.Pos.Wpf
 
         private static ImageBrush Bg(string file)
         {
-            var img = new BitmapImage(new Uri("pack://application:,,,/Assets/" + file, UriKind.Absolute));
-            return new ImageBrush(img) { Stretch = Stretch.UniformToFill };
+            // Assembly-qualified pack URI: the bare form resolves against
+            // Application.ResourceAssembly, which in the smoke harness is the
+            // harness exe, not this assembly - the photo then cannot be
+            // located. Naming this assembly makes the resource resolve the
+            // same in the till and in any harness that hosts its windows.
+            // A missing photo must never take a window down with it
+            // (CreateShopWindow calls InitForStartup from its constructor):
+            // fall back to a plain gradient and let the sale continue.
+            try
+            {
+                var asm = typeof(ThemeManager).Assembly.GetName().Name;
+                var img = new BitmapImage(new Uri("pack://application:,,,/" + asm + ";component/Assets/" + file, UriKind.Absolute));
+                return new ImageBrush(img) { Stretch = Stretch.UniformToFill };
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         /// <summary>Applies the palette to Application.Resources with no window, for screens
@@ -161,7 +177,7 @@ namespace Delwaqty.Pos.Wpf
             var r = new Dictionary<string, object>();
             if (day)
             {
-                r["SaleBg"] = Bg("sale-bg-day.jpg");
+                r["SaleBg"] = (object)Bg("sale-bg-day.jpg") ?? G("#F3ECFF", "#E6E0FA", 0, 1);
                 r["GlassBrush"] = G("#CCFFFFFF", "#B8F1EAFF", 0, 1);
                 r["GlassBorder"] = S("#88C7B3F0");
                 r["CardBrush"] = G("#F2FFFFFF", "#E6EFE6FF", 0, 1);
@@ -190,7 +206,7 @@ namespace Delwaqty.Pos.Wpf
             }
             else
             {
-                r["SaleBg"] = Bg("sale-bg.jpg");
+                r["SaleBg"] = (object)Bg("sale-bg.jpg") ?? G("#241A3E", "#17102A", 0, 1);
                 r["GlassBrush"] = G("#A06A44D0", "#B0341C80", 0, 1);
                 r["GlassBorder"] = S("#55B79CFF");
                 r["CardBrush"] = G("#E07A55E0", "#E0402290", 0, 1);

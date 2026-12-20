@@ -16,6 +16,8 @@ import 'package:delwaqty/config/app_config.dart';
 import 'package:delwaqty/config/config_validator.dart';
 import 'package:delwaqty/config/firebase_config.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
+import 'package:delwaqty/core/module/shell_customization.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/cart_floating_pill.dart';
 import 'package:delwaqty/core/bootstrap/backend_bootstrap.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/widgets/auth_scope_gate.dart';
 import 'package:delwaqty/core/bootstrap/startup_error_page.dart';
@@ -129,8 +131,21 @@ void main() async {
         profileRepositoryProvider.overrideWith(
           (ref) => ref.watch(profileRepositoryImplProvider),
         ),
-        localeProvider.overrideWith(() => CustomerLocaleNotifier()),
+        localeSelectionProvider.overrideWith(
+          () => CustomerLocaleSelectionNotifier(),
+        ),
         appFlavorProvider.overrideWithValue(AppFlavor.customer),
+        // Founder bottom bar (2026-12-17): the black blurred bar with
+        // the five approved destinations, the cart as a floating pill
+        // above it, and chat moved out of the side menu into the bar
+        // (the filter drops its old drawer entry; other apps keep it).
+        shellBottomNavStyleProvider.overrideWithValue(
+          ShellBottomNavStyle.founder,
+        ),
+        shellFloatingPillProvider.overrideWithValue(const CartFloatingPill()),
+        drawerEntryFilterProvider.overrideWithValue(
+          (id) => id != 'support_chat',
+        ),
         themeModeProvider.overrideWith(() => CustomerThemeModeNotifier()),
         backendBootstrapProvider.overrideWithValue(backendBootstrap),
       ],
@@ -175,7 +190,10 @@ Future<void> _initFirebase() async {
         storageBucket: FirebaseConfig.storageBucket,
       ),
     ).timeout(const Duration(seconds: 10));
-    if (FirebaseConfig.enableCrashlytics) {
+    // Crashlytics has no web implementation: on web recordError reaches
+    // the method channel and throws uncaught, so the debugPrint handler
+    // above stays in charge there (walk defect D5).
+    if (FirebaseConfig.enableCrashlytics && !kIsWeb) {
       FlutterError.onError =
           FirebaseCrashlytics.instance.recordFlutterFatalError;
     }

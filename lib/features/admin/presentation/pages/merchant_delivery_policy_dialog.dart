@@ -6,27 +6,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Limits enforced by admin_save_merchant_delivery_policy (969, same bounds as 592). Checked here
-/// too so the admin sees the problem inside the dialog.
-const double kMaxDeliveryFee = 500;
+/// too so the admin sees the problem inside the dialog. The delivery fee is
+/// not one of them any more: 1383 made it the fixed platform price, so the
+/// dialog shows it read-only and never sends it.
 const double kMaxMinOrder = 10000;
 const int kMinDeliveryMinutes = 5;
 const int kMaxDeliveryMinutes = 240;
 
-/// Parses the three fields. Returns null when any filled field is out of range
-/// or not a number. A blank field carries no value: on its own it means "leave
-/// unchanged", and [clearedDeliveryPolicyFields] is what turns a blank field
-/// that had a value into an explicit clear.
+/// Parses the two editable fields. Returns null when any filled field is out
+/// of range or not a number. A blank field carries no value: on its own it
+/// means "leave unchanged", and [clearedDeliveryPolicyFields] is what turns
+/// a blank field that had a value into an explicit clear. The delivery fee
+/// is the fixed platform price (1383) and is never parsed or sent.
 Map<String, Object>? parseDeliveryPolicy({
-  required String fee,
   required String minOrder,
   required String minutes,
 }) {
   final out = <String, Object>{};
-  if (fee.trim().isNotEmpty) {
-    final v = double.tryParse(fee.trim());
-    if (v == null || v < 0 || v > kMaxDeliveryFee) return null;
-    out['p_delivery_fee'] = v;
-  }
   if (minOrder.trim().isNotEmpty) {
     final v = double.tryParse(minOrder.trim());
     if (v == null || v < 0 || v > kMaxMinOrder) return null;
@@ -64,27 +60,23 @@ String? fulfillmentTypeFromMerchant(Map<String, dynamic> merchant) {
 /// list is how the dialog says "remove this", and the server refuses a name it
 /// does not know instead of ignoring it.
 List<String> clearedDeliveryPolicyFields({
-  required String fee,
   required String minOrder,
   required String minutes,
-  required String initialFee,
   required String initialMinOrder,
   required String initialMinutes,
 }) {
   bool cleared(String now, String before) =>
       before.trim().isNotEmpty && now.trim().isEmpty;
   return [
-    if (cleared(fee, initialFee)) 'delivery_fee',
     if (cleared(minOrder, initialMinOrder)) 'min_order',
     if (cleared(minutes, initialMinutes)) 'delivery_time_min',
   ];
 }
 
-/// Which of the three fields hold a value that the RPC would refuse. Blank is
-/// fine (unchanged). At least one field must be filled: that is checked by the
-/// caller through [parseDeliveryPolicy].
-({bool fee, bool minOrder, bool minutes}) deliveryPolicyBadFields({
-  required String fee,
+/// Which of the two editable fields hold a value that the RPC would refuse.
+/// Blank is fine (unchanged). At least one field must be filled: that is
+/// checked by the caller through [parseDeliveryPolicy].
+({bool minOrder, bool minutes}) deliveryPolicyBadFields({
   required String minOrder,
   required String minutes,
 }) {
@@ -95,7 +87,6 @@ List<String> clearedDeliveryPolicyFields({
   }
 
   return (
-    fee: bad(fee, 0, kMaxDeliveryFee),
     minOrder: bad(minOrder, 0, kMaxMinOrder),
     minutes: bad(
       minutes,
@@ -138,7 +129,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     text: _initial(widget.merchant['delivery_time_min']),
   );
   final reason = TextEditingController();
-  ({bool fee, bool minOrder, bool minutes})? bad;
+  ({bool minOrder, bool minutes})? bad;
 
   // 672: the owner flips the store between delivery and shipping himself.
   late String? _fulfillmentType = widget.fulfillmentType;
@@ -174,10 +165,12 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     String? error,
     String? helper,
     TextInputType? keyboard,
+    bool enabled = true,
   }) => Padding(
     padding: EdgeInsets.only(top: _blockGap()),
     child: TextField(
       controller: c,
+      enabled: enabled,
       keyboardType: keyboard,
       decoration: InputDecoration(
         labelText: label,
@@ -204,14 +197,15 @@ class _PolicyDialogState extends State<_PolicyDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // 1383: the fee is the fixed platform price. The row value is the
+          // server mirror of that price; the field only displays it.
           _field(
             fee,
             l10n.deliveryFee,
             suffix: l10n.currencySymbol,
             keyboard: money,
-            error: bad?.fee == true
-                ? l10n.merchantDeliveryPolicyRange('0', '500')
-                : null,
+            enabled: false,
+            helper: l10n.deliveryFeeFixedPlatformHelper,
           ),
           _field(
             minOrder,
@@ -279,28 +273,23 @@ class _PolicyDialogState extends State<_PolicyDialog> {
         FilledButton(
           onPressed: () {
             final b = deliveryPolicyBadFields(
-              fee: fee.text,
               minOrder: minOrder.text,
               minutes: minutes.text,
             );
             final p = parseDeliveryPolicy(
-              fee: fee.text,
               minOrder: minOrder.text,
               minutes: minutes.text,
             );
             final cleared = clearedDeliveryPolicyFields(
-              fee: fee.text,
               minOrder: minOrder.text,
               minutes: minutes.text,
-              initialFee: _initial(widget.merchant['delivery_fee']),
               initialMinOrder: _initial(widget.merchant['min_order']),
               initialMinutes: _initial(widget.merchant['delivery_time_min']),
             );
             final typeChanged =
                 _fulfillmentType != null &&
                 _fulfillmentType != _fulfillmentTypeInitial;
-            if (b.fee ||
-                b.minOrder ||
+            if (b.minOrder ||
                 b.minutes ||
                 (p == null && cleared.isEmpty && !typeChanged)) {
               setState(() => bad = b);

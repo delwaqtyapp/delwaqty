@@ -301,7 +301,7 @@ class AdminRepository implements admin.AdminRepository {
           'phone': merchantData?['phone'],
           'total_revenue': entry.value,
           'total_deliveries': merchantTrips[entry.key] ?? 0,
-          'currency': 'ج.م',
+          'currency': 'EGP',
         });
       }
 
@@ -373,7 +373,7 @@ class AdminRepository implements admin.AdminRepository {
             'completed_trips': entry.value['completed'],
             'cancelled_trips': entry.value['cancelled'],
             'total_revenue': entry.value['total_revenue'],
-            'currency': 'ج.م',
+            'currency': 'EGP',
           });
         } catch (_) {
           results.add({
@@ -382,7 +382,7 @@ class AdminRepository implements admin.AdminRepository {
             'completed_trips': entry.value['completed'],
             'cancelled_trips': entry.value['cancelled'],
             'total_revenue': entry.value['total_revenue'],
-            'currency': 'ج.م',
+            'currency': 'EGP',
           });
         }
       }

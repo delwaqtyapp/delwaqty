@@ -21,6 +21,7 @@ import 'package:delwaqty/features/provider/merchant/presentation/providers/my_co
 import 'package:delwaqty/features/provider/merchant/merchant_module.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/open_order_chat.dart';
 import 'package:delwaqty/features/provider/merchant/domain/entities/merchant_order.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/merchant_pickup_scan_button.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
@@ -31,6 +32,7 @@ import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/services/realtime/realtime_channel_constants.dart';
 import 'package:delwaqty/services/realtime/realtime_service.dart';
+import 'package:delwaqty/services/push_notification/new_order_alert.dart';
 
 final _merchantIdProvider = providerMerchantIdProvider;
 
@@ -96,6 +98,22 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final ordersAsync = ref.watch(_ordersProvider);
+    // Keep the repeating new-order alert in sync with the live order
+    // list: it plays while a new (pending) order exists and stops when
+    // none remains (accepted, rejected or cancelled). Only when the
+    // list actually shows pending orders (no filter, or the pending
+    // filter) — any other filter hides them.
+    ref.listen(_ordersProvider, (_, next) {
+      final filter = ref.read(_ordersFilterProvider);
+      if (filter != null && filter != 'pending') return;
+      next.whenData((orders) {
+        unawaited(
+          NewOrderAlert.sync(
+            orders.where((o) => o.status == 'pending').map((o) => o.id),
+          ),
+        );
+      });
+    });
 
     return Scaffold(
       appBar: AppBar(
@@ -149,11 +167,16 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
                     itemCount: orders.length,
                     itemBuilder: (context, index) {
                       final order = orders[index];
+                      // Keyed by order id, so an open pickup scan stays with
+                      // its order when a realtime update moves the rows.
                       return AnimatedFadeIn(
+                        key: ValueKey(order.id),
                         delay: Duration(milliseconds: index * 50),
                         child: _OrderCard(
                           order: order,
                           dispatching: _dispatchingIds.contains(order.id),
+                          onPickupStarted: () =>
+                              ref.invalidate(_ordersProvider),
                           onDispatchDriver: () async {
                             if (_dispatchingIds.contains(order.id)) return;
                             final messenger = ScaffoldMessenger.of(context);
@@ -205,6 +228,9 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
                             messenger.hideCurrentSnackBar();
                             try {
                               await repo.updateOrderStatus(order.id, status);
+                              if (status != 'pending') {
+                                unawaited(NewOrderAlert.stop(order.id));
+                              }
                               ref.invalidate(_ordersProvider);
                               messenger.showTrackedSnackBar(
                                 SnackBar(
@@ -275,12 +301,14 @@ class _OrderCard extends StatelessWidget {
     required this.order,
     required this.onStatusChanged,
     required this.onDispatchDriver,
+    this.onPickupStarted,
     this.dispatching = false,
   });
 
   final MerchantOrder order;
   final Function(String) onStatusChanged;
   final VoidCallback onDispatchDriver;
+  final VoidCallback? onPickupStarted;
   final bool dispatching;
 
   Future<void> _callCustomer(String phone) async {
@@ -505,6 +533,23 @@ class _OrderCard extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+              ],
+              // 1379: the captain's pickup QR is scanned here, on the
+              // merchant's phone, at a shop with no cashier program; the
+              // server starts the delivery. Shown while the order waits for
+              // its captain to take it.
+              if (order.hasLinkedDelivery &&
+                  order.driverId != null &&
+                  merchantPickupScanStatuses.contains(order.status)) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: MerchantPickupScanButton(
+                    key: ValueKey('pickup-scan-${order.id}'),
+                    orderId: order.id,
+                    onStarted: onPickupStarted,
+                  ),
                 ),
               ],
               if (order.hasLinkedDelivery &&

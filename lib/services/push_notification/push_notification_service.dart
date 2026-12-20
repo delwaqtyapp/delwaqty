@@ -20,6 +20,7 @@ import 'package:delwaqty/domain/entities/app_notification.dart';
 import 'package:delwaqty/features/_shared/notifications/notifications_module.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
 import 'package:delwaqty/services/push_notification/device_identity.dart';
+import 'package:delwaqty/services/push_notification/new_order_alert.dart';
 import 'package:delwaqty/services/realtime/realtime_channel_constants.dart';
 import 'package:delwaqty/services/realtime/realtime_service.dart';
 import 'package:delwaqty/services/ota/ota_update_dialog.dart';
@@ -46,6 +47,22 @@ String get _notificationChannelName => _deviceIsEnglish
 String get _notificationChannelDescription => _deviceIsEnglish
     ? 'Order updates, delivery tracking and service alerts'
     : '\u062A\u062D\u062F\u064A\u062B\u0627\u062A \u0627\u0644\u0637\u0644\u0628\u0627\u062A \u0648\u062A\u062A\u0628\u0639 \u0627\u0644\u062A\u0648\u0635\u064A\u0644 \u0648\u062A\u0646\u0628\u064A\u0647\u0627\u062A \u0627\u0644\u062E\u062F\u0645\u0627\u062A';
+
+// Dedicated channel for new merchant orders: high importance, and a
+// longer ringtone than the default short ping, so a new order is hard
+// to miss. Raw resource: android/app/src/main/res/raw/
+// new_order_ringtone.wav. The in-app loop uses the same sound as a
+// Flutter asset: assets/sounds/new_order_alert.wav.
+const _newOrdersChannelId = 'new_orders';
+String get _newOrdersChannelName => _deviceIsEnglish
+    ? 'new orders'
+    : '\u0637\u0644\u0628\u0627\u062A \u062C\u062F\u064A\u062F\u0629';
+String get _newOrdersChannelDescription => _deviceIsEnglish
+    ? 'New orders that need your attention'
+    : '\u0637\u0644\u0628\u0627\u062A \u062C\u062F\u064A\u062F\u0629 \u062A\u062D\u062A\u0627\u062C \u0627\u0646\u062A\u0628\u0627\u0647\u0643';
+const _newOrdersChannelSound = RawResourceAndroidNotificationSound(
+  'new_order_ringtone',
+);
 
 final FlutterLocalNotificationsPlugin _localNotifications =
     FlutterLocalNotificationsPlugin();
@@ -105,7 +122,29 @@ Future<void> _initLocalNotifications() async {
           importance: Importance.high,
         ),
       );
+  await _localNotifications
+      .resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin
+      >()
+      ?.createNotificationChannel(
+        AndroidNotificationChannel(
+          _newOrdersChannelId,
+          _newOrdersChannelName,
+          description: _newOrdersChannelDescription,
+          importance: Importance.high,
+          sound: _newOrdersChannelSound,
+        ),
+      );
 }
+
+/// True when an FCM data payload is a merchant order notice. send-push
+/// only forwards type / notification_id / audience / deep_link, so there
+/// is no action field to read here: a merchant 'order' push is a new
+/// order, or a cancellation by someone else. Both go on the new-orders
+/// channel.
+bool _isNewOrderPush(Map<String, dynamic> data) =>
+    data['type'] == 'order' &&
+    data['deep_link'] == '/merchant-dashboard/orders';
 
 Future<void> _showNotification(RemoteMessage message) async {
   // Data-only messages (no notification payload) used to be dropped
@@ -125,6 +164,7 @@ Future<void> _showNotification(RemoteMessage message) async {
     body: body,
     payload: jsonEncode(message.data),
     stableId: message.data['notification_id'] as String?,
+    isNewOrder: _isNewOrderPush(message.data),
   );
 }
 
@@ -133,6 +173,7 @@ Future<void> _showLocalNotification({
   String? body,
   String? payload,
   String? stableId,
+  bool isNewOrder = false,
 }) async {
   if (title == null && body == null) return;
   await _localNotifications.show(
@@ -148,11 +189,14 @@ Future<void> _showLocalNotification({
     body: body,
     notificationDetails: NotificationDetails(
       android: AndroidNotificationDetails(
-        _notificationChannelId,
-        _notificationChannelName,
-        channelDescription: _notificationChannelDescription,
+        isNewOrder ? _newOrdersChannelId : _notificationChannelId,
+        isNewOrder ? _newOrdersChannelName : _notificationChannelName,
+        channelDescription: isNewOrder
+            ? _newOrdersChannelDescription
+            : _notificationChannelDescription,
         importance: Importance.high,
         priority: Priority.high,
+        sound: isNewOrder ? _newOrdersChannelSound : null,
       ),
     ),
     payload: payload,
@@ -411,6 +455,19 @@ class PushNotificationService {
                 onRealtimeNotification?.call(record);
                 return;
               }
+              // A new order (495: data action 'new') goes on the
+              // dedicated new-orders channel and starts the repeating
+              // in-app alert for the provider app. A cancellation
+              // notice for the same order stops it.
+              final isNewOrder =
+                  type == 'order' &&
+                  data is Map &&
+                  data['entity_type'] == 'order' &&
+                  data['action'] == 'new';
+              final isOrderCancelled =
+                  type == 'order' &&
+                  data is Map &&
+                  data['action'] == 'cancelled';
               final notificationPayload = jsonEncode({
                 if (record['id'] != null) 'notification_id': record['id'],
                 if (record['type'] != null) 'type': record['type'],
@@ -421,7 +478,17 @@ class PushNotificationService {
                 title: title,
                 body: body,
                 payload: notificationPayload,
+                isNewOrder: isNewOrder,
               );
+              if (entityId != null && entityId.isNotEmpty) {
+                if (isNewOrder) {
+                  if (_resolveFlavor() == AppFlavor.provider) {
+                    unawaited(NewOrderAlert.start(entityId));
+                  }
+                } else if (isOrderCancelled) {
+                  unawaited(NewOrderAlert.stop(entityId));
+                }
+              }
               _ref.invalidate(unreadCountProvider);
               _ref.invalidate(unreadCountStreamProvider);
               _ref.invalidate(notificationsProvider);

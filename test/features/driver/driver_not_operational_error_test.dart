@@ -9,7 +9,7 @@ void main() {
   setUpAll(() async {
     await (FontLoader(
       'Cairo',
-    )..addFont(rootBundle.load('assets/fonts/Cairo-400.ttf'))).load();
+    )..addFont(rootBundle.load('fonts/Cairo-400.ttf'))).load();
   });
 
   for (final locale in [const Locale('ar'), const Locale('en')]) {

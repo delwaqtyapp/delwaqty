@@ -51,13 +51,13 @@ INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
       WHERE r.parent_region_id IS NULL ORDER BY r.created_at LIMIT 1),
     'self' FROM t617;
 INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open,
-  delivery_fee, min_order, delivery_time_min, rating)
+  delivery_fee, min_order, delivery_time_min, rating, latitude, longitude)
   SELECT merchant_id, owner_id, 'zz617 store', 'zz617-owner@example.invalid',
-    'restaurant', 'active', true, 15, 0, 30, 5.0 FROM t617;
+    'restaurant', 'active', true, 15, 0, 30, 5.0, 30.0, 31.0 FROM t617;
 INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open,
-  delivery_fee, min_order, delivery_time_min, rating)
+  delivery_fee, min_order, delivery_time_min, rating, latitude, longitude)
   SELECT other_merchant_id, owner_id, 'zz617 second store', 'zz617-owner@example.invalid',
-    'restaurant', 'active', true, 15, 0, 30, 5.0 FROM t617;
+    'restaurant', 'active', true, 15, 0, 30, 5.0, 30.0, 31.0 FROM t617;
 INSERT INTO public.drivers(id, user_id, full_name, is_verified, is_online)
   SELECT driver_id, owner_id, 'zz617 driver', true, true FROM t617;
 -- Item 9: one priced, available product with NULL stock (no decrement path).
@@ -290,6 +290,11 @@ INSERT INTO public.cashier_licenses(merchant_id, license_key, short_code, plan, 
 -- flows through _ops_scope_region -> root region (ADR-143 decision).
 -- cashier_license_check is NOT called here (no authenticated grant, 419)
 -- — see 12b-license / 12d-license, run as the table owner.
+-- The merchant carried coordinates for the create_order cases above
+-- (1374 refuses orders for a merchant with no verifiable location);
+-- clear them here so 12d still exercises the coord-less admission path.
+UPDATE public.merchants SET latitude = NULL, longitude = NULL
+ WHERE id = (SELECT merchant_id FROM t617);
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; v jsonb; v_msg text; v_oid uuid; v_n int; BEGIN
   SELECT * INTO t FROM t617;

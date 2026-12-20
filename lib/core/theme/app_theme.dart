@@ -27,7 +27,7 @@ abstract final class AppTheme {
       onPrimaryContainer: AppColors.brandPurpleDeep,
       secondaryContainer: AppColors.brandLavenderSoft,
       onSecondaryContainer: AppColors.brandPurpleDeep,
-      surfaceContainerLowest: Colors.white,
+      surfaceContainerLowest: AppColors.surfaceContainerLowestLight,
       surfaceContainerLow: AppColors.brandLavenderSoft,
       surfaceContainerHighest: const Color(0xFFEFEFF3),
       outlineVariant: const Color(0xFFE4E4EC),
@@ -45,14 +45,15 @@ abstract final class AppTheme {
       seedColor: AppColors.brandViolet,
       brightness: Brightness.dark,
       primary: AppColors.brandViolet,
-      // White labels on the violet primary (4.23:1 on 8B5CF6; near-black
-      // would measure 4.96:1, white is kept to match the brand look). The
+      // White labels on the violet primary (5.70:1 on 7C3AED; black
+      // would measure 3.69:1, white is kept to match the brand look). The
       // seed-derived dark grey rendered button text dark grey on purple.
       onPrimary: Colors.white,
       secondary: AppColors.brandGradientEndSoft,
       tertiary: AppColors.tertiaryDark,
       error: AppColors.errorDark,
       surface: AppColors.surfaceDark,
+      surfaceContainerLowest: AppColors.surfaceContainerLowestDark,
     );
 
     return _buildTheme(colorScheme, fontFamily, arabicFirstText);
@@ -68,6 +69,10 @@ abstract final class AppTheme {
         AppTextStyles.toTextTheme(arabicFirst: arabicFirstText).apply(
           bodyColor: colorScheme.onSurface,
           displayColor: colorScheme.onSurface,
+          // Cairo has no Cyrillic glyphs (measured: 0/256). The subset
+          // Noto Sans fallback renders Russian/Ukrainian text while
+          // Arabic and Latin keep the Cairo identity untouched.
+          fontFamilyFallback: const [AppFontFamily.notoSansCyrillic],
         );
 
     return ThemeData(
@@ -114,6 +119,7 @@ abstract final class AppTheme {
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           elevation: AppElevationValues.none,
+          foregroundColor: colorScheme.primaryForeground,
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.buttonPaddingHorizontal,
             vertical: AppSpacing.buttonPaddingVertical,
@@ -128,6 +134,7 @@ abstract final class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          foregroundColor: colorScheme.primaryForeground,
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.buttonPaddingHorizontal,
             vertical: AppSpacing.buttonPaddingVertical,
@@ -143,6 +150,7 @@ abstract final class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
+          foregroundColor: colorScheme.primaryForeground,
           shape: const RoundedRectangleBorder(
             borderRadius: AppSpacing.borderRadiusButton,
           ),
@@ -215,7 +223,13 @@ abstract final class AppTheme {
         waitDuration: const Duration(milliseconds: 400),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: colorScheme.primary,
+        // A spinner arc is a glyph stroke, not a fill, so it
+        // takes primaryForeground like every other glyph (#1764):
+        // the fill violet measures 3.01:1 on the dark surface and
+        // 2.20:1 on a disabled button container, while the
+        // foreground violet measures 9.28:1 / 6.79:1. Light is
+        // unchanged (primaryForeground == primary there).
+        color: colorScheme.primaryForeground,
         linearTrackColor: colorScheme.outlineVariant.withValues(alpha: 0.4),
         circularTrackColor: colorScheme.outlineVariant.withValues(alpha: 0.3),
       ),
@@ -302,11 +316,12 @@ abstract final class AppTheme {
       ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
         backgroundColor: colorScheme.surface,
-        selectedItemColor: colorScheme.primary,
+        selectedItemColor: colorScheme.primaryForeground,
         unselectedItemColor: colorScheme.onSurfaceVariant,
         type: BottomNavigationBarType.fixed,
         elevation: AppElevationValues.none,
       ),
+      tabBarTheme: TabBarThemeData(labelColor: colorScheme.primaryForeground),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.android: _FastModernPageTransitionsBuilder(),
@@ -340,6 +355,7 @@ abstract final class AppElevationValues {
 /// Cairo is loaded through `google_fonts` and provides a native Arabic
 /// typeface with Latin support, improving legibility for both locales.
 abstract final class AppFontFamily {
+  static const String notoSansCyrillic = 'NotoSansCyrillic';
   static const String cairo = 'Cairo';
 }
 

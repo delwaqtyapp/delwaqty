@@ -30,6 +30,11 @@ on:
         required: false
         default: ''
         type: string
+      update_goldens:
+        description: 'Run flutter test --update-goldens on the golden test file and upload the generated goldens as an artifact. No push, no secrets. False runs nothing extra.'
+        required: false
+        default: 'false'
+        type: boolean
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # PRs cancel their own earlier heads; a master push must never be cancelled by
@@ -54,22 +59,26 @@ jobs:
   changes:
     name: Detect changed areas
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       android: ${{ steps.d.outputs.android }}
       db: ${{ steps.d.outputs.db }}
+      dart: ${{ steps.d.outputs.dart }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - id: d
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
-            echo "android=true" >> "$GITHUB_OUTPUT"; echo "db=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "android=true" >> "$GITHUB_OUTPUT"; echo "db=true" >> "$GITHUB_OUTPUT"; echo "dart=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          files=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          files=$(git diff --name-only --no-renames "origin/$BASE_REF...HEAD")
           echo "$files"
           # 2026-12-05: a PR that only edits .github/workflows/ (almost every DB PR adds its
           # pgTAP line to ci.yml) used to set android=true and so built all four APKs,
@@ -100,7 +109,7 @@ jobs:
           # the test job, unconditionally, with its own self-test). A tool script on
           # neither list is unclassified on purpose: that is how the next generator gets
           # noticed instead of silently skipped.
-          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$)'
+          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$|tools/arb_deep_check\.py$)'
           unclassified=$(echo "$files" | grep -vE "$known" || true)
           if [ -n "$unclassified" ]; then
             echo "unclassified changed file(s): the DB gate runs rather than assume they cannot reach it"
@@ -108,22 +117,132 @@ jobs:
             d=true
           fi
           echo "android=$a" >> "$GITHUB_OUTPUT"; echo "db=$d" >> "$GITHUB_OUTPUT"
+          # The Dart detector decides whether the analyze and test jobs have
+          # any Dart work to do. It is a script in tool/, not an inline grep,
+          # so the rule is one place and it carries its own self-test and its
+          # own case: a .dart file in a path nobody expected still answers
+          # dart=true. A refusal is fail-open: an empty input, or a detector
+          # that will not run, means the gates run rather than a broken
+          # detector answering no-Dart for them.
+          python3 tool/check_dart_changes.py --self-test
+          dart_out=$(printf '%s\n' "$files" | python3 tool/check_dart_changes.py) || {
+            echo "::warning title=Detect changed areas::The Dart detector refused its input, so the Dart gates run rather than trust an unanswered detector."
+            dart_out="dart=true"
+          }
+          echo "$dart_out" >> "$GITHUB_OUTPUT"
   analyze:
+    # A required context, so it runs on every head and always reports. The
+    # steps that need Dart are the ones that are conditional, not the job -
+    # the same shape as pgtap-rls, and the same reason: a job-level skip let
+    # #1527's diff make a required check vanish, and branch protection waited
+    # on it forever.
     name: Analyze & Format
+    needs: changes
+    if: ${{ always() }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The no-op step writes the check run by name through the API, and the
+      # default workflow permissions are read: without this the API refuses.
+      checks: write
     steps:
+      - name: No Dart changes, and this still reports
+        # The no-op half of a required check. It writes a check run by the
+        # required name through the API and concludes success, so a PR that
+        # touches no Dart still satisfies branch protection - and the output
+        # title says plainly that no Dart work was done, so a green here
+        # cannot be mistaken for a suite green at a glance. The name is a
+        # required context and cannot change; the distinction lives in the
+        # check run's title, not in a summary nobody opens at merge time.
+        #
+        # The lookup matches on the output title, not just the name: the job
+        # itself also produces a check run named "Analyze & Format", and
+        # patching that one would rewrite the job's own conclusion. Only a
+        # check run this step wrote before - same name, same title - is ever
+        # updated in place.
+        #
+        # It fails closed: if the API refuses, the step fails, so a no-op
+        # that could not write its marker is red, not a silent pass.
+        if: ${{ needs.changes.outputs.dart == 'false' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          title="no Dart changes, nothing ran"
+          summary="This diff changes no Dart work, so no Dart analyze/format step ran. The non-Dart guards below still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart was analyzed."
+          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$HEAD_SHA/check-runs?check_name=Analyze%20%26%20Format&filter=all&per_page=100" \
+            | jq -r --arg t "$title" '[.check_runs[]? | select(.name=="Analyze & Format" and .app.slug=="github-actions" and (.output.title // "")==$t)] | sort_by(.started_at) | last | .id // empty')
+          if [ -n "$existing" ]; then
+            jq -n --arg t "$title" --arg s "$summary" '{conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
+            curl -sS -f -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs/$existing" -d @/tmp/dart-noop-check.json > /dev/null
+            echo "Analyze & Format check run $existing updated to success at $HEAD_SHA"
+          else
+            jq -n --arg t "$title" --arg s "$summary" --arg h "$HEAD_SHA" \
+              '{name:"Analyze & Format", head_sha:$h, status:"completed", conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
+            curl -sS -f -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs" -d @/tmp/dart-noop-check.json > /dev/null
+            echo "Analyze & Format check run posted as success at $HEAD_SHA"
+          fi
+          echo "::notice title=Analyze & Format::No Dart changes in this diff, so no Dart analyze/format step ran. The non-Dart guards below still ran, and this check still reports, because a required context that a path filter can skip is one a pull request can make vanish."
+          {
+            echo "## Analyze & Format - no Dart changes"
+            echo
+            echo "This diff changes no Dart work, so no Dart analyze/format step ran. The non-Dart guards below still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart was analyzed."
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@v2
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - name: Install dependencies
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         run: flutter pub get
       - name: Generate code
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         run: dart run build_runner build --delete-conflicting-outputs
+      - name: Generated localizations match their ARB
+        if: ${{ needs.changes.outputs.dart != 'false' }}
+        # The pharmacy guard no longer scans the seven generated localizations
+        # files, because they are derived from the ARBs the guard does scan and
+        # their hashes broke on every copy change. That is only safe if
+        # something says the committed copies still match the ARB they come
+        # from. This is that something, and it is the difference between a
+        # green local run and a red CI run on the same commit: regenerate, and
+        # fail on any change under lib/l10n rather than on a hash of it.
+        run: |
+          set -euo pipefail
+          flutter gen-l10n
+          changed="$(git status --porcelain -- lib/l10n)"
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            git --no-pager diff --stat -- lib/l10n
+            echo "::error::lib/l10n disagrees with its ARB. The committed generated file does not match what flutter gen-l10n produces from lib/l10n/app_*.arb. Run flutter gen-l10n and commit the result."
+            exit 1
+          fi
+      - name: Upload the regenerated localizations when they disagree
+        # The fix for a disagreement is a download, not a re-run somewhere else:
+        # whatever gen-l10n produced is the authority, so hand it over instead of
+        # asking the next person to reproduce the toolchain.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gen-l10n-output
+          path: lib/l10n
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Check formatting
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         run: dart format --set-exit-if-changed .
       - name: Analyze
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Design token guard
@@ -244,6 +363,29 @@ jobs:
         run: |
           set -euo pipefail
           python3 tool/check_merchant_insert_arity.py
+      - name: Arabic copy stays in spoken Egyptian
+        # The Arabic set was rewritten from formal written Arabic into spoken
+        # Egyptian (docs/l10n/ar-style-guide.md). A rewrite of 4,376 strings does
+        # not stay true on its own: the next feature copies the tone of whatever
+        # is beside it, and the strings rewritten first are the oldest code in
+        # the file. This fails the run on a formal marker (يرجى، تم، تعذر، جارٍ،
+        # سيتم، يمكنك، يجب، غير متاح، حالياً، نأسف), on a banned token, and on
+        # placeholder drift against lib/l10n/app_en.arb, plural arms included.
+        #
+        # What it does NOT fail on: a banned synonym for a product noun (أوردر،
+        # ديسكاونت، السائق، رسوم التوصيل). Those print as review lines, because
+        # context decides whether a synonym is wrong, and a guard that fails on
+        # them teaches people to add exceptions instead of reading.
+        #
+        # What it does NOT enforce at all: the register itself. "نأسف للإزعاج"
+        # contains none of those words and still reads wrong; only a reader
+        # catches that. A green run means no forbidden word and no broken
+        # placeholder, never that the copy is right. The review-only rules are
+        # printed by name on every run so the reviewer can see the set.
+        run: |
+          set -euo pipefail
+          python3 tool/check_ar_register.py --self-test
+          python3 tool/check_ar_register.py
       - name: Every checker carries a self-test
         # A checker that has never been shown to fail on a broken input is a note
         # that exits 0. 613, 614 and 615 shipped rollbacks that did not parse and
@@ -258,6 +400,17 @@ jobs:
         run: |
           python3 tool/check_self_test_coverage.py --self-test
           python3 tool/check_self_test_coverage.py
+      - name: Staging edge-function inventory checker
+        # 2026-12-11: five of the eight repository functions were absent from
+        # staging and nothing was red, because no job deployed or listed
+        # them. .github/workflows/staging-edge-functions.yml now deploys and
+        # verifies on master; this step proves its checker can fail (missing
+        # function, verify_jwt mismatch, production ref, a disabled function
+        # still deployed) on every PR, before the workflow ever runs.
+        # --list reads the tree only, no network.
+        run: |
+          python3 tool/check_staging_edge_functions.py --self-test
+          python3 tool/check_staging_edge_functions.py --list
       - name: Rule table names a check
         # Section 0 of AGENTS.md is the only place that says which rules are
         # real, and it is written by hand. R9 in that table forbids a row that
@@ -313,6 +466,16 @@ jobs:
         run: |
           python3 tool/check_money_rowcount.py --self-test
           python3 tool/check_money_rowcount.py
+      - name: The NULL-comparison baseline is generated, not hand-edited
+        # The 1397 test carries the list of functions that compare a nullable column with a bare
+        # `<>`, because a pgTAP file cannot read a file from disk. tool/null_comparison_baseline.txt
+        # is the same list for review, generated from that array - two copies of one list is the
+        # shape that drifts, and a drifted baseline reports a stale list as current.
+        #
+        # This runs the generator in --check mode, so a change to the array that forgets the file is
+        # a red step. It does not decide whether the list is right; that is the test's question, and
+        # its header says the three ways it fails.
+        run: python3 tool/gen_null_comparison_baseline.py --check
       - name: Rule table's gap paragraph names every gap
         # R9 applied to the rule table itself. The table reports how many rules are
         # enforced; the paragraph under it lists the ones that are not. Both are
@@ -375,27 +538,111 @@ jobs:
         run: |
           python3 tool/check_test_source_assertions.py --self-test
           python3 tool/check_test_source_assertions.py
+      - name: ARB deep check (l10n corruption classes)
+        # PR #1978 merged with 54 corrupted l10n keys the earlier deep
+        # checker could not see (code NO-GO 7809460864): conj-doubling,
+        # broad mojibake, digit garble on unavailable keys and
+        # negation/state inversions. This step runs the widened checker
+        # on the shipped ARBs; its --self-test proves each widened rule
+        # still bites on the defect shapes that shipped.
+        run: |
+          python3 tools/arb_deep_check.py --self-test
+          python3 tools/arb_deep_check.py lib/l10n
   test:
+    # A required context, so it runs on every head and always reports. The
+    # steps that need Dart are the ones that are conditional, not the job -
+    # the same shape as pgtap-rls, and the same reason: a job-level skip let
+    # #1527's diff make a required check vanish, and branch protection waited
+    # on it forever.
     name: Test
+    needs: changes
+    if: ${{ always() }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The no-op step writes the check run by name through the API, and the
+      # default workflow permissions are read: without this the API refuses.
+      checks: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The merge gate's own rules, in a REQUIRED context. merge-gate-tests.yml already runs this
+      # suite, but that workflow is not a required status check, so a red self-test there cannot
+      # block a merge - a rule with a test that cannot stop anything. This is the same suite in the
+      # context the gate requires, and it carries the assertion that the gate reads its registry
+      # from the pull request's base commit. No fixture can express that one: gate() cannot see the
+      # pull request's registry at all, so it is asserted against .github/workflows/merge-gate.yml
+      # itself and proved by copies of that file with each property removed.
+      - name: The merge gate's own rules, and the anchoring of the workflow that runs it
+        run: bash tool/merge_gate.sh --self-test
+      - name: No Dart changes, and this still reports
+        # The no-op half of a required check. It writes a check run by the
+        # required name through the API and concludes success, so a PR that
+        # touches no Dart still satisfies branch protection - and the output
+        # title says plainly that no Dart work was done, so a green here
+        # cannot be mistaken for a suite green at a glance. The name is a
+        # required context and cannot change; the distinction lives in the
+        # check run's title, not in a summary nobody opens at merge time.
+        #
+        # The lookup matches on the output title, not just the name: the job
+        # itself also produces a check run named "Test", and patching that one
+        # would rewrite the job's own conclusion. Only a check run this step
+        # wrote before - same name, same title - is ever updated in place.
+        #
+        # It fails closed: if the API refuses, the step fails, so a no-op
+        # that could not write its marker is red, not a silent pass.
+        if: ${{ needs.changes.outputs.dart == 'false' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          title="no Dart changes, nothing ran"
+          summary="This diff changes no Dart work, so no Dart test step ran. The merge-gate self-test and the non-Dart edge/python suites still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart suite was tested."
+          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$HEAD_SHA/check-runs?check_name=Test&filter=all&per_page=100" \
+            | jq -r --arg t "$title" '[.check_runs[]? | select(.name=="Test" and .app.slug=="github-actions" and (.output.title // "")==$t)] | sort_by(.started_at) | last | .id // empty')
+          if [ -n "$existing" ]; then
+            jq -n --arg t "$title" --arg s "$summary" '{conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
+            curl -sS -f -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs/$existing" -d @/tmp/dart-noop-check.json > /dev/null
+            echo "Test check run $existing updated to success at $HEAD_SHA"
+          else
+            jq -n --arg t "$title" --arg s "$summary" --arg h "$HEAD_SHA" \
+              '{name:"Test", head_sha:$h, status:"completed", conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
+            curl -sS -f -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs" -d @/tmp/dart-noop-check.json > /dev/null
+            echo "Test check run posted as success at $HEAD_SHA"
+          fi
+          echo "::notice title=Test::No Dart changes in this diff, so no Dart test step ran. The merge-gate self-test and the non-Dart edge/python suites still ran, and this check still reports, because a required context that a path filter can skip is one a pull request can make vanish."
+          {
+            echo "## Test - no Dart changes"
+            echo
+            echo "This diff changes no Dart work, so no Dart test step ran. The merge-gate self-test and the non-Dart edge/python suites still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart suite was tested."
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: subosito/flutter-action@v2
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - name: Install dependencies
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         run: flutter pub get
       # pdfium_dart downloads a ~5 MB PDFium binary from GitHub releases in its
       # build hook; that download flaked 4 times in one day and failed the whole
       # Test job. The hook skips the download when the file already exists in
       # its shared output dir, so cache that dir (keyed on the lockfile).
       - name: Cache PDFium binary
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         uses: actions/cache@v4
         with:
           path: .dart_tool/hooks_runner/shared/pdfium_dart
           key: pdfium-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
       - name: Generate code
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         run: dart run build_runner build --delete-conflicting-outputs
       - uses: actions/setup-node@v4
         with:
@@ -426,15 +673,25 @@ jobs:
         # applier that applies the same rule: inspecting the command list it builds
         # is a test of a test, and it stays green with main() deleted. No database.
         run: python3 tool/test_restore_recipe.py
+      - name: Review guard tests
+        # The review memory is resumable only if a record is never lost and a changed
+        # file is never called done: mark holds its lock across the whole
+        # read-modify-write, files are hashed from the working tree even when git is
+        # told to ignore an edit (assume-unchanged, skip-worktree), and show and mark
+        # read a path the same way. Runs the guard against a scratch repository.
+        run: python3 tool/test_review_guard.py
       - name: Mark the start of the test run
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         # The upload below must carry only what this run wrote. A marker taken
         # here - after checkout, pub get and codegen, before any test runs -
         # lets the failure step tell a file this run produced from one that was
         # already sitting under a path that happens to match.
         run: touch "$RUNNER_TEMP/golden-run-start"
       - name: Run tests with coverage
-        run: flutter test --coverage
+        if: ${{ needs.changes.outputs.dart != 'false' }}
+        run: TZ=UTC flutter test --coverage
       - name: Upload coverage
+        if: ${{ needs.changes.outputs.dart != 'false' }}
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
@@ -455,7 +712,7 @@ jobs:
         #
         # Everything staged is also what the summary lists, so the artifact and
         # the summary cannot disagree.
-        if: failure()
+        if: ${{ failure() && needs.changes.outputs.dart != 'false' }}
         run: |
           # A run step is bash -e without pipefail, so a failing find inside a
           # pipeline would exit through the last command and write a short list.
@@ -571,7 +828,7 @@ jobs:
         # their failures/ directories. Selecting by directory alone under
         # if: failure() could sweep in unrelated or checked-in files that sit
         # under a matching path even when no golden ran.
-        if: failure()
+        if: ${{ failure() && needs.changes.outputs.dart != 'false' }}
         uses: actions/upload-artifact@v4
         with:
           name: golden-failures
@@ -582,6 +839,49 @@ jobs:
           # nothing but files this run staged, so there is nothing to hide from.
           include-hidden-files: true
           if-no-files-found: ignore
+          retention-days: 14
+
+  update-goldens:
+    # Manual only: runs flutter test --update-goldens on the golden test file
+    # and uploads the generated goldens as an artifact. It never pushes and
+    # needs no write token and no secret: the lane downloads the artifact and
+    # commits the images via the API, the same path every golden has taken.
+    # It runs only on workflow_dispatch with update_goldens=true, so push and
+    # pull_request runs are unaffected and the job never reports a required
+    # check. The golden file it writes is the one the PR's tests point at.
+    name: Update goldens
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.update_goldens == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      # The hook skips the download when the file already exists in its shared
+      # output dir, so cache that dir (keyed on the lockfile). Same as Test.
+      - name: Cache PDFium binary
+        uses: actions/cache@v4
+        with:
+          path: .dart_tool/hooks_runner/shared/pdfium_dart
+          key: pdfium-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+      # The golden test renders widgets that import generated code, so codegen
+      # runs here exactly as in the Test job.
+      - name: Generate code
+        run: dart run build_runner build --delete-conflicting-outputs
+      - name: Update goldens
+        run: TZ=UTC flutter test --update-goldens test/features/customer/home/home_search_panel_golden_test.dart test/features/customer/home/home_body_golden_test.dart
+      - name: Upload generated goldens
+        # Same shape as the golden-failures upload: the artifact is the
+        # evidence, and the lane commits it via the API after looking at it.
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-goldens
+          path: test/features/customer/home/goldens/
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 14
 
   gitleaks:
@@ -1160,3 +1460,25 @@ jobs:
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then
             exit 1
           fi
+
+      - name: Drop the two-session probe logins
+        if: always() && needs.changes.outputs.db != 'false'
+        # A two-session test needs a login of its own: pg_hba demands a password on
+        # every route into this database, and a SQL file cannot read the password
+        # the harness holds in its own connection URL. So a file that needs a second
+        # session creates a throwaway login, grants it authenticated, and drops it
+        # at the end. The end is the problem: a file that fails midway never reaches
+        # its own cleanup, and the login it made is a LOGIN that can execute the
+        # doors. This runs whether the suite passed or failed, and drops every login
+        # that follows the naming convention rather than one file's name, so the
+        # next two-session test inherits the cleanup instead of repeating it.
+        run: |
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          for r in $(psql "$DB" -At -c "select rolname from pg_roles where rolname like 'zz!_%!_probe' escape '!'"); do
+            echo "dropping leftover probe login $r"
+            # No `|| true`. This step runs under `if: always()` so that it is not skipped when the
+            # suite failed, and a cleanup that cannot fail is a cleanup nobody can trust: a login
+            # that survives a failed drop is a LOGIN that can execute the doors. `if exists` already
+            # covers the one legitimate miss, a role dropped by an earlier run.
+            psql "$DB" -q -v ON_ERROR_STOP=1 -c "drop role if exists \"$r\";"
+          done

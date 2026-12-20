@@ -93,8 +93,11 @@ fi
 
 # Fail closed on a missing or stale part. A merge path that skips a check because the check is
 # not where it expected is worse than no merge path, because it will be trusted; so is one that
-# runs a copy that differs from the branch it is merging into.
-for part in tool/check_required_contexts.py tool/required_contexts_baseline.txt tool/merge_gate.sh; do
+# runs a copy that differs from the branch it is merging into. tool/lanes.txt is on the list
+# because merge_gate.sh reads it from its own directory: a fresh script beside a stale registry
+# decides who may approve by a list the branch does not have, and a lane removed from the branch
+# would still be honoured here. That is the accept direction, which is the one that costs.
+for part in tool/check_required_contexts.py tool/required_contexts_baseline.txt tool/merge_gate.sh tool/lanes.txt; do
   [ -f "$part" ] || {
     echo "REFUSED: $part is missing from this working tree, so the merge cannot be checked. Nothing merged." >&2
     exit 1

@@ -71,6 +71,11 @@ class _AdminSanctionsPageState extends ConsumerState<AdminSanctionsPage> {
       appBar: AppBar(
         title: Text(l10n.sanctionsManagement),
         actions: [
+          IconButton(
+            tooltip: l10n.adminMerchantPenaltiesTitle,
+            icon: const Icon(Icons.fact_check_outlined),
+            onPressed: () => context.push('/admin/merchant-penalties'),
+          ),
           if (isOwner)
             IconButton(
               tooltip: l10n.generalPenalties,

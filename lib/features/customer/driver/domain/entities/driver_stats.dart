@@ -60,7 +60,6 @@ class DriverEarningsSummary {
   const DriverEarningsSummary({
     required this.tripNet,
     required this.bonus,
-    required this.tips,
     required this.withdrawals,
     required this.total,
     required this.count,
@@ -70,11 +69,10 @@ class DriverEarningsSummary {
 
   final double tripNet;
   final double bonus;
-  final double tips;
   final double withdrawals;
 
   /// Correction rows (type 'adjustment', migration 617): counted in
-  /// [total] and [count] alongside trips/bonus/tips; withdrawals are
+  /// [total] and [count] alongside trips/bonus; withdrawals are
   /// reported separately and never counted.
   final double adjustments;
   final double total;
@@ -84,7 +82,6 @@ class DriverEarningsSummary {
   static const empty = DriverEarningsSummary(
     tripNet: 0,
     bonus: 0,
-    tips: 0,
     withdrawals: 0,
     adjustments: 0,
     total: 0,

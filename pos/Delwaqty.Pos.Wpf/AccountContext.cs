@@ -417,6 +417,10 @@ namespace Delwaqty.Pos.Wpf
             public string ShopId;
             /// <summary>Null on success, else the server's reason or the transport error.</summary>
             public string Error;
+            /// <summary>The server's did_you_mean type key on UNKNOWN_SHOP_TYPE
+            /// (1387), or null when it suggested nothing. Carried through so
+            /// the screen can name the suggested type instead of dropping it.</summary>
+            public string DidYouMean;
         }
 
         /// <summary>
@@ -424,16 +428,37 @@ namespace Delwaqty.Pos.Wpf
         /// shop id the server created, or the server's reason / the transport error. The
         /// shop is 'pending' and invisible to customers; the server mirrors the owner's
         /// active cashier license onto it, so a buyer who paid first can sell straight away.
+        /// The type must be one of ShopTypes.CashierTypes: the server refuses anything
+        /// else with TYPE_NOT_CASHIER instead of storing it as 'general'.
         /// </summary>
         public async Task<CreateShopResult> CreateShopAsync(string name, string type)
         {
-            if (!SignedIn) return new CreateShopResult { Error = "NOT_SIGNED_IN" };
             var body = "{\"p_name\":" + JsonSerializer.Serialize(name ?? "") +
                        ",\"p_type\":" + JsonSerializer.Serialize(type ?? "") + "}";
+            return await CreateShopCallAsync("cashier_create_shop", body).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Name the account's shop when its activity is not in the type list
+        /// (cashier_create_shop_with_type_request). The server creates the shop as
+        /// 'general' so it can sell at once, and records the written activity as a
+        /// type request for the admin to approve; approval flips the shop to the
+        /// approved type. Same answer shape as CreateShopAsync.
+        /// </summary>
+        public async Task<CreateShopResult> CreateShopWithTypeRequestAsync(string name, string requestedType)
+        {
+            var body = "{\"p_name\":" + JsonSerializer.Serialize(name ?? "") +
+                       ",\"p_requested_type\":" + JsonSerializer.Serialize(requestedType ?? "") + "}";
+            return await CreateShopCallAsync("cashier_create_shop_with_type_request", body).ConfigureAwait(false);
+        }
+
+        private async Task<CreateShopResult> CreateShopCallAsync(string rpc, string body)
+        {
+            if (!SignedIn) return new CreateShopResult { Error = "NOT_SIGNED_IN" };
             string json;
             try
             {
-                json = await Rpc.RpcAsync("cashier_create_shop", body).ConfigureAwait(false);
+                json = await Rpc.RpcAsync(rpc, body).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -455,7 +480,14 @@ namespace Delwaqty.Pos.Wpf
                             return new CreateShopResult { ShopId = created };
                         }
                         if (doc.RootElement.TryGetProperty("reason", out reasonEl) && reasonEl.ValueKind == JsonValueKind.String)
-                            return new CreateShopResult { Error = reasonEl.GetString() };
+                        {
+                            JsonElement hintEl;
+                            var hint = doc.RootElement.TryGetProperty("did_you_mean", out hintEl)
+                                       && hintEl.ValueKind == JsonValueKind.String
+                                ? hintEl.GetString()
+                                : null;
+                            return new CreateShopResult { Error = reasonEl.GetString(), DidYouMean = hint };
+                        }
                     }
                     return new CreateShopResult { Error = "UNEXPECTED_ANSWER" };
                 }

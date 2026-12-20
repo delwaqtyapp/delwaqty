@@ -25,6 +25,8 @@ import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/customer/driver/presentation/providers/dispatch_providers.dart';
 import 'package:delwaqty/core/auth/platform_capabilities.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/localization/locale_provider.dart';
+import 'package:delwaqty/shared/widgets/language_picker.dart';
 
 final _performanceProvider = FutureProvider.family<DriverPerformance, String>((
   ref,
@@ -79,12 +81,28 @@ class DriverDashboardPage extends ConsumerWidget {
             ),
           ),
           PopupMenuButton<String>(
-            onSelected: (path) => context.push(path),
+            onSelected: (path) {
+              if (path == 'language') {
+                showLanguagePickerSheet(
+                  context,
+                  selection: ref.read(localeSelectionProvider),
+                  onPickLanguage: (code) => ref
+                      .read(localeSelectionProvider.notifier)
+                      .setLocale(Locale(code)),
+                  onPickPhone: () => ref
+                      .read(localeSelectionProvider.notifier)
+                      .usePhoneLanguage(),
+                );
+              } else {
+                context.push(path);
+              }
+            },
             itemBuilder: (_) => [
               PopupMenuItem(
                 value: '/settings/privacy-security',
                 child: Text(l10n.settings),
               ),
+              PopupMenuItem(value: 'language', child: Text(l10n.language)),
               PopupMenuItem(value: '/support', child: Text(l10n.support)),
               PopupMenuItem(
                 value: '/driver/direct-orders',

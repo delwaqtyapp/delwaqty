@@ -40,10 +40,24 @@ verify_jwt = true
 
 # Pre-login identifier sign-in is called with the anon key as the bearer token
 # (a valid JWT, so the gateway check passes without a user session). JWT
-# verification stays ON, matching the live deployment; pinned here so a repo
-# redeploy cannot flip it.
+# verification stays ON. Reconciled 2026-12-12 (security HOLD on #1826):
+# the live staging value was measured through the Management API as
+# verify_jwt=true, matching this declaration, and staging login works with
+# it on (the client sends the anon key as bearer via functions.invoke).
+# The rollout runbook's earlier --no-verify-jwt deploy command was the
+# stale side of the contradiction and is corrected there; this file is
+# authoritative, and the staging deploy workflow enforces it.
 [functions.auth-login-identifier]
 verify_jwt = true
 
 [functions.cashier-staff-login]
 verify_jwt = true
+
+# Inbound Meta webhook: the provider cannot present a Supabase user/anon
+# JWT, so gateway JWT verification must stay OFF (matching the live staging
+# deployment). The function authenticates deliveries itself: GET checks
+# hub.verify_token and POST requires a valid X-Hub-Signature-256 HMAC
+# (WHATSAPP_APP_SECRET), failing closed when the secret is missing. Pinned
+# here so a repo redeploy cannot flip it on and break inbound webhooks.
+[functions.whatsapp-webhook]
+verify_jwt = false

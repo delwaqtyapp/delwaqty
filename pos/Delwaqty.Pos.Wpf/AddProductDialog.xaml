@@ -94,6 +94,10 @@
                              TextAlignment="Left" Foreground="{DynamicResource TextMain}"/>
                 </Border>
 
+                <CheckBox x:Name="MedicineCheck" Margin="2,12,2,0" FontSize="14" FontWeight="SemiBold"
+                          Content="هذا دواء / يحتاج روشتة"
+                          Foreground="{DynamicResource TextMain}"/>
+
                 <TextBlock Text="يُحفظ الصنف على منصة دلوقتي ويظهر لعملائك، ويلزم اتصال بالإنترنت لحفظه. البيع السريع من غير تسجيل صنف متاح دايماً."
                            FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap" Margin="2,12,2,0"
                            Foreground="{DynamicResource NoteText}"/>

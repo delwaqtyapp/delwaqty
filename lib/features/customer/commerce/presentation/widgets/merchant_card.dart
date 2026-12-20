@@ -3,7 +3,9 @@ import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dar
 import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/favorite_button.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/core/theme/home_glass.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
 
@@ -170,15 +172,15 @@ class MerchantCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final colorScheme = theme.colorScheme;
 
+    final dark = theme.brightness == Brightness.dark;
     return Card(
       clipBehavior: Clip.antiAlias,
       elevation: 0,
-      shadowColor: colorScheme.onSurface.withValues(alpha: 0.35),
+      color: HomeGlass.premiumCardSurface(dark),
+      shadowColor: AppColors.brandPurple.withValues(alpha: 0.22),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.25),
-        ),
+        borderRadius: AppSpacing.borderRadiusXxl,
+        side: BorderSide(color: HomeGlass.premiumCardBorder(dark)),
       ),
       child: InkWell(
         onTap: onTap,
@@ -204,24 +206,36 @@ class MerchantCard extends StatelessWidget {
                       )
                     else
                       _imagePlaceholder(context, colorScheme),
-                    if (merchant.isVerified)
-                      Positioned(
-                        top: 8,
-                        right: 8,
+                    // Ribbon only from real fields (featured/verified);
+                    // no discount exists in the merchant data.
+                    if (merchant.isFeatured || merchant.isVerified)
+                      PositionedDirectional(
+                        top: AppSpacing.d12,
+                        end: 0,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
+                            horizontal: AppSpacing.d12,
+                            vertical: AppSpacing.d4,
                           ),
-                          decoration: BoxDecoration(
-                            color: AppColors.infoLight,
-                            borderRadius: BorderRadius.circular(999),
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                HomeGlass.ribbonStart,
+                                HomeGlass.ribbonEnd,
+                              ],
+                            ),
+                            borderRadius: BorderRadiusDirectional.only(
+                              topStart: Radius.circular(AppSpacing.radiusPill),
+                              bottomStart: Radius.circular(
+                                AppSpacing.radiusPill,
+                              ),
+                            ),
                           ),
                           child: Text(
-                            l10n.verified,
-                            style: AppTextStyles.labelSmall.copyWith(
-                              fontSize: 10,
-                              color: theme.colorScheme.onPrimary,
+                            merchant.isFeatured ? l10n.featured : l10n.verified,
+                            style: AppTextStyles.labelMedium.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
@@ -248,21 +262,22 @@ class MerchantCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                    Positioned(
-                      bottom: 8,
-                      right: 8,
+                    PositionedDirectional(
+                      top: AppSpacing.d8,
+                      start: AppSpacing.d8,
                       child: Container(
+                        width: AppSpacing.d36,
+                        height: AppSpacing.d36,
                         decoration: BoxDecoration(
-                          color: theme.colorScheme.onSurface.withValues(
-                            alpha: 0.3,
-                          ),
+                          color: HomeGlass.premiumCardSurface(dark),
                           shape: BoxShape.circle,
                         ),
-                        padding: const EdgeInsets.all(2),
-                        child: FavoriteButton(
-                          targetId: merchant.id,
-                          type: FavoriteType.merchant,
-                          size: 22,
+                        child: Center(
+                          child: FavoriteButton(
+                            targetId: merchant.id,
+                            type: FavoriteType.merchant,
+                            size: AppSpacing.d20,
+                          ),
                         ),
                       ),
                     ),
@@ -291,24 +306,37 @@ class MerchantCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.star,
-                            size: 14,
-                            color: AppColors.rating,
+                      if (merchant.rating > 0) ...[
+                        const SizedBox(width: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.d8,
+                            vertical: AppSpacing.d4,
                           ),
-                          const SizedBox(width: 2),
-                          Text(
-                            merchant.rating.toStringAsFixed(1),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
+                          decoration: const BoxDecoration(
+                            color: HomeGlass.ratingChipTint,
+                            borderRadius: AppSpacing.borderRadiusPill,
                           ),
-                        ],
-                      ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.star_rounded,
+                                size: AppSpacing.d16,
+                                color: AppColors.rating,
+                              ),
+                              const SizedBox(width: AppSpacing.d4),
+                              Text(
+                                merchant.rating.toStringAsFixed(1),
+                                style: AppTextStyles.labelMedium.copyWith(
+                                  color: HomeGlass.dayInk,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -343,7 +371,14 @@ class MerchantCard extends StatelessWidget {
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              '${formatMoney(merchant.deliveryFee)} ${l10n.currencySymbol}',
+                              // The card shows the shop's base price; the
+                              // fee charged is resolved for the delivery
+                              // destination at checkout (1383), so the
+                              // base is a starting price, never the final
+                              // one.
+                              l10n.deliveryFeeFrom(
+                                '${formatMoney(merchant.deliveryFee)} ${l10n.currencySymbol}',
+                              ),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: Theme.of(context).colorScheme.primary,
                               ),

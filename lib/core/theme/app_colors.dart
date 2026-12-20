@@ -30,7 +30,30 @@ abstract final class AppColors {
   static const Color brandPurpleDeep = Color(0xFF3B1DB0);
 
   /// Vibrant violet used at the light end of brand gradients.
-  static const Color brandViolet = Color(0xFF8B5CF6);
+  /// Darkened 2026-12-11 (support team, #1764): white labelLarge on
+  /// the filled primary measures 5.70:1 on 7C3AED (was 4.23:1 on
+  /// 8B5CF6, below AA 4.5 for 14sp w500 normal text).
+  static const Color brandViolet = Color(0xFF7C3AED);
+
+  /// Light violet (violet-300) for brand accents on dark surfaces.
+  /// `brandViolet` measures 1.55:1 on the dark search-panel surface
+  /// (#4A4A4C); this measures 4.79:1 there. Use it wherever brand
+  /// violet text or icons sit on a dark surface (acceptance gate, #1764).
+  static const Color brandVioletDark = Color(0xFFC4B5FD);
+
+  /// Foreground violet for text and glyphs on dark surfaces (#1764).
+  ///
+  /// `brandViolet` served two roles — the fill (white on it is 5.70:1)
+  /// and the glyph (as text it is 2.59:1-3.07:1 on dark surfaces) — so
+  /// darkening the fill broke the glyph. This token is the glyph role
+  /// alone: violet-300, the same hue as `brandViolet`, measured 4.5:1+
+  /// on every dark glyph background (5.18:1 on the selected chip's
+  /// primaryContainer at bg L 0.060; 8.0:1 on the share sheet's 0.021;
+  /// 9.3:1 on the permission counter's 0.011). It shares violet-300's
+  /// value with `brandVioletDark` by measurement, not by alias: the
+  /// two tokens move independently, so the fill can darken again
+  /// without touching a single glyph.
+  static const Color brandVioletForeground = Color(0xFFC4B5FD);
 
   /// Soft lavender tint used for subtle brand backgrounds.
   static const Color brandLavender = Color(0xFFEDE9FE);
@@ -73,11 +96,22 @@ abstract final class AppColors {
   /// Teal accent for secondary gradient endpoints.
   static const Color brandTeal = Color(0xFF14B8A6);
 
+  /// Teal as text on a light tinted chip (12% alpha over white):
+  /// `brandTeal` measures 2.22:1 there and `brandTealDark` 3.25:1;
+  /// this measures 6.29:1. Dark mode keeps `brandTeal`, which
+  /// measures 5.71:1 on the dark tint.
+  static const Color brandTealTextLight = Color(0xFF115E59);
+
   /// Deep indigo text used for headlines / titles on light admin surfaces.
   static const Color textPrimary = Color(0xFF1A1035);
 
   /// Muted slate used for secondary / helper text.
   static const Color textMuted = Color(0xFF6B7280);
+
+  /// Stronger muted slate for text on a light tinted chip (12%
+  /// alpha over white), where `textMuted` measures 4.16:1; this
+  /// measures 6.32:1. Dark mode follows onSurfaceVariant instead.
+  static const Color textMutedStrong = Color(0xFF4B5563);
 
   /// Subtle border used on light input / card outlines.
   static const Color borderSubtle = Color(0xFFE5E7EB);
@@ -165,10 +199,22 @@ abstract final class AppColors {
   static const Color surfaceBrightDark = Color(0xFF3B383E);
 
   /// Lowest container surface for light theme.
-  static const Color surfaceContainerLowestLight = Color(0xFFFFFFFF);
+  static const Color surfaceContainerLowestLight = cardFillLight;
 
   /// Lowest container surface for dark theme.
-  static const Color surfaceContainerLowestDark = Color(0xFF0F0D13);
+  static const Color surfaceContainerLowestDark = Color(0xFF2A2830);
+
+  /// Card fill in light mode.
+  ///
+  /// A lavender-white, measured rather than chosen: #FAF8FF against the white
+  /// scaffold is 1.05:1, so it is neutral - it neither separates the card nor
+  /// dirties it. The boundary is carried entirely by the 1dp hairline in
+  /// PremiumCard, which is why that alpha is set from a measurement.
+  ///
+  /// The real fix is a page background a shade off white so that a card has a
+  /// surface to sit on. That changes every plain screen at once and belongs to
+  /// the design system, not here.
+  static const Color cardFillLight = Color(0xFFFAF8FF);
 
   /// Low container surface for light theme.
   static const Color surfaceContainerLowLight = Color(0xFFF7F2FA);
@@ -349,4 +395,20 @@ abstract final class AppColors {
   static const Color chatLavender = Color(0xFFF3E8FF);
   static const Color chatOriginBannerBorder = Color(0xFFF59E0B);
   static const Color chatOriginBannerBg = Color(0xFFFEF3C7);
+}
+
+/// The violet a text or icon takes when it sits on a dark surface.
+///
+/// In light mode the primary itself is the glyph colour (brandPurple on
+/// white passes); in dark mode the primary is the fill colour (7C3AED)
+/// and a glyph in it fails, so dark glyphs take
+/// [AppColors.brandVioletForeground]. Every `cs.primary` that colours
+/// text or an icon goes through this — fills keep `cs.primary` (#1764).
+extension DelwaqtyColorScheme on ColorScheme {
+  Color get primaryForeground {
+    if (brightness == Brightness.dark) {
+      return AppColors.brandVioletForeground;
+    }
+    return primary;
+  }
 }

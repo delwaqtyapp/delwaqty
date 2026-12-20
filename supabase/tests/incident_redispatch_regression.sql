@@ -106,18 +106,22 @@ BEGIN
   IF a->>'ok' IS DISTINCT FROM 'false' OR a->>'reason' IS DISTINCT FROM 'FORBIDDEN' THEN
     RAISE EXCEPTION 'driver could read pickup code: %', a;
   END IF;
-  -- Merchant reads the pickup code; driver starts the trip with it.
-  PERFORM set_config('request.jwt.claim.sub', m_user::text, true);
-  PERFORM set_config('role','authenticated',true);
-  a := public.delivery_handoff_code('pickup', r, NULL);
-  PERFORM set_config('role','none',true);
-  IF a->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'merchant code read failed: %', a; END IF;
-
+  -- 1379: the merchant app scans driver 2's pickup QR (the OTP start is
+  -- refused at every merchant shop). The QR is for an order the shop is
+  -- preparing, so the kitchen steps come first.
+  UPDATE public.orders SET status = 'confirmed', confirmed_at = now() WHERE id = o AND status = 'pending';
+  UPDATE public.orders SET status = 'preparing' WHERE id = o AND status = 'confirmed';
   PERFORM set_config('request.jwt.claim.sub', u2::text, true);
   PERFORM set_config('role','authenticated',true);
-  a := public.start_trip(r, d2, a->>'code');
+  a := public.captain_create_pickup_token(r);
   PERFORM set_config('role','none',true);
-  IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'driver 2 start failed: %', a; END IF;
+  IF a->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'driver 2 pickup QR failed: %', a; END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', m_user::text, true);
+  PERFORM set_config('role','authenticated',true);
+  a := public.merchant_start_delivery(o, a->>'token');
+  PERFORM set_config('role','none',true);
+  IF a->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'driver 2 start failed: %', a; END IF;
 
   -- In custody: neither side may plain-cancel.
   PERFORM set_config('request.jwt.claim.sub', u2::text, true);

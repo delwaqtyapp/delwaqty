@@ -61,7 +61,7 @@ class ProductCard extends StatelessWidget {
                     child: Icon(
                       Icons.shopping_bag_outlined,
                       size: 36,
-                      color: colorScheme.primary,
+                      color: colorScheme.primaryForeground,
                     ),
                   ),
                   if (hasDiscount)

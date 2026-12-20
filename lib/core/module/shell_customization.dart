@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -26,3 +27,18 @@ final shellNavConfigProvider = Provider<ShellNavConfig?>((ref) => null);
 final drawerEntryFilterProvider = Provider<bool Function(String id)?>(
   (ref) => null,
 );
+
+/// Which bottom navigation the shell renders. The customer app uses the
+/// Founder floating icon row; the driver and provider apps keep the classic
+/// glass pill bar.
+enum ShellBottomNavStyle { classic, founder }
+
+final shellBottomNavStyleProvider = Provider<ShellBottomNavStyle>(
+  (ref) => ShellBottomNavStyle.classic,
+);
+
+/// Optional floating pill rendered above the bottom bar (the customer
+/// app's cart pill). `null` renders nothing. The widget itself owns its
+/// visibility (the cart pill hides while the cart is empty), so the
+/// shared shell never imports customer commerce code.
+final shellFloatingPillProvider = Provider<Widget?>((ref) => null);

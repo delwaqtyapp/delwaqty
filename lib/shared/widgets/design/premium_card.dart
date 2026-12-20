@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 
 /// Premium card surface.
 ///
-/// 24px radius, soft brand-tinted shadow, optional press animation and ink
-/// ripple. The default for store cards and content sections.
+/// 24px radius, no shadow, optional press animation and ink ripple. The
+/// default for store cards and content sections. The card reads as a surface
+/// through its fill ([AppColors.cardFillLight] in light mode) and a 1dp
+/// hairline, never through a halo. The fill measures 1.05:1 against the white
+/// page, so on a plain screen the hairline is the whole boundary and its alpha
+/// is set from that measurement rather than picked.
 class PremiumCard extends StatelessWidget {
   const PremiumCard({
     super.key,
@@ -16,7 +21,7 @@ class PremiumCard extends StatelessWidget {
     this.color,
     this.gradient,
     this.borderColor,
-    this.shadow = AppElevation.shadowCard,
+    this.shadow = AppElevation.shadowNone,
     this.elevated = true,
     this.pressAnimation = true,
   });
@@ -36,8 +41,14 @@ class PremiumCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final borderRadius = BorderRadius.circular(radius);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final effectiveColor =
-        color ?? (gradient != null ? null : colorScheme.surfaceContainerLowest);
+        color ??
+        (gradient != null
+            ? null
+            : (isDark
+                  ? colorScheme.surfaceContainerLowest
+                  : AppColors.cardFillLight));
 
     final Widget surface = Container(
       clipBehavior: Clip.antiAlias,
@@ -45,7 +56,13 @@ class PremiumCard extends StatelessWidget {
         color: effectiveColor,
         gradient: gradient,
         borderRadius: borderRadius,
-        border: borderColor != null ? Border.all(color: borderColor!) : null,
+        border: Border.all(
+          // The boundary is this line and nothing else, so it is measured
+          // rather than picked: outline at 0.10 renders 1.18:1 on white, which
+          // disappears in daylight. At 0.28 it is 1.62:1 - around 204,203,206
+          // - which holds an edge on a cheap screen without becoming a rule.
+          color: borderColor ?? colorScheme.outline.withValues(alpha: 0.28),
+        ),
         boxShadow: elevated ? shadow : null,
       ),
       child: padding != null ? Padding(padding: padding!, child: child) : child,

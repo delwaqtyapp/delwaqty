@@ -23,9 +23,10 @@ import '../../helpers/golden_harness.dart';
 // End-to-end shell behaviour for the Founder floating icon row: its four
 // destinations navigate for real (two shell branches, two pushed routes) and
 // the cart pill appears only with items and opens the cart. The black bar the
-// founder cancelled on 17 Dec is gone, so nothing here looks for its keys, and
-// the bar carries no unread dot: the only dot it knows is the orders one, and
-// that comes from the orders source, not from this shell.
+// founder cancelled on 17 Dec is gone, so nothing here looks for its keys.
+// The only dot the bar knows is the orders one, and it comes through
+// founderNavOrdersDotProvider - off unless something fills the slot, which is
+// what the customer app does with the live orders source.
 
 class _FakeAuthNotifier extends AuthStateNotifier {
   _FakeAuthNotifier(this._state);
@@ -149,6 +150,7 @@ void main() {
     Locale locale = const Locale('en'),
     Brightness brightness = Brightness.light,
     double textScale = 1.0,
+    bool ordersDot = false,
   }) {
     final router = GoRouter(
       initialLocation: '/home',
@@ -168,6 +170,7 @@ void main() {
         ),
         shellFloatingPillProvider.overrideWithValue(const CartFloatingPill()),
         cartProvider.overrideWith(() => _FakeCartNotifier(carts)),
+        founderNavOrdersDotProvider.overrideWithValue(ordersDot),
       ],
       child: RepaintBoundary(
         key: const ValueKey('capture'),
@@ -364,5 +367,48 @@ void main() {
         await drainSystemFontsChange(tester);
       });
     }
+  });
+
+  testWidgets('the orders dot appears when the orders source fills the slot', (
+    tester,
+  ) async {
+    await tester.pumpWidget(buildApp(ordersDot: true));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('founder-nav-orders-dot')),
+      findsOneWidget,
+      reason: 'an active order is the only thing the dot means',
+    );
+    // One dot, on orders: the other three destinations stay clean.
+    for (final id in ['home', 'cart', 'profile']) {
+      expect(
+        find.byKey(ValueKey('founder-nav-$id-dot')),
+        findsNothing,
+        reason: id,
+      );
+    }
+  });
+
+  testWidgets('the dot does not survive as decoration with nothing to count', (
+    tester,
+  ) async {
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('founder-nav-orders-dot')),
+      findsNothing,
+      reason: 'the slot defaults off, so no screen shows a dot it cannot clear',
+    );
+  });
+
+  testWidgets('the dot does not take the tap away from orders', (tester) async {
+    await tester.pumpWidget(buildApp(ordersDot: true));
+    await tester.pumpAndSettle();
+
+    await tapKey(tester, 'founder-nav-orders');
+
+    expect(find.text('ORDERS_STUB'), findsOneWidget);
   });
 }

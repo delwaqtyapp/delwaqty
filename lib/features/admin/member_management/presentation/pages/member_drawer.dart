@@ -307,8 +307,9 @@ class _DrawerHeader extends StatelessWidget {
                         Flexible(
                           child: _Badge(
                             label: l10n.onlineBadge,
-                            color: const Color(0xFF1B5E20),
-                            backgroundColor: const Color(0xFFE8F5E9),
+                            color: AppColors.memberStatusChipSuccessTextLight,
+                            backgroundColor:
+                                AppColors.memberStatusChipSuccessFillLight,
                           ),
                         ),
                       ],
@@ -368,46 +369,34 @@ typedef _BadgeColors = ({Color foreground, Color background});
 
 _BadgeColors _accountStatusBadgeColors(String status, {required bool dark}) =>
     switch (status) {
-      'active' =>
-        dark
-            ? (
-                foreground: const Color(0xFFA5D6A7),
-                background: const Color(0xFF1B5E20),
-              )
-            : (
-                foreground: const Color(0xFF1B5E20),
-                background: const Color(0xFFE8F5E9),
-              ),
-      'restricted' =>
-        dark
-            ? (
-                foreground: const Color(0xFFFFD180),
-                background: const Color(0xFF8D2D00),
-              )
-            : (
-                foreground: const Color(0xFF8D2D00),
-                background: const Color(0xFFFFF3E0),
-              ),
-      'suspended' || 'banned' =>
-        dark
-            ? (
-                foreground: const Color(0xFFEF9A9A),
-                background: const Color(0xFF7F0000),
-              )
-            : (
-                foreground: const Color(0xFFB71C1C),
-                background: const Color(0xFFFFEBEE),
-              ),
-      _ =>
-        dark
-            ? (
-                foreground: const Color(0xFFE0E0E0),
-                background: const Color(0xFF424242),
-              )
-            : (
-                foreground: const Color(0xFF424242),
-                background: const Color(0xFFEEEEEE),
-              ),
+      'active' => _statusBadgeColors(
+        textLight: AppColors.memberStatusChipSuccessTextLight,
+        fillLight: AppColors.memberStatusChipSuccessFillLight,
+        textDark: AppColors.memberStatusChipSuccessTextDark,
+        fillDark: AppColors.memberStatusChipSuccessFillDark,
+        dark: dark,
+      ),
+      'restricted' => _statusBadgeColors(
+        textLight: AppColors.memberStatusChipWarningTextLight,
+        fillLight: AppColors.memberStatusChipWarningFillLight,
+        textDark: AppColors.memberStatusChipWarningTextDark,
+        fillDark: AppColors.memberStatusChipWarningFillDark,
+        dark: dark,
+      ),
+      'suspended' || 'banned' => _statusBadgeColors(
+        textLight: AppColors.memberStatusChipErrorTextLight,
+        fillLight: AppColors.memberStatusChipErrorFillLight,
+        textDark: AppColors.memberStatusChipErrorTextDark,
+        fillDark: AppColors.memberStatusChipErrorFillDark,
+        dark: dark,
+      ),
+      _ => _statusBadgeColors(
+        textLight: AppColors.memberStatusChipNeutralTextLight,
+        fillLight: AppColors.memberStatusChipNeutralFillLight,
+        textDark: AppColors.memberStatusChipNeutralTextDark,
+        fillDark: AppColors.memberStatusChipNeutralFillDark,
+        dark: dark,
+      ),
     };
 
 _BadgeColors _userVerificationBadgeColors(
@@ -419,6 +408,17 @@ _BadgeColors _userVerificationBadgeColors(
   'rejected' => _accountStatusBadgeColors('rejected', dark: dark),
   _ => _accountStatusBadgeColors('unverified', dark: dark),
 };
+
+_BadgeColors _statusBadgeColors({
+  required Color textLight,
+  required Color fillLight,
+  required Color textDark,
+  required Color fillDark,
+  required bool dark,
+}) => (
+  foreground: dark ? textDark : textLight,
+  background: dark ? fillDark : fillLight,
+);
 
 class _Badge extends StatelessWidget {
   const _Badge({

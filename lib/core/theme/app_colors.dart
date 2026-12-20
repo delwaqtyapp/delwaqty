@@ -145,6 +145,30 @@ abstract final class AppColors {
   // Semantic Colors
   // ---------------------------------------------------------------------------
 
+  /// Foreground/fill pairs for member status chips. Success is active or
+  /// approved (and online), warning is restricted or pending, error is
+  /// suspended, banned or rejected, and neutral is unverified or unknown.
+  /// Text and fill have separate light and dark tokens so both stay readable.
+  static const Color memberStatusChipSuccessTextLight = Color(0xFF1B5E20);
+  static const Color memberStatusChipSuccessFillLight = Color(0xFFE8F5E9);
+  static const Color memberStatusChipSuccessTextDark = Color(0xFFA5D6A7);
+  static const Color memberStatusChipSuccessFillDark = Color(0xFF1B5E20);
+
+  static const Color memberStatusChipWarningTextLight = Color(0xFF8D2D00);
+  static const Color memberStatusChipWarningFillLight = Color(0xFFFFF3E0);
+  static const Color memberStatusChipWarningTextDark = Color(0xFFFFD180);
+  static const Color memberStatusChipWarningFillDark = Color(0xFF8D2D00);
+
+  static const Color memberStatusChipErrorTextLight = Color(0xFFB71C1C);
+  static const Color memberStatusChipErrorFillLight = Color(0xFFFFEBEE);
+  static const Color memberStatusChipErrorTextDark = Color(0xFFEF9A9A);
+  static const Color memberStatusChipErrorFillDark = Color(0xFF7F0000);
+
+  static const Color memberStatusChipNeutralTextLight = Color(0xFF424242);
+  static const Color memberStatusChipNeutralFillLight = Color(0xFFEEEEEE);
+  static const Color memberStatusChipNeutralTextDark = Color(0xFFE0E0E0);
+  static const Color memberStatusChipNeutralFillDark = Color(0xFF424242);
+
   /// Success state color for light theme.
   static const Color successLight = Color(0xFF2E7D32);
 

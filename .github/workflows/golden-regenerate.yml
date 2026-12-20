@@ -139,7 +139,7 @@ jobs:
       - name: Regenerate the goldens
         run: |
           set -euo pipefail
-          flutter test --update-goldens "$TARGET_PATH"
+          TZ=UTC flutter test --update-goldens "$TARGET_PATH"
 
       - name: Work out what changed, and refuse to call nothing a success
         id: changed

@@ -53,6 +53,7 @@ TABLE = {
     # the empty input, and it must refuse it, not pass on nothing.
     'tool/check_dart_changes.py': [],
     'tool/check_merchant_insert_arity.py': ['{root}'],
+    'tool/check_ar_register.py': ['--root', '{root}'],
     'tool/check_migration_filenames.py': ['--dir', '{root}'],
     'tool/check_migration_numbers.py': ['--dir', '{root}'],
     'tool/check_money_rowcount.py': ['--root', '{root}'],

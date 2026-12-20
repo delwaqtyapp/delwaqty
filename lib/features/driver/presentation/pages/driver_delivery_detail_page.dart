@@ -263,6 +263,8 @@ class _DriverDeliveryDetailPageState
         return l10n.pickedUp;
       case 'out_for_delivery':
         return l10n.outForDelivery;
+      case 'inTrip':
+        return l10n.inTransit;
       case 'delivered':
         return l10n.delivered;
       case 'completed':

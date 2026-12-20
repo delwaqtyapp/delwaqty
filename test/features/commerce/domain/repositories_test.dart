@@ -774,16 +774,18 @@ void main() {
 
       when(
         () => repo.getOrders(
-          status: any(named: 'status'),
+          statuses: any(named: 'statuses'),
           limit: any(named: 'limit'),
           offset: any(named: 'offset'),
         ),
       ).thenAnswer((invocation) async {
-        final status = invocation.namedArguments[#status] as OrderStatus?;
+        final statuses =
+            invocation.namedArguments[#statuses] as Set<OrderStatus>?;
         final limit = invocation.namedArguments[#limit] as int? ?? 20;
         var results = orders0.values.toList();
-        if (status != null)
-          results = results.where((o) => o.status == status).toList();
+        if (statuses != null && statuses.isNotEmpty) {
+          results = results.where((o) => statuses.contains(o.status)).toList();
+        }
         return results.take(limit).toList();
       });
 
@@ -917,7 +919,7 @@ void main() {
       expect(order, isNull);
     });
 
-    test('getOrders filters by status', () async {
+    test('getOrders filters by the statuses it is given', () async {
       await repo.createOrder(
         merchantId: 'm1',
         merchantName: 'Test Merchant',
@@ -927,11 +929,21 @@ void main() {
         discount: 0,
         total: 0,
       );
-      final pending = await repo.getOrders(status: OrderStatus.pending);
+      final pending = await repo.getOrders(statuses: {OrderStatus.pending});
       expect(pending, isNotEmpty);
       for (final o in pending) {
         expect(o.status, OrderStatus.pending);
       }
+
+      // A set, not one status: a caller watching everything still moving asks
+      // for several at once and must not lose the orders that match.
+      final moving = await repo.getOrders(
+        statuses: {OrderStatus.pending, OrderStatus.inTransit},
+      );
+      expect(moving, isNotEmpty);
+
+      final delivered = await repo.getOrders(statuses: {OrderStatus.delivered});
+      expect(delivered, isEmpty);
     });
 
     test('cancelOrder cancels the order', () async {

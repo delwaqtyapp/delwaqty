@@ -251,9 +251,7 @@ class _GlassNotificationsPanel extends ConsumerWidget {
         0;
 
     return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(26),
-      ),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(26)),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(26),
         child: BackdropFilter(

@@ -1277,9 +1277,7 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
     final isDark = cs.brightness == Brightness.dark;
     // Floating glass, same treatment as the notifications menu.
     return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(26),
-      ),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(26)),
       child: GlassCard(
         padding: const EdgeInsets.all(AppSpacing.d12),
         borderRadius: 26,

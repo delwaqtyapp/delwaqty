@@ -371,26 +371,6 @@ class CartPage extends ConsumerWidget {
   }
 }
 
-/// Warm wash behind the totals bar: the approved gold wash in light mode,
-/// a soft warm plum tint in dark mode — never black.
-LinearGradient _summaryBarGradient(ColorScheme colorScheme) {
-  if (colorScheme.brightness == Brightness.light) {
-    return const LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [AppColors.goldSurfaceStart, AppColors.goldSurfaceEnd],
-    );
-  }
-  return LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [
-      AppColors.brandPurpleDeep.withValues(alpha: 0.32),
-      colorScheme.surfaceContainerHigh,
-    ],
-  );
-}
-
 /// Calm lavender tint for the multi-store note: lavender glass in light
 /// mode, a soft plum tint in dark mode.
 Color _noteTint(ColorScheme colorScheme) {

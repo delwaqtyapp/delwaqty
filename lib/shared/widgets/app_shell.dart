@@ -317,8 +317,11 @@ class _FounderChrome extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final pill = floatingPill;
     return Scaffold(
-      // Let page art show behind the frameless nav; Scaffold exposes the
-      // measured bottom chrome as body padding so scroll content can clear it.
+      // The body paints under the frameless nav. Scaffold exposes the measured
+      // bottom chrome as bottom MediaQuery padding, and a CustomScrollView does
+      // not consume that padding by itself. So a page that scrolls adds its own
+      // spacer: home_page carries `120 + MediaQuery.paddingOf(context).bottom`,
+      // and home_body_golden_test measures the nav rect to prove it clears.
       extendBody: true,
       body: body,
       // Reserve the pill's real height in the bottom chrome instead of

@@ -49,12 +49,20 @@
 --     still works: a demotion or a re-role succeeds. Only the create branch
 --     refuses, with REGION_REQUIRED, so a screen that has not been given a
 --     branch picker fails closed instead of minting a global admin.
+--     The drop leaves the positional three-argument call ambiguous by
+--     construction: with the text form gone, an untyped
+--     `assign_admin_role('x@example.invalid', 'admin', null)` matches both
+--     `(uuid,text,text)` and `(text,text,uuid,text)` and fails with 42725 before
+--     any privilege check runs. A test that expects a permission refusal from
+--     that call therefore measures nothing - it has to name the four-argument
+--     form, or cast its arguments. Named and typed calls resolve as before.
 --   * `_admin_exec_region`'s "cannot change your own scope" now exempts the
 --     owner, because the owner is allowed to change their own and the rule the
 --     owner asked for is "refused unless the caller is the owner".
 --
 -- WHO MAY PROMOTE, stated because a reader will otherwise assume the region
--- control is the whole of it. Two doors, and this file changes only the second:
+-- control is the whole of it. Three doors. This file changes only the second;
+-- the third is written down because it is the one that stays open:
 --
 --   * `admin_promote_and_configure_member`, the RPC the app calls
 --     (member_operations_center.dart:1222), is owner-only. 534 replaced the
@@ -74,6 +82,16 @@
 -- written down so the next reader does not conclude from "the RPC is owner-only"
 -- that promotion is owner-only everywhere. Closing it is a separate decision
 -- about who should hold `assign_admin_role`, not a side effect of a helper swap.
+--
+--   * `assign_admin_role(uuid, text, text)`, 534's by-id wrapper, takes no
+--     region at all: it checks `_is_owner_uid`, then calls
+--     `_legacy_assign_admin_role` by name, and that body has no p_region_id to
+--     pass. This file leaves it alone. Only the owner can reach it, and after
+--     this file an admin created through it has no assignment, so
+--     `_region_in_scope` refuses them everything: the door mints an inert admin
+--     rather than a global one. That is why it is recorded and not fixed here.
+--     Giving the wrapper a region, or retiring it in favour of the email form,
+--     is a decision about the owner's own route, not a side effect of this file.
 --
 -- WHAT THIS CHANGES BEYOND THE THREE DOORS. Any admin row that exists today
 -- with no assignment loses global reach the moment this applies: they will fail

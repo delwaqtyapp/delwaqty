@@ -102,11 +102,16 @@ class MyReservationsPage extends ConsumerWidget {
       appBar: AppBar(title: Text(l10n.myReservations)),
       body: reservationsAsync.when(
         loading: () => const Center(child: AppLoaderCircular()),
+        // A failed read is a retry, not a dead end: the page already has the
+        // pull-to-refresh below, but a customer who sees the error should not
+        // have to guess that dragging a non-list works.
         error: (e, _) => PremiumEmptyState(
           art: GenieKind.error,
           icon: Icons.error_outline,
           title: l10n.error,
           message: appErrorText(context, e),
+          actionLabel: l10n.retry,
+          onAction: () => ref.invalidate(myReservationsProvider),
         ),
         data: (reservations) {
           if (reservations.isEmpty) {

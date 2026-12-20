@@ -701,6 +701,23 @@ jobs:
       - name: Run tests with coverage
         if: ${{ needs.changes.outputs.dart != 'false' }}
         run: TZ=UTC flutter test --coverage
+      - name: Timestamp tests in the zone the customers are in
+        if: ${{ needs.changes.outputs.dart != 'false' }}
+        # TZ=UTC above is what makes this suite deterministic, and it is also what
+        # makes an offset guard dead: at UTC the local offset is zero, so a formatter
+        # reading UTC fields and one reading local fields produce the same string.
+        # order_tracking_out_for_delivery_timestamp_test.dart holds the assertion
+        # that catches that bug - the literal '13/12/2026 00:30' for 22:30 UTC - and
+        # it sits inside `if (offset == Duration(hours: 2))`, which never runs under
+        # UTC. This second pass executes it.
+        #
+        # It is a second run, not a replacement: both branches have to execute, and
+        # the UTC pass is the one that pins the deterministic rendering. Add a file
+        # here when it grows an offset guard, or the guard is dead again.
+        run: |
+          set -euo pipefail
+          TZ=Africa/Cairo flutter test \
+            test/features/customer/commerce/order_tracking_out_for_delivery_timestamp_test.dart
       - name: Upload coverage
         if: ${{ needs.changes.outputs.dart != 'false' }}
         uses: actions/upload-artifact@v4

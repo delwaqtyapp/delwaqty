@@ -294,7 +294,12 @@ class AppShell extends ConsumerWidget {
 /// Customer shell chrome for the Founder floating icon bar: the shell body, the
 /// floating pill slot above the bar, and the bar's four destinations. Home
 /// and profile are shell branches; cart and orders are pushed routes.
-class _FounderChrome extends StatelessWidget {
+///
+/// The orders destination's dot is read from [founderNavOrdersDotProvider],
+/// which the customer app fills with the live orders source. Before that slot
+/// existed the bar could draw a dot that nothing passed, so the widget's
+/// goldens showed a state no screen produced.
+class _FounderChrome extends ConsumerWidget {
   const _FounderChrome({
     required this.body,
     required this.selectedModuleId,
@@ -309,7 +314,7 @@ class _FounderChrome extends StatelessWidget {
   final Widget? floatingPill;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final pill = floatingPill;
     return Scaffold(
       // Keep the page body above the transparent navigation row. Extending
@@ -352,6 +357,7 @@ class _FounderChrome extends StatelessWidget {
                 id: 'orders',
                 icon: Icons.receipt_long_outlined,
                 label: AppLocalizations.of(context).myOrders,
+                showDot: ref.watch(founderNavOrdersDotProvider),
                 onTap: () => context.push('/orders'),
               ),
               FounderNavDestination(

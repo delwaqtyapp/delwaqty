@@ -1,66 +1,96 @@
+import 'package:delwaqty/core/theme/app_theme.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/delwa_intro_cinematic.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:delwaqty/shared/widgets/delwa_intro_cinematic.dart';
+
+import '../helpers/golden_harness.dart';
 
 void main() {
-  Future<void> pumpScene(
-    WidgetTester tester, {
-    required Size size,
-    double textScale = 1.0,
-  }) async {
-    final mediaQuery = MediaQueryData(
-      size: size,
-      devicePixelRatio: 3,
-      textScaler: TextScaler.linear(textScale),
-      padding: const EdgeInsets.only(top: 24, bottom: 16),
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        locale: const Locale('ar'),
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: MediaQuery(
-          data: mediaQuery,
-          child: const Directionality(
-            textDirection: TextDirection.rtl,
-            child: DelwaIntroScene(),
+  setUpAll(() async {
+    await loadGoldenFonts(cairoWeights: const [400, 600, 700, 800]);
+  });
+
+  final scenarios = <({String name, Size logicalSize, double textScale})>[
+    (name: 'mockup frame', logicalSize: const Size(360, 780), textScale: 1),
+    (
+      name: 'small phone at 2x text',
+      logicalSize: const Size(320, 568),
+      textScale: 2,
+    ),
+  ];
+
+  for (final scenario in scenarios) {
+    testWidgets('fits ${scenario.name} without overflow', (tester) async {
+      const dpr = 3.0;
+      setGoldenViewport(
+        tester,
+        size: Size(
+          scenario.logicalSize.width * dpr,
+          scenario.logicalSize.height * dpr,
+        ),
+        devicePixelRatio: dpr,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('ar'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
+          darkTheme: AppTheme.darkTheme(fontFamily: 'Cairo'),
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: scenario.logicalSize,
+              devicePixelRatio: dpr,
+              textScaler: TextScaler.linear(scenario.textScale),
+            ),
+            child: const DelwaIntroScene(),
           ),
         ),
-      ),
-    );
-    var elapsed = Duration.zero;
-    while (elapsed < const Duration(milliseconds: 5200)) {
-      await tester.pump(const Duration(milliseconds: 400));
-      elapsed += const Duration(milliseconds: 400);
-    }
+      );
+      await tester.pump(IntroTimeline.minimumLook);
+      expect(find.text('كل احتياجاتك... في تطبيق واحد'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   }
 
-  final scenarios = <String, Size>{
-    'small-320x480': const Size(320, 480),
-    'phone-411x900': const Size(411, 900),
-    'tall-411x1200': const Size(411, 1200),
-    'large-800x1280': const Size(800, 1280),
-  };
-
-  scenarios.forEach((name, size) {
-    group('DelwaIntroScene on $name', () {
-      testWidgets('renders without overflow (scale 1.0)', (tester) async {
-        await pumpScene(tester, size: size);
-        expect(tester.takeException(), isNull);
-      });
-
-      testWidgets('renders without overflow (scale 1.3)', (tester) async {
-        await pumpScene(tester, size: size, textScale: 1.3);
-        expect(tester.takeException(), isNull);
-      });
-    });
+  testWidgets('both themes use the pale lockup on the dark field', (
+    tester,
+  ) async {
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      setGoldenViewport(
+        tester,
+        size: const Size(1080, 2340),
+        devicePixelRatio: 3,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('ar'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
+          darkTheme: AppTheme.darkTheme(fontFamily: 'Cairo'),
+          themeMode: mode,
+          home: const DelwaIntroScene(),
+        ),
+      );
+      final image = tester.widget<Image>(
+        find.byKey(const ValueKey('intro-lockup-image')),
+      );
+      expect((image.image as AssetImage).assetName, IntroAssets.lockup);
+      expect(tester.takeException(), isNull);
+    }
   });
 }

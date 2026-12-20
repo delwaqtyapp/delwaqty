@@ -35,16 +35,44 @@ void main() {
     }
   });
 
-  test('intro scene asset exists and stays light', () {
-    final scene = File(IntroAssets.scene);
-    expect(scene.existsSync(), isTrue, reason: IntroAssets.scene);
-    // Full opaque scene (1086x1448) as WebP q82: 73,430B at landing;
-    // bound leaves headroom without letting a PNG-weight asset back in.
-    expect(scene.lengthSync(), lessThan(160000), reason: IntroAssets.scene);
-  });
+  test(
+    'intro uses the exact full-size skyline and pale lockup assets',
+    () async {
+      final skyline = File(IntroAssets.skyline);
+      final lockup = File(IntroAssets.lockup);
+      expect(skyline.existsSync(), isTrue, reason: IntroAssets.skyline);
+      expect(lockup.existsSync(), isTrue, reason: IntroAssets.lockup);
+      // Intentional byte-length pins: a re-encode must trigger an asset
+      // review instead of silently changing the image or bundle weight.
+      expect(skyline.lengthSync(), 20178);
+      expect(lockup.lengthSync(), 64136);
+
+      final skylineCodec = await ui.instantiateImageCodec(
+        await skyline.readAsBytes(),
+      );
+      final skylineImage = (await skylineCodec.getNextFrame()).image;
+      expect(skylineImage.width, 1080);
+      expect(skylineImage.height, 265);
+      skylineImage.dispose();
+      skylineCodec.dispose();
+
+      final lockupCodec = await ui.instantiateImageCodec(
+        await lockup.readAsBytes(),
+      );
+      final lockupImage = (await lockupCodec.getNextFrame()).image;
+      expect(lockupImage.width, 720);
+      expect(lockupImage.height, 843);
+      lockupImage.dispose();
+      lockupCodec.dispose();
+    },
+  );
 
   test('intro and auth point at their approved artwork', () {
-    expect(IntroAssets.scene, 'assets/branding/logo_splash_scene_chatgpt.webp');
+    expect(IntroAssets.skyline, 'assets/branding/splash_skyline_night.webp');
+    expect(
+      IntroAssets.lockup,
+      'assets/branding/logo_splash_stacked_light.webp',
+    );
     expect(AuthKit.logoAssetLight, 'assets/branding/logo_splash_stacked.webp');
     expect(
       AuthKit.logoAssetDark,

@@ -119,19 +119,24 @@ BEGIN
   -- instead.
   SELECT prosrc INTO v_body
     FROM pg_proc WHERE oid = 'public._region_in_scope(uuid,uuid)'::regprocedure;
+  -- The pre-image is 358's body, not the baseline's, and that is the whole of why
+  -- this file aborted at 480/481 in the chain on 2026-12-20: 358 rewrote
+  -- _region_in_scope after the baseline, deleting the unassigned-admin fallback
+  -- and adding a NULL guard, and 1303 compared against the baseline text.
+  --
+  -- Taken from the chain, not from an expectation: 358 is the last definition
+  -- before this file, so applying the chain's own files in order in a real
+  -- Postgres and reading prosrc at this point returns exactly the text below.
+  -- That also settles what section 1 is for - 358 already makes an admin with no
+  -- assignment match nothing, so 1303 pins the text instead of rewriting it.
   IF regexp_replace(v_body, '\s+', ' ', 'g')
      IS DISTINCT FROM regexp_replace($x$
 BEGIN
   IF EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_uid AND u.role = 'owner') THEN
     RETURN true;
   END IF;
-  IF p_uid IS NOT NULL
-     AND EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_uid AND u.role = 'admin')
-     AND NOT EXISTS (
-       SELECT 1 FROM public.admin_region_assignments
-       WHERE admin_id = p_uid
-     ) THEN
-    RETURN true;
+  IF p_region_id IS NULL THEN
+    RETURN false;
   END IF;
   RETURN EXISTS (
     SELECT 1 FROM public.admin_region_assignments a
@@ -142,8 +147,7 @@ BEGIN
           WITH RECURSIVE covered AS (
             SELECT id FROM public.regions WHERE id = a.region_id
             UNION ALL
-            SELECT r.id FROM public.regions r
-            JOIN covered c ON r.parent_region_id = c.id
+            SELECT r.id FROM public.regions r JOIN covered c ON r.parent_region_id = c.id
           )
           SELECT id FROM covered
         ))
@@ -151,7 +155,7 @@ BEGIN
   );
 END;
 $x$, '\s+', ' ', 'g') THEN
-    v_missing := v_missing || format('_region_in_scope is not the body 1303 rewrites (000_baseline.sql:2937); it reads: %s', left(v_body, 400));
+    v_missing := v_missing || format('_region_in_scope is not the body 358 installs, which is the chain''s text at this point (not the baseline''s: 358 removed the unassigned-admin fallback and added the NULL guard); it reads: %s', left(v_body, 400));
   END IF;
 
   SELECT prosrc INTO v_body
@@ -199,39 +203,15 @@ $x$, '\s+', ' ', 'g') THEN
 END
 $gate$;
 
--- ── 1. An admin with no assignments is scoped to nothing ─────────────────────
-CREATE OR REPLACE FUNCTION public._region_in_scope(p_uid uuid, p_region_id uuid)
- RETURNS boolean
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-BEGIN
-  -- The owner is unconditional and stays that way.
-  IF EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_uid AND u.role = 'owner') THEN
-    RETURN true;
-  END IF;
-  -- 1303: an admin with no assignment used to return TRUE here, on the theory
-  -- that there was nothing to scope-check against. There is: the absence of an
-  -- assignment. An admin who runs no branch runs nothing.
-  RETURN EXISTS (
-    SELECT 1 FROM public.admin_region_assignments a
-    WHERE a.admin_id = p_uid
-      AND (
-        (a.scope = 'self' AND a.region_id = p_region_id)
-        OR (a.scope = 'descendants' AND p_region_id IN (
-          WITH RECURSIVE covered AS (
-            SELECT id FROM public.regions WHERE id = a.region_id
-            UNION ALL
-            SELECT r.id FROM public.regions r
-            JOIN covered c ON r.parent_region_id = c.id
-          )
-          SELECT id FROM covered
-        ))
-      )
-  );
-END;
-$function$;
+-- ── 1. An admin with no assignments is scoped to nothing - pinned, not rewritten
+--
+-- 358 already installs this body: an admin with no row in
+-- admin_region_assignments matches no branch of the EXISTS and is in scope of
+-- nothing, and 358 added the NULL guard the baseline lacked. The gate above
+-- asserts that text; the postcheck at the end asserts the fallback is absent.
+-- Re-issuing the body here would be a rewrite that could silently drop 358's
+-- NULL guard - the class of defect this file exists to stop - so the file pins
+-- and does not rewrite.
 
 -- ── 2. The owner may change their own scope; nobody else may ─────────────────
 -- Everything else in this executor is left as it is: self-target refusal,
@@ -481,12 +461,18 @@ $function$;
 -- refuses to run against any other text: a later rewrite that drops the fix is
 -- caught here rather than by the first promotion attempt in production.
 --
--- 1312, later in this branch, rewrites the public wrapper to call
--- assign_admin_role by name, so the live path is fixed there as well. This
--- section fixes the body 1303 itself breaks, which is what keeps the window
--- between the two files harmless: the applier runs 1303 and 1312 as separate
--- statements, and a promotion that lands between them would otherwise find the
--- wrapper pointing at a signature 1303 has just dropped.
+-- 1312 cannot do this job, and that is a finding rather than a preference. Its
+-- pre-image pins the body 361 wrote for `admin_promote_and_configure_member`,
+-- but 534 renamed that body to `_legacy_admin_promote_and_configure_member` and
+-- replaced the public function with a wrapper whose gate is
+-- `auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid())` - owner only.
+-- 1312's replacement body gates on `_is_country_admin_uid`, so applying it as
+-- written would swap 534's owner-only check for a country-admin one and drop
+-- the delegation: promotion widened from the owner to any country admin. It
+-- cannot pass its own pre-image on a clean chain either, because the body it
+-- pins no longer exists at that point. So the named-argument call belongs here,
+-- in the body 1303 breaks, and 1312 has to be withdrawn or reduced to a
+-- postcheck over this body rather than a rewrite of the public wrapper.
 
 DO $gate4$
 DECLARE
@@ -522,10 +508,16 @@ BEGIN
     RAISE EXCEPTION 'Not authorized';
   END IF;
 
-  -- 1303: the four-argument form, carrying the branch the caller supplied. The
-  -- three-argument signature this used to resolve against is dropped above.
-  PERFORM public.assign_admin_role(p_member_id::text, p_role, p_region_id,
-                                   'Configured from Member Operations Center');
+  -- 1303: the four-argument form, by name, carrying the branch the caller
+  -- supplied. Named rather than positional for the reason 1312 gives: the
+  -- positional form is what broke here when the signature changed, and a named
+  -- call fails where a reviewer can see it rather than at run time in
+  -- production. The three-argument signature it used to resolve against is
+  -- dropped above.
+  PERFORM public.assign_admin_role(p_email     => p_member_id::text,
+                                   p_role      => p_role,
+                                   p_region_id => p_region_id,
+                                   p_reason    => 'Configured from Member Operations Center');
 
   IF p_region_id IS NOT NULL AND p_role NOT IN ('customer', 'driver', 'merchant', 'provider', 'delivery') THEN
     PERFORM public.admin_assign_region_by_id(p_member_id::text, p_region_id, 'descendants');
@@ -601,7 +593,7 @@ BEGIN
   -- body quotes the call it guards, and a raw-text presence check would pass on a
   -- body whose PERFORM had been deleted and whose comment had not.
   v_def := regexp_replace(regexp_replace(v_def, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
-  IF position('assign_admin_role(p_member_id::text, p_role, p_region_id,' in v_def) = 0 THEN
+  IF position('p_region_id => p_region_id' in v_def) = 0 THEN
     RAISE EXCEPTION '1303 postcheck: _legacy_admin_promote_and_configure_member does not pass the region to assign_admin_role, so the promotion RPC still calls a signature this file dropped';
   END IF;
   IF position('''Configured from Member Operations Center'''' in v_def) = 0 THEN

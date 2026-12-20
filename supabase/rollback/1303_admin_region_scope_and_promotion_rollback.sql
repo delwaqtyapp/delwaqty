@@ -311,6 +311,62 @@ $x$;
 END
 $post_assign$;
 
+-- ── The promotion RPC's caller goes back to the three-argument call ──────────
+--
+-- The forward file re-emitted `_legacy_admin_promote_and_configure_member` to
+-- call the four-argument `assign_admin_role`. This file drops that signature and
+-- restores the three-argument one, so the wrapper has to go back with it: a
+-- rollback that leaves the four-argument call behind restores a function that
+-- cannot resolve, which is the same defect in the other direction. The body
+-- below is the 554 text verbatim, positional call included, because that is the
+-- pre-state this rollback is defined as returning to.
+CREATE OR REPLACE FUNCTION public._legacy_admin_promote_and_configure_member(p_member_id uuid, p_role text, p_region_id uuid DEFAULT NULL::uuid, p_permissions text[] DEFAULT NULL::text[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_perm text;
+BEGIN
+  IF NOT public._is_country_admin_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+
+  PERFORM public.assign_admin_role(p_member_id::text, p_role, 'Configured from Member Operations Center');
+
+  IF p_region_id IS NOT NULL AND p_role NOT IN ('customer', 'driver', 'merchant', 'provider', 'delivery') THEN
+    PERFORM public.admin_assign_region_by_id(p_member_id::text, p_region_id, 'descendants');
+  END IF;
+
+  IF p_permissions IS NOT NULL AND p_role NOT IN ('customer', 'driver', 'merchant', 'provider', 'delivery') THEN
+    DELETE FROM public.admin_permission_grants
+     WHERE admin_id = p_member_id
+       AND NOT (permission = ANY(p_permissions));
+
+    FOREACH v_perm IN ARRAY p_permissions LOOP
+      IF public._valid_permission(v_perm) THEN
+        -- 554: the (admin_id, permission) PK is gone, so there is no conflict
+        -- target to name; skip when the admin already has any row for it.
+        INSERT INTO public.admin_permission_grants (admin_id, permission, granted_by)
+        SELECT p_member_id, v_perm, auth.uid()
+         WHERE NOT EXISTS (SELECT 1 FROM public.admin_permission_grants g
+                            WHERE g.admin_id = p_member_id AND g.permission = v_perm)
+        ON CONFLICT DO NOTHING;
+      END IF;
+    END LOOP;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'member_id', p_member_id,
+    'role', p_role,
+    'region_id', p_region_id
+  );
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._legacy_admin_promote_and_configure_member(uuid, text, uuid, text[]) FROM PUBLIC, anon, authenticated;
+
 DO $post$
 DECLARE
   v_def text;
@@ -332,6 +388,18 @@ BEGIN
   v_def := pg_get_functiondef('public.admin_assign_region_by_id(text,uuid,text)'::regprocedure);
   IF position('INSERT INTO public.admin_region_assignments' in v_def) = 0 THEN
     RAISE EXCEPTION '1303 rollback postcheck: admin_assign_region_by_id did not get its direct insert back';
+  END IF;
+
+  v_def := pg_get_functiondef('public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])'::regprocedure);
+  -- Comments out before matching, for the reason the forward file gives: a
+  -- presence check over raw text passes on a body whose code was deleted and
+  -- whose comment still quotes it.
+  v_def := regexp_replace(regexp_replace(v_def, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
+  IF position('assign_admin_role(p_member_id::text, p_role, ''Configured from Member Operations Center'')' in v_def) = 0 THEN
+    RAISE EXCEPTION '1303 rollback postcheck: _legacy_admin_promote_and_configure_member did not get its positional three-argument call back, so the promotion RPC now calls a signature this rollback dropped';
+  END IF;
+  IF position('assign_admin_role(p_member_id::text, p_role, p_region_id,' in v_def) > 0 THEN
+    RAISE EXCEPTION '1303 rollback postcheck: _legacy_admin_promote_and_configure_member still calls the four-argument assign_admin_role';
   END IF;
 
   IF to_regprocedure('public.assign_admin_role(text,text,text)') IS NULL THEN

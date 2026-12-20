@@ -53,6 +53,19 @@
 --     owner, because the owner is allowed to change their own and the rule the
 --     owner asked for is "refused unless the caller is the owner".
 --
+-- WHO MAY PROMOTE, stated because this file changes it and nothing else says so.
+-- The baseline gates `admin_promote_and_configure_member` on
+-- `is_admin() OR _is_owner_uid(auth.uid())` (000_baseline.sql:4342). After 1312
+-- the same RPC gates on `_is_country_admin_uid(auth.uid())` (1312:121), and
+-- section 3 here gates `assign_admin_role` the same way. The set of callers
+-- therefore shrinks: a `governorate_admin`, a `center_admin` and a `village_admin`
+-- who can promote through that RPC today cannot after this. Nothing is granted to
+-- anyone new, which is why it fails closed rather than widening - but it is a
+-- change in who may perform an admin action, the app calls this RPC from
+-- `lib/features/admin/member_management/presentation/pages/member_operations_center.dart:1222`,
+-- and a screen that worked for a village admin will now refuse. Recorded as a
+-- decision, not left as a side effect of a helper swap.
+--
 -- WHAT THIS CHANGES BEYOND THE THREE DOORS. Any admin row that exists today
 -- with no assignment loses global reach the moment this applies: they will fail
 -- `_region_in_scope`, `_admin_write_scope`, and every region check built on
@@ -438,6 +451,114 @@ BEGIN
 END;
 $function$;
 
+-- ── 5. The promotion RPC's own caller: the positional call this migration would
+--      otherwise break ─────────────────────────────────────────────────────────
+--
+-- `admin_promote_and_configure_member` (534) is a thin wrapper that delegates by
+-- name to `_legacy_admin_promote_and_configure_member` (554), and that body calls
+--
+--   PERFORM public.assign_admin_role(p_member_id::text, p_role,
+--                                    'Configured from Member Operations Center');
+--
+-- positionally against the three-argument `assign_admin_role(text, text, text)`
+-- that section 3 drops. Postgres resolves the call when the function runs, not
+-- when it is created, so this file would apply cleanly and the RPC would raise
+--
+--   function public.assign_admin_role(text, text, unknown) does not exist
+--
+-- the first time the member operations centre promotes anyone: the app's call
+-- (lib/features/admin/member_management/presentation/pages/member_operations_center.dart:1222)
+-- goes through that wrapper.
+--
+-- The fix is one line, and the third slot is not NULL: the wrapper already
+-- carries p_region_id, and section 3 makes the create branch refuse without a
+-- region. Passing the caller's own p_region_id keeps the screen that has a
+-- branch picker working and still fails a screen that has none closed with
+-- REGION_REQUIRED, which is the behaviour section 3 was written for. The text
+-- that used to sit in that slot becomes the fourth argument, p_reason.
+--
+-- The body below is the 554 text with that one line changed, and the gate
+-- refuses to run against any other text: a later rewrite that drops the fix is
+-- caught here rather than by the first promotion attempt in production.
+--
+-- 1312, later in this branch, rewrites the public wrapper to call
+-- assign_admin_role by name, so the live path is fixed there as well. This
+-- section fixes the body 1303 itself breaks, which is what keeps the window
+-- between the two files harmless: the applier runs 1303 and 1312 as separate
+-- statements, and a promotion that lands between them would otherwise find the
+-- wrapper pointing at a signature 1303 has just dropped.
+
+DO $gate4$
+DECLARE
+  v_body text;
+BEGIN
+  IF to_regprocedure('public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])') IS NULL THEN
+    RAISE EXCEPTION '1303 abort: _legacy_admin_promote_and_configure_member(uuid,text,uuid,text[]) is missing';
+  END IF;
+  SELECT prosrc INTO v_body
+    FROM pg_proc WHERE oid = 'public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])'::regprocedure;
+  -- Comments out, whitespace collapsed, before anything is matched: the text
+  -- this gate looks for is also the text the file's own comment quotes, and a
+  -- presence check over raw text passes when the code is deleted and the
+  -- comment left behind. The same shape is at 1312:171-179, which 1303 cannot
+  -- edit; it is named here so the next reader finds it rather than re-derives it.
+  v_body := regexp_replace(regexp_replace(v_body, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
+  IF position('public.assign_admin_role(p_member_id::text, p_role, ''Configured from Member Operations Center'')' in v_body) = 0 THEN
+    RAISE EXCEPTION '1303 abort: _legacy_admin_promote_and_configure_member is not the 554 body this file rewrites (the positional call at 000_baseline.sql:4346, re-emitted by 554); it reads: %', left(v_body, 400);
+  END IF;
+END
+$gate4$;
+
+CREATE OR REPLACE FUNCTION public._legacy_admin_promote_and_configure_member(p_member_id uuid, p_role text, p_region_id uuid DEFAULT NULL::uuid, p_permissions text[] DEFAULT NULL::text[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_perm text;
+BEGIN
+  IF NOT public._is_country_admin_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+
+  -- 1303: the four-argument form, carrying the branch the caller supplied. The
+  -- three-argument signature this used to resolve against is dropped above.
+  PERFORM public.assign_admin_role(p_member_id::text, p_role, p_region_id,
+                                   'Configured from Member Operations Center');
+
+  IF p_region_id IS NOT NULL AND p_role NOT IN ('customer', 'driver', 'merchant', 'provider', 'delivery') THEN
+    PERFORM public.admin_assign_region_by_id(p_member_id::text, p_region_id, 'descendants');
+  END IF;
+
+  IF p_permissions IS NOT NULL AND p_role NOT IN ('customer', 'driver', 'merchant', 'provider', 'delivery') THEN
+    DELETE FROM public.admin_permission_grants
+     WHERE admin_id = p_member_id
+       AND NOT (permission = ANY(p_permissions));
+
+    FOREACH v_perm IN ARRAY p_permissions LOOP
+      IF public._valid_permission(v_perm) THEN
+        -- 554: the (admin_id, permission) PK is gone, so there is no conflict
+        -- target to name; skip when the admin already has any row for it.
+        INSERT INTO public.admin_permission_grants (admin_id, permission, granted_by)
+        SELECT p_member_id, v_perm, auth.uid()
+         WHERE NOT EXISTS (SELECT 1 FROM public.admin_permission_grants g
+                            WHERE g.admin_id = p_member_id AND g.permission = v_perm)
+        ON CONFLICT DO NOTHING;
+      END IF;
+    END LOOP;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'member_id', p_member_id,
+    'role', p_role,
+    'region_id', p_region_id
+  );
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._legacy_admin_promote_and_configure_member(uuid, text, uuid, text[]) FROM PUBLIC, anon, authenticated;
+
 -- ── Postcheck ────────────────────────────────────────────────────────────────
 DO $post$
 DECLARE
@@ -473,6 +594,21 @@ BEGIN
   v_def := pg_get_functiondef('public.assign_admin_role(text,text,uuid,text)'::regprocedure);
   IF position('REGION_REQUIRED' in v_def) = 0 THEN
     RAISE EXCEPTION '1303 postcheck: the four-argument assign_admin_role does not refuse a promotion without a region';
+  END IF;
+
+  v_def := pg_get_functiondef('public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])'::regprocedure);
+  -- Code only, for the reason the gate gives above: the comment in the re-emitted
+  -- body quotes the call it guards, and a raw-text presence check would pass on a
+  -- body whose PERFORM had been deleted and whose comment had not.
+  v_def := regexp_replace(regexp_replace(v_def, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
+  IF position('assign_admin_role(p_member_id::text, p_role, p_region_id,' in v_def) = 0 THEN
+    RAISE EXCEPTION '1303 postcheck: _legacy_admin_promote_and_configure_member does not pass the region to assign_admin_role, so the promotion RPC still calls a signature this file dropped';
+  END IF;
+  IF position('''Configured from Member Operations Center'''' in v_def) = 0 THEN
+    RAISE EXCEPTION '1303 postcheck: the promotion reason text was lost in the rewrite';
+  END IF;
+  IF to_regprocedure('public.assign_admin_role(text,text,text)') IS NOT NULL THEN
+    RAISE EXCEPTION '1303 postcheck: the three-argument assign_admin_role still exists, so the positional call was never the problem';
   END IF;
 
   SELECT count(*) INTO v_n

@@ -592,3 +592,14 @@
 # body's carry refusal its splice preserves. Number issued by the acting
 # DB keeper 2026-12-15 (issue #1933, comment 7743910311).
 1405 requires 1174 1289 1324
+
+# 1407 creates pharmacies_public, a view over merchants that calls
+# public._pharmacy_license_approved(id). A view resolves the functions in its
+# body at CREATE time, unlike a plpgsql body, so 1407 cannot be applied while
+# 1355 is held out of the startup set: the returns-gap chain job failed at 1407
+# with "function public._pharmacy_license_approved(uuid) does not exist" while
+# pgTAP, which holds nothing out, was green. 526 because the view reads
+# merchants.busy_until, which 526 adds. Every other file that names that function
+# (1363, 1366, 1382) is already in the holdout for its own reason; 1407 is the
+# only one that resolves it at creation.
+1407 requires 526 1355

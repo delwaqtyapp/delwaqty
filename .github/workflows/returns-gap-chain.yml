@@ -414,6 +414,12 @@ jobs:
               # the body itself, named by full signature.
               1396_medicine_brand_terms_server_mirror.sql)
                 echo "case when position('starts_with(w.word, b.term)' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._medicine_name_match(text)')), '')) > 0 and public._medicine_name_match('Panadol Extra') and not public._medicine_name_match('panadolx') and not public._medicine_name_match('دوار الشمس') then 'the server name check refuses a brand-name-only product and allows the near-miss' end" ;;
+              # 1407's claim is that the customer's pharmacy directory exists as a view
+              # of its own, separate from merchants_public, so it is certified by the
+              # view's existence: if to_regclass finds nothing, the file ran and the
+              # directory is not there.
+              1407_pharmacies_public_directory.sql)
+                echo "to_regclass('public.pharmacies_public')" ;;
               *)
                 echo "" ;;
             esac

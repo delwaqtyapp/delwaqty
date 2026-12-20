@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -147,6 +148,94 @@ void main() {
         dark: entry.value.dark,
         attemptStatus: 'pending',
       );
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(MemberDrawer)),
+      );
+      final earningsTitle = find.text(l10n.earningsCommissionsSection);
+      expect(earningsTitle, findsOneWidget);
+      final heading = tester.widget<Text>(earningsTitle).data!;
+      final paragraph = tester.renderObject<RenderParagraph>(earningsTitle);
+      final titleBoxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: heading.length),
+      );
+      expect(titleBoxes, isNotEmpty);
+      final titleLines = titleBoxes.map((box) => box.top.round()).toSet();
+      expect(
+        titleLines,
+        hasLength(2),
+        reason: 'At 320dp/2x, the earnings title wraps at word boundaries with the full type size',
+      );
+      for (final match in RegExp(r'\S+').allMatches(heading)) {
+        final word = heading.substring(match.start, match.end);
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: match.start, extentOffset: match.end),
+        );
+        expect(boxes, isNotEmpty);
+        expect(
+          boxes.map((box) => box.top.round()).toSet(),
+          hasLength(1),
+          reason: 'Each word in the earnings heading stays on one line: $word',
+        );
+        for (final box in boxes) {
+          expect(box.left, greaterThanOrEqualTo(0));
+          expect(box.right, lessThanOrEqualTo(paragraph.size.width));
+        }
+      }
+      final earningsSection = find.ancestor(
+        of: earningsTitle,
+        matching: find.byType(ExpansionTile),
+      );
+      expect(earningsSection, findsOneWidget);
+      final paymentIconRect = tester.getRect(
+        find.descendant(
+          of: earningsSection,
+          matching: find.byIcon(Icons.payments_outlined),
+        ),
+      );
+      final expandIconRect = tester.getRect(
+        find.descendant(
+          of: earningsSection,
+          matching: find.byIcon(Icons.expand_more),
+        ),
+      );
+      final titleRect = tester.getRect(earningsTitle);
+      if (entry.key.startsWith('ar_')) {
+        expect(titleRect.right, lessThanOrEqualTo(paymentIconRect.left - 8));
+        expect(titleRect.left, greaterThanOrEqualTo(expandIconRect.right + 8));
+      } else {
+        expect(titleRect.left, greaterThanOrEqualTo(paymentIconRect.right + 8));
+        expect(titleRect.right, lessThanOrEqualTo(expandIconRect.left - 8));
+      }
+      final sectionRect = tester.getRect(earningsSection);
+      expect(sectionRect.left, greaterThanOrEqualTo(0));
+      expect(sectionRect.right, lessThanOrEqualTo(320));
+      final complaintsTitle = find.text(l10n.complaints);
+      expect(complaintsTitle, findsOneWidget);
+      expect(
+        tester.getRect(complaintsTitle).top,
+        greaterThanOrEqualTo(sectionRect.bottom),
+      );
+      final trailingX = entry.key.startsWith('ar_')
+          ? sectionRect.left + 8
+          : sectionRect.right - 8;
+      await tester.tapAt(
+        Offset(trailingX, tester.getRect(earningsTitle).center.dy),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.noEarningsData), findsOneWidget);
+      final expandedRect = tester.getRect(earningsSection);
+      expect(
+        tester.getRect(complaintsTitle).top,
+        greaterThanOrEqualTo(expandedRect.bottom),
+      );
+      final expandedTrailingX = entry.key.startsWith('ar_')
+          ? expandedRect.left + 8
+          : expandedRect.right - 8;
+      await tester.tapAt(
+        Offset(expandedTrailingX, tester.getRect(earningsTitle).center.dy),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.noEarningsData), findsNothing);
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile(

@@ -1304,13 +1304,36 @@ class _EarningsCommissionsSection extends ConsumerWidget {
     final financialAsync = ref.watch(memberFinancialSummaryProvider(memberId));
 
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: ExpansionTile(
-        tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+        tilePadding: EdgeInsets.zero,
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        leading: const Icon(Icons.payments_outlined, size: 20),
-        title: Text(l10n.earningsCommissionsSection),
+        // Keep the original font scale and allow the title to wrap only at
+        // word boundaries. The full ExpansionTile row remains tappable.
+        showTrailingIcon: false,
+        title: Row(
+          children: [
+            const Icon(Icons.payments_outlined, size: 14),
+            const SizedBox(width: 8),
+            Expanded(child: Text(l10n.earningsCommissionsSection)),
+            const SizedBox(width: 8),
+            Builder(
+              builder: (context) {
+                final controller = ExpansibleController.of(context);
+                return AnimatedBuilder(
+                  animation: controller,
+                  child: const Icon(Icons.expand_more, size: 14),
+                  builder: (context, child) => AnimatedRotation(
+                    turns: controller.isExpanded ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: child,
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
         children: [
           financialAsync.when(
             loading: () => const ShimmerLoading(child: SizedBox(height: 80)),

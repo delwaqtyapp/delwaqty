@@ -222,6 +222,24 @@ full.
 - Max line length: 120 characters
 - Document public APIs
 
+## Time zones in tests
+
+Run the timestamp tests in both zones, not only the one your machine happens to be in:
+
+```bash
+flutter test test/features/customer/commerce/order_tracking_out_for_delivery_timestamp_test.dart
+TZ=Africa/Cairo flutter test test/features/customer/commerce/order_tracking_out_for_delivery_timestamp_test.dart
+```
+
+CI runs the suite under `TZ=UTC` for determinism and then runs the timestamp tests again
+under `TZ=Africa/Cairo`, because at UTC a formatter reading UTC fields and one reading local
+fields produce the same string - so a test that only ever runs at UTC cannot tell them
+apart, and a real bug passes. Cairo is where the customers are; a green run in a zone
+nobody is in is not evidence.
+
+If you write an `if (offset == ...)` guard around an expectation, that file must be in the
+`TZ=Africa/Cairo` step in `.github/workflows/ci.yml`, or the guarded branch never executes.
+
 ## Environment Setup
 
 ```bash

@@ -28,10 +28,9 @@ final drawerEntryFilterProvider = Provider<bool Function(String id)?>(
   (ref) => null,
 );
 
-/// Which bottom navigation the shell renders. The customer app overrides
-/// this to [ShellBottomNavStyle.founder] (the black blurred bar from the
-/// Founder-approved image, 2026-12-17); the driver and provider apps
-/// keep the classic glass pill bar.
+/// Which bottom navigation the shell renders. The customer app uses the
+/// Founder floating icon row; the driver and provider apps keep the classic
+/// glass pill bar.
 enum ShellBottomNavStyle { classic, founder }
 
 final shellBottomNavStyleProvider = Provider<ShellBottomNavStyle>(

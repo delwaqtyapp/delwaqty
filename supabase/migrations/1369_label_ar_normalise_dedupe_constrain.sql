@@ -31,6 +31,18 @@
 -- normalises: the label's meaning does not change, only its spelling, and a data migration that
 -- rewrites updated_at makes every downstream "changed since" read lie.
 --
+-- TWO CHECKS ON THIS COLUMN IS DELIBERATE, and this file adds the second without touching the
+-- first. 704 created `product_selling_units_label_ar_check` with a btrim predicate and that
+-- constraint keeps its name and its definition; this file's constraint is
+-- `product_selling_units_label_ar_not_blank`, so on a database that has run both, the column
+-- carries two CHECKs whose predicates overlap and AND together. Overlap is not redundancy here:
+-- the btrim one is 704's, is already on production, and is the narrower of the two, so anything
+-- this file's constraint accepts the other accepts too. Reusing 704's name would have meant
+-- either silently redefining a constraint another migration owns or colliding with it, and the
+-- first is an edit to an applied migration's object and the second is a failure at apply time.
+-- D and E therefore recognise this file's constraint by its own name, never by "the only
+-- label_ar CHECK on the table".
+--
 -- WHICH BLANKS. `btrim` strips U+0020 only, so a label of a tab, a non-breaking space or any
 -- other Unicode space would pass a btrim-based CHECK, stay non-NULL, and sit outside the index
 -- predicate exactly as '' did - the hole stays open against a phone keyboard in Arabic, where a
@@ -48,13 +60,12 @@
 -- by construction; on a busy table that is one window, not three, and it is the price of closing
 -- the hole rather than a reason to spread it over three migrations.
 --
--- REVERSAL. There is no rollback file with this migration. What is reversible is the
--- constraint: DROP CONSTRAINT product_selling_units_label_ar_check restores the ability to
--- insert a blank label. What is not reversible is the normalisation - blanks became NULL and
--- nothing records which rows they were, because a blank and a NULL mean the same thing to
--- every reader of this column, and the index treats them the same once they are normalised.
--- Written down here rather than left to be worked out, so nobody later restores a
--- distinction that carried no meaning.
+-- REVERSAL. The reversal is supabase/rollback/1369_label_ar_normalise_dedupe_constrain_rollback.sql.
+-- It drops product_selling_units_label_ar_not_blank and only that one, so 704's
+-- product_selling_units_label_ar_check is left in place on any database that has it; it restores
+-- the pre-1369 index predicate, so the widened one does not outlive the CHECK it belongs with;
+-- and it does NOT restore the normalisation, because a blank and a NULL mean the same thing to
+-- every reader of this column and nothing recorded which rows carried which.
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint.sh). Idempotent: the normalise is a no-op on a
 -- second run; the CHECK is added when no equivalent one is present, and an equivalent one that is
@@ -164,17 +175,17 @@ BEGIN
     FROM pg_constraint c
    WHERE c.conrelid = 'public.product_selling_units'::regclass
      AND c.contype  = 'c'
+     AND c.conname  = 'product_selling_units_label_ar_not_blank'
      AND pg_get_constraintdef(c.oid) ILIKE '%label_ar%'
      AND pg_get_constraintdef(c.oid) ILIKE '%chr(8239)%'
-   ORDER BY c.convalidated, c.conname
    LIMIT 1;
 
   IF v_conname IS NULL THEN
     ALTER TABLE public.product_selling_units
-      ADD CONSTRAINT product_selling_units_label_ar_check
+      ADD CONSTRAINT product_selling_units_label_ar_not_blank
       CHECK (label_ar IS NULL OR translate(label_ar, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8239) || chr(8287) || chr(12288), '') <> '') NOT VALID;
     ALTER TABLE public.product_selling_units
-      VALIDATE CONSTRAINT product_selling_units_label_ar_check;
+      VALIDATE CONSTRAINT product_selling_units_label_ar_not_blank;
     RAISE NOTICE '1369: label_ar CHECK added and validated';
   ELSIF NOT v_valid THEN
     -- A present-but-NOT VALID CHECK is the ordinary way anyone adds one to a live table, and it
@@ -183,7 +194,7 @@ BEGIN
     EXECUTE format('ALTER TABLE public.product_selling_units VALIDATE CONSTRAINT %I', v_conname);
     RAISE NOTICE '1369: the existing label_ar CHECK % was NOT VALID and is now validated', v_conname;
   ELSE
-    RAISE NOTICE '1369: an equivalent label_ar CHECK % is already present and validated; nothing to add', v_conname;
+    RAISE NOTICE '1369: product_selling_units_label_ar_not_blank is already present and validated; nothing to add';
   END IF;
 END
 $chk$;
@@ -239,9 +250,10 @@ BEGIN
   FROM pg_constraint c
   WHERE c.conrelid = 'public.product_selling_units'::regclass
     AND c.contype  = 'c'
+    AND c.conname  = 'product_selling_units_label_ar_not_blank'
     AND pg_get_constraintdef(c.oid) ILIKE '%label_ar%';
   IF v_validated IS NOT TRUE THEN
-    RAISE EXCEPTION '1369 postcheck: no validated label_ar CHECK on public.product_selling_units';
+    RAISE EXCEPTION '1369 postcheck: product_selling_units_label_ar_not_blank is absent or not validated on public.product_selling_units';
   END IF;
 
   SELECT count(*) INTO v_dupes

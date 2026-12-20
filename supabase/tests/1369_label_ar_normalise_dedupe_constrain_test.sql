@@ -135,15 +135,16 @@ SELECT ok(
     SELECT 1 FROM pg_constraint c
      WHERE c.conrelid = 'public.product_selling_units'::regclass
        AND c.contype = 'c'
+       AND c.conname = 'product_selling_units_label_ar_not_blank'
        AND pg_get_constraintdef(c.oid) ILIKE '%label_ar%'
-       AND pg_get_constraintdef(c.oid) ILIKE '%btrim%'
+       AND pg_get_constraintdef(c.oid) ILIKE '%chr(8239)%'
        AND c.convalidated),
-  'R1 public.product_selling_units carries a validated label_ar CHECK'
+  'R1 public.product_selling_units carries a validated label_ar CHECK named product_selling_units_label_ar_not_blank'
 );
 
 SELECT is(
   (SELECT count(*) FROM public.product_selling_units
-    WHERE label_ar IS NOT NULL AND btrim(label_ar) = ''),
+    WHERE label_ar IS NOT NULL AND translate(label_ar, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8239) || chr(8287) || chr(12288), '') = ''),
   0::bigint,
   'R2 no row on the real table carries a blank label'
 );

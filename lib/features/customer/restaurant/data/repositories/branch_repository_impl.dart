@@ -24,7 +24,9 @@ class BranchRepositoryImpl implements BranchRepository {
   @override
   Future<Branch?> getBranchById(String id) async {
     try {
-      return await _dataSource.getBranchById(id);
+      return await _dataSource.getBranchById(id).withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }

@@ -61,7 +61,11 @@ class ProductRepositoryImpl implements ProductRepository {
   @override
   Future<List<Product>> getFeaturedProducts(String merchantId) async {
     try {
-      return await _dataSource.getFeaturedProducts(merchantId);
+      return await _dataSource
+          .getFeaturedProducts(merchantId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -73,7 +77,11 @@ class ProductRepositoryImpl implements ProductRepository {
     String? merchantId,
   }) async {
     try {
-      return await _dataSource.searchProducts(query, merchantId: merchantId);
+      return await _dataSource
+          .searchProducts(query, merchantId: merchantId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }

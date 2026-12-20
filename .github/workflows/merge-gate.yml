@@ -317,7 +317,7 @@ jobs:
                 | select(.name=="verdict-lanes")
                 | select((.app.slug // "")=="github-actions")
                 | select(.head_sha==$h) ]
-              | sort_by(.started_at)
+              | sort_by([.started_at, .id])
               | (if length > 1 then "MANY" else "-" end) as $dup
               | "\($dup) \(.[-1].id // "") \(.[-1].status // "") \(.[-1].conclusion // "") \(.[-1].completed_at // "")"') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
           existing=$(printf '%s' "$runs" | awk '{print $2}')
@@ -541,7 +541,7 @@ jobs:
             if [ -z "$head" ]; then echo "no head resolved, so there is no check run to conclude"; exit 0; fi
           fi
           api_get_checked "check runs" "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" || exit 1
-          existing=$(printf '%s' "$api_body" | jq -r --arg h "$head" '[(if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end) | select(.name=="verdict-lanes" and (.app.slug=="github-actions") and .head_sha==$h)] | sort_by(.started_at) | last | .id // empty') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
+          existing=$(printf '%s' "$api_body" | jq -r --arg h "$head" '[(if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end) | select(.name=="verdict-lanes" and (.app.slug=="github-actions") and .head_sha==$h)] | sort_by([.started_at, .id]) | last | .id // empty') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
           if [ -z "$existing" ]; then echo "no verdict-lanes run exists at $head; nothing to conclude"; exit 0; fi
           if [ "$decision" = ERROR ]; then
             title="merge gate: did not finish (the fallback decision could not be made)"
@@ -741,22 +741,26 @@ jobs:
             printf '%s\n' "$out"
             read_verdicts
           fi
-          # The same publication rule as the gate job: the run is addressed by name AND head sha,
-          # never "the latest run", so a dispatch can only ever update a run at the head it named.
+          # The same publication rule as the gate job, for the same measured reason: GitHub's merge
+          # endpoint reads the newest check suite at the head, so a conclusion patched onto the
+          # run created at push time is invisible to it. A dispatch that patched the earliest run
+          # would therefore run green, print "updated to success", and leave the merge answering
+          # 405 - which is the one morning a dispatch exists for. Two paths that behave the same
+          # are worth more than one correct path and one documented trap.
           api_get_checked "check runs" "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" || exit 1
           runs=$(printf '%s' "$api_body" | jq -r --arg h "$head" '[ (if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end)
                 | select(.name=="verdict-lanes")
                 | select((.app.slug // "")=="github-actions")
                 | select(.head_sha==$h) ]
-              | sort_by(.started_at)
-              | (if length > 1 then "DUPLICATE" else "-" end) as $dup
+              | sort_by([.started_at, .id])
+              | (if length > 1 then "MANY" else "-" end) as $dup
               | "\($dup) \(.[0].id // "") \(.[0].status // "") \(.[0].conclusion // "") \(.[0].completed_at // "")"') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
           existing=$(printf '%s' "$runs" | awk '{print $2}')
           existing_status=$(printf '%s' "$runs" | awk '{print $3}')
           existing_concl=$(printf '%s' "$runs" | awk '{print $4}')
           existing_done_at=$(printf '%s' "$runs" | awk '{print $5}')
           case "$runs" in
-            DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
+            MANY*) echo "more than one verdict-lanes run exists at $head; addressing the newest ($existing), which is the run in the newest suite - the one the merge endpoint reads" ;;
           esac
           short=$(printf '%s' "$head" | cut -c1-12)
           refusal=""
@@ -818,9 +822,19 @@ jobs:
             state=completed
             concl="$want"
           fi
-          printf '%s' "$payload" > /tmp/check.json
-          publish_check PATCH "$api/check-runs/$existing" /tmp/check.json "$existing" "$head" || exit 1
-          echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head (dispatch)"
+          # A conclusion is published as a NEW run and a placeholder is patched in place - the same
+          # split as the gate job, for the same reason. A dispatch reaches for this on a morning
+          # when the merge endpoint is refusing a green head, so it has to be able to put the
+          # conclusion where the merge reads it, not only where it was first written.
+          if [ -n "$existing" ] && [ "$state" != "completed" ]; then
+            printf '%s' "$payload" > /tmp/check.json
+            publish_check PATCH "$api/check-runs/$existing" /tmp/check.json "$existing" "$head" || exit 1
+            echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head (dispatch)"
+          else
+            printf '%s' "$payload" | jq --arg h "$head" '. + {name:"verdict-lanes", head_sha:$h}' > /tmp/check.json
+            publish_check POST "$api/check-runs" /tmp/check.json "" "$head" || exit 1
+            echo "verdict-lanes posted as a new run, $state${concl:+ $concl} at $head (dispatch)${existing:+ (previous run $existing left as it was)}"
+          fi
           exit 0
 
   verdict-report-on-comment:

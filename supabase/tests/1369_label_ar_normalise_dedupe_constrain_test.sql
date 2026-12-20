@@ -17,7 +17,7 @@
 
 BEGIN;
 
-SELECT plan(11);
+SELECT plan(13);
 
 -- ── PROBE: the shape before 1369 ─────────────────────────────────────
 CREATE SCHEMA t1369;
@@ -86,8 +86,11 @@ SELECT is(
 -- NOT VALID on purpose: the probe still holds the two blank rows C1 inserted, and that is the
 -- live-table case 1369 is written for - normalise first, then validate. A validating ADD here
 -- would fail on the very rows the test is about.
+-- The predicate is the migration's own string, not btrim: btrim strips U+0020 only, so a tab or a
+-- non-breaking space would pass it and sit outside the index exactly as '' did. C8 and C9 are the
+-- cases that would have passed under the old predicate.
 ALTER TABLE t1369.psu
-  ADD CONSTRAINT psu_label_ar_check CHECK (label_ar IS NULL OR btrim(label_ar) <> '') NOT VALID;
+  ADD CONSTRAINT psu_label_ar_check CHECK (label_ar IS NULL OR translate(label_ar, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8239) || chr(8287) || chr(12288), '') <> '') NOT VALID;
 
 SELECT throws_ok(
   $$INSERT INTO t1369.psu (product_id, unit_kind, label_ar)
@@ -103,10 +106,27 @@ SELECT throws_ok(
   'C7 after the CHECK: an empty label is refused 23514'
 );
 
+-- C8/C9: the characters btrim does not strip. Under `btrim(label_ar) <> ''` both of these were
+-- accepted, stayed non-NULL, and sat outside the unique index - the same hole as '' with a
+-- different keystroke, and on an Arabic phone keyboard a non-breaking space is ordinary input.
+SELECT throws_ok(
+  $$INSERT INTO t1369.psu (product_id, unit_kind, label_ar)
+    VALUES ('33333333-3333-3333-3333-333333333333', 'bundle', E'\t')$$,
+  '23514', NULL,
+  'C8 after the CHECK: a tab-only label is refused 23514'
+);
+
+SELECT throws_ok(
+  $$INSERT INTO t1369.psu (product_id, unit_kind, label_ar)
+    VALUES ('33333333-3333-3333-3333-333333333333', 'bundle', chr(160))$$,
+  '23514', NULL,
+  'C9 after the CHECK: a non-breaking-space-only label is refused 23514'
+);
+
 SELECT lives_ok(
   $$INSERT INTO t1369.psu (product_id, unit_kind, label_ar)
     VALUES ('33333333-3333-3333-3333-333333333333', 'bundle', 'ربطة كزبرة')$$,
-  'C8 after the CHECK: a named bundle still inserts'
+  'C10 after the CHECK: a named bundle still inserts'
 );
 
 -- ── REAL TABLE: the state 1369 leaves behind ─────────────────────────

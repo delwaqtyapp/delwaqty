@@ -31,6 +31,23 @@
 -- normalises: the label's meaning does not change, only its spelling, and a data migration that
 -- rewrites updated_at makes every downstream "changed since" read lie.
 --
+-- WHICH BLANKS. `btrim` strips U+0020 only, so a label of a tab, a non-breaking space or any
+-- other Unicode space would pass a btrim-based CHECK, stay non-NULL, and sit outside the index
+-- predicate exactly as '' did - the hole stays open against a phone keyboard in Arabic, where a
+-- non-breaking space is an ordinary thing to type. The predicate below strips every character in
+-- Unicode's Zs category plus the ASCII controls a paste can carry: U+0020, the tab and the other
+-- ASCII whitespace controls, U+00A0, U+1680, U+2000-U+200A, U+202F, U+205F and U+3000. It is one
+-- string, repeated verbatim in the preflight, the normalise, the CHECK, the index predicate and
+-- both postchecks, because four slightly different predicates is how a file repairs a target and
+-- then refuses it.
+--
+-- THE LOCK, recorded because it is a cost and not a detail. ADD CONSTRAINT ... NOT VALID followed
+-- by VALIDATE CONSTRAINT takes ACCESS EXCLUSIVE twice inside one transaction, so the table is
+-- locked for the whole scan and splitting the two statements across a transaction buys nothing.
+-- Recreating the unique index below takes the same lock again. This file runs in one transaction
+-- by construction; on a busy table that is one window, not three, and it is the price of closing
+-- the hole rather than a reason to spread it over three migrations.
+--
 -- REVERSAL. There is no rollback file with this migration. What is reversible is the
 -- constraint: DROP CONSTRAINT product_selling_units_label_ar_check restores the ability to
 -- insert a blank label. What is not reversible is the normalisation - blanks became NULL and
@@ -40,7 +57,9 @@
 -- distinction that carried no meaning.
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint.sh). Idempotent: the normalise is a no-op on a
--- second run, and the CHECK is added only when an equivalent one is absent.
+-- second run; the CHECK is added when no equivalent one is present, and an equivalent one that is
+-- present but NOT VALID is validated rather than skipped - which is also what makes a second run
+-- able to recover from a half-applied first one.
 
 -- ─── A. Preflight: what is there now, and what normalising would collide ───
 DO $pre$
@@ -64,13 +83,13 @@ BEGIN
 
   SELECT count(*) INTO v_blanks
   FROM public.product_selling_units
-  WHERE label_ar IS NOT NULL AND btrim(label_ar) = '';
+  WHERE label_ar IS NOT NULL AND translate(label_ar, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8239) || chr(8287) || chr(12288), '') = '';
 
   SELECT string_agg(format('%s (%s/%s)', id, product_id, unit_kind), ', ')
     INTO v_blank_ids
   FROM (SELECT id, product_id, unit_kind
           FROM public.product_selling_units
-         WHERE label_ar IS NOT NULL AND btrim(label_ar) = ''
+         WHERE label_ar IS NOT NULL AND translate(label_ar, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8239) || chr(8287) || chr(12288), '') = ''
          ORDER BY id
          LIMIT 10) b;
 
@@ -81,21 +100,35 @@ BEGIN
   END IF;
 
   -- The rows normalisation would push into the index's population that already have a row there.
-  SELECT count(*), string_agg(format('%s/%s', product_id, unit_kind), ', ')
-    INTO v_collisions, v_pairs
+  -- The count and the sample are two separate reads on purpose: counting the limited subquery
+  -- reported min(actual, 10), and that figure is what decides how much merging a person does by
+  -- hand. The count is exact; the list beside it is the first ten.
+  SELECT count(*) INTO v_collisions
   FROM (
     SELECT product_id, unit_kind
       FROM public.product_selling_units
      WHERE unit_kind IN ('bundle', 'piece')
-       AND (label_ar IS NULL OR btrim(label_ar) = '')
+       AND (label_ar IS NULL OR translate(label_ar, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8239) || chr(8287) || chr(12288), '') = '')
+     GROUP BY product_id, unit_kind
+    HAVING count(*) > 1) c;
+
+  SELECT string_agg(format('%s/%s', product_id, unit_kind), ', ')
+    INTO v_pairs
+  FROM (
+    SELECT product_id, unit_kind
+      FROM public.product_selling_units
+     WHERE unit_kind IN ('bundle', 'piece')
+       AND (label_ar IS NULL OR translate(label_ar, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8239) || chr(8287) || chr(12288), '') = '')
      GROUP BY product_id, unit_kind
     HAVING count(*) > 1
-     LIMIT 10) c;
+     ORDER BY product_id, unit_kind
+     LIMIT 10) p;
 
   IF v_collisions > 0 THEN
     RAISE EXCEPTION '1369 pre: normalising would collide % (product_id/unit_kind) pair(s) with an '
-                    'existing unnamed row: %. Merging or dropping live rows is main''s decision; this '
-                    'file stops here with the counts rather than choosing.', v_collisions, v_pairs;
+                    'existing unnamed row. The first 10 of them: %. Merging or dropping live rows is '
+                    'main''s decision; this file stops here with the counts rather than choosing.',
+                    v_collisions, coalesce(v_pairs, '(none listed)');
   END IF;
 END
 $pre$;
@@ -108,7 +141,7 @@ BEGIN
   UPDATE public.product_selling_units
      SET label_ar = NULL
    WHERE label_ar IS NOT NULL
-     AND btrim(label_ar) = '';
+     AND translate(label_ar, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8239) || chr(8287) || chr(12288), '') = '';
   GET DIAGNOSTICS v_changed = ROW_COUNT;
   RAISE NOTICE '1369 normalise: % row(s) moved from a blank label to no label', v_changed;
 END
@@ -120,32 +153,72 @@ $norm$;
 -- step is empty by construction, and section D proves the property holds rather than assuming it.
 -- A future file that has to merge rows gets its own number and main's decision.
 
--- ─── D. Constrain: add the CHECK when an equivalent one is absent ───
+-- ─── D. Constrain: add the CHECK when absent, validate it when present and NOT VALID ───
 DO $chk$
 DECLARE
-  v_present boolean;
+  v_conname text;
+  v_valid   boolean;
 BEGIN
-  SELECT EXISTS (
-           SELECT 1
-             FROM pg_constraint c
-            WHERE c.conrelid = 'public.product_selling_units'::regclass
-              AND c.contype  = 'c'
-              AND pg_get_constraintdef(c.oid) ILIKE '%label_ar%'
-              AND pg_get_constraintdef(c.oid) ILIKE '%btrim%')
-    INTO v_present;
+  SELECT c.conname, c.convalidated
+    INTO v_conname, v_valid
+    FROM pg_constraint c
+   WHERE c.conrelid = 'public.product_selling_units'::regclass
+     AND c.contype  = 'c'
+     AND pg_get_constraintdef(c.oid) ILIKE '%label_ar%'
+     AND pg_get_constraintdef(c.oid) ILIKE '%chr(8239)%'
+   ORDER BY c.convalidated, c.conname
+   LIMIT 1;
 
-  IF v_present THEN
-    RAISE NOTICE '1369: an equivalent label_ar CHECK is already present; nothing to add';
-  ELSE
+  IF v_conname IS NULL THEN
     ALTER TABLE public.product_selling_units
       ADD CONSTRAINT product_selling_units_label_ar_check
-      CHECK (label_ar IS NULL OR btrim(label_ar) <> '') NOT VALID;
+      CHECK (label_ar IS NULL OR translate(label_ar, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8239) || chr(8287) || chr(12288), '') <> '') NOT VALID;
     ALTER TABLE public.product_selling_units
       VALIDATE CONSTRAINT product_selling_units_label_ar_check;
     RAISE NOTICE '1369: label_ar CHECK added and validated';
+  ELSIF NOT v_valid THEN
+    -- A present-but-NOT VALID CHECK is the ordinary way anyone adds one to a live table, and it
+    -- states exactly the property this file wants. Skipping it left this file aborting at its own
+    -- postcheck and unable to recover on a second run; validating it is the whole fix.
+    EXECUTE format('ALTER TABLE public.product_selling_units VALIDATE CONSTRAINT %I', v_conname);
+    RAISE NOTICE '1369: the existing label_ar CHECK % was NOT VALID and is now validated', v_conname;
+  ELSE
+    RAISE NOTICE '1369: an equivalent label_ar CHECK % is already present and validated; nothing to add', v_conname;
   END IF;
 END
 $chk$;
+
+-- ─── D2. The index predicate carries the same string ───
+-- The CHECK stops a new blank label; the index stops a duplicate unnamed row. Both have to mean
+-- the same thing by "unnamed", or a row can sit outside both. The index is widened rather than
+-- created from nothing: this file does not own the index, it owns the definition of blank.
+DO $idx$
+DECLARE
+  v_def text;
+BEGIN
+  SELECT i.indexdef INTO v_def
+  FROM pg_indexes i
+  WHERE i.schemaname = 'public'
+    AND i.tablename  = 'product_selling_units'
+    AND i.indexname  = 'uq_product_selling_units_bundle_piece';
+
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '1369: uq_product_selling_units_bundle_piece is missing; this file widens it, it does not create it from nothing';
+  END IF;
+
+  IF position('chr(8239)' in v_def) > 0 THEN
+    RAISE NOTICE '1369: the index predicate already carries the whitespace set; nothing to recreate';
+    RETURN;
+  END IF;
+
+  DROP INDEX public.uq_product_selling_units_bundle_piece;
+  CREATE UNIQUE INDEX uq_product_selling_units_bundle_piece
+    ON public.product_selling_units (product_id, unit_kind)
+    WHERE unit_kind IN ('bundle', 'piece')
+      AND (label_ar IS NULL OR translate(label_ar, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8239) || chr(8287) || chr(12288), '') = '');
+  RAISE NOTICE '1369: uq_product_selling_units_bundle_piece recreated with the whitespace set in its predicate';
+END
+$idx$;
 
 -- ─── E. Postcheck: the property, the constraint, the index ───
 DO $post$
@@ -153,12 +226,11 @@ DECLARE
   v_blanks     bigint;
   v_validated  boolean;
   v_dupes      bigint;
-  v_want       text := 'CREATE UNIQUE INDEX uq_product_selling_units_bundle_piece ON public.product_selling_units USING btree (product_id, unit_kind) WHERE ((unit_kind = ANY (ARRAY[''bundle''::text, ''piece''::text])) AND (label_ar IS NULL))';
   v_got        text;
 BEGIN
   SELECT count(*) INTO v_blanks
   FROM public.product_selling_units
-  WHERE label_ar IS NOT NULL AND btrim(label_ar) = '';
+  WHERE label_ar IS NOT NULL AND translate(label_ar, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8239) || chr(8287) || chr(12288), '') = '';
   IF v_blanks > 0 THEN
     RAISE EXCEPTION '1369 postcheck: % blank label row(s) remain after normalisation', v_blanks;
   END IF;
@@ -175,7 +247,8 @@ BEGIN
   SELECT count(*) INTO v_dupes
   FROM (SELECT product_id, unit_kind
           FROM public.product_selling_units
-         WHERE unit_kind IN ('bundle', 'piece') AND label_ar IS NULL
+         WHERE unit_kind IN ('bundle', 'piece')
+           AND (label_ar IS NULL OR translate(label_ar, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8239) || chr(8287) || chr(12288), '') = '')
          GROUP BY product_id, unit_kind
         HAVING count(*) > 1) d;
   IF v_dupes > 0 THEN
@@ -187,9 +260,15 @@ BEGIN
   WHERE i.schemaname = 'public'
     AND i.tablename  = 'product_selling_units'
     AND i.indexname  = 'uq_product_selling_units_bundle_piece';
-  IF v_got IS DISTINCT FROM v_want THEN
-    RAISE EXCEPTION '1369 postcheck: uq_product_selling_units_bundle_piece is not the pinned definition. want: % got: %',
-      v_want, coalesce(v_got, '(absent)');
+  -- Pinned by its parts, not by one exact string: D2 has just rewritten the predicate, and a
+  -- literal comparison would fail on the rendering rather than on the meaning. The three parts are
+  -- the ones a later file would have to remove to reopen the hole.
+  IF v_got IS NULL
+     OR position('chr(8239)' in v_got) = 0
+     OR position('label_ar IS NULL' in v_got) = 0
+     OR position('bundle' in v_got) = 0 THEN
+    RAISE EXCEPTION '1369 postcheck: uq_product_selling_units_bundle_piece does not carry the unnamed predicate. got: %',
+      coalesce(v_got, '(absent)');
   END IF;
 
   RAISE NOTICE '1369 postcheck: zero blanks, label_ar CHECK validated, no duplicate unnamed rows, index pinned';

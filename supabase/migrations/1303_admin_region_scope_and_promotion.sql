@@ -505,6 +505,32 @@ $function$;
 -- it moves the call to named arguments, in the body 1303 breaks, and leaves the
 -- wrapper's gate alone.
 
+-- ── 5a. The comment stripper, as a function ──────────────────────────────
+-- The checks below match code, not prose, so they need a body with its comments
+-- removed. That is a function rather than an inlined substitution for one
+-- reason: the test has to be able to prove it. The substitution this file used
+-- before stripped `--` only, so a `/* ... */` block quoting the scoping
+-- satisfied a presence check on a body that did nothing. The function removes
+-- block comments first, so a `--` inside one cannot survive the second pass.
+--
+-- search_path is pinned for CONSISTENCY, not necessity: this function is
+-- IMMUTABLE, it is revoked from every client role, and it reaches only
+-- regexp_replace and coalesce from pg_catalog, so there is nothing for a caller
+-- to shadow. It is pinned because every helper 1355 added is pinned, and a
+-- reader who counts fifteen pinned functions and finds one unpinned should not
+-- have to decide for themselves whether that was considered or forgotten.
+CREATE OR REPLACE FUNCTION public._strip_sql_comments(p_text text)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'pg_catalog'
+AS $strip$
+  SELECT regexp_replace(
+           regexp_replace(coalesce(p_text, ''), '/\*([^*]|\*+[^*/])*\*+/', ' ', 'g'),
+           '--[^' || chr(10) || ']*', ' ', 'g');
+$strip$;
+REVOKE ALL ON FUNCTION public._strip_sql_comments(text) FROM PUBLIC, anon, authenticated;
+
 DO $m1303_named_call$
 DECLARE
   v_oid oid := to_regprocedure('public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])');
@@ -529,7 +555,7 @@ BEGIN
 
   -- The pre-image must be the chained body. Comments are stripped before
   -- matching, so a comment that quotes the scoping cannot satisfy the check.
-  v_clean := regexp_replace(regexp_replace(v_def, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
+  v_clean := regexp_replace(public._strip_sql_comments(v_def), '\s+', ' ', 'g');
   IF position('region_id IS NOT DISTINCT FROM p_region_id' in v_clean) = 0
      OR position('granted_by, region_id' in v_clean) = 0 THEN
     RAISE EXCEPTION '1303 abort: the live promote body does not carry 603 H6''s region scoping, so patching it would carry the wrong text forward: %', left(v_clean, 400);
@@ -541,7 +567,7 @@ BEGIN
   EXECUTE replace(v_def, v_old, v_new);
 
   v_def := pg_get_functiondef(v_oid);
-  v_clean := regexp_replace(regexp_replace(v_def, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
+  v_clean := regexp_replace(public._strip_sql_comments(v_def), '\s+', ' ', 'g');
   IF position('p_region_id => p_region_id' in v_clean) = 0 THEN
     RAISE EXCEPTION '1303 postcheck: the promote body still calls assign_admin_role positionally';
   END IF;

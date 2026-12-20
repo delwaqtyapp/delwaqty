@@ -327,6 +327,31 @@ BEGIN
     v_fail := v_fail || format('1303: the covered assignment did not land (%s rows)', v_seen);
   END IF;
 
+  -- The postcheck's presence checks mean code, not prose, and that rests on the
+  -- stripper. Three assertions, because a stripper that removed everything would
+  -- pass a "comment is gone" case while destroying the check it exists to serve:
+  -- a line comment goes, a block comment goes, and code survives.
+  IF position('gone' in public._strip_sql_comments(E'SELECT 1; -- gone\n')) > 0 THEN
+    v_fail := v_fail || '1303: the stripper left a line comment in place';
+  END IF;
+  IF position('region_id IS NOT DISTINCT FROM p_region_id'
+              in public._strip_sql_comments(
+                   '/* region_id IS NOT DISTINCT FROM p_region_id */ SELECT 1;')) > 0 THEN
+    v_fail := v_fail || '1303: a block comment survived the stripper and could satisfy a presence check';
+  END IF;
+  IF position('SELECT 1' in public._strip_sql_comments(E'SELECT 1; -- gone\n')) = 0 THEN
+    v_fail := v_fail || '1303: the stripper removed code as well as comments';
+  END IF;
+  -- The control, asserted rather than described: the line-only substitution this
+  -- file used before the function IS satisfied by a block comment. If that ever
+  -- stops being true, the case justifying the function has changed and section 5
+  -- needs re-reading.
+  IF position('region_id IS NOT DISTINCT FROM p_region_id'
+              in regexp_replace('/* region_id IS NOT DISTINCT FROM p_region_id */ SELECT 1;',
+                                '--[^' || chr(10) || ']*', '', 'g')) = 0 THEN
+    v_fail := v_fail || '1303: the line-only strip no longer demonstrates the defect the stripper fixes';
+  END IF;
+
   IF array_length(v_fail, 1) IS NOT NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'assert_failure',
       MESSAGE = format('1303: %s assertion(s) failed', array_length(v_fail, 1)),

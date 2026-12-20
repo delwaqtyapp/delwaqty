@@ -336,13 +336,42 @@ def created_failure_naming(lane):
     return check
 
 
-def warning_and_patch(work, out):
-    return "::warning::more than one" in out and len(bodies(work, "patched.log")) == 1
+def created_completed(conclusion=None, text=None):
+    """A conclusion is published as a NEW run, in a new check suite.
+
+    The measured fault this pins: GitHub's merge endpoint reads the newest check suite at the
+    head, and a conclusion PATCHed onto the run created at push time stays in that push-time
+    suite. Every later suite at the head then lacks verdict-lanes and the merge answers 405
+    "Required status check verdict-lanes is expected" for a context that is green. Creating a
+    run puts it in a new suite, which is the suite the merge reads.
+    """
+    def check(work, out):
+        made = bodies(work, "created.log")
+        if len(made) != 1:
+            return False
+        body = made[0][1]
+        if conclusion is not None and body.get("conclusion") != conclusion:
+            return False
+        if body.get("status") != "completed":
+            return False
+        if text is not None and text not in json.dumps(body):
+            return False
+        return True
+    return check
+
+
+def note_and_nothing(work, out):
+    """Several runs at one head: the newest is the one addressed, and here it is a placeholder.
+
+    Placeholders are left exactly as they are, so the only evidence is the note naming the run
+    the step addressed - which is the newest, not the earliest.
+    """
+    return "addressing the newest (222)" in out and nothing(work, out)
 
 
 def twice_then(conclusion, text=None):
     def check(work, out):
-        made = bodies(work, "patched.log")
+        made = bodies(work, "created.log")
         if script_calls(work) != 2 or len(made) != 1:
             return False
         if made[0][1].get("conclusion") != conclusion:
@@ -424,7 +453,7 @@ CASES = [
     case("a comment naming the head with a GO completes the run",
          env(EVENT_NAME="issue_comment", EVENT_HEAD="", COMMENT_BODY=GO,
              SIM_RUNS=json.dumps(RUN["placeholder"]), SIM_COMMENTS_SEQ=GO_COMMENTS),
-         patched_with(conclusion="success")),
+         created_completed("success")),
     case("a comment that does not name the head touches nothing",
          env(EVENT_NAME="issue_comment", EVENT_HEAD="", COMMENT_BODY="thanks, looking now",
              SIM_RUNS=json.dumps(RUN["placeholder"]), SIM_COMMENTS_SEQ=GO_COMMENTS,
@@ -436,17 +465,21 @@ CASES = [
     case("a refusal over a placeholder is published as failure",
          env(SIM_RUNS=json.dumps(RUN["placeholder"]), SIM_COMMENTS_SEQ=GO_COMMENTS,
              GATE_RC_SEQ="2", GATE_OUT_SEQ=REFUSAL),
-         patched_with(conclusion="failure")),
+         created_completed("failure")),
     case("a run at another head is never touched",
          env(SIM_RUNS=json.dumps(RUN["other"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT),
          created_in_progress),
-    case("duplicates at one head are warned about, and the earliest is updated",
+    case("several runs at one head: the newest is addressed, not the earliest",
          env(SIM_RUNS=json.dumps(RUN["duplicate"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT),
-         warning_and_patch),
+         note_and_nothing),
+    case("several runs at one head and a GO names it: the conclusion is a NEW run, not a patch of an old one",
+         env(SIM_RUNS=json.dumps(RUN["duplicate"]), SIM_COMMENTS_SEQ=GO_COMMENTS,
+             GATE_RC_SEQ="0", GATE_OUT_SEQ=PASSED),
+         created_completed("success")),
     case("a HOLD-only head is refused, not reported as unreviewed",
          env(SIM_RUNS=json.dumps(RUN["placeholder"]), SIM_COMMENTS_SEQ=HOLD_COMMENTS,
              GATE_RC_SEQ="4", GATE_OUT_SEQ=NOVERDICT),
-         patched_with(conclusion="failure", text="security lane")),
+         created_completed("failure", "security lane")),
     case("a HOLD-only head with no run publishes the refusal",
          env(SIM_COMMENTS_SEQ=HOLD_COMMENTS, GATE_RC_SEQ="4", GATE_OUT_SEQ=NOVERDICT),
          created_failure_naming("security lane")),
@@ -484,10 +517,10 @@ CASES = [
          env(SIM_RUNS=json.dumps(RUN["placeholder"]),
              SIM_COMMENTS_SEQ=comments((5, "VERDICT: GO\nHEAD: " + HEAD + "\nAPPROVED BY: code reviewer")),
              GATE_RC_SEQ="4", GATE_OUT_SEQ="HEAD 21cd2e0e: no GO verdict states PRODUCED BY a registered lane"),
-         patched_with(conclusion="failure", text="no GO verdict states PRODUCED BY")),
+         created_completed("failure", "no GO verdict states PRODUCED BY")),
     case("publish 403 then success: retried with backoff, then created and verified",
          env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT, SIM_PUBLISH_SEQ="403,201"),
-         retried_then_published(2, "posted as in_progress")),
+         retried_then_published(2, "posted as a new run, in_progress")),
     case("publish 429 then success on PATCH: retried with backoff, then updated",
          env(SIM_RUNS=json.dumps(RUN["signed"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT,
              SIM_PUBLISH_SEQ="429,200"),

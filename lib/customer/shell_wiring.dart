@@ -13,7 +13,7 @@ import 'package:delwaqty/features/customer/orders/presentation/providers/active_
 /// [ActiveOrdersWatch] is mounted above the shell for the other half of the
 /// join - it re-reads the source when one of the customer's orders changes, so
 /// the dot clears when the order is delivered instead of waiting for a pull.
-final List<Override> customerShellOverrides = <Override>[
+final customerShellOverrides = [
   founderNavOrdersDotProvider.overrideWith(
     (ref) => ref.watch(hasActiveOrderProvider),
   ),

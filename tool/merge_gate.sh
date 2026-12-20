@@ -68,15 +68,31 @@ TOKEN=${GITHUB_TOKEN:-${TOKEN:-}}
 # it turns a rule off in a real gate run that still looks green. The harness passes its mutant on the
 # command line, so nothing legitimate needs the environment for this.
 MUTANT_FLAG=""
+MUTANT_FLAG_SET=0
 for _arg in "$@"; do
   case "$_arg" in
-    --mutant=*) MUTANT_FLAG=${_arg#--mutant=} ;;
+    --mutant=*) MUTANT_FLAG=${_arg#--mutant=}; MUTANT_FLAG_SET=1 ;;
   esac
 done
 unset _arg
 if [ -n "${MUTANT:-}" ] && [ "${MUTANT}" != "none" ]; then
   echo "REFUSED: MUTANT is set in the environment (MUTANT=${MUTANT}). A mutant is chosen on the command line (--mutant=<name>), never inherited: an inherited one rewrites every case in the suite, so a run in that state cannot be read as a self-test or as a gate result. Unset it and pass --mutant." >&2
   exit 2
+fi
+# The mutants this harness knows, by name: every rule that reads MUTANT compares it with one of these.
+# A name that is not on this list is not a mutant, it is a typo, and a typo runs the baseline while the
+# harness reports a clean suite for a rule it never disabled - the same failure as an inherited MUTANT,
+# arriving as a misspelling instead of an environment variable, and quieter: in a --pr run it would
+# print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
+# mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
+# `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
+MUTANT_NAMES="baseline_ignored baseline_missing_ok carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
+  case " $MUTANT_NAMES " in
+    *" $MUTANT_FLAG "*) ;;
+    *) echo "REFUSED: --mutant='${MUTANT_FLAG}' is not a mutant this harness knows (an empty --mutant= names nothing), so a run with it would report the baseline as a clean suite for a rule it never disabled. Known mutants: $MUTANT_NAMES" >&2
+       exit 2 ;;
+  esac
 fi
 MUTANT=${MUTANT_FLAG:-none}
 
@@ -1776,6 +1792,12 @@ mutations() {
     # runner must exercise the script the way it is invoked.
     # The mutant travels on the command line, so the child provably inherits nothing: there is no
     # environment variable for a caller to set and none for the harness to leak into the baseline.
+    # The other side of that: MUTANT is a plain shell variable here, not exported, so a mutant no
+    # longer propagates to a child process at all. Nothing depends on that today - the only child
+    # that is the real gate is zc7, which asserts PUBLISH for a genuine death and reads the same
+    # either way, and the rest are fixtures - but a case that spawns the gate expecting a mutant to
+    # apply will get a clean child and pass for the wrong reason. If such a case is ever written, it
+    # passes --mutant itself rather than relying on the environment.
     out=$(env -u MUTANT "$0" --self-test --mutant="$m" 2>&1)
     reds=$(printf '%s\n' "$out" | grep -c '^FAIL')
     echo "=== MUTANT $m -> $reds case(s) red"

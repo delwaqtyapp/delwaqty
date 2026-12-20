@@ -199,10 +199,10 @@ abstract final class AppColors {
   static const Color surfaceBrightDark = Color(0xFF3B383E);
 
   /// Lowest container surface for light theme.
-  static const Color surfaceContainerLowestLight = Color(0xFFFFFFFF);
+  static const Color surfaceContainerLowestLight = cardFillLight;
 
   /// Lowest container surface for dark theme.
-  static const Color surfaceContainerLowestDark = Color(0xFF0F0D13);
+  static const Color surfaceContainerLowestDark = Color(0xFF2A2830);
 
   /// Card fill in light mode.
   ///

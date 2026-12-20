@@ -807,4 +807,94 @@ BEGIN
   RAISE NOTICE '1366: R1-R6 all closed';
 END $t1366$;
 
+-- ── POST-IMAGE PIN: the six objects whose silent change has no behavioural signature ──
+-- Digests measured on the chain build, job run 50555776640 (workflow "Digest
+-- 1366"), head d33f69650d2bcdbbb7c52e7e221777e8fc80ab04 - cf5918a plus three
+-- scratch commits carrying the workflow and the query file, so the migrations
+-- that built the stack are cf5918a's. Recorded as given rather than tidied: the
+-- run that produced these numbers was not at a master commit.
+--
+-- WHAT IS PINNED, AND WHY ONLY THIS. Six objects: the four policies 1366
+-- redefines - hashed as a (table, policy) pair, with their command, their role
+-- set and their permissive flag, because a policy name alone is not unique across
+-- tables and a re-pointed role or a flipped permissive mode leaves a qual-only
+-- digest unchanged - and the RLS flags on products and merchants, because
+-- ALTER TABLE ... DISABLE ROW LEVEL SECURITY leaves every policy byte-identical
+-- and the protection gone.
+--
+-- WHAT IS NOT PINNED, AND WHY THAT IS NOT A GAP. The thirteen function bodies and
+-- the two views 1366 produces are deliberately absent. A function has a
+-- behavioural signature: you call it and assert what it did, which is what R13
+-- asks for and the reason R13 refuses source-text assertions in the first place.
+-- The R1-R6 sections in this file already do that, including the three bodies
+-- 1366 patches by string surgery - pos_create_sale (:567), cashier_sync_push
+-- (:473, :575, :598) and cashier_sync_pull (:587) are called and their results
+-- asserted. Hashing them as well would be a digest standing in for a test that
+-- exists, and it would move whenever a comment inside a body changed.
+--
+-- What a mismatch means: the security posture of 1366's post-image changed and no
+-- decision was recorded - not "the test broke". The message names the object, so
+-- the reader knows which one to open. An object that hashes as absent is the chain
+-- not reaching 1366, which is a finding rather than a digest.
+--
+-- This block runs after the R1-R6 verdict and raises its own exception, so it
+-- cannot be masked by a green verdict above it.
+DO $pin$
+DECLARE
+  r      record;
+  v_got  text;
+  v_bad  int := 0;
+BEGIN
+  FOR r IN
+    SELECT * FROM (VALUES
+      (1, 'policy', 'products_no_medicine_to_anon',            'products',    '63872e1fbc97e33254e94fb2735e8ccb'),
+      (2, 'policy', 'products_no_medicine_to_customers',       'products',    'dbf6055f82becf9cb8dc2c8bd0410715'),
+      (3, 'policy', 'merchants_no_pharmacy_to_anon',           'merchants',   'cbdb79195b8fb12d10e7439918bda8e3'),
+      (4, 'policy', 'merchants_no_pharmacy_to_customers',      'merchants',   '692c9d4987e5834b0aa640489da99978'),
+      (5, 'table', 'products',                                NULL::text,    'b1187e2532f56e5d1a34052d3901f9eb'),
+      (6, 'table', 'merchants',                               NULL::text,    '74b5fd0b46eebc2a42dc6fe780cb9676')
+    ) AS t(ord, kind, name, rel, want)
+    ORDER BY ord
+  LOOP
+    IF r.kind = 'table' THEN
+      SELECT md5(format('%s|rls=%s|force=%s', c.relname, c.relrowsecurity, c.relforcerowsecurity))
+        INTO v_got
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relname = r.name AND c.relkind IN ('r', 'p');
+    ELSE
+      SELECT md5(string_agg(
+               format('%s|%s|%s|permissive=%s|roles=%s|%s|%s',
+                      c.relname, pol.polname, pol.polcmd, pol.polpermissive,
+                      coalesce((SELECT string_agg(rn, ',' ORDER BY rn)
+                                  FROM (SELECT CASE WHEN ro = 0 THEN 'PUBLIC'
+                                                    ELSE (SELECT g.rolname FROM pg_roles g WHERE g.oid = ro)
+                                               END AS rn
+                                          FROM unnest(pol.polroles) AS ro) s), '-'),
+                      coalesce(pg_get_expr(pol.polqual, pol.polrelid), '-'),
+                      coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '-')),
+               E'\n' ORDER BY c.relname, pol.polname))
+        INTO v_got
+        FROM pg_policy pol
+        JOIN pg_class c ON c.oid = pol.polrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relname = r.rel AND pol.polname = r.name;
+    END IF;
+
+    IF v_got IS DISTINCT FROM r.want THEN
+      v_bad := v_bad + 1;
+      PERFORM pg_temp.f1366(format(
+        'post-image pin: %s %s hashes %s, the pin records %s (job 50555776640)',
+        r.kind, r.name, coalesce(v_got, '<absent>'), r.want));
+    END IF;
+  END LOOP;
+
+  IF v_bad > 0 THEN
+    RAISE EXCEPTION '1366 post-image pin FAILED (% of 6 objects drifted): %', v_bad,
+      (SELECT string_agg(msg, ' | ' ORDER BY msg) FROM _f1366 WHERE msg LIKE 'post-image pin:%');
+  END IF;
+  RAISE NOTICE '1366 post-image pin: 6 of 6 objects match job 50555776640';
+END
+$pin$;
+
 ROLLBACK;

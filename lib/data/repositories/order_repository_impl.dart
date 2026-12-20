@@ -1,4 +1,5 @@
 import 'package:delwaqty/core/errors/exceptions.dart';
+import 'package:delwaqty/core/net/read_timeout.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_order_data_source.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
@@ -11,16 +12,16 @@ class OrderRepositoryImpl implements OrderRepository {
 
   @override
   Future<List<Order>> getOrders({
-    OrderStatus? status,
+    Set<OrderStatus>? statuses,
     int limit = 20,
     int offset = 0,
   }) async {
     try {
-      return await _dataSource.getOrders(
-        status: status,
-        limit: limit,
-        offset: offset,
-      );
+      return await _dataSource
+          .getOrders(statuses: statuses, limit: limit, offset: offset)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -29,7 +30,9 @@ class OrderRepositoryImpl implements OrderRepository {
   @override
   Future<Order?> getOrderById(String id) async {
     try {
-      return await _dataSource.getOrderById(id);
+      return await _dataSource.getOrderById(id).withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }

@@ -26,7 +26,11 @@ class DriverRatingBar extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        // The panel is gone, the breathing room inside it is not: this widget
+        // is a Scaffold's bottomNavigationBar on the delivery tracking page, so
+        // without it the submit button sits on the screen edge where the panel
+        // used to keep it off.
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

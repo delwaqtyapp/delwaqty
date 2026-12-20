@@ -49,14 +49,23 @@ REFUSAL = "HEAD 21cd2e0e: REFUSED: security lane posted a HOLD and has not poste
 PASSED = "HEAD 21cd2e0e: GATE PASS"
 
 
-def step_run(workflow_text, step_name):
-    """The `run:` block of the step with this name, dedented, exactly as the runner sees it."""
+def step_run(workflow_text, step_name, occurrence=0):
+    """The `run:` block of the step with this name, dedented, exactly as the runner sees it.
+
+    `occurrence` exists because two jobs publish a verdict-lanes conclusion - the gate job on a
+    push or a comment, and the dispatch job on a manual dispatch - and both steps are named the
+    same on purpose: they are the same rule. Extracting only the first left the dispatch path
+    with no case at all, which is why two HOLDs about it survived a green run on 2026-12-20.
+    """
     lines = workflow_text.split("\n")
+    seen = -1
     for i, line in enumerate(lines):
         if line.strip() == "- name: " + step_name:
-            break
+            seen += 1
+            if seen == occurrence:
+                break
     else:
-        raise SystemExit("no step named %r in the workflow" % step_name)
+        raise SystemExit("no step named %r at occurrence %d in the workflow" % (step_name, occurrence))
     for j in range(i, len(lines)):
         if lines[j].strip().startswith("run: |"):
             run_line = j
@@ -336,13 +345,42 @@ def created_failure_naming(lane):
     return check
 
 
-def warning_and_patch(work, out):
-    return "::warning::more than one" in out and len(bodies(work, "patched.log")) == 1
+def created_completed(conclusion=None, text=None):
+    """A conclusion is published as a NEW run, in a new check suite.
+
+    The measured fault this pins: GitHub's merge endpoint reads the newest check suite at the
+    head, and a conclusion PATCHed onto the run created at push time stays in that push-time
+    suite. Every later suite at the head then lacks verdict-lanes and the merge answers 405
+    "Required status check verdict-lanes is expected" for a context that is green. Creating a
+    run puts it in a new suite, which is the suite the merge reads.
+    """
+    def check(work, out):
+        made = bodies(work, "created.log")
+        if len(made) != 1:
+            return False
+        body = made[0][1]
+        if conclusion is not None and body.get("conclusion") != conclusion:
+            return False
+        if body.get("status") != "completed":
+            return False
+        if text is not None and text not in json.dumps(body):
+            return False
+        return True
+    return check
+
+
+def note_and_nothing(work, out):
+    """Several runs at one head: the newest is the one addressed, and here it is a placeholder.
+
+    Placeholders are left exactly as they are, so the only evidence is the note naming the run
+    the step addressed - which is the newest, not the earliest.
+    """
+    return "addressing the newest (222)" in out and nothing(work, out)
 
 
 def twice_then(conclusion, text=None):
     def check(work, out):
-        made = bodies(work, "patched.log")
+        made = bodies(work, "created.log")
         if script_calls(work) != 2 or len(made) != 1:
             return False
         if made[0][1].get("conclusion") != conclusion:
@@ -424,7 +462,7 @@ CASES = [
     case("a comment naming the head with a GO completes the run",
          env(EVENT_NAME="issue_comment", EVENT_HEAD="", COMMENT_BODY=GO,
              SIM_RUNS=json.dumps(RUN["placeholder"]), SIM_COMMENTS_SEQ=GO_COMMENTS),
-         patched_with(conclusion="success")),
+         created_completed("success")),
     case("a comment that does not name the head touches nothing",
          env(EVENT_NAME="issue_comment", EVENT_HEAD="", COMMENT_BODY="thanks, looking now",
              SIM_RUNS=json.dumps(RUN["placeholder"]), SIM_COMMENTS_SEQ=GO_COMMENTS,
@@ -436,17 +474,21 @@ CASES = [
     case("a refusal over a placeholder is published as failure",
          env(SIM_RUNS=json.dumps(RUN["placeholder"]), SIM_COMMENTS_SEQ=GO_COMMENTS,
              GATE_RC_SEQ="2", GATE_OUT_SEQ=REFUSAL),
-         patched_with(conclusion="failure")),
+         created_completed("failure")),
     case("a run at another head is never touched",
          env(SIM_RUNS=json.dumps(RUN["other"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT),
          created_in_progress),
-    case("duplicates at one head are warned about, and the earliest is updated",
+    case("several runs at one head: the newest is addressed, not the earliest",
          env(SIM_RUNS=json.dumps(RUN["duplicate"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT),
-         warning_and_patch),
+         note_and_nothing),
+    case("several runs at one head and a GO names it: the conclusion is a NEW run, not a patch of an old one",
+         env(SIM_RUNS=json.dumps(RUN["duplicate"]), SIM_COMMENTS_SEQ=GO_COMMENTS,
+             GATE_RC_SEQ="0", GATE_OUT_SEQ=PASSED),
+         created_completed("success")),
     case("a HOLD-only head is refused, not reported as unreviewed",
          env(SIM_RUNS=json.dumps(RUN["placeholder"]), SIM_COMMENTS_SEQ=HOLD_COMMENTS,
              GATE_RC_SEQ="4", GATE_OUT_SEQ=NOVERDICT),
-         patched_with(conclusion="failure", text="security lane")),
+         created_completed("failure", "security lane")),
     case("a HOLD-only head with no run publishes the refusal",
          env(SIM_COMMENTS_SEQ=HOLD_COMMENTS, GATE_RC_SEQ="4", GATE_OUT_SEQ=NOVERDICT),
          created_failure_naming("security lane")),
@@ -484,10 +526,10 @@ CASES = [
          env(SIM_RUNS=json.dumps(RUN["placeholder"]),
              SIM_COMMENTS_SEQ=comments((5, "VERDICT: GO\nHEAD: " + HEAD + "\nAPPROVED BY: code reviewer")),
              GATE_RC_SEQ="4", GATE_OUT_SEQ="HEAD 21cd2e0e: no GO verdict states PRODUCED BY a registered lane"),
-         patched_with(conclusion="failure", text="no GO verdict states PRODUCED BY")),
+         created_completed("failure", "no GO verdict states PRODUCED BY")),
     case("publish 403 then success: retried with backoff, then created and verified",
          env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT, SIM_PUBLISH_SEQ="403,201"),
-         retried_then_published(2, "posted as in_progress")),
+         retried_then_published(2, "posted as a new run, in_progress")),
     case("publish 429 then success on PATCH: retried with backoff, then updated",
          env(SIM_RUNS=json.dumps(RUN["signed"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT,
              SIM_PUBLISH_SEQ="429,200"),
@@ -537,6 +579,26 @@ CASES = [
 STATUS_CASES = {"publish 422 with a body that would verify: the status alone refuses it",
                 "comments read persistent 403 with a valid body: red, nothing published"}
 
+# The dispatch job: the same rule as the gate job, and it had no case at all until 2026-12-20.
+# Two reviewer lanes found the same hole there independently - the earliest run read, and the
+# conclusion patched onto it - and both HOLDs survived a green run because this file only ever
+# extracted the gate job's step. A dispatch is what an operator reaches for on the morning this
+# whole area exists for, so it gets cases of its own rather than a note in a comment.
+DISPATCH_CASES = [
+    case("dispatch: a GO naming the head publishes the conclusion as a NEW run",
+         env(EVENT_NAME="workflow_dispatch", EVENT_HEAD=HEAD, SIM_RUNS=json.dumps(RUN["placeholder"]),
+             SIM_COMMENTS_SEQ=GO_COMMENTS, GATE_RC_SEQ="0", GATE_OUT_SEQ=PASSED),
+         lambda work, out: created_completed("success")(work, out) and "(dispatch)" in out),
+    case("dispatch: with a placeholder newer than a completed run, the newest is what is addressed",
+         env(EVENT_NAME="workflow_dispatch", EVENT_HEAD=HEAD, SIM_RUNS=json.dumps(RUN["duplicate"]),
+             GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT),
+         lambda work, out: "addressing the newest (222)" in out and nothing(work, out)),
+    case("dispatch: a refusal over a completed run publishes failure as a NEW run",
+         env(EVENT_NAME="workflow_dispatch", EVENT_HEAD=HEAD, SIM_RUNS=json.dumps(RUN["signed"]),
+             SIM_COMMENTS_SEQ=HOLD_COMMENTS, GATE_RC_SEQ="4", GATE_OUT_SEQ=NOVERDICT),
+         lambda work, out: created_completed("failure")(work, out) and "(dispatch)" in out),
+]
+
 RACE_CASES = {"a GO lands while the script runs: the gate is read again and it passes",
               "a GO is present and the second read still refuses: the push run may say no",
               "the script says yes and a HOLD lands while it runs: green is not published",
@@ -568,10 +630,10 @@ def fresh(tmp, tag):
     return work
 
 
-def run_suite(step_script, tmp, tag):
+def run_suite(step_script, tmp, tag, cases=None):
     """Run every case in its own directory; return the names that failed."""
     failures = []
-    for index, c in enumerate(CASES):
+    for index, c in enumerate(CASES if cases is None else cases):
         work = fresh(tmp, "%s-%02d" % (tag, index))
         p = invoke(step_script, work, c["env"])
         ok = False
@@ -598,6 +660,17 @@ def main():
     if any("> /dev/null" in l for l in curl_lines):
         raise SystemExit("a curl line discards its output: %r" % curl_lines)
     gate = step_run(workflow, "Gate the head and set the required check")
+    dispatch = step_run(workflow, "Gate the head and set the required check", occurrence=1)
+    # The dispatch step with the read flipped back to the earliest run. The newest-run case must go
+    # red against it, or that case proves nothing about the line it was written for.
+    dispatch_earliest = dispatch.replace('.[-1].id // ""', '.[0].id // ""')
+    # And the dispatch step with the POST branch removed - every conclusion patched onto the run
+    # that already exists, which is the shape that left the merge endpoint reading a suite the
+    # conclusion was never published into. The two conclusion cases must go red against it.
+    dispatch_patch_only = dispatch.replace('[ -n "$existing" ] && [ "$state" != "completed" ]',
+                                            '[ -n "$existing" ]')
+    if dispatch_earliest == dispatch:
+        raise SystemExit("the dispatch read is not the newest-run form, so this test cannot check it")
 
     # The same step with the re-read removed. If the race cases still pass against this,
     # they are not testing the re-read and the green above means nothing.
@@ -620,6 +693,12 @@ def main():
     try:
         print("the step as written: %d cases" % len(CASES))
         bad = run_suite(gate, tmp, "real")
+        print("the dispatch step as written: %d cases" % len(DISPATCH_CASES))
+        dispatch_bad = run_suite(dispatch, tmp, "dispatch", cases=DISPATCH_CASES)
+        print("the dispatch step with the earliest-run read: the newest-run case must go red")
+        dispatch_mutant_bad = run_suite(dispatch_earliest, tmp, "dispatch-mutant", cases=DISPATCH_CASES)
+        print("the dispatch step that only ever PATCHes: the conclusion cases must go red")
+        dispatch_patch_bad = run_suite(dispatch_patch_only, tmp, "dispatch-patch", cases=DISPATCH_CASES)
         print("the step with the re-read removed: the race cases must go red")
         mutant_bad = run_suite(mutant, tmp, "mutant")
         print("the step with the status check removed: the rejection cases must go red")
@@ -634,13 +713,31 @@ def main():
     for name in sorted(status_survived):
         print("FAIL  %s stayed green without the status check, so it does not test it" % name)
 
-    if bad or survived or status_survived:
-        print("merge gate publication: %d case(s) failed, %d race case(s) unguarded, %d status case(s) unguarded"
-              % (len(bad), len(survived), len(status_survived)))
+    # Each dispatch case has to die on the mutant it was written for, and at least one has to be
+    # specific to the newest-run read: the conclusion cases are about the POST, and a single run at
+    # the head makes earliest and newest the same run, so they cannot discriminate the read.
+    dispatch_survived = []
+    for c in DISPATCH_CASES:
+        name = c["name"]
+        if "NEW run" in name:
+            if name not in dispatch_patch_bad:
+                dispatch_survived.append("%s stayed green with the POST removed, so it does not test the POST" % name)
+        elif name not in dispatch_mutant_bad:
+            dispatch_survived.append("%s stayed green with the earliest-run read, so it does not test the read" % name)
+    if not dispatch_mutant_bad:
+        dispatch_survived.append("no dispatch case went red against the earliest-run read")
+    for line in dispatch_survived:
+        print("FAIL  %s" % line)
+    if bad or survived or status_survived or dispatch_bad or dispatch_survived:
+        print("merge gate publication: %d case(s) failed, %d race case(s) unguarded, %d status case(s) unguarded, "
+              "%d dispatch case(s) failed, %d dispatch case(s) unguarded by the earliest-run read"
+              % (len(bad), len(survived), len(status_survived), len(dispatch_bad), len(dispatch_survived)))
         return 1
     print("merge gate publication: %d cases green, the %d race cases go red without the re-read, "
-          "and the %d status cases go red without the status check"
-          % (len(CASES), len(RACE_CASES), len(STATUS_CASES)))
+          "the %d status cases go red without the status check, and the %d dispatch cases are green "
+          "with %d mutant deaths among them (the newest-run case against the earliest-run read, the "
+          "two conclusion cases against a patch-only publish)"
+          % (len(CASES), len(RACE_CASES), len(STATUS_CASES), len(DISPATCH_CASES), len(dispatch_mutant_bad) + len(dispatch_patch_bad)))
     return 0
 
 

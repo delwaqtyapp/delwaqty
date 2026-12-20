@@ -18,8 +18,9 @@
 --   H. a grocery is not listed.
 --   I. is_open is the effective answer: a busy window in the future reads
 --      false, a passed one reads true, and is_open=false reads false.
---   J. the view is read-only for clients, carries security_barrier, and anon
---      and authenticated can select it.
+--   J. the view is read-only for clients, carries security_barrier and NOT
+--      security_invoker, anon and authenticated can select it, neither can
+--      UPDATE or DELETE it, and service_role can still select it.
 --   K. nothing was loosened: the pharmacy is still absent from
 --      merchants_public, and its medicine product is still absent from
 --      products_public while an ordinary product is still there.
@@ -169,6 +170,25 @@ BEGIN
                     WHERE oid = 'public.pharmacies_public'::regclass), '')
            LIKE '%security_barrier=true%',
     '1407 J: pharmacies_public has no security_barrier';
+  ASSERT NOT has_table_privilege('anon', 'public.pharmacies_public', 'UPDATE'),
+    '1407 J: anon can UPDATE pharmacies_public';
+  ASSERT NOT has_table_privilege('anon', 'public.pharmacies_public', 'DELETE'),
+    '1407 J: anon can DELETE pharmacies_public';
+  ASSERT NOT has_table_privilege('authenticated', 'public.pharmacies_public', 'UPDATE'),
+    '1407 J: authenticated can UPDATE pharmacies_public';
+  ASSERT NOT has_table_privilege('authenticated', 'public.pharmacies_public', 'DELETE'),
+    '1407 J: authenticated can DELETE pharmacies_public';
+  ASSERT has_table_privilege('service_role', 'public.pharmacies_public', 'SELECT'),
+    '1407 J: service_role lost SELECT on pharmacies_public';
+  -- security_invoker would not tighten this view, it would break it: anon holds
+  -- no EXECUTE on _pharmacy_license_approved (1355:307) and no SELECT on
+  -- merchants (556), so the owner's rights are what make the read work. The
+  -- security_barrier assertion above still passes with both options set, which
+  -- is why this one has to exist separately.
+  ASSERT coalesce((SELECT reloptions::text FROM pg_class
+                    WHERE oid = 'public.pharmacies_public'::regclass), '')
+           NOT LIKE '%security_invoker%',
+    '1407 J: pharmacies_public carries security_invoker, which breaks the directory for anon';
 
   -- ── K. nothing was loosened ─────────────────────────────────────────
   SELECT count(*) INTO n FROM public.merchants_public WHERE id = v_a;

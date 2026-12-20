@@ -42,3 +42,11 @@ final shellBottomNavStyleProvider = Provider<ShellBottomNavStyle>(
 /// visibility (the cart pill hides while the cart is empty), so the
 /// shared shell never imports customer commerce code.
 final shellFloatingPillProvider = Provider<Widget?>((ref) => null);
+
+/// Whether the Founder bar's orders destination carries its red dot.
+///
+/// The shared shell draws the bar and never imports customer code, so the
+/// state arrives through this slot: the customer app fills it with the live
+/// orders source (`hasActiveOrderProvider`). Default off, so an app that mounts
+/// the Founder bar without a dot source shows no dot rather than a decoration.
+final founderNavOrdersDotProvider = Provider<bool>((ref) => false);

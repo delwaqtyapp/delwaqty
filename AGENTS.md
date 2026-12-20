@@ -40,6 +40,54 @@ Every rule below names the check that fails when it is broken. Where no such che
 | R15 | A pull request closed without merging states why and names its successor, in the close comment. | **NOT ENFORCED by a check: the close comment is the record.** #1586 was closed on 2026-12-10 with two GO verdicts as its last comments and no reason given, and its content survived only because someone found it inside another pull request by reading the file. |
 | R16 | A commit sha proves the identity of a commit; a tree sha proves the identity of a state, and only the tree sha survives a replay. | **NOT ENFORCED by a check: it is a rule about what evidence proves.** A commit sha hashes the committer identity and the timestamp as well as the tree, so the same change replayed by another identity is a different commit. When the question is "is this the same state", compare tree shas. |
 
+### The money list, in full
+
+R3 and R14 both say "money/tool paths" and neither of them says what that means. The list lives in
+`tool/merge_gate.sh`, in `MONEY_PATHS` and `MONEY_RPCS`, and it is written out here because on
+2026-12-19 two lanes reasoned from a half-remembered version of it and one of them got it wrong.
+
+**Money by path.** A pull request is money if any file in its diff starts with one of these:
+
+| Prefix | Why it is money |
+| --- | --- |
+| `supabase/migrations/` | changes the database |
+| `supabase/rollback/` | changes how the database is undone |
+| `supabase/tests/` | the tests that prove the database refuses |
+| `supabase/harness/` | runs the database tests |
+| `supabase/functions/` | server code that acts for a customer |
+| `supabase/baseline/` | the recorded state a restore is checked against |
+| `supabase/config.toml` | the project's own settings |
+| `tool/` | every guard script under it |
+| `.github/workflows/` | the workflows produce the contexts this gate trusts |
+| `scripts/run_rollback.sh` | the rollback itself |
+| `lib/features/customer/wallet/` | client code that holds money calls |
+| `lib/features/_shared/order_payments/` | client code that holds money calls |
+| `lib/features/admin/financial/` | client code that holds money calls |
+
+**Money by content.** Only in a file under `lib/` or `pos/`: a line that is **added or removed** and
+names one of these fifteen RPCs makes the pull request money. The scan reads `+` and `-` lines
+(`+*|-[!-]*` in `tool/merge_gate.sh`) and only files whose path starts `lib/` or `pos/`
+(`CLIENT_PREFIXES`), so the same name in any other tree never reaches it. A removal counts, because
+deleting a money call is a money change.
+
+| Group | RPCs |
+| --- | --- |
+| checkout and refunds | `create_order`, `request_refund`, `admin_review_refund`, `admin_settle_customer_refund_from_merchant_insurance` |
+| the till | `pos_void_sale`, `cashier_sync_push`, `cashier_daily_close` |
+| wallet | `wallet_topup`, `wallet_pay`, `wallet_adjust`, `wallet_refund`, `_wallet_credit` |
+| platform credit | `_platform_credit_grant`, `_platform_credit_spend`, `_platform_credit_restore` |
+
+Fifteen names, and a list that stops at the first three is the reason this section exists: a reader
+who thought only `create_order`, `request_refund` and `admin_review_refund` counted would call a diff
+that adds `wallet_pay` "not money" and skip the security lane on the wallet's own payment call.
+
+What it decides: a money pull request needs a GO from the security lane as well as the code lane,
+and a pull request that matches nothing above needs only the code lane. Adding a lane by hand for a
+change that merely sits near a guard is the way the gate stops being a rule.
+
+**This section is a copy and `tool/merge_gate.sh` is the source.** If the two disagree, the file is
+right and this copy is the bug, so change both in the same pull request.
+
 ### R7 in full
 
 No code path may take money from a customer and leave a bill that cannot reach the shop's records and cannot be cleared.

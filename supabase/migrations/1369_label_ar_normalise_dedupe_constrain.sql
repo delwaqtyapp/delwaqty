@@ -43,29 +43,38 @@
 -- D and E therefore recognise this file's constraint by its own name, never by "the only
 -- label_ar CHECK on the table".
 --
+-- NO INDEX CHANGE, AND THAT IS DELIBERATE. 1369 does not touch
+-- uq_product_selling_units_bundle_piece, whose predicate is `label_ar IS NULL`. It does not need
+-- to: B normalises every whitespace-only label to NULL before anything else runs and D refuses
+-- new ones, so after this file the only rows outside the index's population are genuinely NULL
+-- and the existing predicate is already exact. Widening it would have bought nothing the CHECK
+-- does not already guarantee, and it would have forced an edit to 1402, which pins that index by
+-- its exact definition and is already applied on production - so the widened predicate was
+-- removed rather than added. If this file ever looks like it is missing half a fix, this
+-- paragraph is the reason it is not.
+--
 -- WHICH BLANKS. `btrim` strips U+0020 only, so a label of a tab, a non-breaking space or any
 -- other Unicode space would pass a btrim-based CHECK, stay non-NULL, and sit outside the index
 -- predicate exactly as '' did - the hole stays open against a phone keyboard in Arabic, where a
 -- non-breaking space is an ordinary thing to type. The predicate below strips every character in
 -- Unicode's Zs category plus the ASCII controls a paste can carry: U+0020, the tab and the other
 -- ASCII whitespace controls, U+00A0, U+1680, U+2000-U+200A, U+202F, U+205F and U+3000. It is one
--- string, repeated verbatim in the preflight, the normalise, the CHECK, the index predicate and
--- both postchecks, because four slightly different predicates is how a file repairs a target and
--- then refuses it.
+-- string, repeated verbatim in the preflight, the normalise, the CHECK and both postchecks,
+-- because four slightly different predicates is how a file repairs a target and then refuses it.
 --
 -- THE LOCK, recorded because it is a cost and not a detail. ADD CONSTRAINT ... NOT VALID followed
 -- by VALIDATE CONSTRAINT takes ACCESS EXCLUSIVE twice inside one transaction, so the table is
 -- locked for the whole scan and splitting the two statements across a transaction buys nothing.
--- Recreating the unique index below takes the same lock again. This file runs in one transaction
--- by construction; on a busy table that is one window, not three, and it is the price of closing
--- the hole rather than a reason to spread it over three migrations.
+-- This file runs in one transaction by construction; on a busy table that is one window, not two,
+-- and it is the price of closing the hole rather than a reason to spread it over two migrations.
+-- Nothing else here takes a lock on the table: it changes no index.
 --
 -- REVERSAL. The reversal is supabase/rollback/1369_label_ar_normalise_dedupe_constrain_rollback.sql.
 -- It drops product_selling_units_label_ar_not_blank and only that one, so 704's
--- product_selling_units_label_ar_check is left in place on any database that has it; it restores
--- the pre-1369 index predicate, so the widened one does not outlive the CHECK it belongs with;
--- and it does NOT restore the normalisation, because a blank and a NULL mean the same thing to
--- every reader of this column and nothing recorded which rows carried which.
+-- product_selling_units_label_ar_check is left in place on any database that has it. There is
+-- nothing else to undo: this file changes no index, so the rollback restores none, and it does
+-- NOT restore the normalisation, because a blank and a NULL mean the same thing to every reader
+-- of this column and nothing recorded which rows carried which.
 --
 -- No top-level BEGIN/COMMIT (migration_txn_lint.sh). Idempotent: the normalise is a no-op on a
 -- second run; the CHECK is added when no equivalent one is present, and an equivalent one that is
@@ -199,39 +208,7 @@ BEGIN
 END
 $chk$;
 
--- ─── D2. The index predicate carries the same string ───
--- The CHECK stops a new blank label; the index stops a duplicate unnamed row. Both have to mean
--- the same thing by "unnamed", or a row can sit outside both. The index is widened rather than
--- created from nothing: this file does not own the index, it owns the definition of blank.
-DO $idx$
-DECLARE
-  v_def text;
-BEGIN
-  SELECT i.indexdef INTO v_def
-  FROM pg_indexes i
-  WHERE i.schemaname = 'public'
-    AND i.tablename  = 'product_selling_units'
-    AND i.indexname  = 'uq_product_selling_units_bundle_piece';
-
-  IF v_def IS NULL THEN
-    RAISE EXCEPTION '1369: uq_product_selling_units_bundle_piece is missing; this file widens it, it does not create it from nothing';
-  END IF;
-
-  IF position('chr(8239)' in v_def) > 0 THEN
-    RAISE NOTICE '1369: the index predicate already carries the whitespace set; nothing to recreate';
-    RETURN;
-  END IF;
-
-  DROP INDEX public.uq_product_selling_units_bundle_piece;
-  CREATE UNIQUE INDEX uq_product_selling_units_bundle_piece
-    ON public.product_selling_units (product_id, unit_kind)
-    WHERE unit_kind IN ('bundle', 'piece')
-      AND (label_ar IS NULL OR translate(label_ar, ' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8239) || chr(8287) || chr(12288), '') = '');
-  RAISE NOTICE '1369: uq_product_selling_units_bundle_piece recreated with the whitespace set in its predicate';
-END
-$idx$;
-
--- ─── E. Postcheck: the property, the constraint, the index ───
+-- ─── E. Postcheck: the property and the constraint ───
 DO $post$
 DECLARE
   v_blanks     bigint;
@@ -267,22 +244,23 @@ BEGIN
     RAISE EXCEPTION '1369 postcheck: % (product_id, unit_kind) pair(s) carry more than one unnamed row', v_dupes;
   END IF;
 
+  -- The index is asserted to be what this file LEAVES it as, not what it briefly made it: the
+  -- pre-1369 predicate, unwidened. B normalises and D refuses, so `label_ar IS NULL` is already
+  -- exact and the index needs no change - and if a later file widens it without revisiting that
+  -- argument, this raises rather than letting a redundant predicate stand unremarked.
   SELECT i.indexdef INTO v_got
   FROM pg_indexes i
   WHERE i.schemaname = 'public'
     AND i.tablename  = 'product_selling_units'
     AND i.indexname  = 'uq_product_selling_units_bundle_piece';
-  -- Pinned by its parts, not by one exact string: D2 has just rewritten the predicate, and a
-  -- literal comparison would fail on the rendering rather than on the meaning. The three parts are
-  -- the ones a later file would have to remove to reopen the hole.
   IF v_got IS NULL
-     OR position('chr(8239)' in v_got) = 0
      OR position('label_ar IS NULL' in v_got) = 0
-     OR position('bundle' in v_got) = 0 THEN
-    RAISE EXCEPTION '1369 postcheck: uq_product_selling_units_bundle_piece does not carry the unnamed predicate. got: %',
+     OR position('bundle' in v_got) = 0
+     OR position('translate' in v_got) > 0 THEN
+    RAISE EXCEPTION '1369 postcheck: uq_product_selling_units_bundle_piece is not the pre-1369 predicate this file leaves in place. got: %',
       coalesce(v_got, '(absent)');
   END IF;
 
-  RAISE NOTICE '1369 postcheck: zero blanks, label_ar CHECK validated, no duplicate unnamed rows, index pinned';
+  RAISE NOTICE '1369 postcheck: zero blanks, label_ar CHECK validated, no duplicate unnamed rows, index left as it was';
 END
 $post$;

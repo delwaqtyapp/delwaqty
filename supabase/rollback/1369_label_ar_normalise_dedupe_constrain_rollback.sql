@@ -11,7 +11,9 @@
 -- thing to every reader of this column, the unique index treats them the same, and nothing
 -- recorded which rows carried which - so restoring the distinction would mean inventing it.
 -- The migration's own REVERSAL paragraph says the same thing, and this is the file that acts
--- on it.
+-- on it. There is no index half: 1369 changes no index, because after its normalisation and its
+-- CHECK the `label_ar IS NULL` predicate on uq_product_selling_units_bundle_piece is already
+-- exact. So this rollback touches exactly one object, the constraint it created.
 --
 -- The drop is by name, and the name is checked first. A database where the constraint is
 -- absent, or where something else answers to that name, is not the database this rollback was
@@ -51,39 +53,6 @@ BEGIN
   RAISE NOTICE '1369 rollback: dropped product_selling_units_label_ar_not_blank (%). Blank labels are insertable again; the rows 1369 normalised stay NULL by design.', v_def;
 END
 $r$;
-
--- The index goes back too. 1369 widened uq_product_selling_units_bundle_piece's predicate to
--- treat a whitespace-only label as unnamed; leaving that behind after the CHECK is gone would
--- mean the rollback kept half the fix, and a duplicate unnamed row would still be refused by an
--- index whose stated meaning no longer matches the table's. Restoring the original predicate is
--- the other half of putting the database back where it was.
-DO $i$
-DECLARE
-  v_def text;
-BEGIN
-  SELECT i.indexdef INTO v_def
-  FROM pg_indexes i
-  WHERE i.schemaname = 'public'
-    AND i.tablename  = 'product_selling_units'
-    AND i.indexname  = 'uq_product_selling_units_bundle_piece';
-
-  IF v_def IS NULL THEN
-    RAISE EXCEPTION '1369 rollback: uq_product_selling_units_bundle_piece is missing; this rollback restores its predicate, it does not create it from nothing';
-  END IF;
-
-  IF position('chr(8239)' in v_def) = 0 THEN
-    RAISE NOTICE '1369 rollback: the index predicate is already the pre-1369 one; nothing to restore';
-    RETURN;
-  END IF;
-
-  DROP INDEX public.uq_product_selling_units_bundle_piece;
-  CREATE UNIQUE INDEX uq_product_selling_units_bundle_piece
-    ON public.product_selling_units (product_id, unit_kind)
-    WHERE unit_kind IN ('bundle', 'piece')
-      AND label_ar IS NULL;
-  RAISE NOTICE '1369 rollback: uq_product_selling_units_bundle_piece restored to label_ar IS NULL';
-END
-$i$;
 
 -- The postcheck proves the drop happened, the same way the migration proves the add did.
 DO $post$

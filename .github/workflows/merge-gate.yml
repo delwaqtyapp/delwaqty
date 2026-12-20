@@ -28,24 +28,28 @@ name: Merge gate
 # replaced it. It is stated as what was seen, not as a rule, because the record does not settle the
 # rule.
 #
-# SEEN on 2026-12-20, at head 7bdaceb3: the merge endpoint refused four times (08:14:28Z, 08:14:57Z,
-# 08:16:38Z and a direct PUT at 08:17:20Z) with 405 "Required status check verdict-lanes is expected",
-# while the only verdict-lanes run at that head - id 156121365241, suite 136722593828 - had been
-# completed and successful since 08:10:45Z, three minutes earlier. The newest suites at that head
-# were created at 08:11:09Z by later workflow runs and did not contain the context.
+# SEEN on 2026-12-20, at head 7bdaceb3 (18 suites, 07:26:28Z to 08:21:33Z): the merge endpoint refused
+# four times (08:14:28Z, 08:14:57Z, 08:16:38Z and a direct PUT at 08:17:20Z) with 405 "Required status
+# check verdict-lanes is expected", while the only verdict-lanes run at that head - id 156121365241,
+# suite 136722593828 - had been completed and successful since 08:10:45Z, three minutes before the
+# first refusal. At the first refusal the newest suites at the head were 136732998672 and
+# 136732998708, created 08:11:09Z by later workflow runs, and neither contained verdict-lanes; by the
+# last one the newest was 136735536064, created 08:21:33Z, and it did not either. Every suite created
+# at that head after the push lacked the context.
 #
-# SEEN at head 6a31aaf1 the same morning: verdict-lanes id 156138562020, suite 136736980328,
-# completed and successful at 08:45:30Z, with the newest suite at the head (136736981723, created
-# 08:27:41Z) not containing it - and #1994 merged at 08:49:29Z with no protection change.
+# SEEN at head 6a31aaf1 the same morning (11 suites, all created 08:27:36Z to 08:27:41Z): verdict-lanes
+# id 156138562020, suite 136736980328, created 08:27:40Z and completed successful at 08:45:30Z, with
+# the newest suite at the head - 136736981723, created 08:27:41Z, one second later - not containing it,
+# and #1994 merged at 08:49:29Z with no protection change.
 #
-# So the run was concluded at both heads and only one was refused. The only visible difference is
-# WHEN the newest suite was created relative to the push: at 6a31aaf1 every suite at the head was
-# created inside a five-second window at push time and the verdict-lanes suite is one of them, while
-# at 7bdaceb3 the newest suites were created five minutes after the push by later workflow runs. The
+# So the run was concluded at both heads and only one was refused. The visible difference is WHEN the
+# newest suite at the head was created relative to the push: at 6a31aaf1 every suite at the head was
+# created within those five seconds, so the newest was one second younger than the one carrying the
+# context, while at 7bdaceb3 the newest suites were created minutes later by later workflow runs. The
 # best reading of that is that a suite created later by a workflow run can displace the one carrying
 # the context; it is a reading and not a fact, and nothing here should be cited as GitHub's rule.
 #
-# One thing that must not be read as evidence either way: #1995 merged at 08:26:54Z inside a 33-second
+# One thing that must not be read as evidence either way: #1995 merged at 08:26:56Z inside a 33-second
 # window when verdict-lanes was temporarily not a required context at all. That merge says nothing
 # about suites, and a reader who counts it as a counter-example will reach a wrong conclusion twice.
 #

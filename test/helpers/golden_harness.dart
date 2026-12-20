@@ -1,3 +1,17 @@
+// Golden tests: the committed PNG is the evidence, so where it came from is part
+// of the test.
+//
+// Every image under a goldens/ directory must come from the goldens-<sha>
+// artifact of a "Golden regenerate" dispatch at the commit that carries it,
+// rendered with the Flutter version in .flutter-version and the fonts in fonts/.
+// See docs/FLUTTER_RENDER_HARNESS.md, "Where a committed golden comes from", and
+// the rule in CONTRIBUTING.md.
+//
+// What nothing here checks: that a committed PNG is the artifact's bytes. The
+// comparison asks whether the file equals what today's pinned renderer draws,
+// not who made it, so an image rendered elsewhere or edited by hand is invisible
+// to it. A reviewer looking at the picture is the only thing that closes that.
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

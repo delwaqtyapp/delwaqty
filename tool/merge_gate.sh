@@ -1226,6 +1226,7 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   ce_case "ce4 status behind: not an ancestor" '.ancestor == false' "$cp1" "{\"status\":\"behind\",\"merge_base_commit\":{\"sha\":\"$car\"},\"files\":[]}"
   ce_case "ce5 ahead but the merge base is not the carry head: not an ancestor" '.ancestor == false' "$cp1" "{\"status\":\"ahead\",\"merge_base_commit\":{\"sha\":\"$cnot\"},\"files\":[]}"
   ce_case "ce6 the comparison cannot be read: unreadable, not absent" '.ancestor == false and (.unreadable|length) == 1' "$cp1" ""
+  ce_case "ce8 a comparison at the API's 300-file cap is unreadable, not a short list" '.ancestor == true and (.unreadable|length) == 1' "$cp1" "{\"status\":\"ahead\",\"merge_base_commit\":{\"sha\":\"$car\"},\"files\":$(jq -nc '[range(300)|{filename:("f\(.)")}]')}"
   ce_case "ce7 the parents cannot be read: unreadable, not absent" '(.unreadable|length) == 1 and .first_parent == ""' "" "{\"status\":\"ahead\",\"merge_base_commit\":{\"sha\":\"$car\"},\"files\":[]}"
   det_retry_case() { rm -f "$tmp/stub"/*; printf '%s' '{"message":"API rate limit exceeded"}' > "$tmp/stub/commits_f.txt.first"
     printf '%s' "$c1" > "$tmp/stub/commits_f.txt"; printf '%s' '{"sha":"BLOBB"}' > "$tmp/stub/contents_p0_f.txt"
@@ -1763,7 +1764,8 @@ mutations() {
     done
     [ "$reds" = 0 ] && { echo "    BAD: nothing went red at all"; rc=1; }
   }
-  mutate no_carry carry6
+  mutate no_security l
+  mutate no_carry carry1 carry2 carry3 carry4 carry5 carry6 carry7
   mutate carry_ancestor_always ce3 ce4 ce5
   mutate no_lane_registry z4
   mutate naive_lane_registry zdb
@@ -2133,6 +2135,15 @@ carry_evidence() {
     if [ "$MUTANT" = "carry_ancestor_always" ]; then anc=true; fi
     changed=$(printf '%s' "$ccmp" | jq -c '[.files[]?.filename]' 2>/dev/null) || changed='[]'
     [ -n "$changed" ] || changed='[]'
+    # The comparison endpoint returns at most 300 files and says nothing when it cuts the list, so a
+    # merge-up bigger than that hands back a partial changed set. The intersection in carry_refusal
+    # would then pass a path this PR touches that the merge-up did change - the ride-through the
+    # feature exists to stop, failing in the direction of allowing. A capped list is unreadable, not a
+    # short one: measured 2026-12-20, a 464-file comparison returns exactly 300 with status ahead and
+    # nothing in the payload saying it was cut, and page 2 returns no files at all.
+    if [ "$(printf '%s' "$ccmp" | jq -r '(.files // []) | length' 2>/dev/null || echo 0)" -ge 300 ]; then
+      unread=$(printf '%s' "$unread" | jq --arg r "the comparison $c...$head returned 300 files, which is the API's cap, so the changed set may be cut and cannot be intersected with this pull request" '. + [$r]')
+    fi
   fi
   jq -n --arg h "$c" --argjson anc "$anc" --arg fp "${fp:-}" --argjson changed "$changed" \
         --argjson unread "$unread" \

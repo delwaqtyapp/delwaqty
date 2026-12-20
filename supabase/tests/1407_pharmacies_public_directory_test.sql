@@ -22,8 +22,9 @@
 --      security_invoker, anon and authenticated can select it, neither can
 --      UPDATE or DELETE it, and service_role can still select it.
 --   K. nothing was loosened: the pharmacy is still absent from
---      merchants_public, and its medicine product is still absent from
---      products_public while an ordinary product is still there.
+--      merchants_public, and both a medicine product and an ordinary product on
+--      it are absent from products_public - one for each of its two exclusion
+--      clauses - while an ordinary grocery product is still there.
 BEGIN;
 SET LOCAL plpgsql.check_asserts = on;
 
@@ -40,6 +41,7 @@ DECLARE
   v_groc uuid := gen_random_uuid();-- grocery
   v_med uuid := gen_random_uuid();
   v_plain uuid := gen_random_uuid();
+  v_pharm_plain uuid := gen_random_uuid();
   v_cols text[];
   v_phone text;
   v_open boolean;
@@ -47,8 +49,13 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id, email)
   VALUES (v_owner, v_owner::text || '@example.invalid');
+  -- auth.users carries on_auth_user_created AFTER INSERT (000_baseline.sql:19451),
+  -- which has already written the matching public.users row. A plain INSERT here
+  -- collides with users_email_key and aborts the block before any assertion runs;
+  -- 1355's own test writes the fixture the same way for the same reason.
   INSERT INTO public.users(id, email, role, account_status)
-  VALUES (v_owner, v_owner::text || '@example.invalid', 'owner', 'active');
+    SELECT id, email, 'owner', 'active' FROM auth.users WHERE id = v_owner
+    ON CONFLICT (id) DO UPDATE SET role = 'owner', account_status = 'active';
 
   INSERT INTO public.merchants
     (id, name, type, status, address, latitude, longitude, phone, is_open)
@@ -196,10 +203,19 @@ BEGIN
 
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available, is_medicine)
   VALUES (v_med, v_a, 'zz1407 medicine', 20, 10, true, true),
+         (v_pharm_plain, v_a, 'zz1407 pharmacy bread', 7, 10, true, false),
          (v_plain, v_groc, 'zz1407 bread', 5, 10, true, false);
 
   SELECT count(*) INTO n FROM public.products_public WHERE id = v_med;
   ASSERT n = 0, '1407 K: a pharmacy medicine product came back into products_public';
+
+  -- The medicine row above is excluded by is_medicine alone, so on its own it
+  -- would still pass if products_public lost its merchant-type clause. This row
+  -- is an ordinary product on the same approved pharmacy, and the only thing
+  -- that can exclude it is `m.type <> 'pharmacy'` - the other half of the
+  -- claim, which nothing else here tested.
+  SELECT count(*) INTO n FROM public.products_public WHERE id = v_pharm_plain;
+  ASSERT n = 0, '1407 K: a non-medicine product on a pharmacy came back into products_public';
 
   -- The medicine exclusion itself is untouched: a medicine row cannot be
   -- created on an unlicensed shop at all (1355), so the guard here is the

@@ -253,13 +253,6 @@ class _GlassNotificationsPanel extends ConsumerWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(26),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.14),
-            blurRadius: 44,
-            offset: const Offset(0, 14),
-          ),
-        ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(26),

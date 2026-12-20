@@ -7,7 +7,7 @@ name: Merge gate
 # edit the script that judges it is not gated, and that is the whole reason for the ref below.
 #
 # The required check is `verdict-lanes`, and exactly one thing writes it: the gate itself, through
-# the API, updating a single check run per head in place. No job in this workflow is named
+# the API. No job in this workflow is named
 # verdict-lanes, because a job's conclusion is written by Actions and cannot be revised: a job that
 # fails on a head leaves a failure there that a later successful run on the same head does not
 # clear. That is what made the gate unsatisfiable - the first run on every new head finds no verdict
@@ -22,11 +22,14 @@ name: Merge gate
 # verdict-lanes sat neutral from 04:20:52Z to 04:32:19Z while the pull request read
 # mergeable=true / unstable rather than blocked. The gate caught a HOLD and could not catch silence.
 #
-# Why unfinished rather than absent: absence also blocks, but there is nothing for the comment path
-# to update when the verdict arrives, and a check run CREATED by an issue_comment-triggered run is
-# not evaluated (GitHub evaluates checks only from push, pull_request, pull_request_review,
-# pull_request_target, deployment and deployment_status runs). A run created at the push and
-# PATCHed in place afterwards is always there to update and stays in the suite it was born in.
+# Why unfinished rather than absent: absence also blocks, and an unfinished run is something the
+# comment path can complete. This paragraph used to add a reason that was wrong: it said a check run
+# CREATED by an issue_comment-triggered run is not evaluated. Measured on 2026-12-20 at head
+# 7bdaceb3, the run created by the PUSH path - completed, successful, in suite 136722593828 - was
+# refused by the merge endpoint with 405 "Required status check verdict-lanes is expected", because
+# the newest check suite at that head was not the one it lived in. Evaluation follows the newest
+# suite at the head, not the event that created the run. That measurement is also why a conclusion
+# is published as a NEW run: it lands in a new suite, which is the suite the merge reads.
 #
 # The failure direction is safe: an unfinished run does not satisfy a required check, so a gate that
 # never completes leaves the head blocked rather than open. (An earlier draft claimed a run goes
@@ -37,19 +40,25 @@ name: Merge gate
 # mechanism. The clearing routes are a new push, a re-run of this workflow at that head, the
 # gate-rerun label, or an in-place PATCH of the same check run by a later eligible run at the head.
 #
-# WHO MAY CREATE, AND WHO MAY ONLY PATCH: the pull_request path creates the run at the push and is
-# the only path that may create one, because a run created by an issue_comment or dispatch run is not
-# evaluated. Every other path may only update a run that already exists and refuses when there is
-# none. That rule is why "publish nothing" is only safe on a path that could not create anyway: on
-# the creating path it leaves a head carrying a verdict and no check at all.
+# WHO MAY CREATE: the push path creates the placeholder at the head, and that is still the only path
+# that creates one for a head with none - a comment or dispatch run refuses rather than creating, so
+# a head nobody pushed is not judged by a run that merely happened to fire. But every path may
+# PUBLISH A CONCLUSION, and it does so by creating a new run rather than patching the push-time one,
+# because of the measurement above: a conclusion patched into the push-time suite is invisible to the
+# merge endpoint. The old sentence here said a run created by a comment or dispatch run is not
+# evaluated, which is the belief that produced the 405 this change repairs; it was disproved at
+# 7bdaceb3 and must not be restored.
 #
-# THE INVARIANT: exactly one run publishes per head, and it is the one that read the verdicts last.
-# Two runs can write this check run - a push and a comment, or two comments - and the slower one wins,
-# so every decision has to be made on a read that is not older than the conclusion it publishes. That
-# is why the verdict fetch below is re-done rather than reused, and why a disagreement between the
-# script's exit code and the comment fetch is resolved by reading the script once more instead of
-# picking whichever answer is convenient. A future change that publishes from a cached read breaks
-# this invariant, and the symptom is a signed head carrying a red that says nobody signed it.
+# THE INVARIANT: the newest run at a head carries the conclusion that counts, and it is published
+# from a read that is not older than the conclusion itself. Several runs at one head are the expected
+# state now - one per conclusion - and every reader takes the newest, with ties broken by id so two
+# runs in the same second do not sort in whatever order the API returned. Two runs can still write at
+# once - a push and a comment, or two comments - so every decision has to be made on a read that is
+# not older than what it publishes. That is why the verdict fetch below is re-done rather than
+# reused, and why a disagreement between the script's exit code and the comment fetch is resolved by
+# reading the script once more instead of picking whichever answer is convenient. A future change
+# that publishes from a cached read breaks this invariant, and the symptom is a signed head carrying
+# a red that says nobody signed it.
 #
 # There is no manual override. A personal token cannot update a check run the Actions app created:
 # the API answers 403 "You must authenticate via a GitHub App" (checks/runs#update-a-check-run),
@@ -360,10 +369,12 @@ jobs:
             want=failure
           fi
 
-          # The comment and dispatch paths may only update a run the push created. A run they
-          # created themselves is not evaluated, so it would look published and count for nothing -
-          # whichever conclusion it carries. This guard therefore sits before the conclusion is
-          # published, not inside one branch of it.
+          # The comment and dispatch paths may not create the FIRST run at a head: a head nobody
+          # pushed should not be judged by a run that merely happened to fire. They may publish a
+          # conclusion, and since this change they do it by creating a new run - a conclusion patched
+          # into the push-time suite is invisible to the merge endpoint (measured at 7bdaceb3 on
+          # 2026-12-20). This guard therefore sits before the conclusion is published, and it is
+          # about creation at a head with no run, not about who may conclude.
           if [ -z "$existing" ] && [ "$EVENT_NAME" != "pull_request" ]; then
             echo "no verdict-lanes run exists at $head and a $EVENT_NAME run may not create one; a push publishes it"
             exit 0
@@ -781,9 +792,12 @@ jobs:
             want=failure
           fi
           if [ -z "$existing" ]; then
-            # A dispatch may only update a run the pull_request path created: a run it created
-            # itself is not evaluated, so it would look published and count for nothing.
-            echo "no verdict-lanes run exists at $head and a dispatch may not create one; the pull_request path publishes it"
+            # A dispatch may not create the FIRST run at a head: a head nobody pushed should not be
+            # judged by a run that merely happened to fire. It may conclude one, and it does that by
+            # creating a new run rather than patching - see the header, and the measurement at
+            # 7bdaceb3 on 2026-12-20 that showed a conclusion patched into the push-time suite is
+            # invisible to the merge endpoint.
+            echo "no verdict-lanes run exists at $head and a dispatch may not create the first one; the pull_request path publishes it"
             exit 0
           fi
           withdrawal=""

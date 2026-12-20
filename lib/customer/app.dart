@@ -14,6 +14,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/email_verified_dialo
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/app_lifecycle_category_refresh.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/delwa_intro_cinematic.dart';
 import 'package:delwaqty/shared/widgets/language_picker.dart';
 import 'package:delwaqty/services/ota/min_version_gate.dart';
 import 'package:delwaqty/services/deep_link/deep_link_service.dart';
@@ -31,6 +32,7 @@ class App extends ConsumerStatefulWidget {
 
 class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   AuthStateNotifier? _authListenerOwner;
+  late final IntroLaunchReadiness _introReadiness = IntroLaunchReadiness();
 
   @override
   void initState() {
@@ -154,6 +156,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _authListenerOwner?.stopAuthListener();
+    _introReadiness.dispose();
     super.dispose();
   }
 
@@ -166,14 +169,24 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
 
     return AppLifecycleCategoryRefresh(
       child: MaterialApp.router(
-        builder: (context, child) => FirstRunLanguageGate(
-          selection: localeSelection,
-          onPickLanguage: (code) => ref
-              .read(localeSelectionProvider.notifier)
-              .setLocale(Locale(code)),
-          onPickPhone: () =>
-              ref.read(localeSelectionProvider.notifier).usePhoneLanguage(),
-          child: MinVersionGate(child: child),
+        builder: (context, child) => IntroLaunchGate(
+          readiness: _introReadiness,
+          child: FirstRunLanguageGate(
+            selection: localeSelection,
+            onPickLanguage: (code) => ref
+                .read(localeSelectionProvider.notifier)
+                .setLocale(Locale(code)),
+            onPickPhone: () =>
+                ref.read(localeSelectionProvider.notifier).usePhoneLanguage(),
+            // A null Router child is not a first route frame. The reporter
+            // stays mounted and holds the intro until a real child appears.
+            child: MinVersionGate(
+              child: IntroFirstRouteFrameReporter(
+                readiness: _introReadiness,
+                child: child,
+              ),
+            ),
+          ),
         ),
         title: 'Delwaqty',
         debugShowCheckedModeBanner: false,

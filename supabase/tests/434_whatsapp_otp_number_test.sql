@@ -118,27 +118,37 @@ ASSERT (r->>'ok')::boolean IS TRUE, 'a different IP is unaffected';
 END $$;
 ROLLBACK;
 
--- 7) ACL: anon and authenticated roles may EXECUTE the RPC (its own
--- validation, not the grant, is the gate).
+-- 7) ACL: neither anon nor authenticated may EXECUTE the RPC. 1406 revoked
+-- both. This section used to assert the opposite, headed "its own validation,
+-- not the grant, is the gate" - true of authorization, and silent about
+-- resource exhaustion: an anon caller mints codes for arbitrary numbers and
+-- drives the 1000/24h cap into the 300 reserved for signed-in use. After #1989
+-- no client calls either function, so there is no caller to protect.
 BEGIN;
 UPDATE public.platform_settings SET whatsapp_otp_number='+15550001111' WHERE id='default';
-DO $$ DECLARE r jsonb; BEGIN
+DO $$ BEGIN
 set local role anon;
 perform set_config('request.jwt.claims', '{}', true);
 perform set_config('request.headers', '{"x-forwarded-for":"203.0.113.70"}', true);
-r:=public.request_whatsapp_otp('+201000000096','register');
-ASSERT (r->>'ok')::boolean IS TRUE, format('anon may call, got %s', r);
+BEGIN
+  PERFORM public.request_whatsapp_otp('+201000000096','register');
+  RAISE EXCEPTION 'anon executed request_whatsapp_otp after 1406';
+EXCEPTION WHEN insufficient_privilege THEN NULL;
+END;
 END $$;
 ROLLBACK;
 
 BEGIN;
 UPDATE public.platform_settings SET whatsapp_otp_number='+15550001111' WHERE id='default';
-DO $$ DECLARE r jsonb; v_c1 uuid := (select c1 from zz_ctx); BEGIN
+DO $$ DECLARE v_c1 uuid := (select c1 from zz_ctx); BEGIN
 perform set_config('request.jwt.claims', json_build_object('sub', v_c1)::text, true);
 set local role authenticated;
 perform set_config('request.headers', '{"x-forwarded-for":"203.0.113.71"}', true);
-r:=public.request_whatsapp_otp('+201000000097','register');
-ASSERT (r->>'ok')::boolean IS TRUE, format('authenticated may call, got %s', r);
+BEGIN
+  PERFORM public.request_whatsapp_otp('+201000000097','register');
+  RAISE EXCEPTION 'authenticated executed request_whatsapp_otp after 1406';
+EXCEPTION WHEN insufficient_privilege THEN NULL;
+END;
 END $$;
 ROLLBACK;
 

@@ -35,10 +35,59 @@ Every rule below names the check that fails when it is broken. Where no such che
 | R10 | A check must refuse an empty input rather than pass on it. | `tool/check_zero_input_refusal.py` runs every `tool/check_*.py` against an empty input and fails on any that exits 0, on any that exits nonzero with a traceback instead of a sentence, and on any checker with no entry in its table. **Does not enforce:** whether a non-zero count is the right count. That is R9's half and it stays with the reviewer. |
 | R11 | A money-path migration does not read `GET DIAGNOSTICS ... = ROW_COUNT`. | `tool/check_money_rowcount.py` reads the raw text of every migration whose name matches the money pattern, statement and string literal alike, and fails on a site that is not in `tool/check_money_rowcount_baseline.txt`. Fourteen sites in thirteen files, plus ten spliced sites in two files, each with an exact count and its reason, and the baseline only shrinks. **NOT ENFORCED:** a migration whose name does not match the money pattern, which is why the step prints both populations on every run instead of a number written here. At this head it prints `14 in scope (14 statement(s) in 13 money-path file(s)), 129 statement(s) across 39 of 448 migration file(s), 10 string literal(s) and 2 comment line(s) counted separately`, and 448 counts this change's own `1190_cashier_refusal_clearing.sql`: a checkout of the base has 447 and does not carry the tool at all, so the base is not a place this line can be reproduced. The out-of-scope total grows with every migration, so the run is the number and this row is not. Reasoning in `docs/RULE_R11.md`. |
 | R12 | A test that can pass or fail depending on when it runs is not a test. Pin the window, not the date. | `tool/check_test_clock_pins.py` fails on a file under `supabase/tests` that pins a date or timestamp and also reads a clock, unless the file is in `tool/check_test_clock_pins_baseline.txt`, and fails on a baseline line whose file is gone or no longer mixes, so the list only shrinks. It also fails on any file that writes a pinned value into a window key (`expires_at`, `valid_until`, `confirm_deadline`, `support_until`, `deadline`, `ends_at`, `end_at`, `expires_on`, `due_at`), which has no baseline: the first one is a failure to fix, not a line to add. **Does not enforce:** whether a pinned value meets a clock inside the function a test calls, which is why each baseline line says what its pin is for. There is no maximum-window bound to reason from either: a window is created by comparison or by arithmetic, the arithmetic ones can be longer than any comparison in the tree, and a bound taken from the largest number you can find is right about the tree and can be wrong about the file. Check the file, not the tree. |
-| R13 | Assert the behaviour or the ACL, never the source text of the object that implements it. | `tool/check_test_source_assertions.py` fails on a test file that takes an md5 of a source object (or pins a 32-hex hash beside a read of one), or asserts on a policy's qual text, unless the file is in `tool/check_test_source_assertions_baseline.txt`, and fails on a baseline line whose file is gone or no longer asserts on source text, so the list only shrinks. **Does not enforce:** the substring shape (a body searched with `position(... in prosrc)` or `LIKE`) and the constraint-list shape; the check counts those and prints the files instead of failing, because the fix is a decision about live tests rather than something a checker should take on its own. It also does not read what an assertion means: a baseline line says what the assertion is for, not that it is right. |
+| R13 | Assert the behaviour or the ACL, never the source text of the object that implements it. | `tool/check_test_source_assertions.py` fails on a test file that takes an md5 of a source object (or pins a 32-hex hash beside a read of one), or asserts on a policy's qual text, unless the file is in `tool/check_test_source_assertions_baseline.txt`, and fails on a baseline line whose file is gone or no longer asserts on source text, so the list only shrinks, except as the exception below allows. **Does not enforce:** the substring shape (a body searched with `position(... in prosrc)` or `LIKE`) and the constraint-list shape; the check counts those and prints the files instead of failing, because the fix is a decision about live tests rather than something a checker should take on its own. It also does not read what an assertion means: a baseline line says what the assertion is for, not that it is right. **One exception, closed and enumerated:** a pin whose subject is security posture - a policy's predicate, its role set, its permissive flag, or a table's `relrowsecurity` and `relforcerowsecurity` - may compare catalog text to a digest recorded from a named job run and head, because a behavioural test can only observe such a change by encoding the predicate into its own fixture. The list is closed and a new member needs a named decision, not a reading of the rule. Three conditions: the file names the job run and the head that produced the digests; it says what a mismatch means; and the behavioural test for the same subject either exists beside it or is impossible for a stated reason. The baseline line carries that reason, and it lands in the same commit as the change to this class. **NOT ENFORCED:** `tool/check_test_source_assertions.py` verifies that a baselined file asserts on source text; it does not and cannot verify that the rule change authorising the line landed in the same commit, because it reads one tree and has no base to compare against. A line added with no rule change passes it. That coupling is a diff-time obligation on the reviewer. |
 | R14 | A verdict's approval identity is asserted by the comment, not verified by anything. | **NOT ENFORCED, and no check is possible in this tree while every lane posts from one GitHub account.** The gate reads `APPROVED BY` and `PRODUCED BY` as text and checks the lane name against `tool/lanes.txt`; it cannot check who wrote it, so any lane can write another lane's name. A GATE PASS means the comments at this head name two distinct registered lanes, neither of them the producing lane (money/tool paths also require the security lane), and it does not mean two different lanes signed. See the note at the top of `tool/merge_gate.sh`. |
 | R15 | A pull request closed without merging states why and names its successor, in the close comment. | **NOT ENFORCED by a check: the close comment is the record.** #1586 was closed on 2026-12-10 with two GO verdicts as its last comments and no reason given, and its content survived only because someone found it inside another pull request by reading the file. |
 | R16 | A commit sha proves the identity of a commit; a tree sha proves the identity of a state, and only the tree sha survives a replay. | **NOT ENFORCED by a check: it is a rule about what evidence proves.** A commit sha hashes the committer identity and the timestamp as well as the tree, so the same change replayed by another identity is a different commit. When the question is "is this the same state", compare tree shas. |
+| R17 | A migration that has been applied is never edited; a delivered version is superseded, never swapped. | **ENFORCED BY THE APPLIER WHERE IT CAN BE, AND BY NOTHING WHERE IT CANNOT.** Where the registry kept statement text for a row, an in-place edit is detected: `tool/apply_migration.py --verify` refuses a file whose checksum differs from the recorded text, the DIFFERS verdict fails in every mode, a re-run is refused, and a standing disagreement lives in `supabase/migrations/VERIFY_EXCEPTIONS.txt` with its reason and what ends it. Where it kept none, nothing can compare the file to what ran, and there the keeper's ledger and the reviewer are the enforcement. The reason it is a rule: the registry records what ran, and a file edited underneath it makes the record disagree with the tree - the same defect as a test that passes on a changed body. **One exception, closed and enumerated:** an applied file may be edited in place to remove a credential, or a personal identifier that should not be public, and for nothing else - not a typo, not a comment that reads badly, not a number that is wrong. Five conditions: (a) every changed line is a comment, or a string literal whose value is the secret; (b) the file's shipped behaviour is unchanged, the commit says so, and the ledger row carries the measurement that shows it rather than the assertion; (c) the ledger records the edit with its date, reason, measurement and residue, and says why this identifier is one that should not be public; (d) no route removes the secret without editing the applied file - a condition about a file on master, because a later migration cannot unsay what an earlier one printed; an applied file that never reached master is not covered by this exception at all, since its branch can be dropped or amended and neither of those edits an applied file; (e) if a body-identity pin covers a body whose text changes, it is re-measured on the chain build and the ledger row names the pin and the run. **The edit is exposure reduction in the tree, not revocation:** a live credential is published the moment it lands, the only remedy is rotation, and rotation is main's call - no lane does it on its own. The list is closed and a new member needs a named decision. |
+
+### The money list, in full
+
+R3 and R14 both say "money/tool paths" and neither of them says what that means. The list lives in
+`tool/merge_gate.sh`, in `MONEY_PATHS` and `MONEY_RPCS`, and it is written out here because on
+2026-12-19 two lanes reasoned from a half-remembered version of it and one of them got it wrong.
+
+**Money by path.** A pull request is money if any file in its diff starts with one of these:
+
+| Prefix | Why it is money |
+| --- | --- |
+| `supabase/migrations/` | changes the database |
+| `supabase/rollback/` | changes how the database is undone |
+| `supabase/tests/` | the tests that prove the database refuses |
+| `supabase/harness/` | runs the database tests |
+| `supabase/functions/` | server code that acts for a customer |
+| `supabase/baseline/` | the recorded state a restore is checked against |
+| `supabase/config.toml` | the project's own settings |
+| `tool/` | every guard script under it |
+| `.github/workflows/` | the workflows produce the contexts this gate trusts |
+| `scripts/run_rollback.sh` | the rollback itself |
+| `lib/features/customer/wallet/` | client code that holds money calls |
+| `lib/features/_shared/order_payments/` | client code that holds money calls |
+| `lib/features/admin/financial/` | client code that holds money calls |
+
+**Money by content.** Only in a file under `lib/` or `pos/`: a line that is **added or removed** and
+names one of these fifteen RPCs makes the pull request money. The scan reads `+` and `-` lines
+(`+*|-[!-]*` in `tool/merge_gate.sh`) and only files whose path starts `lib/` or `pos/`
+(`CLIENT_PREFIXES`), so the same name in any other tree never reaches it. A removal counts, because
+deleting a money call is a money change.
+
+| Group | RPCs |
+| --- | --- |
+| checkout and refunds | `create_order`, `request_refund`, `admin_review_refund`, `admin_settle_customer_refund_from_merchant_insurance` |
+| the till | `pos_void_sale`, `cashier_sync_push`, `cashier_daily_close` |
+| wallet | `wallet_topup`, `wallet_pay`, `wallet_adjust`, `wallet_refund`, `_wallet_credit` |
+| platform credit | `_platform_credit_grant`, `_platform_credit_spend`, `_platform_credit_restore` |
+
+Fifteen names, and a list that stops at the first three is the reason this section exists: a reader
+who thought only `create_order`, `request_refund` and `admin_review_refund` counted would call a diff
+that adds `wallet_pay` "not money" and skip the security lane on the wallet's own payment call.
+
+What it decides: a money pull request needs a GO from the security lane as well as the code lane,
+and a pull request that matches nothing above needs only the code lane. Adding a lane by hand for a
+change that merely sits near a guard is the way the gate stops being a rule.
+
+**This section is a copy and `tool/merge_gate.sh` is the source.** If the two disagree, the file is
+right and this copy is the bug, so change both in the same pull request.
 
 ### R7 in full
 
@@ -102,10 +151,84 @@ copy of the source with a verdict attached.**
 - **Why it is worse than a check that cannot fail.** A check that cannot fail is useless and quiet.
   A test that fails on a comment trains everyone to edit the test, and the edit is always to the
   expected value, which is how a real regression gets waved through.
+- **The one exception, and it is closed.** A pin may compare catalog text to a recorded digest when
+  its subject is the security posture of the database, and the list is exactly four things: a
+  policy's predicate, a policy's role set, a policy's permissive flag, and a table's
+  `relrowsecurity` / `relforcerowsecurity`. Nothing else is on it, and a new member needs a named
+  decision rather than a reading of this paragraph - a carve-out that can be stretched will be
+  stretched, by us, at 2am, for a test we want to pass. Three conditions make it an exception
+  rather than a loophole: the file names the job run and the head that produced the digests; it says
+  what a mismatch means; and the behavioural test for the same subject either exists beside it or is
+  impossible for a stated reason. The baseline line carries that reason, and it lands in the same
+  commit as the change to this class - which nothing checks: the checker reads one tree and never
+  reads this file, so a line added with no rule change passes it, and that coupling is the
+  reviewer's. `supabase/tests/1366_pharmacy_license_gaps_test.sql` is the first member: it pins the
+  six objects whose silent change has no behavioural signature, its R1-R6 sections beside it call
+  the functions 1366 patches and assert what they did, and its baseline line carries the reason.
+- **What the exception costs, stated rather than hidden.** Such a pin moves when a migration re-emits
+  one of the four policies - its predicate, its role set or its permissive flag - or turns row level
+  security off on `products` or `merchants`. In this repository that can only happen through a
+  migration that re-emits or alters them, which is exactly the drift the pin exists to catch - but a
+  reader who does not know that will read the pin as brittle, so the baseline reason says it. And a
+  mismatch means what it says: the security posture of 1366's post-image changed and no decision was
+  recorded, not "the test broke".
+
+### R17 in full
+
+**A migration that has been applied is a published fact. You can add to the record; you cannot rewrite it.**
+
+- **Why it is not merely tidy.** The registry records what ran. A file edited after it ran makes the tree
+  disagree with the record, and the disagreement is invisible in exactly the case that matters - the one
+  where somebody is trying to establish what production actually carries. It is the same defect as a test
+  that passes on a changed body: the artifact still looks right.
+- **The one exception, and it is closed.** An applied file may be edited in place to remove a credential, or
+  a personal identifier that should not be public. Nothing else is on this list - not a typo, not a comment
+  that reads badly, not a number that is wrong. Five conditions: (a) every changed line is a comment, or a
+  string literal whose value is the secret; (b) the shipped behaviour is unchanged, the commit says so, and the
+  ledger row carries the measurement that shows it rather than the assertion; (c) the ledger records the edit
+  with its date, reason, measurement and residue, and says why this identifier is one that should not be
+  public; (d) no route removes the secret without editing the applied file; (e) if a body-identity pin covers a
+  body whose text changes, it is re-measured on the chain build and the ledger row names the pin and the run.
+- **What the edit buys, and what it does not.** It buys the tree. A credential in a public repository is
+  published the moment it lands, and the only remedy for that is rotation - which main does, and which no lane
+  does on its own. A reader who treats redaction as revocation will redact a token, call it handled, and leave
+  it live. That is why the exception removes an exposure from the tree and never closes it.
+- **What the diff proves, and what it does not.** It proves every changed line is a comment. It does not prove
+  the installed body did not move: a comment inside a dollar-quoted body is a comment in the file and part of
+  `prosrc` in the database. For 749 the body did move, by comments. Those are two separate claims and a row
+  that makes only the first is not making the second.
+- **Why (d) is scoped to master.** A later migration cannot unsay what an earlier one printed, so for a file
+  on master there is no route that removes the secret without editing it. An applied file that never reached
+  master is a different case and is not covered by this exception at all: its branch can be dropped, or the
+  commit amended on that branch, and neither of those edits an applied file. A lane in that position drops or
+  amends the branch, and the ledger records that the secret was published on the branch and is gone.
+- **Why (e) exists, and why it is cheap.** A comment-only edit can still move what the chain installs, so the
+  first question after such an edit is whether anything pins the body it moved. The check is one grep over the
+  files that take a body digest, and the answer belongs in the ledger row rather than in someone's memory.
+- **The first member, and why it is one.** `supabase/migrations/749_settlement_fix.sql` was edited on master on
+  2026-12-19 (e010aa263, through #2005) to remove real WhatsApp message ids from its comments. The measurement,
+  not the assertion: 13 insertions, 11 deletions, and zero changed lines that are not comments. Why a message id
+  is a personal identifier that should not be public: a wamid addresses one specific message on Meta's platform,
+  so publishing it exposes who was writing to whom and when - the thing the id exists to keep private. The
+  alternative - revert and re-emit the affected bodies in a new migration - was rejected because reverting
+  re-publishes real message ids in a public repository; that trade, a documented divergence for a privacy
+  exposure, is the wrong way round. Condition (e): no test in the tree pins a 749 body by digest - every file
+  taking `md5(pg_get_functiondef(...))` or `md5(prosrc)` names no 749 function - so there is nothing to
+  re-measure, and the ledger row says so rather than leaving it to be assumed.
+- **What it leaves behind, and why that is defensible.** One real wamid stays in `v_r1`, because `v_r1` is
+  passed to `replace()` and becomes the installed function's prosrc; removing it would change what 749 ships.
+  It is defensible for three reasons, and they have to be said together: the id addresses the user's own
+  number, not a customer's; a wamid is an identifier rather than a credential, so there is nothing to rotate;
+  and the same id is in public history at e010aa263's parent, so a tree edit cannot unpublish it. A privacy fix
+  that leaves a real id behind and does not say all three is the defect, not the id.
+- **What it costs.** A chain rebuild now yields prosrc for the affected functions that differs from
+  production's installed bodies by comments. Any body-identity pin over a 749 function must be measured on
+  the chain build, and anyone comparing production's 749 bodies to the tree will see a difference that is not
+  drift.
 
 ### The honest state of this table
 
-R7 is checked for the refusal half: every code `pos_create_sale` raises is enumerated from its own body and exercised, and none of them leaves a row behind. What is not checked is the clearing half - that a clearing path exists and is reachable from the app - and the payments clause of (b) waits on #1256. R5 has none and will not get one - its substitute is the discipline in its row. R4 has a check only where a file is read by path. R6's check covers the applier only: a hand-run psql in production leaves no trace this repository can check. R3's check is a merge gate that lives outside this repository. R1 and R2 are written and tested but not merged. R8's rule text in this table is a reconstruction and its tests are in #1252, unmerged. R9 has no check: the reviewer is what enforces it, and a wrong non-zero total is outside what a runner can see. R10 is the zero case, and that one is checked. R11 fixes nothing today and says so in its own entry. R12 is checked for the two shapes a file can be read for, a pin beside a clock and a pin written into a window key, and not for whether the pinned value meets a clock inside a function: the files that trip the first shape are baselined with what each pin is for, the second has no baseline, and the check prints both counts rather than this paragraph carrying a number. R13 is checked for the two shapes it can read for, an md5 of a source object and a policy's qual text; the substring and constraint-list shapes are counted and printed rather than failed, because the fix is a decision about live tests. R14 has no check and cannot get one from this repository: it is a limit of the mechanism, stated so that a green gate is not read as two signatures. R15 is enforced by whoever closes a pull request, not by a runner. R16 is a rule about what evidence proves, and the evidence is a tree sha. One thing outside this table is recorded here because a reader of the state will look here and not in the code: R3's row above still describes a `--carry-from` refusal at exit 12, and the current `tool/merge_gate.sh` contains no carry path and no exit 12 - that part of the row is stale, is not corrected by this change, and should not be read as the gate's present behaviour. Those are the gaps, named rather than implied.
+R7 is checked for the refusal half: every code `pos_create_sale` raises is enumerated from its own body and exercised, and none of them leaves a row behind. What is not checked is the clearing half - that a clearing path exists and is reachable from the app - and the payments clause of (b) waits on #1256. R5 has none and will not get one - its substitute is the discipline in its row. R4 has a check only where a file is read by path. R6's check covers the applier only: a hand-run psql in production leaves no trace this repository can check. R3's check is a merge gate that lives outside this repository. R1 and R2 are written and tested but not merged. R8's rule text in this table is a reconstruction and its tests are in #1252, unmerged. R9 has no check: the reviewer is what enforces it, and a wrong non-zero total is outside what a runner can see. R10 is the zero case, and that one is checked. R11 fixes nothing today and says so in its own entry. R12 is checked for the two shapes a file can be read for, a pin beside a clock and a pin written into a window key, and not for whether the pinned value meets a clock inside a function: the files that trip the first shape are baselined with what each pin is for, the second has no baseline, and the check prints both counts rather than this paragraph carrying a number. R13 is checked for the two shapes it can read for, an md5 of a source object and a policy's qual text; the substring and constraint-list shapes are counted and printed rather than failed, because the fix is a decision about live tests. R17 is enforced by the applier where the registry kept statement text, and by the ledger and the reviewer where it did not: a runner that reads one tree cannot see an in-place edit, and the applier can only see it where the text was kept. R14 has no check and cannot get one from this repository: it is a limit of the mechanism, stated so that a green gate is not read as two signatures. R15 is enforced by whoever closes a pull request, not by a runner. R16 is a rule about what evidence proves, and the evidence is a tree sha. One thing outside this table is recorded here because a reader of the state will look here and not in the code: R3's row above still describes a `--carry-from` refusal at exit 12, and the current `tool/merge_gate.sh` contains no carry path and no exit 12 - that part of the row is stale, is not corrected by this change, and should not be read as the gate's present behaviour. Those are the gaps, named rather than implied.
 
 ---
 

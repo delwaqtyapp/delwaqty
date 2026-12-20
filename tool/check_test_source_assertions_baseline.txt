@@ -7,6 +7,11 @@
 # says why each one was kept anyway.
 #
 # <path>|<what the assertion is for>
+#
+# The list shrinks, with one exception: when R13 itself gains a named class in the same
+# commit, the line that expresses it is added here and the rule change is in AGENTS.md
+# beside it. A line added without that is visible in the diff and caught by nothing: the
+# checker reads one tree and cannot see whether a rule change landed beside it.
 supabase/tests/414_otp_ip_cap_and_promo_read_lockdown_test.sql|asserts the md5 of request_whatsapp_otp's body equals a pinned pre-image, to detect which migration state is installed
 supabase/tests/424_hardening_test.sql|reads the live md5 of two bodies to branch between staging and prod, and asserts it is one of the two known hashes
 supabase/tests/434_whatsapp_otp_number_test.sql|asserts the same pinned pre-image md5 of request_whatsapp_otp, to catch a body that drifted
@@ -16,3 +21,4 @@ supabase/tests/quarantine/431_pharmacy_retirement_test.sql|quarantined; asserts 
 supabase/tests/1338_arrival_penalty_and_door_refusal_test.sql|asserts that removing 1338's insert lands on the chain-left bodies (a6b3b59f/4580 and b4e561ad/4490) rather than on 217's and 503's; the rollback's contract is body identity, and 706/1175 and 652/655 are anchor patches, so no single call can tell a body restored to them from one restored to the first writer without rebuilding every gate's fixture
 supabase/tests/1389_create_topup_request_rejects_nan_and_infinity_test.sql|asserts the stripped length/md5 of each reconstructed create_topup_request body to prove the test world built the exact body whose refusal branch it then exercises by calling the function; 1389 certifies bodies by digest, so fixture identity is the precondition of the behaviour assertions and no call alone can tell the 1266 body from the drifted one
 supabase/tests/1398_1399_refusal_rollback_cycle_test.sql|compares eight live function definitions captured before rollback with their definitions after reapply in the same run; the separate pinned hashes check the intermediate composed pre-1398 merchant-wallet body, the 1386 two-argument captain body, and the refund helper body 1398's rollback deliberately leaves installed after rollback, not the migration source files; ledger and debit behavior are asserted independently
+supabase/tests/1366_pharmacy_license_gaps_test.sql|pins the six objects of 1366's post-image whose silent change has no behavioural signature: the four policies products_no_medicine_to_anon, products_no_medicine_to_customers, merchants_no_pharmacy_to_anon and merchants_no_pharmacy_to_customers, each hashed as a (table, policy) pair with its command, role set and permissive flag, plus relrowsecurity and relforcerowsecurity on products and merchants - measured on job run 50555776640 at head d33f6965; the thirteen function bodies and two views 1366 produces are deliberately not pinned, because a function has a behavioural signature and the R1-R6 sections in the same file call pos_create_sale, cashier_sync_push and cashier_sync_pull and assert what they did; a mismatch means the security posture of 1366's post-image changed and no decision was recorded

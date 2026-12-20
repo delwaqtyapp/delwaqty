@@ -20,12 +20,13 @@ import 'package:delwaqty/shared/widgets/founder_glass_nav.dart';
 
 import '../../helpers/golden_harness.dart';
 
-// End-to-end shell behaviour for the Founder glass bar: its four
+// End-to-end shell behaviour for the Founder floating icon row: its four
 // destinations navigate for real (two shell branches, two pushed routes) and
 // the cart pill appears only with items and opens the cart. The black bar the
-// founder cancelled on 17 Dec is gone, so nothing here looks for its keys, and
-// the bar carries no unread dot: the only dot it knows is the orders one, and
-// that comes from the orders source, not from this shell.
+// founder cancelled on 17 Dec is gone, so nothing here looks for its keys.
+// The only dot the bar knows is the orders one, and it comes through
+// founderNavOrdersDotProvider - off unless something fills the slot, which is
+// what the customer app does with the live orders source.
 
 class _FakeAuthNotifier extends AuthStateNotifier {
   _FakeAuthNotifier(this._state);
@@ -148,6 +149,8 @@ void main() {
     List<Cart> carts = const [],
     Locale locale = const Locale('en'),
     Brightness brightness = Brightness.light,
+    double textScale = 1.0,
+    bool ordersDot = false,
   }) {
     final router = GoRouter(
       initialLocation: '/home',
@@ -167,6 +170,7 @@ void main() {
         ),
         shellFloatingPillProvider.overrideWithValue(const CartFloatingPill()),
         cartProvider.overrideWith(() => _FakeCartNotifier(carts)),
+        founderNavOrdersDotProvider.overrideWithValue(ordersDot),
       ],
       child: RepaintBoundary(
         key: const ValueKey('capture'),
@@ -176,6 +180,11 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           locale: locale,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
           theme: ThemeData(
             fontFamily: 'Cairo',
             brightness: brightness,
@@ -194,7 +203,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('the bar is the glass bar, four destinations, home selected', (
+  testWidgets('the floating icon row has four destinations, home selected', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
@@ -271,9 +280,69 @@ void main() {
   });
 
   group('goldens', () {
+    for (final dark in [false, true]) {
+      final variant = dark ? 'dark' : 'light';
+      testWidgets('customer nav at 320x568, 2x text, Arabic $variant', (
+        tester,
+      ) async {
+        setGoldenViewport(tester, size: const Size(320, 568));
+        await tester.pumpWidget(
+          buildApp(
+            carts: [_cartWithItems()],
+            locale: const Locale('ar'),
+            brightness: dark ? Brightness.dark : Brightness.light,
+            textScale: 2.0,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final navWidget = find.byType(FounderGlassNav);
+        final nav = tester.getRect(navWidget);
+        final shellScaffold = find
+            .ancestor(of: navWidget, matching: find.byType(Scaffold))
+            .first;
+        expect(tester.widget<Scaffold>(shellScaffold).extendBody, isFalse);
+        final pill = tester.getRect(
+          find.byKey(const ValueKey('cart-floating-pill')),
+        );
+        expect(nav.height, 64);
+        expect(nav.top - pill.bottom, 12);
+        final shellBody = tester.getRect(find.byType(StatefulNavigationShell));
+        expect(shellBody.bottom, lessThanOrEqualTo(pill.top));
+        for (final id in _destinations) {
+          final destination = find.byKey(ValueKey('founder-nav-$id'));
+          expect(destination, findsOneWidget);
+          final icon = find.descendant(
+            of: destination,
+            matching: find.byType(Icon),
+          );
+          final iconRect = tester.getRect(icon);
+          expect(iconRect.top, greaterThanOrEqualTo(0), reason: id);
+          expect(iconRect.bottom, lessThanOrEqualTo(568), reason: id);
+        }
+        expect(find.byIcon(Icons.home_rounded), findsOneWidget);
+        expect(find.textContaining('115'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(FounderGlassNav),
+            matching: find.byType(BackdropFilter),
+          ),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byKey(const ValueKey('capture')),
+          matchesGoldenFile('goldens/customer_nav_320_scale20_ar_$variant.png'),
+        );
+        await drainSystemFontsChange(tester);
+      });
+    }
+
     // The cart pill's visual state (UI review note on PR #1976: the
-    // pill had widget coverage only, no golden). The frame shows the
-    // pill floating above the glass bar, Arabic, light and dark.
+    // pill had widget coverage only, no golden). These widget goldens run
+    // with shadows disabled: Flutter draws a hard outline where a device
+    // draws the Material shadow, so on-device softness is unverified here.
+    // The pill floats above the transparent icon row, Arabic, light and dark.
     for (final dark in [false, true]) {
       final variant = dark ? 'dark' : 'light';
       testWidgets('cart pill golden ar $variant', (tester) async {
@@ -298,5 +367,48 @@ void main() {
         await drainSystemFontsChange(tester);
       });
     }
+  });
+
+  testWidgets('the orders dot appears when the orders source fills the slot', (
+    tester,
+  ) async {
+    await tester.pumpWidget(buildApp(ordersDot: true));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('founder-nav-orders-dot')),
+      findsOneWidget,
+      reason: 'an active order is the only thing the dot means',
+    );
+    // One dot, on orders: the other three destinations stay clean.
+    for (final id in ['home', 'cart', 'profile']) {
+      expect(
+        find.byKey(ValueKey('founder-nav-$id-dot')),
+        findsNothing,
+        reason: id,
+      );
+    }
+  });
+
+  testWidgets('the dot does not survive as decoration with nothing to count', (
+    tester,
+  ) async {
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('founder-nav-orders-dot')),
+      findsNothing,
+      reason: 'the slot defaults off, so no screen shows a dot it cannot clear',
+    );
+  });
+
+  testWidgets('the dot does not take the tap away from orders', (tester) async {
+    await tester.pumpWidget(buildApp(ordersDot: true));
+    await tester.pumpAndSettle();
+
+    await tapKey(tester, 'founder-nav-orders');
+
+    expect(find.text('ORDERS_STUB'), findsOneWidget);
   });
 }

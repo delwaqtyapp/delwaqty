@@ -61,6 +61,34 @@ Future<void> _pump(WidgetTester tester, {double textScale = 1}) async {
 }
 
 void main() {
+  testWidgets('no painted bar panel surrounds the floating icons', (
+    tester,
+  ) async {
+    await _pump(tester);
+    final nav = find.byType(FounderGlassNav);
+    expect(
+      find.descendant(of: nav, matching: find.byType(BackdropFilter)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: nav, matching: find.byType(ClipRect)),
+      findsNothing,
+    );
+    // This fixture has one circle for the orders dot and no other Container.
+    expect(
+      find.descendant(of: nav, matching: find.byType(Container)),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<Container>(
+            find.descendant(of: nav, matching: find.byType(Container)),
+          )
+          .key,
+      const ValueKey('founder-nav-orders-dot'),
+    );
+  });
+
   testWidgets('the bar is 64dp above the system inset', (tester) async {
     await _pump(tester);
     expect(tester.getSize(find.byType(FounderGlassNav)).height, 64);

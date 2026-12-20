@@ -1,10 +1,6 @@
-// The customer bottom bar the founder asked for: no black, a blur, a fill of
-// 6% in light and 14% in dark, the four destinations, and an 8dp fade at the
-// top so content runs under it.
-//
-// Rendered over a page scrolled to the bar's edge, because that is the case
-// the bar exists for: content must show through the glass, not be cut by a
-// frame. Day and night, 390 wide.
+// The customer bottom bar is a transparent row: the four icons sit on the
+// page background with no blur, fill, gradient or border. These renders use
+// saturated page content behind the row, in both themes, at 390 wide.
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/founder_glass_nav.dart';
@@ -40,6 +36,7 @@ void main() {
       id: 'orders',
       icon: Icons.receipt_long_outlined,
       label: 'طلباتي',
+      // Component-fixture state only. The active app shell supplies no dot.
       showDot: true,
       onTap: () {},
     ),
@@ -72,12 +69,8 @@ void main() {
           child: Scaffold(
             body: Stack(
               children: [
-                // Busy content that runs under the bar: the bar has to be seen
-                // over it, not over an empty background.
-                // Saturated cards on purpose: the glass has to show colour
-                // bleeding through, blurred, and pale content proves nothing
-                // about a blur. Same idea as the offers rail in the approved
-                // render.
+                // Saturated page content shows directly behind the icons;
+                // this test guards against restoring a painted nav panel.
                 ListView.builder(
                   padding: const EdgeInsets.only(bottom: 40),
                   itemCount: 12,
@@ -129,7 +122,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     if (scrolled) {
-      // Put content under the bar: the glass has to show it, blurred.
+      // Put content under the row; its colors remain visible directly behind
+      // the floating icons.
       await tester.drag(find.byType(ListView), const Offset(0, -260));
       await tester.pumpAndSettle();
     }
@@ -139,7 +133,7 @@ void main() {
     for (final scrolled in [false, true]) {
       final name =
           '${dark ? 'dark' : 'light'}_${scrolled ? 'scrolled' : 'rest'}';
-      testWidgets('founder glass nav 390 $name', (tester) async {
+      testWidgets('founder floating nav 390 $name', (tester) async {
         await pump(tester, dark: dark, scrolled: scrolled);
         expect(find.byIcon(Icons.home_rounded), findsOneWidget);
         // expectEveryGlyphHasALoadedFont lands with the harness patch; until

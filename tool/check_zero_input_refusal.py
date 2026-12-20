@@ -48,6 +48,7 @@ TABLE = {
     'tool/check_ci_lists.py': ['--workflow-dir', '{root}'],
     'tool/check_honest_state.py': ['--file', '{root}/AGENTS.md'],
     'tool/check_cron_reschedule.py': ['--root', '{root}'],
+    'tool/check_flutter_pin.py': ['--root', '{root}'],
     # Reads the changed files, one per line, from stdin. The probe runs it
     # with no arguments, so its stdin is the probe's empty stdin - that is
     # the empty input, and it must refuse it, not pass on nothing.

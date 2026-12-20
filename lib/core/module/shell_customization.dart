@@ -28,10 +28,9 @@ final drawerEntryFilterProvider = Provider<bool Function(String id)?>(
   (ref) => null,
 );
 
-/// Which bottom navigation the shell renders. The customer app overrides
-/// this to [ShellBottomNavStyle.founder] (the black blurred bar from the
-/// Founder-approved image, 2026-12-17); the driver and provider apps
-/// keep the classic glass pill bar.
+/// Which bottom navigation the shell renders. The customer app uses the
+/// Founder floating icon row; the driver and provider apps keep the classic
+/// glass pill bar.
 enum ShellBottomNavStyle { classic, founder }
 
 final shellBottomNavStyleProvider = Provider<ShellBottomNavStyle>(
@@ -43,3 +42,11 @@ final shellBottomNavStyleProvider = Provider<ShellBottomNavStyle>(
 /// visibility (the cart pill hides while the cart is empty), so the
 /// shared shell never imports customer commerce code.
 final shellFloatingPillProvider = Provider<Widget?>((ref) => null);
+
+/// Whether the Founder bar's orders destination carries its red dot.
+///
+/// The shared shell draws the bar and never imports customer code, so the
+/// state arrives through this slot: the customer app fills it with the live
+/// orders source (`hasActiveOrderProvider`). Default off, so an app that mounts
+/// the Founder bar without a dot source shows no dot rather than a decoration.
+final founderNavOrdersDotProvider = Provider<bool>((ref) => false);

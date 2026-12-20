@@ -12,13 +12,13 @@ class OrderRepositoryImpl implements OrderRepository {
 
   @override
   Future<List<Order>> getOrders({
-    OrderStatus? status,
+    Set<OrderStatus>? statuses,
     int limit = 20,
     int offset = 0,
   }) async {
     try {
       return await _dataSource
-          .getOrders(status: status, limit: limit, offset: offset)
+          .getOrders(statuses: statuses, limit: limit, offset: offset)
           .withCustomerReadTimeout();
     } on TimeoutException {
       rethrow;

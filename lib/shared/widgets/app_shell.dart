@@ -291,10 +291,15 @@ class AppShell extends ConsumerWidget {
   }
 }
 
-/// Customer shell chrome for the Founder glass bar: the shell body, the
+/// Customer shell chrome for the Founder floating icon bar: the shell body, the
 /// floating pill slot above the bar, and the bar's four destinations. Home
 /// and profile are shell branches; cart and orders are pushed routes.
-class _FounderChrome extends StatelessWidget {
+///
+/// The orders destination's dot is read from [founderNavOrdersDotProvider],
+/// which the customer app fills with the live orders source. Before that slot
+/// existed the bar could draw a dot that nothing passed, so the widget's
+/// goldens showed a state no screen produced.
+class _FounderChrome extends ConsumerWidget {
   const _FounderChrome({
     required this.body,
     required this.selectedModuleId,
@@ -309,55 +314,61 @@ class _FounderChrome extends StatelessWidget {
   final Widget? floatingPill;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final pill = floatingPill;
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
-      extendBody: true,
-      body: Stack(
+      // Keep the page body above the transparent navigation row. Extending
+      // would let page content paint underneath the floating icons.
+      extendBody: false,
+      body: body,
+      // Reserve the pill's real height in the bottom chrome instead of
+      // painting it over the page's last content.
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          body,
           if (pill != null)
-            PositionedDirectional(
-              end: AppSpacing.d16,
-              bottom: FounderGlassNav.barHeight + bottomInset + AppSpacing.d12,
-              child: pill,
+            Padding(
+              padding: const EdgeInsetsDirectional.only(
+                end: AppSpacing.d16,
+                bottom: AppSpacing.d12,
+              ),
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: pill,
+              ),
             ),
-        ],
-      ),
-      // The black bar he cancelled on 17 Dec is gone from the shell; this is
-      // the glass bar he asked for. Four destinations, in the order the
-      // approved render shows: home and profile are shell branches, cart and
-      // orders are pushed routes.
-      bottomNavigationBar: FounderGlassNav(
-        destinations: [
-          FounderNavDestination(
-            id: 'home',
-            icon: Icons.home_outlined,
-            selectedIcon: Icons.home_rounded,
-            label: AppLocalizations.of(context).home,
-            selected: selectedModuleId == 'home',
-            onTap: () => onBranchSelected('home'),
-          ),
-          FounderNavDestination(
-            id: 'cart',
-            icon: Icons.shopping_cart_outlined,
-            label: AppLocalizations.of(context).cart,
-            onTap: () => context.push('/market/cart'),
-          ),
-          FounderNavDestination(
-            id: 'orders',
-            icon: Icons.receipt_long_outlined,
-            label: AppLocalizations.of(context).myOrders,
-            onTap: () => context.push('/orders'),
-          ),
-          FounderNavDestination(
-            id: 'profile',
-            icon: Icons.person_outline_rounded,
-            selectedIcon: Icons.person_rounded,
-            label: AppLocalizations.of(context).profile,
-            selected: selectedModuleId == 'profile',
-            onTap: () => onBranchSelected('profile'),
+          FounderGlassNav(
+            destinations: [
+              FounderNavDestination(
+                id: 'home',
+                icon: Icons.home_outlined,
+                selectedIcon: Icons.home_rounded,
+                label: AppLocalizations.of(context).home,
+                selected: selectedModuleId == 'home',
+                onTap: () => onBranchSelected('home'),
+              ),
+              FounderNavDestination(
+                id: 'cart',
+                icon: Icons.shopping_cart_outlined,
+                label: AppLocalizations.of(context).cart,
+                onTap: () => context.push('/market/cart'),
+              ),
+              FounderNavDestination(
+                id: 'orders',
+                icon: Icons.receipt_long_outlined,
+                label: AppLocalizations.of(context).myOrders,
+                showDot: ref.watch(founderNavOrdersDotProvider),
+                onTap: () => context.push('/orders'),
+              ),
+              FounderNavDestination(
+                id: 'profile',
+                icon: Icons.person_outline_rounded,
+                selectedIcon: Icons.person_rounded,
+                label: AppLocalizations.of(context).profile,
+                selected: selectedModuleId == 'profile',
+                onTap: () => onBranchSelected('profile'),
+              ),
+            ],
           ),
         ],
       ),

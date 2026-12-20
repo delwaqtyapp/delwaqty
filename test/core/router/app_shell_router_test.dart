@@ -100,10 +100,5 @@ void main() {
       expect(shouldRedirectToLogin, isFalse);
       expect(shouldRedirectToHome, isFalse);
     });
-
-    test('splash and onboarding routes exist', () {
-      expect('/splash'.isNotEmpty, isTrue);
-      expect('/onboarding'.isNotEmpty, isTrue);
-    });
   });
 }

@@ -606,7 +606,7 @@ BEGIN
   IF position('p_region_id => p_region_id' in v_def) = 0 THEN
     RAISE EXCEPTION '1303 postcheck: _legacy_admin_promote_and_configure_member does not pass the region to assign_admin_role, so the promotion RPC still calls a signature this file dropped';
   END IF;
-  IF position('''Configured from Member Operations Center'''' in v_def) = 0 THEN
+  IF position('''Configured from Member Operations Center''' in v_def) = 0 THEN
     RAISE EXCEPTION '1303 postcheck: the promotion reason text was lost in the rewrite';
   END IF;
   IF to_regprocedure('public.assign_admin_role(text,text,text)') IS NOT NULL THEN

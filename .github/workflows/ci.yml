@@ -228,7 +228,10 @@ jobs:
         run: |
           set -euo pipefail
           flutter gen-l10n
-          changed="$(git status --porcelain -- lib/l10n)"
+          # --ignored, because porcelain reports tracked changes and untracked files but
+          # not ignored ones: an ignored file under lib/l10n that gen-l10n writes would
+          # otherwise pass this check while committing nothing.
+          changed="$(git status --porcelain --ignored -- lib/l10n)"
           if [ -n "$changed" ]; then
             echo "$changed"
             git --no-pager diff --stat -- lib/l10n

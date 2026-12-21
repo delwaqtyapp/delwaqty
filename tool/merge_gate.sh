@@ -53,6 +53,25 @@ MONEY_RPCS=(
   "_wallet_credit" "_platform_credit_grant" "_platform_credit_spend" "_platform_credit_restore"
 )
 CLIENT_PREFIXES=("lib/" "pos/")
+# Money by exact path, for a rule file that is not a directory. AGENTS.md is the rule table this gate
+# and the checkers enforce, and tool/ is already money by path, so the mechanism was protected and the
+# rule it enforces was not: a pull request that changed only the rule text merged on one lane's GO, and
+# the gate then enforced the rewritten rule faithfully. Measured by the DB keeper on 2026-12-20 at
+# 02:21 while adding the R13 security-posture exception; that PR was money for another reason (it
+# touched a baseline under tool/), so the gap it found was the next rule-only change.
+# CONTRIBUTING.md and CLAUDE.md are deliberately not here: they carry process text, and no checker in
+# this tree reads them, so they are documentation rather than a rule the gate enforces. Adding them
+# would make a prose edit to a root document a two-lane change, which is how a money list stops
+# meaning anything.
+# A required check's configuration is a rule its checker enforces, even when the checker is a
+# third-party action, and neither of these is money by any prefix:
+#   .gitleaks.toml          read by gitleaks-action@v2 at .github/workflows/ci.yml:925, the
+#                           Secret scan. It already allowlists three regexes, so one lane's GO on a
+#                           fourth makes the scan blind to whatever that regex matches.
+#   analysis_options.yaml   read by `flutter analyze` at .github/workflows/ci.yml:254, Analyze &
+#                           Format. Weakening a lint there makes that context pass on code it would
+#                           otherwise fail.
+RULE_PATHS=("AGENTS.md" ".gitleaks.toml" "analysis_options.yaml")
 # REQUIRED_CONTEXTS is read from tool/required_contexts_baseline.txt below, after MUTANT is set.
 SECURITY_LANE="security reviewer"
 CODE_LANE="code reviewer"
@@ -86,7 +105,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+MUTANT_NAMES="baseline_ignored baseline_missing_ok carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -457,9 +476,18 @@ approver_lanes() {
 
 money_paths_hit() {
   local f p
-  for f in "$@"; do for p in "${MONEY_PATHS[@]}"; do
-    case "$f" in "$p"*) echo "  $f   (matched $p)"; break ;; esac
-  done; done
+  for f in "$@"; do
+    for p in "${MONEY_PATHS[@]}"; do
+      case "$f" in "$p"*) echo "  $f   (matched $p)"; continue 2 ;; esac
+    done
+    # Exact match, not a prefix: AGENTS.md is a file, and a path that merely starts with its name is
+    # another file. no_rule_file_money removes this half so the case that exists for it can go green.
+    if [ "$MUTANT" != "no_rule_file_money" ]; then
+      for p in "${RULE_PATHS[@]}"; do
+        case "$f" in "$p") echo "  $f   (the rule file $p)"; continue 2 ;; esac
+      done
+    fi
+  done
 }
 # Not "money_paths_hit | grep -q .": grep -q exits at its first match, the writer can take SIGPIPE,
 # and under pipefail that reads as "no match" - a money diff classed non-money once it names more
@@ -1050,6 +1078,13 @@ self_test() {
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/code.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/customer/wallet/presentation/wallet_page.dart\"],\"rpc_hits\":[{\"file\":\"lib/features/customer/wallet/presentation/wallet_page.dart\",\"rpc\":\"wallet_topup\"}]}" > "$tmp/client.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[]}" > "$tmp/empty.json"
+  # A rule-only diff, and the control beside it: a root document that no checker reads. The control is
+  # what keeps "the rule file is money" from becoming "any root file is money".
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"AGENTS.md\"]}" > "$tmp/rules.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"README.md\"]}" > "$tmp/readme.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"AGENTS.md.bak\"]}" > "$tmp/rulesbak.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\".gitleaks.toml\"]}" > "$tmp/gitleaks.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"analysis_options.yaml\"]}" > "$tmp/analysis.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/stale.json"
   # Carry fixtures. The carry block is what live() writes from the API; here it is written by hand so
   # each case can break exactly one of its fields and nothing else.
@@ -1127,6 +1162,21 @@ APPROVED BY: security reviewer
   run_case "a money PR with only a code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/a.json" "" "needs two distinct APPROVED BY values"
   run_case "b money PR with security and code GOs" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
   run_case "c non-money PR with one code GO" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
+  # rr1-rr3: the rule file is money. tool/ is already money by path, so before this the mechanism was
+  # protected and the rule it enforces was not: a change to the rule text alone merged on one lane's GO
+  # and the gate then enforced the rewritten rule. rr1 asserts the refusal names the rule file, so a
+  # pass cannot come from some other money rule; rr3 is the control.
+  run_case "rr1 a rule-file-only PR with one code GO" 2 "$tmp/rules.json" "CI lane" "" "$tmp/a.json" "" "the rule file AGENTS.md"
+  run_case "rr2 a rule-file-only PR with security and code GOs" 0 "$tmp/rules.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
+  run_case "rr3 a root document no checker reads is not money" 0 "$tmp/readme.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
+  # rr4 is the exactness property itself: if the match became a prefix, AGENTS.md.bak would be money
+  # and this case would go red while rr1-rr3 stayed green.
+  run_case "rr4 a path that merely starts with the rule file name is not money" 0 "$tmp/rulesbak.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
+  # rr5-rr6: a required check's configuration is a rule its checker enforces. Secret scan reads
+  # .gitleaks.toml and Analyze & Format reads analysis_options.yaml, so a change to either decides
+  # what a required context fails on.
+  run_case "rr5 the secret scan's allowlist with one code GO" 2 "$tmp/gitleaks.json" "CI lane" "" "$tmp/a.json" "" "the rule file .gitleaks.toml"
+  run_case "rr6 the analyzer's options with one code GO" 2 "$tmp/analysis.json" "CI lane" "" "$tmp/a.json" "" "the rule file analysis_options.yaml"
   run_case "d security HOLD answered by a code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/d.json" "" "posted a HOLD"
   run_case "e security HOLD answered by its own GO at this head" 0 "$tmp/money.json" "CI lane" "" "$tmp/e.json" "" "GATE PASS"
   # A head with no verdict naming it is neutral, not refused: nothing has been judged, and a
@@ -1845,6 +1895,7 @@ mutations() {
   mutate naive_lane_registry zdb
   mutate no_sticky_hold d
   mutate no_money_paths a
+  mutate no_rule_file_money rr1 rr5 rr6
   # zc1 alone: removing the cancellation guard must publish on a superseded run and leave zc2 (a
   # genuine death still concludes the check) green. If one mutant killed both, the two behaviours
   # would not be distinguished and the fix would be decoration.

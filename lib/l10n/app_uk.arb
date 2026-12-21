@@ -2512,25 +2512,13 @@
   "phoneAlreadyRegistered": "Цей номер телефону вже зареєстровано. Увійдіть або скиньте пароль.",
   "phoneIdentityMismatch": "Перевірений номер не відповідає цій реєстрації. Перевірити номер і перевірити його знову.",
   "phoneSignupRequired": "Використайте номер телефону та підтвердження WhatsApp або продовжте через Google.",
-  "whatsappOtpTitle": "Перевірка облікового запису WhatsApp",
-  "whatsappOtpSubtitle": "Відкрийте WhatsApp і відправте повідомлення про перевірку з номеру, який ви вводили. Ми підтвердимо її автоматично.",
   "sendCodeViaWhatsApp": "Перевірити Перевірку через WhatsApp",
   "openWhatsAppToVerify": "Відкрийте WhatsApp для активації",
-  "whatsappCodeSentBanner": "Перевірити код повідомлення: {code}",
-  "@whatsappCodeSentBanner": {
-    "placeholders": {
-      "code": {
-        "type": "String"
-      }
-    }
-  },
   "enterOtpCode": "Введіть 6-цифровий код перевірки",
   "verifyAndActivateAccount": "Перевірити & Активувати обліковий запис",
   "resendWhatsAppCode": "Код дії",
-  "whatsappYourCodeLabel": "Ваш код перевірки",
   "copyOtpCode": "Копіювати код",
   "otpCodeCopied": "Код скопійований",
-  "whatsappWaitingAuto": "Зачекайте підтвердження WhatsApp. Цей екран автоматично оновлюється один раз, коли прийде повідомлення.",
   "otpExpiresIn": "Код закінчується в {time}",
   "@otpExpiresIn": {
     "placeholders": {
@@ -2563,7 +2551,6 @@
   "iSentItCheckNow": "Я відправив його - перевірте зараз",
   "phoneOrEmailOrUsername": "Номер телефону або ім'я користувача",
   "phoneOptionalEmailHint": "Електронна пошта (обов'язково - автоматично сформований з телефону, якщо ліва заготовка)",
-  "whatsappVerifiedSuccess": "Номер телефону, перевірений через WhatsApp, успішно!",
   "invalidOtpCode": "Недійсний або прострочений код підтвердження.",
   "pickLocationOnMap": "Виберіть Exact Місцезнаходження на мапі",
   "exactLocationRequired": "Підберіть своє точне розташування на карті, щоб кур'єр міг знайти вас.",
@@ -2592,7 +2579,6 @@
   "callCustomer": "Зателефонуйте",
   "whatsappCustomer": "Клієнт WhatsApp",
   "callMerchant": "Зателефонувати в магазин",
-  "whatsappMerchant": "Магазин WhatsApp",
   "liveDeliveryMapTitle": "Живий маршрут та Карта клієнтів",
   "pickupPointLabel": "Пікап Точка (Store)",
   "dropoffPointLabel": "Точка скидання (Customer)",
@@ -3492,9 +3478,6 @@
   "minVersionTitle": "Будь ласка, поновіть додаток",
   "minVersionBody": "Ця версія є занадто старою, щоб тримати роботу. Оновити зараз, щоб продовжити.",
   "minVersionNoBuild": "Нова версія ще не готова. Намагайтеся знову в момент.",
-  "whatsappLaunchUnavailable": "Не вдалося відкрити для себе. Скопіюйте код і відправте його вручну.",
-  "whatsappOtpRateLimited": "Занадто багато запитів. Будь ласка, спробуйте ще раз.",
-  "whatsappNotConfigured": "Перевірка WhatsApp ще не доступний. Ви ще можете зареєструватися в Google.",
   "approved": "Затверджено",
   "settled": "Розраховано",
   "collected": "Збірний",

@@ -7663,22 +7663,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Используйте свой номер телефона и проверку WhatsApp или продолжайте работу с Google.';
 
   @override
-  String get whatsappOtpTitle => 'Проверка аккаунта WhatsApp';
-
-  @override
-  String get whatsappOtpSubtitle =>
-      'Откройте WhatsApp и отправьте сообщение о проверке с введенного вами номера. Мы подтвердим это автоматически.';
-
-  @override
   String get sendCodeViaWhatsApp => 'Отправьте проверку через WhatsApp';
 
   @override
   String get openWhatsAppToVerify => 'Откройте WhatsApp для активации';
-
-  @override
-  String whatsappCodeSentBanner(String code) {
-    return 'Код сообщения проверки: $code';
-  }
 
   @override
   String get enterOtpCode => 'Введите 6-значный код проверки';
@@ -7690,17 +7678,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get resendWhatsAppCode => 'Отправить код';
 
   @override
-  String get whatsappYourCodeLabel => 'Ваш код проверки';
-
-  @override
   String get copyOtpCode => 'Код копирования';
 
   @override
   String get otpCodeCopied => 'Код копировался';
-
-  @override
-  String get whatsappWaitingAuto =>
-      'В ожидании подтверждения WhatsApp. Этот экран обновляется автоматически, как только приходит ваше сообщение.';
 
   @override
   String otpExpiresIn(String time) {
@@ -7743,10 +7724,6 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get phoneOptionalEmailHint =>
       'Электронная почта (опционально - автогенерируется с телефона, если оставлена пустой)';
-
-  @override
-  String get whatsappVerifiedSuccess =>
-      'Успешно проверяем номер телефона через WhatsApp!';
 
   @override
   String get invalidOtpCode =>
@@ -7820,9 +7797,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get callMerchant => 'Магазин звонков';
-
-  @override
-  String get whatsappMerchant => 'Магазин WhatsApp';
 
   @override
   String get liveDeliveryMapTitle => 'Live Route и карта клиентов';
@@ -9249,18 +9223,6 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get minVersionNoBuild =>
       'Новая версия пока не готова. Попробуй еще раз через минуту.';
-
-  @override
-  String get whatsappLaunchUnavailable =>
-      'WhatsApp не может открыться Скопируйте код и отправьте его вручную.';
-
-  @override
-  String get whatsappOtpRateLimited =>
-      'Слишком много запросов. Пожалуйста, попробуйте еще раз позже.';
-
-  @override
-  String get whatsappNotConfigured =>
-      'Проверка WhatsApp пока не доступна. Вы все еще можете войти с Google.';
 
   @override
   String get approved => 'Утвержденный';

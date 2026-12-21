@@ -7659,23 +7659,11 @@ class AppLocalizationsPl extends AppLocalizations {
       'Użyj swojego numeru telefonu i WhatsApp weryfikacji, lub kontynuować Googlee.';
 
   @override
-  String get whatsappOtpTitle => 'WhatsApp Weryfikacja konta';
-
-  @override
-  String get whatsappOtpSubtitle =>
-      'Otwórz WhatsApp i wyślij wiadomość weryfikacyjną z numeru, który otrzymałeś. Potwierdzimy to automatycznie.';
-
-  @override
   String get sendCodeViaWhatsApp =>
       'Wyślij weryfikację za pośrednictwem WhatsApp';
 
   @override
   String get openWhatsAppToVerify => 'Otwórz WhatsApp do aktywacji';
-
-  @override
-  String whatsappCodeSentBanner(String code) {
-    return 'Kod komunikatu weryfikacji: $code';
-  }
 
   @override
   String get enterOtpCode => 'Wprowadź 6 @-@ cyfrowy kod weryfikacji';
@@ -7687,17 +7675,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get resendWhatsAppCode => 'Przywróć kod';
 
   @override
-  String get whatsappYourCodeLabel => 'Twój kod weryfikacyjny';
-
-  @override
   String get copyOtpCode => 'Kopiuj kod';
 
   @override
   String get otpCodeCopied => 'Kod skopiowany';
-
-  @override
-  String get whatsappWaitingAuto =>
-      'Czekam na potwierdzenie WhatsApp. Ten ekran aktualizuje się automatycznie po przyjeździe wiadomości.';
 
   @override
   String otpExpiresIn(String time) {
@@ -7739,10 +7720,6 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get phoneOptionalEmailHint =>
       'E-mail (opcjonalnie — generowany automatycznie z numeru telefonu, jeśli puste)';
-
-  @override
-  String get whatsappVerifiedSuccess =>
-      'Numer telefonu zweryfikowany przez WhatsApp pomyślnie!';
 
   @override
   String get invalidOtpCode => 'Nieprawidłowy lub nieważny kod weryfikacji.';
@@ -7815,9 +7792,6 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get callMerchant => 'Zadzwoń do sklepu';
-
-  @override
-  String get whatsappMerchant => 'Sklep WhatsApp';
 
   @override
   String get liveDeliveryMapTitle => 'Mapa klienta trasy na żywo';
@@ -9245,18 +9219,6 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get minVersionNoBuild =>
       'Nowa wersja nie jest jeszcze gotowa. Spróbuj jeszcze raz.';
-
-  @override
-  String get whatsappLaunchUnavailable =>
-      'WhatsApp nie mógł otworzyć. Skopiuj kod i wyślij go ręcznie.';
-
-  @override
-  String get whatsappOtpRateLimited =>
-      'Zbyt wiele żądań. Proszę spróbować później.';
-
-  @override
-  String get whatsappNotConfigured =>
-      'WhatsApp weryfikacja nie jest jeszcze dostępna. Nadal możesz się zapisać z Googleyem.';
 
   @override
   String get approved => 'Zatwierdzone';

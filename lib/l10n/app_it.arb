@@ -2512,25 +2512,13 @@
   "phoneAlreadyRegistered": "Questo numero di telefono è già registrato. Accedi o reimposta la password.",
   "phoneIdentityMismatch": "Il numero verificato non corrisponde a questa registrazione. Controlla il tuo numero e verificalo di nuovo.",
   "phoneSignupRequired": "Utilizzare il numero di telefono e la verifica WhatsApp, o continuare con Google.",
-  "whatsappOtpTitle": "Verifica account WhatsApp",
-  "whatsappOtpSubtitle": "Apri WhatsApp e invia il messaggio di verifica dal numero che hai inserito. Lo confermeremo automaticamente.",
   "sendCodeViaWhatsApp": "Invia la verifica tramite WhatsApp",
   "openWhatsAppToVerify": "Aprire WhatsApp per attivare",
-  "whatsappCodeSentBanner": "Codice del messaggio di verifica: {code}",
-  "@whatsappCodeSentBanner": {
-    "placeholders": {
-      "code": {
-        "type": "String"
-      }
-    }
-  },
   "enterOtpCode": "Inserisci il codice di verifica a 6 cifre",
   "verifyAndActivateAccount": "Verifica & Attiva Account",
   "resendWhatsAppCode": "Rimandare il codice",
-  "whatsappYourCodeLabel": "Il tuo codice di verifica",
   "copyOtpCode": "Codice copia",
   "otpCodeCopied": "Codice copiato",
-  "whatsappWaitingAuto": "Aspettando la conferma di WhatsApp. Questa schermata si aggiorna automaticamente una volta che il messaggio arriva.",
   "otpExpiresIn": "Codice scade in {time}",
   "@otpExpiresIn": {
     "placeholders": {
@@ -2563,7 +2551,6 @@
   "iSentItCheckNow": "L'ho mandato io.",
   "phoneOrEmailOrUsername": "Numero di telefono o nome utente",
   "phoneOptionalEmailHint": "E-mail (opzionale - auto-generato dal telefono se lasciato vuoto)",
-  "whatsappVerifiedSuccess": "Numero di telefono verificato tramite WhatsApp con successo!",
   "invalidOtpCode": "Codice di verifica non valido o scaduto.",
   "pickLocationOnMap": "Scegli la posizione esatta sulla mappa",
   "exactLocationRequired": "Scegli la tua posizione esatta sulla mappa in modo che il corriere possa trovarti.",
@@ -2592,7 +2579,6 @@
   "callCustomer": "Chiama il cliente",
   "whatsappCustomer": "Clienti di WhatsApp",
   "callMerchant": "Negozio di chiamate",
-  "whatsappMerchant": "Negozio WhatsApp",
   "liveDeliveryMapTitle": "Itinerario in tempo reale e mappa del cliente",
   "pickupPointLabel": "Punto di ritiro (negozio)",
   "dropoffPointLabel": "Punto di goccia (Customer)",
@@ -3492,9 +3478,6 @@
   "minVersionTitle": "Aggiornare l'app",
   "minVersionBody": "Questa versione è troppo vecchia per continuare a lavorare. Aggiorna ora per continuare.",
   "minVersionNoBuild": "La nuova versione non è ancora pronta. Riprova in un momento.",
-  "whatsappLaunchUnavailable": "WhatsApp non poteva aprire. Copiare il codice e inviarlo manualmente.",
-  "whatsappOtpRateLimited": "Troppe richieste. Per favore riprovate più tardi.",
-  "whatsappNotConfigured": "La verifica di WhatsApp non è ancora disponibile. È ancora possibile accedere con Google.",
   "approved": "Approvazione",
   "settled": "Liquidato",
   "collected": "Collezionato",

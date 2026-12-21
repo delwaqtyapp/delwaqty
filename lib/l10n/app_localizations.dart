@@ -14514,18 +14514,6 @@ abstract class AppLocalizations {
   /// **'Use your phone number and WhatsApp verification, or continue with Google.'**
   String get phoneSignupRequired;
 
-  /// No description provided for @whatsappOtpTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'WhatsApp Account Verification'**
-  String get whatsappOtpTitle;
-
-  /// No description provided for @whatsappOtpSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Open WhatsApp and send the verification message from the number you entered. We will confirm it automatically.'**
-  String get whatsappOtpSubtitle;
-
   /// No description provided for @sendCodeViaWhatsApp.
   ///
   /// In en, this message translates to:
@@ -14537,12 +14525,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open WhatsApp to Activate'**
   String get openWhatsAppToVerify;
-
-  /// No description provided for @whatsappCodeSentBanner.
-  ///
-  /// In en, this message translates to:
-  /// **'Verification message code: {code}'**
-  String whatsappCodeSentBanner(String code);
 
   /// No description provided for @enterOtpCode.
   ///
@@ -14562,12 +14544,6 @@ abstract class AppLocalizations {
   /// **'Resend Code'**
   String get resendWhatsAppCode;
 
-  /// No description provided for @whatsappYourCodeLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Your verification code'**
-  String get whatsappYourCodeLabel;
-
   /// No description provided for @copyOtpCode.
   ///
   /// In en, this message translates to:
@@ -14579,12 +14555,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Code copied'**
   String get otpCodeCopied;
-
-  /// No description provided for @whatsappWaitingAuto.
-  ///
-  /// In en, this message translates to:
-  /// **'Waiting for WhatsApp confirmation. This screen updates automatically once your message arrives.'**
-  String get whatsappWaitingAuto;
 
   /// No description provided for @otpExpiresIn.
   ///
@@ -14651,12 +14621,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Email (Optional - auto-generated from phone if left blank)'**
   String get phoneOptionalEmailHint;
-
-  /// No description provided for @whatsappVerifiedSuccess.
-  ///
-  /// In en, this message translates to:
-  /// **'Phone number verified via WhatsApp successfully!'**
-  String get whatsappVerifiedSuccess;
 
   /// No description provided for @invalidOtpCode.
   ///
@@ -14783,12 +14747,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Call Store'**
   String get callMerchant;
-
-  /// No description provided for @whatsappMerchant.
-  ///
-  /// In en, this message translates to:
-  /// **'WhatsApp Store'**
-  String get whatsappMerchant;
 
   /// No description provided for @liveDeliveryMapTitle.
   ///
@@ -17261,24 +17219,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The new version is not ready yet. Try again in a moment.'**
   String get minVersionNoBuild;
-
-  /// No description provided for @whatsappLaunchUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'WhatsApp could not open. Copy the code and send it manually.'**
-  String get whatsappLaunchUnavailable;
-
-  /// No description provided for @whatsappOtpRateLimited.
-  ///
-  /// In en, this message translates to:
-  /// **'Too many requests. Please try again later.'**
-  String get whatsappOtpRateLimited;
-
-  /// No description provided for @whatsappNotConfigured.
-  ///
-  /// In en, this message translates to:
-  /// **'WhatsApp verification is not available yet. You can still sign in with Google.'**
-  String get whatsappNotConfigured;
 
   /// No description provided for @approved.
   ///

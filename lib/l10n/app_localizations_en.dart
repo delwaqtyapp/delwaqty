@@ -7614,22 +7614,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Use your phone number and WhatsApp verification, or continue with Google.';
 
   @override
-  String get whatsappOtpTitle => 'WhatsApp Account Verification';
-
-  @override
-  String get whatsappOtpSubtitle =>
-      'Open WhatsApp and send the verification message from the number you entered. We will confirm it automatically.';
-
-  @override
   String get sendCodeViaWhatsApp => 'Send Verification via WhatsApp';
 
   @override
   String get openWhatsAppToVerify => 'Open WhatsApp to Activate';
-
-  @override
-  String whatsappCodeSentBanner(String code) {
-    return 'Verification message code: $code';
-  }
 
   @override
   String get enterOtpCode => 'Enter 6-digit verification code';
@@ -7641,17 +7629,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get resendWhatsAppCode => 'Resend Code';
 
   @override
-  String get whatsappYourCodeLabel => 'Your verification code';
-
-  @override
   String get copyOtpCode => 'Copy code';
 
   @override
   String get otpCodeCopied => 'Code copied';
-
-  @override
-  String get whatsappWaitingAuto =>
-      'Waiting for WhatsApp confirmation. This screen updates automatically once your message arrives.';
 
   @override
   String otpExpiresIn(String time) {
@@ -7694,10 +7675,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get phoneOptionalEmailHint =>
       'Email (Optional - auto-generated from phone if left blank)';
-
-  @override
-  String get whatsappVerifiedSuccess =>
-      'Phone number verified via WhatsApp successfully!';
 
   @override
   String get invalidOtpCode => 'Invalid or expired verification code.';
@@ -7770,9 +7747,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get callMerchant => 'Call Store';
-
-  @override
-  String get whatsappMerchant => 'WhatsApp Store';
 
   @override
   String get liveDeliveryMapTitle => 'Live Route & Customer Map';
@@ -9188,18 +9162,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get minVersionNoBuild =>
       'The new version is not ready yet. Try again in a moment.';
-
-  @override
-  String get whatsappLaunchUnavailable =>
-      'WhatsApp could not open. Copy the code and send it manually.';
-
-  @override
-  String get whatsappOtpRateLimited =>
-      'Too many requests. Please try again later.';
-
-  @override
-  String get whatsappNotConfigured =>
-      'WhatsApp verification is not available yet. You can still sign in with Google.';
 
   @override
   String get approved => 'Approved';

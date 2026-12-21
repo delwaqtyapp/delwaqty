@@ -258,7 +258,7 @@ class _Destination extends StatelessWidget {
 }
 
 /// One glyph, drawn as stacked copies of the same icon: a wide soft glow, a
-/// tight glow, a crisp 0.75dp ring of the opposite tone, and the icon itself.
+/// tight glow, a crisp 1.25dp ring of the opposite tone, and the icon itself.
 /// The glows carry the selected colour or the unselected halo; the ring is
 /// white on light and black on dark for all four. No surface is painted
 /// underneath, so the glow and the ring are the only things separating the ink
@@ -321,13 +321,14 @@ class _Glyph extends StatelessWidget {
         // thin. This one is unblurred, and it puts a solid opposite-tone edge
         // directly against the ink.
         //
-        // The ring is 2.2dp larger than the glyph, not 1.5: a Material glyph's
-        // ink is inset inside its em box (the home ink is 17.5dp wide in a
-        // 25.5dp box), so a size difference shows at 0.34x of itself on each
-        // side. 2.2dp of size is the 0.75dp of visible ring.
+        // The ring is 3.65dp larger than the glyph: a Material glyph's ink is
+        // inset inside its em box (the home ink is 17.5dp wide in a 25.5dp
+        // box, 0.686), so a size difference shows at 0.343x of itself on each
+        // side. 3.65dp of size is 1.25dp of visible ring - thick enough to
+        // read on a phone, where 0.75dp was a hairline.
         Icon(
           icon,
-          size: size + 2.2,
+          size: size + 3.65,
           color: contrast.withValues(alpha: isDark ? 0.85 : 0.9),
         ),
         Icon(icon, size: size, color: colour),

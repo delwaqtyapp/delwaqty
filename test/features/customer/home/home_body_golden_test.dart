@@ -697,8 +697,8 @@ void main() {
       expect(rings.length, 1, reason: 'one reverse-tone ring');
       expect(
         rings.single.size,
-        FounderGlassNav.glyphSize + 2.2,
-        reason: 'the ring sits 0.75dp proud of the glyph on each side',
+        FounderGlassNav.glyphSize + 3.65,
+        reason: 'the ring sits 1.25dp proud of the glyph on each side',
       );
       expect(tester.takeException(), isNull);
       await expectLater(

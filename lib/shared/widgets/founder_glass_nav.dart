@@ -193,9 +193,7 @@ class _Destination extends StatelessWidget {
         : FounderGlassNav.lightActive;
     // Unselected glyphs get a halo of the opposite tone; the selected one
     // glows in its own colour.
-    final halo = selected
-        ? active
-        : (isDark ? Colors.black : Colors.white);
+    final halo = selected ? active : (isDark ? Colors.black : Colors.white);
 
     const box = FounderGlassNav.glyphSize + 12;
 

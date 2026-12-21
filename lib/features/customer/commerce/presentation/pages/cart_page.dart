@@ -195,20 +195,12 @@ class CartPage extends ConsumerWidget {
                   children: children,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.d16),
-                decoration: BoxDecoration(
-                  gradient: _summaryBarGradient(colorScheme),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: AppColors.shadowFloat,
-                      blurRadius: AppSpacing.d16,
-                      offset: Offset(0, -4),
-                    ),
-                  ],
-                ),
-                child: SafeArea(
-                  top: false,
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.d16,
+                  ),
                   child: Column(
                     children: [
                       _SummaryRow(
@@ -377,26 +369,6 @@ class CartPage extends ConsumerWidget {
       ),
     );
   }
-}
-
-/// Warm wash behind the totals bar: the approved gold wash in light mode,
-/// a soft warm plum tint in dark mode — never black.
-LinearGradient _summaryBarGradient(ColorScheme colorScheme) {
-  if (colorScheme.brightness == Brightness.light) {
-    return const LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [AppColors.goldSurfaceStart, AppColors.goldSurfaceEnd],
-    );
-  }
-  return LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [
-      AppColors.brandPurpleDeep.withValues(alpha: 0.32),
-      colorScheme.surfaceContainerHigh,
-    ],
-  );
 }
 
 /// Calm lavender tint for the multi-store note: lavender glass in light

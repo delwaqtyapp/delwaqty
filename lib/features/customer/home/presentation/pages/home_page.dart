@@ -18,6 +18,7 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/pressable_scale.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
+import 'package:delwaqty/shared/widgets/founder_glass_nav.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -172,7 +173,19 @@ class HomePage extends ConsumerWidget {
                     SliverToBoxAdapter(
                       child: _buildDiscoverySection(context, ref, l10n),
                     ),
-                    const SliverToBoxAdapter(child: SizedBox(height: 120)),
+                    // The floating nav is painted over the body, so the last card
+                    // has to clear the nav's height plus whatever the device
+                    // reserves at the bottom. A fixed height cannot: it is the same
+                    // number on a phone with a home indicator and one without, and
+                    // the harness renders at inset 0 so no golden can see the
+                    // difference.
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height:
+                            kCustomerNavClearance +
+                            MediaQuery.paddingOf(context).bottom,
+                      ),
+                    ),
                   ],
                 ),
               ),

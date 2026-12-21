@@ -230,9 +230,22 @@ cashier order-status lane
 # and the lane is `security reviewer`; adding `security lane` above would register a second key, and
 # one lane posting under both spellings would satisfy the two-lane rule on a money-path change by
 # itself. An alias maps the spelling onto the one lane; it never creates a lane.
-# This table is CLOSED. One line is here, and a spelling does not get a line by default: a new entry
-# needs a reason and a case in the pull request that adds it, the way this one has both. A table that
-# grows by default becomes a dictionary of every misspelling the lanes ever produced, and each entry
-# is another name that can approve a change.
+# This table is CLOSED. Two lines are here, and a spelling does not get a line by default: a new
+# entry needs a reason and a case in the pull request that adds it, the way both of these have. The
+# second is not a new lane and not a second spelling of one: it is the prose a refusal was written
+# in, mapped back onto the lane that wrote it, because a HOLD written that way could not be answered
+# by any GO. A table that grows by default becomes a dictionary of every misspelling the lanes ever
+# produced, and each entry is another name that can approve a change.
 [section: aliases]
 security lane = security reviewer
+# The keeper writes a refusal in prose. Its three HOLDs on #2048 carry
+# `APPROVED BY: none - Delwaqty UI acceptance keeper refusing`, which the fold turns into the lane
+# `none delwaqty ui acceptance keeper refusing` - a lane that is on no registry and that no GO can
+# ever name, because a GO under it is refused as unregistered. The HOLD path does not check the
+# registry, so the HOLD stands and the pull request can never pass: not at that head, not at any
+# later one. The text does name a real lane, and this maps the spelling onto it.
+#
+# It grants nothing. The mapped lane is `ui acceptance keeper`, which is already on the list above
+# as `Delwaqty UI acceptance keeper`; the alias makes a malformed refusal answerable, it does not
+# let a new name approve anything, and the two-lane rule still needs two lanes.
+none delwaqty ui acceptance keeper refusing = ui acceptance keeper

@@ -1,3 +1,4 @@
+import 'package:delwaqty/core/net/read_timeout.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/geo_entity.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/spatial_resolution.dart';
@@ -75,12 +76,14 @@ class RegionRepositoryImpl implements RegionRepository {
       toleranceM: toleranceM,
     );
     if (cached != null) return cached;
-    final resolved = await _dataSource.resolveRegionForPoint(
-      lat: rLat,
-      lon: rLon,
-      maxDepth: maxDepth,
-      toleranceM: toleranceM,
-    );
+    final resolved = await _dataSource
+        .resolveRegionForPoint(
+          lat: rLat,
+          lon: rLon,
+          maxDepth: maxDepth,
+          toleranceM: toleranceM,
+        )
+        .withCustomerReadTimeout();
     _spatialCache.store(
       lat: rLat,
       lon: rLon,

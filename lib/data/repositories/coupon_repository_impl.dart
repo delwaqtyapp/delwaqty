@@ -51,11 +51,15 @@ class CouponRepositoryImpl implements CouponRepository {
       // atomic since migration 415). The pre-checkout increment_coupon_usage
       // call consumed usage before any order existed and double-counted with
       // the server-side redemption.
-      final coupon = await _dataSource.validateCoupon(code, orderTotal);
+      final coupon = await _dataSource
+          .validateCoupon(code, orderTotal)
+          .withCustomerReadTimeout();
       if (coupon == null) {
         throw const ServerException(message: 'Invalid or expired coupon');
       }
       return coupon;
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }

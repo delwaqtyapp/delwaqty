@@ -15,8 +15,14 @@ What it does. It globs every repository impl under `lib/` -
 and requires the awaited chain to end `.withCustomerReadTimeout()` with no
 `limit:` argument - or the site to be listed in tool/read_bounds_baseline.txt as
 "path:method - why it is not a read". A site that joins the population fails. A
-baseline line whose site is no longer unbounded also fails, so the list can only
-shrink and cannot rot.
+baseline line whose site is no longer unbounded also fails, so a listed method
+that becomes bounded cannot stay listed.
+
+The list can still grow, and saying otherwise would be the overclaim this
+repository keeps finding: a new unbounded method fails with NEW UNBOUNDED at exit
+1, and the same tree with one added baseline line passes at exit 0. What the
+stale-line rule buys is that the list cannot lie about a site that no longer
+needs it - not that it cannot be extended.
 
 What it cannot do, stated so nobody reads more into a pass than is there:
 
@@ -35,6 +41,11 @@ What it cannot do, stated so nobody reads more into a pass than is there:
   and never awaited. That is #2038's property test, and the two guards are
   complementary: this one counts the sites, that one proves the behaviour. Neither
   implies the other.
+* The key is `path:method`, so an unbounded read added inside a method already
+  listed as a write is invisible to it. The list stops a new site appearing; it
+  does not stop a new read joining an old site. That is the price of a key that
+  does not move with every edit above it, and it is stated here, in the baseline's
+  own header, and in the step that runs this check.
 
 The structural fix that would end this: move the bound into the datasource, so
 every read method returns `.withCustomerReadTimeout()` and an impl physically
@@ -46,8 +57,10 @@ Usage:
     python3 tool/check_read_bounds.py [--root DIR] [--baseline PATH]
 
 Exit codes:
-    0  every await site in the impl files is bounded, and every baseline line
-       still names a site that is unbounded
+    0  every await is either bounded or at a site the baseline lists, and every
+       baseline line still names a site that has an unbounded await. It does not
+       mean every await is bounded: with a per-method key, a tree exits 0 with an
+       unbounded await inside a method the baseline already lists.
     1  a site joined the population, a baseline line went stale, a chain passes an
        explicit limit, or there were no impl files to read at all
 """

@@ -75,6 +75,10 @@ Future<void> drainSystemFontsChange(WidgetTester tester) async {
 /// Pass exactly the families the harness registered (usually 'Cairo',
 /// 'NotoSansCyrillic' and 'MaterialIcons'). A style with no family at all is a
 /// failure too: it resolves to the test default, which is the box font.
+///
+/// What this cannot see: copy. A frame whose Arabic changed is laid out in a
+/// loaded font and passes here; only the pixel comparison catches that. A green
+/// run of this assertion is not a statement that the frame is right.
 void expectEveryGlyphHasALoadedFont(
   WidgetTester tester, {
   required Set<String> loadedFamilies,

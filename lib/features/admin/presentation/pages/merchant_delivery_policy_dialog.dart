@@ -115,7 +115,7 @@ class DeliveryPolicySaveOutcome {
   /// Anything else. The names may be empty - a refusal that does not say which stores is still a
   /// refusal, and it must not be shown as a save.
   const DeliveryPolicySaveOutcome.refused(List<String> blockedStoreNames)
-      : this._(false, blockedStoreNames);
+    : this._(false, blockedStoreNames);
 
   final bool saved;
   final List<String> blockedStoreNames;

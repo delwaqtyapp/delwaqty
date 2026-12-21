@@ -38,7 +38,13 @@ UNION ALL
 SELECT cust_id,'zz1408-cust@example.invalid','{"user_type":"customer"}'::jsonb FROM t1408;
 UPDATE public.users SET role='owner',user_type='owner',verification_status='approved'
  WHERE id=(SELECT owner_id FROM t1408);
-UPDATE public.users SET role='customer',user_type='customer',verification_status='approved'
+-- 788 refuses a delivery order whose customer has no reachable recipient, so the
+-- customer here carries a real Egyptian mobile and a real name: the basket this file
+-- is about is a delivery basket, and every create_order below is a delivery order.
+-- Without these two the first create_order raises RECIPIENT_PHONE_REQUIRED and nothing
+-- after it runs - which is what this suite's first execution reported.
+UPDATE public.users SET role='customer',user_type='customer',verification_status='approved',
+       full_name='zz1408 customer', phone='+201012345678'
  WHERE id=(SELECT cust_id FROM t1408);
 
 INSERT INTO public.merchants(id,name,status,is_open,latitude,longitude,delivery_fee,fulfillment_type)

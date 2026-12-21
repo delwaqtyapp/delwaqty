@@ -633,12 +633,12 @@ void main() {
       final shellBody = tester.getRect(find.byType(StatefulNavigationShell));
       expect(shellBody.bottom, greaterThan(nav.top));
       final homeDestination = find.byKey(const ValueKey('founder-nav-home'));
-      // The selected glyph is painted in three copies - a wide glow, a tight
-      // glow, and the glyph itself - and only the last one is drawn unblurred.
-      // What this guard is for has not changed: the layer that actually paints
-      // has to be the size we think it is, not just some layer. The two glow
-      // copies sit under an ImageFiltered inside this destination; the painting
-      // layer sits directly in the glyph's Stack.
+      // The selected glyph is painted in four copies - a wide glow, a tight
+      // glow, a reverse-tone ring, and the glyph itself. What this guard is for
+      // has not changed: the layer that actually paints has to be the size we
+      // think it is, not just some layer. The two glows sit under an
+      // ImageFiltered inside this destination; the ring and the painting layer
+      // sit directly in the glyph's Stack.
       final layers = find
           .descendant(
             of: homeDestination,
@@ -648,7 +648,7 @@ void main() {
           )
           .evaluate()
           .toList();
-      expect(layers.length, 3, reason: 'selected glyph layers');
+      expect(layers.length, 4, reason: 'selected glyph layers');
       // A glow copy is the Icon under an ImageFiltered inside this
       // destination. The walk stops at the destination itself, so a blur
       // further up the page can never be mistaken for the glyph's own.
@@ -666,25 +666,39 @@ void main() {
 
       final painting = <Icon>[];
       final glowing = <Icon>[];
+      final rings = <Icon>[];
       for (final element in layers) {
         final icon = element.widget as Icon;
-        expect(
-          icon.size,
-          FounderGlassNav.glyphSize,
-          reason: 'every glyph layer at the approved size',
-        );
         if (sitsUnderBlur(element)) {
           glowing.add(icon);
-        } else {
+        } else if (icon.size == FounderGlassNav.glyphSize) {
           painting.add(icon);
+        } else {
+          rings.add(icon);
         }
       }
+      // Two blurred copies at the glyph size: the wide glow and the tight glow.
       expect(glowing.length, 2, reason: 'wide glow and tight glow');
+      expect(
+        glowing.every((icon) => icon.size == FounderGlassNav.glyphSize),
+        isTrue,
+        reason: 'both glows are the glyph size',
+      );
+      // Exactly one unblurred layer at the glyph size, and it is the one that
+      // paints. A blurred glyph, or a glyph of another size, fails here.
       expect(painting.length, 1, reason: 'exactly one unblurred layer paints');
       expect(
         painting.single.size,
         FounderGlassNav.glyphSize,
         reason: 'the layer that paints is the size we think it is',
+      );
+      // One unblurred ring, larger than the glyph. Removing it, blurring it or
+      // resizing it fails here.
+      expect(rings.length, 1, reason: 'one reverse-tone ring');
+      expect(
+        rings.single.size,
+        FounderGlassNav.glyphSize + 2.2,
+        reason: 'the ring sits 0.75dp proud of the glyph on each side',
       );
       expect(tester.takeException(), isNull);
       await expectLater(

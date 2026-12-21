@@ -319,14 +319,15 @@ void main() {
           expect(iconRect.top, greaterThanOrEqualTo(0), reason: id);
           expect(iconRect.bottom, lessThanOrEqualTo(568), reason: id);
         }
-        // The selected glyph is painted in three layers (wide glow, tight
-        // glow, glyph), so the icon count is scoped to the destination.
+        // The selected glyph is painted in four layers (wide glow, tight glow,
+        // reverse-tone ring, glyph), so the icon count is scoped to the
+        // destination.
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('founder-nav-home')),
             matching: find.byIcon(Icons.home_rounded),
           ),
-          findsNWidgets(3),
+          findsNWidgets(4),
         );
         expect(find.textContaining('115'), findsOneWidget);
         await tester.scrollUntilVisible(

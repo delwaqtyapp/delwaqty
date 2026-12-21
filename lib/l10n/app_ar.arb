@@ -1248,6 +1248,7 @@
   "servicesClosedNow": "مغلق الآن",
   "servicesDirections": "اتجاهات",
   "servicesCall": "اتصال",
+  "servicesCallWithNumber": "اتصال · {number}",
   "servicesPharmacyPhoneNote": "الأسعار والطلب مع الصيدلية بالتليفون",
   "servicesMapNote": "الخريطة في كارت الصيدلية بس. الباقي دبوس وعنوان – أقل بيانات على تليفون ضعيف.",
   "allServices": "كل الخدمات",

@@ -1265,6 +1265,14 @@
   "servicesClosedNow": "Closed",
   "servicesDirections": "Directions",
   "servicesCall": "Call",
+  "servicesCallWithNumber": "Call · {number}",
+  "@servicesCallWithNumber": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
   "servicesPharmacyPhoneNote": "Prices and ordering are with the pharmacy by phone",
   "servicesMapNote": "The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.",
   "allServices": "All Services",

@@ -3897,6 +3897,11 @@ class AppLocalizationsIt extends AppLocalizations {
   String get servicesCall => 'Call';
 
   @override
+  String servicesCallWithNumber(String number) {
+    return 'Call · $number';
+  }
+
+  @override
   String get servicesPharmacyPhoneNote =>
       'Prices and ordering are with the pharmacy by phone';
 

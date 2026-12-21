@@ -3844,6 +3844,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get servicesCall => 'اتصال';
 
   @override
+  String servicesCallWithNumber(String number) {
+    return 'اتصال · $number';
+  }
+
+  @override
   String get servicesPharmacyPhoneNote =>
       'الأسعار والطلب مع الصيدلية بالتليفون';
 

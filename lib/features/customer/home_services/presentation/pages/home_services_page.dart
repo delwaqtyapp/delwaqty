@@ -197,6 +197,7 @@ class _HomeServicesPageState extends ConsumerState<HomeServicesPage> {
               closedLabel: l10n.servicesClosedNow,
               directionsLabel: l10n.servicesDirections,
               callLabel: l10n.servicesCall,
+              callWithNumber: l10n.servicesCallWithNumber,
               noteLabel: l10n.servicesPharmacyPhoneNote,
             )
           else

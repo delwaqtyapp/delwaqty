@@ -246,3 +246,37 @@ arb pharmacyLicenseOpen
 
 # Every other licence key, cleared only while a `file` target reaches it.
 arb-live ^@?(pharmacyLicense[A-Za-z0-9]+)$
+
+
+# -----------------------------------------------------------------------------
+# EXCEPTION pharmacy-services-directory
+#
+# WHAT: the customer's Services hub shows pharmacies as a directory row - a
+# name, an address, a pin, an open/closed pill, Directions, and the number to
+# call - beside ordinary service providers.
+#
+# WHY: this is the 19 Dec 2026 ruling, not a resurrection. A pharmacy is not a
+# shop type; the customer finds one here and calls it, and prices and ordering
+# stay on the phone with the pharmacy, off the platform. The card carries no
+# price, no cart, no catalogue and no order: the data source reads the narrow
+# `pharmacies_public` view (identity, address, coordinates, phone), the model
+# shape test asserts that no commerce field can appear in it, and the ordering
+# check below runs on every file in this block.
+#
+# The two locale keys are the card's own copy: the note that prices and
+# ordering are with the pharmacy by phone, and the note that the map is on the
+# pharmacy card only.
+# -----------------------------------------------------------------------------
+file lib/features/customer/home_services/data/datasources/supabase_pharmacy_data_source.dart
+file lib/features/customer/home_services/data/repositories/service_directory_repository.dart
+file lib/features/customer/home_services/domain/entities/pharmacy.dart
+file lib/features/customer/home_services/domain/entities/service_directory_entry.dart
+file lib/features/customer/home_services/presentation/pages/home_services_page.dart
+file lib/features/customer/home_services/presentation/widgets/pharmacy_card.dart
+file lib/features/customer/home_services/presentation/widgets/service_card.dart
+file test/features/customer/home_services/pharmacy_card_layout_test.dart
+file test/features/customer/home_services/pharmacy_model_shape_test.dart
+file test/features/customer/home_services/home_services_page_responsive_test.dart
+
+arb servicesPharmacyPhoneNote
+arb servicesMapNote

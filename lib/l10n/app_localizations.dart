@@ -7422,6 +7422,12 @@ abstract class AppLocalizations {
   /// **'Call'**
   String get servicesCall;
 
+  /// No description provided for @servicesCallWithNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Call · {number}'**
+  String servicesCallWithNumber(String number);
+
   /// No description provided for @servicesPharmacyPhoneNote.
   ///
   /// In en, this message translates to:

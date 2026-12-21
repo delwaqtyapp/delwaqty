@@ -172,7 +172,17 @@ class HomePage extends ConsumerWidget {
                     SliverToBoxAdapter(
                       child: _buildDiscoverySection(context, ref, l10n),
                     ),
-                    const SliverToBoxAdapter(child: SizedBox(height: 120)),
+                    // The floating nav is painted over the body, so the last card
+                    // has to clear the nav's height plus whatever the device
+                    // reserves at the bottom. A fixed height cannot: it is the same
+                    // number on a phone with a home indicator and one without, and
+                    // the harness renders at inset 0 so no golden can see the
+                    // difference.
+                    SliverToBoxAdapter(
+                      child: SizedBox(
+                        height: 120 + MediaQuery.paddingOf(context).bottom,
+                      ),
+                    ),
                   ],
                 ),
               ),

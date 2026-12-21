@@ -98,10 +98,12 @@ void main() {
     await _pump(tester);
     final barTop = tester.getTopLeft(find.byType(FounderGlassNav)).dy;
     for (final id in _ids) {
-      final icon = find.descendant(
-        of: find.byKey(ValueKey('founder-nav-$id')),
-        matching: find.byType(Icon),
-      );
+      final icon = find
+          .descendant(
+            of: find.byKey(ValueKey('founder-nav-$id')),
+            matching: find.byType(Icon),
+          )
+          .last;
       final size = tester.getSize(icon);
       final top = tester.getTopLeft(icon).dy - barTop;
       final bottom = 64 - (top + size.height);

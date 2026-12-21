@@ -589,7 +589,7 @@ void main() {
       );
       expect(nav.top - pill.bottom, 12);
       final shellBody = tester.getRect(find.byType(StatefulNavigationShell));
-      expect(shellBody.bottom, lessThanOrEqualTo(pill.top));
+      expect(shellBody.bottom, greaterThan(nav.top));
       expect(find.text('كشري أبو طارق'), findsOneWidget);
       // Founder floating icon row: four icon destinations, no text labels.
       expect(find.byType(FounderGlassNav), findsOneWidget);
@@ -631,8 +631,23 @@ void main() {
       );
       expect(nav.top - pill.bottom, 12);
       final shellBody = tester.getRect(find.byType(StatefulNavigationShell));
-      expect(shellBody.bottom, lessThanOrEqualTo(pill.top));
-      expect(find.byIcon(Icons.home_rounded), findsOneWidget);
+      expect(shellBody.bottom, greaterThan(nav.top));
+      final homeDestination = find.byKey(const ValueKey('founder-nav-home'));
+      for (final size in const [24.0, 26.0]) {
+        expect(
+          find.descendant(
+            of: homeDestination,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Icon &&
+                  widget.icon == Icons.home_rounded &&
+                  widget.size == size,
+            ),
+          ),
+          findsOneWidget,
+          reason: 'home glyph layer at $size dp',
+        );
+      }
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byKey(const ValueKey('capture')),
@@ -684,5 +699,48 @@ void main() {
       );
       await _teardown(tester);
     });
+  }
+
+  for (final bottomInset in [0.0, 34.0]) {
+    testWidgets(
+      'home last card clears the bottom nav at ${bottomInset.toInt()}dp inset',
+      (tester) async {
+        setGoldenViewport(tester, size: const Size(320, 568));
+        tester.view.padding = FakeViewPadding(bottom: bottomInset);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(_homeApp(dark: false));
+        await _settle(tester, dark: false);
+
+        final lastCard = find.byType(PremiumMerchantCard).last;
+        expect(find.byType(PremiumMerchantCard), findsWidgets);
+        final homeScroll = find
+            .descendant(
+              of: find.byType(CustomScrollView).first,
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final position = tester.state<ScrollableState>(homeScroll).position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pump();
+
+        final navRect = tester.getRect(find.byType(FounderGlassNav));
+        final lastCardRect = tester.getRect(lastCard);
+        expect(
+          lastCardRect.bottom,
+          lessThanOrEqualTo(navRect.top),
+          reason:
+              'last home card intersects the bottom nav at a $bottomInset dp bottom inset',
+        );
+        final requiredInsetClearance = bottomInset;
+        expect(
+          lastCardRect.bottom,
+          lessThanOrEqualTo(navRect.top - requiredInsetClearance),
+          reason:
+              'last home card does not clear the bottom nav by the $bottomInset dp system inset',
+        );
+        expect(tester.takeException(), isNull);
+        await _teardown(tester);
+      },
+    );
   }
 }

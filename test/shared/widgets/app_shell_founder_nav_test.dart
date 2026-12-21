@@ -301,27 +301,36 @@ void main() {
         final shellScaffold = find
             .ancestor(of: navWidget, matching: find.byType(Scaffold))
             .first;
-        expect(tester.widget<Scaffold>(shellScaffold).extendBody, isFalse);
+        expect(tester.widget<Scaffold>(shellScaffold).extendBody, isTrue);
         final pill = tester.getRect(
           find.byKey(const ValueKey('cart-floating-pill')),
         );
         expect(nav.height, 64);
         expect(nav.top - pill.bottom, 12);
         final shellBody = tester.getRect(find.byType(StatefulNavigationShell));
-        expect(shellBody.bottom, lessThanOrEqualTo(pill.top));
+        expect(shellBody.bottom, greaterThan(nav.top));
         for (final id in _destinations) {
           final destination = find.byKey(ValueKey('founder-nav-$id'));
           expect(destination, findsOneWidget);
-          final icon = find.descendant(
-            of: destination,
-            matching: find.byType(Icon),
-          );
+          final icon = find
+              .descendant(of: destination, matching: find.byType(Icon))
+              .first;
           final iconRect = tester.getRect(icon);
           expect(iconRect.top, greaterThanOrEqualTo(0), reason: id);
           expect(iconRect.bottom, lessThanOrEqualTo(568), reason: id);
         }
-        expect(find.byIcon(Icons.home_rounded), findsOneWidget);
+        expect(find.byIcon(Icons.home_rounded), findsNWidgets(2));
         expect(find.textContaining('115'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('row 99'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.getRect(find.text('row 99')).bottom,
+          lessThanOrEqualTo(pill.top),
+        );
         expect(
           find.descendant(
             of: find.byType(FounderGlassNav),

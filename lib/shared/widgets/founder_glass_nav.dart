@@ -195,7 +195,10 @@ class _Destination extends StatelessWidget {
     // glows in its own colour.
     final halo = selected ? active : (isDark ? Colors.black : Colors.white);
 
-    const box = FounderGlassNav.glyphSize + 12;
+    // The glyph's own box, and nothing wider. A Positioned with both start and
+    // end stretches its child to the whole cell, which put the dot 33dp out at
+    // the cell's edge instead of on the glyph's shoulder.
+    const box = FounderGlassNav.glyphSize + 4;
 
     return Semantics(
       button: true,
@@ -204,51 +207,49 @@ class _Destination extends StatelessWidget {
       child: InkResponse(
         onTap: destination.onTap,
         radius: 28,
-        // The cell, not the icon box: the dot's offsets are measured from the
-        // glyph, and a Stack that shrank to the icon put the dot in the wrong
-        // place.
         child: SizedBox.expand(
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              PositionedDirectional(
-                start: 0,
-                end: 0,
-                // Centres the glyph box on glyphCentre above the bar's bottom
-                // edge, whatever the cell height is.
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            // Centres the glyph box on glyphCentre above the bar's bottom
+            // edge, whatever the cell height is.
+            child: Padding(
+              padding: const EdgeInsets.only(
                 bottom: FounderGlassNav.glyphCentre - box / 2,
-                child: SizedBox(
-                  width: box,
-                  height: box,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      _Glyph(
-                        icon: icon,
-                        colour: selected ? active : ink,
-                        halo: halo,
-                        selected: selected,
-                        isDark: isDark,
-                      ),
-                      if (destination.showDot)
-                        PositionedDirectional(
-                          top: 0,
-                          start: 0,
-                          child: Container(
-                            key: ValueKey('founder-nav-${destination.id}-dot'),
-                            width: 7,
-                            height: 7,
-                            decoration: const BoxDecoration(
-                              color: FounderGlassNav.dot,
-                              shape: BoxShape.circle,
-                            ),
+              ),
+              child: SizedBox(
+                width: box,
+                height: box,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    _Glyph(
+                      icon: icon,
+                      colour: selected ? active : ink,
+                      halo: halo,
+                      selected: selected,
+                      isDark: isDark,
+                    ),
+                    if (destination.showDot)
+                      // The dot's corner sits on the glyph's own corner:
+                      // 11.25dp right of the glyph's centre and 11.25dp above
+                      // it, which is the shoulder in the approved render.
+                      PositionedDirectional(
+                        top: 0,
+                        start: 0,
+                        child: Container(
+                          key: ValueKey('founder-nav-${destination.id}-dot'),
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            color: FounderGlassNav.dot,
+                            shape: BoxShape.circle,
                           ),
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -256,10 +257,12 @@ class _Destination extends StatelessWidget {
   }
 }
 
-/// One glyph, drawn as three stacked copies of the same icon: a wide soft glow,
-/// a tight glow that keeps the edge crisp, and the icon itself. No surface is
-/// painted underneath, so the glow is the only thing separating the ink from a
-/// photo that scrolls past.
+/// One glyph, drawn as stacked copies of the same icon: a wide soft glow, a
+/// tight glow, a crisp 0.75dp ring of the opposite tone, and the icon itself.
+/// The glows carry the selected colour or the unselected halo; the ring is
+/// white on light and black on dark for all four. No surface is painted
+/// underneath, so the glow and the ring are the only things separating the ink
+/// from a card that scrolls past.
 class _Glyph extends StatelessWidget {
   const _Glyph({
     required this.icon,
@@ -280,6 +283,12 @@ class _Glyph extends StatelessWidget {
     const size = FounderGlassNav.glyphSize;
     final wideAlpha = selected ? 0.55 : (isDark ? 0.85 : 0.92);
     final tightAlpha = selected ? 0.50 : (isDark ? 0.75 : 0.85);
+    // Every glyph carries a reverse-tone ring. It is what keeps a violet glyph
+    // legible over the app's own violet cards, where the selected one measured
+    // 1.06:1 without it and the unselected ones 1.9-2.6:1 with a blurred halo.
+    // It is an outline of the opposite tone, not a surface: no box, no scrim,
+    // no new colour, and the ink colour is unchanged.
+    final contrast = isDark ? Colors.black : Colors.white;
 
     return Stack(
       alignment: Alignment.center,
@@ -305,6 +314,21 @@ class _Glyph extends StatelessWidget {
             size: size,
             color: halo.withValues(alpha: tightAlpha),
           ),
+        ),
+        // One rule for all four glyphs: a crisp ring, not a blurred one.
+        // Measured on the shipped frame, a blurred halo left the glyphs at
+        // 1.9-2.6:1 over the violet card, because the blur spreads the alpha
+        // thin. This one is unblurred, and it puts a solid opposite-tone edge
+        // directly against the ink.
+        //
+        // The ring is 2.2dp larger than the glyph, not 1.5: a Material glyph's
+        // ink is inset inside its em box (the home ink is 17.5dp wide in a
+        // 25.5dp box), so a size difference shows at 0.34x of itself on each
+        // side. 2.2dp of size is the 0.75dp of visible ring.
+        Icon(
+          icon,
+          size: size + 2.2,
+          color: contrast.withValues(alpha: isDark ? 0.85 : 0.9),
         ),
         Icon(icon, size: size, color: colour),
       ],

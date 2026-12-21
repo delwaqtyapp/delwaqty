@@ -103,10 +103,15 @@ ORDERING_UI='Items|Item|Builder|Button|Count|Style|Entry|Anchor|Tile|Card|Sheet|
 ORDERING_LEFT='(^|[^A-Za-z0-9])'
 ORDERING_RIGHT='([^A-Za-z0-9]|$)'
 
-# Pass A: whole words, any case, plurals. `order` keeps the query builder out,
-# so .order('created_at') is a sort and not an order; the other stems have no
-# such member, so a leading dot is a separator for them.
-ORDERING_WORDS="($ORDERING_LEFT($ORDERING_MONEY|$ORDERING_AMBIGUOUS|$ORDERING_TOKENS)(s|es)?$ORDERING_RIGHT)|((^|[^A-Za-z0-9.])order(s|es)?$ORDERING_RIGHT)"
+# Pass A: whole words, any case, plurals. One shape is not money and has to be
+# exempt by name: the query builder's sort, `.order('created_at')`, where a dot
+# is followed by order and then a paren. That exemption is the call and nothing
+# wider - a bare member reference is how a Dart page holds an order
+# (`widget.order`, `this.order`, `payload.order_id`, `notification.order`), so
+# a dot alone must not exempt anything. Written without a lookahead, which ERE
+# does not have: the third alternative takes a dotted `order` only when what
+# follows is not a paren.
+ORDERING_WORDS="($ORDERING_LEFT($ORDERING_MONEY|$ORDERING_AMBIGUOUS|$ORDERING_TOKENS)(s|es)?$ORDERING_RIGHT)|((^|[^A-Za-z0-9.])order(s|es)?$ORDERING_RIGHT)|(\.order(s|es)?([^A-Za-z0-9(]|$))"
 # Pass B: camelCase continuations, case-sensitive, in two halves so the
 # ambiguous stems can be filtered by continuation. Each stem is written with a
 # first-letter case class ([Pp]rice) rather than relying on -i, because -i would
@@ -645,6 +650,12 @@ self_test() {
 
   # --- the ordering surface: the whole point of the file exceptions ---------
   local -a surfaces=(
+    "final o = widget.order;"
+    "final o = this.order;"
+    "final o = payload.order;"
+    "final o = booking.order;"
+    "final id = payload.order_id;"
+    "final o = x.order;"
     "final price = row['price'] as num;"
     "final cart = <String>[]; addToCart(item);"
     "await client.from('orders').insert(orderRow);"
@@ -704,6 +715,8 @@ self_test() {
     "PopupMenuButton<String>(itemBuilder: (c) => const []);"
     "menuItems: const [],"
     "await client.from('pharmacy_licenses').select().order('submitted_at');"
+    "final rows = await repo.orders(limit: 5);"
+    "final rows = await repo.orders();"
     "final totalCount = rows.length;"
   )
   for s in "${innocent[@]}"; do

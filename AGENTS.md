@@ -65,6 +65,17 @@ R3 and R14 both say "money/tool paths" and neither of them says what that means.
 | `lib/features/_shared/order_payments/` | client code that holds money calls |
 | `lib/features/admin/financial/` | client code that holds money calls |
 
+**Money by exact path.** One file, and it is not a prefix:
+
+| Path | Why it is money |
+| --- | --- |
+| `AGENTS.md` | the rule text this gate enforces. `tool/` is money by path, so the mechanism was protected and the rule it enforces was not: a pull request that changed only the rule text merged on one lane's GO, and the gate then enforced the rewritten rule faithfully. Found by the DB keeper on 2026-12-20 at 02:21. |
+
+`CONTRIBUTING.md` and `CLAUDE.md` are deliberately not on this list: they carry process text, and no
+checker in this tree reads them, so they are documentation rather than a rule the gate enforces.
+Adding them would make a prose edit to a root document a two-lane change, which is how a money list
+stops meaning anything.
+
 **Money by content.** Only in a file under `lib/` or `pos/`: a line that is **added or removed** and
 names one of these fifteen RPCs makes the pull request money. The scan reads `+` and `-` lines
 (`+*|-[!-]*` in `tool/merge_gate.sh`) and only files whose path starts `lib/` or `pos/`

@@ -65,13 +65,9 @@ class FinanceHero extends StatelessWidget {
           end: AlignmentDirectional.bottomEnd,
           colors: [AppColors.brandViolet, AppColors.brandPurple],
         ),
-        boxShadow: const [
-          BoxShadow(
-            color: AppColors.shadowFloat,
-            blurRadius: 18,
-            offset: Offset(0, 8),
-          ),
-        ],
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.3),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

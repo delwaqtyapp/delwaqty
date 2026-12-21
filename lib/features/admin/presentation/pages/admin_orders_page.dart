@@ -414,7 +414,6 @@ class _OrderTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       color: Colors.white,
       elevation: 0,
-      shadowColor: AppColors.shadowBrand,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppSpacing.radiusXl),

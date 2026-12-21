@@ -89,13 +89,7 @@ class WalletPage extends ConsumerWidget {
                       ],
                     ),
                     borderRadius: AppSpacing.borderRadiusCard,
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.shadowFloat,
-                        blurRadius: 16,
-                        offset: Offset(0, 8),
-                      ),
-                    ],
+                    border: Border.all(color: Colors.white24),
                   ),
                   child: Column(
                     children: [

@@ -9,9 +9,7 @@ class SidebarTheme extends ThemeExtension<SidebarTheme> {
     required this.cardGradientTop,
     required this.cardGradientBottom,
     required this.cardOpacity,
-    required this.cardBorderColor,
-    required this.cardShadowColor,
-    required this.selectedGradientStart,
+
     required this.selectedGradientEnd,
     required this.selectedIndicatorColor,
     required this.iconColor,
@@ -28,7 +26,6 @@ class SidebarTheme extends ThemeExtension<SidebarTheme> {
   final Color cardGradientBottom;
   final double cardOpacity;
   final Color cardBorderColor;
-  final Color cardShadowColor;
   final Color selectedGradientStart;
   final Color selectedGradientEnd;
   final Color selectedIndicatorColor;
@@ -49,7 +46,6 @@ class SidebarTheme extends ThemeExtension<SidebarTheme> {
     cardGradientBottom: AppColors.surfaceContainerLowDark,
     cardOpacity: 0.96,
     cardBorderColor: Colors.white.withValues(alpha: 0.08),
-    cardShadowColor: Colors.black.withValues(alpha: 0.2),
     selectedGradientStart: AppColors.brandPurple,
     selectedGradientEnd: AppColors.brandViolet,
     selectedIndicatorColor: AppColors.brandPurple,
@@ -68,7 +64,6 @@ class SidebarTheme extends ThemeExtension<SidebarTheme> {
     cardGradientBottom: AppColors.brandSoftGray,
     cardOpacity: 0.98,
     cardBorderColor: Colors.black.withValues(alpha: 0.1),
-    cardShadowColor: Colors.black.withValues(alpha: 0.03),
     selectedGradientStart: AppColors.brandPurple,
     selectedGradientEnd: AppColors.brandViolet,
     selectedIndicatorColor: AppColors.brandPurple,
@@ -88,7 +83,6 @@ class SidebarTheme extends ThemeExtension<SidebarTheme> {
     Color? cardGradientBottom,
     double? cardOpacity,
     Color? cardBorderColor,
-    Color? cardShadowColor,
     Color? selectedGradientStart,
     Color? selectedGradientEnd,
     Color? selectedIndicatorColor,
@@ -106,7 +100,6 @@ class SidebarTheme extends ThemeExtension<SidebarTheme> {
       cardGradientBottom: cardGradientBottom ?? this.cardGradientBottom,
       cardOpacity: cardOpacity ?? this.cardOpacity,
       cardBorderColor: cardBorderColor ?? this.cardBorderColor,
-      cardShadowColor: cardShadowColor ?? this.cardShadowColor,
       selectedGradientStart:
           selectedGradientStart ?? this.selectedGradientStart,
       selectedGradientEnd: selectedGradientEnd ?? this.selectedGradientEnd,
@@ -139,7 +132,6 @@ class SidebarTheme extends ThemeExtension<SidebarTheme> {
       )!,
       cardOpacity: lerpDouble(cardOpacity, other.cardOpacity, t)!,
       cardBorderColor: Color.lerp(cardBorderColor, other.cardBorderColor, t)!,
-      cardShadowColor: Color.lerp(cardShadowColor, other.cardShadowColor, t)!,
       selectedGradientStart: Color.lerp(
         selectedGradientStart,
         other.selectedGradientStart,

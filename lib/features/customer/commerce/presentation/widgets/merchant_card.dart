@@ -177,7 +177,6 @@ class MerchantCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       elevation: 0,
       color: HomeGlass.premiumCardSurface(dark),
-      shadowColor: AppColors.brandPurple.withValues(alpha: 0.22),
       shape: RoundedRectangleBorder(
         borderRadius: AppSpacing.borderRadiusXxl,
         side: BorderSide(color: HomeGlass.premiumCardBorder(dark)),

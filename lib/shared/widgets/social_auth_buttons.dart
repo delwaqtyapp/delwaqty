@@ -97,9 +97,11 @@ class _SocialButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: Colors.white,
-      borderRadius: AppSpacing.borderRadiusLg,
-      elevation: 2,
-      shadowColor: Colors.black26,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppSpacing.borderRadiusLg,
+        side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+      ),
+      elevation: 0,
       child: InkWell(
         onTap: onPressed,
         borderRadius: AppSpacing.borderRadiusLg,

@@ -378,6 +378,9 @@ class AuthTitle extends StatelessWidget {
             gradient: const LinearGradient(
               colors: [AuthKit.gradientEnd, AppColors.brandPurple],
             ),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.3),
+            ),
           ),
         ),
       ],
@@ -421,78 +424,66 @@ class AuthField extends StatelessWidget {
   Widget build(BuildContext context) {
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(AuthKit.fieldRadius),
-      borderSide: BorderSide.none,
+      borderSide: BorderSide(color: AppColors.borderSubtle),
     );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AuthKit.fieldRadius),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x1F5B3DF0),
-            blurRadius: 18,
-            offset: Offset(0, 6),
-          ),
-        ],
+    return TextFormField(
+      controller: controller,
+      obscureText: obscure,
+      keyboardType: keyboardType,
+      validator: validator,
+      focusNode: focusNode,
+      textInputAction: textInputAction,
+      onFieldSubmitted: onSubmitted,
+      autofillHints: autofillHints,
+      textDirection: ltr ? TextDirection.ltr : null,
+      style: const TextStyle(
+        color: AuthKit.ink,
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
       ),
-      child: TextFormField(
-        controller: controller,
-        obscureText: obscure,
-        keyboardType: keyboardType,
-        validator: validator,
-        focusNode: focusNode,
-        textInputAction: textInputAction,
-        onFieldSubmitted: onSubmitted,
-        autofillHints: autofillHints,
-        textDirection: ltr ? TextDirection.ltr : null,
-        style: const TextStyle(
-          color: AuthKit.ink,
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
+      decoration: InputDecoration(
+        hintText: hint,
+        hintMaxLines: 1,
+        hintStyle: const TextStyle(
+          color: AuthKit.hint,
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
         ),
-        decoration: InputDecoration(
-          hintText: hint,
-          hintMaxLines: 1,
-          hintStyle: const TextStyle(
-            color: AuthKit.hint,
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-          ),
-          prefixIcon: Icon(icon, color: AppColors.brandPurpleDeep, size: 24),
-          suffixIcon: onToggleObscure == null
-              ? null
-              : IconButton(
-                  onPressed: onToggleObscure,
-                  icon: Icon(
-                    obscure
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                    color: AppColors.brandPurpleDeep,
-                    size: 24,
-                  ),
+        prefixIcon: Icon(icon, color: AppColors.brandPurpleDeep, size: 24),
+        suffixIcon: onToggleObscure == null
+            ? null
+            : IconButton(
+                onPressed: onToggleObscure,
+                icon: Icon(
+                  obscure
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  color: AppColors.brandPurpleDeep,
+                  size: 24,
                 ),
-          filled: true,
-          fillColor: Colors.white.withValues(alpha: 0.93),
-          border: border,
-          enabledBorder: border,
-          focusedBorder: border.copyWith(
-            borderSide: const BorderSide(
-              color: AppColors.brandPurple,
-              width: 1.6,
-            ),
+              ),
+        filled: true,
+        fillColor: Colors.white.withValues(alpha: 0.93),
+        border: border,
+        enabledBorder: border,
+        focusedBorder: border.copyWith(
+          borderSide: const BorderSide(
+            color: AppColors.brandPurple,
+            width: 1.6,
           ),
-          errorBorder: border.copyWith(
-            borderSide: BorderSide(color: Theme.of(context).colorScheme.error),
+        ),
+        errorBorder: border.copyWith(
+          borderSide: BorderSide(color: Theme.of(context).colorScheme.error),
+        ),
+        focusedErrorBorder: border.copyWith(
+          borderSide: BorderSide(
+            color: Theme.of(context).colorScheme.error,
+            width: 1.6,
           ),
-          focusedErrorBorder: border.copyWith(
-            borderSide: BorderSide(
-              color: Theme.of(context).colorScheme.error,
-              width: 1.6,
-            ),
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 18,
-            vertical: 20,
-          ),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 18,
+          vertical: 20,
         ),
       ),
     );
@@ -525,13 +516,6 @@ class AuthGradientButton extends StatelessWidget {
           gradient: const LinearGradient(
             colors: [AppColors.brandPurple, AuthKit.gradientEnd],
           ),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x405B3DF0),
-              blurRadius: 18,
-              offset: Offset(0, 8),
-            ),
-          ],
         ),
         child: Material(
           color: Colors.transparent,

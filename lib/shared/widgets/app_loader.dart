@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
-import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// A collection of reusable loader components for the Delwaqty platform.
@@ -93,7 +93,11 @@ class _FullScreenLoader extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Center(
       child: Card(
-        elevation: AppElevation.md,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppSpacing.borderRadiusCard,
+          side: BorderSide(color: AppColors.borderSubtle),
+        ),
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.xl),
           child: AppLoaderCircular(),

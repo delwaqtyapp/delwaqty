@@ -53,67 +53,60 @@ class _Popup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
+    return Material(
+      color: Colors.white.withValues(alpha: 0.96),
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x33000000),
-            blurRadius: 18,
-            offset: Offset(0, 6),
-          ),
-        ],
+        side: BorderSide(color: AppColors.borderSubtle),
       ),
-      child: Material(
-        color: Colors.white.withValues(alpha: 0.96),
-        borderRadius: BorderRadius.circular(18),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 280),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-                child: Text(
-                  l10n.savedAccountsHint,
-                  style: const TextStyle(fontSize: 12, color: AuthKit.hint),
-                ),
+      clipBehavior: Clip.antiAlias,
+      elevation: 0,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 280),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+              child: Text(
+                l10n.savedAccountsHint,
+                style: const TextStyle(fontSize: 12, color: AuthKit.hint),
               ),
-              for (final account in accounts)
-                ListTile(
-                  dense: true,
-                  leading: CircleAvatar(
-                    radius: 16,
-                    backgroundColor: AppColors.brandPurple.withValues(
-                      alpha: 0.2,
-                    ),
-                    child: const Icon(
-                      Icons.person_rounded,
-                      size: 18,
-                      color: AuthKit.ink,
-                    ),
+            ),
+            for (final account in accounts)
+              ListTile(
+                dense: true,
+                leading: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: AppColors.brandPurple.withValues(
+                    alpha: 0.2,
                   ),
-                  title: Text(
-                    account.email,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textDirection: TextDirection.ltr,
-                    style: const TextStyle(fontSize: 14, color: AuthKit.ink),
+                  child: const Icon(
+                    Icons.person_rounded,
+                    size: 18,
+                    color: AuthKit.ink,
                   ),
-                  trailing: IconButton(
-                    tooltip: l10n.removeAccount,
-                    icon: const Icon(Icons.close_rounded, size: 18),
-                    onPressed: () => Navigator.pop(
-                      context,
-                      SavedAccountChoice(account, remove: true),
-                    ),
-                  ),
-                  onTap: () =>
-                      Navigator.pop(context, SavedAccountChoice(account)),
                 ),
-            ],
-          ),
+                title: Text(
+                  account.email,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textDirection: TextDirection.ltr,
+                  style: const TextStyle(fontSize: 14, color: AuthKit.ink),
+                ),
+                trailing: IconButton(
+                  tooltip: l10n.removeAccount,
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () => Navigator.pop(
+                    context,
+                    SavedAccountChoice(account, remove: true),
+                  ),
+                ),
+                onTap: () =>
+                    Navigator.pop(context, SavedAccountChoice(account)),
+              ),
+          ],
         ),
       ),
     );

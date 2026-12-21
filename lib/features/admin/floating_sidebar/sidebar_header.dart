@@ -57,13 +57,9 @@ class SidebarHeader extends StatelessWidget {
                         end: AlignmentDirectional.bottomEnd,
                       ),
                       borderRadius: BorderRadius.circular(14),
-                      boxShadow: [
-                        BoxShadow(
-                          color: cs.primary.withValues(alpha: 0.3),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.3),
+                      ),
                     ),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(14),

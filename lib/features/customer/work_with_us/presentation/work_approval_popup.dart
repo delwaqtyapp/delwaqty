@@ -151,13 +151,6 @@ Future<void> _showCelebration(
                       colors: [Color(0xFFFFFFFF), Color(0xFFEFE7FF)],
                     ),
                     border: Border.all(color: Colors.white, width: 1.5),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x665B3DF0),
-                        blurRadius: 40,
-                        offset: Offset(0, 16),
-                      ),
-                    ],
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -349,13 +342,9 @@ class _CheckBadge extends StatelessWidget {
     return DecoratedBox(
       decoration: const BoxDecoration(
         shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x55000000),
-            blurRadius: 10,
-            offset: Offset(0, 3),
-          ),
-        ],
+        border: Border.fromBorderSide(
+          BorderSide(color: AppColors.brandLavender, width: 2),
+        ),
       ),
       child: Image.asset(
         kCelebrationBadgeAsset,

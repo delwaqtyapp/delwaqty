@@ -289,7 +289,12 @@ class _DraggableTile extends StatelessWidget {
           data: index,
           feedback: Material(
             color: Colors.transparent,
-            elevation: 8,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              side: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
             child: Transform.rotate(
               angle: -0.07,
               child: SizedBox(width: size, height: size, child: child),

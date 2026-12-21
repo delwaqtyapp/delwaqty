@@ -162,13 +162,10 @@ class _DeviceUnlockPageState extends ConsumerState<DeviceUnlockPage> {
                       gradient: const LinearGradient(
                         colors: [Color(0xFF7A5CFF), Color(0xFF2DD4BF)],
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF7A5CFF).withValues(alpha: 0.3),
-                          blurRadius: 30,
-                          spreadRadius: 4,
-                        ),
-                      ],
+                      border: Border.all(
+                        color: const Color(0xFFC4B5FD),
+                        width: 1.5,
+                      ),
                     ),
                     child: const Icon(
                       Icons.lock_open_rounded,
@@ -234,15 +231,7 @@ class _DeviceUnlockPageState extends ConsumerState<DeviceUnlockPage> {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF7A5CFF)
-                                .withValues(alpha: 0.25),
-                            blurRadius: 18,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
-                      ),
+                      border: Border.all(color: const Color(0xFFC4B5FD), width: 1.5),),
                       child: _isAuthenticating
                           ? const CircularProgressIndicator(
                               strokeWidth: 2,

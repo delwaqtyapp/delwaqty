@@ -43,8 +43,13 @@ class CartFloatingPill extends ConsumerWidget {
               label: l10n.viewCart,
               child: Material(
                 color: cs.primary,
-                borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
-                elevation: 6,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+                  side: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.32),
+                  ),
+                ),
+                elevation: 0,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
                   onTap: () => context.push('/market/cart'),

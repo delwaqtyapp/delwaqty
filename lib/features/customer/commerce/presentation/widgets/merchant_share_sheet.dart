@@ -84,15 +84,6 @@ class MerchantShareSheet extends StatelessWidget {
                           ? Colors.white.withValues(alpha: 0.14)
                           : Colors.black.withValues(alpha: 0.06),
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: cs.primary.withValues(
-                          alpha: isDark ? 0.45 : 0.22,
-                        ),
-                        blurRadius: 40,
-                        offset: const Offset(0, 16),
-                      ),
-                    ],
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,

@@ -73,12 +73,6 @@ abstract final class AppColors {
   /// End color for softer / larger brand gradients.
   static const Color brandGradientEndSoft = Color(0xFFA78BFA);
 
-  /// Premium soft shadow tint — `0 10 35 rgba(98,65,200,.10)`.
-  static const Color shadowBrand = Color(0x1A6241C8);
-
-  /// Dark premium shadow tint for floating surfaces.
-  static const Color shadowFloat = Color(0x1F3B1DB0);
-
   /// Cyan accent for gradients and highlights.
   static const Color brandCyan = Color(0xFF06B6D4);
 

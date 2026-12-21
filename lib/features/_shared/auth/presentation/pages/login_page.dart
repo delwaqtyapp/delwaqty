@@ -951,13 +951,9 @@ class _BiometricIconButton extends StatelessWidget {
               end: Alignment.bottomLeft,
               colors: [AppColors.brandViolet, AppColors.brandPurpleDeep],
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Color(0x405B3DF0),
-                blurRadius: 14,
-                offset: Offset(0, 6),
-              ),
-            ],
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.35),
+            ),
           ),
           child: const Icon(
             Icons.fingerprint_rounded,

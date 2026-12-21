@@ -393,10 +393,7 @@ class _OrderCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Card(
-        elevation: isPending ? 2 : null,
-        shadowColor: isPending
-            ? AppColors.warningLight.withValues(alpha: 0.35)
-            : null,
+        elevation: 0,
         shape: isPending
             ? RoundedRectangleBorder(
                 borderRadius: AppSpacing.borderRadiusCard,

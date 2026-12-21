@@ -167,13 +167,29 @@ void main() {
       _expectBadgeContrast(tester, l10n.active);
       _expectBadgeContrast(tester, l10n.unverified);
       expect(find.text(l10n.customer), findsOneWidget);
-      final badgeBlock = tester.getSize(
-        find.byKey(const ValueKey('member-drawer-badge-block')),
+      final badgeBlockFinder = find.byKey(
+        const ValueKey('member-drawer-badge-block'),
       );
+      final badgeBlock = tester.getSize(badgeBlockFinder);
       final textScale = MediaQuery.textScalerOf(
         tester.element(find.byType(MemberDrawer)),
       ).scale(11);
-      expect(badgeBlock.height, closeTo((textScale * 1.4 + 6) * 2 + 6, 0.01));
+      // The block is a FLOOR now, not a fixed height. badgeRowHeight is
+      // scale(11) * 1.4 + 6 - 36.8 at scale 2 - while the badge's own box there
+      // is 40.0: 34 of Cairo line box plus 6 of vertical padding. This used to
+      // assert the fixed 79.6, which pinned a slot 3.2 shorter than the badge it
+      // held, so every frame in this directory was clipping its chips. Assert
+      // the structure instead: the floor is met, and the block is exactly two
+      // rows of the badge's own height plus the 6 between them.
+      final badgeRowFloor = textScale * 1.4 + 6;
+      expect(badgeBlock.height, greaterThanOrEqualTo(badgeRowFloor * 2 + 6));
+      final badgeText = tester.getSize(
+        find.descendant(
+          of: badgeBlockFinder,
+          matching: find.text(l10n.customer),
+        ),
+      );
+      expect(badgeBlock.height, closeTo((badgeText.height + 6) * 2 + 6, 0.01));
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile(

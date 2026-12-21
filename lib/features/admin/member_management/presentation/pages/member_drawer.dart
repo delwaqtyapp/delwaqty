@@ -257,17 +257,26 @@ class _DrawerHeader extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          // Keep the badges in two single-line slots. Locale-dependent labels
-          // can wrap across rows, but their text length will not move the
-          // content below the header up or down.
-          SizedBox(
+          // Two badge slots, each a floor rather than a fixed height. A label
+          // that does not fit its slot at the current text scale takes a second
+          // line and the slot grows by that line; it is never ellipsized,
+          // because the cut lands on the word the chip exists to carry:
+          // "مسؤول مد…" is the same prefix for محافظة / مركز / قرية / دولة, and
+          // "الحساب فع…" no longer separates معطّل from موقوف or مقيّد. The price
+          // is that a member whose role label is long carries a header one line
+          // taller than one whose label is short, so the frames in
+          // test/features/admin/member_management/goldens pin both cases -
+          // member_drawer_longest_labels_* at 2x is the one that would have
+          // caught the ellipsis.
+          ConstrainedBox(
             key: const ValueKey('member-drawer-badge-block'),
-            height: badgeRowHeight * 2 + 6,
+            constraints: BoxConstraints(minHeight: badgeRowHeight * 2 + 6),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(
-                  height: badgeRowHeight,
+                ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: badgeRowHeight),
                   child: Row(
                     children: [
                       Flexible(
@@ -291,8 +300,8 @@ class _DrawerHeader extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                SizedBox(
-                  height: badgeRowHeight,
+                ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: badgeRowHeight),
                   child: Row(
                     children: [
                       Flexible(
@@ -443,8 +452,12 @@ class _Badge extends StatelessWidget {
         ),
         child: Text(
           label,
-          maxLines: 1,
-          softWrap: false,
+          // Two lines, and the row above grows to hold them: the longest
+          // registered value in each slot does not fit one 320dp line at text
+          // scale 2, and the ellipsis cut the distinguishing word rather than a
+          // tail. softWrap stays on so the break is the label's own.
+          maxLines: 2,
+          softWrap: true,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: color,

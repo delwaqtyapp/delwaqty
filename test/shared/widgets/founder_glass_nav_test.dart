@@ -129,8 +129,12 @@ void main() {
         matching: find.byType(BackdropFilter),
       ),
     );
-    expect(nav.bottom, 844 - 34);
-    expect(band.bottom, nav.bottom);
+    // The SafeArea lives inside the widget, so the widget itself still reaches
+    // the bottom of the screen and the inset is consumed within it: the bar's
+    // own bottom edge, and the band with it, stops 34dp higher.
+    expect(nav.bottom, 844);
+    expect(nav.height, FounderGlassNav.barHeight + 34);
+    expect(band.bottom, nav.bottom - 34);
     expect(band.height, FounderGlassNav.bandHeight);
     final icon = find
         .descendant(
@@ -139,7 +143,7 @@ void main() {
         )
         .last;
     expect(
-      nav.bottom - tester.getRect(icon).center.dy,
+      band.bottom - tester.getRect(icon).center.dy,
       closeTo(FounderGlassNav.glyphCentre, 0.01),
     );
   });
@@ -173,22 +177,35 @@ void main() {
   testWidgets('no glyph carries a painted box behind it', (tester) async {
     await _pump(tester);
     for (final id in _ids) {
+      final destination = find.byKey(ValueKey('founder-nav-$id'));
+      // A Container paints its decoration through a DecoratedBox, so the dot is
+      // one of each. Everything decorated inside a destination has to be the
+      // dot itself: nothing else may be painted behind a glyph.
       final decorated = find.descendant(
-        of: find.byKey(ValueKey('founder-nav-$id')),
-        matching: find.byWidgetPredicate(
-          (widget) =>
-              widget is DecoratedBox ||
-              widget is Container ||
-              widget is Material ||
-              widget is Card,
-        ),
+        of: destination,
+        matching: find.byType(DecoratedBox),
       );
-      // The orders destination carries its dot Container; the others carry
-      // nothing at all behind the glyph.
+      final dot = find.byKey(ValueKey('founder-nav-$id-dot'));
+      final dotDecorated = dot.evaluate().isEmpty
+          ? 0
+          : find
+                .descendant(of: dot, matching: find.byType(DecoratedBox))
+                .evaluate()
+                .length;
       expect(
         decorated.evaluate().length,
-        id == 'orders' ? 1 : 0,
-        reason: '$id has no surface behind the glyph',
+        dotDecorated,
+        reason: '$id: only the dot may paint, never the glyph',
+      );
+      expect(
+        find.descendant(of: destination, matching: find.byType(Material)),
+        findsNothing,
+        reason: '$id: no Material behind the glyph',
+      );
+      expect(
+        find.descendant(of: destination, matching: find.byType(Card)),
+        findsNothing,
+        reason: '$id: no Card behind the glyph',
       );
     }
   });

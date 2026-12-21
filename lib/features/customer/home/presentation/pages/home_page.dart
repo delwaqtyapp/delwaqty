@@ -18,6 +18,7 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/pressable_scale.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
+import 'package:delwaqty/shared/widgets/founder_glass_nav.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -180,7 +181,9 @@ class HomePage extends ConsumerWidget {
                     // difference.
                     SliverToBoxAdapter(
                       child: SizedBox(
-                        height: 120 + MediaQuery.paddingOf(context).bottom,
+                        height:
+                            kCustomerNavClearance +
+                            MediaQuery.paddingOf(context).bottom,
                       ),
                     ),
                   ],

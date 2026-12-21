@@ -319,7 +319,16 @@ void main() {
           expect(iconRect.top, greaterThanOrEqualTo(0), reason: id);
           expect(iconRect.bottom, lessThanOrEqualTo(568), reason: id);
         }
-        expect(find.byIcon(Icons.home_rounded), findsNWidgets(2));
+        // The selected glyph is painted in four layers (wide glow, tight glow,
+        // reverse-tone ring, glyph), so the icon count is scoped to the
+        // destination.
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('founder-nav-home')),
+            matching: find.byIcon(Icons.home_rounded),
+          ),
+          findsNWidgets(4),
+        );
         expect(find.textContaining('115'), findsOneWidget);
         await tester.scrollUntilVisible(
           find.text('row 99'),
@@ -331,12 +340,14 @@ void main() {
           tester.getRect(find.text('row 99')).bottom,
           lessThanOrEqualTo(pill.top),
         );
+        // The bar's one painted surface is the feathered band, and it sits
+        // inside the SafeArea with the glyphs.
         expect(
           find.descendant(
             of: find.byType(FounderGlassNav),
             matching: find.byType(BackdropFilter),
           ),
-          findsNothing,
+          findsOneWidget,
         );
         expect(tester.takeException(), isNull);
         await expectLater(

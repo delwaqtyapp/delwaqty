@@ -10,6 +10,7 @@ import 'package:delwaqty/features/admin/sanctions/presentation/sanctions_provide
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/features/_shared/admin_registered_value_labels.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 
 class MemberDetailPage extends ConsumerWidget {
@@ -354,15 +355,11 @@ class _MemberProfileBody extends ConsumerWidget {
     );
   }
 
-  String _accountStatusLabel(AppLocalizations l10n, String key) {
-    return switch (key) {
-      'active' => l10n.active,
-      'suspended' => l10n.suspended,
-      'restricted' => l10n.restrictAccount,
-      'banned' => l10n.permanentBan,
-      _ => key,
-    };
-  }
+  String _accountStatusLabel(AppLocalizations l10n, String key) =>
+      AdminRegisteredValueLabels.label(
+        AdminRegisteredValueLabels.accountStatuses(l10n),
+        key,
+      );
 }
 
 class _InfoCard extends StatelessWidget {

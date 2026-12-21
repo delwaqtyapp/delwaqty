@@ -62,6 +62,12 @@
 -- that rule itself - with the pgTAP suite asserting that whichever create_order body is
 -- installed still enforces the same window, so the copy cannot drift unnoticed.
 --
+-- WHY THIS FILE DECLARES 1383. It pins the post-1383 body of the combined save, and 1383 is the
+-- file that grows 1014's body into it - so it cannot apply before 1383 has run. The returns-gap
+-- job holds 1383 out of the startup set, which is how this surfaced: without the edge, 1408
+-- applied while the body was still 1014's, and its own pre-image gate refused it. The dependency
+-- is what the file actually needs, not paperwork.
+--
 -- PINS. The two numbers below are the ones a reader checks against production when this file
 -- refuses, so they get their own lines:
 --     admin_save_merchant_delivery_policy  prosrc md5 a488e13515e329fa0c133c8799fe4fba, length 5715

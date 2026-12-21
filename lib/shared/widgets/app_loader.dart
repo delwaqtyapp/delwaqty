@@ -93,6 +93,7 @@ class _FullScreenLoader extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Center(
       child: Card(
+        // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: AppSpacing.borderRadiusCard,

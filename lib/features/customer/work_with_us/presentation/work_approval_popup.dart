@@ -128,6 +128,7 @@ Future<void> _showCelebration(
     context: context,
     builder: (ctx) => Dialog(
       backgroundColor: Colors.transparent,
+      // Dialog defaults to 6dp and surface tint; blur and a hairline replace both.
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       // The card is always light: force the light tone (dark ink).

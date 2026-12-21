@@ -60,7 +60,6 @@ class _Popup extends StatelessWidget {
         side: BorderSide(color: AppColors.borderSubtle),
       ),
       clipBehavior: Clip.antiAlias,
-      elevation: 0,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 280),
         child: ListView(

@@ -101,7 +101,6 @@ class _SocialButton extends StatelessWidget {
         borderRadius: AppSpacing.borderRadiusLg,
         side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
       ),
-      elevation: 0,
       child: InkWell(
         onTap: onPressed,
         borderRadius: AppSpacing.borderRadiusLg,

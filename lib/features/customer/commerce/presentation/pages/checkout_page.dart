@@ -665,6 +665,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                 AnimatedFadeIn(
                   delay: const Duration(milliseconds: 700),
                   child: Card(
+                    // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
                     elevation: 0,
                     color: colorScheme.brightness == Brightness.dark
                         ? AppColors.surfaceDark

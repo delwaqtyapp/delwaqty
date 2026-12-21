@@ -618,7 +618,6 @@ class AuthWhiteButton extends StatelessWidget {
     return Material(
       color: Colors.white.withValues(alpha: 0.93),
       borderRadius: BorderRadius.circular(AuthKit.fieldRadius),
-      elevation: 0,
       child: InkWell(
         onTap: onPressed,
         borderRadius: BorderRadius.circular(AuthKit.fieldRadius),

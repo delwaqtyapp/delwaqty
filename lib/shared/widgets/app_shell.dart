@@ -77,6 +77,7 @@ class AppShell extends ConsumerWidget {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
         return Dialog(
           backgroundColor: Colors.transparent,
+          // Dialog defaults to 6dp and surface tint; blur and a hairline replace both.
           elevation: 0,
           insetPadding: const EdgeInsets.symmetric(horizontal: 32),
           child: ClipRRect(

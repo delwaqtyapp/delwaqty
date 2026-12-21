@@ -148,6 +148,7 @@ class _ProviderFavoritesTab extends ConsumerWidget {
             return AnimatedFadeIn(
               delay: Duration(milliseconds: 80 * index),
               child: Card(
+                // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
                 elevation: 0,
                 margin: const EdgeInsets.only(bottom: 10),
                 child: ListTile(

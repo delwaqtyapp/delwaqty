@@ -507,7 +507,7 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
         backgroundColor: Colors.transparent,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
-          elevation: 0,
+          // AppBar defaults to a 3dp under-scroll surface tint.
           scrolledUnderElevation: 0,
           title: Text(
             l10n.onboardingTitle,

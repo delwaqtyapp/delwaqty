@@ -49,7 +49,6 @@ class CartFloatingPill extends ConsumerWidget {
                     color: Colors.white.withValues(alpha: 0.32),
                   ),
                 ),
-                elevation: 0,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
                   onTap: () => context.push('/market/cart'),

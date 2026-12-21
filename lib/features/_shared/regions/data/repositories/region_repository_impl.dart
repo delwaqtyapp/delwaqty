@@ -75,12 +75,14 @@ class RegionRepositoryImpl implements RegionRepository {
       toleranceM: toleranceM,
     );
     if (cached != null) return cached;
-    final resolved = await _dataSource.resolveRegionForPoint(
-      lat: rLat,
-      lon: rLon,
-      maxDepth: maxDepth,
-      toleranceM: toleranceM,
-    );
+    final resolved = await _dataSource
+        .resolveRegionForPoint(
+          lat: rLat,
+          lon: rLon,
+          maxDepth: maxDepth,
+          toleranceM: toleranceM,
+        )
+        .withCustomerReadTimeout();
     _spatialCache.store(
       lat: rLat,
       lon: rLon,

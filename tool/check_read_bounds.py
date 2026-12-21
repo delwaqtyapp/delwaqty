@@ -10,7 +10,9 @@ test asserts a property: with never-completing mocks, 19 seconds is no error and
 unbounded read added tomorrow, because the new site is not in the tree the test
 enumerates. This check enumerates the sites.
 
-What it does. It globs the repository impl files, finds every `await` in them, and
+What it does. It globs the repository impl files - `lib/data/repositories` and
+`lib/features/customer/**/data/repositories`, twenty-six of them - finds every
+`await` in them, and
 requires the awaited chain to end `.withCustomerReadTimeout()` with no `limit:`
 argument - or the site to be listed in tool/read_bounds_baseline.txt as
 "path:method - why it is not a read". A site that joins the population fails. A
@@ -27,9 +29,10 @@ What it cannot do, stated so nobody reads more into a pass than is there:
   argument, so `.withCustomerReadTimeout(limit: Duration(days: 1))` written
   without the named argument, or a bound applied by a helper with another name,
   is invisible here.
-* It cannot see reads outside its glob. A repository that is not a
-  `*_repository_impl.dart`, or a read made straight from a widget, is not in the
-  population at all.
+* It cannot see reads outside its glob. It reads `lib/data/repositories` and
+  `lib/features/customer/**/data/repositories`; a repository under another
+  feature tree, a file not named `*_repository_impl.dart`, or a read made
+  straight from a widget is not in the population at all.
 * It cannot see a bound whose TimeoutException is swallowed, or a bound applied
   and never awaited. That is #2038's property test, and the two guards are
   complementary: this one counts the sites, that one proves the behaviour. Neither
@@ -59,7 +62,12 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-IMPL_GLOB = 'lib/data/repositories/*_repository_impl.dart'
+IMPL_GLOBS = (
+    # The whole population, not the convenient half: a glob that read one tree and
+    # called itself "the repository impl files" was false for 31 files excluded by
+    # nothing but their path, including the reviews read this guard was written for.
+    'lib/**/*_repository_impl.dart',
+)
 BASELINE = 'tool/read_bounds_baseline.txt'
 
 BOUND = '.withCustomerReadTimeout'
@@ -161,10 +169,12 @@ def scan_file(path, rel):
 
 def scan(root, baseline_path):
     """Return (summary lines, problems)."""
-    impls = sorted(glob.glob(os.path.join(root, IMPL_GLOB)))
+    impls = sorted({path for pattern in IMPL_GLOBS
+                    for path in glob.glob(os.path.join(root, pattern),
+                                          recursive=True)})
     if not impls:
         return [], ['no %s under %s, so nothing was checked'
-                    % (IMPL_GLOB, root)]
+                    % (' or '.join(IMPL_GLOBS), root)]
     entries, problems = load_baseline(baseline_path)
     bounded = []
     unbounded = []
@@ -186,12 +196,16 @@ def scan(root, baseline_path):
                 '%s is in the baseline and no await there is unbounded: delete '
                 'the line' % key)
 
+    baselined_awaits = len([1 for site, _ in unbounded if site in entries])
+    new_awaits = len(unbounded) - baselined_awaits
     summary = [
-        'READ BOUNDS: %d await sites in %d repository impl files'
+        'READ BOUNDS: %d await occurrences in %d repository impl files'
         % (len(bounded) + len(unbounded), len(impls)),
-        'BOUND: %d' % len(bounded),
-        'BASELINED: %d' % len(sites),
-        'UNBOUNDED: %d' % (len(sites) - len([s for s in sites if s in entries])),
+        'BOUND: %d await occurrences' % len(bounded),
+        'BASELINED: %d await occurrences at %d sites'
+        % (baselined_awaits, len([s for s in sites if s in entries])),
+        'UNBOUNDED: %d await occurrences at %d sites'
+        % (new_awaits, len([s for s in sites if s not in entries])),
     ]
     for site in sorted(set(bounded)):
         summary.append('BOUND     %s' % site)
@@ -318,7 +332,8 @@ def main(argv):
           'that is not')
     print('this reads text, not types: a read through a local variable is flagged '
           'rather than missed, an explicit limit is the only thing it rejects, and '
-          'reads outside %s are not in the population' % IMPL_GLOB)
+          'reads outside %s are not in the population'
+          % ' or '.join(IMPL_GLOBS))
     return 0
 
 

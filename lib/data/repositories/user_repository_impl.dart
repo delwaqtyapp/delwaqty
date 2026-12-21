@@ -54,6 +54,11 @@ class UserRepositoryImpl implements UserRepository {
       }
     } on AuthException {
       rethrow;
+    } on TimeoutException {
+      // The inner rethrow lands here. Without this the outer catch turns the
+      // timeout into a ServerException and the screen reads "something went
+      // wrong on our side" for a connection that never answered.
+      rethrow;
     } catch (e) {
       _logger.e('Failed to get current user', e);
       throw ServerException(message: e.toString());
@@ -82,6 +87,8 @@ class UserRepositoryImpl implements UserRepository {
         }
         rethrow;
       }
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       _logger.e('Failed to get user by id: $id', e);
       throw ServerException(message: e.toString());

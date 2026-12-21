@@ -173,6 +173,16 @@ void main() {
         );
       }
 
+      // A frame full of Ahem boxes is a picture of a broken screen, and a
+      // golden comparison cannot tell it from a correct one. The role pills in
+      // this frame were boxes the first time it was cut, because their label
+      // style carried no family; this assertion is what fails for that, and it
+      // is why the frame is evidence rather than decoration.
+      expectEveryGlyphHasALoadedFont(
+        tester,
+        loadedFamilies: const {'Cairo', 'MaterialIcons'},
+      );
+
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile(

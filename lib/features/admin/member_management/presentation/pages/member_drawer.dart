@@ -3625,7 +3625,18 @@ class MemberAdminRoleAndPermissionsSectionState
                   ),
                   selected: selected,
                   selectedColor: const Color(0xFF5B3DF0),
+                  // The label style is merged from chipTheme.labelStyle, which
+                  // is built from AppTextStyles.labelLarge - a const style with
+                  // no family - so without this the label resolves to the engine
+                  // default and these pills render in the platform font while
+                  // everything around them is the app's. In the golden harness
+                  // that default is Ahem, so the pills came out as boxes the
+                  // first time a frame contained them.
                   labelStyle: TextStyle(
+                    fontFamily: Theme.of(context)
+                        .textTheme
+                        .labelLarge
+                        ?.fontFamily,
                     fontSize: 12,
                     color: selected ? Colors.white : cs.onSurface,
                     fontWeight: selected ? FontWeight.bold : FontWeight.w500,

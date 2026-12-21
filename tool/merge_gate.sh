@@ -1096,6 +1096,13 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
   return "$bad"
 }
 
+# The mutation driver's own check: did THIS case go red in the child's output? The suite prints
+# "FAIL  <name> <description>", so the trailing space is load-bearing. Without it `^FAIL  zo` is a
+# prefix match and `FAIL  zob ...` satisfies it: on 2026-12-21 the driver printed "OK: case zo went
+# red" for a case that printed PASS, called every rule held, and exited 0. Exact name or nothing.
+# zmut tests this, so tidying the quote marks goes red instead of quietly widening the check.
+red_for() { grep -q "^FAIL  $2 " <<<"$1"; }
+
 self_test() {
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
@@ -1850,6 +1857,32 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zm2 an empty --mutant= was accepted as the baseline (exit $zm2rc)"
   fi
+  # zm3-zm4: the other half of the mutant wiring. An inherited MUTANT is refused before any case
+  # runs, and the flag the driver passes reaches the rule. Both behaviours were live and correct
+  # before these cases existed - which is exactly why they are here: a rule nothing holds is true
+  # today and guaranteed by nothing.
+  zm3=$(MUTANT=no_carry bash "${BASH_SOURCE[0]}" --self-test 2>&1); zm3rc=$?
+  if [ "$zm3rc" = 2 ] && grep -qF 'MUTANT is set in the environment (MUTANT=no_carry)' <<<"$zm3" && ! grep -q '^self-test:' <<<"$zm3"; then
+    pass=$((pass+1)); echo "PASS  zm3 an inherited MUTANT is refused before a single case runs, naming the value"
+  else
+    failn=$((failn+1)); echo "FAIL  zm3 an inherited MUTANT was not refused (exit $zm3rc): $(printf '%s' "$zm3" | head -1)"
+  fi
+  zm4=$(bash "${BASH_SOURCE[0]}" --print-mutant --mutant=no_carry 2>&1); zm4rc=$?
+  if [ "$zm4rc" = 0 ] && [ "$zm4" = "no_carry" ]; then
+    pass=$((pass+1)); echo "PASS  zm4 --print-mutant prints the mutant the flag named, so the route the driver uses is testable"
+  else
+    failn=$((failn+1)); echo "FAIL  zm4 --print-mutant printed '$(printf '%s' "$zm4" | head -1)' for --mutant=no_carry (exit $zm4rc)"
+  fi
+  # zmut: the driver's assertion itself. It is one grep, so it is testable with strings, and it has
+  # to be: this is the check that reported a green case as OK. `FAIL  zob ...` must not answer for
+  # zo - that is the measured output that let no_cr_producer_strip pass with zo printing PASS.
+  if red_for "FAIL  zo the case went red" zo \
+     && ! red_for "FAIL  zob a longer case name went red" zo \
+     && ! red_for "PASS  zo the case passed" zo; then
+    pass=$((pass+1)); echo "PASS  zmut the driver's red check needs the whole case name, not a prefix"
+  else
+    failn=$((failn+1)); echo "FAIL  zmut the driver's red check matched a longer case name - a prefix match reports a green case as OK"
+  fi
   rm -rf "$tmp"
   # zc1-zc4: the workflow's fallback step. zc1 is the false failure measured on 2026-12-11 at
   # 8466a031: a superseded comment run is cancelled, its gate step has no 'success' outcome, and the
@@ -1940,7 +1973,7 @@ mutations() {
     echo "=== MUTANT $m -> $reds case(s) red"
     printf '%s\n' "$out" | grep -E '^(FAIL|self-test)'
     for want in "$@"; do
-      if grep -q "^FAIL  $want" <<<"$out"; then echo "    OK: case $want went red without the rule"
+      if red_for "$out" "$want"; then echo "    OK: case $want went red without the rule"
       else echo "    BAD: case $want stayed green without the rule - the test proves nothing"; rc=1; fi
     done
     [ "$reds" = 0 ] && { echo "    BAD: nothing went red at all"; rc=1; }

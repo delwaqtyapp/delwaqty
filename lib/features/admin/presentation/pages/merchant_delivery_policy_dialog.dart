@@ -97,6 +97,77 @@ List<String> clearedDeliveryPolicyFields({
   );
 }
 
+/// 1408: the store names in a refusal payload, in the order the server sent them.
+///
+/// Empty when the call succeeded, when the payload carries no refusal, or when the
+/// refusal is about something else. The server answers
+/// `{ok:false, code:FULFILLMENT_CHANGE_BLOCKED, blocked:[{checkout_group_id, started_at,
+/// stores:[{merchant_id, merchant_name}]}]}` when an admin tries to switch a store to
+/// shipping while a basket is mid-checkout; the names are what the admin has to see,
+/// because the point of the refusal is that he can wait a few minutes rather than that
+/// he did something wrong.
+List<String> blockedStoreNamesFrom(Object? payload) {
+  if (payload is! Map) return const [];
+  if (payload['ok'] != false) return const [];
+  if (payload['code'] != 'FULFILLMENT_CHANGE_BLOCKED') return const [];
+  final blocked = payload['blocked'];
+  if (blocked is! List) return const [];
+  final names = <String>[];
+  for (final basket in blocked) {
+    if (basket is! Map) continue;
+    final stores = basket['stores'];
+    if (stores is! List) continue;
+    for (final store in stores) {
+      if (store is! Map) continue;
+      final name = store['merchant_name'];
+      if (name is String && name.trim().isNotEmpty && !names.contains(name)) {
+        names.add(name);
+      }
+    }
+  }
+  return names;
+}
+
+/// The refusal, shown with the store names rather than as a bare failure.
+///
+/// A separate widget so it can be tested without a Supabase client: the dialog this
+/// file otherwise shows needs one, and the sentence that matters here - which stores
+/// are mid-checkout - is the content, not the plumbing.
+class FulfillmentBlockedDialog extends StatelessWidget {
+  const FulfillmentBlockedDialog({
+    super.key,
+    required this.title,
+    required this.storeNames,
+  });
+
+  final String title;
+  final List<String> storeNames;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(title),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final name in storeNames)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Text(name),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(MaterialLocalizations.of(context).okButtonLabel),
+        ),
+      ],
+    );
+  }
+}
+
 String _initial(Object? v) {
   if (v is num) {
     return v == v.roundToDouble() ? v.toInt().toString() : v.toString();
@@ -332,10 +403,30 @@ Future<void> showMerchantDeliveryPolicyDialog(
     // message below is true. (A lone p_reason is not a change; the server
     // refuses it as 'Nothing to change'.) 1014: p_clear_fields carries the
     // fields the admin blanked, because a NULL parameter means unchanged.
-    await client.rpc(
+    //
+    // 1408: the fulfillment-type refusal is a RETURNED PAYLOAD, not a thrown
+    // error, so the answer has to be read. Before this, the result was
+    // discarded and every refusal the server could return was read as success -
+    // the admin was told the delivery terms were saved when the type had not
+    // changed. That is why the defect was invisible from the screen: the screen
+    // never looked.
+    final answer = await client.rpc(
       'admin_save_merchant_delivery_policy',
       params: {'p_merchant_id': merchant['id'], ...params},
     );
+    final blockedNames = blockedStoreNamesFrom(answer);
+    if (blockedNames.isNotEmpty) {
+      if (context.mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => FulfillmentBlockedDialog(
+            title: l10n.merchantDeliveryPolicyFailed,
+            storeNames: blockedNames,
+          ),
+        );
+      }
+      return;
+    }
     if (context.mounted) {
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(content: Text(l10n.merchantDeliveryPolicySaved)),

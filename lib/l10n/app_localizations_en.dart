@@ -3852,6 +3852,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get servicesSection => 'Services';
 
   @override
+  String get servicesDirectorySubtitle => 'Services that make your day easier';
+
+  @override
+  String get servicesDirectorySearchHint => 'Search for a service...';
+
+  @override
+  String get servicesOpenNow => 'Open now';
+
+  @override
+  String get servicesClosedNow => 'Closed';
+
+  @override
+  String get servicesDirections => 'Directions';
+
+  @override
+  String get servicesCall => 'Call';
+
+  @override
+  String get servicesPharmacyPhoneNote =>
+      'Prices and ordering are with the pharmacy by phone';
+
+  @override
+  String get servicesMapNote =>
+      'The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.';
+
+  @override
   String get allServices => 'All Services';
 
   @override

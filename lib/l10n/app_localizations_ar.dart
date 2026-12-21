@@ -3826,6 +3826,32 @@ class AppLocalizationsAr extends AppLocalizations {
   String get servicesSection => 'الخدمات';
 
   @override
+  String get servicesDirectorySubtitle => 'خدمات متنوعة لتسهيل يومك';
+
+  @override
+  String get servicesDirectorySearchHint => 'ابحث عن خدمة...';
+
+  @override
+  String get servicesOpenNow => 'مفتوح الآن';
+
+  @override
+  String get servicesClosedNow => 'مغلق الآن';
+
+  @override
+  String get servicesDirections => 'اتجاهات';
+
+  @override
+  String get servicesCall => 'اتصال';
+
+  @override
+  String get servicesPharmacyPhoneNote =>
+      'الأسعار والطلب مع الصيدلية بالتليفون';
+
+  @override
+  String get servicesMapNote =>
+      'الخريطة في كارت الصيدلية بس. الباقي دبوس وعنوان – أقل بيانات على تليفون ضعيف.';
+
+  @override
   String get allServices => 'كل الخدمات';
 
   @override

@@ -1,3 +1,4 @@
+import 'package:delwaqty/core/net/read_timeout.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/geo_entity.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/spatial_resolution.dart';

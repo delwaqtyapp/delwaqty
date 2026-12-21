@@ -637,8 +637,8 @@ void main() {
       // glow, and the glyph itself - and only the last one is drawn unblurred.
       // What this guard is for has not changed: the layer that actually paints
       // has to be the size we think it is, not just some layer. The two glow
-      // copies are Icon widgets under an ImageFiltered; the painting layer is
-      // the Icon whose parent is the glyph's Stack.
+      // copies sit under an ImageFiltered inside this destination; the painting
+      // layer sits directly in the glyph's Stack.
       final layers = find
           .descendant(
             of: homeDestination,
@@ -649,6 +649,21 @@ void main() {
           .evaluate()
           .toList();
       expect(layers.length, 3, reason: 'selected glyph layers');
+      // A glow copy is the Icon under an ImageFiltered inside this
+      // destination. The walk stops at the destination itself, so a blur
+      // further up the page can never be mistaken for the glyph's own.
+      bool sitsUnderBlur(Element element) {
+        var blurred = false;
+        element.visitAncestorElements((ancestor) {
+          if (ancestor.widget is ImageFiltered) {
+            blurred = true;
+            return false;
+          }
+          return ancestor.widget.key != const ValueKey('founder-nav-home');
+        });
+        return blurred;
+      }
+
       final painting = <Icon>[];
       final glowing = <Icon>[];
       for (final element in layers) {
@@ -658,7 +673,7 @@ void main() {
           FounderGlassNav.glyphSize,
           reason: 'every glyph layer at the approved size',
         );
-        if (element.parent?.widget is ImageFiltered) {
+        if (sitsUnderBlur(element)) {
           glowing.add(icon);
         } else {
           painting.add(icon);

@@ -183,6 +183,40 @@ BEGIN
     '5b: no installed create_order enforces the 30-minute group window 1408 copies - the constant in this file is now a guess';
 END $t$;
 
+-- 5c. the guard's CONDITION, not just its presence.
+--
+-- 5b ties this file's 30-minute constant to create_order's window. This case ties the guard
+-- itself to what it is supposed to say: the direction (delivery -> shipping, never the reverse)
+-- and the window (30 minutes, not a widened one). Presence alone would pass a later file that
+-- reinstalled these bodies with the guard call still there and its condition changed - a widened
+-- window or an inverted comparison - which is the one failure the structural postcheck cannot
+-- see. The suite runs after the whole chain, so it is the only place that failure can be caught.
+--
+-- Whitespace is normalised before matching: a reformat should not go red, only a change of
+-- meaning.
+DO $t$
+DECLARE
+  v_norm text;
+BEGIN
+  SELECT regexp_replace(p.prosrc, '\s+', ' ', 'g') INTO v_norm
+    FROM pg_proc p
+   WHERE p.oid = 'public.admin_save_merchant_delivery_policy(uuid,text,numeric,numeric,integer,text,text[])'::regprocedure;
+  ASSERT position($c$p_fulfillment_type = 'shipping' AND v_old.fulfillment_type = 'delivery'$c$ in v_norm) > 0,
+    '5c: the combined save no longer guards delivery -> shipping with the direction this file wrote';
+
+  SELECT regexp_replace(p.prosrc, '\s+', ' ', 'g') INTO v_norm
+    FROM pg_proc p
+   WHERE p.oid = 'public.admin_set_merchant_fulfillment_type(uuid,text,text)'::regprocedure;
+  ASSERT position($c$p_fulfillment_type = 'shipping' AND v_old.fulfillment_type = 'delivery'$c$ in v_norm) > 0,
+    '5c: the setter no longer guards delivery -> shipping with the direction this file wrote';
+
+  SELECT regexp_replace(p.prosrc, '\s+', ' ', 'g') INTO v_norm
+    FROM pg_proc p
+   WHERE p.oid = 'public._fulfillment_open_baskets(uuid)'::regprocedure;
+  ASSERT position($c$min(o.created_at) > now() - interval '30 minutes'$c$ in v_norm) > 0,
+    '5c: the helper no longer uses the 30-minute freshness window the guard copies from create_order';
+END $t$;
+
 -- 6. the payload shape is the contract, pinned here rather than inferred from the code
 DO $t$
 BEGIN

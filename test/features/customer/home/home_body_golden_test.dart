@@ -633,21 +633,44 @@ void main() {
       final shellBody = tester.getRect(find.byType(StatefulNavigationShell));
       expect(shellBody.bottom, greaterThan(nav.top));
       final homeDestination = find.byKey(const ValueKey('founder-nav-home'));
-      for (final size in const [24.0, 26.0]) {
-        expect(
-          find.descendant(
+      // The selected glyph is painted in three copies - a wide glow, a tight
+      // glow, and the glyph itself - and only the last one is drawn unblurred.
+      // What this guard is for has not changed: the layer that actually paints
+      // has to be the size we think it is, not just some layer. The two glow
+      // copies are Icon widgets under an ImageFiltered; the painting layer is
+      // the Icon whose parent is the glyph's Stack.
+      final layers = find
+          .descendant(
             of: homeDestination,
             matching: find.byWidgetPredicate(
-              (widget) =>
-                  widget is Icon &&
-                  widget.icon == Icons.home_rounded &&
-                  widget.size == size,
+              (widget) => widget is Icon && widget.icon == Icons.home_rounded,
             ),
-          ),
-          findsOneWidget,
-          reason: 'home glyph layer at $size dp',
+          )
+          .evaluate()
+          .toList();
+      expect(layers.length, 3, reason: 'selected glyph layers');
+      final painting = <Icon>[];
+      final glowing = <Icon>[];
+      for (final element in layers) {
+        final icon = element.widget as Icon;
+        expect(
+          icon.size,
+          FounderGlassNav.glyphSize,
+          reason: 'every glyph layer at the approved size',
         );
+        if (element.parent?.widget is ImageFiltered) {
+          glowing.add(icon);
+        } else {
+          painting.add(icon);
+        }
       }
+      expect(glowing.length, 2, reason: 'wide glow and tight glow');
+      expect(painting.length, 1, reason: 'exactly one unblurred layer paints');
+      expect(
+        painting.single.size,
+        FounderGlassNav.glyphSize,
+        reason: 'the layer that paints is the size we think it is',
+      );
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byKey(const ValueKey('capture')),
@@ -744,3 +767,4 @@ void main() {
     );
   }
 }
+

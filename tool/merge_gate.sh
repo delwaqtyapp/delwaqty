@@ -1337,6 +1337,20 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   # fixture as zal2 on purpose: zal2 asks whether the lane is recognised, this one asks whether the
   # run says so.
   run_case "zal4 a producer resolved through the alias map says so in the run" 0 "$tmp/code.json" "security lane" "" "$tmp/zal2.json" "" "resolved to 'security reviewer' via alias"
+  # A HOLD written in prose. The HOLD path appends a lane without the registry check the GO path
+  # makes, so `APPROVED BY: none - Delwaqty UI acceptance keeper refusing` - the text of three real
+  # HOLDs on #2048 - stands as the lane `none delwaqty ui acceptance keeper refusing`. That lane is
+  # on no registry and no GO may name it, because a GO under it is refused as an approving lane the
+  # registry does not list. The refusal therefore stands at every head the pull request will ever
+  # have, and the request cannot pass. The prose does name a real lane, and the alias maps it there.
+  # These two cases are the pair: answered by the lane it names once aliased, and still not
+  # answerable by any other lane.
+  w "$(cmt "$(body "$head" HOLD 'none - Delwaqty UI acceptance keeper refusing' 'ci lane')" 1)" \
+    "$(cmt "$(body "$head" GO 'Delwaqty UI acceptance keeper' 'ci lane')" 2)" > "$tmp/zal5.json"
+  run_case "zal5 a HOLD whose APPROVED BY is prose is answered by the lane it names" 0 "$tmp/code.json" "CI lane" "" "$tmp/zal5.json" "" "GATE PASS"
+  w "$(cmt "$(body "$head" HOLD 'none - Delwaqty UI acceptance keeper refusing' 'ci lane')" 1)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 2)" > "$tmp/zal6.json"
+  run_case "zal6 the alias does not let another lane answer that HOLD" 2 "$tmp/code.json" "CI lane" "" "$tmp/zal6.json" "" "posted a HOLD"
   # The producer is compared as a lane, not as the string a verdict happened to use, and only GOs
   # that name the head being judged contribute one. Both were measured on a real pull request at a
   # real head: two lanes signed the same change as `ci lane` and `delwaqty CI lane`, and the gate
@@ -1864,7 +1878,7 @@ mutations() {
   # anchored to the base commit.
   mutate no_approver_registry zp zs
   mutate no_lane_canon_fold zr
-  mutate no_lane_alias zal zal2 zal4
+  mutate no_lane_alias zal zal2 zal4 zal5
   mutate no_producer_canon zq
   mutate no_union_subtract zp1 zp2
   mutate composite_approver zp5

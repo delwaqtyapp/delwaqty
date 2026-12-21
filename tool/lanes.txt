@@ -236,3 +236,14 @@ cashier order-status lane
 # is another name that can approve a change.
 [section: aliases]
 security lane = security reviewer
+# The keeper writes a refusal in prose. Its three HOLDs on #2048 carry
+# `APPROVED BY: none - Delwaqty UI acceptance keeper refusing`, which the fold turns into the lane
+# `none delwaqty ui acceptance keeper refusing` - a lane that is on no registry and that no GO can
+# ever name, because a GO under it is refused as unregistered. The HOLD path does not check the
+# registry, so the HOLD stands and the pull request can never pass: not at that head, not at any
+# later one. The text does name a real lane, and this maps the spelling onto it.
+#
+# It grants nothing. The mapped lane is `ui acceptance keeper`, which is already on the list above
+# as `Delwaqty UI acceptance keeper`; the alias makes a malformed refusal answerable, it does not
+# let a new name approve anything, and the two-lane rule still needs two lanes.
+none delwaqty ui acceptance keeper refusing = ui acceptance keeper

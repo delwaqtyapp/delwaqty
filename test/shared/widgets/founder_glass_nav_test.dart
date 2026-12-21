@@ -3,9 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // The bar's geometry, not its pixels: the goldens prove how it looks, these
-// pin the numbers the look depends on - a 64dp bar whose 24dp icons clear its
-// edges, and a tap target that is still a finger wide when the text scale is
-// doubled. The bar is shorter than it was; the target is not.
+// pin the numbers the look depends on - a 64dp slot whose glyphs are 25.5dp
+// with their centres 42dp above the bar's bottom edge, one feathered blur band
+// under them, and a tap target that is still a finger wide when the text scale
+// is doubled.
 
 const _ids = ['home', 'cart', 'orders', 'profile'];
 
@@ -39,15 +40,22 @@ List<FounderNavDestination> _destinations() => [
   ),
 ];
 
-Future<void> _pump(WidgetTester tester, {double textScale = 1}) async {
+Future<void> _pump(
+  WidgetTester tester, {
+  double textScale = 1,
+  double bottomInset = 0,
+}) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     MaterialApp(
       builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context)
-            .copyWith(textScaler: TextScaler.linear(textScale)),
+        data: MediaQuery.of(context).copyWith(
+          textScaler: TextScaler.linear(textScale),
+          padding: EdgeInsets.only(bottom: bottomInset),
+          viewPadding: EdgeInsets.only(bottom: bottomInset),
+        ),
         child: child!,
       ),
       home: Scaffold(
@@ -61,18 +69,18 @@ Future<void> _pump(WidgetTester tester, {double textScale = 1}) async {
 }
 
 void main() {
-  testWidgets('no painted bar panel surrounds the floating icons', (
-    tester,
-  ) async {
+  testWidgets('the only surface is the feathered blur band', (tester) async {
     await _pump(tester);
     final nav = find.byType(FounderGlassNav);
+    // The band is the bar's one painted surface: a BackdropFilter feathered by
+    // a ShaderMask. No card, pill, panel, border or fill sits behind an item.
     expect(
       find.descendant(of: nav, matching: find.byType(BackdropFilter)),
-      findsNothing,
+      findsOneWidget,
     );
     expect(
-      find.descendant(of: nav, matching: find.byType(ClipRect)),
-      findsNothing,
+      find.descendant(of: nav, matching: find.byType(ShaderMask)),
+      findsOneWidget,
     );
     // This fixture has one circle for the orders dot and no other Container.
     expect(
@@ -89,14 +97,61 @@ void main() {
     );
   });
 
+  testWidgets('the band is 27dp tall, feathered over its top 8dp', (
+    tester,
+  ) async {
+    await _pump(tester);
+    final nav = tester.getRect(find.byType(FounderGlassNav));
+    final band = tester.getRect(
+      find.descendant(
+        of: find.byType(FounderGlassNav),
+        matching: find.byType(BackdropFilter),
+      ),
+    );
+    expect(band.height, FounderGlassNav.bandHeight);
+    expect(band.bottom, nav.bottom);
+    expect(FounderGlassNav.bandFeather, 8);
+    expect(FounderGlassNav.bandSigma, 6);
+  });
+
+  testWidgets('with a 34dp home indicator the band moves above it', (
+    tester,
+  ) async {
+    // The defect this guards: a band pinned to the physical bottom hides behind
+    // the gesture bar on a real phone and no inset-0 golden can see it. Inside
+    // the SafeArea it rests above the indicator, behind the glyphs, where the
+    // approved frame puts it.
+    await _pump(tester, bottomInset: 34);
+    final nav = tester.getRect(find.byType(FounderGlassNav));
+    final band = tester.getRect(
+      find.descendant(
+        of: find.byType(FounderGlassNav),
+        matching: find.byType(BackdropFilter),
+      ),
+    );
+    expect(nav.bottom, 844 - 34);
+    expect(band.bottom, nav.bottom);
+    expect(band.height, FounderGlassNav.bandHeight);
+    final icon = find
+        .descendant(
+          of: find.byKey(const ValueKey('founder-nav-home')),
+          matching: find.byType(Icon),
+        )
+        .last;
+    expect(
+      nav.bottom - tester.getRect(icon).center.dy,
+      closeTo(FounderGlassNav.glyphCentre, 0.01),
+    );
+  });
+
   testWidgets('the bar is 64dp above the system inset', (tester) async {
     await _pump(tester);
     expect(tester.getSize(find.byType(FounderGlassNav)).height, 64);
   });
 
-  testWidgets('24dp icons clear both edges of the 64dp bar', (tester) async {
+  testWidgets('every glyph is 25.5dp with its centre 42dp up', (tester) async {
     await _pump(tester);
-    final barTop = tester.getTopLeft(find.byType(FounderGlassNav)).dy;
+    final nav = tester.getRect(find.byType(FounderGlassNav));
     for (final id in _ids) {
       final icon = find
           .descendant(
@@ -104,12 +159,37 @@ void main() {
             matching: find.byType(Icon),
           )
           .last;
-      final size = tester.getSize(icon);
-      final top = tester.getTopLeft(icon).dy - barTop;
-      final bottom = 64 - (top + size.height);
-      expect(size.height, 24, reason: id);
-      expect(top, greaterThanOrEqualTo(8), reason: '$id top clear');
-      expect(bottom, greaterThanOrEqualTo(8), reason: '$id bottom clear');
+      final rect = tester.getRect(icon);
+      expect(rect.width, FounderGlassNav.glyphSize, reason: id);
+      expect(rect.height, FounderGlassNav.glyphSize, reason: id);
+      expect(
+        nav.bottom - rect.center.dy,
+        closeTo(FounderGlassNav.glyphCentre, 0.01),
+        reason: '$id centre sits glyphCentre above the bar bottom',
+      );
+    }
+  });
+
+  testWidgets('no glyph carries a painted box behind it', (tester) async {
+    await _pump(tester);
+    for (final id in _ids) {
+      final decorated = find.descendant(
+        of: find.byKey(ValueKey('founder-nav-$id')),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox ||
+              widget is Container ||
+              widget is Material ||
+              widget is Card,
+        ),
+      );
+      // The orders destination carries its dot Container; the others carry
+      // nothing at all behind the glyph.
+      expect(
+        decorated.evaluate().length,
+        id == 'orders' ? 1 : 0,
+        reason: '$id has no surface behind the glyph',
+      );
     }
   });
 

@@ -1,6 +1,8 @@
-// The customer bottom bar is a transparent row: the four icons sit on the
-// page background with no blur, fill, gradient or border. These renders use
-// saturated page content behind the row, in both themes, at 390 wide.
+// The customer bottom bar: four glyphs over a feathered band of blurred page.
+// There is no card, pill, panel or fill behind any item; the selected glyph is
+// the filled twin lit in the accent colour, the rest are outline glyphs over a
+// halo of the opposite tone. These renders use saturated page content behind
+// the row, in both themes, at 390 wide.
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/founder_glass_nav.dart';
@@ -69,8 +71,9 @@ void main() {
           child: Scaffold(
             body: Stack(
               children: [
-                // Saturated page content shows directly behind the icons;
-                // this test guards against restoring a painted nav panel.
+                // Saturated page content runs under the band and the glyphs;
+                // this test guards against restoring a painted nav panel while
+                // keeping the band honest about what it blurs.
                 ListView.builder(
                   padding: const EdgeInsets.only(bottom: 40),
                   itemCount: 12,
@@ -122,8 +125,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     if (scrolled) {
-      // Put content under the row; its colors remain visible directly behind
-      // the floating icons.
+      // Put content under the row; its colours show through the band and the
+      // selected glyph stays lit over them.
       await tester.drag(find.byType(ListView), const Offset(0, -260));
       await tester.pumpAndSettle();
     }
@@ -136,23 +139,18 @@ void main() {
       testWidgets('founder floating nav 390 $name', (tester) async {
         await pump(tester, dark: dark, scrolled: scrolled);
         final homeDestination = find.byKey(const ValueKey('founder-nav-home'));
-        for (final size in const [24.0, 26.0]) {
-          expect(
-            find.descendant(
-              of: homeDestination,
-              matching: find.byWidgetPredicate(
-                (widget) =>
-                    widget is Icon &&
-                    widget.icon == Icons.home_rounded &&
-                    widget.size == size,
-              ),
-            ),
-            findsOneWidget,
-            reason: 'home glyph layer at $size dp',
-          );
-        }
-        // expectEveryGlyphHasALoadedFont lands with the harness patch; until
-        // then the capture is checked by eye for boxes.
+        // The selected glyph is one icon painted in three layers: a wide glow,
+        // a tight glow and the glyph itself, all at the approved size.
+        final layers = find.descendant(
+          of: homeDestination,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Icon &&
+                widget.icon == Icons.home_rounded &&
+                widget.size == FounderGlassNav.glyphSize,
+          ),
+        );
+        expect(layers, findsNWidgets(3), reason: 'selected glyph layers');
         await expectLater(
           find.byKey(const ValueKey('capture')),
           matchesGoldenFile('goldens/founder_glass_nav_390_$name.png'),

@@ -1,9 +1,33 @@
-import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
-/// The customer bottom bar: four tappable icons painted directly over the
-/// page behind them. It has no background fill, blur, gradient, border or card.
-/// The transparent 64dp layout slot preserves the shell and cart-pill geometry.
+/// Clearance the customer shell reserves below a page's last sliver so content
+/// never hides behind the customer bar. The customer bar is its own surface:
+/// 64dp of glyph row plus the feathered band, resting on the system inset.
+/// Callers add the device's bottom inset on top of this number.
+///
+/// This is deliberately NOT [kFloatingNavClearance] (100). That constant is
+/// shared by nine driver and merchant call sites; the customer bar has a
+/// different height and its own resting number, so it gets its own constant
+/// and the shared one stays untouched.
+const double kCustomerNavClearance = 120;
+
+/// The customer bottom bar: four glyphs over a feathered band of blurred page.
+///
+/// There is no card, pill, panel, border or fill behind any item. What the
+/// bar paints is the band: the page behind the glyphs, blurred at sigma 6 and
+/// feathered over its top 8dp, with a light neutral veil on top of it. The
+/// selected item is not boxed and not tinted: its glyph is the filled twin,
+/// lit in the app's accent (violet on light, white on dark), with a soft glow
+/// of that same colour. The rest are outline glyphs in the app ink over a
+/// blurred halo of the opposite tone, which is what keeps them legible when a
+/// saturated photo scrolls under them.
+///
+/// Geometry comes from the reference recording as a share of the screen width,
+/// not from taste: on a 390dp screen the glyph is 25.5dp and its centre sits
+/// 42dp above the bar's bottom edge.
+///
 /// A red dot appears only when the caller sets [FounderNavDestination.showDot].
 class FounderNavDestination {
   const FounderNavDestination({
@@ -39,12 +63,7 @@ class FounderGlassNav extends StatelessWidget {
   /// is home, cart, orders, profile - the order the approved render shows.
   final List<FounderNavDestination> destinations;
 
-  /// The unselected icon opacity. These affect only icon ink; no background
-  /// is painted beneath any destination.
-  static const double lightUnselectedAlpha = 0.75;
-  static const double darkUnselectedAlpha = 0.6;
-
-  /// Height of the floating icon row above the system inset.
+  /// Height of the icon row above the system inset.
   ///
   /// 64dp, and the height of the bar is not the height of the target: the cell
   /// is 64dp tall because the bar is, and a destination is as wide as a
@@ -52,36 +71,99 @@ class FounderGlassNav extends StatelessWidget {
   /// finger needs even when the text scale changes nothing here.
   static const double barHeight = 64;
 
+  /// The feathered band, measured from the bar's bottom edge. 27dp tall, with
+  /// its top 8dp fading the blur in and a sigma of 6.
+  static const double bandHeight = 27;
+  static const double bandFeather = 8;
+  static const double bandSigma = 6;
+
+  /// The glyph box, and the distance from the bar's bottom edge to the glyph's
+  /// centre. Both are the reference recording's own numbers: 25.5dp and 42dp
+  /// on a 390dp-wide screen (6.5% and 10.7% of the width).
+  static const double glyphSize = 25.5;
+  static const double glyphCentre = 42;
+
   /// The app ink, and the same ink lifted for the dark theme.
-  static const Color lightInk = Color(0xFF1C1430);
-  static const Color darkInk = Color(0xFFF4F1FF);
+  static const Color lightInk = Color(0xFF333239);
+  static const Color darkInk = Color(0xFFD9D7DE);
+
+  /// The lit state: violet on light, white on dark. The glow is this same
+  /// colour, so the selected glyph reads as emitting rather than as a shape on
+  /// a surface.
+  static const Color lightActive = Color(0xFF5B3DF0);
+  static const Color darkActive = Color(0xFFFFFFFF);
+
   static const Color dot = Color(0xFFF04468);
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final ink = isDark ? darkInk : lightInk;
 
     return SafeArea(
       top: false,
       child: SizedBox(
         height: barHeight,
-        child: Row(
+        child: Stack(
           children: [
-            for (final d in destinations)
-              Expanded(
-                child: _Destination(
-                  key: ValueKey('founder-nav-${d.id}'),
-                  destination: d,
-                  ink: ink,
-                  unselectedAlpha: isDark
-                      ? darkUnselectedAlpha
-                      : lightUnselectedAlpha,
-                  isDark: isDark,
-                  onTap: d.onTap,
-                ),
-              ),
+            PositionedDirectional(
+              start: 0,
+              end: 0,
+              bottom: 0,
+              child: _Band(isDark: isDark),
+            ),
+            Row(
+              children: [
+                for (final d in destinations)
+                  Expanded(
+                    child: _Destination(
+                      key: ValueKey('founder-nav-${d.id}'),
+                      destination: d,
+                      isDark: isDark,
+                    ),
+                  ),
+              ],
+            ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The feathered blur band. It sits inside the bar's [SafeArea], so on a phone
+/// with a home indicator it rests above the gesture area instead of behind it,
+/// where nothing would be seen and no golden at inset 0 would catch it.
+class _Band extends StatelessWidget {
+  const _Band({required this.isDark});
+
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    // The veil is neutral in both themes: no lavender, no violet, no dark
+    // scrim. It only lifts what the blur already shows.
+    final veil = isDark
+        ? Colors.white.withValues(alpha: 0.16)
+        : Colors.white.withValues(alpha: 0.30);
+
+    return SizedBox(
+      height: FounderGlassNav.bandHeight,
+      child: ShaderMask(
+        // The mask feathers the blur itself, not just the veil. Without it the
+        // band's top edge is a hard line drawn across the page.
+        shaderCallback: (rect) => const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x00FFFFFF), Color(0xFFFFFFFF)],
+          stops: [0, FounderGlassNav.bandFeather / FounderGlassNav.bandHeight],
+        ).createShader(rect),
+        blendMode: BlendMode.dstIn,
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(
+            sigmaX: FounderGlassNav.bandSigma,
+            sigmaY: FounderGlassNav.bandSigma,
+          ),
+          child: DecoratedBox(decoration: BoxDecoration(color: veil)),
         ),
       ),
     );
@@ -92,17 +174,11 @@ class _Destination extends StatelessWidget {
   const _Destination({
     super.key,
     required this.destination,
-    required this.ink,
-    required this.unselectedAlpha,
     required this.isDark,
-    required this.onTap,
   });
 
   final FounderNavDestination destination;
-  final Color ink;
-  final double unselectedAlpha;
   final bool isDark;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -110,55 +186,130 @@ class _Destination extends StatelessWidget {
     final icon = selected
         ? (destination.selectedIcon ?? destination.icon)
         : destination.icon;
+
+    final ink = isDark ? FounderGlassNav.darkInk : FounderGlassNav.lightInk;
+    final active = isDark
+        ? FounderGlassNav.darkActive
+        : FounderGlassNav.lightActive;
+    // Unselected glyphs get a halo of the opposite tone; the selected one
+    // glows in its own colour.
+    final halo = selected
+        ? active
+        : (isDark ? Colors.black : Colors.white);
+
+    const box = FounderGlassNav.glyphSize + 12;
+
     return Semantics(
       button: true,
       selected: selected,
       label: destination.label,
       child: InkResponse(
-        onTap: onTap,
+        onTap: destination.onTap,
         radius: 28,
-        // The cell, not the icon box: the dot's offsets below are measured
-        // from the bar's top edge and the destination's leading edge, and a
-        // Stack that shrank to the icon put the dot at the bottom of the bar.
+        // The cell, not the icon box: the dot's offsets are measured from the
+        // glyph, and a Stack that shrank to the icon put the dot in the wrong
+        // place.
         child: SizedBox.expand(
           child: Stack(
             alignment: Alignment.center,
             children: [
-              // A one-dp glyph outline keeps the ink legible when a dark
-              // photo scrolls beneath it, without adding a surface to the row.
-              Icon(
-                icon,
-                size: 26,
-                color: isDark
-                    ? Colors.black.withValues(alpha: 0.8)
-                    : Colors.white.withValues(alpha: 0.9),
-              ),
-              Icon(
-                icon,
-                size: 24,
-                // Selected is the filled twin in the app ink; the rest are the
-                // outline icon in the same ink at 0.6, so "selected" reads as a
-                // solid shape and the others read as lines.
-                color: selected ? ink : ink.withValues(alpha: unselectedAlpha),
-              ),
-              if (destination.showDot)
-                PositionedDirectional(
-                  top: AppSpacing.d20,
-                  start: AppSpacing.d28,
-                  child: Container(
-                    key: ValueKey('founder-nav-${destination.id}-dot'),
-                    width: 7,
-                    height: 7,
-                    decoration: const BoxDecoration(
-                      color: FounderGlassNav.dot,
-                      shape: BoxShape.circle,
-                    ),
+              PositionedDirectional(
+                start: 0,
+                end: 0,
+                // Centres the glyph box on glyphCentre above the bar's bottom
+                // edge, whatever the cell height is.
+                bottom: FounderGlassNav.glyphCentre - box / 2,
+                child: SizedBox(
+                  width: box,
+                  height: box,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      _Glyph(
+                        icon: icon,
+                        colour: selected ? active : ink,
+                        halo: halo,
+                        selected: selected,
+                        isDark: isDark,
+                      ),
+                      if (destination.showDot)
+                        PositionedDirectional(
+                          top: 0,
+                          start: 0,
+                          child: Container(
+                            key: ValueKey('founder-nav-${destination.id}-dot'),
+                            width: 7,
+                            height: 7,
+                            decoration: const BoxDecoration(
+                              color: FounderGlassNav.dot,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
+              ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// One glyph, drawn as three stacked copies of the same icon: a wide soft glow,
+/// a tight glow that keeps the edge crisp, and the icon itself. No surface is
+/// painted underneath, so the glow is the only thing separating the ink from a
+/// photo that scrolls past.
+class _Glyph extends StatelessWidget {
+  const _Glyph({
+    required this.icon,
+    required this.colour,
+    required this.halo,
+    required this.selected,
+    required this.isDark,
+  });
+
+  final IconData icon;
+  final Color colour;
+  final Color halo;
+  final bool selected;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    const size = FounderGlassNav.glyphSize;
+    final wideAlpha = selected ? 0.55 : (isDark ? 0.85 : 0.92);
+    final tightAlpha = selected ? 0.50 : (isDark ? 0.75 : 0.85);
+
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        ImageFiltered(
+          imageFilter: ui.ImageFilter.blur(
+            sigmaX: selected ? 4 : 1.8,
+            sigmaY: selected ? 4 : 1.8,
+          ),
+          child: Icon(
+            icon,
+            size: size,
+            color: halo.withValues(alpha: wideAlpha),
+          ),
+        ),
+        ImageFiltered(
+          imageFilter: ui.ImageFilter.blur(
+            sigmaX: selected ? 1.4 : 0.8,
+            sigmaY: selected ? 1.4 : 0.8,
+          ),
+          child: Icon(
+            icon,
+            size: size,
+            color: halo.withValues(alpha: tightAlpha),
+          ),
+        ),
+        Icon(icon, size: size, color: colour),
+      ],
     );
   }
 }

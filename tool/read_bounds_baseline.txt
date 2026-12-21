@@ -1,0 +1,61 @@
+# Repository await sites that are not customer reads.
+#
+# The check fails on any await in lib/data/repositories/*_repository_impl.dart that
+# does not end .withCustomerReadTimeout(), unless its site is on a line here, and it
+# fails on a line here whose site is no longer unbounded, so this list only shrinks.
+#
+# Each line says why the site is not a read. That is a statement about the site, not
+# a promise that the read beside it is bounded: a method with a write and a read in
+# it is listed for the write, and the read in it has to carry its own bound.
+#
+# What this list is not: a place to park a read. A line that said a read is a read
+# and unbounded would be a false statement in the shape of a rule, and the check
+# prints every baselined site with its reason so a reviewer reads the claim rather
+# than the count.
+#
+# Format: path:method - why it is not a read
+#
+lib/data/repositories/auth_repository_impl.dart:_persistSignUpDocuments - signup document uploads and the profile rows that point at them, not a read
+lib/data/repositories/auth_repository_impl.dart:_savePendingSignup - writes the pending signup to the local store, no network
+lib/data/repositories/auth_repository_impl.dart:deleteAccount - deletes the account, not a read
+lib/data/repositories/auth_repository_impl.dart:flushPendingSignup - the background retry of a signup: local store writes, profile writes and uploads; its one read is the retry reading back the profile it is writing
+lib/data/repositories/auth_repository_impl.dart:refreshSession - refreshes the session, a write
+lib/data/repositories/auth_repository_impl.dart:resendEmailConfirmation - asks the server to send a mail, a write
+lib/data/repositories/auth_repository_impl.dart:resetPassword - starts a password reset, a write
+lib/data/repositories/auth_repository_impl.dart:signInWithApple - a sign-in, not a read: it writes a session
+lib/data/repositories/auth_repository_impl.dart:signInWithEmail - a sign-in, not a read: it writes a session
+lib/data/repositories/auth_repository_impl.dart:signInWithFacebook - a sign-in, not a read: it writes a session
+lib/data/repositories/auth_repository_impl.dart:signInWithGoogle - a sign-in, not a read: it writes a session
+lib/data/repositories/auth_repository_impl.dart:signInWithIdentifier - a sign-in, not a read: it writes a session
+lib/data/repositories/auth_repository_impl.dart:signInWithPhone - a sign-in, not a read: it writes a session
+lib/data/repositories/auth_repository_impl.dart:signOut - ends the session, a write
+lib/data/repositories/auth_repository_impl.dart:signUpWithEmail - creates the account and its documents, a write
+lib/data/repositories/auth_repository_impl.dart:updateBiometricEnabled - writes the biometric flag on the profile
+lib/data/repositories/auth_repository_impl.dart:verifyOTP - verifies a one-time code, which writes the session
+lib/data/repositories/category_repository_impl.dart:createCategory - creates a category, a write
+lib/data/repositories/category_repository_impl.dart:deleteCategory - deletes a category, a write
+lib/data/repositories/category_repository_impl.dart:deleteCategoryImage - deletes a stored image, a write
+lib/data/repositories/category_repository_impl.dart:updateCategory - updates a category, a write
+lib/data/repositories/category_repository_impl.dart:uploadCategoryImage - uploads an image and writes its url onto the row
+lib/data/repositories/favorite_repository_impl.dart:toggleFavorite - adds or removes a favourite, a write
+lib/data/repositories/order_repository_impl.dart:cancelOrder - cancels an order, a write
+lib/data/repositories/order_repository_impl.dart:createOrder - places an order, a write
+lib/data/repositories/profile_repository_impl.dart:reapplyVerification - submits verification documents, a write
+lib/data/repositories/profile_repository_impl.dart:setContactPhone - writes the contact phone onto the profile
+lib/data/repositories/profile_repository_impl.dart:updateDateOfBirth - writes the date of birth onto the profile
+lib/data/repositories/profile_repository_impl.dart:updateProfile - writes profile fields
+lib/data/repositories/profile_repository_impl.dart:uploadAvatar - uploads an avatar and writes its url
+lib/data/repositories/profile_repository_impl.dart:uploadDocument - uploads a document and writes its url
+lib/data/repositories/review_repository_impl.dart:deleteReview - deletes a review, a write
+lib/data/repositories/review_repository_impl.dart:submitReview - creates a review, a write
+lib/data/repositories/review_repository_impl.dart:updateReview - updates a review, a write
+lib/data/repositories/supabase_notification_repository_impl.dart:clearAll - clears the notification rows, a write
+lib/data/repositories/supabase_notification_repository_impl.dart:deactivateDeviceTokens - deactivates a device token, a write
+lib/data/repositories/supabase_notification_repository_impl.dart:deleteNotification - deletes a notification, a write
+lib/data/repositories/supabase_notification_repository_impl.dart:markAllAsRead - marks rows read, a write
+lib/data/repositories/supabase_notification_repository_impl.dart:markAsRead - marks a row read, a write
+lib/data/repositories/user_repository_impl.dart:deleteUser - deletes the profile, a write
+lib/data/repositories/user_repository_impl.dart:updateLanguage - writes the language onto the profile
+lib/data/repositories/user_repository_impl.dart:updateUser - writes user fields
+lib/data/repositories/user_repository_impl.dart:getCurrentUser - createProfile writes the profile row on first sign-in; the getProfile beside it is bounded
+lib/data/repositories/user_repository_impl.dart:getUserById - createProfile writes the profile row on first read; the getProfile beside it is bounded

@@ -92,6 +92,11 @@ TABLE = {
     # because the tree is not its input; the API is. Its own --self-test covers
     # the case where a baseline exists but records nothing.
     'tool/check_required_contexts.py': ['--baseline', '{root}/none.txt'],
+    # Reads the repository impl files and enumerates their await sites. Pointed at
+    # a tree with none of them it refuses rather than reporting every site bounded:
+    # "no lib/data/repositories/*_repository_impl.dart under <root>, so nothing was
+    # checked", exit 1.
+    'tool/check_read_bounds.py': ['--root', '{root}'],
     # Compares the staging edge-function inventory with the repository.
     # Pointed at an inventory file that is not there (in a tree with no
     # functions either) it refuses rather than passing over nothing:

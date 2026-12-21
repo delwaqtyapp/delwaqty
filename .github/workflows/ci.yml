@@ -546,6 +546,22 @@ jobs:
         run: |
           python3 tool/check_test_source_assertions.py --self-test
           python3 tool/check_test_source_assertions.py
+      - name: Every customer read carries its bound
+        # #2038 bounded twelve reads and its test asserts a property: with
+        # never-completing mocks, 19 seconds is no error and 21 seconds is the app's
+        # TimeoutException. A property test cannot see a thirteenth read added
+        # tomorrow, because it does not enumerate sites. This does.
+        #
+        # This refuses an await in lib/data/repositories/*_repository_impl.dart
+        # whose chain does not end .withCustomerReadTimeout(), unless the site is in
+        # tool/read_bounds_baseline.txt as a write, and it refuses a baseline line
+        # whose site is no longer unbounded, so the list only shrinks. It reads text
+        # and not types: a read reached through a local variable is flagged rather
+        # than missed, an explicit limit is the only bound it rejects, and reads
+        # outside its glob are not in the population. Its output says all three.
+        run: |
+          python3 tool/check_read_bounds.py --self-test
+          python3 tool/check_read_bounds.py
       - name: ARB deep check (l10n corruption classes)
         # PR #1978 merged with 54 corrupted l10n keys the earlier deep
         # checker could not see (code NO-GO 7809460864): conj-doubling,

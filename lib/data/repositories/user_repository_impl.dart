@@ -9,6 +9,7 @@ import 'package:delwaqty/data/datasources/remote/supabase_auth_data_source.dart'
 import 'package:delwaqty/data/datasources/remote/supabase_profile_data_source.dart';
 import 'package:delwaqty/core/errors/exceptions.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
+import 'package:delwaqty/core/net/read_timeout.dart';
 
 final userRepositoryImplProvider = Provider<UserRepositoryImpl>((ref) {
   return UserRepositoryImpl(
@@ -37,8 +38,12 @@ class UserRepositoryImpl implements UserRepository {
         throw const AuthException(message: 'No authenticated user');
       }
       try {
-        final model = await _profileDataSource.getProfile(supabaseUser.id);
+        final model = await _profileDataSource
+            .getProfile(supabaseUser.id)
+            .withCustomerReadTimeout();
         return model.toEntity();
+      } on TimeoutException {
+        rethrow;
       } catch (e) {
         _logger.w(
           'Profile not found in users table for authenticated user: ${supabaseUser.id}. Creating default profile...',
@@ -59,8 +64,12 @@ class UserRepositoryImpl implements UserRepository {
   Future<User> getUserById(String id) async {
     try {
       try {
-        final model = await _profileDataSource.getProfile(id);
+        final model = await _profileDataSource
+            .getProfile(id)
+            .withCustomerReadTimeout();
         return model.toEntity();
+      } on TimeoutException {
+        rethrow;
       } catch (e) {
         final supabaseUser = _authDataSource.currentSupabaseUser;
         if (supabaseUser != null && supabaseUser.id == id) {

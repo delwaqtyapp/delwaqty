@@ -130,6 +130,11 @@ class MyServiceBookingsPage extends ConsumerWidget {
           icon: Icons.error_outline,
           title: l10n.error,
           message: appErrorText(context, e),
+          actionLabel: l10n.retry,
+          onAction: () {
+            ref.invalidate(myServiceBookingsProvider);
+            ref.invalidate(myServiceReviewsProvider);
+          },
         ),
         data: (bookings) {
           if (bookings.isEmpty) {

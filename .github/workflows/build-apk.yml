@@ -41,7 +41,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  FLUTTER_VERSION: '3.50.1'
   JAVA_VERSION: '17'
   # Both ABIs, on both events. In ci.yml this expression followed the event
   # (`push` built 32-bit as well, everything else ARM64 only) because a pull request
@@ -87,9 +86,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Read the pinned Flutter version
+        id: pin
+        run: echo "version=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ steps.pin.outputs.version }}
           cache: true
       - uses: actions/setup-java@v4
         with:

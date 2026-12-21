@@ -57,6 +57,10 @@ void main() {
       '/admin/escalations',
       '/admin/withdrawal-requests',
       '/admin/approvals',
+      // Linked from the shell nav next to Merchants; the queue page
+      // is permission-gated but the route must exist for the tap to
+      // land anywhere but the error page.
+      '/admin/shop-type-requests',
     ]) {
       expect(
         registered,

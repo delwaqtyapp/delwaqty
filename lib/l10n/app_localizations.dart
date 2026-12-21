@@ -6,7 +6,12 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_ar.dart';
+import 'app_localizations_de.dart';
 import 'app_localizations_en.dart';
+import 'app_localizations_it.dart';
+import 'app_localizations_pl.dart';
+import 'app_localizations_ru.dart';
+import 'app_localizations_uk.dart';
 
 // ignore_for_file: type=lint
 
@@ -95,7 +100,12 @@ abstract class AppLocalizations {
   /// A list of this localizations delegate's supported locales.
   static const List<Locale> supportedLocales = <Locale>[
     Locale('ar'),
+    Locale('de'),
     Locale('en'),
+    Locale('it'),
+    Locale('pl'),
+    Locale('ru'),
+    Locale('uk'),
   ];
 
   /// No description provided for @noSavedAddressesMessage.
@@ -1019,7 +1029,7 @@ abstract class AppLocalizations {
   /// No description provided for @cafe.
   ///
   /// In en, this message translates to:
-  /// **'Caf�s & Drinks'**
+  /// **'Cafés & Drinks'**
   String get cafe;
 
   /// No description provided for @petShop.
@@ -1093,6 +1103,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Discover Around You'**
   String get discoverNearby;
+
+  /// No description provided for @homeHeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Delwaqty .. everything you need'**
+  String get homeHeadline;
+
+  /// No description provided for @homeHeadlineSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Restaurants • stores • services .. and more'**
+  String get homeHeadlineSub;
+
+  /// No description provided for @discoverBest.
+  ///
+  /// In en, this message translates to:
+  /// **'Discover the best'**
+  String get discoverBest;
 
   /// No description provided for @nearbySubtitle.
   ///
@@ -2810,6 +2838,12 @@ abstract class AppLocalizations {
   /// **'Delivery Zones'**
   String get deliveryZones;
 
+  /// No description provided for @deliveryAvailableFeeAtCheckout.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery is available for this store — the delivery fee and time are shown at checkout'**
+  String get deliveryAvailableFeeAtCheckout;
+
   /// No description provided for @deliversTo.
   ///
   /// In en, this message translates to:
@@ -2833,12 +2867,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'~{minutes} min'**
   String estimatedDeliveryTime(Object minutes);
-
-  /// No description provided for @noDeliveryZones.
-  ///
-  /// In en, this message translates to:
-  /// **'Delivery not available'**
-  String get noDeliveryZones;
 
   /// No description provided for @chooseOptions.
   ///
@@ -3901,6 +3929,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Top up your wallet to get started'**
   String get topUpToGetStarted;
+
+  /// No description provided for @walletNoActivity.
+  ///
+  /// In en, this message translates to:
+  /// **'Your wallet has no activity yet.'**
+  String get walletNoActivity;
 
   /// No description provided for @selectAmount.
   ///
@@ -5258,12 +5292,6 @@ abstract class AppLocalizations {
   /// **'Bonus'**
   String get bonus;
 
-  /// No description provided for @tip.
-  ///
-  /// In en, this message translates to:
-  /// **'Tip'**
-  String get tip;
-
   /// No description provided for @withdrawalType.
   ///
   /// In en, this message translates to:
@@ -6503,7 +6531,7 @@ abstract class AppLocalizations {
   /// No description provided for @typeCafe.
   ///
   /// In en, this message translates to:
-  /// **'Caf�'**
+  /// **'Café'**
   String get typeCafe;
 
   /// No description provided for @typePetShop.
@@ -6623,7 +6651,7 @@ abstract class AppLocalizations {
   /// No description provided for @tosSection4Body.
   ///
   /// In en, this message translates to:
-  /// **'When you place an order through Delwaqty, you agree to pay the total amount shown at checkout, including the item price, delivery fee, service fee, and any applicable taxes. Payments are made in cash to the delivery courier, or from your Delwaqty wallet balance. Prices may vary based on location, demand, and promotional offers. Refunds are subject to our refund policy.'**
+  /// **'When you place an order through Delwaqty, you agree to pay the total amount shown at checkout, including the item price, delivery fee, service fee, and any applicable taxes. Payments are made in cash to the delivery courier on delivery. Prices may vary based on location, demand, and promotional offers. Refunds are subject to our refund policy.'**
   String get tosSection4Body;
 
   /// No description provided for @tosSection5Title.
@@ -6779,7 +6807,7 @@ abstract class AppLocalizations {
   /// No description provided for @faqAnswer1.
   ///
   /// In en, this message translates to:
-  /// **'Simply browse restaurants or stores near you, add items to your cart, confirm your delivery address, and tap Place Order. You pay in cash to the courier on delivery, or from your Delwaqty wallet balance.'**
+  /// **'Simply browse restaurants or stores near you, add items to your cart, confirm your delivery address, and tap Place Order. You pay in cash to the courier on delivery.'**
   String get faqAnswer1;
 
   /// No description provided for @faqQuestion2.
@@ -10796,7 +10824,7 @@ abstract class AppLocalizations {
   /// **'Net earnings (recent trips)'**
   String get driverNetEarningsRecent;
 
-  /// Driver financial center: trip rows only, net of commission (excludes bonus, tips and adjustments); the total card is the honest net figure
+  /// Driver financial center: trip rows only, net of commission (excludes bonus and adjustments); the total card is the honest net figure
   ///
   /// In en, this message translates to:
   /// **'Trip earnings (net)'**
@@ -10808,7 +10836,7 @@ abstract class AppLocalizations {
   /// **'Adjustments (corrections)'**
   String get driverEarningsAdjustments;
 
-  /// Driver financial center: trip + bonus + tips + adjustments over all rows (migration 617)
+  /// Driver financial center: trip + bonus + adjustments over all rows (migration 617)
   ///
   /// In en, this message translates to:
   /// **'Total earnings'**
@@ -12709,6 +12737,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add your first category to get started'**
   String get adminCategoriesEmptyHint;
+
+  /// No description provided for @adminHomeServiceCategories.
+  ///
+  /// In en, this message translates to:
+  /// **'Home service categories'**
+  String get adminHomeServiceCategories;
+
+  /// No description provided for @adminHomeServiceCategoriesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No home service categories yet'**
+  String get adminHomeServiceCategoriesEmpty;
 
   /// No description provided for @adminVerificationsSubtitle.
   ///
@@ -14630,6 +14670,18 @@ abstract class AppLocalizations {
   /// **'Pick Exact Location on Map'**
   String get pickLocationOnMap;
 
+  /// No description provided for @exactLocationRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick your exact location on the map so the courier can find you.'**
+  String get exactLocationRequired;
+
+  /// No description provided for @pickOnMap.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick on map'**
+  String get pickOnMap;
+
   /// No description provided for @smartGpsHighPrecision.
   ///
   /// In en, this message translates to:
@@ -15368,6 +15420,12 @@ abstract class AppLocalizations {
   /// **'Top up your wallet with {amount} {currency}?'**
   String confirmTopUpMessage(String amount, String currency);
 
+  /// No description provided for @confirmWithdrawAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw {amount} {currency}?'**
+  String confirmWithdrawAmount(String amount, String currency);
+
   /// No description provided for @confirmBookingMessage.
   ///
   /// In en, this message translates to:
@@ -15662,16 +15720,22 @@ abstract class AppLocalizations {
   /// **'Review driver documents'**
   String get reviewDriverDocuments;
 
-  /// No description provided for @driverDocumentsReviewed.
+  /// No description provided for @driverDocumentsReviewedIdOnly.
   ///
   /// In en, this message translates to:
-  /// **'I reviewed both required documents'**
-  String get driverDocumentsReviewed;
+  /// **'I reviewed the national ID'**
+  String get driverDocumentsReviewedIdOnly;
+
+  /// No description provided for @driverDocumentsReviewedAll.
+  ///
+  /// In en, this message translates to:
+  /// **'I reviewed the national ID, the driving license and the vehicle registration'**
+  String get driverDocumentsReviewedAll;
 
   /// No description provided for @driverRequiredDocuments.
   ///
   /// In en, this message translates to:
-  /// **'Upload a driving license and vehicle registration before submitting. Rejected or expired documents must be replaced.'**
+  /// **'Upload your national ID before submitting. The driving license and vehicle registration are optional.'**
   String get driverRequiredDocuments;
 
   /// No description provided for @driverActiveVehicleRequired.
@@ -15679,6 +15743,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add an active vehicle before submitting your application.'**
   String get driverActiveVehicleRequired;
+
+  /// No description provided for @identityDocumentSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'National ID card'**
+  String get identityDocumentSubtitle;
+
+  /// No description provided for @documentRequiredLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Required'**
+  String get documentRequiredLabel;
+
+  /// No description provided for @documentOptionalLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional'**
+  String get documentOptionalLabel;
+
+  /// No description provided for @documentOptionalHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Not required to activate your account'**
+  String get documentOptionalHint;
+
+  /// No description provided for @documentRequiredHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Required to activate your account'**
+  String get documentRequiredHint;
+
+  /// No description provided for @documentUploadedShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Uploaded'**
+  String get documentUploadedShort;
+
+  /// No description provided for @documentNotUploadedLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Not uploaded'**
+  String get documentNotUploadedLabel;
+
+  /// No description provided for @documentsCompleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready to activate'**
+  String get documentsCompleteTitle;
+
+  /// No description provided for @onboardingMissingRequiredDocument.
+  ///
+  /// In en, this message translates to:
+  /// **'A required document is still missing. Upload it to continue.'**
+  String get onboardingMissingRequiredDocument;
+
+  /// No description provided for @onboardingDocumentsRuleUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'We could not confirm which documents are required. We will confirm when you submit.'**
+  String get onboardingDocumentsRuleUnconfirmed;
+
+  /// No description provided for @nationalIdRejectedSentence.
+  ///
+  /// In en, this message translates to:
+  /// **'Your national ID was rejected. Upload a new photo and we will review it again.'**
+  String get nationalIdRejectedSentence;
+
+  /// No description provided for @documentsCompleteBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your national ID is required. The driving license and vehicle registration are optional, and so is every other document on this screen.'**
+  String get documentsCompleteBody;
+
+  /// No description provided for @nationalIdUploadedShort.
+  ///
+  /// In en, this message translates to:
+  /// **'National ID uploaded.'**
+  String get nationalIdUploadedShort;
+
+  /// No description provided for @onboardingDocumentsLead.
+  ///
+  /// In en, this message translates to:
+  /// **'Your national ID is the only document required.'**
+  String get onboardingDocumentsLead;
+
+  /// No description provided for @onboardingDocumentsLeadAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Your national ID, driving license and vehicle registration are required.'**
+  String get onboardingDocumentsLeadAll;
+
+  /// No description provided for @onboardingNoOtherDocuments.
+  ///
+  /// In en, this message translates to:
+  /// **'No other document will be asked for'**
+  String get onboardingNoOtherDocuments;
+
+  /// No description provided for @driverDocumentsMissingForReview.
+  ///
+  /// In en, this message translates to:
+  /// **'This captain is missing a required document.'**
+  String get driverDocumentsMissingForReview;
 
   /// No description provided for @pickupHandoffCode.
   ///
@@ -16273,6 +16439,246 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The delivery fee is added to the customer bill.'**
   String get merchantDeliveryFeeHelper;
+
+  /// Admin delivery-policy dialog: fixed platform delivery fee helper
+  ///
+  /// In en, this message translates to:
+  /// **'The delivery fee is priced by the platform for this store. Change it in Delivery pricing settings.'**
+  String get deliveryFeeFixedPlatformHelper;
+
+  /// No description provided for @adminPricingModeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery fee mode'**
+  String get adminPricingModeTitle;
+
+  /// No description provided for @adminPricingModeCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Current mode: {mode}'**
+  String adminPricingModeCurrent(String mode);
+
+  /// No description provided for @adminPricingModeManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual'**
+  String get adminPricingModeManual;
+
+  /// No description provided for @adminPricingModeAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic (road distance)'**
+  String get adminPricingModeAuto;
+
+  /// No description provided for @adminPricingModeManualHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The fee comes from the rules below, or the default fee when no rule matches.'**
+  String get adminPricingModeManualHint;
+
+  /// No description provided for @adminPricingModeAutoHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The fee is calculated from the road distance with the automatic rate below.'**
+  String get adminPricingModeAutoHint;
+
+  /// No description provided for @adminPricingDefaultPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Default delivery fee (EGP)'**
+  String get adminPricingDefaultPrice;
+
+  /// No description provided for @adminPricingConfirmModeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Change delivery fee mode?'**
+  String get adminPricingConfirmModeTitle;
+
+  /// No description provided for @adminPricingConfirmModeManual.
+  ///
+  /// In en, this message translates to:
+  /// **'New orders will use the manual rules and the default fee.'**
+  String get adminPricingConfirmModeManual;
+
+  /// No description provided for @adminPricingConfirmModeAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'New orders will be priced from the road distance.'**
+  String get adminPricingConfirmModeAuto;
+
+  /// No description provided for @adminPricingActiveSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Active now'**
+  String get adminPricingActiveSection;
+
+  /// No description provided for @adminPricingRulesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual pricing rules'**
+  String get adminPricingRulesTitle;
+
+  /// No description provided for @adminPricingPrecedence.
+  ///
+  /// In en, this message translates to:
+  /// **'Priority: specific shop > place/village/city/center > governorate > default fee. The minimum fee is always 15 EGP.'**
+  String get adminPricingPrecedence;
+
+  /// No description provided for @adminPricingScopeShop.
+  ///
+  /// In en, this message translates to:
+  /// **'Specific shop'**
+  String get adminPricingScopeShop;
+
+  /// No description provided for @adminPricingScopeRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'Region'**
+  String get adminPricingScopeRegion;
+
+  /// No description provided for @adminPricingSearchShopHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search shops by name'**
+  String get adminPricingSearchShopHint;
+
+  /// No description provided for @adminPricingSearchRegionHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search regions by name'**
+  String get adminPricingSearchRegionHint;
+
+  /// No description provided for @adminPricingSearchEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No results'**
+  String get adminPricingSearchEmpty;
+
+  /// No description provided for @adminPricingRuleAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery fee (EGP)'**
+  String get adminPricingRuleAmount;
+
+  /// No description provided for @adminPricingAddRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Add rule'**
+  String get adminPricingAddRule;
+
+  /// No description provided for @adminPricingNoRules.
+  ///
+  /// In en, this message translates to:
+  /// **'No manual rules yet. The default fee applies to every order.'**
+  String get adminPricingNoRules;
+
+  /// No description provided for @adminPricingRuleInactive.
+  ///
+  /// In en, this message translates to:
+  /// **'Inactive'**
+  String get adminPricingRuleInactive;
+
+  /// No description provided for @adminPricingAmountEgp.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} EGP'**
+  String adminPricingAmountEgp(String amount);
+
+  /// No description provided for @adminPricingDeleteRuleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this rule?'**
+  String get adminPricingDeleteRuleTitle;
+
+  /// No description provided for @adminPricingDeleteRuleBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Orders for {name} will fall back to the next rule in priority, or the default fee.'**
+  String adminPricingDeleteRuleBody(String name);
+
+  /// No description provided for @adminPricingRuleSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Rule saved'**
+  String get adminPricingRuleSaved;
+
+  /// No description provided for @adminPricingRuleDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Rule deleted'**
+  String get adminPricingRuleDeleted;
+
+  /// No description provided for @adminPricingSelectTarget.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a shop or region first'**
+  String get adminPricingSelectTarget;
+
+  /// No description provided for @adminPricingAmountInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a fee between 15 and 500 EGP'**
+  String get adminPricingAmountInvalid;
+
+  /// No description provided for @adminPricingAutoTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic pricing'**
+  String get adminPricingAutoTitle;
+
+  /// No description provided for @adminPricingAutoFormula.
+  ///
+  /// In en, this message translates to:
+  /// **'Fee = max(15, base fee + per-km x road distance in km)'**
+  String get adminPricingAutoFormula;
+
+  /// No description provided for @adminPricingExampleDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Example distance (km)'**
+  String get adminPricingExampleDistance;
+
+  /// No description provided for @adminPricingPreviewFare.
+  ///
+  /// In en, this message translates to:
+  /// **'Fare for {km} km: {fare} EGP'**
+  String adminPricingPreviewFare(String km, String fare);
+
+  /// No description provided for @adminPricingAutoInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter valid numbers. Base fee up to 500, per km up to 50.'**
+  String get adminPricingAutoInvalid;
+
+  /// No description provided for @deliveryFeeFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'From {amount}'**
+  String deliveryFeeFrom(String amount);
+
+  /// No description provided for @deliveryFeeCalculating.
+  ///
+  /// In en, this message translates to:
+  /// **'Calculating delivery fee…'**
+  String get deliveryFeeCalculating;
+
+  /// No description provided for @deliveryFeeUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t calculate the delivery fee'**
+  String get deliveryFeeUnavailable;
+
+  /// No description provided for @deliveryFeePickLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick your delivery location to see the fee'**
+  String get deliveryFeePickLocation;
+
+  /// No description provided for @deliveryFeeUpdatedReviewTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'The delivery fee changed. Please review the new total, then place your order.'**
+  String get deliveryFeeUpdatedReviewTotal;
 
   /// Merchant storefront: min order helper
   ///
@@ -17189,7 +17595,7 @@ abstract class AppLocalizations {
   /// No description provided for @cashierLicenseAdminOnly.
   ///
   /// In en, this message translates to:
-  /// **'Paid licenses are issued by an admin.'**
+  /// **'Paid licenses are issued by the platform owner only.'**
   String get cashierLicenseAdminOnly;
 
   /// No description provided for @cashierLicenseNotAllowed.
@@ -17581,36 +17987,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cash handover recorded'**
   String get adminReturnHanded;
-
-  /// No description provided for @referralTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Invite friends'**
-  String get referralTitle;
-
-  /// No description provided for @referralInviteCodeHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Invite code (optional)'**
-  String get referralInviteCodeHint;
-
-  /// No description provided for @referralCopyCode.
-  ///
-  /// In en, this message translates to:
-  /// **'Copy code'**
-  String get referralCopyCode;
-
-  /// No description provided for @referralCodeCopied.
-  ///
-  /// In en, this message translates to:
-  /// **'Code copied'**
-  String get referralCodeCopied;
-
-  /// No description provided for @referralFreeDeliveryActive.
-  ///
-  /// In en, this message translates to:
-  /// **'Free delivery this week'**
-  String get referralFreeDeliveryActive;
 
   /// No description provided for @adminRefundRequests.
   ///
@@ -18026,23 +18402,11 @@ abstract class AppLocalizations {
   /// **'Active'**
   String get adminPricingActive;
 
-  /// No description provided for @adminPricingSaved.
-  ///
-  /// In en, this message translates to:
-  /// **'Pricing saved'**
-  String get adminPricingSaved;
-
   /// No description provided for @adminPricingInvalid.
   ///
   /// In en, this message translates to:
   /// **'Enter valid numbers. Fees: base and minimum up to 500, per km and per kg up to 50. Multipliers between 1 and 3.'**
   String get adminPricingInvalid;
-
-  /// No description provided for @adminPricingReadOnly.
-  ///
-  /// In en, this message translates to:
-  /// **'Only country-level admins and the owner can edit prices. You can view them here.'**
-  String get adminPricingReadOnly;
 
   /// No description provided for @adminPricingNotSaved.
   ///
@@ -18056,12 +18420,6 @@ abstract class AppLocalizations {
   /// **'Turning this off blocks new requests of this service type until it is turned on again.'**
   String get adminPricingDisableWarning;
 
-  /// No description provided for @adminPricingConfirmTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Save pricing for {service}?'**
-  String adminPricingConfirmTitle(String service);
-
   /// No description provided for @adminPricingConfirmSample.
   ///
   /// In en, this message translates to:
@@ -18073,6 +18431,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This service will be turned off. New requests will be blocked.'**
   String get adminPricingConfirmOff;
+
+  /// No description provided for @permShopTypesManage.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage shop types'**
+  String get permShopTypesManage;
+
+  /// No description provided for @adminPricingSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Pricing saved'**
+  String get adminPricingSaved;
+
+  /// No description provided for @adminPricingReadOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only country-level admins and the owner can edit prices. You can view them here.'**
+  String get adminPricingReadOnly;
+
+  /// No description provided for @adminPricingConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Save pricing for {service}?'**
+  String adminPricingConfirmTitle(String service);
 
   /// No description provided for @adminPricingConfirmNewOnly.
   ///
@@ -21804,6 +22186,12 @@ abstract class AppLocalizations {
   /// **'Suspend merchants'**
   String get permMerchantSuspend;
 
+  /// No description provided for @permPharmacyLicenseApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve pharmacy licenses'**
+  String get permPharmacyLicenseApprove;
+
   /// No description provided for @permDriverView.
   ///
   /// In en, this message translates to:
@@ -22973,6 +23361,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This refusal was already reported. Nothing else was done.'**
   String get customerRefusedAlready;
+
+  /// No description provided for @customerRefusedFeeHeld.
+  ///
+  /// In en, this message translates to:
+  /// **'Reported. Your delivery fee is held pending a decision, so it is not counted for you yet.'**
+  String get customerRefusedFeeHeld;
 
   /// No description provided for @customerRefusedDeliveryProven.
   ///
@@ -24341,6 +24735,1638 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'What changed since the refusal? This is recorded in the audit.'**
   String get reversalReasonHint;
+
+  /// No description provided for @remittanceExtNoPendingRequest.
+  ///
+  /// In en, this message translates to:
+  /// **'There is no pending extension request on this obligation. Showing the latest state.'**
+  String get remittanceExtNoPendingRequest;
+
+  /// No description provided for @remittanceExtOverdueRefusal.
+  ///
+  /// In en, this message translates to:
+  /// **'The deadline has already passed, so an extension is no longer possible. Hand the cash to the shop as soon as possible.'**
+  String get remittanceExtOverdueRefusal;
+
+  /// No description provided for @remittanceExtAlreadyRequestedToday.
+  ///
+  /// In en, this message translates to:
+  /// **'You already requested an extension today. One request per day.'**
+  String get remittanceExtAlreadyRequestedToday;
+
+  /// No description provided for @remittanceExtNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'This obligation was not found or is not yours. Showing the latest state.'**
+  String get remittanceExtNotFound;
+
+  /// No description provided for @remittanceExtInvalidState.
+  ///
+  /// In en, this message translates to:
+  /// **'This obligation is closed or already changed. Showing the latest state.'**
+  String get remittanceExtInvalidState;
+
+  /// No description provided for @remittanceExtNotMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the shop owner account can grant the extension.'**
+  String get remittanceExtNotMerchant;
+
+  /// No description provided for @remittanceExtNotDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the captain account can request the extension.'**
+  String get remittanceExtNotDriver;
+
+  /// No description provided for @remittanceExtUnauthenticated.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in again and retry.'**
+  String get remittanceExtUnauthenticated;
+
+  /// No description provided for @remittanceExtFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong and the request was not carried out. Retry.'**
+  String get remittanceExtFailed;
+
+  /// No description provided for @remittanceDueOverdue.
+  ///
+  /// In en, this message translates to:
+  /// **'Was due {due} and is overdue'**
+  String remittanceDueOverdue(String due);
+
+  /// No description provided for @remittanceDueBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Hand over by {due}'**
+  String remittanceDueBy(String due);
+
+  /// No description provided for @remittanceDueByMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'Hand over by {due} · {minutes} minutes left'**
+  String remittanceDueByMinutes(String due, int minutes);
+
+  /// No description provided for @remittanceExtGrantConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant one more hour?'**
+  String get remittanceExtGrantConfirmTitle;
+
+  /// No description provided for @remittanceExtRequestConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask the shop for one more hour?'**
+  String get remittanceExtRequestConfirmTitle;
+
+  /// No description provided for @remittanceExtGrantConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain gets one extra hour on the cash handover deadline. The new deadline will show here after you grant it.'**
+  String get remittanceExtGrantConfirmBody;
+
+  /// No description provided for @remittanceExtRequestConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The shop decides, and the deadline does not move without its approval. One request per day, and only before the deadline passes.'**
+  String get remittanceExtRequestConfirmBody;
+
+  /// No description provided for @remittanceExtGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Extended by one hour. The new deadline is below.'**
+  String get remittanceExtGranted;
+
+  /// No description provided for @remittanceExtRequestSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Request sent to the shop. The deadline stays as it is until it approves.'**
+  String get remittanceExtRequestSent;
+
+  /// No description provided for @remittanceObligationsLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the cash handover obligations.'**
+  String get remittanceObligationsLoadFailed;
+
+  /// No description provided for @remittanceCashWithCaptain.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash still with the captain'**
+  String get remittanceCashWithCaptain;
+
+  /// No description provided for @remittanceCashToHandShop.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash to hand to the shop'**
+  String get remittanceCashToHandShop;
+
+  /// No description provided for @remittanceCashMerchantHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain hands the cash over within two hours. If he asks for one more hour, you grant it here before the deadline passes.'**
+  String get remittanceCashMerchantHint;
+
+  /// No description provided for @remittanceCashDriverHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Hand the shop cash over within two hours. If you need one more hour, ask the shop before the deadline passes.'**
+  String get remittanceCashDriverHint;
+
+  /// No description provided for @remittanceCaptainName.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain: {name}'**
+  String remittanceCaptainName(String name);
+
+  /// No description provided for @remittanceShopName.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop: {name}'**
+  String remittanceShopName(String name);
+
+  /// No description provided for @remittanceOverdueMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'The deadline passed, so no extension is possible. The captain gets no new work until he hands the cash over.'**
+  String get remittanceOverdueMerchant;
+
+  /// No description provided for @remittanceOverdueDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'The deadline passed, so no extension is possible. Hand the cash to the shop to take work again.'**
+  String get remittanceOverdueDriver;
+
+  /// No description provided for @remittanceExtNotRequested.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain has not requested an extension on this obligation.'**
+  String get remittanceExtNotRequested;
+
+  /// No description provided for @remittanceExtWaitingShop.
+  ///
+  /// In en, this message translates to:
+  /// **'Extension requested; waiting for the shop. The deadline stays as it is until it approves.'**
+  String get remittanceExtWaitingShop;
+
+  /// No description provided for @remittanceExtCaptainAsked.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain asked for one more hour on this deadline.'**
+  String get remittanceExtCaptainAsked;
+
+  /// No description provided for @remittanceExtGrantButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant one more hour'**
+  String get remittanceExtGrantButton;
+
+  /// No description provided for @remittanceExtRequestButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask the shop for one more hour'**
+  String get remittanceExtRequestButton;
+
+  /// No description provided for @remittanceQrTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hand cash to the merchant'**
+  String get remittanceQrTitle;
+
+  /// No description provided for @remittanceScanHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the QR the merchant shows after counting the cash, or type the code. This scan is what closes your obligation.'**
+  String get remittanceScanHint;
+
+  /// No description provided for @remittanceEnterCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Remittance code'**
+  String get remittanceEnterCode;
+
+  /// No description provided for @remittanceSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash handed over and the obligation is closed.'**
+  String get remittanceSuccess;
+
+  /// No description provided for @remittanceTokenInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'That code is not valid. Ask the merchant to show a new QR.'**
+  String get remittanceTokenInvalid;
+
+  /// No description provided for @remittanceTokenExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'That QR expired. Ask the merchant to show a new one.'**
+  String get remittanceTokenExpired;
+
+  /// No description provided for @remittanceNoObligations.
+  ///
+  /// In en, this message translates to:
+  /// **'There is no open cash obligation to settle right now.'**
+  String get remittanceNoObligations;
+
+  /// No description provided for @remittanceAmountTooHigh.
+  ///
+  /// In en, this message translates to:
+  /// **'The amount is more than the open obligation. Recount with the merchant.'**
+  String get remittanceAmountTooHigh;
+
+  /// No description provided for @remittanceNotDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'This account is not a captain account.'**
+  String get remittanceNotDriver;
+
+  /// No description provided for @remittanceMerchantTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Receive cash from the captain'**
+  String get remittanceMerchantTitle;
+
+  /// No description provided for @remittanceAmountHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Count the cash the captain handed over, enter the actual amount, then show the QR for him to scan.'**
+  String get remittanceAmountHint;
+
+  /// No description provided for @remittanceCreateQr.
+  ///
+  /// In en, this message translates to:
+  /// **'Create remittance QR'**
+  String get remittanceCreateQr;
+
+  /// No description provided for @remittanceQrValidHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The QR is valid for 10 minutes and single-use.'**
+  String get remittanceQrValidHint;
+
+  /// No description provided for @pickupQrTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pickup QR for the shop'**
+  String get pickupQrTitle;
+
+  /// No description provided for @pickupQrShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show pickup QR to the shop'**
+  String get pickupQrShow;
+
+  /// No description provided for @pickupQrCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Create pickup QR'**
+  String get pickupQrCreate;
+
+  /// No description provided for @pickupQrHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Show this QR to the shop. The cashier, or the merchant from the merchant app, scans it and the delivery starts.'**
+  String get pickupQrHint;
+
+  /// No description provided for @pickupQrValidHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The QR is valid for 5 minutes and single-use.'**
+  String get pickupQrValidHint;
+
+  /// No description provided for @pickupQrNotReady.
+  ///
+  /// In en, this message translates to:
+  /// **'The order is not ready for pickup yet.'**
+  String get pickupQrNotReady;
+
+  /// No description provided for @pickupQrNotYours.
+  ///
+  /// In en, this message translates to:
+  /// **'This delivery is not assigned to you.'**
+  String get pickupQrNotYours;
+
+  /// No description provided for @pickupQrNoRide.
+  ///
+  /// In en, this message translates to:
+  /// **'There is no active delivery to start right now.'**
+  String get pickupQrNoRide;
+
+  /// No description provided for @pickupQrSuspended.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account is suspended right now, so this delivery cannot start.'**
+  String get pickupQrSuspended;
+
+  /// No description provided for @pickupQrUseCashierScan.
+  ///
+  /// In en, this message translates to:
+  /// **'At this shop the delivery starts when the shop scans your pickup QR, at the cashier or from the merchant app. Show the QR to the shop.'**
+  String get pickupQrUseCashierScan;
+
+  /// No description provided for @pickupQrOrderNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'The order for this delivery was not found.'**
+  String get pickupQrOrderNotFound;
+
+  /// Countdown under the pickup QR; time is minutes:seconds
+  ///
+  /// In en, this message translates to:
+  /// **'The QR expires in {time}'**
+  String pickupQrExpiresIn(String time);
+
+  /// No description provided for @pickupQrExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR expired. Create a new one and show it to the shop.'**
+  String get pickupQrExpired;
+
+  /// No description provided for @pickupQrStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'The delivery started.'**
+  String get pickupQrStarted;
+
+  /// No description provided for @merchantScanCaptainQr.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan captain QR'**
+  String get merchantScanCaptainQr;
+
+  /// No description provided for @merchantScanCaptainQrTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the captain\'s pickup QR'**
+  String get merchantScanCaptainQrTitle;
+
+  /// No description provided for @merchantScanCaptainQrAim.
+  ///
+  /// In en, this message translates to:
+  /// **'Point the camera at the QR on the captain\'s phone'**
+  String get merchantScanCaptainQrAim;
+
+  /// No description provided for @merchantScanCaptainQrManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Code under the captain\'s QR'**
+  String get merchantScanCaptainQrManual;
+
+  /// No description provided for @merchantPickupStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'The delivery started. The order is out for delivery.'**
+  String get merchantPickupStarted;
+
+  /// No description provided for @merchantPickupNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'This order is not one of your shop\'s orders. Refresh the list and try again.'**
+  String get merchantPickupNotFound;
+
+  /// No description provided for @merchantPickupNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'This account cannot hand orders to captains at this shop.'**
+  String get merchantPickupNotAllowed;
+
+  /// No description provided for @merchantPickupTokenInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR is not valid. Ask the captain to show a new QR and scan it again.'**
+  String get merchantPickupTokenInvalid;
+
+  /// No description provided for @merchantPickupTokenUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR was already used. Refresh the list to see the order\'s status.'**
+  String get merchantPickupTokenUsed;
+
+  /// No description provided for @merchantPickupTokenExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR expired. Ask the captain to show a new one and scan it straight away.'**
+  String get merchantPickupTokenExpired;
+
+  /// No description provided for @merchantPickupTokenOrderMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR is for another order. Open the right order and scan its captain\'s QR.'**
+  String get merchantPickupTokenOrderMismatch;
+
+  /// No description provided for @merchantPickupCaptainMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain showing this QR is not the captain assigned to this order.'**
+  String get merchantPickupCaptainMismatch;
+
+  /// No description provided for @merchantPickupRideNotReady.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain\'s trip cannot start right now. Wait until the captain has arrived, then scan again.'**
+  String get merchantPickupRideNotReady;
+
+  /// No description provided for @merchantPickupOrderNotReady.
+  ///
+  /// In en, this message translates to:
+  /// **'The order is not ready to leave yet. Start preparing it first, then scan the captain\'s QR.'**
+  String get merchantPickupOrderNotReady;
+
+  /// No description provided for @merchantPickupPriceNotAgreed.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain has not accepted the delivery price yet. Wait for the acceptance, then scan.'**
+  String get merchantPickupPriceNotAgreed;
+
+  /// No description provided for @merchantPickupCaptainSuspended.
+  ///
+  /// In en, this message translates to:
+  /// **'This captain\'s account is suspended, so the delivery cannot start. The order stays with you.'**
+  String get merchantPickupCaptainSuspended;
+
+  /// No description provided for @merchantPickupUseCashier.
+  ///
+  /// In en, this message translates to:
+  /// **'This shop starts deliveries at the cashier. Scan the captain\'s QR on the cashier program instead.'**
+  String get merchantPickupUseCashier;
+
+  /// No description provided for @pharmacyLicenseTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pharmacy license'**
+  String get pharmacyLicenseTitle;
+
+  /// No description provided for @pharmacyLicenseOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Pharmacy license'**
+  String get pharmacyLicenseOpen;
+
+  /// No description provided for @pharmacyLicenseIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Only a pharmacy with an approved license proof may sell medicine or use the cashier for it. Submit your license proof here; approval opens the gate, and a rejection tells you why.'**
+  String get pharmacyLicenseIntro;
+
+  /// No description provided for @pharmacyLicenseStatusNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No proof submitted yet'**
+  String get pharmacyLicenseStatusNone;
+
+  /// No description provided for @pharmacyLicenseStatusSubmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Under review'**
+  String get pharmacyLicenseStatusSubmitted;
+
+  /// No description provided for @pharmacyLicenseStatusApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved'**
+  String get pharmacyLicenseStatusApproved;
+
+  /// No description provided for @pharmacyLicenseStatusRevoked.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoked'**
+  String get pharmacyLicenseStatusRevoked;
+
+  /// No description provided for @pharmacyLicenseStatusRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected — submit a new proof'**
+  String get pharmacyLicenseStatusRejected;
+
+  /// No description provided for @pharmacyLicenseStatusExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Expired — submit a new proof'**
+  String get pharmacyLicenseStatusExpired;
+
+  /// No description provided for @pharmacyLicenseStatusInactive.
+  ///
+  /// In en, this message translates to:
+  /// **'The approval is not in force right now — submit a new proof'**
+  String get pharmacyLicenseStatusInactive;
+
+  /// No description provided for @pharmacyLicenseNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'License number'**
+  String get pharmacyLicenseNumber;
+
+  /// No description provided for @pharmacyLicenseNumberValue.
+  ///
+  /// In en, this message translates to:
+  /// **'License number: {number}'**
+  String pharmacyLicenseNumberValue(String number);
+
+  /// No description provided for @pharmacyLicenseExpiresOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires {date}'**
+  String pharmacyLicenseExpiresOn(String date);
+
+  /// No description provided for @pharmacyLicenseReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason: {reason}'**
+  String pharmacyLicenseReason(String reason);
+
+  /// No description provided for @pharmacyLicensePickProof.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the license proof file'**
+  String get pharmacyLicensePickProof;
+
+  /// No description provided for @pharmacyLicensePickProofFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the license number and choose the proof file first'**
+  String get pharmacyLicensePickProofFirst;
+
+  /// No description provided for @pharmacyLicenseSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Submit for review'**
+  String get pharmacyLicenseSubmit;
+
+  /// No description provided for @pharmacyLicenseSubmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Proof submitted for review'**
+  String get pharmacyLicenseSubmitted;
+
+  /// No description provided for @pharmacyLicenseSubmitConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Review before you send'**
+  String get pharmacyLicenseSubmitConfirmTitle;
+
+  /// No description provided for @pharmacyLicenseSubmitConfirmFile.
+  ///
+  /// In en, this message translates to:
+  /// **'File: {file}'**
+  String pharmacyLicenseSubmitConfirmFile(String file);
+
+  /// No description provided for @pharmacyLicenseSubmitConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'They will be sent for review. Sure?'**
+  String get pharmacyLicenseSubmitConfirmBody;
+
+  /// No description provided for @pharmacyLicenseViewProof.
+  ///
+  /// In en, this message translates to:
+  /// **'View proof'**
+  String get pharmacyLicenseViewProof;
+
+  /// No description provided for @pharmacyLicenseInvalidNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'The license number is too short'**
+  String get pharmacyLicenseInvalidNumber;
+
+  /// No description provided for @pharmacyLicenseInvalidDocument.
+  ///
+  /// In en, this message translates to:
+  /// **'The proof file could not be accepted'**
+  String get pharmacyLicenseInvalidDocument;
+
+  /// No description provided for @pharmacyLicenseProofTypeNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'That file is not accepted — the proof must be a PDF or an image (JPG, PNG or WebP)'**
+  String get pharmacyLicenseProofTypeNotAllowed;
+
+  /// No description provided for @pharmacyLicenseProofTooBig.
+  ///
+  /// In en, this message translates to:
+  /// **'The file is larger than 10 MB — choose a smaller file'**
+  String get pharmacyLicenseProofTooBig;
+
+  /// No description provided for @pharmacyLicenseNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the shop owner can submit the proof'**
+  String get pharmacyLicenseNotAllowed;
+
+  /// No description provided for @pharmacyLicenseFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Try again'**
+  String get pharmacyLicenseFailed;
+
+  /// No description provided for @pharmacyLicenseAdminTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pharmacy licenses'**
+  String get pharmacyLicenseAdminTitle;
+
+  /// No description provided for @pharmacyLicenseAdminNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing in this queue'**
+  String get pharmacyLicenseAdminNone;
+
+  /// No description provided for @pharmacyLicenseAdminApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve'**
+  String get pharmacyLicenseAdminApprove;
+
+  /// No description provided for @pharmacyLicenseAdminReject.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject'**
+  String get pharmacyLicenseAdminReject;
+
+  /// No description provided for @pharmacyLicenseAdminRevoke.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke'**
+  String get pharmacyLicenseAdminRevoke;
+
+  /// No description provided for @pharmacyLicenseAdminReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason'**
+  String get pharmacyLicenseAdminReason;
+
+  /// No description provided for @pharmacyLicenseAdminReasonOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason (optional)'**
+  String get pharmacyLicenseAdminReasonOptional;
+
+  /// No description provided for @pharmacyLicenseAdminExpiryOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Expiry date (optional)'**
+  String get pharmacyLicenseAdminExpiryOptional;
+
+  /// No description provided for @pharmacyLicenseAdminDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get pharmacyLicenseAdminDone;
+
+  /// No description provided for @pharmacyLicenseAdminNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'You cannot decide this shop\'s proof'**
+  String get pharmacyLicenseAdminNotAllowed;
+
+  /// No description provided for @pharmacyLicenseAdminReasonRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'A reason is required'**
+  String get pharmacyLicenseAdminReasonRequired;
+
+  /// No description provided for @pharmacyLicenseAdminInvalidExpiry.
+  ///
+  /// In en, this message translates to:
+  /// **'The expiry date is already past'**
+  String get pharmacyLicenseAdminInvalidExpiry;
+
+  /// No description provided for @pharmacyLicenseAdminAlreadyDecided.
+  ///
+  /// In en, this message translates to:
+  /// **'This proof was already decided'**
+  String get pharmacyLicenseAdminAlreadyDecided;
+
+  /// No description provided for @pharmacyLicenseAdminNotSubmitted.
+  ///
+  /// In en, this message translates to:
+  /// **'No proof is waiting for this shop'**
+  String get pharmacyLicenseAdminNotSubmitted;
+
+  /// No description provided for @pharmacyLicenseAdminNotApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'This license is not approved'**
+  String get pharmacyLicenseAdminNotApproved;
+
+  /// No description provided for @pharmacyLicenseAdminFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Try again'**
+  String get pharmacyLicenseAdminFailed;
+
+  /// No description provided for @pharmacyLicenseAdminVersionChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The proof changed after you saw it — review it again before deciding'**
+  String get pharmacyLicenseAdminVersionChanged;
+
+  /// No description provided for @typePharmacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Pharmacy'**
+  String get typePharmacy;
+
+  /// No description provided for @typeJuiceShop.
+  ///
+  /// In en, this message translates to:
+  /// **'Juice shop'**
+  String get typeJuiceShop;
+
+  /// No description provided for @typeFood.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepared food'**
+  String get typeFood;
+
+  /// No description provided for @typeGeneral.
+  ///
+  /// In en, this message translates to:
+  /// **'General store'**
+  String get typeGeneral;
+
+  /// No description provided for @shopTypeRequestsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop type requests'**
+  String get shopTypeRequestsTitle;
+
+  /// No description provided for @shopTypeRequestsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchants who wrote their activity by hand, waiting for a type decision'**
+  String get shopTypeRequestsSubtitle;
+
+  /// No description provided for @shopTypeCurrentType.
+  ///
+  /// In en, this message translates to:
+  /// **'Current type:'**
+  String get shopTypeCurrentType;
+
+  /// No description provided for @shopTypeRequestedActivity.
+  ///
+  /// In en, this message translates to:
+  /// **'Requested activity'**
+  String get shopTypeRequestedActivity;
+
+  /// No description provided for @shopTypeRequestedNameValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Requested activity: {name}'**
+  String shopTypeRequestedNameValue(String name);
+
+  /// No description provided for @shopTypeSubmittedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Submitted {date}'**
+  String shopTypeSubmittedAt(String date);
+
+  /// No description provided for @shopTypeReviewedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Reviewed {date}'**
+  String shopTypeReviewedAt(String date);
+
+  /// No description provided for @shopTypeApprovedType.
+  ///
+  /// In en, this message translates to:
+  /// **'Approved type: {type}'**
+  String shopTypeApprovedType(String type);
+
+  /// No description provided for @shopTypeReviewNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Review note: {note}'**
+  String shopTypeReviewNote(String note);
+
+  /// No description provided for @shopTypeApproveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve shop type'**
+  String get shopTypeApproveTitle;
+
+  /// No description provided for @shopTypeRejectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject request'**
+  String get shopTypeRejectTitle;
+
+  /// No description provided for @shopTypeSearchType.
+  ///
+  /// In en, this message translates to:
+  /// **'Search shop types'**
+  String get shopTypeSearchType;
+
+  /// No description provided for @shopTypeNoTypeMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No shop type matches your search'**
+  String get shopTypeNoTypeMatches;
+
+  /// No description provided for @shopTypeNoteOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Note (optional)'**
+  String get shopTypeNoteOptional;
+
+  /// No description provided for @shopTypePickTypeRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a shop type to continue'**
+  String get shopTypePickTypeRequired;
+
+  /// No description provided for @shopTypeConfirmApprove.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm approval'**
+  String get shopTypeConfirmApprove;
+
+  /// No description provided for @shopTypeConfirmReject.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm rejection'**
+  String get shopTypeConfirmReject;
+
+  /// No description provided for @shopTypeApprovedDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Request approved'**
+  String get shopTypeApprovedDone;
+
+  /// No description provided for @shopTypeRejectedDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Request rejected'**
+  String get shopTypeRejectedDone;
+
+  /// No description provided for @shopTypeEmptyPending.
+  ///
+  /// In en, this message translates to:
+  /// **'No pending shop type requests'**
+  String get shopTypeEmptyPending;
+
+  /// No description provided for @shopTypeEmptyApproved.
+  ///
+  /// In en, this message translates to:
+  /// **'No approved shop type requests yet'**
+  String get shopTypeEmptyApproved;
+
+  /// No description provided for @shopTypeEmptyRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'No rejected shop type requests yet'**
+  String get shopTypeEmptyRejected;
+
+  /// No description provided for @shopTypeUnavailableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available yet'**
+  String get shopTypeUnavailableTitle;
+
+  /// No description provided for @shopTypeUnavailableBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop type requests are not switched on yet. Try again later.'**
+  String get shopTypeUnavailableBody;
+
+  /// No description provided for @shopTypeLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load shop type requests'**
+  String get shopTypeLoadFailed;
+
+  /// No description provided for @shopTypeLoadMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Load more'**
+  String get shopTypeLoadMore;
+
+  /// No description provided for @shopTypeNotCashierType.
+  ///
+  /// In en, this message translates to:
+  /// **'This type cannot be used with the cashier. Choose another type.'**
+  String get shopTypeNotCashierType;
+
+  /// No description provided for @shopTypeAlreadyDecided.
+  ///
+  /// In en, this message translates to:
+  /// **'This request was already decided and has been removed from the list.'**
+  String get shopTypeAlreadyDecided;
+
+  /// No description provided for @shopTypeNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'This request no longer exists and has been removed from the list.'**
+  String get shopTypeNotFound;
+
+  /// No description provided for @shopTypeMerchantNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'The merchant no longer exists, so this request has been removed from the list.'**
+  String get shopTypeMerchantNotFound;
+
+  /// No description provided for @shopTypeDecideFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the decision. Try again.'**
+  String get shopTypeDecideFailed;
+
+  /// No description provided for @merchantPenaltiesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain-arrival cancellation fines'**
+  String get merchantPenaltiesTitle;
+
+  /// No description provided for @merchantPenaltiesSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Fines for orders cancelled after the captain arrived. Confirm or object before the deadline.'**
+  String get merchantPenaltiesSubtitle;
+
+  /// No description provided for @merchantPenaltiesEntryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Review fines and confirm or object before the deadline'**
+  String get merchantPenaltiesEntryHint;
+
+  /// No description provided for @merchantPenaltiesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No fines'**
+  String get merchantPenaltiesEmpty;
+
+  /// No description provided for @merchantPenaltiesEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'You have no captain-arrival cancellation fines.'**
+  String get merchantPenaltiesEmptyHint;
+
+  /// No description provided for @mpStatePendingAck.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for your confirmation'**
+  String get mpStatePendingAck;
+
+  /// No description provided for @mpStateDisputed.
+  ///
+  /// In en, this message translates to:
+  /// **'Your objection is under admin review'**
+  String get mpStateDisputed;
+
+  /// No description provided for @mpStateEscalated.
+  ///
+  /// In en, this message translates to:
+  /// **'Under admin review after the confirmation deadline passed'**
+  String get mpStateEscalated;
+
+  /// No description provided for @mpStateOutstanding.
+  ///
+  /// In en, this message translates to:
+  /// **'Outstanding — not collected yet'**
+  String get mpStateOutstanding;
+
+  /// No description provided for @mpStateExecuted.
+  ///
+  /// In en, this message translates to:
+  /// **'Executed'**
+  String get mpStateExecuted;
+
+  /// No description provided for @mpStateCollected.
+  ///
+  /// In en, this message translates to:
+  /// **'Collected'**
+  String get mpStateCollected;
+
+  /// No description provided for @mpStateRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected'**
+  String get mpStateRejected;
+
+  /// No description provided for @mpStateWaived.
+  ///
+  /// In en, this message translates to:
+  /// **'Waived'**
+  String get mpStateWaived;
+
+  /// No description provided for @mpAckButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm fine'**
+  String get mpAckButton;
+
+  /// No description provided for @mpObjectButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Object'**
+  String get mpObjectButton;
+
+  /// No description provided for @mpAckConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm this fine?'**
+  String get mpAckConfirmTitle;
+
+  /// No description provided for @mpAckConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirming executes the fine from your wallet. You can object instead if you disagree.'**
+  String get mpAckConfirmBody;
+
+  /// No description provided for @mpObjectTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Object to this fine'**
+  String get mpObjectTitle;
+
+  /// No description provided for @mpObjectNoteHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Why do you object? (sent to admin review)'**
+  String get mpObjectNoteHint;
+
+  /// No description provided for @mpObjectSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Send objection'**
+  String get mpObjectSubmit;
+
+  /// No description provided for @mpDeadlineRemaining.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours}h {minutes}m left to confirm or object'**
+  String mpDeadlineRemaining(Object hours, Object minutes);
+
+  /// No description provided for @mpDeadlinePassed.
+  ///
+  /// In en, this message translates to:
+  /// **'The confirmation deadline has passed'**
+  String get mpDeadlinePassed;
+
+  /// No description provided for @mpOrderLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Order {order}'**
+  String mpOrderLabel(Object order);
+
+  /// No description provided for @mpRecordedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Recorded'**
+  String get mpRecordedAt;
+
+  /// No description provided for @mpReasonLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason'**
+  String get mpReasonLabel;
+
+  /// No description provided for @mpCodeExecuted.
+  ///
+  /// In en, this message translates to:
+  /// **'The fine was executed'**
+  String get mpCodeExecuted;
+
+  /// No description provided for @mpCodeDisputed.
+  ///
+  /// In en, this message translates to:
+  /// **'Your objection was sent to admin review'**
+  String get mpCodeDisputed;
+
+  /// No description provided for @mpCodeEscalatedObjectionRecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'Your objection was recorded and will be reviewed with the escalation'**
+  String get mpCodeEscalatedObjectionRecorded;
+
+  /// No description provided for @mpCodeInAdminReview.
+  ///
+  /// In en, this message translates to:
+  /// **'This fine is under admin review'**
+  String get mpCodeInAdminReview;
+
+  /// No description provided for @mpCodeNotPending.
+  ///
+  /// In en, this message translates to:
+  /// **'This fine is not waiting for a decision now'**
+  String get mpCodeNotPending;
+
+  /// No description provided for @mpCodeGenericError.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Please try again'**
+  String get mpCodeGenericError;
+
+  /// No description provided for @adminMerchantPenaltiesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant fine review'**
+  String get adminMerchantPenaltiesTitle;
+
+  /// No description provided for @adminMpFilterDisputed.
+  ///
+  /// In en, this message translates to:
+  /// **'Objections'**
+  String get adminMpFilterDisputed;
+
+  /// No description provided for @adminMpFilterEscalated.
+  ///
+  /// In en, this message translates to:
+  /// **'Escalated'**
+  String get adminMpFilterEscalated;
+
+  /// No description provided for @adminMpFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get adminMpFilterAll;
+
+  /// No description provided for @adminMpEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to review'**
+  String get adminMpEmpty;
+
+  /// No description provided for @adminMpEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'No merchant fines match this filter.'**
+  String get adminMpEmptyHint;
+
+  /// No description provided for @adminMpAccept.
+  ///
+  /// In en, this message translates to:
+  /// **'Uphold fine'**
+  String get adminMpAccept;
+
+  /// No description provided for @adminMpReject.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject fine'**
+  String get adminMpReject;
+
+  /// No description provided for @adminMpDecisionNoteHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Decision note (optional)'**
+  String get adminMpDecisionNoteHint;
+
+  /// No description provided for @adminMpDecisionDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Decision saved'**
+  String get adminMpDecisionDone;
+
+  /// No description provided for @adminMpDecisionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The decision could not be saved'**
+  String get adminMpDecisionFailed;
+
+  /// No description provided for @adminMpTotalAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Total fine'**
+  String get adminMpTotalAmount;
+
+  /// No description provided for @adminMpCaptainShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain share'**
+  String get adminMpCaptainShare;
+
+  /// No description provided for @adminMpPlatformShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Platform share'**
+  String get adminMpPlatformShare;
+
+  /// No description provided for @adminMpObjectionNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Objection note'**
+  String get adminMpObjectionNote;
+
+  /// No description provided for @adminMpEscalationEvidence.
+  ///
+  /// In en, this message translates to:
+  /// **'Escalation evidence'**
+  String get adminMpEscalationEvidence;
+
+  /// No description provided for @adminMpAckDeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Ack deadline'**
+  String get adminMpAckDeadline;
+
+  /// No description provided for @adminMpObjectedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Objected at'**
+  String get adminMpObjectedAt;
+
+  /// No description provided for @adminMpEscalatedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Escalated at'**
+  String get adminMpEscalatedAt;
+
+  /// No description provided for @adminMpAckTimeoutLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant confirmation deadline (hours)'**
+  String get adminMpAckTimeoutLabel;
+
+  /// No description provided for @adminMpAckTimeoutCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Current deadline: {hours} hours'**
+  String adminMpAckTimeoutCurrent(Object hours);
+
+  /// No description provided for @adminMpAckTimeoutUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Current deadline is not set'**
+  String get adminMpAckTimeoutUnknown;
+
+  /// No description provided for @adminMpAckTimeoutHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Hours, e.g. 48'**
+  String get adminMpAckTimeoutHint;
+
+  /// No description provided for @adminMpAckTimeoutSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save deadline'**
+  String get adminMpAckTimeoutSave;
+
+  /// No description provided for @adminMpAckTimeoutSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Deadline saved: {hours} hours'**
+  String adminMpAckTimeoutSaved(Object hours);
+
+  /// No description provided for @adminMpAckTimeoutInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid number of hours'**
+  String get adminMpAckTimeoutInvalid;
+
+  /// No description provided for @captainCompensationsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancellation compensations'**
+  String get captainCompensationsTitle;
+
+  /// No description provided for @captainCompensationsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No compensations yet. When a merchant cancels after you arrive, your compensation appears here.'**
+  String get captainCompensationsEmpty;
+
+  /// No description provided for @capStatePendingAck.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for merchant confirmation'**
+  String get capStatePendingAck;
+
+  /// No description provided for @capStateDisputed.
+  ///
+  /// In en, this message translates to:
+  /// **'Under admin review'**
+  String get capStateDisputed;
+
+  /// No description provided for @capStateEscalated.
+  ///
+  /// In en, this message translates to:
+  /// **'Under admin review after the merchant deadline passed'**
+  String get capStateEscalated;
+
+  /// No description provided for @capStateOutstanding.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirmed — waiting for collection'**
+  String get capStateOutstanding;
+
+  /// No description provided for @capStateExecuted.
+  ///
+  /// In en, this message translates to:
+  /// **'Executed'**
+  String get capStateExecuted;
+
+  /// No description provided for @capStateRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected'**
+  String get capStateRejected;
+
+  /// No description provided for @capStateWaived.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant waived'**
+  String get capStateWaived;
+
+  /// No description provided for @adminMpMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant'**
+  String get adminMpMerchant;
+
+  /// No description provided for @adminMpAcceptedDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Accepted distance'**
+  String get adminMpAcceptedDistance;
+
+  /// No description provided for @adminMpArrivalDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrival distance at cancellation'**
+  String get adminMpArrivalDistance;
+
+  /// No description provided for @adminMpEvidenceOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Order'**
+  String get adminMpEvidenceOrder;
+
+  /// No description provided for @adminMpEvidenceAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Penalty total'**
+  String get adminMpEvidenceAmount;
+
+  /// No description provided for @adminMpEvidenceCaptainShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain share'**
+  String get adminMpEvidenceCaptainShare;
+
+  /// No description provided for @adminMpEvidencePlatformShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Platform share'**
+  String get adminMpEvidencePlatformShare;
+
+  /// No description provided for @adminMpEvidenceReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancellation reason'**
+  String get adminMpEvidenceReason;
+
+  /// No description provided for @adminMpEvidenceCreatedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Penalty recorded at'**
+  String get adminMpEvidenceCreatedAt;
+
+  /// No description provided for @adminMpEvidenceDeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Ack deadline'**
+  String get adminMpEvidenceDeadline;
+
+  /// No description provided for @adminMpEvidenceReminderAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Reminder sent at'**
+  String get adminMpEvidenceReminderAt;
+
+  /// No description provided for @adminMpEvidenceEscalatedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Escalated at'**
+  String get adminMpEvidenceEscalatedAt;
+
+  /// No description provided for @adminMpEvidenceNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications sent to the merchant'**
+  String get adminMpEvidenceNotifications;
+
+  /// No description provided for @adminMpEvidenceDistanceKm.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} km'**
+  String adminMpEvidenceDistanceKm(String value);
+
+  /// No description provided for @adminMpEvidenceDistanceM.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} m'**
+  String adminMpEvidenceDistanceM(String value);
+
+  /// No description provided for @adminHandoffFollowups.
+  ///
+  /// In en, this message translates to:
+  /// **'Handoff follow-ups'**
+  String get adminHandoffFollowups;
+
+  /// No description provided for @handoffFollowupsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing needs a follow-up'**
+  String get handoffFollowupsEmpty;
+
+  /// No description provided for @handoffFollowupsEmptyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'A complaint, or a handoff one side confirmed and the other left for more than 24 hours, shows up here.'**
+  String get handoffFollowupsEmptyBody;
+
+  /// No description provided for @handoffFollowupOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Order'**
+  String get handoffFollowupOrder;
+
+  /// No description provided for @handoffFollowupResolve.
+  ///
+  /// In en, this message translates to:
+  /// **'Close the follow-up'**
+  String get handoffFollowupResolve;
+
+  /// No description provided for @handoffFollowupResolveHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Note (optional)'**
+  String get handoffFollowupResolveHint;
+
+  /// No description provided for @handoffFollowupResolved.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow-up closed'**
+  String get handoffFollowupResolved;
+
+  /// No description provided for @handoffStatePending.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for both sides'**
+  String get handoffStatePending;
+
+  /// No description provided for @handoffStateMerchantConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop confirmed, waiting for the captain'**
+  String get handoffStateMerchantConfirmed;
+
+  /// No description provided for @handoffStateDriverConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain confirmed, waiting for the shop'**
+  String get handoffStateDriverConfirmed;
+
+  /// No description provided for @handoffStateComplaint.
+  ///
+  /// In en, this message translates to:
+  /// **'A complaint is filed'**
+  String get handoffStateComplaint;
+
+  /// No description provided for @handoffComplaintFromDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'Complaint filed by the captain'**
+  String get handoffComplaintFromDriver;
+
+  /// No description provided for @handoffComplaintFromMerchant.
+  ///
+  /// In en, this message translates to:
+  /// **'Complaint filed by the shop'**
+  String get handoffComplaintFromMerchant;
+
+  /// No description provided for @handoffStateBothConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Both confirmed'**
+  String get handoffStateBothConfirmed;
+
+  /// No description provided for @handoffStateResolved.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed'**
+  String get handoffStateResolved;
+
+  /// No description provided for @languagePhoneOption.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone language'**
+  String get languagePhoneOption;
+
+  /// No description provided for @languageFirstRunTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose your language'**
+  String get languageFirstRunTitle;
+
+  /// No description provided for @authSignInCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in was cancelled.'**
+  String get authSignInCancelled;
+
+  /// No description provided for @locationLatitudeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Location (Lat)'**
+  String get locationLatitudeLabel;
+
+  /// No description provided for @locationLongitudeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Location (Lng)'**
+  String get locationLongitudeLabel;
+
+  /// No description provided for @unitKilo.
+  ///
+  /// In en, this message translates to:
+  /// **'Kilo'**
+  String get unitKilo;
+
+  /// No description provided for @unitKilos.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} kilos'**
+  String unitKilos(int count);
+
+  /// No description provided for @unitKiloAndQuarter.
+  ///
+  /// In en, this message translates to:
+  /// **'Kilo and a quarter'**
+  String get unitKiloAndQuarter;
+
+  /// No description provided for @unitKiloAndHalf.
+  ///
+  /// In en, this message translates to:
+  /// **'Kilo and a half'**
+  String get unitKiloAndHalf;
+
+  /// No description provided for @unitThreeQuarterKilo.
+  ///
+  /// In en, this message translates to:
+  /// **'Three quarters of a kilo'**
+  String get unitThreeQuarterKilo;
+
+  /// No description provided for @unitGrams.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} grams'**
+  String unitGrams(int count);
+
+  /// No description provided for @unitForAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'For {amount} EGP'**
+  String unitForAmount(String amount);
+
+  /// No description provided for @unitBundle.
+  ///
+  /// In en, this message translates to:
+  /// **'Bundle'**
+  String get unitBundle;
+
+  /// No description provided for @unitOnePiece.
+  ///
+  /// In en, this message translates to:
+  /// **'One piece'**
+  String get unitOnePiece;
+
+  /// No description provided for @unitPack.
+  ///
+  /// In en, this message translates to:
+  /// **'Pack of {count}'**
+  String unitPack(int count);
+
+  /// No description provided for @unitCarton.
+  ///
+  /// In en, this message translates to:
+  /// **'Carton'**
+  String get unitCarton;
+
+  /// No description provided for @unitLiter.
+  ///
+  /// In en, this message translates to:
+  /// **'Liter'**
+  String get unitLiter;
+
+  /// No description provided for @unitLiters.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} liters'**
+  String unitLiters(String count);
+
+  /// No description provided for @unitApproxKilo.
+  ///
+  /// In en, this message translates to:
+  /// **'≈ {count} kg'**
+  String unitApproxKilo(String count);
+
+  /// No description provided for @unitApproxGrams.
+  ///
+  /// In en, this message translates to:
+  /// **'≈ {count} g'**
+  String unitApproxGrams(int count);
 }
 
 class _AppLocalizationsDelegate
@@ -24353,8 +26379,15 @@ class _AppLocalizationsDelegate
   }
 
   @override
-  bool isSupported(Locale locale) =>
-      <String>['ar', 'en'].contains(locale.languageCode);
+  bool isSupported(Locale locale) => <String>[
+    'ar',
+    'de',
+    'en',
+    'it',
+    'pl',
+    'ru',
+    'uk',
+  ].contains(locale.languageCode);
 
   @override
   bool shouldReload(_AppLocalizationsDelegate old) => false;
@@ -24365,8 +26398,18 @@ AppLocalizations lookupAppLocalizations(Locale locale) {
   switch (locale.languageCode) {
     case 'ar':
       return AppLocalizationsAr();
+    case 'de':
+      return AppLocalizationsDe();
     case 'en':
       return AppLocalizationsEn();
+    case 'it':
+      return AppLocalizationsIt();
+    case 'pl':
+      return AppLocalizationsPl();
+    case 'ru':
+      return AppLocalizationsRu();
+    case 'uk':
+      return AppLocalizationsUk();
   }
 
   throw FlutterError(

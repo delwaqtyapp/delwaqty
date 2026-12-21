@@ -523,9 +523,7 @@ class _BranchFormSheetState extends ConsumerState<_BranchFormSheet> {
                           child: TextFormField(
                             controller: _latitudeController,
                             decoration: InputDecoration(
-                              labelText: l10n.localeName.startsWith('ar')
-                                  ? '${l10n.location} (خط العرض)'
-                                  : '${l10n.location} (Lat)',
+                              labelText: l10n.locationLatitudeLabel,
                               hintText: '0.0',
                               border: const OutlineInputBorder(),
                             ),
@@ -540,9 +538,7 @@ class _BranchFormSheetState extends ConsumerState<_BranchFormSheet> {
                           child: TextFormField(
                             controller: _longitudeController,
                             decoration: InputDecoration(
-                              labelText: l10n.localeName.startsWith('ar')
-                                  ? '${l10n.location} (خط الطول)'
-                                  : '${l10n.location} (Lng)',
+                              labelText: l10n.locationLongitudeLabel,
                               hintText: '0.0',
                               border: const OutlineInputBorder(),
                             ),

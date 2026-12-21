@@ -65,8 +65,14 @@ class RestaurantOffersPage extends ConsumerWidget {
             child: ShimmerCard(),
           ),
         ),
+        // A bounded read that ends here has to end somewhere the customer can
+        // act: the timeout is only a shorter wait if the screen is a dead end.
         error: (_, _) => Center(
-          child: ErrorState(art: GenieKind.error, message: l10n.errorLoading),
+          child: ErrorState(
+            art: GenieKind.error,
+            message: l10n.errorLoading,
+            onRetry: () => ref.invalidate(_offersProvider(merchantId)),
+          ),
         ),
       ),
     );

@@ -96,11 +96,22 @@ abstract final class AppColors {
   /// Teal accent for secondary gradient endpoints.
   static const Color brandTeal = Color(0xFF14B8A6);
 
+  /// Teal as text on a light tinted chip (12% alpha over white):
+  /// `brandTeal` measures 2.22:1 there and `brandTealDark` 3.25:1;
+  /// this measures 6.29:1. Dark mode keeps `brandTeal`, which
+  /// measures 5.71:1 on the dark tint.
+  static const Color brandTealTextLight = Color(0xFF115E59);
+
   /// Deep indigo text used for headlines / titles on light admin surfaces.
   static const Color textPrimary = Color(0xFF1A1035);
 
   /// Muted slate used for secondary / helper text.
   static const Color textMuted = Color(0xFF6B7280);
+
+  /// Stronger muted slate for text on a light tinted chip (12%
+  /// alpha over white), where `textMuted` measures 4.16:1; this
+  /// measures 6.32:1. Dark mode follows onSurfaceVariant instead.
+  static const Color textMutedStrong = Color(0xFF4B5563);
 
   /// Subtle border used on light input / card outlines.
   static const Color borderSubtle = Color(0xFFE5E7EB);
@@ -188,10 +199,22 @@ abstract final class AppColors {
   static const Color surfaceBrightDark = Color(0xFF3B383E);
 
   /// Lowest container surface for light theme.
-  static const Color surfaceContainerLowestLight = Color(0xFFFFFFFF);
+  static const Color surfaceContainerLowestLight = cardFillLight;
 
   /// Lowest container surface for dark theme.
-  static const Color surfaceContainerLowestDark = Color(0xFF0F0D13);
+  static const Color surfaceContainerLowestDark = Color(0xFF2A2830);
+
+  /// Card fill in light mode.
+  ///
+  /// A lavender-white, measured rather than chosen: #FAF8FF against the white
+  /// scaffold is 1.05:1, so it is neutral - it neither separates the card nor
+  /// dirties it. The boundary is carried entirely by the 1dp hairline in
+  /// PremiumCard, which is why that alpha is set from a measurement.
+  ///
+  /// The real fix is a page background a shade off white so that a card has a
+  /// surface to sit on. That changes every plain screen at once and belongs to
+  /// the design system, not here.
+  static const Color cardFillLight = Color(0xFFFAF8FF);
 
   /// Low container surface for light theme.
   static const Color surfaceContainerLowLight = Color(0xFFF7F2FA);

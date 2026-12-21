@@ -22,9 +22,18 @@ name: Nightly prod dump (encrypted)
 #   migration lane. A full recovery needs that path too - pg_restore alone does not bring
 #   the users back, and a restore plan that assumes it does is wrong.
 #   NOT carried: Storage files (buckets), cron jobs, realtime publications. Extensions are
-#   named by the dump (CREATE EXTENSION IF NOT EXISTS ...) but pg_restore can only create
-#   one whose files the target server already ships; the artefact and the target together
-#   decide whether a restore is possible.
+#   NOT named by the dump: measured 2026-12-12, a --schema=public dump carries zero
+#   CREATE EXTENSION entries, so the dump step derives prod's extension list (name and
+#   schema, from pg_extension) into an encrypted artefact beside the dump, and the proof
+#   installs from that list. A hardcoded list goes stale the night prod gains an extension
+#   its objects depend on - run 49007039096 died on public.gin_trgm_ops that way. Roles are
+#   likewise not carried: the dump step derives the roles its ACLs and policies name into
+#   an encrypted artefact, and the proof creates them NOLOGIN in the throwaway target -
+#   run 49022258024 died on role "backup" that way. Creating the roles is not enough:
+#   the dump's ALTER DEFAULT PRIVILEGES FOR ROLE statements need the restore user to be
+#   a member of each role whose defaults they change, so the proof also grants the
+#   restore user membership in every derived role (the defaclroles are derived by
+#   construction) - run 49032361133 died on supabase_admin that way.
 #
 # ROW COUNTS ARE PART OF THE ARTEFACT
 #   Every table's exact count is captured AT DUMP TIME and encrypted beside the dump. The
@@ -49,6 +58,22 @@ name: Nightly prod dump (encrypted)
 #      an unset secret look identical from inside the job.
 #   4. Repo variable BACKUP_ENABLED = true
 #
+# THE RESTORE PROOF RUNS IN THIS JOB, WITH A KEY THAT EXISTS ONLY IN THIS JOB.
+#   Every run generates one fresh age keypair, encrypts the dump to TWO recipients - the owner's
+#   pinned key first, then this run's key - and then restores that same dump into a throwaway
+#   Postgres using the run key (tool/prove_restore.sh). The private half is written to tmpfs
+#   (RAM) and shredded in the job's last step. It is not a secret, not an artifact, not in an
+#   environment, and no other job can read it. There is no standing second key, so there is no
+#   standing credential that opens every dump other than the owner's.
+#   The owner key is always the first recipient: if the run key is lost, that night's dump still
+#   opens with the owner's key alone.
+#   WHAT THIS PROVES: this run's dump opens and restores, counts match, a money function answers.
+#   WHAT IT DOES NOT: it cannot prove any EARLIER dump, because an earlier dump was encrypted to a
+#   different key set and nobody holds that run key any more. A dump that was never opened by the
+#   owner's key or by a run key is a dump nobody has shown can be opened.
+#   If the proof step fails the run is red, but the dump and its R2 copy are already written:
+#   the proof is placed after them so a broken proof cannot cost a backup.
+#
 # Restore: age -d -i key.txt prod_X.dump.age > prod.dump, age -d -i key.txt prod_X.counts.age
 # > counts.tsv, then pg_restore into a database literally named `postgres` on a target that
 # ships the extensions (pg_cron can only be created in a database named postgres - it fails
@@ -64,6 +89,11 @@ name: Nightly prod dump (encrypted)
 # Actions tab. The schedule returns in the same commit that records a green run.
 on:
   workflow_dispatch:
+    inputs:
+      force_new_dump:
+        description: "Take a fresh dump and re-prove it even if today's proved dump already exists"
+        type: boolean
+        default: false
   # Restored on 2026-12-09 with the commit that records the first green run on the new role:
   # run 48314723702 on chore/nightly-r2-second-destination, which dumped, encrypted, uploaded
   # the artifact and wrote three objects to R2 with sizes verified on the far side. The header
@@ -107,8 +137,9 @@ jobs:
   taken-today:
     name: is today's dump already in the bucket
     # THE FIRST OF THE FOUR FIRES TAKES THE DUMP; THE OTHER THREE STOP HERE. A fire that finds
-    # today's object already written exits green with the keys it found, so four fires cost one
-    # dump and three cheap listings. The listing is deliberately read-only and deliberately not
+    # today's PROVED dump already written (the PROOF_PASSED marker) exits green, so four fires
+    # cost one dump and three cheap listings - and a fire whose proof failed is retried by the
+    # next one instead of leaving an unproved dump as the day's backup. The listing is deliberately read-only and deliberately not
     # fatal: if it cannot answer, this fire takes a dump anyway, because a second dump is harmless
     # and skipping on an unreadable answer would be the one way this guard could lose a night.
     if: vars.BACKUP_ENABLED == 'true'
@@ -118,7 +149,7 @@ jobs:
     outputs:
       taken: ${{ steps.probe.outputs.taken }}
     steps:
-      - name: Ask the bucket whether an object for today already exists
+      - name: Ask the bucket whether a proved dump for today already exists
         id: probe
         env:
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
@@ -126,28 +157,51 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
+          FORCE_NEW_DUMP: ${{ inputs.force_new_dump }}
         run: |
           set -euo pipefail
           echo "taken=false" >> "$GITHUB_OUTPUT"
+          if [ "${FORCE_NEW_DUMP:-false}" = "true" ]; then
+            echo "force_new_dump is set: this fire takes a fresh dump and re-proves it"
+            echo "### forced fresh dump" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           TODAY=$(date -u +%Y%m%d)
           err=$(mktemp)
           if ! out=$(aws --endpoint-url "$R2_ENDPOINT" s3api list-objects-v2 \
                    --bucket "$R2_BUCKET" --prefix "db-backups/${TODAY}" \
-                   --query "Contents[?ends_with(Key,'.dump.age')].Key" --output text 2>"$err"); then
-            echo "::warning title=Backup::could not read the bucket to see whether today's dump already exists: $(tr '\n' ' ' < "$err"). A second dump is harmless, so this fire carries on instead of skipping."
+                   --query "Contents[].Key" --output text 2>"$err"); then
+            echo "::warning title=Backup::could not read the bucket to see whether today's proved dump already exists: $(tr '\n' ' ' < "$err"). A second dump is harmless, so this fire carries on instead of skipping."
             exit 0
           fi
           # aws prints the literal word None when the query matches nothing, and a None read as a
           # key would make this fire skip a dump that does not exist yet.
           keys=$(printf '%s' "$out" | tr '\t' '\n' | grep -v '^$' | grep -v '^None$' || true)
-          if [ -n "$keys" ]; then
+          # TAKEN MEANS PROVED. A dump object whose restore proof failed is an unproved
+          # backup, and counting it as taken would leave it as the day's only backup with
+          # no retry until tomorrow (run 49007039096, 2026-12-12: dump in R2, proof red,
+          # every later fire would have skipped). The dump job writes PROOF_PASSED beside
+          # the dump only after the proof passes; only that marker ends the day.
+          marker=$(printf '%s\n' "$keys" | grep '/PROOF_PASSED$' || true)
+          dumps=$(printf '%s\n' "$keys" | grep '\.dump\.age$' || true)
+          if [ -n "$marker" ]; then
             echo "taken=true" >> "$GITHUB_OUTPUT"
-            echo "already taken today: $keys"
+            echo "already proved today: $marker"
             {
-              echo "### today's dump already exists"
-              echo "A previous fire today wrote it, so this fire is done:"
+              echo "### today's proved dump already exists"
+              echo "A previous fire today wrote it and its restore proof passed, so this fire is done:"
               echo '```'
-              printf '%s\n' "$keys"
+              printf '%s\n' "$marker"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$dumps" ]; then
+            echo "a dump exists today but carries no PROOF_PASSED marker; this fire re-dumps and re-proves:"
+            printf '%s\n' "$dumps"
+            {
+              echo "### today's dump is unproved - re-dumping"
+              echo "A dump object exists but no restore proof passed for it, so this fire takes a fresh dump:"
+              echo '```'
+              printf '%s\n' "$dumps"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           else
@@ -160,13 +214,42 @@ jobs:
     if: vars.BACKUP_ENABLED == 'true' && needs.taken-today.outputs.taken != 'true'
     environment: backup
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # SIZED TO THE JOB THIS CREATES, NOT THE ONE IT REPLACES. The dump alone ran 4.7 to 5.2 minutes
+    # (runs 48314723702, 48341915827, 48468261912); the restore proof adds a service image, the
+    # derived extension installs, a full restore, a count of every table and a money query, and it has not been
+    # measured on a real runner. 40 minutes is a hang bound, not an expectation: read the first real
+    # run's duration and tighten it. backup-absence-alarm.yml (#1685) must not call a run a failure
+    # before it could have reached this bound; see that PR for the wall.
+    timeout-minutes: 40
+    # The throwaway target for the restore proof. Supabase's own image, because the dump's
+    # objects call extensions outside public and pg_cron can only be created in a database
+    # named postgres. Its password is a literal on purpose: the database lives for this job.
+    services:
+      target:
+        image: supabase/postgres:17.12.0.006
+        env:
+          POSTGRES_PASSWORD: restore-proof-throwaway-not-a-secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 60
     env:
+      # The owner's PUBLIC key, pinned once for the whole job so the dump step and the proof read
+      # the same literal. Not a secret. Its private half stays offline with the owner.
+      AGE_RECIPIENT: age1tzgt5uaf49d4j4e7y0tfsyr6ttpdlcm6mk25u0q5p4h52zakjaqqurdfcp
       PGHOST: aws-0-eu-north-1.pooler.supabase.com
       PGPORT: "5432"
       PGDATABASE: postgres
       PGSSLMODE: require
     steps:
+      # tool/prove_restore.sh is read from this tree. Nothing here runs an authenticated git
+      # command, so the token has no reason to stay on disk.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       # Both inputs are checked before the dump, and both are named when they are
       # missing. The step used to exit on the first one, so a job with two missing
       # inputs reported one, somebody set it, and the next run failed on the other -
@@ -175,7 +258,6 @@ jobs:
         env:
           PGUSER: ${{ secrets.PGUSER }}
           PGPASSWORD: ${{ secrets.PGPASSWORD }}
-          AGE_RECIPIENT: age1tzgt5uaf49d4j4e7y0tfsyr6ttpdlcm6mk25u0q5p4h52zakjaqqurdfcp
         run: |
           missing=()
           [ -n "$PGUSER" ] || missing+=("environment secret PGUSER: the read-only BYPASSRLS role (see the header)")
@@ -224,7 +306,6 @@ jobs:
         env:
           PGUSER: ${{ secrets.PGUSER }}
           PGPASSWORD: ${{ secrets.PGPASSWORD }}
-          AGE_RECIPIENT: age1tzgt5uaf49d4j4e7y0tfsyr6ttpdlcm6mk25u0q5p4h52zakjaqqurdfcp
         run: |
           set -euo pipefail
           umask 077
@@ -267,23 +348,120 @@ jobs:
             echo "A manifest that is short is a restore proof that checks less than the dump contains." >&2
             exit 1
           fi
-          age -r "$AGE_RECIPIENT" -o "prod_${STAMP}.dump.age" "$PLAIN"
-          age -r "$AGE_RECIPIENT" -o "prod_${STAMP}.counts.age" "$COUNTS"
-          shred -u "$PLAIN" "$COUNTS" || rm -f "$PLAIN" "$COUNTS"
-          sha256sum "prod_${STAMP}.dump.age" "prod_${STAMP}.counts.age" | tee "prod_${STAMP}.sha256"
+          # The extension list, derived from prod on the same connection, name and schema.
+          # pg_dump --schema=public carries no CREATE EXTENSION (measured 2026-12-12: zero
+          # EXTENSION entries in the list), so without this the proof target installs from a
+          # hardcoded list that goes stale the night prod gains an extension - exactly how
+          # run 49007039096 died on public.gin_trgm_ops with the dump already in R2. The
+          # schema matters: the dump references the operator class as public.gin_trgm_ops,
+          # so the target must install pg_trgm into public, not wherever a default lands.
+          EXTENSIONS="${RUNNER_TEMP}/prod_${STAMP}.extensions.tsv"
+          /usr/lib/postgresql/17/bin/psql -At -F$'\t' -v ON_ERROR_STOP=1 -c "
+            select e.extname, n.nspname from pg_extension e
+            join pg_namespace n on n.oid = e.extnamespace
+            where e.extname <> 'plpgsql' order by 1" > "$EXTENSIONS"
+          if [ ! -s "$EXTENSIONS" ]; then
+            echo "refusing to publish: the extension list derived from prod is empty; the restore proof would install from nothing." >&2
+            exit 1
+          fi
+          echo "extensions derived from prod (name, schema):"
+          sed 's/^/  /' "$EXTENSIONS"
+          # The roles the dump's ACLs and policies name, derived the same way. The dump
+          # keeps privileges (--no-owner, no --no-privileges), so its GRANTs and CREATE
+          # POLICY statements name prod's roles; a fresh target ships Supabase's standard
+          # roles but not prod's custom ones, and pg_restore dies on the first GRANT to a
+          # missing role (run 49022258024: role "backup" does not exist, after all 426
+          # indexes had been created - the trigram fix unmasked this one). Grantees come
+          # from every ACL the public schema carries - column ACLs included, since pg_dump
+          # emits column grants too - plus policy roles and the roles
+          # default privileges are set for. aclexplode on a NULL acl yields no rows, which
+          # is what an object with default privileges means here.
+          ROLES="${RUNNER_TEMP}/prod_${STAMP}.roles.tsv"
+          /usr/lib/postgresql/17/bin/psql -q -v ON_ERROR_STOP=1 -c "
+            copy (
+            select distinct r.rolname from (
+              select (aclexplode(c.relacl)).grantee as g
+                from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public'
+              union all
+              select (aclexplode(p.proacl)).grantee
+                from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
+              union all
+              select (aclexplode(n.nspacl)).grantee
+                from pg_namespace n where n.nspname = 'public'
+              union all
+              select (aclexplode(t.typacl)).grantee
+                from pg_type t join pg_namespace n on n.oid = t.typnamespace where n.nspname = 'public'
+              union all
+              select (aclexplode(a.attacl)).grantee
+                from pg_attribute a join pg_class c on c.oid = a.attrelid
+                join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public'
+              union all
+              select (aclexplode(d.defaclacl)).grantee from pg_default_acl d
+              union all
+              select d.defaclrole from pg_default_acl d
+              union all
+              select unnest(pol.polroles)
+                from pg_policy pol join pg_class c on c.oid = pol.polrelid
+                join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public'
+              union all
+              select (aclexplode(l.lomacl)).grantee from pg_largeobject_metadata l
+            ) s join pg_roles r on r.oid = s.g
+            where s.g <> 0
+            order by 1
+            ) to stdout with (format csv)" > "$ROLES"
+          if [ ! -s "$ROLES" ]; then
+            echo "refusing to publish: the role list derived from prod is empty; the restore proof would create no roles" >&2
+            exit 1
+          fi
+          echo "roles derived from prod:"
+          sed 's/^/  /' "$ROLES"
+          # THE PER-RUN KEY. Generated here, held on tmpfs, used by the proof step in this job and
+          # by nothing else. Classic X25519 only: age-keygen >= 1.4 emits a post-quantum hybrid
+          # by default and this pipeline cannot use it, so -pq=false is tried first and the plain
+          # form is the fallback for older age, which only knows X25519.
+          RUN_KEY=/dev/shm/prod-dump-run.key
+          rm -f "$RUN_KEY"
+          age-keygen -pq=false -o "$RUN_KEY" 2>/dev/null || age-keygen -o "$RUN_KEY" 2>/dev/null
+          chmod 600 "$RUN_KEY"
+          RUN_RECIPIENT=$(age-keygen -y "$RUN_KEY")
+          case "$RUN_RECIPIENT" in
+            age1pq*) echo "refusing: the per-run key is a post-quantum hybrid recipient, which this pipeline cannot use. Nothing was written." >&2; exit 1 ;;
+            age1*) ;;
+            *) echo "refusing: the per-run key did not produce an age public key. Nothing was written." >&2; exit 1 ;;
+          esac
+          [ "$RUN_RECIPIENT" != "$AGE_RECIPIENT" ] || { echo "refusing: the per-run key equals the owner key" >&2; exit 1; }
+          echo "RUN_KEY=$RUN_KEY" >> "$GITHUB_ENV"
+          # The list age is given, owner first, kept for the proof to check against the pinned key.
+          RECIPIENTS_FILE="${RUNNER_TEMP}/recipients.txt"
+          printf '%s\n%s\n' "$AGE_RECIPIENT" "$RUN_RECIPIENT" > "$RECIPIENTS_FILE"
+          echo "RECIPIENTS_FILE=$RECIPIENTS_FILE" >> "$GITHUB_ENV"
+          # The owner's key is FIRST and is always present: if the run key is lost, the owner can
+          # still open this night's dump. The run key is added, it does not replace.
+          age -r "$AGE_RECIPIENT" -r "$RUN_RECIPIENT" -o "prod_${STAMP}.dump.age" "$PLAIN"
+          age -r "$AGE_RECIPIENT" -r "$RUN_RECIPIENT" -o "prod_${STAMP}.counts.age" "$COUNTS"
+          age -r "$AGE_RECIPIENT" -r "$RUN_RECIPIENT" -o "prod_${STAMP}.extensions.age" "$EXTENSIONS"
+          age -r "$AGE_RECIPIENT" -r "$RUN_RECIPIENT" -o "prod_${STAMP}.roles.age" "$ROLES"
+          shred -u "$PLAIN" "$COUNTS" "$EXTENSIONS" "$ROLES" || rm -f "$PLAIN" "$COUNTS" "$EXTENSIONS" "$ROLES"
+          sha256sum "prod_${STAMP}.dump.age" "prod_${STAMP}.counts.age" "prod_${STAMP}.extensions.age" "prod_${STAMP}.roles.age" | tee "prod_${STAMP}.sha256"
           # Hard stop: the plaintext must be gone and only ciphertext may sit
           # in the upload directory.
           test ! -e "$PLAIN"
           test ! -e "$COUNTS"
-          test "$(ls prod_*.dump prod_*.counts.tsv 2>/dev/null | wc -l)" = 0
+          test ! -e "$EXTENSIONS"
+          test ! -e "$ROLES"
+          test "$(ls prod_*.dump prod_*.counts.tsv prod_*.extensions.tsv prod_*.roles.tsv 2>/dev/null | wc -l)" = 0
           head -c 22 "prod_${STAMP}.dump.age" | grep -q 'age-encryption.org'
           head -c 22 "prod_${STAMP}.counts.age" | grep -q 'age-encryption.org'
+          head -c 22 "prod_${STAMP}.extensions.age" | grep -q 'age-encryption.org'
+          head -c 22 "prod_${STAMP}.roles.age" | grep -q 'age-encryption.org'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prod-dump-encrypted
           path: |
             prod_*.dump.age
             prod_*.counts.age
+            prod_*.extensions.age
+            prod_*.roles.age
             prod_*.sha256
           retention-days: 30
           if-no-files-found: error
@@ -314,13 +492,13 @@ jobs:
           STAMP=${STAMP%.dump.age}
           DEST="s3://${R2_BUCKET}/db-backups/${STAMP}"
           echo "R2 destination ${DEST}"
-          for f in prod_*.dump.age prod_*.counts.age prod_*.sha256; do
+          for f in prod_*.dump.age prod_*.counts.age prod_*.extensions.age prod_*.roles.age prod_*.sha256; do
             aws --endpoint-url "$R2_ENDPOINT" s3 cp "$f" "${DEST}/$(basename "$f")" --only-show-errors
           done
           # Read back what was written. An upload that exits 0 and stored nothing is the exact
           # failure this step exists to catch, so the size on the far side is compared with the
           # size here rather than trusted.
-          for f in prod_*.dump.age prod_*.counts.age prod_*.sha256; do
+          for f in prod_*.dump.age prod_*.counts.age prod_*.extensions.age prod_*.roles.age prod_*.sha256; do
             local_size=$(wc -c < "$f" | tr -d ' ')
             remote_size=$(aws --endpoint-url "$R2_ENDPOINT" s3api head-object \
               --bucket "$R2_BUCKET" --key "db-backups/${STAMP}/$(basename "$f")" \
@@ -332,3 +510,189 @@ jobs:
             echo "verified $(basename "$f") ${remote_size} bytes in R2"
           done
           echo "R2_COPY_WRITTEN ${DEST}/"
+
+      # THE RESTORE PROOF, AFTER BOTH COPIES ARE WRITTEN. A proof that fails turns the run red
+      # without costing the backup.
+      - name: Prepare the throwaway target (extensions and roles the dump references)
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: restore-proof-throwaway-not-a-secret
+          PGDATABASE: postgres
+          PGSSLMODE: disable
+          REQUIRED_EXTENSIONS: "pgcrypto postgis pg_stat_statements pg_cron pg_net supabase_vault pg_trgm"
+          RUN_KEY: ${{ env.RUN_KEY }}
+        run: |
+          set -euo pipefail
+          PSQL=/usr/lib/postgresql/17/bin/psql
+          echo "target: $($PSQL -At -c 'select version()')"
+          # The list is derived from prod at dump time and encrypted beside the dump. If it
+          # is missing this step refuses rather than guessing from the base list: a guess is
+          # how run 49007039096 installed six extensions, missed pg_trgm, and died at the
+          # first trigram index with the dump already in R2.
+          EXTAGE=$(ls prod_*.extensions.age 2>/dev/null | head -1 || true)
+          if [ -z "${EXTAGE:-}" ] || [ ! -s "$EXTAGE" ]; then
+            echo "refusing: no prod_*.extensions.age beside the dump; the extension list derived from prod at dump time is part of the artefact" >&2
+            exit 1
+          fi
+          EXT_TSV=$(mktemp)
+          trap 'rm -f "$EXT_TSV"' EXIT
+          age -d -i "$RUN_KEY" -o "$EXT_TSV" "$EXTAGE"
+          if [ ! -s "$EXT_TSV" ]; then
+            echo "refusing: the derived extension list decrypted empty" >&2
+            exit 1
+          fi
+          echo "extensions prod carries (derived at dump time, name + schema):"
+          sed 's/^/  /' "$EXT_TSV"
+          failed=()
+          install_ext() { # name schema(optional)
+            local e="$1" s="${2:-}" out
+            if [ -n "$s" ] && [ "$s" != "pg_catalog" ]; then
+              $PSQL -At -v ON_ERROR_STOP=1 -c "create schema if not exists \"$s\"" >/dev/null 2>&1 || true
+              if out=$($PSQL -At -v ON_ERROR_STOP=1 -c "create extension if not exists \"$e\" schema \"$s\" cascade;" 2>&1); then
+                echo "installed: $e (schema $s)"; return 0
+              fi
+              echo "install of $e pinned to schema $s failed, retrying unpinned: $out"
+            fi
+            if out=$($PSQL -At -v ON_ERROR_STOP=1 -c "create extension if not exists \"$e\" cascade;" 2>&1); then
+              echo "installed: $e"; return 0
+            fi
+            echo "FAILED to install $e: $out"; failed+=("$e"); return 0
+          }
+          while IFS=$'\t' read -r e s; do
+            [ -n "${e:-}" ] || continue
+            install_ext "$e" "${s:-}"
+          done < "$EXT_TSV"
+          # The base list is a floor, not the source: anything prod carries is already above.
+          for e in $REQUIRED_EXTENSIONS; do
+            awk -F'\t' -v e="$e" '$1==e{f=1} END{exit !f}' "$EXT_TSV" || install_ext "$e" ""
+          done
+          # An extension that does not install is reported loudly but does not stop the
+          # proof: the restore below is the judge. If the dump needs it, pg_restore
+          # --exit-on-error fails naming the missing object; if the dump does not need it,
+          # the backup is still proved restorable, and a red run over an unused extension
+          # would teach people to ignore red runs.
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::warning title=Restore proof::could not install ${failed[*]} in the throwaway target; the restore decides whether the dump needed them"
+            echo "extensions that did not install: ${failed[*]}"
+          fi
+          # Roles the dump's ACLs and policies name, derived from prod at dump time the
+          # same way. Creating the derived roles NOLOGIN mirrors what a real recovery
+          # into a fresh project must do before pg_restore can apply the ACL hardening
+          # the dump deliberately keeps.
+          ROLEAGE=$(ls prod_*.roles.age 2>/dev/null | head -1 || true)
+          if [ -z "${ROLEAGE:-}" ] || [ ! -s "$ROLEAGE" ]; then
+            echo "refusing: no prod_*.roles.age beside the dump; the role list derived from prod at dump time is part of the artefact" >&2
+            exit 1
+          fi
+          ROLES_TSV=$(mktemp)
+          trap 'rm -f "$EXT_TSV" "$ROLES_TSV"' EXIT
+          age -d -i "$RUN_KEY" -o "$ROLES_TSV" "$ROLEAGE"
+          if [ ! -s "$ROLES_TSV" ]; then
+            echo "refusing: the derived role list decrypted empty" >&2
+            exit 1
+          fi
+          echo "roles the dump references (derived at dump time):"
+          sed 's/^/  /' "$ROLES_TSV"
+          # Creation is generated server-side with format %I, so a role name is never
+          # shell- or SQL-injected text; a role that still cannot be created is fatal
+          # here, because the restore would only fail later with a worse message.
+          role_out=$($PSQL -v ON_ERROR_STOP=1 -qAt <<SQL
+          create temp table want_roles(rolname text);
+          \\copy want_roles from '${ROLES_TSV}' with (format csv)
+          select 'creating role: ' || rolname from want_roles
+           where rolname not in (select rolname from pg_roles) order by 1;
+          select format('create role %I nologin', rolname) from want_roles
+           where rolname not in (select rolname from pg_roles) \\gexec
+          select case when count(*) = 0 then 'all derived roles present'
+                      else 'MISSING ROLES: ' || string_agg(rolname, ',') end
+            from want_roles where rolname not in (select rolname from pg_roles);
+          SQL
+          )
+          printf '%s\n' "$role_out"
+          if ! printf '%s\n' "$role_out" | grep -q '^all derived roles present$'; then
+            echo "refusing: not every derived role exists in the throwaway target after creation" >&2
+            exit 1
+          fi
+          echo "roles ready: $(grep -c . "$ROLES_TSV") derived roles present"
+          # Memberships: ALTER DEFAULT PRIVILEGES FOR ROLE <r> in the dump requires the
+          # restore user to be a member of <r> (run 49032361133: permission denied to
+          # change default privileges, FOR ROLE supabase_admin - the ACLs had passed,
+          # so the roles fix unmasked this one). The defaclroles are inside the derived
+          # list by construction, so grant the restore user membership in every derived
+          # role. Grants run as the image's admin role; a missing membership afterwards
+          # is fatal here, not discovered by pg_restore.
+          membership_out=$(PGUSER=supabase_admin $PSQL -v ON_ERROR_STOP=1 -At -v restore_user="$PGUSER" <<SQL
+          create temp table want_roles(rolname text);
+          \\copy want_roles from '${ROLES_TSV}' with (format csv)
+          select format('grant %I to %I', rolname, :'restore_user') from want_roles
+           where rolname <> :'restore_user' and rolname not like 'pg\\_%'
+             and not exists (select 1 from pg_auth_members m
+                              join pg_roles r on r.oid = m.roleid
+                              join pg_roles u on u.oid = m.member
+                             where r.rolname = want_roles.rolname and u.rolname = :'restore_user') \\gexec
+          select case when count(*) = 0 then 'all memberships present' else 'MISSING MEMBERSHIPS' end
+            from want_roles w
+           where w.rolname <> :'restore_user' and w.rolname not like 'pg\\_%'
+             and not exists (select 1 from pg_auth_members m
+                              join pg_roles r on r.oid = m.roleid
+                              join pg_roles u on u.oid = m.member
+                             where r.rolname = w.rolname and u.rolname = :'restore_user');
+          SQL
+          )
+          printf '%s\n' "$membership_out"
+          if ! printf '%s\n' "$membership_out" | grep -q '^all memberships present$'; then
+            echo "refusing: the restore user is not a member of every derived role" >&2
+            exit 1
+          fi
+          echo "memberships ready: restore user $PGUSER is a member of every derived role"
+      # TWO BUGS THAT WERE IN A PROOF THAT HAD NEVER EXECUTED, BOTH FOUND BY RUNNING IT, EITHER ONE
+      # ENOUGH TO MAKE IT RED EVERY NIGHT: (1) `pg_restore --list` never names the table a foreign
+      # key references, so matching "auth.users" in the list dropped zero keys; tool/prove_restore.sh
+      # reads them from the dump's SQL. (2) `inet_server_addr()::text` returns "127.0.0.1/32", not
+      # "127.0.0.1", so the throwaway-target check refused the real target. The check is no longer a
+      # literal at all: a service container behind a published port is seen by the server as the
+      # Docker bridge gateway (172.x), so it asks "loopback or private, never a Supabase host".
+      - name: Prove this run's dump opens and restores
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: restore-proof-throwaway-not-a-secret
+          PGDATABASE: postgres
+          PGSSLMODE: disable
+          PGCONNECT_TIMEOUT: "10"
+        run: |
+          set -euo pipefail
+          bash tool/prove_restore.sh "$PWD" "$RUN_KEY" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "This proof covers this run's dump only. It cannot prove an earlier one." >> "$GITHUB_STEP_SUMMARY"
+      # The marker is what ends the day: taken-today counts only a dump whose proof passed.
+      # Written after the proof step, so it runs only on success; if the write itself fails
+      # the run goes red and the next fire re-dumps, which is the safe direction.
+      - name: Mark this dump proved in R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          for v in R2_ENDPOINT R2_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [ -z "${!v:-}" ]; then
+              echo "refusing: $v is not set in the backup environment." >&2
+              exit 1
+            fi
+          done
+          DUMP_FILE=$(ls prod_*.dump.age)
+          STAMP=${DUMP_FILE#prod_}
+          STAMP=${STAMP%.dump.age}
+          printf 'proved by run %s at %s\n' "$GITHUB_RUN_ID" "$(date -u +%FT%TZ)" \
+            | aws --endpoint-url "$R2_ENDPOINT" s3 cp - "s3://${R2_BUCKET}/db-backups/${STAMP}/PROOF_PASSED" --only-show-errors
+          echo "PROOF_PASSED marker written for ${STAMP}"
+      - name: Shred the per-run key
+        if: always()
+        run: |
+          [ -z "${RUN_KEY:-}" ] || shred -u "$RUN_KEY" 2>/dev/null || rm -f "${RUN_KEY:-/dev/null}"
+          echo "per-run key removed from the runner"

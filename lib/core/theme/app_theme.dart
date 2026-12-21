@@ -27,7 +27,7 @@ abstract final class AppTheme {
       onPrimaryContainer: AppColors.brandPurpleDeep,
       secondaryContainer: AppColors.brandLavenderSoft,
       onSecondaryContainer: AppColors.brandPurpleDeep,
-      surfaceContainerLowest: Colors.white,
+      surfaceContainerLowest: AppColors.surfaceContainerLowestLight,
       surfaceContainerLow: AppColors.brandLavenderSoft,
       surfaceContainerHighest: const Color(0xFFEFEFF3),
       outlineVariant: const Color(0xFFE4E4EC),
@@ -53,6 +53,7 @@ abstract final class AppTheme {
       tertiary: AppColors.tertiaryDark,
       error: AppColors.errorDark,
       surface: AppColors.surfaceDark,
+      surfaceContainerLowest: AppColors.surfaceContainerLowestDark,
     );
 
     return _buildTheme(colorScheme, fontFamily, arabicFirstText);
@@ -68,6 +69,10 @@ abstract final class AppTheme {
         AppTextStyles.toTextTheme(arabicFirst: arabicFirstText).apply(
           bodyColor: colorScheme.onSurface,
           displayColor: colorScheme.onSurface,
+          // Cairo has no Cyrillic glyphs (measured: 0/256). The subset
+          // Noto Sans fallback renders Russian/Ukrainian text while
+          // Arabic and Latin keep the Cairo identity untouched.
+          fontFamilyFallback: const [AppFontFamily.notoSansCyrillic],
         );
 
     return ThemeData(
@@ -218,7 +223,13 @@ abstract final class AppTheme {
         waitDuration: const Duration(milliseconds: 400),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: colorScheme.primary,
+        // A spinner arc is a glyph stroke, not a fill, so it
+        // takes primaryForeground like every other glyph (#1764):
+        // the fill violet measures 3.01:1 on the dark surface and
+        // 2.20:1 on a disabled button container, while the
+        // foreground violet measures 9.28:1 / 6.79:1. Light is
+        // unchanged (primaryForeground == primary there).
+        color: colorScheme.primaryForeground,
         linearTrackColor: colorScheme.outlineVariant.withValues(alpha: 0.4),
         circularTrackColor: colorScheme.outlineVariant.withValues(alpha: 0.3),
       ),
@@ -344,6 +355,7 @@ abstract final class AppElevationValues {
 /// Cairo is loaded through `google_fonts` and provides a native Arabic
 /// typeface with Latin support, improving legibility for both locales.
 abstract final class AppFontFamily {
+  static const String notoSansCyrillic = 'NotoSansCyrillic';
   static const String cairo = 'Cairo';
 }
 

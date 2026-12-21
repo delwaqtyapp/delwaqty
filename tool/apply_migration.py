@@ -36,7 +36,9 @@ THE GUARANTEES
     row's INSERT is the last statement before COMMIT, so "applied" and
     "recorded" cannot disagree: a failure anywhere rolls back the schema change
     and the row together, and a committed transaction leaves both.
-  * Refuses a file whose number is at or below the registry's high-water. The
+  * Refuses a file whose number is at or below the registry's high-water, and the
+    refusal names the remedy - re-cut above it, or write a forward repair - rather
+    than only the rule. The
     high-water is computed from the digits of `version`, not from max(version):
     as text, '877' sorts above '675' and below '945_x', so a text maximum is not
     an ordering at all.
@@ -879,7 +881,9 @@ def build_batch(migration):
         "    INTO v_hw FROM %(ledger)s WHERE version ~ '^[0-9]';\n"
         "  IF v_hw >= %(digits)d THEN\n"
         "    RAISE EXCEPTION 'refused: version %% is at or below the registry "
-        "high-water %%', %(v)s, v_hw;\n"
+        "high-water %% and was not applied; re-cut it above the high-water, "
+        "or, if this file must land before something already applied, write a "
+        "forward repair instead', %(v)s, v_hw;\n"
         "  END IF;\n"
         "END\n"
         "%(t)s;\n"
@@ -905,7 +909,14 @@ def build_batch(migration):
     # seeing the other's row as uncommitted and both committing out of order.
     # Transaction-scoped, so it is released by the COMMIT or the rollback.
     lock = ("SELECT pg_advisory_xact_lock(hashtext('delwaqty.apply_migration'));\n")
-    return ("BEGIN;\n" + lock + guard + "\n" + migration.text.rstrip("\n") + "\n\n"
+    # The isolation level is pinned rather than inherited, and it is the transaction's
+    # first statement because SET TRANSACTION has to be. Everything below reads the
+    # registry and decides from it; a server whose default_transaction_isolation is
+    # REPEATABLE READ would give that decision a snapshot older than the lock it just
+    # waited for, so the re-check would pass on rows another run had already changed.
+    # READ COMMITTED is the level scripts/run_rollback.sh pins, for the same reason.
+    isolation = "SET TRANSACTION ISOLATION LEVEL READ COMMITTED;\n"
+    return ("BEGIN;\n" + isolation + lock + guard + "\n" + migration.text.rstrip("\n") + "\n\n"
             + insert + "COMMIT;\n")
 
 
@@ -966,7 +977,10 @@ def plan(transport, migrations):
                       % (name or migration.name,
                          " with different text" if md5 and md5 != migration.md5 else ""))
         elif migration.digits <= hw:
-            reason = "at or below the registry high-water %d" % hw
+            reason = ("at or below the registry high-water %d - not applied; "
+                      "re-cut it above the high-water, or, if this file must land "
+                      "before something already applied, write a forward repair "
+                      "instead" % hw)
         decisions.append((migration, reason))
     return hw, decisions
 
@@ -1641,12 +1655,40 @@ def self_test():
     case("the batch is one transaction in the right order",
          order == sorted(order) and batch.count("BEGIN;") == 1
          and batch.count("COMMIT;") == 1)
+
+    # The isolation level is the transaction's first statement, and it is inside the
+    # transaction: ahead of the lock, which is ahead of the guard and the file. A SET
+    # TRANSACTION after the guard would be refused by Postgres, and one before BEGIN;
+    # would not be a transaction setting at all, so both ends are asserted here rather
+    # than trusted to the order of the string concatenation above.
+    iso = batch.index("SET TRANSACTION ISOLATION LEVEL READ COMMITTED;")
+    case("the isolation level is the transaction's first statement",
+         batch.index("BEGIN;") < iso < batch.index("pg_advisory_xact_lock")
+         < batch.index("DO $migration_guard$") < batch.index("SELECT 1;"))
     case("the row is written before COMMIT",
          batch.index("INSERT INTO " + LEDGER) < batch.rindex("COMMIT;"))
     case("the batch records the version and the whole stem",
          "'878'" in batch and "'878_probe'" in batch)
     case("the batch records the file text", "ARRAY[$migration_body_878$SELECT 1;$migration_body_878$]" in batch)
     case("the guard refuses at or below high-water", "high-water" in batch)
+    # The remedy, not only the rule: a refusal an author reads has to say what to do
+    # about it. Both sites carry it, because either can be the one that fires.
+    case("the guard names the remedy, not only the rule",
+         "high-water" in batch and "re-cut" in batch)
+
+    class StubTransport:
+        """Enough transport for plan(): a high-water and nothing recorded."""
+        def rows(self, sql):
+            if sql is HIGH_WATER_SQL:
+                return [("1405",)]
+            return []
+
+    probe = tmp / "1303_probe.sql"
+    probe.write_text("SELECT 1;\n", encoding="utf-8")
+    _, decisions = plan(StubTransport(), [Migration(probe)])
+    reason = decisions[0][1]
+    case("the plan reason names the remedy, not only the rule",
+         reason is not None and "high-water" in reason and "re-cut" in reason)
     case("the guard refuses an already recorded version", "already recorded" in batch)
 
     # A tag that collides with the file is escaped rather than trusted.

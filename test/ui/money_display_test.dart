@@ -126,7 +126,7 @@ class _FakeOrderRepository implements OrderRepository {
 
   @override
   Future<List<Order>> getOrders({
-    OrderStatus? status,
+    Set<OrderStatus>? statuses,
     int limit = 20,
     int offset = 0,
   }) async => orders;

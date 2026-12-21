@@ -3103,73 +3103,66 @@ DECLARE
   v_bal numeric;
   v_res numeric;
   v_avail numeric;
+  v_refused boolean;
 BEGIN
--- ══════════ §4e — tips: 20 EGP tip on a 220 order posts 20 to the tips ledger
---   and 0 to the commission ledger; 3%/7% on 220 only; tip never reserved,
---   never counts toward capacity, never added to the remittance ══════════
+-- ══════════ §4e — tips are OFF-PLATFORM (Founder correction 2026-12-12;
+--   server closure 1372): every tip-recording attempt is refused and
+--   writes nothing; 3%/7% on 220 only; nothing is reserved, counted
+--   toward capacity, or added to the remittance ══════════
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',220,15,235);
 SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
 v_avail := v_res; -- reserved before any tip (must not move)
+-- the order's own customer attempts a 20 EGP tip: refused, no ledger row
 PERFORM set_config('request.jwt.claim.sub',c::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_record_tip(o,20,'customer');
+v_refused := false;
+BEGIN
+  v := public.driver_record_tip(o,20,'customer');
+  v_refused := COALESCE((v->>'ok')::boolean,true) = false AND COALESCE(v->>'code','') = 'TIPS_OFF_PLATFORM';
+EXCEPTION WHEN insufficient_privilege THEN v_refused := true;
+END;
 PERFORM set_config('role','none',true);
-IF (SELECT COALESCE(sum(amount),0) FROM public.driver_tips_ledger
-  WHERE driver_id=d1 AND order_id=o AND source='customer') <> 20 THEN
-  RAISE EXCEPTION '§4e: customer tip must post 20 EGP to the tips ledger';
+IF NOT v_refused THEN
+  RAISE EXCEPTION '§4e: customer tip recording must be refused, got %', COALESCE(v::text,'<no result>');
 END IF;
--- 749 fix round (item 1): only the order's customer may post a customer tip.
--- mu owns the order's merchant, so this caller passes the merchant check and
--- must still be refused by the customer check.
-PERFORM set_config('request.jwt.claim.sub',mu::text,true);
-PERFORM set_config('role','authenticated',true);
-v := public.driver_record_tip(o,20,'customer');
-PERFORM set_config('role','none',true);
-IF COALESCE(v->>'code','') <> 'FORBIDDEN' THEN
-  RAISE EXCEPTION '§4e: a caller who is not the order customer must be refused, got %', v::text;
-END IF;
--- 749 fix round (item 1): one tip per (order, source) — the same tip cannot be
--- posted twice, and the balance must not move. driver_record_tip does not raise
--- for this: the unique index is the race guard and the function turns it (and
--- the pre-check) into the clean code ALREADY_TIPPED, so a double tap on the tip
--- button is not an error screen. Assert the code the caller actually gets.
-PERFORM set_config('request.jwt.claim.sub',c::text,true);
-PERFORM set_config('role','authenticated',true);
-v := public.driver_record_tip(o,20,'customer');
-PERFORM set_config('role','none',true);
-IF COALESCE((v->>'ok')::boolean, true) OR COALESCE(v->>'code','') <> 'ALREADY_TIPPED' THEN
-  RAISE EXCEPTION '§4e: a repeated customer tip must come back ALREADY_TIPPED, got %', v::text;
-END IF;
-IF (SELECT count(*) FROM public.driver_tips_ledger
-     WHERE driver_id=d1 AND order_id=o AND source='customer') <> 1 THEN
-  RAISE EXCEPTION '§4e: exactly one customer tip row must exist after the repeat attempt';
+IF EXISTS (SELECT 1 FROM public.driver_tips_ledger
+  WHERE driver_id=d1 AND order_id=o) THEN
+  RAISE EXCEPTION '§4e: a refused tip must write no tips-ledger row';
 END IF;
 IF EXISTS (SELECT 1 FROM public.driver_commission_ledger
   WHERE driver_id=d1 AND order_id=o AND kind='commission') THEN
   RAISE EXCEPTION '§4e: a tip must post 0 EGP to the commission ledger';
 END IF;
--- shop-to-captain tip posts the same way
+-- shop-to-captain tip attempt is refused the same way
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_record_tip(o,10,'merchant');
+v_refused := false;
+BEGIN
+  v := public.driver_record_tip(o,10,'merchant');
+  v_refused := COALESCE((v->>'ok')::boolean,true) = false AND COALESCE(v->>'code','') = 'TIPS_OFF_PLATFORM';
+EXCEPTION WHEN insufficient_privilege THEN v_refused := true;
+END;
 PERFORM set_config('role','none',true);
-IF (SELECT COALESCE(sum(amount),0) FROM public.driver_tips_ledger
-  WHERE driver_id=d1 AND order_id=o AND source='merchant') <> 10 THEN
-  RAISE EXCEPTION '§4e: shop-to-captain tip must post the same way as a customer tip';
+IF NOT v_refused THEN
+  RAISE EXCEPTION '§4e: shop-to-captain tip recording must be refused, got %', COALESCE(v::text,'<no result>');
 END IF;
--- tip never reserved as insurance and never counts toward capacity
+IF EXISTS (SELECT 1 FROM public.driver_tips_ledger
+  WHERE driver_id=d1 AND order_id=o) THEN
+  RAISE EXCEPTION '§4e: a refused shop tip must write no tips-ledger row';
+END IF;
+-- nothing tip-shaped is reserved as insurance or counted toward capacity
 SELECT reserved INTO v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
 IF v_res <> v_avail THEN
-  RAISE EXCEPTION '§4e: tip must never change the insurance reservation';
+  RAISE EXCEPTION '§4e: a tip attempt must never change the insurance reservation';
 END IF;
--- tip never added to the remittance amount: obligation stays 220
+-- no tip is added to the remittance amount: obligation stays 220
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
 VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '2 hours');
 IF (SELECT amount FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 220 THEN
-  RAISE EXCEPTION '§4e: a tip must never be added to the remittance amount';
+  RAISE EXCEPTION '§4e: no tip may be added to the remittance amount';
 END IF;
 -- commissions on the QR scan stay on 220 (not 240 / 250)
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
@@ -4986,76 +4979,58 @@ DECLARE
   m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
   d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid := gen_random_uuid();
-  v jsonb; v_n int; v_bal numeric; r public.driver_tips_ledger%ROWTYPE;
+  v jsonb; v_n int; v_refused boolean;
 BEGIN
   INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
     payment_method,subtotal,delivery_fee,total_amount)
   VALUES (o,c,m1,d1,'delivered','pending','cash',100,15,115);
 
-  -- a signed-in stranger is not the order's customer
+  -- 1372: tip recording is closed for every caller — stranger, the
+  -- order's own customer, and the merchant owner alike. A tip is cash
+  -- hand-to-hand off-platform (Founder correction 2026-12-12); the
+  -- platform records none.
   PERFORM set_config('request.jwt.claim.sub', cu::text, true);
   PERFORM set_config('role','authenticated',true);
-  v := public.driver_record_tip(o, 10, 'customer');
+  v_refused := false;
+  BEGIN
+    v := public.driver_record_tip(o, 10, 'customer');
+    v_refused := COALESCE((v->>'ok')::boolean,true) = false AND COALESCE(v->>'code','') = 'TIPS_OFF_PLATFORM';
+  EXCEPTION WHEN insufficient_privilege THEN v_refused := true;
+  END;
   PERFORM set_config('role','none',true);
-  IF COALESCE((v->>'ok')::boolean, false) OR v->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN
-    RAISE EXCEPTION '§4e-tips: a stranger tipped as the order customer: %', v::text;
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '§4e-tips: a stranger recorded a tip: %', COALESCE(v::text,'<no result>');
   END IF;
-  SELECT count(*) INTO v_n FROM public.driver_tips_ledger WHERE order_id = o;
-  IF v_n <> 0 THEN RAISE EXCEPTION '§4e-tips: a rejected tip wrote % ledger rows', v_n; END IF;
 
-  -- the order's own customer tips: recorded against the order's captain.
-  -- balance_after is the captain's RUNNING total (driver_record_tip sums his
-  -- whole ledger), and earlier sections have already tipped him, so the
-  -- expectation is read from the ledger instead of pinned to the literal 10.
-  SELECT COALESCE(sum(amount), 0) INTO v_bal FROM public.driver_tips_ledger WHERE driver_id = d1;
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   PERFORM set_config('role','authenticated',true);
-  v := public.driver_record_tip(o, 10, 'customer');
+  v_refused := false;
+  BEGIN
+    v := public.driver_record_tip(o, 10, 'customer');
+    v_refused := COALESCE((v->>'ok')::boolean,true) = false AND COALESCE(v->>'code','') = 'TIPS_OFF_PLATFORM';
+  EXCEPTION WHEN insufficient_privilege THEN v_refused := true;
+  END;
   PERFORM set_config('role','none',true);
-  IF NOT COALESCE((v->>'ok')::boolean, false) THEN
-    RAISE EXCEPTION '§4e-tips: the order customer could not tip: %', v::text;
-  END IF;
-  SELECT * INTO r FROM public.driver_tips_ledger WHERE order_id = o AND source = 'customer';
-  IF r.driver_id IS DISTINCT FROM d1 OR r.amount <> 10 OR r.balance_after <> v_bal + 10
-     OR r.actor_id IS DISTINCT FROM c THEN
-    RAISE EXCEPTION '§4e-tips: customer tip row wrong: %', r;
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '§4e-tips: the order customer recorded a tip: %', COALESCE(v::text,'<no result>');
   END IF;
 
-  -- the same tip again pays nothing twice
-  PERFORM set_config('request.jwt.claim.sub', c::text, true);
-  PERFORM set_config('role','authenticated',true);
-  v := public.driver_record_tip(o, 10, 'customer');
-  PERFORM set_config('role','none',true);
-  IF COALESCE((v->>'ok')::boolean, false) OR v->>'code' IS DISTINCT FROM 'ALREADY_TIPPED' THEN
-    RAISE EXCEPTION '§4e-tips: a repeated customer tip was accepted: %', v::text;
-  END IF;
-  SELECT count(*), COALESCE(sum(amount),0) INTO v_n, v_bal
-    FROM public.driver_tips_ledger WHERE order_id = o;
-  IF v_n <> 1 OR v_bal <> 10 THEN
-    RAISE EXCEPTION '§4e-tips: after a repeat the order carries % tips worth %', v_n, v_bal;
-  END IF;
-
-  -- the customer cannot post the merchant's tip
-  PERFORM set_config('request.jwt.claim.sub', c::text, true);
-  PERFORM set_config('role','authenticated',true);
-  v := public.driver_record_tip(o, 5, 'merchant');
-  PERFORM set_config('role','none',true);
-  IF COALESCE((v->>'ok')::boolean, false) OR v->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN
-    RAISE EXCEPTION '§4e-tips: a customer posted a merchant tip: %', v::text;
-  END IF;
-
-  -- the merchant owner tips the same order: a separate source, so it lands
   PERFORM set_config('request.jwt.claim.sub', mu::text, true);
   PERFORM set_config('role','authenticated',true);
-  v := public.driver_record_tip(o, 5, 'merchant');
+  v_refused := false;
+  BEGIN
+    v := public.driver_record_tip(o, 5, 'merchant');
+    v_refused := COALESCE((v->>'ok')::boolean,true) = false AND COALESCE(v->>'code','') = 'TIPS_OFF_PLATFORM';
+  EXCEPTION WHEN insufficient_privilege THEN v_refused := true;
+  END;
   PERFORM set_config('role','none',true);
-  IF NOT COALESCE((v->>'ok')::boolean, false) THEN
-    RAISE EXCEPTION '§4e-tips: the merchant owner could not tip: %', v::text;
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '§4e-tips: the merchant owner recorded a tip: %', COALESCE(v::text,'<no result>');
   END IF;
-  SELECT count(*), COALESCE(sum(amount),0) INTO v_n, v_bal
-    FROM public.driver_tips_ledger WHERE order_id = o;
-  IF v_n <> 2 OR v_bal <> 15 THEN
-    RAISE EXCEPTION '§4e-tips: after both sources the order carries % tips worth %', v_n, v_bal;
+
+  SELECT count(*) INTO v_n FROM public.driver_tips_ledger WHERE order_id = o;
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION '§4e-tips: refused tips wrote % ledger rows', v_n;
   END IF;
 
   -- and a tip is never a commission: nothing reached the merchant's ledger
@@ -5063,7 +5038,7 @@ BEGIN
     RAISE EXCEPTION '§4e-tips: a tip posted to the merchant commission ledger';
   END IF;
 END $do$;
-$s_tips$, '§4e-tips: the payer is the order customer or the merchant owner, once per source, never a commission');
+$s_tips$, '§4e-tips: tip recording closed — every caller refused, no ledger row, never a commission');
 
 -- §4g: the cash fare is already in the captain's hand, so it is not withdrawable.
 SELECT lives_ok($s_cash_fare$
@@ -5921,4 +5896,5 @@ $s_arm$, '749 §4q-arm both arms warn on short cover and reserve nothing');
 
 SELECT * FROM finish();
 ROLLBACK;
+
 

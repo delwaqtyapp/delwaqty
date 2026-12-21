@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/bootstrap/backend_bootstrap.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
+import 'package:delwaqty/core/localization/language_sync.dart';
 import 'package:delwaqty/core/localization/locale_provider.dart';
 import 'package:delwaqty/core/deep_link/deep_link_resolver.dart';
 import 'package:delwaqty/driver/app_router.dart';
@@ -12,6 +13,8 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/email_verified_dialog.dart';
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/delwa_intro_cinematic.dart';
+import 'package:delwaqty/shared/widgets/language_picker.dart';
 import 'package:delwaqty/services/ota/min_version_gate.dart';
 import 'package:delwaqty/services/deep_link/deep_link_service.dart';
 import 'package:delwaqty/services/ota/ota_update_dialog.dart';
@@ -31,6 +34,7 @@ class _DriverAppState extends ConsumerState<DriverApp>
   StreamSubscription<DeepLinkRoute>? _deepLinkSub;
 
   AuthStateNotifier? _authListenerOwner;
+  late final IntroLaunchReadiness _introReadiness = IntroLaunchReadiness();
 
   @override
   void initState() {
@@ -64,6 +68,10 @@ class _DriverAppState extends ConsumerState<DriverApp>
         debugPrint('Auth listener start failed: $e');
       }
       unawaited(authNotifier.checkAuthStatus());
+
+      // Keeps users.language in step with the language this app renders
+      // in, and retries a change the server did not accept yet.
+      ref.read(languageSyncProvider);
       unawaited(ref.read(pushNotificationServiceProvider).initialize());
       _startDeepLinkListener();
       unawaited(_checkOtaUpdate());
@@ -140,6 +148,7 @@ class _DriverAppState extends ConsumerState<DriverApp>
     WidgetsBinding.instance.removeObserver(this);
     _deepLinkSub?.cancel();
     _authListenerOwner?.stopAuthListener();
+    _introReadiness.dispose();
     super.dispose();
   }
 
@@ -148,9 +157,28 @@ class _DriverAppState extends ConsumerState<DriverApp>
     final goRouter = ref.watch(driverGoRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
     final locale = ref.watch(localeProvider);
+    final localeSelection = ref.watch(localeSelectionProvider);
 
     return MaterialApp.router(
-      builder: (context, child) => MinVersionGate(child: child),
+      builder: (context, child) => IntroLaunchGate(
+        readiness: _introReadiness,
+        child: FirstRunLanguageGate(
+          selection: localeSelection,
+          onPickLanguage: (code) => ref
+              .read(localeSelectionProvider.notifier)
+              .setLocale(Locale(code)),
+          onPickPhone: () =>
+              ref.read(localeSelectionProvider.notifier).usePhoneLanguage(),
+          // A null Router child is not a first route frame. The reporter
+          // stays mounted and holds the intro until a real child appears.
+          child: MinVersionGate(
+            child: IntroFirstRouteFrameReporter(
+              readiness: _introReadiness,
+              child: child,
+            ),
+          ),
+        ),
+      ),
       title: 'Delwaqty Delivery',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme(),
@@ -164,7 +192,7 @@ class _DriverAppState extends ConsumerState<DriverApp>
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      supportedLocales: const [Locale('en'), Locale('ar')],
+      supportedLocales: AppLocalizations.supportedLocales,
     );
   }
 }

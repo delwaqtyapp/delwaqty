@@ -192,6 +192,11 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                             builder: (_) => CashierLicensePage(
                               merchantId: merchant['id'] as String,
                               adminMode: true,
+                              // Paid plans are the platform owner's alone
+                              // (1353). isOwner is false while the owner
+                              // check loads or fails, so the door fails
+                              // closed for every non-owner admin.
+                              paidIssueAllowed: isOwner,
                             ),
                           ),
                         ),

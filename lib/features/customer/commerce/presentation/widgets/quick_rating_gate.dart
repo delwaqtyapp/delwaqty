@@ -49,7 +49,7 @@ final unratedOrderProvider = FutureProvider.autoDispose<Order?>((ref) async {
   try {
     final orders = await ref
         .watch(orderRepositoryProvider)
-        .getOrders(status: OrderStatus.delivered, limit: 5);
+        .getOrders(statuses: {OrderStatus.delivered}, limit: 5);
     if (orders.isEmpty) return null;
     final rows = await ref
         .watch(supabaseClientProvider)

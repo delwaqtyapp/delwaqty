@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,7 +30,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
 
 /// Height of the panorama band, status bar included (about 15% of a phone).
-/// A minimum: the header content (bell/search column plus the location chip)
+/// A minimum: the header content (the top row plus the search circle)
 /// grows the band past this when it needs the room.
 const double kHomeHeroHeight = 124;
 
@@ -44,26 +43,30 @@ const double _iconButtonSize = 44;
 /// Width of the speech-bubble popups under the hero (the approved mockup).
 const double _bubbleWidth = 288;
 
-/// Padding between the screen edge and the hero circles.
-const double _heroEdge = AppSpacing.d12;
-
 /// Where the bubble pointer sits, measured from the end edge of the bubble
-/// column (screen padding d16): above the end of the location chip.
-const double _pointerEndChip = 10;
+/// column (screen padding d16), so its tip lands under the location pin.
+/// The pin's centre is 86dp from the screen's end edge (d12 hero padding +
+/// the bell's 44dp hit area + a d8 gap + half the 44dp pin), so the
+/// pointer's own end inset is 86 - 16 (column padding) - 8 (half the
+/// 16dp pointer) = 62.
+const double _pointerEndPin = 62;
 
-/// The location chip folds back by itself after this long without a touch.
-const Duration _chipAutoCollapse = Duration(seconds: 7);
+/// The location bubble folds back by itself after this long without a touch.
+const Duration _locationAutoCollapse = Duration(seconds: 7);
 
 const double _confirmCardHeight = 64;
 
 enum _Open { none, search, location }
 
 /// Top of the customer home: the logo lockup, the menu at the start edge,
-/// the bell with the search button stacked under it at the end edge, and
-/// the location chip along the bottom of the hero band. The band itself is
-/// transparent (glass-bg-v2): the landmark photo behind the whole home
-/// screen shows through. Tapping search opens a full-width search, tapping
-/// the chip opens the location bubble below the hero; opening one closes
+/// and at the end edge the location pin beside the bell with the search
+/// button stacked under the bell (Founder approval of alternative B,
+/// 2026-12-17). The band shows
+/// the approved seamless hero full-bleed from the very top
+/// edge, melting into the page background (Founder approval
+/// 2026-12-11, correction 15:00 EET: not a cropped strip) over the blurred glass background of the whole
+/// home screen. Tapping search opens a full-width search, tapping
+/// the pin opens the location bubble below the hero; opening one closes
 /// the other. A one-line confirm card appears under the row only when the
 /// location match is doubtful (APPROX). Chat lives inside the side menu,
 /// not in the header.
@@ -79,10 +82,11 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
   bool _savedStrip = false;
   Timer? _savedTimer;
 
-  /// The location chip shows the area name only while expanded. It starts
-  /// collapsed, opens by itself once for the first auto-detected fix, and
-  /// folds back after [_chipAutoCollapse] of no interaction.
-  bool _chipExpanded = false;
+  /// The location bubble (opened from the pin) shows the area name only
+  /// while expanded. It starts collapsed, opens by itself once for the
+  /// first auto-detected fix, and folds back after
+  /// [_locationAutoCollapse] of no interaction.
+  bool _locationExpanded = false;
   bool _cardUp = false;
   bool _autoOpenQueued = false;
   Timer? _collapseTimer;
@@ -97,11 +101,11 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
   void _set(_Open next) {
     setState(() {
       _open = next;
-      // Opening search collapses the location chip: one thing open at a
-      // time, and the next chip tap expands instead of needing two.
-      // Opening the location panel keeps the chip expanded — the pill is
-      // the panel's anchor.
-      if (next == _Open.search) _chipExpanded = false;
+      // Opening search collapses the location bubble: one thing open at
+      // a time, and the next pin tap expands instead of needing two.
+      // Opening the location panel keeps the bubble expanded — the pill
+      // is the panel's anchor.
+      if (next == _Open.search) _locationExpanded = false;
     });
     _armCollapse();
   }
@@ -111,34 +115,35 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
 
   void _armCollapse() {
     _collapseTimer?.cancel();
-    if (!_chipExpanded) return;
-    _collapseTimer = Timer(_chipAutoCollapse, () {
-      if (!mounted || !_chipExpanded) return;
+    if (!_locationExpanded) return;
+    _collapseTimer = Timer(_locationAutoCollapse, () {
+      if (!mounted || !_locationExpanded) return;
       if (_collapsePaused) {
         _armCollapse();
         return;
       }
-      setState(() => _chipExpanded = false);
+      setState(() => _locationExpanded = false);
     });
   }
 
-  void _expandChip({bool closeSearch = true}) {
-    // The chip and the search panel never stay open together (D-1206-08):
-    // opening the chip closes search, mirroring _set(). Auto-detection
+  void _expandLocation({bool closeSearch = true}) {
+    // The bubble and the search panel never stay open together
+    // (D-1206-08): opening the bubble closes search, mirroring _set().
+    // Auto-detection
     // is the exception: it must not close a search the user is typing
     // in and discard the query, so it expands underneath and the pill
     // appears when search closes.
     setState(() {
-      _chipExpanded = true;
+      _locationExpanded = true;
       if (closeSearch && _open == _Open.search) _open = _Open.none;
     });
     _armCollapse();
   }
 
-  void _collapseChip() {
+  void _collapseLocation() {
     _collapseTimer?.cancel();
     setState(() {
-      _chipExpanded = false;
+      _locationExpanded = false;
       if (_open == _Open.location) _open = _Open.none;
     });
   }
@@ -152,7 +157,7 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(homeLocationAutoOpenedProvider.notifier).markDone();
-      _expandChip(closeSearch: false);
+      _expandLocation(closeSearch: false);
     });
   }
 
@@ -201,36 +206,18 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
-    // The chip grows with the text scale: at 2x its labelLarge line
-    // alone needs 39.2dp, plus 16dp of vertical padding = 55.2dp, so a
-    // fixed 44dp clips the address (a customer seeing half an address).
-    // The hero sizes around the grown chip.
-    final labelLine =
-        (AppTextStyles.labelLarge.fontSize ?? 14) *
-        (AppTextStyles.labelLarge.height ?? 1.0);
-    // Above 1.3x the branch name wraps to a second line instead of
-    // cutting the word that tells two branches apart: at 320dp/2x
-    // 'Manshiyat El-Sheikh' truncates
-    // mid-word (acceptance gate, #1764). The hero grows with it.
-    final chipTwoLines = MediaQuery.textScalerOf(context).scale(1) > 1.3;
-    final controlHeight = math.max(
-      _controlHeight,
-      AppSpacing.d16 +
-          MediaQuery.textScalerOf(context)
-              .scale(labelLine * (chipTwoLines ? 2 : 1)),
-    );
-    // Top row (8 + 36), gap 8, search circle 44, gap 8, location chip,
-    // bottom gap 12. The end column (bell 36 + gap 8 + search 44) is taller
-    // than the top row, so it drives the height.
+    // Top row (4 + 44 hit area around the 36 circles and the 44 pin),
+    // gap 4, search circle 44, bottom gap 12. The pin is a fixed 44dp
+    // circle, so the hero no longer grows with the text scale: the area
+    // name lives in the bubble pill below, which wraps there instead
+    // (the two-line rule of #1764 moved with the name).
     final heroH = math.max(
       kHomeHeroHeight,
       topInset +
-          AppSpacing.d8 +
-          AppSpacing.d36 +
-          AppSpacing.d8 +
+          AppSpacing.d4 +
           _iconButtonSize +
-          AppSpacing.d8 +
-          controlHeight +
+          AppSpacing.d4 +
+          _iconButtonSize +
           AppSpacing.d12,
     );
     final areaAsync = ref.watch(homeAreaProvider);
@@ -248,43 +235,41 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
     return Stack(
       clipBehavior: Clip.none,
       children: [
+        // Full-bleed hero anchored at the very top edge: full width,
+        // natural aspect, feathered into the page background on every
+        // edge -- no band, no border, no crop (Founder correction
+        // 2026-12-11 15:00 EET). It paints behind the header and the
+        // content below, and never takes taps.
+        const Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: IgnorePointer(child: _HeroImage()),
+        ),
         Positioned(
           top: 0,
           left: 0,
           right: 0,
           height: heroH,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // glass-bg-v2: no panorama here any more. The band is
-              // transparent so the landmark photo behind the whole home
-              // screen (HomePage) shows through.
-              SizedBox(height: heroH),
-              _HeaderRow(
-                topInset: topInset,
-                l10n: l10n,
-                onSearchTap: () =>
-                    _set(_open == _Open.search ? _Open.none : _Open.search),
-              ),
-              PositionedDirectional(
-                start: _heroEdge,
-                end: _heroEdge,
-                bottom: AppSpacing.d12,
-                height: controlHeight,
-                child: _LocationChip(
-                  area: area,
-                  loading: areaAsync.isLoading,
-                  expanded: _chipExpanded,
-                  nameMaxLines: chipTwoLines ? 2 : 1,
-                  onTap: _chipExpanded ? _collapseChip : _expandChip,
-                ),
-              ),
-            ],
+          child: _HeaderRow(
+            topInset: topInset,
+            l10n: l10n,
+            area: area,
+            locationLoading: areaAsync.isLoading,
+            locationExpanded: _locationExpanded,
+            onLocationTap: _locationExpanded
+                ? _collapseLocation
+                : _expandLocation,
+            onSearchTap: () =>
+                _set(_open == _Open.search ? _Open.none : _Open.search),
           ),
         ),
         Column(
           children: [
-            SizedBox(height: heroH + AppSpacing.d4),
+            SizedBox(
+              key: const ValueKey('home-hero-spacer'),
+              height: heroH + AppSpacing.d4,
+            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.d16),
               child: ConstrainedBox(
@@ -301,16 +286,16 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
                           key: const ValueKey('home-search-panel'),
                           onClose: () => _set(_Open.none),
                         )
-                      else if (_chipExpanded)
+                      else if (_locationExpanded)
                         _Bubble(
-                          pointerEnd: _pointerEndChip,
+                          pointerEnd: _pointerEndPin,
                           pointerColor: Theme.of(context).colorScheme.primary,
                           fitContent: true,
                           child: _LocationPill(
                             area: area,
                             loading: areaAsync.isLoading,
                             locationOpen: _open == _Open.location,
-                            onCollapse: _collapseChip,
+                            onCollapse: _collapseLocation,
                             onLocation: () => _set(
                               _open == _Open.location
                                   ? _Open.none
@@ -351,50 +336,66 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
   }
 }
 
+/// The seamless hero: the approved feathered scene (Cairo Tower and
+/// felucca left, pyramids right; light and dark variants, Founder
+/// approval 2026-12-11 14:47 EET, correction 15:00 EET) full-bleed
+/// from the very top edge at natural aspect -- not a cropped strip,
+/// no band and no border. The asset is alpha-feathered on every
+/// edge, so it melts into the page background at the top, the sides
+/// and the bottom. If the asset is missing, the blurred page
+/// background shows through instead of a broken image.
+class _HeroImage extends StatelessWidget {
+  const _HeroImage();
+
+  @override
+  Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
+    return Image.asset(
+      HomeGlass.heroAsset(brightness),
+      fit: BoxFit.fitWidth,
+      alignment: HomeGlass.heroAlignment(brightness),
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
-// Header: menu at the start, logo lockup centred, bell at the end — then
-// the search button stacked under the bell. The Row follows the ambient
-// Directionality, so Arabic (RTL) puts the menu on the right and the
-// bell/search column on the left, and English mirrors it automatically.
-// Chat is not here: it lives inside the side menu (see _homeDrawerEntries).
+// Header: menu at the start, logo lockup centred, the location pin
+// beside the bell at the end — then the search button stacked under the
+// bell. The Row follows the ambient Directionality, so Arabic (RTL)
+// puts the menu on the right and the pin/bell/search column on the
+// left, and English mirrors it automatically.
+// Chat is not here: since the Founder bottom bar (2026-12-17) it is a
+// bar destination, and the customer shell filters its old side-menu
+// entry out (drawerEntryFilterProvider in the customer main).
 // ---------------------------------------------------------------------------
 
-/// The side-menu entries for the home header: every registered drawer entry,
-/// plus the support chat with its unread badge. The chat module registers no
-/// drawer entry of its own, so the entry is added here to keep the move
-/// inside the home files; its lasting home is
-/// SupportChatModule.drawerEntries. Note the menu panel does not render
-/// [DrawerEntry.badgeStream] yet (the notifications entry has the same gap),
-/// so the badge shows once the panel learns to render it.
+/// The side-menu entries for the home header: every registered drawer
+/// entry. The support chat registers its own entry in
+/// SupportChatModule.drawerEntries; the customer app's drawer filter
+/// removes it here because chat moved to the bottom bar.
 List<DrawerEntry> _homeDrawerEntries() {
-  final entries = [...FeatureRegistry.instance.allDrawerEntries];
-  if (entries.any((entry) => entry.id == 'support_chat')) return entries;
-  return [
-    ...entries,
-    DrawerEntry(
-      id: 'support_chat',
-      label: (ctx) => AppLocalizations.of(ctx).supportChat,
-      icon: Icons.chat_bubble_outline_rounded,
-      badgeStream: (ref) => ref
-          .watch(unreadSupportCountProvider)
-          .whenOrNull(data: (count) => Stream.value(count)),
-      onTap: (ctx, ref) {
-        final guest = ref.read(authStateProvider) is AuthGuest;
-        ctx.push(guest ? '/login' : '/support');
-      },
-    ),
-  ];
+  return [...FeatureRegistry.instance.allDrawerEntries];
 }
 
 class _HeaderRow extends StatelessWidget {
   const _HeaderRow({
     required this.topInset,
     required this.l10n,
+    required this.area,
+    required this.locationLoading,
+    required this.locationExpanded,
+    required this.onLocationTap,
     required this.onSearchTap,
   });
 
   final double topInset;
   final AppLocalizations l10n;
+  final HomeArea? area;
+  final bool locationLoading;
+  final bool locationExpanded;
+  final VoidCallback onLocationTap;
   final VoidCallback onSearchTap;
 
   @override
@@ -403,10 +404,14 @@ class _HeaderRow extends StatelessWidget {
     // glass-bg-v2: the buttons sit on the landmark photo, so they use
     // the theme-aware frosted glass (dark icons by day, white by night)
     // instead of the white-on-dark-hero treatment.
+    // The row is 44 tall so the menu/bell hit areas are a full 44x44
+    // around their 36 circles; the top padding and the gap below give
+    // back 4 each, so the circles, lockup and search stay exactly where
+    // they were drawn.
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(
         AppSpacing.d12,
-        topInset + AppSpacing.d8,
+        topInset + AppSpacing.d4,
         AppSpacing.d12,
         0,
       ),
@@ -414,7 +419,7 @@ class _HeaderRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            height: button,
+            height: _iconButtonSize,
             child: Row(
               children: [
                 FloatingMenuCircleButton(
@@ -424,8 +429,25 @@ class _HeaderRow extends StatelessWidget {
                   drawerEntries: _homeDrawerEntries(),
                 ),
                 Expanded(
-                  child: Center(child: _Lockup(l10n: l10n)),
+                  child: Center(
+                    // The pin takes 52dp of the row, so at narrow widths
+                    // the lockup scales down proportionally instead of
+                    // clipping: at 320dp it has 156dp (320 - 24 padding
+                    // - 44 menu - 44 pin - 8 gap - 44 bell), and its
+                    // natural width at 36dp tall is about 100dp.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: _Lockup(l10n: l10n),
+                    ),
+                  ),
                 ),
+                _LocationPinButton(
+                  area: area,
+                  loading: locationLoading,
+                  expanded: locationExpanded,
+                  onTap: onLocationTap,
+                ),
+                const SizedBox(width: AppSpacing.d8),
                 const FloatingNotificationCircleButton(
                   size: button,
                   iconSize: AppSpacing.d16,
@@ -434,7 +456,7 @@ class _HeaderRow extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.d8),
+          const SizedBox(height: AppSpacing.d4),
           Align(
             alignment: AlignmentDirectional.centerEnd,
             child: FloatingGlassCircleButton(
@@ -452,10 +474,61 @@ class _HeaderRow extends StatelessWidget {
   }
 }
 
-/// The Delwaqty logo mark beside the wordmark (D-1206-04: never lose the
-/// app's identity). The wordmark is deep purple over the light day photo
-/// and white over the dark night photo (glass-bg-v2), with a soft shadow
-/// in both so it reads over the landmark.
+/// The location pin beside the bell: the same glass circle as the search
+/// button (44dp, 24dp pin, theme-aware frosted glass), replacing the wide
+/// location chip that used to ride the skyline (Founder approval of
+/// alternative B, 2026-12-17). Tapping it opens the location bubble below
+/// the hero; tapping again folds it back. The screen-reader label is the
+/// area name (as the chip's was), and the tooltip is the existing
+/// show/hide text.
+class _LocationPinButton extends StatelessWidget {
+  const _LocationPinButton({
+    required this.area,
+    required this.loading,
+    required this.expanded,
+    required this.onTap,
+  });
+
+  final HomeArea? area;
+  final bool loading;
+  final bool expanded;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final ar = Directionality.of(context) == TextDirection.rtl;
+    final label =
+        area?.name(ar: ar) ??
+        (loading ? l10n.searchingForLocation : l10n.locationUnavailable);
+    return Semantics(
+      button: true,
+      expanded: expanded,
+      label: label,
+      onTap: onTap,
+      // The glass button carries its own semantics from its tooltip;
+      // the area name above is the one label a screen reader should
+      // announce for this control, exactly as the chip announced it.
+      excludeSemantics: true,
+      child: FloatingGlassCircleButton(
+        overDarkHero: false,
+        size: _iconButtonSize,
+        iconSize: AppSpacing.d24,
+        tooltip: expanded ? l10n.homeLocationCollapse : l10n.homeLocationShow,
+        onTap: onTap,
+        child: const Icon(Icons.location_on_rounded),
+      ),
+    );
+  }
+}
+
+/// The horizontal logo (genie + «دلوقتي»), re-derived 2026-12-16 from
+/// the founder-approved ChatGPT scene art after the V2 art was found to
+/// carry an alpha hole in the genie's face; same 480x173 canvas and
+/// content boxes, so the header layout is unchanged. The light variant
+/// rides the dark night photo; the regular
+/// one rides the light day photo. Height stays at the 36dp header row,
+/// above the 32px minimum the wordmark needs to stay readable.
 class _Lockup extends StatelessWidget {
   const _Lockup({required this.l10n});
 
@@ -465,41 +538,22 @@ class _Lockup extends StatelessWidget {
   Widget build(BuildContext context) {
     final ar = Directionality.of(context) == TextDirection.rtl;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ClipOval(
-          child: Image.asset(
-            'assets/egypt/delwaqty_logo_mark.webp',
-            width: AppSpacing.d32,
-            height: AppSpacing.d32,
-            fit: BoxFit.cover,
-            excludeFromSemantics: true,
-            errorBuilder: (_, _, _) =>
-                const SizedBox(width: AppSpacing.d32, height: AppSpacing.d32),
-          ),
+    return Image.asset(
+      dark
+          ? 'assets/branding/logo_horizontal_light.webp'
+          : 'assets/branding/logo_horizontal.webp',
+      height: AppSpacing.d36,
+      fit: BoxFit.contain,
+      semanticLabel: ar ? l10n.appNameAr : l10n.appName,
+      errorBuilder: (_, _, _) => Text(
+        ar ? l10n.appNameAr : l10n.appName,
+        maxLines: 1,
+        style: AppTextStyles.titleLarge.copyWith(
+          color: HomeGlass.lockupText(dark),
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0,
         ),
-        const SizedBox(width: AppSpacing.d4),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              ar ? l10n.appNameAr : l10n.appName,
-              maxLines: 1,
-              style: AppTextStyles.titleLarge.copyWith(
-                color: HomeGlass.lockupText(dark),
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0,
-                shadows: const [
-                  Shadow(color: Colors.black54, blurRadius: 6),
-                  Shadow(color: Colors.black26, blurRadius: 14),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -594,107 +648,6 @@ class _PointerPainter extends CustomPainter {
       old.fill != fill || old.stroke != stroke;
 }
 
-/// The location chip along the bottom of the skyline: pin + area name in
-/// calm lavender glass (never black), always showing the name so the
-/// customer can see where they are at a glance, in sunlight and at night.
-/// Tapping it opens the location bubble below the hero; tapping again folds
-/// it back. Light lavender glass over either panorama keeps the deep-purple
-/// text readable in both light and dark mode.
-class _LocationChip extends StatelessWidget {
-  const _LocationChip({
-    required this.area,
-    required this.loading,
-    required this.expanded,
-    this.nameMaxLines = 1,
-    required this.onTap,
-  });
-
-  final HomeArea? area;
-  final bool loading;
-  final bool expanded;
-
-  /// Lines the branch name may wrap to: 2 above 1.3x text so the
-  /// distinguishing word is never cut (acceptance gate, #1764).
-  final int nameMaxLines;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final ar = Directionality.of(context) == TextDirection.rtl;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final name = area?.name(ar: ar);
-    final label =
-        name ??
-        (loading ? l10n.searchingForLocation : l10n.locationUnavailable);
-    return Semantics(
-      button: true,
-      expanded: expanded,
-      label: label,
-      child: Tooltip(
-        message: expanded ? l10n.homeLocationCollapse : l10n.homeLocationShow,
-        // glass-bg-v2: the chip is real glass (tint + blur 18) over the
-        // landmark photo, not a nearly-opaque lavender pill.
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(
-              sigmaX: HomeGlass.blur,
-              sigmaY: HomeGlass.blur,
-            ),
-            child: Material(
-              color: HomeGlass.chipTint(dark),
-              borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: onTap,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    start: AppSpacing.d12,
-                    end: AppSpacing.d8,
-                    top: AppSpacing.d8,
-                    bottom: AppSpacing.d8,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.location_on_rounded,
-                        size: AppSpacing.d20,
-                        color: HomeGlass.chipText(dark),
-                      ),
-                      const SizedBox(width: AppSpacing.d8),
-                      Expanded(
-                        child: Text(
-                          label,
-                          maxLines: nameMaxLines,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.labelLarge.copyWith(
-                            color: HomeGlass.chipText(dark),
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.d8),
-                      Icon(
-                        expanded
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                        size: AppSpacing.d20,
-                        color: HomeGlass.chipText(dark),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// The expanded location: a filled pill with the area name and a white
 /// circle that folds it back.
 class _LocationPill extends StatelessWidget {
@@ -758,10 +711,13 @@ class _LocationPill extends StatelessWidget {
                           ),
                           const SizedBox(width: AppSpacing.d8),
                           Expanded(
+                            // No line cap: since the pin replaced the
+                            // chip, this pill is the first surface that
+                            // shows the name, so it wraps in full at
+                            // large text instead of cutting the word
+                            // that tells two branches apart (#1764).
                             child: Text(
                               label,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
                               style: AppTextStyles.labelLarge.copyWith(
                                 color: cs.onPrimary,
                                 fontWeight: FontWeight.w700,
@@ -836,16 +792,14 @@ class _ConfirmCard extends StatelessWidget {
     // right where the user must tap Yes.
     final large = MediaQuery.textScalerOf(context).scale(14) > 18;
 
-    final logo = ClipOval(
-      child: Image.asset(
-        'assets/egypt/delwaqty_logo_mark.webp',
-        width: AppSpacing.d32,
-        height: AppSpacing.d32,
-        fit: BoxFit.cover,
-        excludeFromSemantics: true,
-        errorBuilder: (_, _, _) =>
-            const SizedBox(width: AppSpacing.d32, height: AppSpacing.d32),
-      ),
+    final logo = Image.asset(
+      'assets/branding/logo_icon.webp',
+      width: AppSpacing.d32,
+      height: AppSpacing.d32,
+      fit: BoxFit.contain,
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) =>
+          const SizedBox(width: AppSpacing.d32, height: AppSpacing.d32),
     );
     final question = Text(
       l10n.homeAreYouIn(village),

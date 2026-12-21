@@ -60,6 +60,33 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Pharmacy_License_Refusals_Are_Terminal_For_Sales_Only()
+        {
+            // 1355: the server will refuse the same medicine sale on every
+            // attempt until the license proof changes, which no retry can do.
+            Assert.True(PushRejection.IsTerminal("sale", PushRejection.PharmacyLicenseRequired));
+            Assert.True(PushRejection.IsTerminal("sale", PushRejection.PharmacyLicenseRevoked));
+            // The same codes on another op, and other codes on a sale, keep
+            // retrying: those can still land later.
+            Assert.False(PushRejection.IsTerminal("sale_void", PushRejection.PharmacyLicenseRequired));
+            Assert.False(PushRejection.IsTerminal("sale", "SALE_HAS_RETURNS"));
+            Assert.False(PushRejection.IsTerminal("sale", "MERCHANT_SUSPENDED"));
+        }
+
+        [Fact]
+        public void Pharmacy_License_Texts_Tell_The_Owner_What_To_Do()
+        {
+            var required = PushRejection.Arabic("sale", PushRejection.PharmacyLicenseRequired);
+            Assert.Contains("إثبات ترخيص", required);
+            Assert.Contains("شيل أسطر الدواء", required);
+            Assert.DoesNotContain("PHARMACY_LICENSE_REQUIRED", required);
+            var revoked = PushRejection.Arabic("sale", PushRejection.PharmacyLicenseRevoked);
+            Assert.Contains("اتلغى", revoked);
+            Assert.Contains("شيل أسطر الدواء", revoked);
+            Assert.DoesNotContain("PHARMACY_LICENSE_REVOKED", revoked);
+        }
+
+        [Fact]
         public void The_Close_Message_Does_Not_Tell_The_Owner_The_Close_Failed()
         {
             // SHIFT_NOT_OPEN is what a close the server already applied looks like once its

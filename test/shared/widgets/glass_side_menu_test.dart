@@ -383,6 +383,8 @@ void main() {
   ) async {
     final entries = HomeModule().drawerEntries;
     expect(entries.any((e) => e.id == 'home'), isFalse);
-    expect(entries.any((e) => e.id == 'services'), isTrue);
+    // Founder 2026-12-11: the «جميع الخدمات» page and its drawer entry
+    // were removed; home contributes no drawer entries.
+    expect(entries.any((e) => e.id == 'services'), isFalse);
   });
 }

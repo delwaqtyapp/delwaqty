@@ -3,15 +3,12 @@ import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:delwaqty/core/utils/public_config.dart';
 import 'package:delwaqty/domain/enums/user_type.dart';
-import 'package:delwaqty/domain/enums/verification_status.dart';
 import 'package:delwaqty/domain/repositories/auth_repository.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_auth_data_source.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_profile_data_source.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:delwaqty/data/local/pending_signup_store.dart';
-import 'package:delwaqty/data/models/user_model.dart';
 import 'package:delwaqty/core/errors/exceptions.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
 
@@ -121,13 +118,59 @@ class AuthRepositoryImpl implements AuthRepository {
         language: language,
       );
       if (response.session != null && response.user != null) {
-        await _persistSignUpProfile(
-          userId: response.user!.id,
+        // The account and its session already exist, and handle_new_user
+        // has already created the public.users row from the signup
+        // metadata. Nothing after this point may report the signup as
+        // failed: the session is persisted by the SDK, so an error here
+        // strands a signed-in user on the auth screens until a reload
+        // (staging walk 2026-12-11). Document uploads are best-effort;
+        // on failure the files are kept for the next sign-in flush.
+        try {
+          await _persistSignUpDocuments(
+            userId: response.user!.id,
+            idCardBytes: idCardBytes,
+            idCardFileName: idCardFileName,
+            profilePhotoBytes: profilePhotoBytes,
+            profilePhotoFileName: profilePhotoFileName,
+            tradeLicenseBytes: tradeLicenseBytes,
+            tradeLicenseFileName: tradeLicenseFileName,
+            drivingLicenseBytes: drivingLicenseBytes,
+            drivingLicenseFileName: drivingLicenseFileName,
+          );
+        } catch (e) {
+          _logger.e('Signup document persist failed; keeping files', e);
+          await _savePendingSignup(
+            email: email,
+            userId: response.user!.id,
+            userType: userType,
+            language: language,
+            fullName: fullName,
+            phone: phone,
+            idCardBytes: idCardBytes,
+            idCardFileName: idCardFileName,
+            profilePhotoBytes: profilePhotoBytes,
+            profilePhotoFileName: profilePhotoFileName,
+            tradeLicenseBytes: tradeLicenseBytes,
+            tradeLicenseFileName: tradeLicenseFileName,
+            drivingLicenseBytes: drivingLicenseBytes,
+            drivingLicenseFileName: drivingLicenseFileName,
+          );
+        }
+      } else if (response.user != null &&
+          (response.user!.identities?.isNotEmpty ?? false)) {
+        // A brand-new identity only: for an email that already has an account
+        // the server answers with a user that has no identities, and nothing
+        // from this form may be kept or applied to that account.
+        // Email confirmation is on: there is no session yet, so storage and
+        // profile writes would be refused. Keep the picked files on this
+        // device and upload them after the first signed-in session.
+        await _savePendingSignup(
           email: email,
-          fullName: fullName,
-          phone: phone,
+          userId: response.user!.id,
           userType: userType,
           language: language,
+          fullName: fullName,
+          phone: phone,
           idCardBytes: idCardBytes,
           idCardFileName: idCardFileName,
           profilePhotoBytes: profilePhotoBytes,
@@ -137,46 +180,6 @@ class AuthRepositoryImpl implements AuthRepository {
           drivingLicenseBytes: drivingLicenseBytes,
           drivingLicenseFileName: drivingLicenseFileName,
         );
-      } else if (response.user != null &&
-          (response.user!.identities?.isNotEmpty ?? false)) {
-        // A brand-new identity only: for an email that already has an account
-        // the server answers with a user that has no identities, and nothing
-        // from this form may be kept or applied to that account.
-        // Email confirmation is on: there is no session yet, so storage and
-        // profile writes would be refused. Keep the picked files on this
-        // device and upload them after the first signed-in session.
-        final files = <String, ({String name, Uint8List bytes})>{
-          if (idCardBytes != null && idCardFileName != null)
-            'id_card': (name: idCardFileName, bytes: idCardBytes),
-          if (profilePhotoBytes != null && profilePhotoFileName != null)
-            'profile_photo': (
-              name: profilePhotoFileName,
-              bytes: profilePhotoBytes,
-            ),
-          if (tradeLicenseBytes != null && tradeLicenseFileName != null)
-            'trade_license': (
-              name: tradeLicenseFileName,
-              bytes: tradeLicenseBytes,
-            ),
-          if (drivingLicenseBytes != null && drivingLicenseFileName != null)
-            'driving_license': (
-              name: drivingLicenseFileName,
-              bytes: drivingLicenseBytes,
-            ),
-        };
-        if (files.isNotEmpty) {
-          await _pending.save(
-            PendingSignup(
-              email: email,
-              userId: response.user!.id,
-              userType: userType.code,
-              language: language,
-              fullName: fullName,
-              phone: phone,
-              files: files,
-            ),
-          );
-        }
       }
       return _mapAuthResponse(response);
     } on sb.AuthException catch (e) {
@@ -246,13 +249,15 @@ class AuthRepositoryImpl implements AuthRepository {
     }
   }
 
-  Future<void> _persistSignUpProfile({
-    required String userId,
+  /// Keeps picked signup files on this device for [flushPendingSignup].
+  /// No-op when no files were picked.
+  Future<void> _savePendingSignup({
     required String email,
+    required String userId,
+    required UserType userType,
+    required String language,
     String? fullName,
     String? phone,
-    required UserType userType,
-    String language = 'en',
     Uint8List? idCardBytes,
     String? idCardFileName,
     Uint8List? profilePhotoBytes,
@@ -262,75 +267,88 @@ class AuthRepositoryImpl implements AuthRepository {
     Uint8List? drivingLicenseBytes,
     String? drivingLicenseFileName,
   }) async {
-    String? idCardUrl;
-    String? profilePhotoUrl;
-    String? tradeLicenseUrl;
-    String? drivingLicenseUrl;
-
-    if (idCardBytes != null && idCardFileName != null) {
-      idCardUrl = await _profileDataSource.uploadFile(
+    final files = <String, ({String name, Uint8List bytes})>{
+      if (idCardBytes != null && idCardFileName != null)
+        'id_card': (name: idCardFileName, bytes: idCardBytes),
+      if (profilePhotoBytes != null && profilePhotoFileName != null)
+        'profile_photo': (name: profilePhotoFileName, bytes: profilePhotoBytes),
+      if (tradeLicenseBytes != null && tradeLicenseFileName != null)
+        'trade_license': (name: tradeLicenseFileName, bytes: tradeLicenseBytes),
+      if (drivingLicenseBytes != null && drivingLicenseFileName != null)
+        'driving_license': (
+          name: drivingLicenseFileName,
+          bytes: drivingLicenseBytes,
+        ),
+    };
+    if (files.isEmpty) return;
+    await _pending.save(
+      PendingSignup(
+        email: email,
         userId: userId,
-        folder: 'id_cards',
-        bytes: idCardBytes,
-        fileName: idCardFileName,
-      );
-    }
-    if (profilePhotoBytes != null && profilePhotoFileName != null) {
-      profilePhotoUrl = await _profileDataSource.uploadFile(
-        userId: userId,
-        folder: 'profile_photos',
-        bytes: profilePhotoBytes,
-        fileName: profilePhotoFileName,
-      );
-    }
-    if (tradeLicenseBytes != null && tradeLicenseFileName != null) {
-      tradeLicenseUrl = await _profileDataSource.uploadFile(
-        userId: userId,
-        folder: 'trade_licenses',
-        bytes: tradeLicenseBytes,
-        fileName: tradeLicenseFileName,
-      );
-    }
-    if (drivingLicenseBytes != null && drivingLicenseFileName != null) {
-      drivingLicenseUrl = await _profileDataSource.uploadFile(
-        userId: userId,
-        folder: 'driving_licenses',
-        bytes: drivingLicenseBytes,
-        fileName: drivingLicenseFileName,
-      );
-    }
-
-    var verificationStatus = userType.requiresVerification
-        ? VerificationStatus.pending
-        : VerificationStatus.approved;
-    if (userType == UserType.merchant || userType == UserType.provider) {
-      var requireDocs = false;
-      final raw = await readPublicConfigValue(
-        sb.Supabase.instance.client,
-        'require_provider_documents',
-      );
-      requireDocs = (raw as bool?) ?? false;
-      if (!requireDocs) {
-        verificationStatus = VerificationStatus.approved;
-      }
-    }
-
-    final model = UserModel(
-      id: userId,
-      email: email,
-      fullName: fullName,
-      phone: phone != null && phone.trim().isNotEmpty ? phone.trim() : null,
-      language: language,
-      role: userType.code,
-      userType: userType,
-      verificationStatus: verificationStatus,
-      idCardUrl: idCardUrl,
-      profilePhotoUrl: profilePhotoUrl,
-      tradeLicenseUrl: tradeLicenseUrl,
-      drivingLicenseUrl: drivingLicenseUrl,
-      createdAt: DateTime.now(),
+        userType: userType.code,
+        language: language,
+        fullName: fullName,
+        phone: phone,
+        files: files,
+      ),
     );
-    await _profileDataSource.upsertProfile(model);
+  }
+
+  /// Uploads the picked signup files and writes only their url columns on
+  /// the user's own row. The profile row itself is created by the
+  /// handle_new_user trigger from the signup metadata; the client must
+  /// not insert into public.users (migration 797 revoked that path), and
+  /// must not rewrite authority columns (role, user type, verification
+  /// status) or is_onboarded, which the trigger owns.
+  Future<void> _persistSignUpDocuments({
+    required String userId,
+    Uint8List? idCardBytes,
+    String? idCardFileName,
+    Uint8List? profilePhotoBytes,
+    String? profilePhotoFileName,
+    Uint8List? tradeLicenseBytes,
+    String? tradeLicenseFileName,
+    Uint8List? drivingLicenseBytes,
+    String? drivingLicenseFileName,
+  }) async {
+    final urls = <String, String>{};
+    Future<void> up(
+      Uint8List? bytes,
+      String? fileName,
+      String folder,
+      String column,
+    ) async {
+      if (bytes == null || fileName == null) return;
+      urls[column] = await _profileDataSource.uploadFile(
+        userId: userId,
+        folder: folder,
+        bytes: bytes,
+        fileName: fileName,
+      );
+    }
+
+    await up(idCardBytes, idCardFileName, 'id_cards', 'id_card_url');
+    await up(
+      profilePhotoBytes,
+      profilePhotoFileName,
+      'profile_photos',
+      'profile_photo_url',
+    );
+    await up(
+      tradeLicenseBytes,
+      tradeLicenseFileName,
+      'trade_licenses',
+      'trade_license_url',
+    );
+    await up(
+      drivingLicenseBytes,
+      drivingLicenseFileName,
+      'driving_licenses',
+      'driving_license_url',
+    );
+    if (urls.isNotEmpty) {
+      await _profileDataSource.updateProfile(userId: userId, data: urls);
+    }
   }
 
   @override

@@ -126,9 +126,25 @@ trap 'rm -f "$out"' EXIT
 # -c runs before -f, and --single-transaction wraps both in one transaction
 # ("execute as a single transaction", psql --help), so the lock is held by the
 # transaction that reads the body and replaces it, and released by its COMMIT or
-# its rollback. The lock statement is first for exactly that reason.
+# its rollback. The lock statement is first for exactly that reason - only the
+# isolation level sits ahead of it, because SET TRANSACTION has to be the
+# transaction's first statement.
+#
+# The isolation level is pinned rather than inherited. Everything below reads a
+# row, decides, and writes on that decision, and the answer must not depend on
+# whatever default_transaction_isolation the database was configured with. READ
+# COMMITTED is the level apply_migration.py runs at, so both tools now see the
+# same rows under the same rules, and a server set to REPEATABLE READ cannot give
+# this transaction a snapshot taken before its lock was granted.
+#
+# LC_ALL=C because the checks after this call read psql's output as text - an
+# ERROR line, a severity word. A localised psql prints those words translated, so
+# the same failure would print a line none of those checks recognise, and exit 0
+# would then be reported as success. Pinned on this one command rather than
+# exported, so it cannot change how the rest of the script prints.
 printf 'run_rollback: taking the applier lock delwaqty.apply_migration inside this transaction\n'
-psql "$url" -X -q -v ON_ERROR_STOP=1 --single-transaction \
+LC_ALL=C psql "$url" -X -q -v ON_ERROR_STOP=1 --single-transaction \
+    -c "SET TRANSACTION ISOLATION LEVEL READ COMMITTED;" \
     -c "SELECT pg_advisory_xact_lock(hashtext('delwaqty.apply_migration'));" \
     -f "$path" >"$out" 2>&1
 rc=$?

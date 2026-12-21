@@ -2011,7 +2011,7 @@ BEGIN
         ON CONFLICT (reference_type, reference_id) DO NOTHING;
 
         IF v_is_cash THEN
-          -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA; his 2h of 2026-12-03 00:48:51, recorded as Q-1 at 22:21, §4a).
+          -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid …[removed 2026-12-20]…; his 2h of 2026-12-03 00:48:51, recorded as Q-1 at 22:21, §4a).
           v_due_hours := 2;
 
           -- Goods money: order value minus the delivery fee (driver keeps the
@@ -2287,7 +2287,7 @@ BEGIN
       ON CONFLICT (reference_type, reference_id) DO NOTHING;
 
       IF v_is_cash THEN
-        -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA; his 2h of 2026-12-03 00:48:51, recorded as Q-1 at 22:21, §4a).
+        -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid …[removed 2026-12-20]…; his 2h of 2026-12-03 00:48:51, recorded as Q-1 at 22:21, §4a).
         -- The platform setting settlement_remittance_due_hours is no longer
         -- used for the goods leg; it stays as a fallback only for
         -- obligations created before 749.

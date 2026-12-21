@@ -145,7 +145,24 @@ class CommerceModule extends FeatureModule {
           path: 'checkout',
           builder: (context, state) => const CheckoutPage(),
         ),
-        GoRoute(path: 'search', builder: (context, state) => const CartPage()),
+        // Legacy nested search route: redirect to the real search page
+        // (/search in SearchModule). Building CartPage here landed a
+        // searching customer in their cart. A redirect (not a direct
+        // SearchPage builder) avoids a commerce<->search import cycle:
+        // search_page.dart already imports this module for
+        // productRepositoryProvider.
+        GoRoute(
+          path: 'search',
+          redirect: (context, state) {
+            final q =
+                state.uri.queryParameters['q'] ??
+                (state.extra is String ? state.extra! as String : '');
+            return Uri(
+              path: '/search',
+              queryParameters: q.isEmpty ? null : {'q': q},
+            ).toString();
+          },
+        ),
         GoRoute(
           path: 'orders',
           builder: (context, state) => const OrdersPage(),

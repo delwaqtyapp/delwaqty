@@ -34,7 +34,7 @@ final driverGoRouterProvider = Provider<GoRouter>((ref) {
 
   final router = GoRouter(
     navigatorKey: driverRootNavigatorKey,
-    initialLocation: '/splash',
+    initialLocation: '/login',
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
       final authState = ref.read(authStateProvider);
@@ -58,7 +58,8 @@ final driverGoRouterProvider = Provider<GoRouter>((ref) {
       final isVerificationPendingRoute =
           state.matchedLocation == '/pending-verification';
 
-      if (isSplash || isOnboarding) return null;
+      if (isSplash) return '/login';
+      if (isOnboarding) return null;
 
       // A recovery link signed a temporary session in: stay on the
       // set-new-password screen until it is finished or cancelled.

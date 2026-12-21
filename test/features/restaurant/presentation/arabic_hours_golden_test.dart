@@ -9,8 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   setUpAll(() async {
     await (FontLoader('Cairo')
-          ..addFont(rootBundle.load('assets/fonts/Cairo-400.ttf'))
-          ..addFont(rootBundle.load('assets/fonts/Cairo-700.ttf')))
+          ..addFont(rootBundle.load('fonts/Cairo-400.ttf'))
+          ..addFont(rootBundle.load('fonts/Cairo-700.ttf')))
         .load();
   });
 

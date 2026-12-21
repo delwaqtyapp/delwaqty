@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/features/provider/financial/presentation/pages/financial_center_page.dart';
 import 'package:delwaqty/features/provider/financial/presentation/pages/topup_request_page.dart';
+import 'package:delwaqty/features/provider/financial/presentation/pages/merchant_penalties_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class FinancialModule extends FeatureModule {
@@ -35,6 +36,10 @@ class FinancialModule extends FeatureModule {
             GoRoute(
               path: 'topup',
               builder: (context, state) => const TopupRequestPage(),
+            ),
+            GoRoute(
+              path: 'penalties',
+              builder: (context, state) => const MerchantPenaltiesPage(),
             ),
           ],
         ),

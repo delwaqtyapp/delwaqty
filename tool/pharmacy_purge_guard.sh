@@ -81,18 +81,32 @@ TERMS='pharmac|صيدل|دواء|أدوية|دوائي|drug|medicine|medication|
 # any letter and the rule stops meaning anything - the same reason the drug
 # term is handled with a named Polish exception instead of a narrowed pattern.
 #
-# Two stems are ordinary UI words as well as money words, so pass B does not
-# fire on their Flutter continuations: menuItems is a popup menu and totalCount
-# is a length, while menuProvider and totalsFor are money. ORDERING_UI lists
-# the innocent continuations; anything else after those two stems is money.
+# Two stems are ordinary UI words as well as money words, so pass B stays
+# quiet on a single innocent continuation word: menuItems is a popup menu and
+# totalCount is a length, while menuProvider and totalsFor are money.
+# ORDERING_UI holds single words only, so a longer name is money by this rule
+# even when it reads as UI - menuItemBuilder, menuItemsList and totalRowCount
+# all flag, and a reviewer who disagrees with one of them says so in the
+# exceptions file rather than here.
 ORDERING_MONEY='price|pricing|amount|cart|checkout|payment|paid|fee|invoice|payout|refund|wallet|balance|commission|discount|coupon|currency|sku|quantity|settlement|catalog|product|inventory|stock|revenue|ledger|transaction|voucher|credit|tip'
 ORDERING_AMBIGUOUS='total|menu'
 ORDERING_TOKENS='itemprice|unitprice|lineitem|orderitem|cartitem|subtotal|grandtotal|ordertotal|totalamount|productid|productname|productcatalog|merchantproducts|walletbalance|refundrequest|commissionrate|discountpercent|couponcode|currencycode|settlementid|orderid|createorder|placeorder|topup'
 ORDERING_UI='Items|Item|Builder|Button|Count|Style|Entry|Anchor|Tile|Card|Sheet|Bar|Icon|Text|Title|Label|Widget|Child|Children|Row|Column|View|Page|Dialog|Avatar|Image|Chip|Badge|Panel|Overlay|Tooltip|Snack|Slider|Switch|Checkbox|Divider|Trailing|Leading|OnTap|Align|Color|Size|Spacing|Padding|Height|Width|List|Grid|Menu'
 
-# Pass A: whole words, any case, plurals. `order` is guarded against the query
-# builder, so .order('created_at') is a sort and not an order.
-ORDERING_WORDS="(\b($ORDERING_MONEY|$ORDERING_AMBIGUOUS|$ORDERING_TOKENS)(s|es)?\b)|((^|[^.])\border(s|es)?\b)"
+# A stem counts when it stands on its own: at the start of the line or after a
+# separator, and at the end of the line or before one. `_` is a separator here
+# even though GNU \b counts it as a word character - the Supabase column and
+# RPC-parameter spelling is snake_case, so order_id, p_order_id, unit_price,
+# sub_total, total_amount, order_status, pharmacy_orders, price_usd,
+# wallet_balance and select('order_id') are all money, and \b sees none of
+# them.
+ORDERING_LEFT='(^|[^A-Za-z0-9])'
+ORDERING_RIGHT='([^A-Za-z0-9]|$)'
+
+# Pass A: whole words, any case, plurals. `order` keeps the query builder out,
+# so .order('created_at') is a sort and not an order; the other stems have no
+# such member, so a leading dot is a separator for them.
+ORDERING_WORDS="($ORDERING_LEFT($ORDERING_MONEY|$ORDERING_AMBIGUOUS|$ORDERING_TOKENS)(s|es)?$ORDERING_RIGHT)|((^|[^A-Za-z0-9.])order(s|es)?$ORDERING_RIGHT)"
 # Pass B: camelCase continuations, case-sensitive, in two halves so the
 # ambiguous stems can be filtered by continuation. Each stem is written with a
 # first-letter case class ([Pp]rice) rather than relying on -i, because -i would
@@ -199,6 +213,9 @@ ordering_hits() {
   camel="$(pattern_hits "$root" "$ORDERING_CAMEL_MONEY|$ORDERING_CAMEL_AMBIGUOUS" "$path" s)" || return 2
   [ -n "$camel" ] && raw="$raw"$'\n'"$camel"
   [ -z "$raw" ] && return 0
+  # A line can match pass A and pass B, so the raw list can carry it twice;
+  # awk keeps the first of each, in order.
+  {
   while IFS= read -r line; do
     [ -z "$line" ] && continue
     content="${line#*:}"
@@ -227,6 +244,7 @@ ordering_hits() {
     done < <(grep -oE "$ORDERING_CAMEL_AMBIGUOUS" <<< "$content")
     [ "$keep" -eq 1 ] && printf '%s\n' "$line"
   done <<< "$raw"
+  } | awk '!seen[$0]++'
   return 0
 }
 
@@ -258,6 +276,7 @@ drop_derived() {
 # --- exception file -----------------------------------------------------------
 
 FILE_EXC=()
+FILE_SEEN=()
 LINE_PATH=()
 LINE_FRAG=()
 LINE_NEED=()
@@ -272,7 +291,7 @@ load_exceptions() {
     echo "pharmacy purge guard: exception file '$f' does not exist" >&2
     return 2
   fi
-  FILE_EXC=(); LINE_PATH=(); LINE_FRAG=(); LINE_NEED=(); LINE_SEEN=()
+  FILE_EXC=(); FILE_SEEN=(); LINE_PATH=(); LINE_FRAG=(); LINE_NEED=(); LINE_SEEN=()
   ARB_KEY=(); ARB_SEEN=(); ARB_RE=()
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
@@ -283,6 +302,7 @@ load_exceptions() {
     case "$kind" in
       file)
         FILE_EXC+=("$rest")
+        FILE_SEEN+=("0")
         ;;
       arb)
         ARB_KEY+=(""$rest"")
@@ -323,12 +343,14 @@ load_exceptions() {
   done < "$f"
 }
 
-is_file_exc() {
-  local p="$1" e
-  for e in ${FILE_EXC[@]+"${FILE_EXC[@]}"}; do
-    [ "$e" = "$p" ] && return 0
+# file_exc_index PATH -> the index of PATH in FILE_EXC, or -1. The index is
+# what carries FILE_SEEN, so a `file` entry that cleared nothing can be named.
+file_exc_index() {
+  local p="$1" i
+  for i in "${!FILE_EXC[@]}"; do
+    [ "${FILE_EXC[$i]}" = "$p" ] && { printf '%s' "$i"; return 0; }
   done
-  return 1
+  printf '%s' "-1"
 }
 
 # The identifiers a wholesale-excepted file reaches by member access:
@@ -355,7 +377,7 @@ arb_key_of() {
 
 run_guard() {
   local root="$1" exc="$2"
-  local hits line path content key re i e matched
+  local hits line path content key re i e matched fidx
   local -a problems=()
   local cleared_file=0 cleared_line=0 cleared_arb=0
 
@@ -369,12 +391,15 @@ run_guard() {
 
   # 1. A pharmacy-named file outside the reviewed exceptions. This catches a
   #    resurrected feature by its file name, before its contents matter.
-  local p
+  local p fidx
   while IFS= read -r p; do
     [ -z "$p" ] && continue
     if grep -qiE "$TERMS" <<< "$p"; then
-      if ! is_file_exc "$p"; then
+      fidx="$(file_exc_index "$p")"
+      if [ "$fidx" -lt 0 ]; then
         problems+=("pharmacy-named file outside the reviewed exceptions: $p")
+      else
+        FILE_SEEN[$fidx]=$(( ${FILE_SEEN[$fidx]} + 1 ))
       fi
     fi
   done < <(list_paths "$root" "${SCAN_ROOTS[@]}")
@@ -387,7 +412,9 @@ run_guard() {
       content="${line#*:}"
       content="${content#*:}"
 
-      if is_file_exc "$path"; then
+      if [ "$(file_exc_index "$path")" -ge 0 ]; then
+        fidx="$(file_exc_index "$path")"
+        FILE_SEEN[$fidx]=$(( ${FILE_SEEN[$fidx]} + 1 ))
         cleared_file=$((cleared_file + 1))
         continue
       fi
@@ -436,9 +463,12 @@ run_guard() {
   fi
 
   # 3. Exceptions that no longer describe the tree.
-  for e in ${FILE_EXC[@]+"${FILE_EXC[@]}"}; do
+  for i in "${!FILE_EXC[@]}"; do
+    e="${FILE_EXC[$i]}"
     if [ ! -f "$root/$e" ]; then
       problems+=("stale exception: file '$e' does not exist (delete the entry, or restore the file)")
+    elif [ "${FILE_SEEN[$i]}" -eq 0 ]; then
+      problems+=("stale exception: file '$e' cleared nothing - it holds no pharmacy term and its name has none, so the entry grants nothing (delete it)")
     fi
   done
   for i in "${!LINE_PATH[@]}"; do
@@ -644,6 +674,30 @@ self_test() {
     sed -i '$d' "$mpage"
   done
 
+  # --- the snake_case spellings: Supabase columns and RPC parameters -------
+  # A whole-word rule with \b counts `_` as a word character, so every one of
+  # these is invisible to it. They are the spellings the query strings in this
+  # repo actually use.
+  local -a snake=(
+    "final id = row['order_id'];"
+    "final id = row['p_order_id'];"
+    "final p = unit_price;"
+    "final t = sub_total;"
+    "final t = total_amount;"
+    "final s = order_status;"
+    "final p = price_usd;"
+    "final b = wallet_balance;"
+    "await client.from('pharmacy_orders').select('order_id');"
+  )
+  n=0
+  for s in "${snake[@]}"; do
+    n=$((n + 1))
+    printf '%s\n' "$s" >> "$mpage"
+    st_expect "snake_case money #$n in an excepted licence page fails: $s" 1 "$tree" "$exc" \
+      "ordering surface" "$(basename "$mpage")"
+    sed -i '$d' "$mpage"
+  done
+
   # --- and the false positives that would otherwise widen the exception -----
   local -a innocent=(
     "ListView.builder(itemBuilder: (c, i) => Text('\$i'), itemCount: 3);"
@@ -709,6 +763,24 @@ self_test() {
   printf '%s\n' "file lib/features/admin/gone_page.dart" >> "$exc"
   st_expect "an exception naming a deleted file is stale" 1 "$tree" "$exc" "stale exception"
   sed -i '/gone_page.dart/d' "$exc"
+
+  # --- a file exception that clears nothing grants nothing ------------------
+  # The plantable case: an entry for a real file with no pharmacy term in it
+  # and no pharmacy word in its name. It cannot false-fail, because such an
+  # entry grants nothing - it only waits for a term to arrive.
+  printf '%s\n' "final x = 1;" > "$tree/lib/features/customer/places_page.dart"
+  printf '%s\n' "file lib/features/customer/places_page.dart" >> "$exc"
+  st_expect "a file exception that cleared nothing is stale" 1 "$tree" "$exc" \
+    "cleared nothing" "places_page.dart"
+  sed -i '/places_page.dart/d' "$exc"
+
+  # The same file, pharmacy-named: the entry clears the name, so it stands.
+  mv "$tree/lib/features/customer/places_page.dart" \
+     "$tree/lib/features/customer/pharmacy_places_page.dart"
+  printf '%s\n' "file lib/features/customer/pharmacy_places_page.dart" >> "$exc"
+  st_expect "a pharmacy-named file with innocent contents is cleared by its entry" 0 "$tree" "$exc"
+  sed -i '/pharmacy_places_page.dart/d' "$exc"
+  rm -f "$tree/lib/features/customer/pharmacy_places_page.dart"
 
   # --- generated localizations stay out of scope ---------------------------
   printf '%s\n' '  String get pharmacyTitle => "صيدلية";' \

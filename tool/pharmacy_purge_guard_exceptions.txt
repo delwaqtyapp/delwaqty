@@ -11,8 +11,20 @@
 # ENTRY KINDS
 #
 #   file <path>
-#       Every pharmacy term inside that file. Granted only while the file has
-#       no ordering surface: see "the ordering-surface check" below.
+#       Every pharmacy term inside that file, and a pharmacy word in the path
+#       itself. Granted only while the file has no ordering surface: see "the
+#       ordering-surface check" below. An entry that clears nothing is stale
+#       and fails the guard - a file with no pharmacy term in it and no
+#       pharmacy word in its name is granted nothing by the entry, and an entry
+#       planted ahead of the term it expects would go live the day it landed.
+#
+# THE SCAN IS OVER TRACKED FILES
+#
+#   git grep for contents and git ls-files for names: the guard sees what the
+#   index knows. An untracked file is out of scope, so a local run prints clean
+#   while an untracked pharmacy page sits in the tree. That is deliberate - the
+#   guard runs in CI on a checkout, where everything is tracked - but it means
+#   `git add -N <path>` is part of checking your own work before you push.
 #
 #   line <path> [xN] :: <fragment>
 #       N lines of that file whose text contains <fragment> (default 1). The
@@ -39,14 +51,19 @@
 #   checkout or a payment. The guard scans each `file` target for those and
 #   fails on the file if it finds one, whatever the exception says.
 #
-#   It looks for them twice. Whole words in any case (total, ORDERS, order_id,
-#   fees), and camelCase continuations in a case-sensitive second pass, so
+#   It looks for them twice. Whole words in any case, where a word boundary is
+#   any non-alphanumeric character, so the snake_case spellings count too:
+#   total, ORDERS, order_id, p_order_id, unit_price, sub_total, total_amount,
+#   order_status, pharmacy_orders, price_usd, wallet_balance, select('order_id')
+#   and fees. Then camelCase continuations in a case-sensitive second pass, so
 #   orderProvider, ordersProvider, cartProvider, productProvider,
 #   productsProvider, menuProvider, merchantProductsProvider, totalsFor,
 #   productId and createOrder all count. Two stems, total and menu, are also
-#   ordinary UI words, so their Flutter continuations stay clean: menuItems is
-#   a popup menu and totalCount is a length, while menuProvider and totalsFor
-#   are money.
+#   ordinary UI words, so a single innocent continuation word stays clean:
+#   menuItems is a popup menu and totalCount is a length, while menuProvider
+#   and totalsFor are money. The list holds single words only, so a longer name
+#   is money by this rule even when it reads as UI - menuItemBuilder,
+#   menuItemsList and totalRowCount all flag.
 #
 #   IT IS A HEURISTIC, NOT A PROOF. It matches a list of words, so it catches
 #   the obvious shapes and misses anything spelled around them: a catalogue

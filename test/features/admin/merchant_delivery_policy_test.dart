@@ -80,9 +80,11 @@ void main() {
     expect(parseDeliveryPolicy(minOrder: '', minutes: ''), isNull);
   });
 
-  // 1408: the refusal is a returned payload, not a thrown error. Before this the dialog
-  // discarded the result, so every refusal the server could return read as success.
-  test('a refusal payload yields the store names, a success yields none', () {
+  // 1408: the refusal is a returned payload, not a thrown error, and REFUSAL IS THE DEFAULT.
+  // The first cut branched on "the blocked list is non-empty" and fell through to the success
+  // snackbar for everything else, so every shape below except the last told the admin the terms
+  // were saved. These four cases are the shapes that used to lie.
+  test('a refusal payload yields the store names', () {
     final refusal = {
       'ok': false,
       'code': 'FULFILLMENT_CHANGE_BLOCKED',
@@ -97,39 +99,73 @@ void main() {
         },
       ],
     };
-    expect(blockedStoreNamesFrom(refusal), ['zz-store-a', 'zz-store-b']);
+    final outcome = deliveryPolicySaveOutcome(refusal);
+    expect(outcome.saved, isFalse);
+    expect(outcome.blockedStoreNames, ['zz-store-a', 'zz-store-b']);
   });
-  test('a success payload is not a refusal even when it carries blocked', () {
-    expect(
-      blockedStoreNamesFrom({
-        'ok': true,
-        'fulfillment_type': 'shipping',
-        'delivery_fee': 15,
-        'min_order': 0,
-        'delivery_time_min': 30,
-        'blocked': <Object>[],
-      }),
-      isEmpty,
-    );
+
+  test('ok:false with an empty blocked list is still a refusal', () {
+    final outcome = deliveryPolicySaveOutcome({
+      'ok': false,
+      'code': 'FULFILLMENT_CHANGE_BLOCKED',
+      'blocked': <Object>[],
+    });
+    expect(outcome.saved, isFalse);
+    expect(outcome.blockedStoreNames, isEmpty);
   });
-  test('another refusal code is not this refusal', () {
-    expect(
-      blockedStoreNamesFrom({'ok': false, 'code': 'DELIVERY_FEE_FIXED'}),
-      isEmpty,
-    );
+
+  test('another refusal code is a refusal, not a save', () {
+    final outcome = deliveryPolicySaveOutcome({
+      'ok': false,
+      'code': 'DELIVERY_FEE_FIXED',
+    });
+    expect(outcome.saved, isFalse);
+    expect(outcome.blockedStoreNames, isEmpty);
   });
-  test('a payload with no ok key at all is not read as a refusal', () {
-    // the pre-1408 shape: four keys, no discriminator. The dialog must not invent one.
-    expect(
-      blockedStoreNamesFrom({
-        'fulfillment_type': 'delivery',
-        'delivery_fee': 15,
-        'min_order': 0,
-        'delivery_time_min': 30,
-      }),
-      isEmpty,
-    );
-    expect(blockedStoreNamesFrom(null), isEmpty);
+
+  test('a payload with no ok key is a refusal, not a save', () {
+    // the pre-1408 shape: four keys, no discriminator. It cannot be proven to be a save.
+    final outcome = deliveryPolicySaveOutcome({
+      'fulfillment_type': 'delivery',
+      'delivery_fee': 15,
+      'min_order': 0,
+      'delivery_time_min': 30,
+    });
+    expect(outcome.saved, isFalse);
+  });
+
+  test('a refusal whose names are all blank is a refusal with no names', () {
+    final outcome = deliveryPolicySaveOutcome({
+      'ok': false,
+      'code': 'FULFILLMENT_CHANGE_BLOCKED',
+      'blocked': [
+        {
+          'stores': [
+            {'merchant_id': 'm1', 'merchant_name': '   '},
+          ],
+        },
+      ],
+    });
+    expect(outcome.saved, isFalse);
+    expect(outcome.blockedStoreNames, isEmpty);
+  });
+
+  test('a payload that is not a map at all is a refusal', () {
+    expect(deliveryPolicySaveOutcome(null).saved, isFalse);
+    expect(deliveryPolicySaveOutcome('ok').saved, isFalse);
+  });
+
+  test('only ok:true is a save, and it carries no names', () {
+    final outcome = deliveryPolicySaveOutcome({
+      'ok': true,
+      'fulfillment_type': 'shipping',
+      'delivery_fee': 15,
+      'min_order': 0,
+      'delivery_time_min': 30,
+      'blocked': <Object>[],
+    });
+    expect(outcome.saved, isTrue);
+    expect(outcome.blockedStoreNames, isEmpty);
   });
 
   testWidgets('the blocked dialog shows every store name', (tester) async {

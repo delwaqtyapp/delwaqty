@@ -105,7 +105,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+MUTANT_NAMES="baseline_ignored baseline_missing_ok carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -632,16 +632,37 @@ gate() {
   # 1. contexts, exact or matrix-suffixed, from Actions only
   local ctx missing=0
   for ctx in "${REQUIRED_CONTEXTS[@]}"; do
-    local row st cc app
-    row=$(jq -r --arg n "$ctx" '[.[]|select(.name==$n or (.name|startswith($n+" ")))]|sort_by(.completed_at//"")|last|"\(.status // "MISSING")|\(.conclusion // "-")|\(.app // "-")"' "$dir/checks.json")
-    st=${row%%|*}; cc=${row#*|}; cc=${cc%%|*}; app=${row##*|}
-    if [ "$app" != "-" ] && [ "$app" != "github-actions" ]; then
+    local runs n st cc app badline listing
+    # EVERY run with this name at the head, not the newest one. A required context name is not unique:
+    # on 2026-12-20 at cd62a10 two runs named Analyze & Format sat at one sha - an instant no-op marker
+    # that succeeded and the real job that failed - and the gate read one of them and happened to get
+    # the failure. Read the success and it would have written GATE PASS over a red job. A context is
+    # green only when every run with its name is green, and the count plus each run's id and
+    # completed_at are printed, so a lane reading a refusal can see which run is holding the head
+    # without going to the API.
+    #
+    # verdict-lanes is NOT the example and was wrongly named as one in the first cut of this change: it
+    # is in SELF_WRITTEN_CONTEXTS and load_required_contexts drops it, because this gate writes that
+    # check and requiring it would refuse the head on the run that has to publish it. So
+    # --print-required-contexts at this head prints six names with verdict-lanes absent, this loop
+    # never judges it, and no run count here can decide it. The incident this change closes is the
+    # Analyze & Format one above.
+    runs=$(jq -c --arg n "$ctx" '[.[]|select(.name==$n or (.name|startswith($n+" ")))]' "$dir/checks.json")
+    if [ "$MUTANT" = "one_run_per_context" ]; then
+      # The reader this replaces: one run, the newest completed_at, and no count.
+      runs=$(printf '%s' "$runs" | jq -c 'sort_by(.completed_at//"")|last|if .==null then [] else [.] end')
+    fi
+    n=$(printf '%s' "$runs" | jq 'length')
+    # A run of this name from another app is a refusal even beside a green Actions run: the name is
+    # the only thing that ties a run to a context, and a stranger's run of the same name is not the
+    # job this gate decided to trust.
+    app=$(printf '%s' "$runs" | jq -r '[.[]|select((.app//"-") != "-" and (.app//"-") != "github-actions")|.app]|first // "-"')
+    if [ "$app" != "-" ]; then
       echo "REFUSED: the required context '$ctx' comes from app '$app', not Actions, so it does not count"
       fails=$((fails+1)); continue
     fi
-    case "$st|$cc" in
-      completed\|success) ;;
-      MISSING\|-)
+    if [ "$n" = 0 ]; then
+      echo "CONTEXTS: $ctx (0 run(s) read)"
         # Harness suites is the one required context that can be absent because its workflow cannot
         # start, not because it failed: it only runs when the diff touches supabase paths. Absent on
         # such a diff is a refusal; absent on any other diff is not a signal at all.
@@ -651,20 +672,26 @@ gate() {
         # shape this change removes for the context list, one level down, and it is load-bearing only
         # while that job is invisible on most pull requests. When the job reports on every pull request
         # (issue #1770) this whole branch goes, and the copy goes with it: do not maintain it.
-        if [ "$ctx" = "Harness suites" ]; then
-          local harness=0 f
-          for f in "${files[@]}"; do case "$f" in supabase/*|.github/workflows/harness-suites.yml) harness=1 ;; esac; done
-          if [ "$harness" = 0 ] && [ "$MUTANT" != "harness_always_required" ]; then
-            # Say what matched, not just that something did not. An excused absence and a broken
-            # workflow used to print the same line, so a reader could only trust it. This one a
-            # reader can check against the diff.
-            echo "NOT APPLICABLE: Harness suites (no file in the diff is under supabase/ or .github/workflows/harness-suites.yml, so its workflow cannot start)"
-            continue
-          fi
+      if [ "$ctx" = "Harness suites" ]; then
+        local harness=0 f
+        for f in "${files[@]}"; do case "$f" in supabase/*|.github/workflows/harness-suites.yml) harness=1 ;; esac; done
+        if [ "$harness" = 0 ] && [ "$MUTANT" != "harness_always_required" ]; then
+          # Say what matched, not just that something did not. An excused absence and a broken
+          # workflow used to print the same line, so a reader could only trust it. This one a
+          # reader can check against the diff.
+          echo "NOT APPLICABLE: Harness suites (no file in the diff is under supabase/ or .github/workflows/harness-suites.yml, so its workflow cannot start)"
+          continue
         fi
-        echo "PENDING: $ctx (MISSING)"; missing=1 ;;
-      *) echo "PENDING: $ctx ($st|$cc)"; missing=1 ;;
-    esac
+      fi
+      echo "PENDING: $ctx (MISSING)"; missing=1
+      continue
+    fi
+    listing=$(printf '%s' "$runs" | jq -r '[.[]|"\(.id // "no-id")@\(.completed_at // "-") \(.status // "MISSING")|\(.conclusion // "-")"]|join(", ")')
+    echo "CONTEXTS: $ctx ($n run(s) read: $listing)"
+    # The first run that is not completed+success decides the line, so a reader keeps the same
+    # "PENDING: <context> (<status>|<conclusion>)" shape as before, beside the full list above.
+    badline=$(printf '%s' "$runs" | jq -r '[.[]|select((.status//"") != "completed" or (.conclusion//"") != "success")]|if length==0 then "" else (.[0]|"\(.status // "MISSING")|\(.conclusion // "-")") end')
+    if [ -n "$badline" ]; then st=${badline%%|*}; cc=${badline#*|}; echo "PENDING: $ctx ($st|$cc)"; missing=1; fi
   done
   [ "$missing" = 0 ] || fails=$((fails+1))
 
@@ -1094,9 +1121,29 @@ self_test() {
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"carry\":{\"head\":\"$car\",\"ancestor\":true,\"first_parent\":\"$car\",\"changed\":[\"lib/features/cart/presentation/cart_page.dart\"]}}" > "$tmp/carry_moved.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"carry\":{\"head\":\"$car\",\"ancestor\":true,\"first_parent\":\"$other\",\"changed\":[]}}" > "$tmp/carry_rebase.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"supabase/migrations/1256_qr_shortfall_insurance_closed.sql\"],\"carry\":{\"head\":\"$car\",\"ancestor\":true,\"first_parent\":\"$car\",\"changed\":[]}}" > "$tmp/carry_money.json"
-  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_ok.json"
+  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|to_entries|map({id:(.key+101),name:.value,status:"completed",conclusion:"success",app:"github-actions",completed_at:"2026-12-20T00:00:00Z"})' > "$tmp/checks_ok.json"
   printf '%s' '[]' > "$tmp/checks_none.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .==$names[-1] then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
+  # One context name can have more than one run at a head. Each fixture drops the single green Test run
+  # checks_ok.json carries and puts back exactly the runs the case is about, so a case that says "two
+  # runs" cannot pass because there were three. The two-run pair appears in both orders because the
+  # reader this replaces sorted by completed_at and took the last.
+  mkruns() { local out=$1 name=$2 r; shift 2
+    jq -c --arg n "$name" '[.[]|select(.name != $n)]' "$tmp/checks_ok.json" > "$out"
+    for r in "$@"; do jq -c --argjson r "$r" '. + [$r]' "$out" > "$out.tmp" && mv "$out.tmp" "$out"; done; }
+  mkruns "$tmp/cr_1.json" Test \
+    '{"id":501,"name":"Test","status":"completed","conclusion":"failure","app":"github-actions","completed_at":"2026-12-20T02:00:00Z"}' \
+    '{"id":502,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:10:00Z"}'
+  mkruns "$tmp/cr_2.json" Test \
+    '{"id":511,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:00:00Z"}' \
+    '{"id":512,"name":"Test","status":"completed","conclusion":"failure","app":"github-actions","completed_at":"2026-12-20T02:10:00Z"}'
+  mkruns "$tmp/cr_3.json" Test \
+    '{"id":521,"name":"Test","status":"in_progress","app":"github-actions","completed_at":"2026-12-20T01:50:00Z"}' \
+    '{"id":522,"name":"Test","status":"completed","conclusion":"failure","app":"github-actions","completed_at":"2026-12-20T02:00:00Z"}' \
+    '{"id":523,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:10:00Z"}'
+  mkruns "$tmp/cr_4.json" Test \
+    '{"id":531,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:00:00Z"}' \
+    '{"id":532,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:10:00Z"}'
 
   # id is the comment id the refusal messages name, so a lane can find the verdict it has to re-post.
   cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at, id:$at}'; }
@@ -1189,6 +1236,16 @@ APPROVED BY: security reviewer
   run_case "k required context missing" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_none.json" "PENDING: Test (MISSING)"
   run_case "l two lanes, neither security" 2 "$tmp/money.json" "CI lane" "" "$tmp/l.json" "" "APPROVED BY: security reviewer"
   run_case "m required context from another app" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_foreign.json" "comes from app 'other-app'"
+  # cr1-cr4: a required context name is not unique, so one green run does not make it green. At
+  # cd62a10 on 2026-12-20 Analyze & Format had an instant no-op marker that succeeded and the real job
+  # that failed at the same sha, and at 43d26cf1 on 2026-12-21 verdict-lanes had three runs at one head
+  # whose newest was the success. The reader took the newest and could have written GATE PASS over a
+  # red job. cr1 is the shape that matters - older red, newer green - and it asserts the count and the
+  # runs, not only the refusal, because "how many did you read" is the question a reader will ask.
+  run_case "cr1 a context with an older red run and a newer green one is refused" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_1.json" "CONTEXTS: Test (2 run(s) read: 501@2026-12-20T02:00:00Z completed|failure, 502@2026-12-20T02:10:00Z completed|success)"
+  run_case "cr2 the same two runs in the other order are refused too" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_2.json" "PENDING: Test (completed|failure)"
+  run_case "cr3 three runs, the newest green and one still in progress" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_3.json" "CONTEXTS: Test (3 run(s) read: 521@2026-12-20T01:50:00Z in_progress|-, 522@2026-12-20T02:00:00Z completed|failure, 523@2026-12-20T02:10:00Z completed|success)"
+  run_case "cr4 two green runs of one context still pass" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_4.json" "GATE PASS"
   run_case "n client change naming a money RPC, one lane" 2 "$tmp/client.json" "CI lane" "" "$tmp/a.json" "" "names wallet_topup"
   run_case "o client change with no money RPC, one lane" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "p client change naming a money RPC, both lanes" 0 "$tmp/client.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
@@ -1896,6 +1953,10 @@ mutations() {
   mutate no_sticky_hold d
   mutate no_money_paths a
   mutate no_rule_file_money rr1 rr5 rr6
+  # one_run_per_context restores the old reader: one run per name, newest completed_at, no count. cr1
+  # and cr3 are the cases that can only pass when every run is read; cr2 and cr4 stay green either way,
+  # which is the control that the mutant is not simply breaking the loop.
+  mutate one_run_per_context cr1 cr3
   # zc1 alone: removing the cancellation guard must publish on a superseded run and leave zc2 (a
   # genuine death still concludes the check) green. If one mutant killed both, the two behaviours
   # would not be distinguished and the fix would be decoration.
@@ -2354,7 +2415,7 @@ live() {
     > "$dir/comments.json"
 
   api "$api/commits/$head/check-runs?per_page=100" |
-    jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
+    jq '[.check_runs[] | {id, name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
 
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 

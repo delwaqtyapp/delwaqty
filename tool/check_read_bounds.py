@@ -10,11 +10,10 @@ test asserts a property: with never-completing mocks, 19 seconds is no error and
 unbounded read added tomorrow, because the new site is not in the tree the test
 enumerates. This check enumerates the sites.
 
-What it does. It globs the repository impl files - `lib/data/repositories` and
-`lib/features/customer/**/data/repositories`, twenty-six of them - finds every
-`await` in them, and
-requires the awaited chain to end `.withCustomerReadTimeout()` with no `limit:`
-argument - or the site to be listed in tool/read_bounds_baseline.txt as
+What it does. It globs every repository impl under `lib/` -
+`lib/**/*_repository_impl.dart`, forty-three files - finds every `await` in them,
+and requires the awaited chain to end `.withCustomerReadTimeout()` with no
+`limit:` argument - or the site to be listed in tool/read_bounds_baseline.txt as
 "path:method - why it is not a read". A site that joins the population fails. A
 baseline line whose site is no longer unbounded also fails, so the list can only
 shrink and cannot rot.
@@ -29,10 +28,9 @@ What it cannot do, stated so nobody reads more into a pass than is there:
   argument, so `.withCustomerReadTimeout(limit: Duration(days: 1))` written
   without the named argument, or a bound applied by a helper with another name,
   is invisible here.
-* It cannot see reads outside its glob. It reads `lib/data/repositories` and
-  `lib/features/customer/**/data/repositories`; a repository under another
-  feature tree, a file not named `*_repository_impl.dart`, or a read made
-  straight from a widget is not in the population at all.
+* It cannot see reads outside its glob. It reads `lib/**/*_repository_impl.dart`;
+  a repository file not named `*_repository_impl.dart`, one outside `lib/`, or a
+  read made straight from a widget is not in the population at all.
 * It cannot see a bound whose TimeoutException is swallowed, or a bound applied
   and never awaited. That is #2038's property test, and the two guards are
   complementary: this one counts the sites, that one proves the behaviour. Neither

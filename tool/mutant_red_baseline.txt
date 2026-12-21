@@ -1,0 +1,28 @@
+# mutant_red_baseline.txt - the cases a mutant reddens that its own mutate line does not name.
+#
+# One entry per line: `<mutant> <case>`. `#` starts a comment. Read by mutations() in
+# tool/merge_gate.sh; the file is not read by the gate itself, so it cannot decide a merge.
+#
+# WHY THIS FILE EXISTS AND WHY IT IS ALLOWED TO BE SHORT. Every mutate line in merge_gate.sh names
+# every case that mutant reddens, and the driver fails when a red is claimed by neither the line nor
+# this file. The line is where a blast radius belongs, because it is where someone editing the rule
+# is already looking. This file is for the reds that cannot honestly be named on a line: a case that
+# reddens under a mutant for a reason adjacent to the rule the mutant disables, where naming it would
+# say the line holds a case it does not hold.
+#
+# IT IS A RATCHET, NOT A RECORD. An entry that stops reddening fails the run, so the list can only
+# shrink without someone deliberately editing it in the same diff as the change that made the entry
+# stale. Growing it is the failure case: a new entry is a rule that became load-bearing for a case
+# nobody attributed to it, and it should be a commit a reviewer can see rather than a number that
+# drifts.
+#
+# THE ASSERTION STAYS LOOSE ON PURPOSE. It would be stronger to assert the exact red set per mutant,
+# and it would break on every legitimate change to a case's blast radius. A test that cries wolf is a
+# test whose assertion gets loosened by whoever is in a hurry - the documented history of the
+# 694-entry allowlist - so the four conditions in mutations() are the shape that survives contact with
+# a hurry: a named case not red, an empty red set, an unclaimed red, and a stale entry.
+#
+# EMPTY TODAY, AND THAT IS THE MEASUREMENT. Every red the 2026-12-20 and 2026-12-21 sweeps produced
+# is named on its mutate line. The 53-mutant sweep on this change is what proves no red is left
+# unclaimed; an entry appears here only when that run, or a later one, finds a red that naming would
+# misdescribe.

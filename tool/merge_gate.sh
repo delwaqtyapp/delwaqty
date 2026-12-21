@@ -2056,13 +2056,13 @@ mutations() {
       fi
     done <<<"$base"
   }
-  mutate no_security l h i
+  mutate no_security h i l
   mutate no_carry carry1 carry2 carry3 carry4 carry5 carry6 carry7
   mutate carry_ancestor_always ce3 ce4 ce5
   mutate no_lane_registry z4 zpg4
-  mutate naive_lane_registry zdb zal2 zal4
-  mutate no_sticky_hold d
-  mutate no_money_paths a
+  mutate naive_lane_registry zal2 zal4 zdb
+  mutate no_sticky_hold d g t v w zal6 zpb zpe zpf zpf2
+  mutate no_money_paths a carry5 h i j l q rr1 rr5 rr6 z z2 z3 zal zh zp1 zp2 zpa zq zr
   mutate no_rule_file_money rr1 rr5 rr6
   # one_run_per_context restores the old reader: one run per name, newest completed_at, no count. cr1
   # and cr3 are the cases that can only pass when every run is read; cr2 and cr4 stay green either way,
@@ -2082,52 +2082,58 @@ mutations() {
   mutate no_rpc_rule n
   mutate no_staleness u
   mutate no_master_revert u2 u3 u4 u5
-  mutate swallow_revert_read_failure v3 v4 v6
-  mutate first_parent_blind v13
+  mutate swallow_revert_read_failure ucap4 v10 v11 v12 v16 v17 v3 v4 v6
+  mutate first_parent_blind v13 v14 v16 v17
   mutate no_revert_retry v9
-  mutate no_revert_cap v10
-  mutate merge_parents_blind v5 v14 v18
+  mutate no_revert_cap ucap4 v10
+  mutate merge_parents_blind v14 v18 v5
   mutate merge_absent_skips_parents v18
-  mutate merge_always_revert v15
+  mutate merge_always_revert v15 v17 v19
   mutate retry_server_errors v11
-  mutate raw_producer_compare zd zf
-  mutate producer_from_any_head zg
-  mutate strict_head zi zj zk zm
-  mutate normed_hold_lane zl
-  mutate no_cr_strip zn znb zpf3
+  mutate raw_producer_compare zd zf zob zph
+  mutate producer_from_any_head f zg
+  mutate strict_head zi zj zk zm zpf3
+  mutate normed_hold_lane zal5 zl
+  mutate no_cr_strip zn znb zo zpf3
   # zo is NOT on this line, and it cannot be: it asserts only the exit code, and the gate derives its
   # lane set from field_of(), which trims the CR itself - so no mutant of canon_set can change zo's
   # outcome. Measured 2026-12-21 at 9ed01109 with zo's expectation replaced by the literal "ci lane":
   # the child still printed "PASS  zo ... (exit 0)" under no_cr_producer_strip. zob is the case that
   # holds the strip, because it asserts canon_set's own output rather than asking the gate. zo's own
   # subject - a CRLF PRODUCED BY must not read as two lanes - is therefore asserted by nothing yet.
+  # zo IS named on the no_cr_strip line above, because the sweep measured it red there, and the third
+  # condition leaves no room to say otherwise: a red is named on its line or recorded in the baseline,
+  # and baselining a red that reproduces is the record this file exists to avoid. What that line
+  # claims is the red set, not zo's subject: zo reddens under no_cr_strip on the APPROVED BY half -
+  # the security lane's GO keeps its CR and the gate refuses - so naming it there does not make zo's
+  # own subject held, and nobody should read it as though it did.
   mutate no_cr_producer_strip zob
   # The rules the registry work added on 2026-12-10: an approver must be a registered lane, the
   # producer and the approver are keyed the same way, and the workflow that runs the gate is
   # anchored to the base commit.
   mutate no_approver_registry zp zs
-  mutate no_lane_canon_fold zr
-  mutate no_lane_alias zal zal2 zal4 zal5
-  mutate no_producer_canon zq
-  mutate no_union_subtract zp1 zp2
-  mutate composite_approver zp5
-  mutate no_missing_producer zp8
+  mutate no_lane_canon_fold zal zal2 zal3 zal4 zal5 zp7 zp9 zr
+  mutate no_lane_alias zal zal2 zal3 zal4 zal5
+  mutate no_producer_canon zh zp1 zp2 zp9 zpa zq zr
+  mutate no_union_subtract zh zp1 zp2 zp9 zpa
+  mutate composite_approver zp5 zp7
+  mutate no_missing_producer zp8 zph
   mutate no_disagreement_refusal zp9
   mutate no_supersede zpd
   mutate global_supersede zpc
   mutate prefix_hold_lane zpf
   mutate no_headless_nogo zpg
   mutate order_by_created zpg3
-  mutate producer_any_registered zpg4
+  mutate producer_any_registered zpf3 zpg4
   mutate hold_raw_reader zpf2 zpf3
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
-  mutate no_harness_required zctx6 zctx2 zctx7
+  mutate no_harness_required zctx2 zctx6 zctx7
   mutate harness_always_required zctx7
   mutate baseline_ignored zctx2
   mutate baseline_missing_ok zctx4
   mutate self_written_required zctx1
-  mutate no_anchoring zab zac zad zae zaf zag
+  mutate no_anchoring zab zac zad zae zaf zag zah
   mutate verdict_field_order zfo
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc

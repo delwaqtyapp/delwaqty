@@ -58,7 +58,6 @@ CREATE OR REPLACE FUNCTION public.admin_save_merchant_delivery_policy(
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-
 DECLARE
   v_old public.merchants%ROWTYPE;
   v_new public.merchants%ROWTYPE;

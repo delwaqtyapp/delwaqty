@@ -13,6 +13,7 @@ import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/features/_shared/admin_registered_value_labels.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 
 /// Localized label for a sanction type code coming from the backend.
@@ -34,20 +35,11 @@ String _sanctionTypeLabel(AppLocalizations l10n, String type) {
 }
 
 /// Localized label for a sanction target role code.
-String _targetRoleLabel(AppLocalizations l10n, String role) {
-  switch (role) {
-    case 'driver':
-      return l10n.driver;
-    case 'merchant':
-      return l10n.merchant;
-    case 'customer':
-      return l10n.customer;
-    case 'provider':
-      return l10n.providerAdminLabel;
-    default:
-      return role;
-  }
-}
+String _targetRoleLabel(AppLocalizations l10n, String role) =>
+    AdminRegisteredValueLabels.label(
+      AdminRegisteredValueLabels.sanctionTargetRoles(l10n),
+      role,
+    );
 
 class AdminSanctionsPage extends ConsumerStatefulWidget {
   const AdminSanctionsPage({super.key});

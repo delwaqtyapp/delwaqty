@@ -420,6 +420,20 @@ jobs:
               # directory is not there.
               1407_pharmacies_public_directory.sql)
                 echo "to_regclass('public.pharmacies_public')" ;;
+              # 1408's claim is that neither admin door can flip a store's fulfillment type
+              # out from under a basket that is mid-checkout, so it is certified by the two
+              # bodies that carry the refusal and by the helper they share: if either door
+              # lost the guard, or the helper is missing, or the helper is executable by a
+              # signed-in customer, the file ran and the rule is not there. Named by full
+              # signature so an overload cannot answer for a door.
+              #
+              # 1408 is held out of the startup set because it requires 1383 (DEPENDENCIES.txt):
+              # 1408 pins the body 1383 leaves behind the combined save, and 1383 is itself held
+              # because it requires 1355. Without that edge the startup set applies 1408 while
+              # 1383 is still hidden, and 1408's A0 refuses a body that has not been patched yet -
+              # which is what this job reported on 2026-12-21, and the declaration was the fix.
+              1408_fulfillment_change_cannot_strand_a_basket.sql)
+                echo "case when to_regprocedure('public._fulfillment_open_baskets(uuid)') is not null and position('FULFILLMENT_CHANGE_BLOCKED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_save_merchant_delivery_policy(uuid,text,numeric,numeric,integer,text,text[])')), '')) > 0 and position('_fulfillment_open_baskets' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_save_merchant_delivery_policy(uuid,text,numeric,numeric,integer,text,text[])')), '')) > 0 and position('FULFILLMENT_CHANGE_BLOCKED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_set_merchant_fulfillment_type(uuid,text,text)')), '')) > 0 and not exists (select 1 from pg_proc p where p.oid = to_regprocedure('public._fulfillment_open_baskets(uuid)') and has_function_privilege('authenticated', p.oid, 'EXECUTE')) then 'both admin doors refuse a fulfillment change that would strand a basket, and the helper is internal' end" ;;
               *)
                 echo "" ;;
             esac

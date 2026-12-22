@@ -519,6 +519,22 @@ jobs:
         run: |
           python3 tool/check_test_clock_pins.py --self-test
           python3 tool/check_test_clock_pins.py
+      - name: The migration ledger agrees with the tree
+        # Three holds in a row on 2026-12-22, and every one was a count in a heading or a
+        # sentence that the tree no longer agreed with: "3 migrations above the high-water"
+        # when there were four, a next-free number one merge stale, and 181 claimed numbers
+        # when two of them were on master. Each was checkable with one command and nothing
+        # ran it. This runs all of them and prints the command behind each figure.
+        #
+        # The ledger ships as a patch, so on a tree that does not carry it there is nothing
+        # to check and this says so rather than passing. The self-test always runs.
+        run: |
+          python3 tool/check_ledger.py --self-test
+          if [ -f docs/MIGRATION_NUMBERS.md ]; then
+            python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md
+          else
+            echo "check_ledger: docs/MIGRATION_NUMBERS.md is not in this tree (it ships as a patch); the self-test above is all that can run here"
+          fi
       - name: Every checker is named by a workflow
         # The checkers are not discovered by anything: a job runs each one by name, so
         # a checker that ships with a --self-test and refuses an empty input but is

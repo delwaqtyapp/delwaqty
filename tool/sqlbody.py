@@ -35,6 +35,15 @@ rewrites bodies that way, and replay() says so instead of pretending the file de
 And it does not know which body a database holds: every entry point takes the text it
 works on, so the starting point of a replay is a body you pass in, not one it guesses.
 
+sweep() is the entry point that cannot say so, and it used to be quiet about it. It reads a
+directory and has no function name to be told about, so a file whose bodies are installed by
+EXECUTE inside a DO block counts as a file read and contributes none of its bodies - 107 of
+548 files on 2026-12-22, a fifth of the tree counted as covered while contributing nothing.
+So sweep() prints a third number, UNSEEN, and names every file in it. The pinned baseline in
+tool/sqlbody_unseen_baseline.txt is 107: the run exits 0 at the baseline and non-zero when
+unseen grows, so a new EXECUTE-installed body is a refusal at the moment it is added rather
+than a discovery later, and the coverage figure stops being a number that is not the number.
+
 Two more limits, parked rather than fixed. Eight DO blocks mix a replace() pair with an
 edit this module does not model - a regexp_replace() or a format() that rewrites the same
 text - and then report a final digest that does not mention the edit it skipped: 1242
@@ -58,6 +67,8 @@ on any pull request that touches supabase/migrations or this module.
 """
 
 from __future__ import annotations
+
+import os
 
 import argparse
 import hashlib
@@ -1508,12 +1519,13 @@ class Sweep:
     pairs: int = 0
     anchors: int = 0
     refusals: List[Tuple[str, str]] = field(default_factory=list)
+    unseen: List[str] = field(default_factory=list)
 
     def report(self) -> str:
-        return ("sqlbody sweep: %d file(s) read, %d body/bodies, %d DO block(s), "
+        return ("sqlbody sweep: %d file(s) read, %d body/bodies, %d UNSEEN, %d DO block(s), "
                 "%d replace pair(s), %d assert anchor(s), %d refusal(s)"
-                % (self.files, self.bodies, self.blocks, self.pairs, self.anchors,
-                   len(self.refusals)))
+                % (self.files, self.bodies, len(self.unseen), self.blocks, self.pairs,
+                   self.anchors, len(self.refusals)))
 
 
 def sweep(directory: str) -> Sweep:
@@ -1530,19 +1542,42 @@ def sweep(directory: str) -> Sweep:
         result.files += 1
         try:
             text = read_text(path)
-            result.bodies += sum(len(bodies) for bodies in function_bodies(text).values())
+            file_bodies = sum(len(bodies) for bodies in function_bodies(text).values())
+            file_blocks = 0
+            result.bodies += file_bodies
             toks = tokens(text)
             for index, token in enumerate(toks):
                 if token.kind != LITERAL or index == 0:
                     continue
                 if not _is_word(toks[index - 1], "do"):
                     continue
-                result.blocks += 1
+                file_blocks += 1
                 result.pairs += len(replace_pairs(token.value))
                 result.anchors += len(assert_anchors(token.value))
+            result.blocks += file_blocks
+            # A file that carries a DO block and yields no body is the shape this module
+            # cannot see into: the body is installed by EXECUTE at run time, not written as
+            # a CREATE FUNCTION. Counted, never silent - it is the UNSEEN number.
+            if file_blocks and not file_bodies:
+                result.unseen.append(path)
         except SqlBodyError as error:
             result.refusals.append((path, str(error)))
     return result
+
+
+def _read_unseen_baseline(path: str) -> set:
+    """Read the pinned UNSEEN set: one path per line, `#` starts a comment line."""
+    pinned = set()
+    try:
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                pinned.add(line)
+    except OSError:
+        return set()
+    return pinned
 
 
 def read_text(path: str) -> str:
@@ -1576,6 +1611,10 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
 
     sweep_cmd = sub.add_parser("sweep", help="read every migration in a directory")
     sweep_cmd.add_argument("directory")
+    sweep_cmd.add_argument(
+        "--baseline", default=None,
+        help="the pinned UNSEEN set; defaults to sqlbody_unseen_baseline.txt beside this "
+             "module")
 
     chain_cmd = sub.add_parser("chain", help="replay several files in order")
     chain_cmd.add_argument("files", nargs="+")
@@ -1618,9 +1657,33 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "sweep":
         result = sweep(args.directory)
         print(result.report())
+        for path in result.unseen:
+            print("unseen: %s" % path)
         for path, message in result.refusals:
             print("refused: %s: %s" % (path, message))
-        return 0 if result.files and not result.refusals else 1
+        if not result.files or result.refusals:
+            return 1
+        baseline_path = args.baseline or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "sqlbody_unseen_baseline.txt")
+        pinned = _read_unseen_baseline(baseline_path)
+        current = set(result.unseen)
+        grew = sorted(current - pinned)
+        shrank = sorted(pinned - current)
+        for path in grew:
+            print("UNSEEN GREW: %s is a file with a DO block and no body this module can "
+                  "read, and it is not in the baseline. Read the file: if its body is "
+                  "installed by EXECUTE, that body is invisible to every pin built on this "
+                  "module. Fix it, or add the file to %s deliberately, in a change that says "
+                  "why." % (path, os.path.basename(baseline_path)))
+        for path in shrank:
+            print("BASELINE STALE: %s is in the baseline but is no longer unseen - it now "
+                  "yields a body, or it is gone. Tighten %s in the same change, so the pin "
+                  "keeps meaning what it says." % (path, os.path.basename(baseline_path)))
+        if grew or shrank:
+            return 1
+        print("sqlbody sweep: %d unseen, exactly the pinned baseline in %s"
+              % (len(current), os.path.basename(baseline_path)))
+        return 0
 
     if args.command == "chain":
         print(replay_chain(args.files, args.function).report())

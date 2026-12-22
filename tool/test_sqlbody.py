@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixtures for tool/sqlbody.py: eleven groups, from two real failures and real files.
+"""Fixtures for tool/sqlbody.py: twelve groups, from two real failures and real files.
 
 The expected values are not this module's output. Every digest below is a value the apply
 chain already confirmed live, or an arithmetic identity the file itself states, and each
@@ -38,11 +38,17 @@ Each group is one real thing that happened, not a hypothetical:
   J. calibration against the chain                 the five digests above, stage by stage
   K. a rewrite that does not follow a semicolon    655's four swaps, and the shapes that
                                                    refuse instead of reporting zero
+  L. the UNSEEN number and its ratchet              a file whose body is installed by
+                                                   EXECUTE is counted, named, and pinned
 
 Run: python3 tool/test_sqlbody.py
 """
 
+import contextlib
+import io
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -1220,6 +1226,83 @@ class GroupK(unittest.TestCase):
         pairs = sb.replace_pairs(block)
         self.assertEqual(1, len(pairs))
         self.assertEqual(("a", "b"), (pairs[0].anchor, pairs[0].replacement))
+
+
+class GroupL(unittest.TestCase):
+    """The UNSEEN number: a file whose bodies are installed by EXECUTE is counted, not silent.
+
+    Measured on 2026-12-22 at fb95088c: 548 files read, 1966 bodies, 107 UNSEEN. A fifth of
+    the tree contributes no body, and before this group the sweep reported it as coverage.
+    """
+
+    EXECUTED = ("do $x$\nbegin\n  execute 'create or replace function public.f() "
+                "returns int language sql as $f$ select 1 $f$';\nend\n$x$;\n")
+    PLAIN = ("create or replace function public.g() returns int language sql as $g$ "
+             "select 2 $g$;\n")
+
+    def _tree(self, files):
+        root = tempfile.mkdtemp(prefix="sqlbody-unseen-")
+        for name, body in files.items():
+            with open(os.path.join(root, name), "w", encoding="utf-8") as handle:
+                handle.write(body)
+        return root
+
+    def _run(self, argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = sb._main(argv)
+        return rc, out.getvalue()
+
+    def test_a_do_block_file_with_no_body_is_unseen_and_named(self):
+        root = self._tree({"a.sql": self.EXECUTED, "b.sql": self.PLAIN})
+        result = sb.sweep(root)
+        self.assertEqual(2, result.files)
+        self.assertEqual(1, result.bodies)
+        self.assertEqual([os.path.join(root, "a.sql")], result.unseen)
+        self.assertIn("1 UNSEEN", result.report())
+
+    def test_the_sweep_prints_every_unseen_file_by_name(self):
+        root = self._tree({"a.sql": self.EXECUTED, "c.sql": self.EXECUTED})
+        baseline = os.path.join(root, "baseline.txt")
+        with open(baseline, "w", encoding="utf-8") as handle:
+            handle.write(os.path.join(root, "a.sql") + "\n")
+        rc, out = self._run(["sweep", root, "--baseline", baseline])
+        self.assertEqual(1, rc)
+        self.assertIn("unseen: %s" % os.path.join(root, "a.sql"), out)
+        self.assertIn("unseen: %s" % os.path.join(root, "c.sql"), out)
+
+    def test_a_baseline_that_names_the_unseen_set_passes(self):
+        root = self._tree({"a.sql": self.EXECUTED})
+        baseline = os.path.join(root, "baseline.txt")
+        with open(baseline, "w", encoding="utf-8") as handle:
+            handle.write(os.path.join(root, "a.sql") + "\n")
+        rc, out = self._run(["sweep", root, "--baseline", baseline])
+        self.assertEqual(0, rc)
+        self.assertIn("exactly the pinned baseline", out)
+
+    def test_a_new_unseen_file_fails_the_run(self):
+        root = self._tree({"a.sql": self.EXECUTED, "c.sql": self.EXECUTED})
+        baseline = os.path.join(root, "baseline.txt")
+        with open(baseline, "w", encoding="utf-8") as handle:
+            handle.write(os.path.join(root, "a.sql") + "\n")
+        rc, out = self._run(["sweep", root, "--baseline", baseline])
+        self.assertEqual(1, rc)
+        self.assertIn("UNSEEN GREW", out)
+
+    def test_a_stale_baseline_line_fails_the_run(self):
+        root = self._tree({"a.sql": self.EXECUTED})
+        baseline = os.path.join(root, "baseline.txt")
+        with open(baseline, "w", encoding="utf-8") as handle:
+            handle.write(os.path.join(root, "a.sql") + "\n")
+            handle.write(os.path.join(root, "gone.sql") + "\n")
+        rc, out = self._run(["sweep", root, "--baseline", baseline])
+        self.assertEqual(1, rc)
+        self.assertIn("BASELINE STALE", out)
+
+    def test_an_empty_directory_is_a_failure_not_a_pass(self):
+        root = tempfile.mkdtemp(prefix="sqlbody-unseen-empty-")
+        rc, _ = self._run(["sweep", root, "--baseline", os.path.join(root, "none.txt")])
+        self.assertEqual(1, rc)
 
 
 def main():

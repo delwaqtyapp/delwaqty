@@ -123,13 +123,19 @@ class DeliveryPolicySaveOutcome {
 
 /// Reads the answer. `ok` is present in both branches of both server doors (1408), and only
 /// `true` means saved.
-DeliveryPolicySaveOutcome deliveryPolicySaveOutcome(Object? payload) {
+DeliveryPolicySaveOutcome deliveryPolicySaveOutcome(
+  Object? payload, {
+  required String refusedMerchantId,
+}) {
   if (payload is! Map) {
     return const DeliveryPolicySaveOutcome.refused(<int>[]);
   }
   if (payload['ok'] != true) {
     return DeliveryPolicySaveOutcome.refused(
-      blockedOtherStoreCountsFrom(payload),
+      blockedOtherStoreCountsFrom(
+        payload,
+        refusedMerchantId: refusedMerchantId,
+      ),
     );
   }
   return const DeliveryPolicySaveOutcome.saved();
@@ -138,12 +144,15 @@ DeliveryPolicySaveOutcome deliveryPolicySaveOutcome(Object? payload) {
 /// The number of other stores in each blocked checkout group, in payload order.
 ///
 /// The 1415 response redacts store identities and returns `other_stores` as a
-/// count per checkout group. The earlier 1408 response has no count, but does
-/// carry a `stores` array; use only its length as a compatibility fallback.
-/// Never read store identities, and keep one count per group: summing could
-/// count the same companion store twice when it appears in multiple groups.
+/// count per checkout group. The earlier 1408 response has no count, but carries
+/// one `stores` entry per order; derive the same distinct-other-merchant count.
+/// Keep one count per group: summing could count the same companion store
+/// twice when it appears in multiple groups.
 /// Malformed groups are skipped, and an explicit `other_stores: 0` is retained.
-List<int> blockedOtherStoreCountsFrom(Object? payload) {
+List<int> blockedOtherStoreCountsFrom(
+  Object? payload, {
+  required String refusedMerchantId,
+}) {
   if (payload is! Map) return const <int>[];
   final blocked = payload['blocked'];
   if (blocked is! List) return const <int>[];
@@ -163,7 +172,17 @@ List<int> blockedOtherStoreCountsFrom(Object? payload) {
       continue;
     }
     final stores = group['stores'];
-    if (stores is List) counts.add(stores.length);
+    if (stores is List) {
+      counts.add(
+        stores
+            .whereType<Map>()
+            .map((store) => store['merchant_id'])
+            .whereType<String>()
+            .where((merchantId) => merchantId != refusedMerchantId)
+            .toSet()
+            .length,
+      );
+    }
   }
   return counts;
 }
@@ -458,7 +477,10 @@ Future<void> showMerchantDeliveryPolicyDialog(
       'admin_save_merchant_delivery_policy',
       params: {'p_merchant_id': merchant['id'], ...params},
     );
-    final outcome = deliveryPolicySaveOutcome(answer);
+    final outcome = deliveryPolicySaveOutcome(
+      answer,
+      refusedMerchantId: merchant['id'] as String,
+    );
     if (!outcome.saved) {
       if (context.mounted) {
         await showDialog<void>(

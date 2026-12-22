@@ -128,10 +128,16 @@ void main() {
         },
       ],
     };
-    final outcome = deliveryPolicySaveOutcome(refusal);
+    final outcome = deliveryPolicySaveOutcome(
+      refusal,
+      refusedMerchantId: 'refused',
+    );
     expect(outcome.saved, isFalse);
     expect(outcome.blockedOtherStoreCounts, [2, 0]);
-    expect(blockedOtherStoreCountsFrom(refusal), [2, 0]);
+    expect(blockedOtherStoreCountsFrom(refusal, refusedMerchantId: 'refused'), [
+      2,
+      0,
+    ]);
   });
 
   test('ok:false with an empty blocked list is still a refusal', () {
@@ -139,7 +145,7 @@ void main() {
       'ok': false,
       'code': 'FULFILLMENT_CHANGE_BLOCKED',
       'blocked': <Object>[],
-    });
+    }, refusedMerchantId: 'refused');
     expect(outcome.saved, isFalse);
     expect(outcome.blockedOtherStoreCounts, isEmpty);
   });
@@ -148,7 +154,7 @@ void main() {
     final outcome = deliveryPolicySaveOutcome({
       'ok': false,
       'code': 'DELIVERY_FEE_FIXED',
-    });
+    }, refusedMerchantId: 'refused');
     expect(outcome.saved, isFalse);
     expect(outcome.blockedOtherStoreCounts, isEmpty);
   });
@@ -160,11 +166,11 @@ void main() {
       'delivery_fee': 15,
       'min_order': 0,
       'delivery_time_min': 30,
-    });
+    }, refusedMerchantId: 'refused');
     expect(outcome.saved, isFalse);
   });
 
-  test('a 1408 refusal falls back to stores length without exposing names', () {
+  test('a 1408 refusal counts distinct other merchants, not orders', () {
     final legacyRefusal = {
       'ok': false,
       'code': 'FULFILLMENT_CHANGE_BLOCKED',
@@ -172,18 +178,32 @@ void main() {
         {
           'checkout_group_id': 'g1',
           'stores': [
-            {'merchant_id': 'm1', 'merchant_name': 'legacy merchant one'},
+            {'merchant_id': 'refused', 'merchant_name': 'refused merchant'},
             {'merchant_id': 'm2', 'merchant_name': 'legacy merchant two'},
+            {'merchant_id': 'm2', 'merchant_name': 'duplicate order from m2'},
+            {'merchant_id': 'm3', 'merchant_name': 'legacy merchant three'},
           ],
         },
-        {'checkout_group_id': 'g2', 'stores': <Object>[]},
+        {
+          'checkout_group_id': 'g2',
+          'stores': [
+            {'merchant_id': 'refused', 'merchant_name': 'refused merchant'},
+            {'merchant_id': 'refused', 'merchant_name': 'second refused order'},
+          ],
+        },
       ],
     };
 
-    final outcome = deliveryPolicySaveOutcome(legacyRefusal);
+    final outcome = deliveryPolicySaveOutcome(
+      legacyRefusal,
+      refusedMerchantId: 'refused',
+    );
     expect(outcome.saved, isFalse);
     expect(outcome.blockedOtherStoreCounts, [2, 0]);
-    expect(blockedOtherStoreCountsFrom(legacyRefusal), [2, 0]);
+    expect(
+      blockedOtherStoreCountsFrom(legacyRefusal, refusedMerchantId: 'refused'),
+      [2, 0],
+    );
   });
 
   test('an explicit 1415 zero takes precedence over a legacy stores list', () {
@@ -197,7 +217,7 @@ void main() {
             ],
           },
         ],
-      }),
+      }, refusedMerchantId: 'refused'),
       [0],
     );
   });
@@ -213,14 +233,20 @@ void main() {
             ],
           },
         ],
-      }),
+      }, refusedMerchantId: 'refused'),
       isEmpty,
     );
   });
 
   test('a payload that is not a map at all is a refusal', () {
-    expect(deliveryPolicySaveOutcome(null).saved, isFalse);
-    expect(deliveryPolicySaveOutcome('ok').saved, isFalse);
+    expect(
+      deliveryPolicySaveOutcome(null, refusedMerchantId: 'refused').saved,
+      isFalse,
+    );
+    expect(
+      deliveryPolicySaveOutcome('ok', refusedMerchantId: 'refused').saved,
+      isFalse,
+    );
   });
 
   test('only ok:true is a save, and it carries no blocked counts', () {
@@ -231,7 +257,7 @@ void main() {
       'min_order': 0,
       'delivery_time_min': 30,
       'blocked': <Object>[],
-    });
+    }, refusedMerchantId: 'refused');
     expect(outcome.saved, isTrue);
     expect(outcome.blockedOtherStoreCounts, isEmpty);
   });

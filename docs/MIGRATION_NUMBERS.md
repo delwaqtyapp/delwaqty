@@ -712,17 +712,17 @@ merge-up, rather than letting the applier discover it by refusing or skipping th
 
 Program view, grouped by lane, from section 2: the count of distinct numbers the lane holds at or below 1406 and
 the highest of them. The family is the first path segment of the ref as section 2 lists it, so a lane that pushes
-under more than one prefix appears more than once, and `pr` appears because thirteen section-2 rows name a pull
-request as their only ref - grouped rather than enumerated, as main asked on 2026-12-20 10:50. Every figure in
-this table and under it is re-derived from section 2's rows by the checker, not carried from the cut that first
-printed it.
+under more than one prefix appears more than once - grouped rather than enumerated, as main asked on 2026-12-20
+10:50. `pr` is not a family: a `pr/NNNN` ref is a pull request pulled into a local ref, a namespace rather than a
+lane's name, so those numbers are counted on their own line under the table instead of being folded into a family
+that does not exist. Every figure in this table and under it is re-derived from section 2's rows by the checker,
+not carried from the cut that first printed it.
 
 | lane family | numbers at or below 1406 | highest it holds |
 |---|---|---|
 | `fix` | 58 | 1349 |
 | `lane` | 27 | 1370 |
 | `chore` | 18 | 1075 |
-| `pr` | 13 | 1205 |
 | `scratch` | 12 | 1179 |
 | `cashier` | 10 | 1275 |
 | `db` | 8 | 1346 |
@@ -753,12 +753,14 @@ printed it.
 | `w886-obligation-cash-base` | 1 | 1088 |
 | `wlock-remittance-scan-lock-order` | 1 | 1267 |
 
-**Total: 191 distinct numbers across 33 lane families - 217 lane-number pairs**, because a number claimed by more
-than one family is counted once under each - every one of them at or below 1406. The claims above the mark are
-1410 and 1414. v239 printed a distinct total and left the family column to be added up; they are two different questions and
-both are printed here. This table said 180 across 32 families and 206 pairs for several cuts after section 2 had
-moved past it, and named 1410 as the only claim above the mark when there were two - the checker found all three
-on its first run, which is the argument for deriving a table rather than remembering it.
+**Total: 191 distinct numbers across 32 lane families - 204 lane-number pairs**, because a number claimed by more
+than one family is counted once under each - every one of them at or below 1406. **A further 13 numbers are
+claimed only on `pr/` refs** (1193, 1194, 1195, 1196, 1197, 1198, 1199, 1200, 1201, 1202, 1203, 1204, 1205): they are real claims and they are in the total, but no lane is behind them, so
+they appear here rather than in a family. The claims above the mark are 1410 and 1414. v239 printed a distinct total and left
+the family column to be added up; they are two different questions and both are printed here. This table said 180
+across 32 families and 206 pairs for several cuts after section 2 had moved past it, and named 1410 as the only
+claim above the mark when there were two - the checker found all three on its first run, which is the argument for
+deriving a table rather than remembering it.
 
 
 ## 9. RETIRED ROWS - asserted, then withdrawn (3)

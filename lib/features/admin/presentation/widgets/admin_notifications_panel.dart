@@ -232,16 +232,7 @@ class _PanelBodyState extends ConsumerState<AdminNotificationsPanelBody> {
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(26),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.14),
-            blurRadius: 44,
-            offset: const Offset(0, 14),
-          ),
-        ],
-      ),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(26)),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(26),
         child: BackdropFilter(

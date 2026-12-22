@@ -64,4 +64,11 @@ jobs:
       - name: Every migration in the tree, read without a refusal
         # The count line is the evidence: it states the population it read, not just what
         # it found. A run that read fewer files than the directory holds has to be visible.
+        #
+        # A RED HERE DOES NOT BLOCK A MERGE. This workflow publishes no required context (see
+        # the note above), and making the ratchet required is a change to master's branch
+        # protection - tool/required_contexts_baseline.txt records that list, it does not set
+        # it. So until someone with protection access adds this job's context, the ratchet is
+        # advisory: it runs, it prints the unseen set, and the merge gate does not wait for it.
+        # A green here means the population has not grown, not that the gate checked it.
         run: python3 tool/sqlbody.py sweep supabase/migrations

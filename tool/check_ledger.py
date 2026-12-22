@@ -371,6 +371,7 @@ KNOWN_PATTERNS = [
     r'\d+ tree files at or below \d+ with no registry row',
     r'at or below 1406 and the highest of them',
     r'object-presence pass \(\d+ numbers\)',
+    r'\*\*A further \d+ numbers are\s+claimed only on `pr/` refs\*\*',
     r'the count of distinct numbers the lane holds at or below 1406',
 ]
 
@@ -690,13 +691,23 @@ def main():
         return 2
     fams = {}
     pairs = 0
+    pr_only = set()
     below = [(int(n), refs) for n, refs in row_refs(text) if int(n) <= facts['high_water']]
     for num, refs in below:
         families = set()
+        only_pr = True
         for ref in re.split(r'<br>', refs):
             ref = ref.strip().strip('`')
-            if ref:
-                families.add(ref.split('/')[0].strip())
+            if not ref:
+                continue
+            seg = ref.split('/')[0].strip()
+            if seg == 'pr':
+                continue
+            only_pr = False
+            families.add(seg)
+        if only_pr:
+            pr_only.add(num)
+            continue
         for f in families:
             fams.setdefault(f, set()).add(num)
             pairs += 1
@@ -709,6 +720,15 @@ def main():
     else:
         print('check_ledger: %-58s stated %-6s derived %-6s ok' % ('LANE_VIEW: per-family counts and maxima',
               len(lane_rows), len(derived_rows)))
+    mpr = re.search(r'\*\*A further (\d+) numbers are\s+claimed only on `pr/` refs\*\*', text)
+    if not mpr:
+        raise Refused('the lane view no longer states how many numbers are claimed only on pr/ refs')
+    print('check_ledger: %-58s stated %-6s derived %-6s %s'
+          % ('LANE_VIEW: numbers claimed only on pr/ refs', int(mpr.group(1)), len(pr_only),
+             'ok' if int(mpr.group(1)) == len(pr_only) else 'MISMATCH'))
+    if int(mpr.group(1)) != len(pr_only):
+        findings.append('LANE_VIEW: numbers claimed only on pr/ refs - the document states %s, section 2 gives %d'
+                        % (mpr.group(1), len(pr_only)))
     distinct = len({n for n, _ in below})
     stated_total, stated_fams, stated_pairs = lane_totals
     print('check_ledger: %-58s stated %-6s derived %-6s %s'

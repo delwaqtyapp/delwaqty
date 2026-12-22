@@ -46,14 +46,40 @@ ASSERTION = re.compile(
 PLAN = re.compile(r"(?i)\b(?:plan|no_plan)\s*\(")
 
 SKIP_DIRS = ('vendor', 'quarantine')
+CI_YML = os.path.join('.github', 'workflows', 'ci.yml')
 
 
-def scan(root):
-    """Return (scanned, with_assertions, problems)."""
+def ci_exclusions(root):
+    """Paths named in ci.yml's exclusion table, which the pgTAP job does not run.
+
+    A quarantined file that calls an assertion without a plan would otherwise be
+    refused here before the quarantine could excuse it - a red on correct work,
+    which is how a checker gets deleted. Read from ci.yml rather than duplicated,
+    so the two lists cannot drift apart.
+    """
+    path = os.path.join(root, CI_YML)
+    if not os.path.isfile(path):
+        return None
+    out = set()
+    text = open(path, encoding='utf-8', errors='replace').read()
+    for line in text.splitlines():
+        m = re.match(r'\s*"?(supabase/tests/[^"|]+?)\s*\|', line)
+        if m:
+            out.add(m.group(1))
+    return out
+
+
+def scan(root, excluded=frozenset()):
+    """Return (scanned, with_assertions, problems, skipped)."""
     tests = os.path.join(root, 'supabase', 'tests')
     files = sorted(glob.glob(os.path.join(tests, '**', '*.sql'), recursive=True))
     files = [f for f in files
              if not any('/%s/' % d in f.replace(os.sep, '/') for d in SKIP_DIRS)]
+    before = len(files)
+    if excluded:
+        files = [f for f in files
+                 if os.path.relpath(f, root).replace(os.sep, '/') not in excluded]
+    skipped = before - len(files)
     scanned = 0
     with_assertions = []
     problems = []
@@ -71,7 +97,7 @@ def scan(root):
         if not PLAN.search(text):
             problems.append('%s calls a pgTAP assertion but has no plan( or no_plan()'
                             % rel)
-    return scanned, with_assertions, problems
+    return scanned, with_assertions, problems, skipped
 
 
 def self_test():
@@ -91,28 +117,28 @@ def self_test():
     plain = "begin;\nselect 1;\nrollback;\n"
 
     # A file with a plan passes.
-    _, pop, problems = scan(tree({'a_test.sql': body}))
+    _, pop, problems, _ = scan(tree({'a_test.sql': body}))
     if problems or pop != ['supabase/tests/a_test.sql']:
         failures.append('a planned pgTAP file should pass, got: %s' % (problems or pop))
 
     # A file with an assertion and no plan fails, and is named.
-    _, _, problems = scan(tree({'b_test.sql': noplan}))
+    _, _, problems, _ = scan(tree({'b_test.sql': noplan}))
     if not any('b_test.sql' in p and 'no plan' in p for p in problems):
         failures.append('an unplanned pgTAP file should fail by name, got: %s'
                         % ('; '.join(problems) or 'nothing'))
 
     # Uppercase SELECT plan( counts.
-    _, _, problems = scan(tree({'c_test.sql': noplan.replace("select is(", "SELECT plan(1);\nselect is(")}))
+    _, _, problems, _ = scan(tree({'c_test.sql': noplan.replace("select is(", "SELECT plan(1);\nselect is(")}))
     if problems:
         failures.append('an uppercase plan line should count, got: %s' % '; '.join(problems))
 
     # no_plan() counts.
-    _, _, problems = scan(tree({'d_test.sql': "begin;\nselect no_plan();\nselect is(1,1,'x');\nrollback;\n"}))
+    _, _, problems, _ = scan(tree({'d_test.sql': "begin;\nselect no_plan();\nselect is(1,1,'x');\nrollback;\n"}))
     if problems:
         failures.append('no_plan() should count, got: %s' % '; '.join(problems))
 
     # A file that is not pgTAP at all is out of the population.
-    _, pop, problems = scan(tree({'e_test.sql': plain}))
+    _, pop, problems, _ = scan(tree({'e_test.sql': plain}))
     if problems or pop:
         failures.append('a file with no assertion is out of scope, got: %s' % (problems or pop))
 
@@ -122,22 +148,41 @@ def self_test():
         os.makedirs(os.path.join(root, 'supabase', 'tests', d))
         with open(os.path.join(root, 'supabase', 'tests', d, 'f.sql'), 'w') as fh:
             fh.write(noplan)
-    _, pop, problems = scan(root)
+    _, pop, problems, _ = scan(root)
     if problems or pop:
         failures.append('vendor and quarantine are out of scope, got: %s' % (problems or pop))
 
     # An empty tree is a refusal, not a pass.
     empty = tempfile.mkdtemp(prefix='test-plan-empty-')
-    scanned, pop, problems = scan(empty)
+    scanned, pop, problems, _ = scan(empty)
     if scanned or pop or problems:
         failures.append('an empty tree should report nothing scanned, got: %s'
                         % (scanned, pop, problems))
+
+    # A file named in ci.yml's exclusion table is skipped, and the skip is counted.
+    root = tree({'f_test.sql': noplan, 'g_test.sql': body})
+    os.makedirs(os.path.join(root, '.github', 'workflows'))
+    with open(os.path.join(root, '.github', 'workflows', 'ci.yml'), 'w',
+              encoding='utf-8') as fh:
+        fh.write('            "supabase/tests/f_test.sql|SEC556|security reviewer|reads as '
+                 'authenticated, access revoked"\n')
+    excluded = ci_exclusions(root)
+    _, pop, problems, skipped = scan(root, excluded or frozenset())
+    if problems or pop != ['supabase/tests/g_test.sql'] or skipped != 1:
+        failures.append('a file named in ci.yml exclusions should be skipped and counted, '
+                        'got pop=%s problems=%s skipped=%s' % (pop, problems, skipped))
+
+    # No ci.yml is not an error, but it is not an empty exclusion list either.
+    bare = tree({'h_test.sql': noplan})
+    if ci_exclusions(bare) is not None:
+        failures.append('a tree with no ci.yml should report no exclusion list, got: %r'
+                        % (ci_exclusions(bare),))
 
     if failures:
         for f in failures:
             sys.stderr.write('check_test_plan --self-test: %s\n' % f)
         return 1
-    print('check_test_plan --self-test: 7 cases, all as expected')
+    print('check_test_plan --self-test: 9 cases, all as expected')
     return 0
 
 
@@ -151,7 +196,8 @@ def main():
         return self_test()
 
     root = args.root or ROOT
-    scanned, pop, problems = scan(root)
+    excluded = ci_exclusions(root)
+    scanned, pop, problems, skipped = scan(root, excluded or frozenset())
     if scanned == 0:
         sys.stderr.write('test_plan check: no .sql file under %s/supabase/tests, so there is '
                          'nothing to scan and this check cannot answer\n' % root)
@@ -161,6 +207,12 @@ def main():
     print('test_plan: %d of %d file(s) under supabase/tests call a pgTAP assertion; '
           '%d of those carry plan( or no_plan('
           % (len(pop), scanned, len(pop) - len(problems)))
+    if excluded is None:
+        print('test_plan: no .github/workflows/ci.yml under this root, so no exclusion '
+              'table was read: a quarantined file would be judged like any other')
+    else:
+        print('test_plan: %d file(s) skipped, named in ci.yml\'s exclusion table; the count '
+              'is printed so the skip cannot grow quietly' % skipped)
     print('test_plan: this proves a planned population did not grow an unplanned member. '
           'It does not prove any plan number is right: counting plan items needs pgTAP\'s own '
           'notion of one, and a grep undercounts a select case that skips in one arm.')

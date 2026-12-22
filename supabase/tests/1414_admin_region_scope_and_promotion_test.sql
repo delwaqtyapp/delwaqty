@@ -286,7 +286,10 @@ BEGIN
      WHERE id IN (v_admin_c, v_admin_3)
     ON CONFLICT (id) DO NOTHING;
   UPDATE public.users SET role = 'admin' WHERE id IN (v_admin_c, v_admin_3);
-  PERFORM set_config('role', 'authenticated', true);
+  -- The fixture rows are written as the fixture owner, not as a client role: admin_management
+  -- carries no INSERT grant for authenticated, and a fixture that needs one is asking for a
+  -- widened grant to make a test pass. The role switch moves below the inserts, which is what
+  -- the earlier block in this file already does.
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by) VALUES
     (v_admin_c, v_owner,   true, v_owner),
     (v_admin_3, v_admin_c, true, v_owner);
@@ -294,6 +297,7 @@ BEGIN
     (v_admin_c, v_region_c, 'descendants', v_owner);
   INSERT INTO public.admin_permission_grants(admin_id, permission, granted_by, region_id) VALUES
     (v_admin_c, 'ADMIN_REGION_ASSIGN', v_owner, v_region_d);
+  PERFORM set_config('role', 'authenticated', true);
 
   PERFORM set_config('request.jwt.claim.sub', v_admin_c::text, true);
 

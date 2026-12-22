@@ -82,18 +82,18 @@ SELECT ok(to_regprocedure('public.assign_admin_role(text,text,uuid,text)') IS NO
 -- Cases 2 and 3 go through admin_promote_and_configure_member, which 534 made
 -- owner-only, so the claim here is the owner's. Case 4 goes back to admin_c for
 -- the grant guard, which is the country-admin door.
-SELECT set_config('request.jwt.claim.sub', current_setting('zz1414p.owner'), true);
+SELECT set_config('request.jwt.claim.sub', (SELECT owner::text FROM zz1414p), true);
 
 SELECT throws_ok(
   format('SELECT public.admin_promote_and_configure_member(%L::uuid, %L, NULL::uuid, NULL::text[])',
-         current_setting('zz1414p.member')::uuid, 'admin'),
+         (SELECT member FROM zz1414p)::uuid, 'admin'),
   '22023', NULL,
   'a promotion through the member operations RPC with no branch answers REGION_REQUIRED, not undefined_function: the call resolved to the four-argument form');
 
 -- ── 3. the same call with a branch in the caller''s scope promotes and assigns ─
 SELECT lives_ok(
   format('SELECT public.admin_promote_and_configure_member(%L::uuid, %L, %L::uuid, NULL::text[])',
-         current_setting('zz1414p.member')::uuid, 'admin', current_setting('zz1414p.region_d')::uuid),
+         (SELECT member FROM zz1414p)::uuid, 'admin', (SELECT region_d FROM zz1414p)::uuid),
   'the same RPC promotes the member when the caller supplies a branch inside their scope');
 
 -- the assertion reads the tree as the fixture session: RLS hides these rows
@@ -101,22 +101,22 @@ SELECT lives_ok(
 SELECT set_config('role', 'none', true);
 SELECT ok(
   EXISTS (SELECT 1 FROM public.admin_region_assignments a
-           WHERE a.admin_id = current_setting('zz1414p.member')::uuid
-             AND a.region_id = current_setting('zz1414p.region_d')::uuid),
+           WHERE a.admin_id = (SELECT member FROM zz1414p)::uuid
+             AND a.region_id = (SELECT region_d FROM zz1414p)::uuid),
   'the promoted admin carries the branch the promotion was given');
 SELECT set_config('role', 'authenticated', true);
-SELECT set_config('request.jwt.claim.sub', current_setting('zz1414p.admin_c'), true);
+SELECT set_config('request.jwt.claim.sub', (SELECT admin_c::text FROM zz1414p), true);
 
 -- ── 4. the 658 grant guard still refuses the uncovered region, and only it ───
 SELECT throws_ok(
   format('SELECT public.admin_assign_region_by_id(%L, %L::uuid)',
-         current_setting('zz1414p.admin_3'), current_setting('zz1414p.region_e')::uuid),
+         (SELECT admin_3 FROM zz1414p), (SELECT region_e FROM zz1414p)::uuid),
   '42501', NULL,
   'a supervisor holding ADMIN_REGION_ASSIGN for D cannot assign in E after 1414');
 
 SELECT lives_ok(
   format('SELECT public.admin_assign_region_by_id(%L, %L::uuid)',
-         current_setting('zz1414p.admin_3'), current_setting('zz1414p.region_d')::uuid),
+         (SELECT admin_3 FROM zz1414p), (SELECT region_d FROM zz1414p)::uuid),
   'the same supervisor can assign inside the region their code covers');
 
 SELECT * FROM finish();

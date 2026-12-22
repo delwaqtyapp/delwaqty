@@ -178,6 +178,7 @@ ALTER POLICY ot_view_participants ON public.order_tracking
 DO $postcheck$
 DECLARE
   v_expr text;
+  v_norm text;
   v_bad text[] := ARRAY[]::text[];
   r record;
 BEGIN
@@ -196,10 +197,19 @@ BEGIN
       JOIN pg_class c ON c.oid = p.polrelid
       JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'public' AND c.relname = r.tbl AND p.polname = r.pol;
-    IF v_expr IS NULL OR position('_admin_scope_guard' in v_expr) = 0 THEN
+    IF v_expr IS NULL OR position('_admin_scope_guard' in replace(v_expr, 'public.', '')) = 0 THEN
       v_bad := v_bad || (r.tbl || '.' || r.pol || ' (guard missing)');
     END IF;
-    IF v_expr IS NOT NULL AND position('_admin_write_scope(_ops_scope_region' in v_expr) > 0 THEN
+    -- MATCHED AGAINST THE DEPARSED TEXT WITH THE SCHEMA PREFIX STRIPPED.
+    -- pg_get_expr qualifies a function name according to the session search_path,
+    -- so the same expression can come back as `_admin_write_scope(...)` or as
+    -- `public._admin_write_scope(...)`. A check written against the unqualified
+    -- form is dead whenever the qualifier appears, and a dead check and a passing
+    -- check are the same green run - which matters here, because this is the
+    -- assertion that would catch a half-applied rewrite. Stripping 'public.' is
+    -- safe: it cannot appear in a policy expression for any other reason.
+    v_norm := replace(v_expr, 'public.', '');
+    IF v_expr IS NOT NULL AND position('_admin_write_scope(_ops_scope_region' in v_norm) > 0 THEN
       v_bad := v_bad || (r.tbl || '.' || r.pol || ' (bare admin arm still present)');
     END IF;
   END LOOP;

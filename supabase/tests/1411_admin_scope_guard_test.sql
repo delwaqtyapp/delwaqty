@@ -14,6 +14,15 @@
 -- header. A test claiming a call count here would be claiming an observation
 -- nobody made.
 --
+-- WHAT THE BEFORE-PASS IS NOT. It does not read the rollback file. It retypes
+-- 449's five expressions, so there are three copies of that text in the tree -
+-- 449 itself, supabase/rollback/1411_..._rollback.sql, and this file - and nothing
+-- in any of them keeps the other two in step. They were compared mechanically
+-- when this file was reviewed and were identical then; that is a measurement, not
+-- a guarantee. If one of the three is edited this test still passes and the
+-- divergence is invisible here, so a change that touches any of them should
+-- compare all three.
+--
 -- Fixtures roll back.
 BEGIN;
 
@@ -61,6 +70,12 @@ DECLARE
   a record;
 BEGIN
   -- ------------------------------------------------------------------ fixture
+  -- THE MERCHANT HAS NO COORDINATES ON PURPOSE, and that has a consequence worth
+  -- knowing: _merchant_region_id returns NULL for it, so every actor below walks
+  -- the NULL-region path through _ops_scope_region. Giving this merchant a
+  -- latitude would silently stop covering that path - the test would stay green
+  -- and would be measuring a different thing. If a second merchant with real
+  -- coordinates is ever added here, it belongs beside this one, not instead.
   INSERT INTO public.regions(id, code, type, name_ar, parent_region_id)
     VALUES (rgA, 'TEST-1411-RGA', 'governorate', 'منطقة أ', NULL),
            (rgB, 'TEST-1411-RGB', 'city', 'مدينة ب', rgA);

@@ -1,13 +1,18 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
-Version v245. Cut 2026-12-22 12:50 EET by the keeper. Supersedes v244; **v244 is not to be shipped**.
-One finding, and it is a correction of a state this ledger has described wrongly for weeks. **Two numbers sitting in
-section 2 are on master**: 1262 landed with #1387 at `a2ea6f91` on 2026-12-22, and 1369 has been in master's tree
-since `40713c123` (#2016, 2026-12-20) - across several cuts in which its row said "claim stands" in the section for
-numbers that are only on pushed refs. So the split is **115 numbers on master and 179 only on refs**, not 113 and
-181, and "180 of the 181" is "178 of 179". Section 1 and section 2 both carry that correction and both now name the
-commands that derive their counts, because a split between "on master" and "only on refs" is a query about the tree
-at a moment, not a fact a document can hold.
+Version v250. Cut 2026-12-22 13:45 EET by the keeper. Supersedes v249; **v249 is not to be shipped**.
+Two corrections, and the first is a defect in this file rather than in a number. **This block had gone stale**: it
+still read "Version v245" and "115 numbers on master and 179 only on refs" four cuts after v245, while the sections
+below had moved on and a paragraph eight lines under it named 1410 and 1414 above the mark. The block is the first
+thing a lane reads before it picks a number, so it is written at every cut from now on rather than at the cuts that
+remembered. **The split is 116 numbers on master and 193 only on refs**, and "191 of the 193" is the pair for the
+claims at or below the high-water. Section 1 and section 2 both name the commands that derive their counts, because
+a split between "on master" and "only on refs" is a query about the tree at a moment, not a fact a document holds.
+
+The second is this cut's own subject. 1413 landed with #915 at `61b7c80b8` at 13:23, minutes after v248 was cut
+against `fb95088c`, and the checker named the whole consequence in one pass: section 1 short by one, the 1413 row in
+the wrong section, THE LINE's list short by one, the file count short by one. That is the file justifying itself,
+and it is the reason the checker exists.
 
 Version v244. Cut 2026-12-22 12:30 EET by the keeper. Supersedes v243; **v243 is not to be shipped**.
 One change, and it is main's point rather than a new finding: **the 1412 row is in this cut**. v243 was cut at
@@ -108,7 +113,7 @@ The consequence belongs on this line rather than in a footnote. **191 of the 193
 below are numbers at or below 1406**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1406 or it
-never runs there. Only 1410 sits above the mark today as a claim, and 1409 is claimed by nobody.
+never runs there. Only 1410 and 1414 sit above the mark today as claims, and 1409 is claimed by nobody.
 
 ## Parity, second half
 
@@ -706,21 +711,25 @@ branch is opened; and when merging up, renumber anything at or below the registr
 merge-up, rather than letting the applier discover it by refusing or skipping the file.
 
 Program view, grouped by lane, from section 2: the count of distinct numbers the lane holds at or below 1406 and
-the highest of them. The family is the first path segment of the ref, so a lane that pushes under more than one
-prefix appears more than once - grouped rather than enumerated, as main asked on 2026-12-20 10:50.
+the highest of them. The family is the first path segment of the ref as section 2 lists it, so a lane that pushes
+under more than one prefix appears more than once, and `pr` appears because thirteen section-2 rows name a pull
+request as their only ref - grouped rather than enumerated, as main asked on 2026-12-20 10:50. Every figure in
+this table and under it is re-derived from section 2's rows by the checker, not carried from the cut that first
+printed it.
 
 | lane family | numbers at or below 1406 | highest it holds |
 |---|---|---|
-| `fix` | 59 | 1369 |
-| `lane` | 28 | 1370 |
+| `fix` | 58 | 1349 |
+| `lane` | 27 | 1370 |
 | `chore` | 18 | 1075 |
+| `pr` | 13 | 1205 |
 | `scratch` | 12 | 1179 |
 | `cashier` | 10 | 1275 |
 | `db` | 8 | 1346 |
 | `feat` | 8 | 1310 |
-| `security` | 6 | 1357 |
 | `mig` | 6 | 1123 |
 | `sec` | 6 | 1154 |
+| `security` | 6 | 1357 |
 | `pos` | 5 | 1151 |
 | `ci` | 4 | 1270 |
 | `money` | 4 | 1370 |
@@ -744,10 +753,13 @@ prefix appears more than once - grouped rather than enumerated, as main asked on
 | `w886-obligation-cash-base` | 1 | 1088 |
 | `wlock-remittance-scan-lock-order` | 1 | 1267 |
 
-Total: 180 distinct numbers across 32 lane families - 206 lane-number pairs, because a number claimed by more
-than one family is counted once under each - every one of them at or below 1406. The only claim above the mark
-is 1410. v239 printed a distinct total and left the family column to be added up; they are two different
-questions and both are printed here.
+**Total: 191 distinct numbers across 33 lane families - 217 lane-number pairs**, because a number claimed by more
+than one family is counted once under each - every one of them at or below 1406. The claims above the mark are
+1410 and 1414. v239 printed a distinct total and left the family column to be added up; they are two different questions and
+both are printed here. This table said 180 across 32 families and 206 pairs for several cuts after section 2 had
+moved past it, and named 1410 as the only claim above the mark when there were two - the checker found all three
+on its first run, which is the argument for deriving a table rather than remembering it.
+
 
 ## 9. RETIRED ROWS - asserted, then withdrawn (3)
 

@@ -94,7 +94,7 @@ a patch sitting in a lane's /downloads is invisible to every scan of this reposi
 
 ## THE LINE, ON ONE LINE
 
-**4 migrations in the tree above production's high-water of 1406: 1407, 1408, 1411 and 1412.** Measured at `fb95088cac4cd1a4c0866e7d9d057b7d2dc06a72`; the tree's highest number is 1412. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]+' | awk -F_ '$1>1406 {print $1}' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]+' | awk -F_ '{print $1}' | sort -n | tail -1`` prints the top.
+**5 migrations in the tree above production's high-water of 1406: 1407, 1408, 1411, 1412 and 1413.** Measured at `fb95088cac4cd1a4c0866e7d9d057b7d2dc06a72`; the tree's highest number is 1413. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]+' | awk -F_ '$1>1406 {print $1}' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]+' | awk -F_ '{print $1}' | sort -n | tail -1`` prints the top.
 
 Both halves, with their sources. The 1406 is production's own registry high-water - 721 rows - read in the 09:00
 session of 2026-12-22 (config-h lease, `max(substring(version::text from '^[0-9]+')::bigint)`, never
@@ -104,7 +104,7 @@ measured at a named head rather than inherited, and the commands above are what 
 The production half - the high-water of 1406 over 721 rows - is a read, not a derivation, and it is dated where
 it is quoted: the 2026-12-22 09:53 EET session, read-only on `bttnlkmwhorjamzemwda`.
 
-The consequence belongs on this line rather than in a footnote. **178 of the 181 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **191 of the 193 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1406**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1406 or it
@@ -112,14 +112,14 @@ never runs there. Only 1410 sits above the mark today as a claim, and 1409 is cl
 
 ## Parity, second half
 
-**181** numbers at or above 1002 exist only on pushed refs and never on master. **3** of them are above
-production's high-water of 1406 - 1410, 1413 and 1414 - and the remaining **178** are at or below it, which is the consequence
+**193** numbers at or above 1002 exist only on pushed refs and never on master. **2** of them are above
+production's high-water of 1406 - 1410 and 1414 - and the remaining **191** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
 pushed, is invisible here. So is a patch in a lane's /downloads.
 
-## 1. LANDED on master (115 numbers at or above 1002)
+## 1. LANDED on master (116 numbers at or above 1002)
 
 **The count is derived, not remembered.** The tree's distinct numbers at or above 1002 are printed by
 `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | awk '$1>=1002' | sort -n -u | wc -l`
@@ -244,8 +244,9 @@ them.
 | 1412 | 1412_client_grant_residue_tripwire.sql | LANDED |
 | 1262 | 1262_insurance_zero_hold_release.sql | LANDED |
 | 1369 | 1369_label_ar_normalise_dedupe_constrain.sql | LANDED |
+| 1413 | 1413_finalize_driver_earnings_revoke.sql | LANDED |
 
-## 2. CLAIMED on pushed refs, not on master (181 numbers)
+## 2. CLAIMED on pushed refs, not on master (193 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
 master's tree: `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
@@ -362,6 +363,19 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1177 | 1177_pos_stock_unbatched_sale.sql | scratch/red-1131-grants-in-place<br>scratch/red-1140-via-1179 | claim stands |
 | 1179 | 1179_pos_stock_dead_raise_scratch.sql | scratch/red-1140-via-1179 | claim stands |
 | 1181 | 1181_verification_reversal_reason.sql | admin/1233-admin-payout-usage | claim stands |
+| 1193 | 1193_pos_stock_batches.sql | pr/1339 | file superseded by the +46 renumber - master carries 1239_pos_stock_batches.sql |
+| 1194 | 1194_pos_stock_wrappers_and_board.sql | pr/1339 | file superseded by the +46 renumber - master carries 1240_pos_stock_wrappers_and_board.sql |
+| 1195 | 1195_pos_stock_drop_second_writer.sql | pr/1339 | file superseded by the +46 renumber - master carries 1241_pos_stock_drop_second_writer.sql |
+| 1196 | 1196_pos_stock_exact_kinds.sql | pr/1339 | file superseded by the +46 renumber - master carries 1242_pos_stock_exact_kinds.sql |
+| 1197 | 1197_pos_stock_availability_expiry_and_scope.sql | pr/1339 | file superseded by the +46 renumber - master carries 1243_pos_stock_availability_expiry_and_scope.sql |
+| 1198 | 1198_pos_stock_drop_product_inventory.sql | pr/1339 | file superseded by the +46 renumber - master carries 1244_pos_stock_drop_product_inventory.sql |
+| 1199 | 1199_pos_void_core_stock_and_deferred.sql | pr/1339 | file superseded by the +46 renumber - master carries 1245_pos_void_core_stock_and_deferred.sql |
+| 1200 | 1200_pos_void_restore_ledger.sql | pr/1339 | file superseded by the +46 renumber - master carries 1246_pos_void_restore_ledger.sql |
+| 1201 | 1201_pos_stock_ledger_ownership.sql | pr/1339 | file superseded by the +46 renumber - master carries 1247_pos_stock_ledger_ownership.sql |
+| 1202 | 1202_pos_stock_consume_named_batch.sql | pr/1339 | file superseded by the +46 renumber - master carries 1248_pos_stock_consume_named_batch.sql |
+| 1203 | 1203_pos_stock_unbatched_sale.sql | pr/1339 | file superseded by the +46 renumber - master carries 1249_pos_stock_unbatched_sale.sql |
+| 1204 | 1204_pos_stock_records_incomplete_refusal.sql | pr/1339 | file superseded by the +46 renumber - master carries 1250_pos_stock_records_incomplete_refusal.sql |
+| 1205 | 1205_pos_stock_till_records_incomplete.sql | pr/1339 | file superseded by the +46 renumber - master carries 1251_pos_stock_till_records_incomplete.sql |
 | 1206 | 1206_public_references_grants_revoked.sql | fix/1206-public-references-revoked | claim stands |
 | 1211 | 1211_pos_stock_batches.sql | lane/1131-1139-pos-stock | claim stands |
 | 1212 | 1212_pos_stock_wrappers_and_board.sql | lane/1131-1139-pos-stock | claim stands |
@@ -436,7 +450,6 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1362 | 1362_new_product_starts_untracked.sql | 1362-new-product-untracked | claim stands |
 | 1370 | 1370_order_refund_credited_counts_remainders.sql | lane/1345-pay-delivery-debt-recut<br>money/1351-chain-proof-r2<br>money/1370-refund-credited-remainder | claim stands |
 | 1410 | 1410_revoke_postgres_sequence_defaults.sql | db/1410-sequence-defaults<br>pr/2064 | claim stands - open as PR #2064 |
-| 1413 | 1413_finalize_driver_earnings_revoke.sql | pr/915<br>fix/919-driver-payout-revoke | claim stands |
 | 1414 | 1414_admin_region_scope_and_promotion.sql | pr/1655<br>security/1303-admin-region-scope-and-promotion | claim stands |
 
 ## 3. ALLOCATED, no file on any ref (1)
@@ -760,7 +773,7 @@ The question 55 and 56 argued about, answered by measurement rather than by choo
 figures. Measured on 2026-12-22 against origin/master `fb95088cac4cd1a4c0866e7d9d057b7d2dc06a72` (tree top 1412, production high-water 1406).
 
 **THE POPULATION, STATED, because v242 stated it twice and called both of them 542.** At that head
-`supabase/migrations` holds **548** `.sql` files. **544** of them carry a number at or below 1406 across **543**
+`supabase/migrations` holds **549** `.sql` files. **544** of them carry a number at or below 1406 across **543**
 distinct numbers - the extra file is 424, which has two, `424a_hardening_acl_and_helpers.sql` and
 `424b_prod_backports.sql`. Excluding `000_baseline.sql`, which carries number 000 and is the baseline rather than a
 migration, that is **543 files over 542 distinct numbers**, and that is the population every count below uses.
@@ -855,6 +868,20 @@ against a2ea6f919, production high-water 1406.
 came back applied with rows; the rest were not read in this pass, and a number with no registry row can still
 have had its work applied by hand, which is exactly how the 851/906/1236 premise went wrong. The table says what
 the tree carries and, where it was read, what production carries.
+
+**AND 1413 LANDED UNDER THIS FILE WHILE IT WAS BEING CUT.** #915 merged at `61b7c80b8` at 13:23, minutes after
+v248 was cut against `fb95088c`, and the checker run against the new head named the whole consequence in one pass -
+section 1 short by one, the 1413 row in the wrong section, THE LINE's list short, the file count short - with no
+help from a reader. That is the file's own justification, written by the file.
+
+**THIRTEEN NUMBERS THE TABLE WAS SILENT ABOUT, FOUND BY THE CHECKER RATHER THAN BY A READER.** `pr/1339` carries
+`1193_pos_stock_batches.sql` through `1205_pos_stock_till_records_incomplete.sql`, and master carries the same
+thirteen filenames at 1239 to 1252 - the +46 renumber that landed. Nothing is broken: those numbers were spent by
+a renumber whose files are in production. What was wrong is that this table, which exists so a lane can see whether
+a number is taken before taking it, did not say so, and the collision checker would have refused a new file at 1193
+while this document called it free. They are section 2 rows now, each marked with the number master carries the same
+file at. The checker found them on its first run against every ref rather than against master alone, which is the
+whole argument for it in one line.
 
 **THE THREE NUMBERS THAT PARAGRAPH NAMES: 851, 906 AND 1236.** It points at them and nothing else in this
 document records them, so they are recorded here. None of the three carries a row in `supabase_migrations` on

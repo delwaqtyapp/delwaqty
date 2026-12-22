@@ -138,7 +138,7 @@ def parse_counts(text):
     if not m:
         raise Refused('the parity paragraph no longer states the pushed-ref total')
     stated['parity_total'] = int(m.group(1))
-    m = re.search(r'\*\*(\d+)\*\*\s+of them is above', text)
+    m = re.search(r'\*\*(\d+)\*\*\s+of them (?:is|are) above', text)
     if not m:
         raise Refused('the parity paragraph no longer states how many are above the high-water')
     stated['parity_above'] = int(m.group(1))
@@ -303,8 +303,17 @@ def collisions(root, ref, ledger_text):
             if m:
                 recorded.add(m.group(1))
     found = {n for n, _, _ in reclaimed} | {n for n, _, _ in unmerged}
+    # Every number at or above the floor that ANY fetchable ref carries, with one ref to point at. This is
+    # the population section 2 claims to describe, and until now the checker compared section 2 against
+    # origin/master alone - which is why two rows missing for numbers on pr/915 and pr/1655 read as green.
+    ref_numbers = {}
+    for n, files in claims.items():
+        if int(re.match(r'\d+', n).group(0)) < FLOOR:
+            continue
+        for f, rs in files.items():
+            ref_numbers.setdefault(n, (f, rs[0]))
     return {'refs': len(refs), 'reclaimed': reclaimed, 'unmerged': unmerged, 'below': below,
-            'recorded': recorded, 'found': found,
+            'recorded': recorded, 'found': found, 'ref_numbers': ref_numbers,
             'unrecorded': sorted(found - recorded), 'absent': sorted(asserted - found)}
 
 
@@ -452,6 +461,21 @@ def main():
     for n in coll['unrecorded']:
         findings.append('COLLISION_UNRECORDED: the tree shows a collision at %s and section 5 does '
                         'not record it' % n)
+    # SECTION 2 AGAINST EVERY REF, not against the tree. Section 2 is the population of numbers claimed on
+    # a pushed ref and not on master; comparing it with origin/master alone asks the wrong question, so a
+    # number claimed on a branch and missing from the table was a finding nobody could get from this tool.
+    # Section 2 excludes master by definition, so a number the tree already carries is not its business.
+    ref_numbers = {n: v for n, v in (coll.get('ref_numbers') or {}).items()
+                   if int(re.match(r'\d+', n).group(0)) not in facts['numbers']}
+    rows2 = section_rows(text, r'^## 2\.', r'^## ')
+    for n in rows2:
+        if n not in ref_numbers and int(re.match(r'\d+', n).group(0)) >= FLOOR:
+            findings.append('SECTION2_UNBACKED: section 2 lists %s, and no fetchable ref carries a file at '
+                            'that number' % n)
+    for n in sorted(set(ref_numbers) - set(rows2), key=lambda x: int(re.match(r'\d+', x).group(0))):
+        f, r = ref_numbers[n]
+        findings.append('SECTION2_MISSING: %s carries %s at %s and section 2 has no row for it'
+                        % (r, f, n))
     for n in coll['absent']:
         findings.append('RECORDED_NOT_PRESENT: the ledger records a collision at %s and no ref shows '
                         'one now' % n)

@@ -350,13 +350,17 @@ def collisions(root, ref, ledger_text):
     reclaimed, unmerged, below = [], [], []
     for n, files in claims.items():
         distinct = set(files)
-        bucket = (reclaimed if int(re.match(r'\d+', n).group(0)) >= FLOOR else below)
+        floor_bucket = (reclaimed if int(re.match(r'\d+', n).group(0)) >= FLOOR else below)
+        # The shape decides the bucket, not the floor alone. Choosing the bucket first and then
+        # appending both shapes to it put every unmerged duplicate into `reclaimed`, so `unmerged`
+        # was never populated - 17 re-claimed and 0 unmerged on a tree where the split is 3 and 14.
         if n in base:
             others = distinct - {base[n]}
             if others:
-                bucket.append((n, base[n], sorted(others)))
+                floor_bucket.append((n, base[n], sorted(others)))
         elif len(distinct) > 1:
-            bucket.append((n, None, sorted(distinct)))
+            (unmerged if int(re.match(r'\d+', n).group(0)) >= FLOOR else below).append(
+                (n, None, sorted(distinct)))
     recorded = set()
     asserted = set()
     section = None

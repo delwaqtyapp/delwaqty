@@ -9,7 +9,7 @@ SQL-parse checker's default directories are `supabase/migrations` and
 `supabase/rollback`, so no file under `supabase/tests` is parsed by it at all.
 
 What this check can see, and what it cannot. It does not ask every file under
-`supabase/tests` for a plan - 432 of the 436 files there are not pgTAP files at
+`supabase/tests` for a plan - 382 of the 436 files there are not pgTAP files at
 all, they fail by raising and the exit code is the verdict, and a blanket rule
 would be red on all of them. The population that matters is the files that call a
 pgTAP assertion: 54 of them on a2ea6f919, and every one carries `plan(` or

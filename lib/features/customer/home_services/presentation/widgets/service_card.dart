@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
@@ -236,7 +237,7 @@ class ServiceCard extends StatelessWidget {
         mode: LaunchMode.externalApplication,
       );
     } catch (_) {
-      messenger.showSnackBar(SnackBar(content: Text(phone)));
+      messenger.showTrackedSnackBar(SnackBar(content: Text(phone)));
     }
   }
 }

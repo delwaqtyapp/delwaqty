@@ -29,6 +29,11 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart'
+    show
+        GoogleMapsFlutterPlatform,
+        GroundOverlayUpdates,
+        MethodChannelGoogleMapsFlutter;
 import 'package:riverpod/misc.dart' show Override;
 
 import 'package:delwaqty/core/theme/app_theme.dart';
@@ -56,6 +61,14 @@ Future<void> _loadFonts() async {
     cairoWeights: const [300, 400, 500, 600, 700, 800, 900],
     materialIcons: true,
   );
+}
+
+class _TestMapsPlatform extends MethodChannelGoogleMapsFlutter {
+  @override
+  Future<void> updateGroundOverlays(
+    GroundOverlayUpdates groundOverlayUpdates, {
+    required int mapId,
+  }) async {}
 }
 
 class _DriverAuth extends AuthStateNotifier {
@@ -316,7 +329,15 @@ Future<void> _case(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(_loadFonts);
+  late GoogleMapsFlutterPlatform originalMapsPlatform;
+  setUpAll(() async {
+    originalMapsPlatform = GoogleMapsFlutterPlatform.instance;
+    GoogleMapsFlutterPlatform.instance = _TestMapsPlatform();
+    await _loadFonts();
+  });
+  tearDownAll(() {
+    GoogleMapsFlutterPlatform.instance = originalMapsPlatform;
+  });
 
   // The screen draws a GoogleMap, which is a platform view: in a widget test
   // its create message reaches no host and throws, taking the whole case down

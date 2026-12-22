@@ -137,6 +137,9 @@ BEGIN
     '596D: commission row recorded for an explicit 0% rate';
 
   -- ── E: cashier_sync_push with NO rule keeps the sale, flags the op ──
+  -- 1115: a sale resolves to a shift; this file is about settlement, not shifts.
+  INSERT INTO public.pos_shifts(merchant_id, opened_by, opened_at, opening_float)
+    VALUES (m1, u1, now() - interval '1 hour', 0);
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   PERFORM set_config('role','authenticated',true);
   v_r := public.cashier_sync_push(m1, jsonb_build_array(
@@ -172,6 +175,9 @@ BEGIN
   INSERT INTO public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active,description)
     VALUES ('account', u3::text, 3, 'EGP', date '2026-01-01', true, '596 test rule');
 
+  -- 1115: a sale resolves to a shift.
+  INSERT INTO public.pos_shifts(merchant_id, opened_by, opened_at, opening_float)
+    VALUES (m3, u3, now() - interval '1 hour', 0);
   PERFORM set_config('request.jwt.claim.sub', u3::text, true);
   PERFORM set_config('role','authenticated',true);
   v_r := public.cashier_sync_push(m3, jsonb_build_array(

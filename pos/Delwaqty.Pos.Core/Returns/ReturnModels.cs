@@ -90,6 +90,8 @@ namespace Delwaqty.Pos.Core.Returns
         public decimal ReturnedTotal;
         public decimal SaleTotal;
         public bool CommissionFlag;
+        /// <summary>999: at least one line came back as goods with no money.</summary>
+        public bool ZeroValue;
         public readonly List<ReturnLine> Lines = new List<ReturnLine>();
 
         public static ReturnResult Parse(string json)
@@ -119,6 +121,7 @@ namespace Delwaqty.Pos.Core.Returns
                 r.ReturnedTotal = ReturnJson.Dec(root, "returned_total");
                 r.SaleTotal = ReturnJson.Dec(root, "sale_total");
                 r.CommissionFlag = ReturnJson.Bool(root, "commission_flag");
+                r.ZeroValue = ReturnJson.Bool(root, "zero_value");
                 if (root.TryGetProperty("lines", out var lines) && lines.ValueKind == JsonValueKind.Array)
                     foreach (var el in lines.EnumerateArray()) r.Lines.Add(ReturnJson.Line(el));
             }

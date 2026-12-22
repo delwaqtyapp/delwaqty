@@ -107,6 +107,27 @@ void main() {
             ],
           };
         }
+        if (name == 'my_wallet_summary') {
+          // 851's wallet: the 42.50 owed is the shop's dues, not a balance.
+          return {
+            'ok': true,
+            'code': 'OK',
+            'account_type': 'merchant',
+            'account_id': 'm',
+            'available': 0,
+            'shortfall': 42.5,
+            'owed_to_you': 0,
+            'earnings': 0,
+            'compensations': 0,
+            'dues': 42.5,
+            'prepaid_credit': 0,
+            'earnings_direct': 0,
+            'dues_known': true,
+            'has_activity': true,
+            'currency': 'EGP',
+            'as_of': '2026-12-01T00:00:00+02:00',
+          };
+        }
         return {
           'ok': true,
           'merchant_id': 'm',
@@ -142,7 +163,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('You owe the platform'), findsOneWidget);
+    expect(find.text('You owe'), findsOneWidget);
+    expect(find.textContaining('42.50'), findsOneWidget);
     expect(find.text('InstaPay'), findsOneWidget);
     expect(find.text('Vodafone Cash'), findsOneWidget);
     expect(find.textContaining('ACCT_'), findsWidgets);
@@ -387,7 +409,7 @@ void main() {
     ],
   };
 
-  testWidgets('handoff states, driver-only complaint, validation and sends', (
+  testWidgets('handoff states, both sides can complain, validation and sends', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 2400);
@@ -424,8 +446,37 @@ void main() {
       findsOneWidget,
     );
     expect(find.byType(FilledButton), findsNWidgets(2));
-    // The complaint action exists only for the driver row that is not confirmed or in complaint.
-    expect(find.text('Report a problem'), findsOneWidget);
+    // Both sides can report, and confirming does not take the action away: the case 1395 exists
+    // for is a captain who confirmed and was not paid, so the action follows the server's rule -
+    // every row that is neither settled nor already in complaint, whichever side owns it.
+    expect(
+      find.widgetWithText(TextButton, 'Report a problem'),
+      findsNWidgets(3),
+    );
+    for (final ref in ['ABCD1234', 'GH246810', 'IJ135791']) {
+      expect(
+        find.descendant(
+          of: find.ancestor(
+            of: find.textContaining(ref),
+            matching: find.byType(Card),
+          ),
+          matching: find.widgetWithText(TextButton, 'Report a problem'),
+        ),
+        findsOneWidget,
+        reason: '$ref should offer the complaint action',
+      );
+    }
+    // EF567890 is already in complaint, where the server answers `already`: the app offers nothing.
+    expect(
+      find.descendant(
+        of: find.ancestor(
+          of: find.textContaining('EF567890'),
+          matching: find.byType(Card),
+        ),
+        matching: find.widgetWithText(TextButton, 'Report a problem'),
+      ),
+      findsNothing,
+    );
     // Confirm needs the dialog, which names the order and the amount.
     await tester.tap(
       find.widgetWithText(FilledButton, 'I received the delivery fee'),
@@ -438,7 +489,7 @@ void main() {
     expect(calls, isNot(contains('confirm_handoff')));
     // The complaint dialog names the same order, and a too-short reason keeps
     // it open with an inline message.
-    await tester.tap(find.text('Report a problem'));
+    await tester.tap(find.widgetWithText(TextButton, 'Report a problem').first);
     await tester.pumpAndSettle();
     expect(find.textContaining('ABCD1234'), findsNWidgets(2));
     await tester.enterText(find.byType(TextField), 'ab');
@@ -964,6 +1015,10 @@ void main() {
     expect(parseWalletAmount('-5'), isNull);
     expect(parseWalletAmount('1e9'), isNull);
     expect(parseWalletAmount(''), isNull);
+    expect(parseWalletAmount('1,000'), 1000);
+    expect(parseWalletAmount('١٬٠٠٠'), 1000);
+    expect(parseWalletAmount('1,000,000'), 1000000);
+    expect(parseWalletAmount('12,345'), isNull);
   });
   testWidgets('customer quote acceptance sends the displayed quote and total', (
     t,
@@ -1229,6 +1284,46 @@ void main() {
       await t.pumpAndSettle();
       expect(calls, contains('merchant_wallet_status'));
       await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  test('every account the platform lists is shown, whatever its method', () {
+    const accounts = [
+      PlatformAccount(method: 'instapay', name: '', identifier: 'a@b'),
+      PlatformAccount(method: 'vodafone_cash', name: '', identifier: '0101'),
+      PlatformAccount(method: 'bank_transfer', name: '', identifier: 'EG38'),
+      PlatformAccount(method: 'other', name: 'محفظة الشركة', identifier: '555'),
+      PlatformAccount(method: 'instapay', name: '', identifier: ''),
+    ];
+    final shown = visiblePlatformAccounts(accounts);
+    expect(shown.map((a) => a.method).toList(), [
+      'instapay',
+      'vodafone_cash',
+      'bank_transfer',
+      'other',
+    ]);
+  });
+
+  test(
+    'an unknown method is named by the platform, never by a guess',
+    () async {
+      final l = await AppLocalizations.delegate.load(const Locale('ar'));
+      PlatformAccount acc(String method, String name) =>
+          PlatformAccount(method: method, name: name, identifier: 'x');
+      expect(platformAccountLabel(acc('bank_transfer', ''), l), l.bankTransfer);
+      expect(
+        platformAccountLabel(acc('instapay', ''), l),
+        l.walletAccountInstapay,
+      );
+      expect(
+        platformAccountLabel(acc('vodafone_cash', ''), l),
+        l.walletAccountVodafone,
+      );
+      expect(
+        platformAccountLabel(acc('other', 'محفظة الشركة'), l),
+        'محفظة الشركة',
+      );
+      expect(platformAccountLabel(acc('other', ''), l), 'other');
     },
   );
 }

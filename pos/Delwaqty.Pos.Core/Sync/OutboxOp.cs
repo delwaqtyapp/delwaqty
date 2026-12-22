@@ -92,6 +92,10 @@ namespace Delwaqty.Pos.Core.Sync
                 ["discount_amount"] = l.DiscountAmount,
                 ["total"] = l.Total,
                 ["is_weight_based"] = l.IsWeightBased,
+                // 1355: the line's medicine declaration travels with the sale
+                // so the server gate reads the same fact the till gated on,
+                // not only the name.
+                ["declared_medicine"] = l.DeclaredMedicine,
             }).ToList();
             var payments = sale.Payments.Select(p => new Dictionary<string, object>
             { ["method"] = p.Method, ["amount"] = p.Amount }).ToList();

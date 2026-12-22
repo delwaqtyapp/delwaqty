@@ -1,3 +1,5 @@
+import 'package:delwaqty/core/utils/money_format.dart';
+
 class DeliveryPricingModel {
   const DeliveryPricingModel({
     required this.serviceType,
@@ -33,6 +35,9 @@ class DeliveryPricingModel {
     }
     fee *= multiplier;
     if (fee < minimumFee) fee = minimumFee;
-    return double.parse(fee.toStringAsFixed(2));
+    // The server rounds `numeric` with round(x, 2), halves away from zero.
+    // `double.parse(fee.toStringAsFixed(2))` rounded the binary double and
+    // charged a piastre less on an exact half.
+    return roundMoney(fee, currency: currency);
   }
 }

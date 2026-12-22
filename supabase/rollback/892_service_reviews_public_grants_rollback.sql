@@ -224,9 +224,12 @@ $rb$;
 -- one block with them: if any check fails, both tables stay.
 DO $drop$
 DECLARE
-  v_unheld   text;
-  v_pinbad   text;
-  v_replaced text;
+  v_unheld       text;
+  v_pinbad       text;
+  v_replaced     text;
+  v_ledger_state text;
+  v_ledger       text;
+  v_high         int;
 BEGIN
   IF to_regclass('public._892_revoked') IS NULL AND to_regclass('public._892_pin_before') IS NULL THEN
     RAISE NOTICE '892 rollback: no recovery records to drop';
@@ -297,11 +300,62 @@ BEGIN
   -- this instruction and an unknown-outcome warning. Removing the 892 row when the
   -- rollback did not commit leaves the baseline in place, and a pending-only deployment
   -- then selects 892 and its replay guard refuses.
-  RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the grants and did NOT '
-    'touch supabase_migrations.schema_migrations. The 892 row is still there, so the next pending-only '
-    'deployment WILL NOT re-apply 892 and these grants will stay restored. Remove the 892 row before '
-    'the next deployment if you want the revocation back - but confirm this rollback committed first: '
-    'if the connection died at COMMIT, removing the row now leaves the 892 baseline behind and the '
-    'next deployment will select 892 and refuse to replay it.';
+  --
+  -- The ledger is read here, never written, and the notice below reports what the read
+  -- returned rather than describing the row this file assumes is there. A read that fails is
+  -- caught: an unreadable ledger must not abort a restore that has already happened, and it
+  -- must not be reported as a row this file saw.
+  BEGIN
+    IF to_regclass('supabase_migrations.schema_migrations') IS NULL THEN
+      v_ledger_state := 'no_table';
+      v_ledger := 'this database has no supabase_migrations.schema_migrations table, so this file did not check for an 892 row';
+    ELSE
+      -- The high-water is what decides whether a missing row makes 892 applicable again, and
+      -- the answer is not the obvious one: the applier refuses a version at or below it even
+      -- when the row is absent (tool/apply_migration.py, plan), and rolling back never lowers
+      -- it. It is read here so the notice reports it instead of promising a reapplication the
+      -- tool would refuse.
+      SELECT coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::bigint), 0)
+        INTO v_high
+        FROM supabase_migrations.schema_migrations
+       WHERE version ~ '^[0-9]';
+      IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '892') THEN
+        v_ledger_state := 'recorded';
+        v_ledger := 'the 892 row is still in supabase_migrations.schema_migrations';
+      ELSE
+        v_ledger_state := 'absent';
+        v_ledger := format('there is no 892 row in supabase_migrations.schema_migrations, and the registry high-water here is %s', v_high);
+      END IF;
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    v_ledger_state := 'unknown';
+    v_ledger := format('this file could not read supabase_migrations.schema_migrations (SQLSTATE %s: %s), so it does not know whether an 892 row exists', SQLSTATE, SQLERRM);
+  END;
+
+  IF v_ledger_state = 'recorded' THEN
+    RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the grants and did NOT '
+      'touch supabase_migrations.schema_migrations. The 892 row is still there, read after the restore, '
+      'so the next pending-only deployment WILL NOT re-apply 892 and these grants will stay restored. '
+      'Remove the 892 row before the next deployment if you want the revocation back - but confirm this '
+      'rollback committed first: if the connection died at COMMIT, removing the row now leaves the 892 '
+      'baseline behind and the next deployment will select 892 and refuse to replay it.';
+  ELSIF v_ledger_state = 'absent' THEN
+    RAISE NOTICE '892 rollback: the grants are restored, and there is no 892 row in '
+      'supabase_migrations.schema_migrations, so there is nothing in the ledger to keep or delete. If you '
+      'expected an 892 row here, find out why it is gone before doing anything else: a row deleted by hand '
+      'looks exactly like this. %s',
+      CASE WHEN 892 <= v_high
+           THEN format('This registry''s high-water is %s, at or above 892, so a pending-only deployment will not select 892 even though its row is missing: the applier refuses a version at or below the high-water, and rolling back never lowers it. Nothing this rollback does lowers the high-water - it restores grants - so that reading stands unless a migration above 892 lands first. The revocation therefore has to come back as a new migration number, reviewed with its own pre-image guard, and until it does these grants stay restored.', v_high)
+           ELSE format('This registry''s high-water is %s, below 892, so as things stand a pending-only deployment will select 892 again if its file is still in the tree, and the revocation comes back with it; nothing in the ledger has to change for that to happen. That holds only while the high-water stays below 892: it was read at this moment, and a migration that lands above it before that deployment makes the applier refuse 892 instead. If that is not what you want, the alternative is a new migration number, reviewed with its own pre-image guard.', v_high)
+      END;
+  ELSE
+    RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the grants and did NOT '
+      'touch supabase_migrations.schema_migrations. On the ledger this file can only report what it saw, '
+      'and %. If an 892 row is there, the next pending-only deployment WILL NOT re-apply 892 and these '
+      'grants will stay restored, so remove it before the next deployment if you want the revocation back '
+      '- after confirming this rollback committed, because removing the row now leaves the 892 baseline '
+      'behind and the next deployment will select 892 and refuse to replay it. Confirm the row first: '
+      'select version from supabase_migrations.schema_migrations where version = ''892'';', v_ledger;
+  END IF;
 END
 $drop$;

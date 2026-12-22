@@ -25,6 +25,9 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/localization/locale_provider.dart';
+import 'package:delwaqty/shared/widgets/language_picker.dart';
 
 final _merchantIdProvider = providerMerchantIdProvider;
 
@@ -390,6 +393,19 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
             icon: const Icon(Icons.support_agent_rounded),
             onPressed: () => context.push('/support'),
           ),
+          IconButton(
+            tooltip: l10n.language,
+            icon: const Icon(Icons.language_rounded),
+            onPressed: () => showLanguagePickerSheet(
+              context,
+              selection: ref.read(localeSelectionProvider),
+              onPickLanguage: (code) => ref
+                  .read(localeSelectionProvider.notifier)
+                  .setLocale(Locale(code)),
+              onPickPhone: () =>
+                  ref.read(localeSelectionProvider.notifier).usePhoneLanguage(),
+            ),
+          ),
           const Center(
             child: Padding(
               padding: EdgeInsetsDirectional.only(end: 6),
@@ -544,7 +560,7 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
             _StatCard(
               title: l10n.revenue,
               value:
-                  '${stats.todayRevenue.toStringAsFixed(0)} ${l10n.currencySymbol}',
+                  '${formatMoney(stats.todayRevenue)} ${l10n.currencySymbol}',
               icon: Icons.payments_outlined,
               color: AppColors.successLight,
               onTap: () => context.push('/provider-financial-center'),
@@ -608,6 +624,20 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
           icon: Icons.key_rounded,
           color: AppColors.brandViolet,
           onTap: () => context.push('/merchant-dashboard/cashier-license'),
+        ),
+      if (caps.contains(ProviderCapability.cashier))
+        _QuickActionItem(
+          title: l10n.pharmacyLicenseOpen,
+          icon: Icons.local_pharmacy_rounded,
+          color: AppColors.brandViolet,
+          onTap: () => context.push('/merchant-dashboard/pharmacy-license'),
+        ),
+      if (caps.contains(ProviderCapability.cashier))
+        _QuickActionItem(
+          title: l10n.posCustomersTitle,
+          icon: Icons.people_alt_rounded,
+          color: AppColors.brandGold,
+          onTap: () => context.push('/merchant-dashboard/customers'),
         ),
       if (caps.contains(ProviderCapability.financial))
         _QuickActionItem(
@@ -1074,6 +1104,7 @@ class _StatCard extends StatelessWidget {
                   children: [
                     ReadableFitText(
                       value,
+                      atomic: true,
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),

@@ -48,12 +48,18 @@ DECLARE
   v_arm_orig constant text := $O$  v_default_in_scope := p_permission = ANY (public._default_admin_permissions_for(v_actor));$O$;
 BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.has_permission(text,uuid,uuid)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876 rollback: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   v_def := replace(v_def, v_deny, '  -- Explicit grant check');
   v_def := replace(v_def, v_arm, v_arm_orig);
   EXECUTE v_def;
   -- A restore that did not match would leave this live body calling helpers the
   -- tail of this file drops. Re-read and refuse instead of printing success.
   v_def := pg_get_functiondef(to_regprocedure('public.has_permission(text,uuid,uuid)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876 rollback: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('876' in v_def) > 0
      OR position('_admin_role_permissions_for' in v_def) > 0
      OR position('admin_permission_denials' in v_def) > 0
@@ -81,11 +87,17 @@ DECLARE
        WHERE d.admin_id = p_admin_id ORDER BY d.permission))$N$;
 BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.get_admin_permissions(uuid)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876 rollback: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   v_def := replace(v_def, v_set, v_set_orig);
   v_def := replace(v_def, v_sub, '');
   v_def := replace(v_def, v_denied, '');
   EXECUTE v_def;
   v_def := pg_get_functiondef(to_regprocedure('public.get_admin_permissions(uuid)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '876 rollback: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('876' in v_def) > 0
      OR position('_admin_role_permissions_for' in v_def) > 0
      OR position('admin_permission_denials' in v_def) > 0 THEN

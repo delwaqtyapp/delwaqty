@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Delwaqty.Pos.Core.Licensing;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -47,7 +48,7 @@ namespace Delwaqty.Pos.Wpf
             catalog.Plans.Add(new CashierPlan { Plan = "core_bimonthly", LabelAr = "شهرين", Months = 2, PriceEgp = 180m });
             catalog.Plans.Add(new CashierPlan { Plan = "core_quarterly", LabelAr = "3 أشهر", Months = 3, PriceEgp = 250m });
             catalog.Plans.Add(new CashierPlan { Plan = "core_semiannual", LabelAr = "6 أشهر", Months = 6, PriceEgp = 480m });
-            catalog.Plans.Add(new CashierPlan { Plan = "core_annual", LabelAr = "12 شهر", Months = 12, PriceEgp = 960m });
+            catalog.Plans.Add(new CashierPlan { Plan = "core_annual", LabelAr = "12 شهر", Months = 12, PriceEgp = 840m });
             catalog.Plans.Add(new CashierPlan { Plan = "core_lifetime", LabelAr = "مدى الحياة", Months = null, PriceEgp = 3999m });
             var w = new BuyWindow(null, catalog, false, true);
             w.CodeBox.Text = "1234-5678-9012";
@@ -91,7 +92,7 @@ namespace Delwaqty.Pos.Wpf
 
             // One primary action: the year, when the owner has priced it.
             CtaButton.Content = annual != null && annual.HasPrice
-                ? "اشتراك سنة — " + annual.PriceEgp.Value.ToString("0") + " ج.م"
+                ? "اشتراك سنة — " + MoneyText.Money(annual.PriceEgp.Value) + " ج.م"
                 : "كلّم الدعم للاشتراك";
         }
 
@@ -143,7 +144,7 @@ namespace Delwaqty.Pos.Wpf
 
             var price = new TextBlock
             {
-                Text = plan.HasPrice ? plan.PriceEgp.Value.ToString("0") : "—",
+                Text = plan.HasPrice ? MoneyText.Money(plan.PriceEgp.Value) : "—",
                 FontSize = 22,
                 FontWeight = FontWeights.Black,
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -175,7 +176,7 @@ namespace Delwaqty.Pos.Wpf
             if (plan.Months == null || plan.Months <= 0) return "دفعة واحدة";
             var months = plan.Months.Value;
             if (months == 1) return "ج.م / شهر";
-            return Math.Round(plan.PriceEgp.Value / months, 0).ToString("0") + " ج.م / شهر";
+            return MoneyText.Money(plan.PriceEgp.Value / months) + " ج.م / شهر";
         }
 
         /// <summary>

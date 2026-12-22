@@ -26,16 +26,28 @@ void main() {
       _e('adjustment', 20, DateTime(2026, 11, 30, 14)),
       _e('trip', 99, DateTime(2026, 11, 29, 23)),
     ];
-    expect(todayEarnings(rows, now), 55);
+    // 40 trip + 5 bonus = 45. The 10 'tip' row is NOT
+    // counted: a tip is cash hand-to-hand outside the platform and
+    // is never recorded (Founder correction 2026-12-12).
+    expect(todayEarnings(rows, now), 45);
   });
 
   test('todayEarnings is zero with no rows', () {
     expect(todayEarnings(const [], DateTime(2026, 11, 30)), 0);
   });
 
-  test('formatEgp shows decimals only for fractions', () {
+  test('a whole amount prints whole, a fraction prints two decimals', () {
+    // This test used to be named "formatEgp always carries the piastres" and
+    // asserted '120.00'. That is the rule the owner repealed at 17:21 and
+    // replaced at 17:25 with per-amount precision: a whole amount prints with
+    // no decimal point, an amount with any fraction prints exactly two, and
+    // the two shapes coexist on one receipt on purpose. The name was the
+    // misleading half - a test whose name says the opposite of what it checks
+    // is worse than a failing one - so it is renamed and inverted, not
+    // refreshed.
     expect(formatEgp(120), '120');
     expect(formatEgp(120.5), '120.50');
+    expect(formatEgp(33.4), '33.40');
   });
 
   Widget host(String driverId) => ProviderScope(

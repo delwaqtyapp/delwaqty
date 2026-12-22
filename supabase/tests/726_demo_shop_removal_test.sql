@@ -5,7 +5,7 @@
 --   B. admin_purge_demo_merchant on a shop that is not demo answers NOT_DEMO.
 --   C. A wrong confirm name answers CONFIRM_MISMATCH and deletes nothing.
 --   D. A demo shop with a delivered order purges COMPLETELY: merchant, product
---      (+ inventory, modifier group/option), coupon, offer, review, favorite,
+--      (modifier group/option), coupon, offer, review, favorite,
 --      ledger row, payout request, order (+ items, tracking, dispatch,
 --      commission, ride) are all gone; the counts answer matches.
 --   E. A live (pending) order blocks the purge (LIVE_ORDERS); cancelling it
@@ -69,9 +69,6 @@ UPDATE public.merchants SET is_demo = true WHERE id IN
    UNION ALL SELECT m_f_id FROM t726);
 INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
   SELECT p_a_id, m_a_id, 'zz726 shirt', 100, true, 5 FROM t726;
-INSERT INTO public.product_inventory(product_id, merchant_id, stock_quantity)
-  SELECT p_a_id, m_a_id, 5 FROM t726
-  ON CONFLICT (product_id) DO UPDATE SET stock_quantity = EXCLUDED.stock_quantity;
 INSERT INTO public.product_modifier_groups(id, product_id, name)
   SELECT gen_random_uuid(), p_a_id, 'zz726 size' FROM t726;
 INSERT INTO public.product_modifiers(product_id, name, price_adjustment)
@@ -121,8 +118,15 @@ INSERT INTO public.pos_stock_moves(merchant_id, product_id, kind, qty)
   SELECT m_a_id, p_a_id, 'sale', 1 FROM t726;
 INSERT INTO public.pos_price_history(merchant_id, product_id, new_price)
   SELECT m_a_id, p_a_id, 100 FROM t726;
-INSERT INTO public.merchant_payout_requests(merchant_id, amount, currency, status, requested_by)
-  SELECT m_d_id, 10, 'EGP', 'approved', owner_id FROM t726;
+-- 971: an approved payout always carries the region that decided it, and the
+-- table now refuses an approved row without one. The fixture gives it the
+-- country root, which 301_geo_seed_01 creates.
+-- 1023: an approved payout also carries the day it was decided, because the daily
+-- cap sums approvals by reviewed_at. An approved row with no reviewed_at counts
+-- against no day at all, which 1023's constraint now forbids, so the fixture dates
+-- the approval.
+INSERT INTO public.merchant_payout_requests(merchant_id, amount, currency, status, requested_by, region_authority_id, reviewed_at)
+  SELECT m_d_id, 10, 'EGP', 'approved', owner_id, '00000000-0000-0000-0000-000000000001', now() FROM t726;
 INSERT INTO public.wallets(user_id, balance, currency)
   SELECT customer_id, 0, 'EGP' FROM t726;
 INSERT INTO public.wallet_transactions(wallet_id, type, amount, reference_type, reference_id, description, balance_after)

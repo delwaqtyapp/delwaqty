@@ -64,17 +64,26 @@ final currentUserRegionProvider = FutureProvider<UserRegionPreference?>((
     final prefs = await SharedPreferences.getInstance();
     final id = prefs.getString(guestRegionPrefsKey);
     if (id == null || id.isEmpty) return null;
+    // 971: an area confirmed on this device is the person's own answer, not an
+    // admin verification. Labelling it 'verified' made the client's own model
+    // claim a verification that never happened, before any server was involved.
+    // It is 'manual' rather than 'detected' because the member asserted it: the
+    // client's 'detected' means we inferred the area ourselves, and that is the
+    // one source a later inference may overwrite and the one a stored area may
+    // not be read back from.
     return UserRegionPreference(
       userId: 'guest',
       regionId: id,
-      source: RegionPreferenceSource.verified,
+      source: RegionPreferenceSource.manual,
       updatedAt: DateTime.now(),
     );
   }
   return ref.watch(regionRepositoryProvider).getUserRegion(user.id);
 });
 
-/// Persists an explicit user selection (manual / verified).
+/// Persists an explicit user selection (manual / detected). No member path
+/// writes 'verified': that is an admin assertion the server refuses with
+/// SOURCE_NOT_ALLOWED, and only an admin path produces it.
 final selectRegionProvider =
     Provider<
       Future<void> Function({

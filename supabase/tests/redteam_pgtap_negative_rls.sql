@@ -9,7 +9,7 @@
 
 begin;
 
-select plan(29);
+select plan(30);
 
 -- ------------------------------------------------------------------
 -- 0. Fixtures: two customers
@@ -40,6 +40,81 @@ select ok(
   not has_table_privilege('authenticated', 'public._cashier_keys', 'SELECT')
   and not has_table_privilege('anon', 'public._cashier_keys', 'SELECT'),
   '_cashier_keys has no client SELECT grant'
+);
+
+-- ------------------------------------------------------------------
+-- 1b. The grants half: no table outside the baseline may gain REFERENCES
+--    or TRIGGER for authenticated.
+--    Case 1 proves RLS. RLS does not apply to TRUNCATE, and it does not
+--    stop REFERENCES or TRIGGER, so those are the privileges case 1
+--    cannot see. Measured on the production v7 shape dump (248 tables,
+--    2026-12-07): no anon or authenticated grant anywhere carries
+--    TRUNCATE, so that half is clean. REFERENCES and TRIGGER for
+--    authenticated are carried by 100 objects (100 with REFERENCES, 99
+--    of those also with TRIGGER, 0 carrying two separate statements).
+--
+--    Neither privilege is reachable through PostgREST today - the API
+--    exposes tables and RPCs, not DDL - so this is a privilege surface
+--    that becomes exploitable the day anything gets a raw SQL path.
+--
+--    A SUBSET assertion, not a count: a count lets one table gain the
+--    grant as another loses it and stays green. The list below is an
+--    allowlist that may only shrink; anything outside it fails.
+--
+--    service_reviews_public is on the list and is a VIEW (587), so the
+--    relkind = 'r' enumeration here never reaches it; its entry is
+--    inert. It is kept because the dump's list carries it and dropping
+--    a name from an allowlist is a decision, not a tidy-up.
+--
+--    spatial_ref_sys is here because CI measured it: it is the PostGIS
+--    reference table, created by the extension rather than by any
+--    migration of ours, and case 1 already excludes it by name for the
+--    same reason. It was not in the dump's 100 because the dump does not
+--    carry extension-owned grants; CI's schema does, and the first run of
+--    this case found it - which is the case doing its job on its first
+--    outing.
+--
+--    The list is production's, and CI builds its schema from the
+--    migrations, so the two may differ. A failure here names the tables
+--    that are outside the list, which is the fact worth having either
+--    way.
+-- ------------------------------------------------------------------
+select is(
+  coalesce(
+    (select string_agg(c.relname, ', ' order by c.relname) from pg_class c
+       join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind = 'r'
+        and (has_table_privilege('authenticated', c.oid, 'REFERENCES')
+          or has_table_privilege('authenticated', c.oid, 'TRIGGER'))
+        and c.relname not in (
+     'activity_logs', 'admin_appointment_grants', 'admin_receiving_wallets', 'admin_users',
+     'audit_log', 'branches', 'cashier_license_events', 'cashier_licenses',
+     'cashier_user_licenses', 'catalog_categories', 'categories', 'chat_escalations',
+     'chat_messages', 'chat_rooms', 'chat_typing', 'commission_rate_missing_events',
+     'commission_rate_watch', 'complaints', 'coupon_redemptions', 'coupons',
+     'delivery_pricing', 'delivery_zones', 'driver_documents', 'driver_earnings',
+     'driver_locations', 'driver_obligations', 'drivers', 'drug_catalog', 'escalation_events',
+     'favorite_drivers', 'favorites', 'financial_permissions', 'financial_receiving_accounts',
+     'grace_accounts', 'grace_audit_log', 'live_share_sessions', 'location_updates',
+     'member_events', 'member_rewards', 'merchant_ledger', 'merchant_payout_requests',
+     'merchants', 'notifications', 'offers', 'order_dispatch', 'order_items', 'order_tracking',
+     'orders', 'payment_transactions', 'platform_receiving_accounts', 'platform_settings',
+     'platform_settlements', 'pos_customers', 'pos_debt_ledger', 'pos_insurance_companies',
+     'pos_insurance_sales', 'pos_price_history', 'pos_sale_payments', 'pos_sales',
+     'pos_shifts', 'pos_stock_moves', 'product_inventory', 'product_lead_times',
+     'product_modifier_groups', 'product_modifier_options', 'product_modifiers',
+     'product_selling_units', 'products', 'promo_codes', 'promo_redemptions',
+     'provider_business_profiles', 'provider_documents', 'regional_collections',
+     'reservations', 'restaurant_settings', 'retention_policies', 'reviews', 'ride_ratings',
+     'ride_requests', 'sanctions', 'saved_places', 'service_audio_logs', 'service_bookings',
+     'service_categories', 'service_category_pricing', 'service_providers', 'service_reviews',
+     'service_reviews_public', 'spatial_ref_sys', 'topup_requests', 'trip_events', 'trusted_contacts',
+     'user_addresses', 'users', 'vehicles', 'verification_attempts', 'wallet_funding_requests',
+     'wallet_transactions', 'wallets', 'withdrawal_requests', 'working_hours'
+        )),
+    ''),
+  '',
+  'no table outside the baseline carries REFERENCES/TRIGGER for authenticated'
 );
 
 -- ------------------------------------------------------------------

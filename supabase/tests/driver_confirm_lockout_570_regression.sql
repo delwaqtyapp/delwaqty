@@ -15,9 +15,13 @@ BEGIN
   -- nothing, and a driver with no region preference maps to the shared CI
   -- DB root region. Give the driver a region and assign the admin to it
   -- (same wiring family as 408).
+  -- 971: the row is 'verified', not 'manual', because admin_create_settlement_code
+  -- reads the AUTHORITY helper and a 'manual' row is the captain's own choice,
+  -- which no longer decides which admin may act on his money. The product path
+  -- that writes 'verified' is admin_assign_region_by_id (baseline:3837).
   INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES (rg,'ZZ570','city','570','zz570');
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES (ad,rg,'self');
-  INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES (du,rg,'manual');
+  INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES (du,rg,'verified');
   INSERT INTO public.drivers(id,user_id,full_name) VALUES (dr,du,'f570');
   INSERT INTO public.driver_obligations(id,driver_id,amount,owed_to,status,due_at) VALUES (ob,dr,10,'platform','open',now()+interval '1 day');
 

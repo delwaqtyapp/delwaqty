@@ -13,6 +13,7 @@ import 'package:delwaqty/features/provider/merchant/presentation/pages/cashier_l
 import 'package:delwaqty/features/admin/presentation/pages/merchant_delivery_policy_dialog.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/features/_shared/admin_registered_value_labels.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 
 import 'dart:async';
@@ -164,7 +165,7 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                         l10n: l10n,
                         onStatusChanged: (status) async {
                           final adminService = ref.read(adminServiceProvider);
-                          await adminService.updateMerchantStatus(
+                          final ok = await adminService.updateMerchantStatus(
                             merchant['id'] as String,
                             status,
                           );
@@ -172,6 +173,18 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                           // data: refresh all of them, not just this view.
                           ref.invalidate(adminMerchantsProvider);
                           ref.invalidate(adminPendingMerchantsCountProvider);
+                          // The service swallows the error and answers false,
+                          // and this call used to drop that answer, so a write
+                          // the server rejected closed the menu and said nothing.
+                          // It cannot catch the silent case: an UPDATE the RLS
+                          // SELECT policy hides matches zero rows without an
+                          // error, which needs a server-side verdict, not a
+                          // RETURNING check (see the PR body).
+                          if (!ok && context.mounted) {
+                            ScaffoldMessenger.of(context).showTrackedSnackBar(
+                              SnackBar(content: Text(l10n.somethingWentWrong)),
+                            );
+                          }
                         },
                         onManageProducts: () =>
                             _showManageProductsSheet(context, ref, merchant),
@@ -180,6 +193,11 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                             builder: (_) => CashierLicensePage(
                               merchantId: merchant['id'] as String,
                               adminMode: true,
+                              // Paid plans are the platform owner's alone
+                              // (1353). isOwner is false while the owner
+                              // check loads or fails, so the door fails
+                              // closed for every non-owner admin.
+                              paidIssueAllowed: isOwner,
                             ),
                           ),
                         ),
@@ -582,15 +600,13 @@ class _MerchantTile extends StatelessWidget {
     final name = merchant['name'] as String? ?? '';
     final type = merchant['type'] as String? ?? '';
     final status = merchant['status'] as String? ?? 'pending';
-    final isVerified = status == 'verified';
+    final isVerified = status == 'active';
     final isDemo = merchant['is_demo'] == true;
 
-    final statusLabel = switch (status) {
-      'verified' => l10n.verified,
-      'suspended' => l10n.suspended,
-      'pending' => l10n.pending,
-      _ => status,
-    };
+    final statusLabel = AdminRegisteredValueLabels.label(
+      AdminRegisteredValueLabels.merchantStatuses(l10n),
+      status,
+    );
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -678,8 +694,8 @@ class _MerchantTile extends StatelessWidget {
                     itemBuilder: (context) => [
                       if (!isVerified)
                         PopupMenuItem(
-                          value: 'verified',
-                          child: Text(l10n.verify),
+                          value: 'active',
+                          child: Text(l10n.active),
                         ),
                       if (status != 'suspended')
                         PopupMenuItem(
@@ -958,12 +974,12 @@ class _MerchantTile extends StatelessWidget {
                           color: Colors.green,
                         ),
                         label: Text(
-                          l10n.verify,
+                          l10n.active,
                           style: const TextStyle(color: Colors.green),
                         ),
                         onPressed: () {
                           Navigator.pop(ctx);
-                          onStatusChanged('verified');
+                          onStatusChanged('active');
                         },
                       ),
                     ),

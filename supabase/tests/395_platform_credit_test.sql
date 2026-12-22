@@ -16,6 +16,10 @@
 begin;
 
 -- Deterministic commission rules (same pattern as settlement_system_regression).
+-- 1352 seeds defaults effective today on an empty table, so retire whatever
+-- default is live before inserting today's fixture (unique active-per-start).
+update public.commission_rules set is_active = false
+ where entity_type = 'account_type' and entity_key in ('merchant', 'driver');
 insert into public.commission_rules(entity_type,entity_key,rate,is_active,effective_from)
 values('account_type','driver',7,true,current_date),('account_type','merchant',3,true,current_date);
 
@@ -253,22 +257,41 @@ begin
   assert a->>'success' = 'true', format('D: accept failed: %s', a);
   a := public.driver_arrive(v_ride, t.d1);
   assert a->>'success' = 'true', format('D: arrive failed: %s', a);
-  perform set_config('request.jwt.claim.sub', t.m::text, true);
-  a := public.delivery_handoff_code('pickup', v_ride, null);
+  -- 1379: the merchant app scans the captain's pickup QR (the OTP start is
+  -- refused at every merchant shop); the QR is for an order in preparation.
+  update public.orders set status = 'confirmed', confirmed_at = now()
+   where id = (select order_id from public.rides where id = v_ride) and status = 'pending';
+  update public.orders set status = 'preparing'
+   where id = (select order_id from public.rides where id = v_ride) and status = 'confirmed';
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
-  a := public.start_trip(v_ride, t.d1, a->>'code');
-  assert a->>'success' = 'true', format('D: start failed: %s', a);
+  a := public.captain_create_pickup_token(v_ride);
+  assert a->>'ok' = 'true', format('pickup QR failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.m::text, true);
+  a := public.merchant_start_delivery((select order_id from public.rides where id = v_ride), a->>'token');
+  assert a->>'ok' = 'true', format('merchant QR scan failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
   perform set_config('request.jwt.claim.sub', t.c2::text, true);
   a := public.delivery_handoff_code('dropoff', v_ride, null);
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
   a := public.complete_delivery(v_ride, t.d1, null, null, a->>'code');
   assert a->>'success' = 'true', format('D: completion failed: %s', a);
 
+  -- 708: a cash order's settlement rows are recorded when the captain confirms
+  -- he has the cash, not when the delivery completes. Collect first; the
+  -- assertions below are about the rows that stamp produces.
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
+  a := public.confirm_cash_collection('order', o1);
+  assert a->>'ok' = 'true' and a->>'code' = 'COLLECTED',
+    format('D: cash collection failed: %s', a);
+
   -- Owner rule: merchant and captain are paid exactly as if there were no
-  -- credit. Goods obligation is PRE-CREDIT (50+15-15 = 50), commission is
-  -- 7% of the fare. After 749: the goods obligation is owed to the
-  -- MERCHANT (§4n), there is NO 'commission' obligation row (§4e, Q-5)
-  -- and NO merchant ledger credit for cash goods (§4b).
+  -- credit. Pre-credit the order is goods 50 + delivery 15 = 65; the 15 gift
+  -- comes off the captain's goods remittance, so the obligation is 50 - 15 =
+  -- 35, which is what the assertion below pins. The delivery 15 is the
+  -- captain's fare and is not part of the goods obligation. Commission is 7%
+  -- of the fare. After 749: the goods obligation is owed to the MERCHANT
+  -- (§4n), there is NO 'commission' obligation row (§4e, Q-5) and NO
+  -- merchant ledger credit for cash goods (§4b).
   assert exists(select 1 from public.driver_obligations
     where order_id=o1 and kind='goods' and amount=35 and owed_to='merchant' and status='open'),
     'D: goods obligation is pre-credit goods minus the gift (net)';
@@ -343,15 +366,30 @@ begin
   a := public.accept_ride_request(v_ride, t.d1);
   assert a->>'success' = 'true', format('E: accept failed: %s', a);
   a := public.driver_arrive(v_ride, t.d1);
-  perform set_config('request.jwt.claim.sub', t.m2::text, true);
-  a := public.delivery_handoff_code('pickup', v_ride, null);
+  -- 1379: the merchant app scans the captain's pickup QR (the OTP start is
+  -- refused at every merchant shop); the QR is for an order in preparation.
+  update public.orders set status = 'confirmed', confirmed_at = now()
+   where id = (select order_id from public.rides where id = v_ride) and status = 'pending';
+  update public.orders set status = 'preparing'
+   where id = (select order_id from public.rides where id = v_ride) and status = 'confirmed';
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
-  a := public.start_trip(v_ride, t.d1, a->>'code');
+  a := public.captain_create_pickup_token(v_ride);
+  assert a->>'ok' = 'true', format('pickup QR failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.m2::text, true);
+  a := public.merchant_start_delivery((select order_id from public.rides where id = v_ride), a->>'token');
+  assert a->>'ok' = 'true', format('merchant QR scan failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
   perform set_config('request.jwt.claim.sub', t.c3::text, true);
   a := public.delivery_handoff_code('dropoff', v_ride, null);
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
   a := public.complete_delivery(v_ride, t.d1, null, null, a->>'code');
   assert a->>'success' = 'true', format('E: completion failed: %s', a);
+
+  -- 708: the direct-model cash order settles on the collection stamp too.
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
+  a := public.confirm_cash_collection('order', o2);
+  assert a->>'ok' = 'true' and a->>'code' = 'COLLECTED',
+    format('E: cash collection failed: %s', a);
 
   assert exists(select 1 from public.driver_obligations
     where order_id=o2 and kind='goods' and amount=35 and owed_to='merchant'),
@@ -401,15 +439,29 @@ begin
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
   a := public.accept_ride_request(v_ride, t.d1);
   a := public.driver_arrive(v_ride, t.d1);
-  perform set_config('request.jwt.claim.sub', t.m::text, true);
-  a := public.delivery_handoff_code('pickup', v_ride, null);
+  -- 1379: the merchant app scans the captain's pickup QR (the OTP start is
+  -- refused at every merchant shop); the QR is for an order in preparation.
+  update public.orders set status = 'confirmed', confirmed_at = now()
+   where id = (select order_id from public.rides where id = v_ride) and status = 'pending';
+  update public.orders set status = 'preparing'
+   where id = (select order_id from public.rides where id = v_ride) and status = 'confirmed';
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
-  a := public.start_trip(v_ride, t.d1, a->>'code');
+  a := public.captain_create_pickup_token(v_ride);
+  assert a->>'ok' = 'true', format('pickup QR failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.m::text, true);
+  a := public.merchant_start_delivery((select order_id from public.rides where id = v_ride), a->>'token');
+  assert a->>'ok' = 'true', format('merchant QR scan failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
   perform set_config('request.jwt.claim.sub', t.c7::text, true);
   a := public.delivery_handoff_code('dropoff', v_ride, null);
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
   a := public.complete_delivery(v_ride, t.d1, null, null, a->>'code');
   assert a->>'success' = 'true', format('H1: completion failed: %s', a);
+  -- 708: the fare earnings post on the collection stamp, so collect first.
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
+  a := public.confirm_cash_collection('order', o1);
+  assert a->>'ok' = 'true' and a->>'code' = 'COLLECTED',
+    format('H1: cash collection failed: %s', a);
   assert not exists(select 1 from public.driver_obligations where order_id=o1 and kind='goods'),
     'H1: full credit extinguishes the goods debt';
   assert not exists(select 1 from public.driver_obligations
@@ -445,15 +497,29 @@ begin
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
   a := public.accept_ride_request(v_ride, t.d1);
   a := public.driver_arrive(v_ride, t.d1);
-  perform set_config('request.jwt.claim.sub', t.m2::text, true);
-  a := public.delivery_handoff_code('pickup', v_ride, null);
+  -- 1379: the merchant app scans the captain's pickup QR (the OTP start is
+  -- refused at every merchant shop); the QR is for an order in preparation.
+  update public.orders set status = 'confirmed', confirmed_at = now()
+   where id = (select order_id from public.rides where id = v_ride) and status = 'pending';
+  update public.orders set status = 'preparing'
+   where id = (select order_id from public.rides where id = v_ride) and status = 'confirmed';
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
-  a := public.start_trip(v_ride, t.d1, a->>'code');
+  a := public.captain_create_pickup_token(v_ride);
+  assert a->>'ok' = 'true', format('pickup QR failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.m2::text, true);
+  a := public.merchant_start_delivery((select order_id from public.rides where id = v_ride), a->>'token');
+  assert a->>'ok' = 'true', format('merchant QR scan failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
   perform set_config('request.jwt.claim.sub', t.c8::text, true);
   a := public.delivery_handoff_code('dropoff', v_ride, null);
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
   a := public.complete_delivery(v_ride, t.d1, null, null, a->>'code');
   assert a->>'success' = 'true', format('H2: completion failed: %s', a);
+  -- 708: same stamp, same reason as H1.
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
+  a := public.confirm_cash_collection('order', o2);
+  assert a->>'ok' = 'true' and a->>'code' = 'COLLECTED',
+    format('H2: cash collection failed: %s', a);
   assert not exists(select 1 from public.driver_obligations where order_id=o2 and kind='goods'),
     'H2: full credit extinguishes the goods debt';
   assert exists(select 1 from public.driver_earnings
@@ -481,10 +547,19 @@ begin
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
   a := public.accept_ride_request(v_ride, t.d1);
   a := public.driver_arrive(v_ride, t.d1);
-  perform set_config('request.jwt.claim.sub', t.m::text, true);
-  a := public.delivery_handoff_code('pickup', v_ride, null);
+  -- 1379: the merchant app scans the captain's pickup QR (the OTP start is
+  -- refused at every merchant shop); the QR is for an order in preparation.
+  update public.orders set status = 'confirmed', confirmed_at = now()
+   where id = (select order_id from public.rides where id = v_ride) and status = 'pending';
+  update public.orders set status = 'preparing'
+   where id = (select order_id from public.rides where id = v_ride) and status = 'confirmed';
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
-  a := public.start_trip(v_ride, t.d1, a->>'code');
+  a := public.captain_create_pickup_token(v_ride);
+  assert a->>'ok' = 'true', format('pickup QR failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.m::text, true);
+  a := public.merchant_start_delivery((select order_id from public.rides where id = v_ride), a->>'token');
+  assert a->>'ok' = 'true', format('merchant QR scan failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
   perform set_config('request.jwt.claim.sub', t.c9::text, true);
   a := public.delivery_handoff_code('dropoff', v_ride, null);
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
@@ -815,8 +890,11 @@ do $$ declare t record; begin
   perform public._platform_credit_grant(t.c4, 30, null);
   -- 601: _wallet_credit is internal-only; this fixture seeds a balance the
   -- way a trusted caller (delay apology) would, so set the flag it sets.
+  -- 1166: a credit has to name what it credits, or it cannot be deduplicated.
+  -- This fixture used to pass a NULL reference_id and leaned on the interface
+  -- permitting it; it now passes one, and the balance it seeds is unchanged.
   perform set_config('delwaqty.wallet_credit_internal', 'on', true);
-  perform public._wallet_credit(t.c4, 50, 'zz topup', 'topup', null);
+  perform public._wallet_credit(t.c4, 50, 'zz topup', 'topup', gen_random_uuid());
   perform set_config('delwaqty.wallet_credit_internal', 'off', true);
 end $$;
 

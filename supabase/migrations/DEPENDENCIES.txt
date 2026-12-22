@@ -1,0 +1,624 @@
+# Declared migration dependencies, read by tool/apply_migration.py before an apply.
+#
+# One line per migration: `851 requires 849`. A migration that patches an object
+# another migration creates, or writes a value another migration's CHECK
+# introduces, declares it here. More than one dependency goes on the same line,
+# space or comma separated.
+#
+# The gate refuses a migration whose declared dependency this target does not
+# satisfy, and it resolves each dependency in three states rather than two:
+#   * recorded in the target's registry - satisfied;
+#   * earlier in the same run - satisfied, so `--apply 849 851` works;
+#   * not recorded - a refusal either way, but it says which of the two it is:
+#     "missing" when the objects the dependency creates are absent, and
+#     "unrecorded" when they are already there, because then the target was
+#     built outside the registry and its registry cannot say what has run on it.
+#
+# Why 851 requires 849: 851's _pay_shop_cancel_compensation inserts a
+# driver_earnings row of type 'cancellation_compensation', and 849 is the file
+# that puts that kind into driver_earnings_type_check (849:68, asserted by 849's
+# own postcheck at :292). 851's A0 preflight reads the live kinds and requires
+# only that no live kind is undecided - it never requires that every kind 851
+# needs is live - so a target without 849 passes the preflight and then raises on
+# the CHECK, on the money path, when a shop cancels a delivery. 851 also patches
+# _cashier_cancel_delivery_core to call that writer, so the failing path is
+# reached from the ordinary cancellation flow.
+#
+# On prod this cannot happen today: prod's registry high-water is 877, 849 is
+# recorded there and 851 is not applied at all (measured 2026-12-06). The hole is
+# a rebuild path, not a live exposure.
+#
+# Why 910 requires 471: 910's section H re-pins `products` in 471's policy-pin
+# table and then asserts that nothing drifts anywhere. It calls three objects 471
+# creates, none of them guarded: public.cashier_policy_pin_drift() (910:739 and
+# :757), public.cashier_policy_pins and public._cashier_policy_set_md5()
+# (910:747-748). On a target without 471 the batch dies at section H, roughly 700
+# lines in, after the column work - inside the applier's transaction, so nothing
+# is half applied, but nothing lands either. 910 does not declare 704: 910 exists
+# to reconcile prod's substituted 704, whose registry row cannot vouch for what
+# actually ran there, so requiring a row for 704 would refuse the one target 910
+# is for.
+#
+# The gate only ever looks at the files in this run. A declaration that names a
+# version with no file here, or that points at a higher number, is kept against
+# the migration that declared it and refused only when that migration is the one
+# being applied: 519:4 says it follows 517 and 518, and 518 is no longer in this
+# tree while 519 is applied on prod. A declared cycle is satisfied when every
+# member is applied or in the run, because 528:7 and 529:2 point at each other
+# and only one of those directions is a build dependency.
+#
+# Still to declare, and deliberately not guessed at here: the keeper's money set
+# after 978. `975 requires 968` is the first of those and is not written yet
+# because neither 968 nor 975 is a file in this directory - both are on branches
+# today - and a manifest that names a file which is not here is a refusal on
+# every run. It goes in with the change that lands them.
+
+851 requires 849
+910 requires 471
+971 requires 410 361 408 610
+
+# 984 installs 856's returns feature above production's high-water mark. It declares NO hard
+# dependency, and that absence is the decision, not an omission: its stock-kind guard reads the
+# live pos_stock_moves kind list and installs the UNION of live and its own list, so it is correct
+# on a database where 967 and 983 have run (eleven and twelve kinds) and on one where they have
+# not (856's seven). A fixed list would narrow a newer database and make receive, move, write_off,
+# return_supplier and opening movements fail the check - a partial apply, which the applier allows.
+# 985 requires 984; that line goes in with 985, because a manifest naming a file that is not in
+# this directory is a refusal on every run.
+
+# 985 requires 984 because 984 installs the return path 985 re-emits, and 985's precondition pins
+# 984's body. It requires 945 because it re-emits pos_create_sale and pins 945's body before it
+# writes. It does NOT declare 856: 856 is deliberately never a registry row, and a line naming it
+# would be a manifest entry for a file this directory does not contain.
+985 requires 984 945
+
+# 999 requires 984 and 985 because it re-emits cashier_return_sale on top of 985's body and rewrites
+# _pos_block_void_returned over 984's; its precondition pins 985's body and refuses on a database
+# where 985 has not run, which is what stops the credit fix being silently reverted. The number is
+# 999 because that was the next free number at merge time, not because four digits are unsafe.
+#
+# This block used to end: "Three digits on purpose: the deploy path compares versions as strings, so a
+# four-digit number would sort ahead of every migration it depends on." That was true when it was
+# written on 2026-12-07 04:01 in 0c2b6268 and stopped being true 86 minutes later in 8bce53a5, "ci:
+# build the CI database in numeric order, not by filename" - the branch commit that master carries
+# through the merge 7e0d113e (#1034), which is the commit to read if you are following it on master.
+#
+# `supabase db start` does walk supabase/migrations in filename order, and 1000_x.sql does sort
+# between 000_baseline.sql and 215_y.sql. That walk never sees a migration file here:
+# tool/start_local_db.sh stages every file out of the directory before the start and applies the chain
+# through tool/apply_migration_chain.py, which orders by number, and tool/check_migration_numbers.py
+# fails if a workflow runs `supabase db start` itself or if the start script stops calling the chain
+# tool. Production is written by tool/apply_migration.py, whose high-water is the digits of `version`
+# cast to bigint (line 211) and which refuses a batch that is not ascending by number (line 915). No
+# path that applies a migration compares versions as strings, so a four-digit number is not a hazard
+# and no file needs renumbering to stay behind 985.
+999 requires 984 985
+
+# 1000 requires 985: it re-emits pos_create_sale on 985's ten-argument body and pins that body in
+# its preflight, so a target without 985 refuses instead of rebuilding the nine-argument function
+# 985 dropped. It declares nothing on 984 or 999: it touches neither the returns path nor
+# _pos_block_void_returned, and its postcheck refuses if a nine-argument pos_create_sale is back.
+1000 requires 985
+
+# 1001 requires 984 and 999: it pins cashier_return_sale as 999's body and cashier_return_undo as
+# 984's, and replaces both. Nothing after 984 re-emits the undo, so 984 is a direct dependency and not
+# only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
+# names 985's function, and a target that satisfies 999 has 985 by construction.
+1001 requires 984 999
+1057 requires 528 749 984
+
+# 1208 requires 653: it rebuilds the view 653 defines, and its A0 refuses unless 653's phone
+# branch is already in the viewdef, so a target without 653 refuses instead of masking the five
+# columns on top of 577's status shape. 577 is transitive through 653 and is not declared: 1208
+# names it only in comments, and a target that satisfies 653 has 577 by construction.
+1208 requires 653
+
+# ─── Production ordering for the settlement and insurance repair ──────────────────────────────
+#
+# 894, 896 and 907 have no requires line above because at build time they are independent: each
+# one replaces bodies that are already in the tree, and each pins those bodies in its own
+# preflight rather than depending on the others. What they do have is an order in which they must
+# reach production, and that order is a fact about money rather than about the build, so it is
+# written here rather than remembered.
+#
+# 894 and 896 must be on production before the first real cash order. Without them the first cash
+# delivery opens an obligation that nothing on the product path can settle: 894 makes
+# both_confirmed settle the order's open goods obligation through _749_settle_obligation in the
+# same transaction, and 896 settles the delivery-code path through that same primitive with its
+# attempt counter and lock, so whichever confirmation lands first posts once. A database missing
+# either one still takes the order and still hands over the goods; it just never posts the
+# captain's commission.
+#
+# 907 must be on production before the insurance switch is turned on. It is dormant while
+# insurance is off, because with the switch off nothing writes the insurance ledger, so applying
+# it early costs nothing. It closes the reassign aftermath: 894's hook settles the goods
+# obligation and then releases, and the release took the captain from the order rather than from
+# the reservation, so a reassigned order released the second captain's cover for goods the first
+# captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
+
+# ─── 1023 needs four numbers below it, and it names all four ─────────────────────────────────
+#
+# 417: 1023 re-emits merchant_request_payout on 417's idempotency-key body and pins that body
+# in its preflight, so a target without 417 refuses rather than rebuilding an older door.
+# 610: 1023 patches admin_review_payout's approve branch, and 610 is the door that writes
+# reviewed_at in the same UPDATE that flips the status - the stamp the daily cap now reads.
+# 971: the approve branch must keep recording the approval authority (region_authority_id,
+# authority_level, _member_verified_region_id). 1023's preflight refuses without them, because
+# 971's approved-region check refuses every approval that arrives without them.
+# 1022: the owner-only gate in the same body, which 1023's preflight requires by marker so it
+# cannot insert caps into a door a delegated country admin can still reach.
+1023 requires 417 610 971 1022
+
+# ─── 1035: the merchant status setter, renumbered off 1017 ────────────────────
+#
+# 1035, not 1017: master's high-water is 1023 (1023_admin_payout_caps.sql, from
+# #1104 at 081bacd3) and 1024-1034 are already carried by open branches, two of
+# them by two different branches claiming 1024. An allocation counts from the
+# moment it is named, not from the moment it appears on a ref.
+#
+# 1035 requires 356 and 655: admin_set_merchant_status calls _admin_write_scope
+# and _merchant_region_id (356) and admin_has_row_permission (655). A plpgsql
+# body is not resolved at CREATE time, so a target missing either would install
+# the function happily and fail only when an admin tried to change a status.
+1035 requires 356 655
+
+# The pos_stock series, renumbered from 967/981/982/983/986/989/1053/1054/1056 so it lands
+# in order. This is the one registry of the old-to-new mapping.
+1240 requires 1239
+1241 requires 1239
+# 1242 pins _pos_void_core (985 installs it) and cashier_return_sale / cashier_return_undo
+# (1001 installs them), so it must apply after both. Without the edges the pgTAP harness
+# keeps 1242 in the startup set and runs it before 985 and 1001 ever apply, which is how
+# it came to see 442's _pos_void_core body instead of 985's.
+1242 requires 985 1001 1239 1240
+# 1243 rewrites _price_order_line by string surgery on the exact text 1242 installs there
+# (the guarded decrement and the row-count check), so it must apply after 1242. Without the
+# edge the harness can run 1243 before 1242 and the anchor ASSERT fires.
+1243 requires 1239 1242
+# 1244 reads 1242's snapshot before dropping the copy: its own guard refuses with "1242 must run
+# before the copy is dropped" and checks 1242's row in pos_stock_backfill_log.
+1244 requires 1239 1241 1242
+# 1242 and 1245 both compose _pos_void_core, with the same two anchors and the same replacement
+# text, so either can do it and the other skips on the markers. Declared, not incidental: 1242
+# first, 1245 accepting its output (it composes the body itself only if 1242 has not).
+1245 requires 985 1239 1242
+# 1246 pins _pos_void_core, which 985 installs; it declares 985 directly rather than relying on
+# 1245's edge, so a reader of 1246 can see why it must run after 985.
+1246 requires 985 1245
+# 1247 is written against the bodies 1242 composes (its composed output is byte-identical to what
+# 1247 emits), so 1242 runs first and 1247's guard finds the bodies already right and skips.
+1247 requires 1001 1239 1242
+# 1248 drops the seven-argument _pos_stock_consume that 1243 installs - after asserting that the
+# installed body IS 1243's (md5 4e770a2bf70f268e1b7fff8e4348fec1, 3633 characters) - and patches
+# _pos_stock_apply_internal, which 1243 re-creates. Without 1243 there is nothing to replace, and
+# 1248's own pre-image guard refuses: "the seven-argument accountant is missing (1243 not applied)".
+# Declared here because the returns-gap harness derives what to hold out of the startup set from
+# these edges: 1248 was not held with the returns chain, applied into a database without 1243, and
+# the chain job failed on that refusal rather than on anything about returns.
+1248 requires 1239 1243
+
+# 1249 replaces the accountant body that 1248 installs and patches the unbatched arm of the gate
+# 1243 installs in _price_order_line. Its pre-image guard refuses a body that is not 1248's ("the
+# accountant has no named-batch arm"), so without 1248 there is nothing it is allowed to overwrite.
+1249 requires 1239 1243 1248
+
+# Why 1250 requires 1249: 1250 adds a third refusal arm to the _price_order_line body that
+# 1249 installs, and its pre-image guard refuses any other body - on a chain without 1249 it
+# stops at "the refusal block appears 0 times, expected exactly 1". A migration that patches
+# a body has a dependency whether or not its author thought about it, and a target that never
+# installed 1249 has nothing 1250 is allowed to overwrite.
+1250 requires 1249
+# Why 1251 requires 1249: the same edge on the till side. 1251 replaces the _pos_stock_consume
+# body 1249 installs, and its pre-image guard refuses any other.
+1251 requires 1249
+# Why 1252 requires 1242, and why the reason is not visible in 1252's own anchors: 1252 applies
+# the payment-sum guard to cashier_sync_push by anchored replaces, and all seven anchors resolve
+# against 1115's body as well as against the body 1242 leaves, because 1242 edits different
+# regions of the same function. So a chain that applies 1252 first does not fail at 1252 - it
+# succeeds, installs the guard onto a body carrying none of 1242's pos.stock_kind, pos.stock_ledger
+# or pos.stock_replay markers, and then 1242 refuses because its pin names the body 1252 just
+# replaced. Measured on 2026-12-09: the returns-chain harness held 1242-1251 out of its startup
+# set and applied 1252 as 453/453, and 1242 died on "cashier_sync_push is not the body this
+# migration was written against (live md5 1a907afd..., length 44315)". The body 1252 is written
+# for is the one 1242 leaves, so the dependency is real even though no anchor shows it.
+1252 requires 1242
+
+1256 requires 749 896 595 908
+
+1286 requires 749 896 1256
+
+1289 requires 749 1174 1256 1286
+
+#
+# 1290 replaces the zero-argument body 449 installed and pins its md5, and it asserts that the
+# id-taking overload 451 added is still present. It does not touch either of them otherwise.
+1290 requires 449 451
+
+1293 requires 624 637 638
+#
+# Why 1311 requires 1241 1242 1243: it rewrites admin_upsert_product by anchor, and the body it
+# rewrites is the one 1243 leaves. 1241 defines the function, 1242 wraps its update in
+# pos.stock_kind, and 1243 changes its availability default and its availability write. On any
+# earlier state the anchor is absent or the postcheck finds one of their lines missing, so the
+# file refuses instead of reverting their work.
+1311 requires 1241 1242 1243
+
+# Why 1338 requires 217 614 503 849 1234 749 533: it patches four function bodies
+# by pin and anchor, and each pin names the body that file leaves - accept_ride_request
+# as 217 rewrites it, driver_arrive as 614 gates it, cancel_order as 503 rewrites it,
+# and captain_report_customer_refused as 1234 leaves it. It widens the
+# rides_cancelled_by_check that 849 sets, writes a driver_earnings row of type
+# 'cancellation_compensation' (the kind 849 adds), posts the captain's commission
+# through 749's _dwallet_post and _resolve_commission_rate, and writes a
+# platform_commissions row of reference_type 'order_driver'. On a target missing any
+# of those the file raises rather than half-applying, but the raise is on the money
+# path and the dependency is real, so it is declared.
+1338 requires 217 614 503 849 1234 749 533
+
+# Why 1339 requires 919 and 1285 on top of 1338 849 851 617 749 231: it re-emits
+# account_day_totals whole, and the body it re-emits is 919's (851's view plus
+# the direct-payment branch) as 1285 re-emitted it, guarded on that shape. On a
+# target without 919 the guard refuses rather than silently dropping the sixth
+# branch. The _driver_withdrawable_balance patch is 749's body, already declared.
+1339 requires 1338 849 851 617 749 231 919 1285
+
+#
+# 1317 re-issues bodies from 790 (missing list), 791 (review), 443 (guard) and
+# 564 (platform_public_config view) with the licence switch, so it must apply
+# after them. It does not depend on 1314: both revoke the predicate from the
+# client roles and neither re-grants it, so the grant state is the same in
+# either order.
+1317 requires 790 791 443 564
+
+# Why 1352 requires 533 590 749 958: it replaces the bodies those migrations
+# leave live -- 590 get_commission_rate/set_commission_rate/my_commission_rate,
+# 749 _resolve_commission_rate/owner_set_commission_rate (and reads
+# _region_governorate_id), 958 _commission_bucket_amount, 533 wallet settings.
+1352 requires 533 590 749 958
+
+# 1353 anchor-patches the bodies 635 (cashier_license_issue), 744 (the G4
+# carve-out inside grant_admin_permission) and reads the 885 level helpers;
+# it re-issues the 749 insurance predicates/setters and the 1227 merchant
+# predicate. On any earlier state an anchor is absent and the file refuses.
+1353 requires 635 744 749 885 1227
+
+# 1354 anchor-patches the wallet post / lock-state bodies 533 and 749 leave
+# live (grace starts at zero). On any earlier state an anchor is absent and
+# the file refuses.
+1354 requires 533 749
+
+# 1355 anchor-patches the bodies 477 (_valid_permission), 635
+# (cashier_license_issue), 789 (nearby_merchants), 1000 (pos_create_sale),
+# 1115 as patched by 1252 (cashier_sync_push) and 1264 (cashier_sync_pull)
+# leave live, and reads the helpers 412, 554, 603, 652, 690 and the
+# pharmacy type 1207. On any earlier state an anchor is absent and the
+# file refuses.
+1355 requires 412 477 554 603 635 652 690 789 1000 1115 1207 1252 1264
+
+# 1356 reads the decide predicate and the license table 1355 leaves
+# live; without 1355 the function it gates on does not exist.
+1356 requires 1355
+
+# 1366 anchor-patches the bodies 1355 leaves live (pos_create_sale,
+# cashier_sync_push, cashier_sync_pull, the products guard and
+# policies), the 448 staff_create_walk_in_sale items anchor, the
+# 651 admin vocabularies and the 477 _valid_permission body as
+# 1355 patched it; it reads the 721 category fill. Its storefront
+# replace also carries the demo-hidden predicate of the storefront
+# migration numbered just below it, which is why this number sits
+# above that one: apply order, not a requires edge. On any earlier
+# state an anchor is absent and the file refuses.
+1366 requires 448 477 651 721 1355
+
+# 1372 closes the two server tip-recording paths 749 (driver_record_tip +
+# its authenticated EXECUTE grant) and 392 as re-emitted by 424b (rate_ride
+# p_tip) leave live. Its guards read those bodies and refuse on any other
+# state.
+1372 requires 392 749
+
+# 1374 anchor-patches the create_order body 526 leaves live as patched by
+# 672 (platform fallback inside the reach guard), 788 (12-arg recipient
+# signature) and 941, whose A0 pins the pre-941 body by prosrc length+md5:
+# applying 1374 before 941 would move that body and brick the pin. On any
+# earlier state an anchor is absent and the file refuses.
+1374 requires 526 672 788 941
+
+# 1375 reads the cashier actor 471 and device registration 630 leave live,
+# the order-status guard 503, and the ride->order sync 217; it
+# anchor-patches the start_trip pickup check 749 leaves live (614 body +
+# 706 price guard + 749 trip-token proof; whitespace-tolerant anchor,
+# refuses on any other shape) and reads _749_trip_token_ok. On any
+# earlier state a precondition is absent and the file refuses.
+1375 requires 217 471 503 614 630 749
+
+# Why 1378 requires 1317 1377: it re-issues guard_platform_settings_owner_fields()
+# from the body 1317 leaves live, adding a block that reads
+# platform_settings.order_payment_methods, the column 1377 creates. On a target
+# without 1377 the body would fail at the first INSERT or UPDATE of the row, and
+# the file's own precondition refuses before that.
+1378 requires 1317 1377
+
+# 1379 swaps the start_trip guard text 1375 inserted (exact text, refuses
+# unless it is present once), re-issues 1375's cashier_start_delivery over a
+# shared handover function that reads the 1375 token table and the 614
+# operational gate and 706's delivery_price_status (the PRICE_NOT_AGREED
+# guard), and reads 471's staff flags and 359's owner check. The handover
+# records a matched ride's arrival with 1338's columns and haversine_km,
+# and the staff branch re-issues 835's resolve_my_merchant body. On any
+# earlier state a precondition is absent and the file refuses. The number
+# 1379 is the next after the 1378 high-water mark; DB keeper confirmation
+# of the number is still required before this migration is applied
+# anywhere.
+1379 requires 359 471 614 706 749 835 1338 1375
+
+# 1363 re-emits the cashier_sync_push body the chain leaves live at its
+# number: 1115's body as 1242 and 1252 anchor-patch it and as 1355 then
+# anchor-patches it (the v_med declaration and the medicine refusal
+# after FOREIGN_PRODUCT). Its guard pins that composition by md5 and
+# length, so on a target without 1355 the pin refuses rather than
+# re-emitting a body that drops the medicine gate. 1366 anchor-patches
+# inside 1355's block after this file; the re-cut keeps those anchors
+# present exactly once in the body it installs.
+1363 requires 1115 1242 1252 1355
+
+# 1364 re-issues auth_methods() from 467 and anchor-patches the
+# before_user_created_phone_guard body 388+467+472+476 compose (its
+# postcheck refuses unless the facebook branch and the legacy delegation
+# are both present). On an earlier state the anchor is absent and the
+# file refuses rather than half-closing the gate.
+1364 requires 388 467 472 476
+
+# 1365 re-creates merchant_storefront, the view 448/449 leave live, and
+# asserts the merchants_public shape 726 leaves (23 columns, total_orders,
+# security_barrier, demo predicate; 1355 re-creates it with the same
+# properties plus the pharmacy exclusion). 1366, numbered above it,
+# accepts this file's definition as a pre-image - apply order, declared
+# there; this file refuses a live view already carrying 1366's predicate.
+1365 requires 448 449 726
+
+# 1361 re-emits _notification_audience_for (000_baseline) widening its
+# recipient-role step to every value users_role_check allows. Its pre-image
+# pin is the baseline body (550 changes configuration only) and its guard
+# refuses unless 550's search_path hardening is already configured, so on a
+# target without 550 it refuses rather than installing over an unhardened
+# header.
+1361 requires 550
+
+# 1380 replaces the 1266 create_topup_request body and re-pins it (pre-image
+# 4589 / 0a048a545c7ef0b2547711941024eec5); the customer refusal reads
+# public.users.role the way 794 reads it, and the direct-INSERT door is
+# closed by dropping the 798 topup_owner_insert policy (pinned as the
+# pre-image) and revoking INSERT from authenticated, anon and PUBLIC.
+# Number issued by the acting DB keeper 2026-12-14 (DB-KEEPER-LEDGER.md).
+1380 requires 1266 794 798
+
+# 1381 replaces the 796 cashier_create_shop body and re-pins it (pre-image
+# 4d431d7a1ef120029ee7a5127b4af2ef / 2570); the type gate calls the
+# is_cashier_type body 1207 installed, and the admin list/decide scope
+# helpers mirror 1035's declared deps (356/655). Number issued by the
+# acting DB keeper 2026-12-14 (DB-KEEPER-LEDGER.md).
+1381 requires 796 1207 356 655
+
+# 1386 anchor-patches both captain_report_customer_refused bodies the chain
+# leaves live (1338's 2-arg body; 1338's 3-arg body as 1339's replace leaves
+# it) to report captain_fee_paid / captain_fee_held, and reads the
+# refusal_fee_collection column 1338 adds for the ALREADY_REPORTED answer.
+# Its pre-pins refuse any other body, so on a target without 1339 the 3-arg
+# pin refuses rather than patching a body that still books 'trip'.
+1386 requires 1338 1339
+# 1385 qualifies the _cashier_keys license-key default with its schema
+# (extensions.gen_random_bytes); 340 created the table with the
+# unqualified form and is applied on production, so the fix rides a new
+# number as an ALTER instead of an in-place edit (acting DB keeper
+# ruling 2026-12-14, DB-KEEPER-LEDGER.md).
+1385 requires 340
+# 1382 pins the _pharmacy_license_can_decide body 1355 leaves live
+# (md5+length) and folds the 648/655 footprint into it through the
+# 358 _region_in_scope body and the 554 _region_within body;
+# anchor-patches the baseline search bodies whose client closure
+# 588 leaves live (asserted, not reopened); installs the 1366
+# medicine-definition bodies verbatim when 1366 is absent so the
+# search exclusion reads one definition in both states, without
+# installing 1366's guards; and trigger-closes the events table
+# 1355 leaves live. On any earlier state a pin or anchor refuses.
+1382 requires 358 554 588 1355
+
+# 1383 is the delivery-fee single source first carried as 1375 on PR
+# #1907; that number collided with the applied
+# 1375_cashier_order_status_authority, so the DB keeper re-issued
+# 1383 (2026-12-14, #1933 comment 7711565382). It anchor-patches the
+# bodies the listed migrations leave live (admin pricing 706,
+# create_order 788/941, the merchants_public view 726 as 1355
+# re-creates it, direct payment 528/532, merchant policy 592/1014,
+# the multi-store guard 673) and refuses on any other state.
+1383 requires 465 479 513 528 532 592 632 673 706 726 788 941 1014 1355
+# 1384 anchor-patches the merchant_cancel_order_after_arrival body 1338
+# leaves live (the declaration, deadline-read and notification anchors,
+# each refused unless present exactly once) and re-issues the penalty
+# doors 1338/1339 leave live, so on an earlier state an anchor is absent
+# and the file refuses. Number 1384 issued by the acting DB keeper
+# registry (2026-12-14, #1933 comment 7711565382); the file first
+# claimed 1375, which the applied cashier migration holds.
+1384 requires 1338 1339
+# 1387 makes shop_types the source of truth: its pre-image pins are the
+# 1207 CHECK and is_cashier_type body, the 445 is_simple_service_type
+# body, the 446 preset bodies, the 1366 _valid_permission body and the
+# 1381 cashier_create_shop / decide bodies; the registry validates
+# selling units against 704's vocabulary and declares (never
+# re-implements) the 1355/1366 pharmacy gate. Number issued by the
+# acting DB keeper 2026-12-14 (issue #1933, comment 7713649509).
+1387 requires 445 446 704 1207 1355 1366 1381
+
+# 1388 re-carries 1286+1289 above the 1386 high-water (re-cut of 1345, PR #1787, on
+# cd19c6d5). Its A0 pin is 749's six-argument primitive (md5(prosrc) 72bad96b / 726,
+# re-verified at cd19c6d5); its splices anchor in the bodies 896/1256/1174/749 leave live
+# and refuse on any other state; 1324/1328 call the nine-argument primitive it installs
+# through its defaults. Number issued by the acting DB keeper (DB-KEEPER-LEDGER.md).
+1388 requires 749 896 1174 1256 1324 1328
+# 1389 certifies the composed create_topup_request body 1380 installs (stripped 5433 /
+# 264320b8) and re-asserts 1380's closed table door; it installs nothing, because 1380
+# already delivered 1266's NaN/Infinity predicate inside that body. On the 1266 body
+# alone, the pre-1266 body, or any drifted body it refuses with the measured digest.
+1389 requires 1266 1380
+# 1390 re-carries 851's wallet bucket tags above the 1386 high-water (re-cut of 1347),
+# installing the 919/1285 final day bodies (order_direct_payments / direct_added) that
+# 1347 regressed to 851's; its kind lists are the chain-end sets (1168's platform_coupon
+# and 1339's refusal_fee included, the latter bucketed 'earnings' by 1339's own decision)
+# and its cancel-core splice anchors in 633's body. 837's two behaviours are asserted as
+# a precondition in the bodies 881/1363 leave live, not installed.
+1390 requires 633 849 851 881 919 1168 1285 1339
+# 1391 re-carries the cashier refusal table above the 1386 high-water (re-cut of
+# 1349): fifteen pos_create_sale rows - 1140's thirteen plus 1355's two pharmacy rows in
+# 1355's words - with a postcheck that reads the live body's RAISE literals in both
+# directions against the seed.
+1391 requires 1000 1355
+# 1392 re-sweeps the client REFERENCES/TRIGGER surface on 1287's corrected machinery
+# (re-cut of 1348, whose 1236 body carries the fixed-sixteen pre-image that already
+# refused on production). It requires 1287's completed record, records its own exact
+# delta in _1392_*, re-takes only the cashier pins its revoke moved, and asserts the
+# owner-defined residue. Numbered last of the five so its postcheck certifies the surface
+# after the table-creating carriers.
+1392 requires 471 1287
+
+# 1393 re-cuts 1092 (PR #1782) above the 1392 high-water: 788's recipient gate is
+# already applied on production and installed by the chain at its own number, so
+# the carrier certifies the composed bodies by digest (create_order as patched by
+# 941/1374/1383, the helpers and RPCs at 788's digests) and strips the one live
+# divergence - 788's contact_phone term in the dispatch ride write, which the
+# assigned captain reads. Number issued by the acting DB keeper 2026-12-15
+# (#1933 comment 7723834664).
+1393 requires 788 941 1374 1383
+
+# 1394 closes the approval door of 1380's customer top-up closure:
+# approve_topup_request (410's body as delegated by 687) never read the
+# requester's role, so a customer request reaching pending could still be
+# approved into a wallet no screen can spend. The carrier splices the
+# role refusal in after every existing refusal and before the credit,
+# pinned on the dual-sourced pre-image (production and the 410+687 chain
+# agree byte-identically), and re-asserts 1380's composed create body and
+# shut table door in its postcheck. Number issued by the acting DB keeper
+# 2026-12-15 (#1933 comment 7724654283).
+1394 requires 410 687 1380
+
+# 1395 re-cuts 1122 (PR #1781) above the 1394 high-water: the confirmed-first
+# captain and the merchant can both report a stuck handoff, the follow-up list
+# announces itself to both audiences, and the owner cannot close over an open
+# goods obligation. The carrier splices the three bodies 533 and 907 install,
+# pinned on the dual-sourced pre-images (production and the 533+907 chain agree
+# byte-identically at 1feecb1a), and the sweep notifies through 489's
+# _notify_user, whose idempotency key makes a repeat sweep a no-op. Number
+# issued by the acting DB keeper 2026-12-15 (#1933 comment 7729442133).
+1395 requires 489 533 907
+
+# 1396 mirrors the till's BrandTerms into the server name check:
+# _medicine_name_match (1355) learns the 165 brand terms whole-word
+# or glued to strength digits, spliced on the dual-sourced pin
+# (production and the 1355 chain agree byte-identically at cc34fa0c),
+# with the 1366/1382 definition bodies re-asserted in its postcheck
+# and a backfill flagging rows the brand-inclusive definition
+# catches. Number issued by the acting DB keeper 2026-12-15 (#1933
+# comment 7733162555).
+1396 requires 1355 1366 1382
+
+# 1397 re-cuts 1344 (PR #1785) above the 1396 high-water: five bare <>
+# comparisons against the nullable orders.driver_id, delivery_batches.driver_id
+# and orders.delivery_code columns become IS DISTINCT FROM, spliced on the
+# dual-sourced pre-images (production and the 749/896/907/1171/1175/1286/1388
+# chain agree byte-identically at 7919d110), with pinned post-images, a removal
+# proof per splice, and a schema-wide ratchet test whose scan also resolves
+# INTO rowtype targets. Number issued by the acting DB keeper 2026-12-15
+# (#1933 comment 7733293421).
+1397 requires 749 896 907 1171 1175 1286 1388
+
+# 1398 re-cuts #1814's 1344 refusal-debt delta above the 1397 high-water on
+# #1899+1386 ground: the captain routes are 1338's as 1339 renamed the
+# collected earning and 1386 added server fee flags, the merchant wallet and
+# lock bodies are the composed 533+749+1320+1354 and 533+1354 bodies, and the
+# refund helper is 1234's. It splices those five bodies on dual-sourced pins
+# (production and the master chain agree byte-identically), installs the
+# refusal debt/reversal doors, and keeps 1354's zero-clock semantics on the
+# commission balance while a refusal fee alone starts no clock. Numbers
+# 1398-1401 issued by the acting DB keeper 2026-12-15 (#1933 comment
+# 7735870210).
+1398 requires 1234 1320 1338 1339 1354 1386
+
+# 1399 re-cuts #1814's 1345 collector: pay_my_delivery_debt settles an open
+# 1398 customer delivery debt from the customer's own wallet through the real
+# wallet_pay door, idempotently on the debt id. Its TRANSFER_PENDING guard
+# reads 528's order_direct_payments and direct_payment_events (a transfer
+# cancelled out of paid_marked/disputed is still unresolved), so 528 is
+# named rather than left transitive through 1398's own reads.
+1399 requires 528 1398
+
+# 1400 re-cuts #1814's 1351 collection-required hold: the installed
+# two-argument captain route still records the refusal, the hold trigger marks
+# the unrecorded fee owed instead of silently unpaid, the text route refuses a
+# reason-only report, and the held list reads through 1398's release door.
+1400 requires 1338 1339 1398
+
+# 1401 widens 1398's refund-helper remainder branch to the legacy credit shape:
+# a remainder credit with user_id NULL counts only when the wallet it landed in
+# belongs to the remainder customer; foreign-wallet and wrong-user credits
+# still never count.
+1401 requires 1234 1398
+
+# 1402 re-cuts #1626 (1299) above the 1401 high-water: drops production's
+# residue UNIQUE (product_id, unit_kind) on product_selling_units, which no
+# repository file creates, so the per-kind ladder 704 intends (several rungs
+# of one kind, duplicate rung refused by the partial indexes) can be stored.
+# 704 creates the table and the six per-kind indexes; 910 leaves the repaired
+# shape (kind_value_chk, unit_kind_chk) the postcheck reads.
+1402 requires 704 910
+
+# 1403 re-cuts #1661 (1306) and #1738 (1346): drops the narrow
+# (piece, kg) unit_kind check whose intersection with the seven-kind check
+# leaves 'piece' as the only storable kind, recording the dropped definition
+# in _1403_constraint_before for the rollback. Lands after 1402 in the
+# series; its guards read the seven-kind check and kind_value_chk 910 leaves.
+1403 requires 704 910
+
+# 1404 re-cuts #1750 (1350): the appeal/waiver half of the owner's penalty
+# rule on the 1384 ground. 1338 leaves the penalties table and the reader
+# it widens, 1339 the settle body it splices the APPEAL_OPEN refusal into,
+# and 1384 the thirteen-column reader, the admin queue and the
+# ack/escalation columns both widenings preserve. Number issued by the
+# acting DB keeper 2026-12-15 (issue #1933, comment 7743074936).
+1404 requires 1338 1339 1384
+
+# 1405 re-derives #1732/#1800 (1333): the obligation row is locked before
+# the queue row in both admin cash doors, so no pair of doors can deadlock
+# on the same two rows. 1174 leaves the three doors, 1289 the resolve
+# body's carry splices this file's pre-image pins, and 1324 the settle
+# body's carry refusal its splice preserves. Number issued by the acting
+# DB keeper 2026-12-15 (issue #1933, comment 7743910311).
+1405 requires 1174 1289 1324
+
+# 1407 creates pharmacies_public, a view over merchants that calls
+# public._pharmacy_license_approved(id). A view resolves the functions in its
+# body at CREATE time, unlike a plpgsql body, so 1407 cannot be applied while
+# 1355 is held out of the startup set: the returns-gap chain job failed at 1407
+# with "function public._pharmacy_license_approved(uuid) does not exist" while
+# pgTAP, which holds nothing out, was green. 526 because the view reads
+# merchants.busy_until, which 526 adds. Every other file that names that function
+# (1363, 1366, 1382) is already in the holdout for its own reason; 1407 is the
+# only one that resolves it at creation.
+1407 requires 526 1355
+
+# 1408 fixes #910's fulfillment-type defect (todo opened 2026-12-06): the fulfillment-type doors
+# could flip a store to 'shipping' while a multi-store basket was mid-checkout, so the next
+# store's create_order was refused MIXED_FULFILLMENT after the first store's order had committed.
+# 673 leaves the setter, orders.checkout_group_id and the 30-minute group freshness rule. 1383 is
+# a real edge, not a formality: 1408 pins the POST-1383 body of the combined save (a488e135 /
+# 5715), and 1383 is the file that grows 1014's body into it - so 1408 cannot apply before 1383
+# has run, and the returns-gap job holds 1383 out of the startup set. Number issued by the acting
+# DB keeper 2026-12-19.
+1408 requires 673 1383
+
+
+# Why 1262 requires 907: 1262 replaces the _driver_insurance_release body that 907 installs, and it
+# pins that body at md5 d5323c5a812fd35626f03068592d5c6f length 2155 before replacing it. 907 is the
+# last migration to define the function, so a target without it carries 877's body instead and the
+# pin refuses: the migration stops rather than reverting a body it never read. The pin is the
+# stronger check, and this line states the dependency where the other dependencies are stated, so
+# the next reader does not have to read the pin to find it.
+1262 requires 907

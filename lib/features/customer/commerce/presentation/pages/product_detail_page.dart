@@ -22,6 +22,7 @@ import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class ProductDetailPage extends ConsumerStatefulWidget {
   const ProductDetailPage({
@@ -324,7 +325,7 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                             final isSelected = v.id == _selectedVariantId;
                             return ChoiceChip(
                               label: Text(
-                                '${v.name} - ${v.price.toStringAsFixed(0)} ${l10n.currencySymbol}',
+                                '${v.name} - ${formatMoney(v.price)} ${l10n.currencySymbol}',
                               ),
                               selected: isSelected,
                               selectedColor:
@@ -395,8 +396,8 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                                 : null,
                             secondary: Text(
                               mod.priceAdjustment >= 0
-                                  ? '+${mod.priceAdjustment.toStringAsFixed(0)} ${l10n.currencySymbol}'
-                                  : '-${mod.priceAdjustment.abs().toStringAsFixed(0)} ${l10n.currencySymbol}',
+                                  ? '+${formatMoney(mod.priceAdjustment)} ${l10n.currencySymbol}'
+                                  : '-${formatMoney(mod.priceAdjustment.abs())} ${l10n.currencySymbol}',
                               style: context.textTheme.bodySmall?.copyWith(
                                 color: mod.priceAdjustment >= 0
                                     ? context.colorScheme.primary
@@ -574,7 +575,7 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                             ScaffoldMessenger.of(context).showTrackedSnackBar(
                               SnackBar(
                                 content: Text(
-                                  '${l10n.addedToCart} - ${totalPrice.toStringAsFixed(0)} ${l10n.currencySymbol}',
+                                  '${l10n.addedToCart} - ${formatMoney(totalPrice)} ${l10n.currencySymbol}',
                                 ),
                                 action: SnackBarAction(
                                   label: l10n.viewCart,
@@ -601,7 +602,7 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                 icon: const Icon(Icons.add_shopping_cart),
                 label: Text(
                   merchantOpen
-                      ? '${l10n.addToCart} - ${totalPrice.toStringAsFixed(0)} ${l10n.currencySymbol}'
+                      ? '${l10n.addToCart} - ${formatMoney(totalPrice)} ${l10n.currencySymbol}'
                       : l10n.closed,
                 ),
               ),

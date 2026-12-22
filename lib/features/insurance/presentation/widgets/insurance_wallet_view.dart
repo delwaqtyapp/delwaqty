@@ -4,6 +4,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/insurance/data/insurance_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 
 String _money(AppLocalizations l10n, num v) =>
     l10n.insMoneyEgp((v.toStringAsFixed(2)).toString());
@@ -83,24 +85,10 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
     } catch (_) {}
   }
 
-  num? _parse(String raw) {
-    final b = StringBuffer();
-    for (final r in raw.trim().runes) {
-      if (r >= 0x660 && r <= 0x669) {
-        b.write(r - 0x660);
-      } else if (r >= 0x6F0 && r <= 0x6F9) {
-        b.write(r - 0x6F0);
-      } else if (r == 0x66B || r == 0x2C || r == 0x60C) {
-        b.write('.');
-      } else {
-        b.writeCharCode(r);
-      }
-    }
-    final t = b.toString();
-    if (!RegExp(r'^\d{1,7}(\.\d{1,2})?$').hasMatch(t)) return null;
-    final v = num.parse(t);
-    return v > 0 ? v : null;
-  }
+  // The shared money rules (money_parse.dart): a thousands group reads
+  // as thousands instead of being refused, and an ambiguous shape
+  // returns null for the invalid-amount message.
+  num? _parse(String raw) => parseMoneyAmount(raw);
 
   Future<void> _pickProof() async {
     final picked = await ImagePicker().pickImage(
@@ -405,7 +393,7 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
           final seed = widget.captain
               ? (o.minimum - o.balance).clamp(0, double.infinity)
               : (o.suggested ?? o.minimum);
-          if (seed > 0) _amount.text = seed.toStringAsFixed(0);
+          if (seed > 0) _amount.text = formatMoney(seed);
         }
         final pending = o.settlements.where((s) => s['status'] == 'pending');
         final canSettle =

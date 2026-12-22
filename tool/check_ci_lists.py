@@ -9,23 +9,19 @@ by hand, with nothing checking the result:
     appended its pgTAP line to the same array each time; the file ended up
     listing that test four times. Harmless in effect - it would have run four
     times - but nothing in CI would have said a word.
-  * ENFORCED in tool/check_rollback_coverage.py, the list of migrations whose
-    rollback must be complete. A duplicate costs nothing there; the same
-    hand-edit that duplicates a line can drop one instead, and a dropped line
-    stops enforcing that rollback without any job going red.
+This guard used to compare ENFORCED in tool/check_rollback_coverage.py against
+the base branch, and fail when a migration enforced on base was enforced by
+nothing here - the 749 failure in its cheapest form: the rollback is there, it
+parses, it is no longer checked, and it leaves a cron job pointing at a dropped
+function.
 
-It also closes the other direction of the rollback list, which a duplicate check
-cannot: a migration that was enforced on the base branch and is not enforced
-any more. That is the 749 failure in its cheapest form - the rollback is there,
-it parses, it is no longer checked, and it leaves a cron job pointing at a
-dropped function. The guard compares ENFORCED against the base branch and fails
-on a dropped line.
-
-It does not fail a PR that adds a rollback without adding it to ENFORCED. Most
-rollbacks in the tree predate the rule (167 of 169 today) and 65 of the 100 open
-PRs add one, so gating that would turn the queue red for doing normal work. The
-count of unenforced rollbacks is printed instead, so it can be watched and
-ratcheted on its own decision rather than as a side effect of this guard.
+That comparison is gone, and not because it was wrong. check_rollback_coverage.py
+no longer keeps a list: it sweeps every migration that ships a rollback, so there
+is no hand-kept list left to drop a line from and nothing for a base-versus-head
+comparison to compare. The property the comparison protected is now guaranteed by
+construction rather than by a list, which is the better place for it - a list that
+has to be kept in step is exactly what let a green tick cover files it never
+opened.
 
 The guard reports:
   * a name assigned as an array more than once in one workflow file, and
@@ -212,243 +208,20 @@ def check_workflow(path, out=sys.stdout):
     return problems
 
 
-def enforced_assignments(tree):
-    """Every top-level ENFORCED assignment, in source order."""
-    return [
-        node
-        for node in tree.body
-        if isinstance(node, ast.Assign)
-        and any(isinstance(t, ast.Name) and t.id == "ENFORCED" for t in node.targets)
-    ]
-
-
-def enforced_items(node):
-    """The literal strings of one ENFORCED assignment, or None if not a literal."""
-    try:
-        return [str(ast.literal_eval(elt)) for elt in node.value.elts]
-    except (AttributeError, ValueError):
-        return None
-
-
-def effective_enforced(tree):
-    """ENFORCED as Python runs it, and the changes this cannot follow.
-
-    Returns (items, problems). `items` is the list Python ends up with - the
-    assignments and every `+=` extension, in source order - or None when it
-    cannot be read statically.
-
-    This has to match what the coverage check sees. That check imports the
-    module, so it enforces the list Python builds; a reader that stopped at the
-    last plain assignment would compare a shorter list against the base branch
-    and call the difference a dropped enforcement. Anything that changes the
-    name in a way this cannot follow is a problem rather than something to skip
-    quietly.
-    """
-    items = None
-    problems = []
-    for node in tree.body:
-        is_assign = isinstance(node, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "ENFORCED" for t in node.targets
-        )
-        is_augment = (
-            isinstance(node, ast.AugAssign)
-            and isinstance(node.target, ast.Name)
-            and node.target.id == "ENFORCED"
-        )
-        if is_assign:
-            values = enforced_items(node)
-            if values is None:
-                problems.append(
-                    "ENFORCED is not a literal list of strings (line %d)" % node.lineno
-                )
-                items = None
-                continue
-            items = list(values)
-            continue
-        if is_augment:
-            values = enforced_items(node)
-            if items is None or not isinstance(node.op, ast.Add) or values is None:
-                problems.append(
-                    "ENFORCED is changed at line %d in a way this check cannot read "
-                    "as a list of strings" % node.lineno
-                )
-                items = None
-                continue
-            items.extend(values)
-            continue
-        if (
-            isinstance(node, ast.Expr)
-            and isinstance(node.value, ast.Call)
-            and isinstance(node.value.func, ast.Attribute)
-            and isinstance(node.value.func.value, ast.Name)
-            and node.value.func.value.id == "ENFORCED"
-        ):
-            problems.append(
-                "ENFORCED is changed by .%s() at line %d; the coverage check "
-                "imports the module and enforces that change, so this reader "
-                "would compare a different list - write ENFORCED as literal "
-                "assignments or +=" % (node.value.func.attr, node.lineno)
-            )
-            items = None
-    return items, problems
-
-
-def check_enforced(path, out=sys.stdout):
-    """One ENFORCED, with no duplicate entries (a plain list of strings)."""
-    source = Path(path).read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    nodes = enforced_assignments(tree)
-    if not nodes:
-        print("%s: no ENFORCED list found" % path, file=out)
-        return 1
-    problems = 0
-    if len(nodes) > 1:
-        # Python runs the last assignment, so the rollback check would read a
-        # list that never runs while the effective one went unchecked. Same
-        # shape as a check anchored on a label another change renamed.
-        print(
-            "%s: ENFORCED is assigned %d times (lines %s); Python runs the last "
-            "one, so the check would read a list that does not run"
-            % (path, len(nodes), ", ".join(str(n.lineno) for n in nodes)),
-            file=out,
-        )
-        problems += 1
-    items, unreadable = effective_enforced(tree)
-    for problem in unreadable:
-        print("%s: %s" % (path, problem), file=out)
-    problems += len(unreadable)
-    if items is None:
-        if not unreadable:
-            print("%s: ENFORCED is not a literal list of strings" % path, file=out)
-            problems += 1
-        return problems
-    for entry, indexes in sorted(duplicates(items).items()):
-        print(
-            "%s:%d: ENFORCED lists %s twice (entries %s)"
-            % (path, nodes[-1].lineno, entry, ", ".join(str(i + 1) for i in indexes)),
-            file=out,
-        )
-        problems += 1
-    return problems
-
-
-def rollback_reverse_issues(on_disk, enforced, base_enforced):
-    """Compare the rollback list against the base branch.
-
-    Returns (problems, stats). A problem is a dropped enforcement or an ENFORCED
-    entry with no rollback file on disk. Adding a rollback without enforcing it
-    is not a problem here; it shows up in stats.
-    """
-    problems = []
-    for stem in sorted(base_enforced - enforced):
-        problems.append(
-            "%s was enforced on the base branch and is not enforced here - a "
-            "rollback that nothing checks is how 749 shipped a rollback that "
-            "left a cron job pointing at a dropped function" % stem
-        )
-    for stem in sorted(enforced - on_disk):
-        problems.append("ENFORCED names %s but there is no rollback file for it" % stem)
-    stats = {
-        "on_disk": len(on_disk),
-        "enforced": len(on_disk & enforced),
-        "unenforced": len(on_disk - enforced),
-        "base_enforced": len(base_enforced),
-    }
-    return problems, stats
-
-
-def check_rollback_reverse(rollback_dir, enforced_path, base_ref, out=sys.stdout):
-    enforced = enforced_stems(enforced_path, out=out)
-    if enforced is None:
-        return 1
-    on_disk = {
-        p.name[: -len("_rollback.sql")]
-        for p in Path(rollback_dir).glob("*_rollback.sql")
-    }
-    base_enforced = enforced_stems_from_git(base_ref, enforced_path, out=out)
-    problems = []
-    if base_enforced is None:
-        # Skipping the dropped-line check and printing ok is the shape this
-        # guard exists to end: a check that could not run must not report that
-        # it passed.
-        problems.append(
-            "could not read %s from %s, so the dropped-line check could not run "
-            "- fetch the base branch (actions/checkout with fetch-depth: 0) or "
-            "pass the PR's own --base-ref" % (enforced_path, base_ref)
-        )
-        base_enforced = set()
-    reverse_problems, stats = rollback_reverse_issues(on_disk, enforced, base_enforced)
-    problems.extend(reverse_problems)
-    for problem in problems:
-        print("rollback list: %s" % problem, file=out)
-    print(
-        "rollback list: %d rollback(s) on disk, %d enforced, %d enforced by nothing "
-        "(base %s enforced %d)"
-        % (stats["on_disk"], stats["enforced"], stats["unenforced"], base_ref,
-           stats["base_enforced"]),
-        file=out,
-    )
-    return len(problems)
-
-
-def enforced_stems_from_git(base_ref, path, out=sys.stdout):
-    """ENFORCED as it stands on base_ref, or None when the ref is not available."""
-    try:
-        source = subprocess.run(
-            ["git", "show", "%s:%s" % (base_ref, path)],
-            capture_output=True, text=True, check=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return None
-    if not enforced_assignments(tree):
-        return None
-    items, problems = effective_enforced(tree)
-    return None if problems or items is None else set(items)
-
-
-def enforced_stems(path, out=sys.stdout):
-    """Return the set of stems in ENFORCED, or None if the list cannot be read."""
-    if not Path(path).exists():
-        print("%s: no ENFORCED list found" % path, file=out)
-        return None
-    tree = ast.parse(Path(path).read_text(encoding="utf-8"))
-    if not enforced_assignments(tree):
-        print("%s: no ENFORCED list found" % path, file=out)
-        return None
-    items, problems = effective_enforced(tree)
-    for problem in problems:
-        print("%s: %s" % (path, problem), file=out)
-    if problems or items is None:
-        return None
-    return set(items)
-
-
-def run(workflow_dir=".github/workflows", enforced="tool/check_rollback_coverage.py",
-        rollback_dir="supabase/rollback", base_ref="origin/master",
-        out=sys.stdout):
+def run(workflow_dir=".github/workflows", out=sys.stdout):
     problems = 0
     files = sorted(Path(workflow_dir).glob("*.yml")) + sorted(
         Path(workflow_dir).glob("*.yaml")
     )
-    for path in files:
-        problems += check_workflow(path, out=out)
-    if Path(enforced).exists():
-        problems += check_enforced(enforced, out=out)
-    if Path(rollback_dir).exists():
-        problems += check_rollback_reverse(rollback_dir, enforced, base_ref, out=out)
-    else:
-        # Skipping the check and printing ok is the shape this guard exists to
-        # end, and a missing directory is exactly what a bad checkout looks like.
+    if not files:
         print(
-            "%s: the rollback directory is missing, so the rollback checks did "
-            "not run. That is not a pass - check the checkout." % rollback_dir,
+            "ci list guard: no workflow file was found under %s, so nothing was "
+            "checked. An empty input is not a pass." % workflow_dir,
             file=out,
         )
-        problems += 1
+        return 1
+    for path in files:
+        problems += check_workflow(path, out=out)
     if problems:
         print(
             "\nA list several people fold into by hand drifts: the same line gets "
@@ -505,92 +278,7 @@ def self_test():
             failures += 1
         print("self-test %s: %s (expected %d, got %d)"
               % ("ok" if got == expected else "FAIL", label, expected, got))
-    # ENFORCED: a literal list, a duplicate in it, and a missing list.
-    enforced_cases = [
-        ("clean ENFORCED", 'ENFORCED = [\n    "a",\n    "b",\n]\n', 0),
-        ("duplicate ENFORCED", 'ENFORCED = [\n    "a",\n    "a",\n]\n', 1),
-        ("missing ENFORCED", 'OTHER = []\n', 1),
-        # Python runs the last assignment. A second ENFORCED is a problem in its
-        # own right: the rollback check would read the list that does not run.
-        ("ENFORCED assigned twice",
-         'ENFORCED = [\n    "a",\n]\nENFORCED = [\n    "b",\n    "b",\n]\n', 2),
-        # Python builds one list from the assignment and every +=. The coverage
-        # check imports the module and enforces that list; a reader that stopped
-        # at the assignment would compare a shorter list and call the difference
-        # a dropped enforcement.
-        ("ENFORCED extended with += is one list",
-         'ENFORCED = [\n    "a",\n]\nENFORCED += [\n    "b",\n    "b",\n]\n', 1),
-        ("ENFORCED changed by a method call cannot be read",
-         'ENFORCED = ["a"]\nENFORCED.append("b")\n', 1),
-    ]
-    for label, source, expected in enforced_cases:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "tool.py"
-            path.write_text(source, encoding="utf-8")
-            got = check_enforced(path, out=open("/dev/null", "w"))
-        if got != expected:
-            failures += 1
-        print("self-test %s: %s (expected %d, got %d)"
-              % ("ok" if got == expected else "FAIL", label, expected, got))
-    reverse_cases = [
-        ("dropped enforcement", {"a"}, {"a", "b"}, {"a", "b"}, 1),
-        ("new rollback not enforced is allowed", {"a", "b"}, {"a"}, {"a"}, 0),
-        ("enforced entry with no rollback file", {"a"}, {"a", "b"}, {"a"}, 1),
-        ("unchanged", {"a", "b"}, {"a", "b"}, {"a", "b"}, 0),
-        ("newly enforced is fine", {"a", "b"}, {"a", "b"}, {"a"}, 0),
-    ]
-    for label, on_disk, enforced, base_enforced, expected in reverse_cases:
-        problems, _stats = rollback_reverse_issues(on_disk, enforced, base_enforced)
-        got = len(problems)
-        if got != expected:
-            failures += 1
-        print("self-test %s: %s (expected %d, got %d)"
-              % ("ok" if got == expected else "FAIL", label, expected, got))
-    # The effective ENFORCED is the last assignment, because that is the one
-    # Python runs. Reading the first one silently checks a different list.
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "tool.py"
-        path.write_text('ENFORCED = ["a"]\nENFORCED = ["b"]\n', encoding="utf-8")
-        got = enforced_stems(path, out=open("/dev/null", "w"))
-    ok = got == {"b"}
-    if not ok:
-        failures += 1
-    print("self-test %s: the effective ENFORCED is the last assignment (got %r)"
-          % ("ok" if ok else "FAIL", got))
-    # The effective list is what the coverage check enforces, so += entries are
-    # part of it - and a change that cannot be read must return None, not a
-    # short list.
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "tool.py"
-        path.write_text('ENFORCED = ["a"]\nENFORCED += ["b"]\n', encoding="utf-8")
-        got = enforced_stems(path, out=open("/dev/null", "w"))
-        unreadable = Path(tmp) / "other.py"
-        unreadable.write_text('ENFORCED = ["a"]\nENFORCED.append("b")\n', encoding="utf-8")
-        got_unreadable = enforced_stems(unreadable, out=open("/dev/null", "w"))
-    ok = got == {"a", "b"} and got_unreadable is None
-    if not ok:
-        failures += 1
-    print("self-test %s: += is part of the effective list, an unreadable change is not a short list (got %r, %r)"
-          % ("ok" if ok else "FAIL", got, got_unreadable))
-    # A base ref that cannot be read must fail the guard. Skipping the
-    # dropped-line check and reporting success is the shape this guard exists
-    # to end.
-    with tempfile.TemporaryDirectory() as tmp:
-        rollback_dir = Path(tmp) / "rollback"
-        rollback_dir.mkdir()
-        (rollback_dir / "a_rollback.sql").write_text("-- x\n", encoding="utf-8")
-        enforced_path = Path(tmp) / "cov.py"
-        enforced_path.write_text('ENFORCED = ["a"]\n', encoding="utf-8")
-        got = check_rollback_reverse(
-            rollback_dir, enforced_path, "refs/heads/does-not-exist",
-            out=open("/dev/null", "w"),
-        )
-    ok = got >= 1
-    if not ok:
-        failures += 1
-    print("self-test %s: an unreadable base ref fails instead of skipping (got %d)"
-          % ("ok" if ok else "FAIL", got))
-    total = len(cases) + len(enforced_cases) + len(reverse_cases) + 3
+    total = len(cases)
     if failures:
         print("self-test: %d of %d cases wrong" % (failures, total))
         return 1
@@ -601,14 +289,11 @@ def self_test():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workflow-dir", default=".github/workflows")
-    parser.add_argument("--enforced", default="tool/check_rollback_coverage.py")
-    parser.add_argument("--rollback-dir", default="supabase/rollback")
-    parser.add_argument("--base-ref", default="origin/master")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
-    return run(args.workflow_dir, args.enforced, args.rollback_dir, args.base_ref)
+    return run(args.workflow_dir)
 
 
 if __name__ == "__main__":

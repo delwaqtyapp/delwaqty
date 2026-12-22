@@ -10,6 +10,11 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 
 import '../../../../../helpers/golden_harness.dart';
 
+// Money strings in this file follow the owner's rule of 17:21 and his choice
+// of per amount over uniform decimals at 17:25: a whole amount prints with no
+// decimal point, an amount with any fraction prints exactly two. The goldens
+// were regenerated when the formatter stopped padding whole amounts.
+
 /// 721 (R4-09): the category chip row on the restaurant menu page had no golden
 /// at all, so nothing rendered proved it paints. These goldens do: the row with
 /// the All chip plus two categories, and the selected state reached by tapping

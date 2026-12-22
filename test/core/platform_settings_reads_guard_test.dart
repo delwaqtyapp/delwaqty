@@ -33,7 +33,11 @@ void main() {
 
   test('non-admin reads use the public view', () {
     for (final p in [
-      'lib/data/repositories/auth_repository_impl.dart',
+      // auth_repository_impl.dart is not listed: signup no longer reads
+      // platform config at all (the profile row and its verification
+      // status are trigger-owned since 475/797, and the redundant
+      // post-signup upsert that read require_provider_documents is gone).
+      // The first test above still forbids it reading the base table.
       'lib/features/_shared/auth/presentation/auth_provider.dart',
       'lib/features/customer/home/domain/discovery_distance.dart',
     ]) {

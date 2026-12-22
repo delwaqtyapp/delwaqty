@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Known-answer test for tool/shape_dump.py's reloptions handling.
+
+Why this exists: a shape dump that omits reloptions cannot answer "does RLS
+apply to this view". `public.deliveries` is security_invoker=true in production,
+but the dump written before this change carried no reloptions at all, so a grep
+for security_invoker came back empty and that empty grep was read as "no view is
+security_invoker" - an absence in the instrument reported as an absence in the
+subject. The fix is one row per relation in the dump; this test is the thing
+that notices when it goes away again.
+
+No database and no network: a fake transport answers the catalog queries with
+rows chosen here, so the expected output is known before it is produced.
+
+  python3 tool/test_shape_dump.py
+"""
+import importlib.util
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def _shape_dump():
+    spec = importlib.util.spec_from_file_location("shape_dump", HERE / "shape_dump.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class FakeTransport:
+    """Answers the dump's catalog reads from fixed rows."""
+
+    target = "project:test"
+
+    def __init__(self):
+        self.seen = []
+
+    def read_only_rows(self, sql, *params):
+        self.seen.append(sql)
+        if "current_database" in sql:
+            return [("testdb", "127.0.0.1", "tester")]
+        if "pg_enum" in sql or "typtype = 'd'" in sql:
+            return []
+        if "pg_get_viewdef" in sql:
+            if "reloptions" not in sql:
+                # The pre-fix query: two columns. Answering it with the old shape
+                # is what lets this test fail on the assertion rather than on an
+                # unpacking error, so the negative control reports why.
+                return [("deliveries", " SELECT r.id,\n    r.fare\n   FROM rides r;"),
+                        ("v_plain", " SELECT 1 AS one;")]
+            return [
+                ("deliveries",
+                 " SELECT r.id,\n    r.fare\n   FROM rides r;",
+                 "security_invoker=true"),
+                ("v_plain",
+                 " SELECT 1 AS one;",
+                 ""),
+            ]
+        if "pg_attribute" in sql:
+            return [("rides", "id", "uuid", True, "", None)]
+        if "relrowsecurity" in sql:
+            return [("rides", True, False)]
+        if "aclexplode" in sql:
+            return [
+                ("rides", "authenticated", "SELECT", False),
+                ("deliveries", "authenticated", "SELECT", False),
+                ("deliveries", "authenticated", "UPDATE", False),
+                ("deliveries", "service_role", "UPDATE", False),
+            ]
+        if "relacl::text" in sql:
+            return [
+                ("rides", "r", "{postgres=arwdDxt/postgres,authenticated=r/postgres}"),
+                ("deliveries", "v", "{postgres=arwdDxt/postgres,authenticated=r*w/postgres,service_role=w/postgres}"),
+                ("v_plain", "v", ""),
+            ]
+        if "reloptions" in sql:
+            return [("rides", "fillfactor=70, autovacuum_enabled=false"),
+                    ("deliveries", "security_invoker=true"),
+                    ("v_plain", "")]
+        # constraints, indexes, policies, extensions, triggers, functions
+        return []
+
+
+def main():
+    shape_dump = _shape_dump()
+    transport = FakeTransport()
+    with tempfile.TemporaryDirectory() as tmp:
+        out = str(Path(tmp) / "shape.sql")
+        rc = shape_dump.dump(transport, "public", ["rides"], ["deliveries", "v_plain"],
+                             [], out, with_rows=False)
+        assert rc == 0, "dump returned %r" % (rc,)
+        text = Path(out).read_text(encoding="utf-8")
+
+    failures = []
+
+    def want(needle, why):
+        if needle not in text:
+            failures.append("%s\n    wanted: %s" % (why, needle))
+
+    def want_not(needle, why):
+        if needle in text:
+            failures.append("%s\n    did not want: %s" % (why, needle))
+
+    want('CREATE VIEW "public"."deliveries" WITH (security_invoker=true) AS',
+         "a view's reloptions must reach the CREATE VIEW")
+    want('CREATE VIEW "public"."v_plain" AS',
+         "a view with no reloptions keeps the bare CREATE VIEW")
+    want_not('CREATE VIEW "public"."v_plain" WITH ()',
+              "an empty reloptions list must not emit WITH ()")
+    want('ALTER TABLE "public"."rides" SET (fillfactor=70, autovacuum_enabled=false);',
+         "a table's reloptions must reach the dump")
+    if not any("array_to_string(c.reloptions" in sql for sql in transport.seen):
+        failures.append("the reloptions query must be one of the reads the dump makes")
+
+    # The ACL: every grant, including the one a later migration revoked.
+    want('GRANT SELECT ON TABLE "public"."deliveries" TO "authenticated";',
+         "authenticated's SELECT on the view must be in the dump")
+    want('GRANT UPDATE ON TABLE "public"."deliveries" TO "authenticated";',
+         "the UPDATE 966 revoked must still be in the dump - that is how the gap shows")
+    want('GRANT UPDATE ON TABLE "public"."deliveries" TO "service_role";',
+         "every grantee must be emitted, not only authenticated")
+    want("-- ACL public.deliveries (view): authenticated=SELECT,UPDATE; service_role=UPDATE",
+         "the one-line ACL summary must name what each role holds")
+    want("-- ACL public.v_plain (view): no explicit grants",
+         "a relation with a NULL acl must say so instead of staying silent")
+    want_not('GRANT SELECT ON TABLE "public"."rides" TO "anon";',
+              "a role with no grant must not be granted one")
+    if not any("aclexplode" in sql for sql in transport.seen):
+        failures.append("the ACL must be read with aclexplode, not assembled by hand")
+
+    if failures:
+        print("FAIL")
+        for failure in failures:
+            print("  - " + failure)
+        return 1
+
+    print("ok: reloptions and ACLs carried for tables and views "
+          "(%d catalog reads; view WITH clause, ALTER TABLE SET, every GRANT and the "
+          "per-relation ACL summary all present)" % len(transport.seen))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

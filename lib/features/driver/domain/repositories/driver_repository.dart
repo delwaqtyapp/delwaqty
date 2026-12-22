@@ -4,6 +4,7 @@ import 'package:delwaqty/features/driver/domain/entities/vehicle.dart';
 import 'package:delwaqty/features/driver/domain/entities/driver_document.dart';
 import 'package:delwaqty/features/driver/domain/entities/wallet_detail.dart';
 import 'package:delwaqty/features/driver/domain/entities/driver_performance.dart';
+import 'package:delwaqty/features/driver/domain/entities/driver_wallet_summary.dart';
 
 abstract interface class DriverRepository {
   Future<DriverProfile?> getProfile(String userId);
@@ -84,4 +85,5 @@ abstract interface class DriverRepository {
 
   // M6: Performance
   Future<DriverPerformance> getPerformance(String driverId);
+  Future<DriverWalletSummary> getWalletSummary(String driverId);
 }

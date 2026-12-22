@@ -99,6 +99,18 @@ namespace Delwaqty.Pos.Wpf
             sale.Close();
             _localDb.CommitSale(OutboxPayloads.Sale(sale), sale, "tour-shift-1");
             RefreshShiftSales();
+
+            // A filled cart on the selling tab: the screenshot must show
+            // name/qty/price/total per row, not totals alone (defect 2 —
+            // the columns bind to SaleLine properties, and an empty-cart
+            // tour could never prove it).
+            var cartSugar = new SaleLine { ProductId = "tour-sugar", Name = "سكر ١ كجم", Qty = 2, UnitPrice = 30m };
+            var cartTea = new SaleLine { ProductId = "tour-tea", Name = "شاي ١٠٠ فتلة", Qty = 1, UnitPrice = 55m };
+            _sale.AddLine(cartSugar);
+            _cart.Add(cartSugar);
+            _sale.AddLine(cartTea);
+            _cart.Add(cartTea);
+            RefreshTotal();
         }
 
         private void TourTick()
@@ -170,7 +182,9 @@ namespace Delwaqty.Pos.Wpf
             }
             else if (dialog == "addproduct")
             {
-                w = new AddProductDialog(new ProductCreator(_sync, _state.MerchantId), _products) { Owner = this };
+                var tourCreator = new ProductCreator(_sync, _state.MerchantId);
+                tourCreator.PharmacyLicensedProvider = PharmacyLicensedNow;
+                w = new AddProductDialog(tourCreator, _products) { Owner = this };
             }
             else if (dialog == "auth") { var a = AuthWindow.ForTour(false); a.Owner = this; w = a; }
             else if (dialog == "signup") { var su = AuthWindow.ForTour(true); su.Owner = this; w = su; }

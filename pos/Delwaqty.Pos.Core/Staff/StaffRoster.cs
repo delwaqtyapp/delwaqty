@@ -51,6 +51,18 @@ namespace Delwaqty.Pos.Core.Staff
             return null;
         }
 
+        /// <summary>The person behind a username, for the offline sign-in path: the same
+        /// identifier the online login takes. Case-insensitive because a till types what a
+        /// person remembers, not what the roster stored.</summary>
+        public StaffMember FindByUsername(string username)
+        {
+            if (string.IsNullOrWhiteSpace(username)) return null;
+            var wanted = username.Trim();
+            foreach (var m in Members)
+                if (string.Equals(m.Username, wanted, StringComparison.OrdinalIgnoreCase)) return m;
+            return null;
+        }
+
         public List<StaffMember> SignInCandidates()
         {
             var list = new List<StaffMember>();

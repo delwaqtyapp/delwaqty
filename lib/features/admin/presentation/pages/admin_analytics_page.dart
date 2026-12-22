@@ -118,6 +118,7 @@ class _RevenueOverviewSection extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           child: ReadableFitText(
+                            atomic: true,
                             '${l10n.currencySymbol} ${metrics.totalRevenue.toStringAsFixed(2)}',
                             textAlign: TextAlign.center,
                             style: AppTextStyles.titleMedium.copyWith(

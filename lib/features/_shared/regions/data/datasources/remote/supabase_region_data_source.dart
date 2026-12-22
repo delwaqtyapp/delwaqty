@@ -148,11 +148,22 @@ class SupabaseRegionDataSource implements RegionDataSource {
     required RegionPreferenceSource source,
   }) async {
     try {
-      await _client.from('user_region_preferences').upsert({
-        'user_id': userId,
-        'region_id': regionId,
-        'source': source.code,
-      }, onConflict: 'user_id');
+      // 971: a member no longer writes user_region_preferences directly. The
+      // table is read as an authority fact by the money exits, so the server
+      // decides which sources a member may write: 'manual' or 'detected' only.
+      // 'verified' is an admin assertion and the RPC refuses it.
+      final res = await _client.rpc(
+        'set_my_region',
+        params: {'p_region_id': regionId, 'p_source': source.code},
+      );
+      if (res is Map && res['ok'] != true) {
+        throw RegionException(
+          'Failed to save user region: ${res['code']}',
+          code: res['code'] as String?,
+        );
+      }
+    } on RegionException {
+      rethrow;
     } catch (e) {
       throw RegionException('Failed to save user region: $e');
     }

@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Delwaqty.Pos.Core.Sales;
 using Delwaqty.Pos.Core.Sync;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -55,7 +56,7 @@ namespace Delwaqty.Pos.Wpf
                         : HasProof ? "صورة مرفقة · بلا مرجع"
                         : "بلا إثبات";
                     return ReceiptBuilder.MethodLabel(Payment.Method) + "  " +
-                        Payment.Amount.ToString("0.##") + "  ·  " + state;
+                        MoneyText.Money(Payment.Amount) + "  ·  " + state;
                 }
             }
         }

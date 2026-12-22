@@ -17,6 +17,8 @@ import 'package:delwaqty/shared/widgets/app_snackbar.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 
 class WalletTopUpPage extends ConsumerStatefulWidget {
   const WalletTopUpPage({super.key});
@@ -97,13 +99,16 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
       return;
     }
 
-    final amount = double.tryParse(_amountController.text);
-    if (amount == null || amount <= 0) {
+    // parseMoneyAmount refuses empty, non-numeric and non-finite
+    // spellings (NaN, Infinity), zero and negatives with null, so
+    // nothing invalid reaches the dialog or the RPC (#1342).
+    final amount = parseMoneyAmount(_amountController.text);
+    if (amount == null || !amount.isFinite || amount <= 0) {
       AppSnackbar.info(context, message: l10n.enterValidAmount);
       return;
     }
 
-    final amountStr = amount.toStringAsFixed(0);
+    final amountStr = formatGroupedMoney(amount);
     final confirmed = await showDialog<bool>(
       context: context,
       barrierColor: kGlassBarrierColor,
@@ -183,7 +188,7 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
               return ChoiceChip(
                 label: Text(
                   l10n.amountWithCurrency(
-                    amount.toStringAsFixed(0),
+                    formatMoney(amount),
                     l10n.currencySymbol,
                   ),
                 ),

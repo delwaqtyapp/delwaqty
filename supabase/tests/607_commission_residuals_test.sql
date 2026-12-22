@@ -48,6 +48,9 @@ BEGIN
     (m3,mh, '607-C','grocery'), (m4,mn, '607-D','grocery');
   INSERT INTO public.cashier_licenses(merchant_id,license_key,plan,status,grace_days)
     VALUES (m1, '607-K1','trial','active',7);
+  -- 1115: a sale resolves to a shift; this file is about commissions, not shifts.
+  INSERT INTO public.pos_shifts(merchant_id, opened_by, opened_at, opening_float)
+    VALUES (m1, mo, now() - interval '1 hour', 0);
   -- No matching rule for our fixtures: deactivate the seeded defaults in-transaction.
   UPDATE public.commission_rules SET is_active = false
    WHERE entity_type = 'account_type' AND entity_key IN ('merchant','driver','provider');

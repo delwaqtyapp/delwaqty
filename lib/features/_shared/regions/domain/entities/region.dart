@@ -82,8 +82,14 @@ abstract class UserRegionPreference with _$UserRegionPreference {
 }
 
 class RegionException implements Exception {
-  const RegionException(this.message);
+  const RegionException(this.message, {this.code});
   final String message;
+
+  /// The server's refusal code when the failure came from an RPC that answered
+  /// one, e.g. 'REGION_INVALID' or 'SOURCE_NOT_ALLOWED'. Null for transport and
+  /// parsing failures. The caller decides what a member is shown; the code is
+  /// kept so the two cases do not have to be recovered from the message.
+  final String? code;
 
   @override
   String toString() => 'RegionException: $message';

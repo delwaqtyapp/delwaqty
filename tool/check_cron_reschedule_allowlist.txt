@@ -1,0 +1,17 @@
+# Cron reschedule guard allowlist.
+#
+# Each line is `supabase/migrations/<file>:<sha1 of the normalised unschedule
+# statement>` then a tab and the reason. A hit is cleared by content, not by line
+# number, so adding a line above an audited statement does not break the entry.
+# One entry clears one occurrence in that file: a copy of an audited statement in
+# another file is still reported. Editing an audited statement fails the guard
+# until the entry is re-audited.
+#
+# The four below are the whole population of the pattern at 2026-12-06. They are
+# applied migrations and stay as they are; the guard is for new files. Each one
+# gives its cron job a new jobid with an empty run history on every re-apply,
+# which is how jobid 159 came to look healthy and never run.
+supabase/migrations/521_order_chats.sql:766dfddb0edc85688e0936cec1a7e5f3be2f6128	2026-12-06 audit: existing applied migration, do not rewrite it
+supabase/migrations/525_area_admin.sql:d8f84c3684534a2909ea0dbbfdc2d5c292d54101	2026-12-06 audit: existing applied migration, do not rewrite it
+supabase/migrations/530_settlement_sweep_cron.sql:7c12c9d995ca2bb253435bab9245e62deecb6967	2026-12-06 audit: existing applied migration, do not rewrite it
+supabase/migrations/749_settlement_fix.sql:e4343a609e51ff0ea9bd9fbedddadef7c44b94e2	2026-12-06 audit: existing applied migration, do not rewrite it

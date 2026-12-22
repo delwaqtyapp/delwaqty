@@ -12,7 +12,12 @@ INSERT INTO public.regions(id,code,type,name_ar,name_en)
 SELECT region_a,'ZZ408A','city','408A','zz408A' FROM t408 UNION ALL SELECT region_b,'ZZ408B','city','408B','zz408B' FROM t408;
 INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) SELECT admin_id,owner_id,true FROM t408;
 INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) SELECT admin_id,region_a,'self' FROM t408;
-INSERT INTO public.user_region_preferences(user_id,region_id,source) SELECT customer_id,region_a,'manual' FROM t408;
+-- 971: admin_set_grace reads the AUTHORITY helper, which counts only a
+-- 'verified' row. 'manual' is the member's own choice and no longer decides
+-- which admin may touch their money. The product path that writes 'verified' is
+-- admin_assign_region_by_id (baseline:3837); the fixture writes the row
+-- directly because the test has no admin session to call it with.
+INSERT INTO public.user_region_preferences(user_id,region_id,source) SELECT customer_id,region_a,'verified' FROM t408;
 INSERT INTO public.grace_accounts(user_id,grace_limit) SELECT customer_id,7 FROM t408 UNION ALL SELECT no_region_id,9 FROM t408;
 GRANT SELECT ON t408 TO authenticated;
 SET LOCAL ROLE authenticated;

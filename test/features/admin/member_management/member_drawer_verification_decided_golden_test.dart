@@ -131,6 +131,10 @@ void main() {
         attemptStatus: 'approved',
       );
       expect(find.text('Approve'), findsNothing);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(MemberDrawer)),
+      );
+      expect(find.text(l10n.approved), findsOneWidget);
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile(
@@ -147,6 +151,27 @@ void main() {
         dark: entry.value.dark,
         attemptStatus: 'pending',
       );
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(MemberDrawer)),
+      );
+      expect(find.text(l10n.pending), findsOneWidget);
+      for (final label in [l10n.approve, l10n.reject]) {
+        final labelFinder = find.text(label);
+        expect(labelFinder, findsOneWidget);
+        final labelWidget = tester.widget<Text>(labelFinder);
+        expect(labelWidget.maxLines, 1);
+        expect(labelWidget.softWrap, isFalse);
+      }
+      for (final icon in [Icons.check_rounded, Icons.close_rounded]) {
+        final buttonFinder = find.ancestor(
+          of: find.byIcon(icon),
+          matching: find.byType(OutlinedButton),
+        );
+        expect(buttonFinder, findsOneWidget);
+        final rect = tester.getRect(buttonFinder);
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(320));
+      }
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile(

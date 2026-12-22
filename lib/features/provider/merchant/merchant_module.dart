@@ -10,10 +10,15 @@ import 'package:delwaqty/features/provider/merchant/data/datasources/remote/supa
 import 'package:delwaqty/features/provider/merchant/data/repositories/merchant_dashboard_repository_impl.dart';
 import 'package:delwaqty/features/provider/merchant/domain/repositories/merchant_dashboard_repository.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_dashboard_page.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_remittance_qr_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_orders_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/cashier_license_page.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_pharmacy_license_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_payouts_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_pos_page.dart';
+import 'package:delwaqty/features/provider/merchant/data/pos_customers_api.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_customers_page.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_customer_detail_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_products_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_inventory_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_storefront_page.dart';
@@ -81,6 +86,21 @@ class MerchantModule extends FeatureModule {
               builder: (context, state) => const MerchantPosPage(),
             ),
             GoRoute(
+              path: 'customers',
+              builder: (context, state) => const MerchantCustomersPage(),
+              routes: [
+                GoRoute(
+                  path: ':id',
+                  builder: (context, state) => MerchantCustomerDetailPage(
+                    customerId: state.pathParameters['id']!,
+                    initial: state.extra is PosCustomer
+                        ? state.extra! as PosCustomer
+                        : null,
+                  ),
+                ),
+              ],
+            ),
+            GoRoute(
               path: 'direct-methods',
               builder: (context, state) => MerchantDirectMethodsPage(
                 merchantId: state.uri.queryParameters['merchantId'],
@@ -103,6 +123,10 @@ class MerchantModule extends FeatureModule {
             GoRoute(
               path: 'cashier-license',
               builder: (context, state) => const MerchantCashierLicensePage(),
+            ),
+            GoRoute(
+              path: 'pharmacy-license',
+              builder: (context, state) => const MerchantPharmacyLicensePage(),
             ),
             GoRoute(
               path: 'storefront',
@@ -175,6 +199,12 @@ class MerchantModule extends FeatureModule {
       onTap: (ctx, _) => ctx.push('/merchant-dashboard/branches'),
     ),
     DrawerEntry(
+      id: 'merchant-remittance-qr',
+      label: (ctx) => AppLocalizations.of(ctx).remittanceMerchantTitle,
+      icon: Icons.qr_code_2_rounded,
+      onTap: (ctx, _) => ctx.push('/merchant-remittance-qr'),
+    ),
+    DrawerEntry(
       id: 'provider-availability',
       label: (ctx) => AppLocalizations.of(ctx).availability,
       icon: Icons.schedule_outlined,
@@ -213,6 +243,10 @@ class MerchantModule extends FeatureModule {
 
   @override
   List<RouteBase> get standaloneRoutes => [
+    GoRoute(
+      path: '/merchant-remittance-qr',
+      builder: (context, state) => const MerchantRemittanceQrPage(),
+    ),
     GoRoute(
       path: '/provider-availability',
       builder: (context, state) => const ProviderAvailabilityPage(),

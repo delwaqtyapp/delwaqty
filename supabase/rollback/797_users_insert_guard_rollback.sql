@@ -97,6 +97,27 @@ begin
   return NEW;
 end;
 $fn$;
+-- search_path sweep: the restore above sets search_path without pg_temp, and a pg_temp
+-- that is not listed is searched FIRST, so 'public' alone is the vulnerable form, not the
+-- hardened one. Listing it explicitly is what 550/549/840 do; this line keeps the rollback
+-- from quietly undoing them.
+ALTER FUNCTION public.users_guard_account_fields() SET search_path TO public, pg_temp;
+
+DO $search_path_sweep$
+BEGIN
+  IF to_regprocedure('public.users_guard_account_fields()') IS NULL THEN
+    RAISE EXCEPTION 'search_path sweep: public.users_guard_account_fields() is not in the database after the restore above';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p CROSS JOIN LATERAL unnest(p.proconfig) AS c
+     WHERE p.oid = to_regprocedure('public.users_guard_account_fields()')
+       AND c ILIKE 'search_path=%pg_temp%'
+  ) THEN
+    RAISE EXCEPTION 'search_path sweep: public.users_guard_account_fields() restored with search_path that does not list pg_temp';
+  END IF;
+END
+$search_path_sweep$;
+
 
 CREATE TRIGGER users_guard_account_fields
   BEFORE UPDATE ON public.users

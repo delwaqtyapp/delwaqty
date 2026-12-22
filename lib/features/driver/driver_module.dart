@@ -14,6 +14,7 @@ import 'package:delwaqty/features/driver/data/datasources/remote/supabase_driver
 import 'package:delwaqty/features/driver/data/repositories/driver_repository_impl.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/driver/presentation/pages/driver_dashboard_page.dart';
+import 'package:delwaqty/features/driver/presentation/pages/captain_remittance_qr_page.dart';
 import 'package:delwaqty/features/driver/presentation/pages/driver_earnings_page.dart';
 import 'package:delwaqty/features/driver/presentation/pages/driver_onboarding_page.dart';
 import 'package:delwaqty/features/driver/presentation/pages/vehicle_management_page.dart';
@@ -123,6 +124,12 @@ class DriverModule extends FeatureModule {
       onTap: (ctx, _) => ctx.push('/driver/financial-center'),
     ),
     DrawerEntry(
+      id: 'driver-remittance-qr',
+      label: (ctx) => AppLocalizations.of(ctx).remittanceQrTitle,
+      icon: Icons.qr_code_scanner_rounded,
+      onTap: (ctx, _) => ctx.push('/driver/remittance-qr'),
+    ),
+    DrawerEntry(
       id: 'driver-access',
       label: (ctx) => AppLocalizations.of(ctx).deliveryAccess,
       icon: Icons.shield_outlined,
@@ -153,6 +160,10 @@ class DriverModule extends FeatureModule {
     GoRoute(
       path: '/driver/onboarding/:userId',
       builder: (context, state) => const DriverOnboardingPage(),
+    ),
+    GoRoute(
+      path: '/driver/remittance-qr',
+      builder: (context, state) => const CaptainRemittanceQrPage(),
     ),
     GoRoute(
       path: '/driver/earnings',

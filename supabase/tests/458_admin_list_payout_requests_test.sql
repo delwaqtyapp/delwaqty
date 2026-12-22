@@ -1,4 +1,8 @@
--- 458 pgTAP: admin payout list is country-admin only.
+-- 458 pgTAP: the payout queue refuses a customer.
+-- The rule this file was written for - country-admin only - moved on 2026-12-07
+-- to owner-only (migration 1022), which is where that is now asserted. What
+-- this case still pins on its own is that a non-admin cannot read the queue at
+-- all, which is true under both rules and would stay true if the gate widened.
 -- STAGING ONLY. Rolls everything back.
 BEGIN;
 CREATE TEMP TABLE t458 AS SELECT gen_random_uuid() AS customer_id;

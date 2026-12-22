@@ -6,6 +6,7 @@ import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_profile_data_source.dart';
 import 'package:delwaqty/core/errors/exceptions.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
+import 'package:delwaqty/core/net/read_timeout.dart';
 
 final profileRepositoryImplProvider = Provider<ProfileRepositoryImpl>((ref) {
   return ProfileRepositoryImpl(
@@ -23,8 +24,12 @@ class ProfileRepositoryImpl implements ProfileRepository {
   @override
   Future<User> getProfile(String userId) async {
     try {
-      final model = await _dataSource.getProfile(userId);
+      final model = await _dataSource
+          .getProfile(userId)
+          .withCustomerReadTimeout();
       return model.toEntity();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       _logger.e('Failed to get profile: $userId', e);
       throw ServerException(message: e.toString());

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/provider/financial/presentation/providers/financial_providers.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 class TopupRequestPage extends ConsumerStatefulWidget {
@@ -72,12 +73,35 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
 
   Future<void> _submit() async {
     final l10n = AppLocalizations.of(context);
-    final amount = double.tryParse(_amountController.text);
-    if (amount == null || amount <= 0) {
+    // parseMoneyAmount refuses empty, non-numeric and non-finite
+    // spellings (NaN, Infinity), zero and negatives with null, so
+    // nothing invalid reaches the dialog or the RPC (#1342).
+    final amount = parseMoneyAmount(_amountController.text);
+    if (amount == null || !amount.isFinite || amount <= 0) {
       ScaffoldMessenger.of(context)
           .showTrackedSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));
       return;
     }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.confirmTopUp),
+        content: Text(
+          '${formatGroupedMoney(amount)} ${l10n.currencySymbol} · ${_methodLabel(l10n, _method)}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.confirm),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     setState(() => _submitting = true);
     try {
       final repo = ref.read(providerFinancialRepositoryProvider);

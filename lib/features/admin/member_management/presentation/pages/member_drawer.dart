@@ -19,7 +19,9 @@ import 'package:delwaqty/features/admin/member_management/presentation/widgets/a
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/appointment_rights_section.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/extra_roles_section.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/permission_denials_section.dart';
+import 'package:delwaqty/features/admin/member_management/presentation/widgets/permission_reach_section.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/verified_badge_section.dart';
+import 'package:delwaqty/features/_shared/admin_registered_value_labels.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
@@ -117,6 +119,9 @@ class MemberDrawer extends ConsumerWidget {
               ),
             ),
             SliverToBoxAdapter(
+              child: PermissionReachSection(memberId: memberId),
+            ),
+            SliverToBoxAdapter(
               child: PermissionDenialsSection(memberId: memberId),
             ),
             SliverToBoxAdapter(
@@ -165,25 +170,30 @@ class _DrawerHeader extends StatelessWidget {
     final accountStatus = basic['account_status'] as String? ?? 'active';
     final verificationStatus =
         basic['verification_status'] as String? ?? 'unverified';
+    final roleLabel = AdminRegisteredValueLabels.label(
+      AdminRegisteredValueLabels.userRoles(l10n),
+      role,
+    );
+    final verificationStatusLabel =
+        AdminRegisteredValueLabels.userVerificationStatusLabel(
+          l10n,
+          verificationStatus,
+        );
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accountBadgeColors = _accountStatusBadgeColors(
+      accountStatus,
+      dark: isDark,
+    );
+    final verificationBadgeColors = _userVerificationBadgeColors(
+      verificationStatus,
+      dark: isDark,
+    );
+    final statusColor = accountBadgeColors.foreground;
+    final badgeRowHeight = MediaQuery.textScalerOf(context).scale(11) * 1.4 + 6;
     final avatarUrl = basic['avatar_url'] as String?;
     final isOnline = basic['is_online'] as bool? ?? false;
     final lastSeenAt = basic['last_seen_at'] as String?;
     final regionLabel = region['hierarchical_label'] as String?;
-
-    final statusColor = switch (accountStatus) {
-      'active' => Colors.green,
-      'restricted' => Colors.orange,
-      'suspended' => Colors.red,
-      'banned' => Colors.red.shade900,
-      _ => Colors.grey,
-    };
-
-    final verificationColor = switch (verificationStatus) {
-      'verified' => Colors.green,
-      'pending' => Colors.orange,
-      'rejected' => Colors.red,
-      _ => Colors.grey,
-    };
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -247,16 +257,76 @@ class _DrawerHeader extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              _Badge(label: role, color: cs.primary),
-              _Badge(label: accountStatus, color: statusColor),
-              _Badge(label: verificationStatus, color: verificationColor),
-              if (isOnline)
-                _Badge(label: l10n.onlineBadge, color: Colors.green),
-            ],
+          // Two badge slots, each a floor rather than a fixed height. A label
+          // that does not fit its slot at the current text scale takes a second
+          // line and the slot grows by that line; it is never ellipsized,
+          // because the cut lands on the word the chip exists to carry:
+          // "مسؤول مد…" is the same prefix for محافظة / مركز / قرية / دولة, and
+          // "الحساب فع…" no longer separates معطّل from موقوف or مقيّد. The price
+          // is that a member whose role label is long carries a header one line
+          // taller than one whose label is short, so the frames in
+          // test/features/admin/member_management/goldens pin both cases -
+          // member_drawer_longest_labels_* at 2x is the one that would have
+          // caught the ellipsis.
+          ConstrainedBox(
+            key: const ValueKey('member-drawer-badge-block'),
+            constraints: BoxConstraints(minHeight: badgeRowHeight * 2 + 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: badgeRowHeight),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: _Badge(
+                          label: roleLabel,
+                          color: cs.primaryForeground,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: _Badge(
+                          label: AdminRegisteredValueLabels.label(
+                            AdminRegisteredValueLabels.accountStatuses(l10n),
+                            accountStatus,
+                          ),
+                          color: accountBadgeColors.foreground,
+                          backgroundColor: accountBadgeColors.background,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: badgeRowHeight),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: _Badge(
+                          label: verificationStatusLabel,
+                          color: verificationBadgeColors.foreground,
+                          backgroundColor: verificationBadgeColors.background,
+                        ),
+                      ),
+                      if (isOnline) ...[
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: _Badge(
+                            label: l10n.onlineBadge,
+                            color: AppColors.statusChipSuccessTextLight,
+                            backgroundColor:
+                                AppColors.statusChipSuccessFillLight,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           if (regionLabel != null && regionLabel.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -304,26 +374,96 @@ class _DrawerHeader extends StatelessWidget {
   }
 }
 
+typedef _BadgeColors = ({Color foreground, Color background});
+
+_BadgeColors _accountStatusBadgeColors(String status, {required bool dark}) =>
+    switch (status) {
+      'active' => _statusBadgeColors(
+        textLight: AppColors.statusChipSuccessTextLight,
+        fillLight: AppColors.statusChipSuccessFillLight,
+        textDark: AppColors.statusChipSuccessTextDark,
+        fillDark: AppColors.statusChipSuccessFillDark,
+        dark: dark,
+      ),
+      'restricted' => _statusBadgeColors(
+        textLight: AppColors.statusChipWarningTextLight,
+        fillLight: AppColors.statusChipWarningFillLight,
+        textDark: AppColors.statusChipWarningTextDark,
+        fillDark: AppColors.statusChipWarningFillDark,
+        dark: dark,
+      ),
+      'suspended' || 'banned' => _statusBadgeColors(
+        textLight: AppColors.statusChipErrorTextLight,
+        fillLight: AppColors.statusChipErrorFillLight,
+        textDark: AppColors.statusChipErrorTextDark,
+        fillDark: AppColors.statusChipErrorFillDark,
+        dark: dark,
+      ),
+      _ => _statusBadgeColors(
+        textLight: AppColors.statusChipNeutralTextLight,
+        fillLight: AppColors.statusChipNeutralFillLight,
+        textDark: AppColors.statusChipNeutralTextDark,
+        fillDark: AppColors.statusChipNeutralFillDark,
+        dark: dark,
+      ),
+    };
+
+_BadgeColors _userVerificationBadgeColors(
+  String status, {
+  required bool dark,
+}) => switch (status) {
+  'approved' => _accountStatusBadgeColors('active', dark: dark),
+  'pending' => _accountStatusBadgeColors('restricted', dark: dark),
+  'rejected' => _accountStatusBadgeColors('rejected', dark: dark),
+  _ => _accountStatusBadgeColors('unverified', dark: dark),
+};
+
+_BadgeColors _statusBadgeColors({
+  required Color textLight,
+  required Color fillLight,
+  required Color textDark,
+  required Color fillDark,
+  required bool dark,
+}) => (
+  foreground: dark ? textDark : textLight,
+  background: dark ? fillDark : fillLight,
+);
+
 class _Badge extends StatelessWidget {
-  const _Badge({required this.label, required this.color});
+  const _Badge({
+    required this.label,
+    required this.color,
+    this.backgroundColor,
+  });
 
   final String label;
   final Color color;
+  final Color? backgroundColor;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontWeight: FontWeight.w600,
-          fontSize: 11,
+    return Tooltip(
+      message: label,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: backgroundColor ?? color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          label,
+          // Two lines, and the row above grows to hold them: the longest
+          // registered value in each slot does not fit one 320dp line at text
+          // scale 2, and the ellipsis cut the distinguishing word rather than a
+          // tail. softWrap stays on so the break is the label's own.
+          maxLines: 2,
+          softWrap: true,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: color,
+            fontWeight: FontWeight.w600,
+            fontSize: 11,
+          ),
         ),
       ),
     );
@@ -396,7 +536,15 @@ class _IdentitySection extends StatelessWidget {
     final tradeLicenseUrl = basic['trade_license_url'] as String?;
     final drivingLicenseUrl = basic['driving_license_url'] as String?;
     final userType = basic['user_type'] as String? ?? '-';
+    final userTypeLabel = AdminRegisteredValueLabels.label(
+      AdminRegisteredValueLabels.verificationUserTypes(l10n),
+      userType,
+    );
     final role = basic['role'] as String? ?? '-';
+    final roleLabel = AdminRegisteredValueLabels.label(
+      AdminRegisteredValueLabels.userRoles(l10n),
+      role,
+    );
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -432,8 +580,8 @@ class _IdentitySection extends StatelessWidget {
             value: dob,
             icon: Icons.cake_outlined,
           ),
-          _InfoTile(label: l10n.role, value: role),
-          _InfoTile(label: l10n.userTypeLabel, value: userType),
+          _InfoTile(label: l10n.role, value: roleLabel),
+          _InfoTile(label: l10n.userTypeLabel, value: userTypeLabel),
           _InfoTile(label: l10n.avatarUrl, value: avatarUrl),
           if (idCardUrl != null)
             _InfoTile(
@@ -471,6 +619,7 @@ class _VerificationSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
     final verificationAsync = ref.watch(memberVerificationProvider(memberId));
     final canDecideVerification =
         permissions['can_decide_verification'] as bool? ?? false;
@@ -481,7 +630,14 @@ class _VerificationSection extends ConsumerWidget {
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 16),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        leading: const Icon(Icons.verified_user_outlined, size: 20),
+        // Glyphs on a dark card take primaryForeground; cs.primary is the
+        // fill token and measured 2.96:1 here on the BUILD goldens.
+        iconColor: cs.primaryForeground,
+        leading: Icon(
+          Icons.verified_user_outlined,
+          size: 20,
+          color: cs.primaryForeground,
+        ),
         title: Text(l10n.verificationSection),
         children: [
           verificationAsync.when(
@@ -498,6 +654,10 @@ class _VerificationSection extends ConsumerWidget {
                 );
               }
               final status = attempt['status'] as String? ?? 'pending';
+              final statusLabel = AdminRegisteredValueLabels.label(
+                AdminRegisteredValueLabels.attemptVerificationStatuses(l10n),
+                status,
+              );
               final attemptsCount =
                   (attempt['attempts_count'] as num?)?.toInt() ?? 0;
               final rejectionReason = attempt['rejection_reason'] as String?;
@@ -506,7 +666,7 @@ class _VerificationSection extends ConsumerWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _InfoTile(label: l10n.status, value: status),
+                  _InfoTile(label: l10n.status, value: statusLabel),
                   _InfoTile(
                     label: l10n.attempts,
                     value: attemptsCount.toString(),
@@ -531,20 +691,60 @@ class _VerificationSection extends ConsumerWidget {
                     Row(
                       children: [
                         Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () =>
-                                _runVerificationDecision(context, ref, true),
-                            icon: const Icon(Icons.check_rounded, size: 16),
-                            label: Text(l10n.approve),
+                          child: OutlinedButton(
+                            onPressed: () => _runVerificationDecision(
+                              context,
+                              ref,
+                              true,
+                              wasRefused: status == 'rejected',
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.check_rounded, size: 16),
+                                const SizedBox(height: 4),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      l10n.approve,
+                                      maxLines: 1,
+                                      softWrap: false,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () =>
-                                _runVerificationDecision(context, ref, false),
-                            icon: const Icon(Icons.close_rounded, size: 16),
-                            label: Text(l10n.reject),
+                          child: OutlinedButton(
+                            onPressed: () => _runVerificationDecision(
+                              context,
+                              ref,
+                              false,
+                              wasRefused: status == 'rejected',
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.close_rounded, size: 16),
+                                const SizedBox(height: 4),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      l10n.reject,
+                                      maxLines: 1,
+                                      softWrap: false,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ],
@@ -567,8 +767,9 @@ class _VerificationSection extends ConsumerWidget {
   Future<void> _runVerificationDecision(
     BuildContext context,
     WidgetRef ref,
-    bool approve,
-  ) async {
+    bool approve, {
+    required bool wasRefused,
+  }) async {
     final l10n = AppLocalizations.of(context);
     final reasonController = TextEditingController();
 
@@ -581,8 +782,12 @@ class _VerificationSection extends ConsumerWidget {
         content: TextField(
           controller: reasonController,
           decoration: InputDecoration(
-            labelText: l10n.reason,
-            hintText: approve
+            labelText: approve && wasRefused
+                ? l10n.reversalReasonRequired
+                : l10n.reason,
+            hintText: approve && wasRefused
+                ? l10n.reversalReasonHint
+                : approve
                 ? l10n.approvalNote
                 : l10n.rejectionReasonRequired,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -606,9 +811,16 @@ class _VerificationSection extends ConsumerWidget {
     if (decision != 'ok' || !context.mounted) return;
 
     final reason = reasonController.text.trim();
-    if (!approve && reason.isEmpty) {
+    final reversal = approve && wasRefused;
+    if ((!approve || reversal) && reason.isEmpty) {
       ScaffoldMessenger.of(context).showTrackedSnackBar(
-        SnackBar(content: Text(l10n.rejectionReasonRequired)),
+        SnackBar(
+          content: Text(
+            reversal
+                ? l10n.reversalReasonRequired
+                : l10n.rejectionReasonRequired,
+          ),
+        ),
       );
       return;
     }
@@ -917,7 +1129,7 @@ class _OrdersSection extends ConsumerWidget {
                             title: l10n.total,
                             value: ordersCount.toString(),
                             icon: Icons.receipt_long_rounded,
-                            color: Theme.of(context).colorScheme.primary,
+                            color: context.colorScheme.primaryForeground,
                           ),
                           StatCard(
                             title: l10n.completed,
@@ -2525,6 +2737,13 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
   /// Verification Decision: approve/reject via decide_user_verification (047).
   Future<void> _decideVerification() async {
     final l10n = AppLocalizations.of(context);
+    // 1181: approving a member who is currently refused is a reversal, and a
+    // reversal has to say why. The ordinary approval of a never-refused member
+    // asks for nothing.
+    final wasRefused =
+        (widget.profile['basic']
+            as Map<String, dynamic>?)?['verification_status'] ==
+        'rejected';
 
     final result = await showDialog<({String decision, String reason})>(
       context: context,
@@ -2561,8 +2780,12 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
                   TextField(
                     controller: reasonController,
                     decoration: InputDecoration(
-                      labelText: l10n.rejectionReasonRequired,
-                      hintText: l10n.rejectionReasonHint,
+                      labelText: wasRefused && approve
+                          ? l10n.reversalReasonRequired
+                          : l10n.rejectionReasonRequired,
+                      hintText: wasRefused && approve
+                          ? l10n.reversalReasonHint
+                          : l10n.rejectionReasonHint,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -2594,9 +2817,16 @@ class _AdminActionsSectionState extends ConsumerState<_AdminActionsSection> {
     );
 
     if (result == null || !mounted) return;
-    if (result.decision == 'reject' && result.reason.isEmpty) {
+    final reversal = result.decision == 'approve' && wasRefused;
+    if ((result.decision == 'reject' || reversal) && result.reason.isEmpty) {
       ScaffoldMessenger.of(context).showTrackedSnackBar(
-        SnackBar(content: Text(l10n.rejectionReasonRequired)),
+        SnackBar(
+          content: Text(
+            reversal
+                ? l10n.reversalReasonRequired
+                : l10n.rejectionReasonRequired,
+          ),
+        ),
       );
       return;
     }
@@ -3120,6 +3350,11 @@ class MemberAdminRoleAndPermissionsSectionState
       ref.invalidate(adminsListProvider);
       ref.invalidate(adminDetailProvider(widget.memberId));
       ref.invalidate(adminPermissionsProvider(widget.memberId));
+      ref.invalidate(memberPermissionReachesProvider(widget.memberId));
+      // The reach card reads the grant rows directly, so a change made
+      // through the picker has to reach it too; otherwise it keeps the
+      // rows it cached when the drawer opened.
+      ref.invalidate(memberPermissionReachesProvider(widget.memberId));
       showAnimatedSuccessToast(
         context,
         message: '${l10n.roleUpdated}: ${_roleLabel(newRole, l10n)}',
@@ -3390,7 +3625,18 @@ class MemberAdminRoleAndPermissionsSectionState
                   ),
                   selected: selected,
                   selectedColor: const Color(0xFF5B3DF0),
+                  // The label style is merged from chipTheme.labelStyle, which
+                  // is built from AppTextStyles.labelLarge - a const style with
+                  // no family - so without this the label resolves to the engine
+                  // default and these pills render in the platform font while
+                  // everything around them is the app's. In the golden harness
+                  // that default is Ahem, so the pills came out as boxes the
+                  // first time a frame contained them.
                   labelStyle: TextStyle(
+                    fontFamily: Theme.of(context)
+                        .textTheme
+                        .labelLarge
+                        ?.fontFamily,
                     fontSize: 12,
                     color: selected ? Colors.white : cs.onSurface,
                     fontWeight: selected ? FontWeight.bold : FontWeight.w500,
@@ -3532,7 +3778,7 @@ class MemberAdminRoleAndPermissionsSectionState
                   child: Icon(
                     Icons.info_outline_rounded,
                     size: AppSpacing.d16,
-                    color: cs.primary,
+                    color: cs.primaryForeground,
                   ),
                 ),
                 const SizedBox(width: AppSpacing.d8),
@@ -3633,7 +3879,11 @@ class MemberPermissionChip extends StatelessWidget {
       fill = enabled
           ? solid
           : memberChipGrantedFill(
-              Color.lerp(solid, AppColors.memberChipDisabledGrey, 0.3)!,
+              Color.lerp(
+                solid,
+                AppColors.memberPermissionChipDisabledTint,
+                0.3,
+              )!,
             );
       labelColor = Colors.white;
       side = enabled

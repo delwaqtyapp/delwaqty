@@ -91,19 +91,28 @@ BEGIN
  dropoff_code:=a->>'code';
  IF length(dropoff_code) IS DISTINCT FROM 6 THEN RAISE EXCEPTION 'customer dropoff code missing: %',a; END IF;
  PERFORM set_config('request.jwt.claim.sub',u::text,true);
- FOR i IN 1..5 LOOP
-   a:=public.start_trip(r,d,'invalid');
-   IF a->>'success' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'bad pickup code accepted'; END IF;
- END LOOP;
+ -- 1379: the OTP pickup of a merchant order is refused at every merchant
+ -- shop, wrong code or right one: the merchant app scans the captain's QR.
+ a:=public.start_trip(r,d,'invalid');
+ IF a->>'success' IS DISTINCT FROM 'false' OR a->>'reason' IS DISTINCT FROM 'USE_CASHIER_QR_SCAN' THEN
+   RAISE EXCEPTION 'bad pickup code not sent to the QR scan: %',a;
+ END IF;
  a:=public.start_trip(r,d,pickup_code);
- IF a->>'success' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'locked pickup code accepted'; END IF;
+ IF a->>'success' IS DISTINCT FROM 'false' OR a->>'reason' IS DISTINCT FROM 'USE_CASHIER_QR_SCAN' THEN
+   RAISE EXCEPTION 'merchant OTP pickup not refused: %',a;
+ END IF;
  PERFORM set_config('role','none',true);
  IF NOT EXISTS(SELECT 1 FROM rides WHERE id=r AND pickup_otp IS NULL) THEN RAISE EXCEPTION 'code leaked to ride row'; END IF;
- UPDATE delivery_handoff_challenges SET locked_until=now()-interval '1 second' WHERE ride_id=r AND stage='pickup';
+ -- The QR is for an order the shop is preparing, so the kitchen steps first.
+ UPDATE public.orders SET status='confirmed', confirmed_at=now() WHERE id=o AND status='pending';
+ UPDATE public.orders SET status='preparing' WHERE id=o AND status='confirmed';
  PERFORM set_config('role','authenticated',true);
- a:=public.start_trip(r,d,pickup_code);
+ a:=public.captain_create_pickup_token(r);
+ IF a->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'pickup QR failed: %',a; END IF;
+ PERFORM set_config('request.jwt.claim.sub',m_user::text,true);
+ a:=public.merchant_start_delivery(o,a->>'token');
  PERFORM set_config('role','none',true);
- IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'start failed: %',a; END IF;
+ IF a->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'start failed: %',a; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.orders WHERE id=o AND status='delivering') THEN RAISE EXCEPTION 'pickup sync failed'; END IF;
  PERFORM set_config('request.jwt.claim.sub',c::text,true);
  PERFORM set_config('role','authenticated',true);

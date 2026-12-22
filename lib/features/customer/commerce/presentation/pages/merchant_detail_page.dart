@@ -29,6 +29,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class MerchantDetailPage extends ConsumerStatefulWidget {
   const MerchantDetailPage({required this.merchantId, super.key});
@@ -867,12 +868,17 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
             // pinned basket bar.
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 90),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
+              // Above 1.3x text a two-column tile is too narrow to show a
+              // price with its currency on one line, and a money string is
+              // never broken or cut, so the grid gives the card the full
+              // width instead. The taller ratio is the square image plus the
+              // text under it, so the card does not become mostly empty.
+              crossAxisCount: textScale > 1.3 ? 1 : 2,
               mainAxisSpacing: 10,
               crossAxisSpacing: 10,
               // Taller cells at large text scales so the product info
               // below the image never clips.
-              childAspectRatio: 0.72 / textScale,
+              childAspectRatio: textScale > 1.3 ? 0.68 : 0.72 / textScale,
             ),
             itemCount: products.length,
             itemBuilder: (context, index) {
@@ -936,7 +942,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                   Icon(
                     Icons.reviews_outlined,
                     size: 20,
-                    color: context.colorScheme.primary,
+                    color: context.colorScheme.primaryForeground,
                   ),
                   const SizedBox(width: 8),
                   Text(
@@ -1128,7 +1134,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
               child: Icon(
                 Icons.store_outlined,
                 size: 18,
-                color: context.colorScheme.primary,
+                color: context.colorScheme.primaryForeground,
               ),
             ),
             title: Text(
@@ -1228,7 +1234,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                   Icon(
                     Icons.store_outlined,
                     size: 20,
-                    color: context.colorScheme.primary,
+                    color: context.colorScheme.primaryForeground,
                   ),
                   const SizedBox(width: 8),
                   Text(
@@ -1495,7 +1501,11 @@ class _ActionButton extends StatelessWidget {
               color: context.colorScheme.primary.withValues(alpha: 0.12),
               shape: BoxShape.circle,
             ),
-            child: Icon(icon, size: 20, color: context.colorScheme.primary),
+            child: Icon(
+              icon,
+              size: 20,
+              color: context.colorScheme.primaryForeground,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
@@ -1603,16 +1613,16 @@ class _OfferCard extends StatelessWidget {
                     Row(
                       children: [
                         Text(
-                          '${product.price.toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}',
+                          '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}',
                           style: context.textTheme.bodySmall?.copyWith(
                             fontWeight: FontWeight.w700,
-                            color: context.colorScheme.primary,
+                            color: context.colorScheme.primaryForeground,
                           ),
                         ),
                         if (discount > 0) ...[
                           const SizedBox(width: 4),
                           Text(
-                            product.originalPrice!.toStringAsFixed(0),
+                            formatMoney(product.originalPrice),
                             style: context.textTheme.labelSmall?.copyWith(
                               decoration: TextDecoration.lineThrough,
                               color: context.colorScheme.onSurfaceVariant,
@@ -1698,6 +1708,8 @@ class _SimilarMerchantCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final placeholderIconColor = context.colorScheme.primaryForeground
+        .withValues(alpha: 0.5);
     return GestureDetector(
       onTap: () => context.push('/market/merchant/${merchant.id}'),
       child: Container(
@@ -1741,9 +1753,7 @@ class _SimilarMerchantCard extends StatelessWidget {
                         errorBuilder: (_, _, _) => Icon(
                           _typeIcon(merchant.type),
                           size: 28,
-                          color: context.colorScheme.primary.withValues(
-                            alpha: 0.5,
-                          ),
+                          color: placeholderIconColor,
                         ),
                       ),
                     )
@@ -1751,9 +1761,7 @@ class _SimilarMerchantCard extends StatelessWidget {
                       child: Icon(
                         _typeIcon(merchant.type),
                         size: 28,
-                        color: context.colorScheme.primary.withValues(
-                          alpha: 0.5,
-                        ),
+                        color: placeholderIconColor,
                       ),
                     ),
             ),
@@ -1892,20 +1900,10 @@ class _StickyCartBar extends ConsumerWidget {
     final otherCount = others.fold<int>(0, (sum, c) => sum + c.items.length);
     final otherTotal = others.fold<double>(0, (sum, c) => sum + c.total);
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-      decoration: BoxDecoration(
-        color: context.colorScheme.surface,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 12,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.d16),
         child: Row(
           children: [
             Container(
@@ -1943,10 +1941,10 @@ class _StickyCartBar extends ConsumerWidget {
                     ),
                   ),
                   Text(
-                    '${(cart?.total ?? otherTotal).toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}',
+                    '${formatMoney(cart?.total ?? otherTotal)} ${AppLocalizations.of(context).currencySymbol}',
                     style: context.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
-                      color: context.colorScheme.primary,
+                      color: context.colorScheme.primaryForeground,
                     ),
                   ),
                 ],

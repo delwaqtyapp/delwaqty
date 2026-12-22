@@ -1,0 +1,14 @@
+# RETIRED 2026-12-07. This file is empty on purpose and is kept as the record.
+#
+# It used to list the test-file numbers that already collided, so the guard could
+# tell a new collision from an inherited one. The rule was wrong in a way an
+# allowlist cannot fix: it could not distinguish "two files claim this migration
+# number" from "this migration has several suites", and the second is design.
+# supabase/tests/983 has seven, one per stock writer, and eleven other numbers
+# collided the same way - twelve numbers, every one of them legitimate, and the
+# guard red on all of them.
+#
+# The test-number half of tool/check_migration_numbers.py is deleted. If a check
+# on test filenames ever comes back it must allow many suites per migration
+# number and catch only a genuine duplicate; until then there is nothing to
+# record here.

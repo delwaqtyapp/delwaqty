@@ -16,7 +16,12 @@ import 'package:delwaqty/features/customer/driver/domain/entities/driver_stats.d
 import 'package:delwaqty/features/driver/domain/entities/wallet_detail.dart';
 import 'package:delwaqty/features/customer/driver/presentation/providers/dispatch_providers.dart';
 import 'package:delwaqty/features/driver/presentation/widgets/daily_target_card.dart';
+import 'package:delwaqty/features/driver/data/captain_penalty_claims_api.dart';
+import 'package:delwaqty/features/driver/presentation/widgets/captain_compensations_section.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
+import 'package:delwaqty/shared/widgets/withdraw_confirm_dialog.dart';
 
 final _walletDetailProvider = FutureProvider.family<WalletDetail, String>((
   ref,
@@ -87,6 +92,7 @@ class _EarningsBody extends ConsumerWidget {
         ref.invalidate(_walletDetailProvider(driverId));
         ref.invalidate(dailyTargetProvider(driverId));
         ref.invalidate(todayEarningsProvider(driverId));
+        ref.invalidate(captainPenaltyClaimsProvider);
       },
       child: ListView(
         padding: const EdgeInsets.all(16),
@@ -193,7 +199,7 @@ class _EarningsBody extends ConsumerWidget {
                         Align(
                           alignment: AlignmentDirectional.centerEnd,
                           child: Text(
-                            '${positive ? '+' : ''}${l10n.amountWithCurrency(e.amount.toStringAsFixed(0), l10n.currencySymbol)}',
+                            '${positive ? '+' : ''}${l10n.amountWithCurrency(formatMoney(e.amount), l10n.currencySymbol)}',
                             style: AppTextStyles.bodyMedium.copyWith(
                               fontWeight: FontWeight.bold,
                               color: positive
@@ -209,6 +215,7 @@ class _EarningsBody extends ConsumerWidget {
               );
             },
           ),
+          const CaptainCompensationsSection(),
         ],
       ),
     );
@@ -220,8 +227,6 @@ class _EarningsBody extends ConsumerWidget {
         return l10n.trip;
       case 'bonus':
         return l10n.bonus;
-      case 'tip':
-        return l10n.tip;
       case 'incentive':
         return l10n.incentiveBalance;
       case 'withdrawal':
@@ -377,10 +382,7 @@ class _BreakdownRow extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Text(
-          l10n.amountWithCurrency(
-            value.toStringAsFixed(0),
-            l10n.currencySymbol,
-          ),
+          l10n.amountWithCurrency(formatMoney(value), l10n.currencySymbol),
           style: AppTextStyles.bodyMedium.copyWith(
             fontWeight: FontWeight.w600,
             color: color,
@@ -491,10 +493,7 @@ class _BalanceCard extends ConsumerWidget {
           ),
         ),
         Text(
-          l10n.amountWithCurrency(
-            value.toStringAsFixed(0),
-            l10n.currencySymbol,
-          ),
+          l10n.amountWithCurrency(formatMoney(value), l10n.currencySymbol),
           style: AppTextStyles.bodyMedium.copyWith(
             color: Theme.of(context).colorScheme.onPrimary,
             fontWeight: FontWeight.bold,
@@ -510,9 +509,7 @@ class _BalanceCard extends ConsumerWidget {
     DriverStats stats,
   ) async {
     final l10n = AppLocalizations.of(context);
-    final controller = TextEditingController(
-      text: stats.balance.toStringAsFixed(0),
-    );
+    final controller = TextEditingController(text: formatMoney(stats.balance));
     final double? amount;
     try {
       amount = await showDialog<double>(
@@ -521,7 +518,7 @@ class _BalanceCard extends ConsumerWidget {
           title: Text(l10n.requestWithdrawal),
           content: TextField(
             controller: controller,
-            keyboardType: TextInputType.number,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: l10n.enterAmount,
               border: const OutlineInputBorder(),
@@ -534,7 +531,13 @@ class _BalanceCard extends ConsumerWidget {
             ),
             FilledButton(
               onPressed: () {
-                final v = double.tryParse(controller.text.trim());
+                final v = parseMoneyAmount(controller.text);
+                if (v == null) {
+                  ScaffoldMessenger.of(ctx).showTrackedSnackBar(
+                    SnackBar(content: Text(l10n.enterValidAmount)),
+                  );
+                  return;
+                }
                 Navigator.of(ctx).pop(v);
               },
               child: Text(l10n.requestWithdrawal),
@@ -560,6 +563,12 @@ class _BalanceCard extends ConsumerWidget {
       );
       return;
     }
+    final confirmed = await showWithdrawConfirmDialog(
+      context,
+      title: l10n.requestWithdrawal,
+      amount: amount,
+    );
+    if (!confirmed || !context.mounted) return;
     try {
       await ref
           .read(dispatchRepositoryProvider)

@@ -21,6 +21,7 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 final _merchantIdProvider = providerMerchantIdProvider;
 
@@ -360,7 +361,7 @@ class _MerchantReservationsPageState
     final estimated = (booking['estimated_price'] as num?)?.toDouble();
     final existingFinal = (booking['final_price'] as num?)?.toDouble();
     final controller = TextEditingController(
-      text: (existingFinal ?? estimated)?.toStringAsFixed(0) ?? '',
+      text: formatMoney(existingFinal ?? estimated),
     );
     final price = await showDialog<double>(
       context: context,
@@ -875,7 +876,7 @@ class _ServiceBookingCard extends StatelessWidget {
             if (finalPrice != null || estimatedPrice != null) ...[
               const SizedBox(height: 4),
               Text(
-                '${(finalPrice ?? estimatedPrice)!.toStringAsFixed(0)} ${l10n.currencySymbol}',
+                '${formatMoney(finalPrice ?? estimatedPrice)} ${l10n.currencySymbol}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                   color: AppColors.brandPurple,

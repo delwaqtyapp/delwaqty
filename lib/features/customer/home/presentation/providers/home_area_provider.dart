@@ -7,6 +7,7 @@ import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/spatial_resolution.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/providers/region_providers.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
+import 'package:delwaqty/services/logger/app_logger.dart';
 
 const _doneKeyBase = 'home_area_confirm_done_v1';
 
@@ -229,37 +230,75 @@ final homeConfirmDoneProvider =
 
 bool _confirming = false;
 
-/// "Yes, I am here": saves the doubtful area as verified (on the account, or
-/// on this device for a guest), then retires the card. Returns false and
-/// changes nothing when the save fails, so the card stays. A second tap while
-/// a save is running is ignored. Once the area itself is saved the answer is
-/// a success even if retiring the card fails.
-Future<bool> confirmHomeArea(WidgetRef ref, HomeArea area) async {
+/// What a tap on "yes, I am here" actually achieved. The caller shows the
+/// message, because only it has a context; this returns the outcome instead of
+/// a bool so a refusal the member can act on is not shown as a generic failure.
+enum HomeAreaConfirmResult { saved, invalidRegion, failed }
+
+/// "Yes, I am here": saves the doubtful area as the member's own answer (on the
+/// account, or on this device for a guest), then retires the card. A second tap
+/// while a save is running is ignored. Once the area itself is saved the answer
+/// is a success even if retiring the card fails.
+///
+/// 971: the source is 'detected', never 'verified'. A self-confirmation is the
+/// member asserting where they are, and the server now refuses 'verified' from
+/// any member path - so submitting it made this flow fail every time. The
+/// refusal is also reported rather than swallowed: a save that cannot succeed
+/// and says nothing is worse than one that says it failed, because nobody
+/// reports it.
+Future<HomeAreaConfirmResult> confirmHomeArea(
+  WidgetRef ref,
+  HomeArea area,
+) async {
   final id = area.regionId;
-  if (id == null || _confirming) return false;
+  if (id == null || _confirming) return HomeAreaConfirmResult.failed;
   _confirming = true;
+  final auth = ref.read(authStateProvider);
+  // The person this save belongs to, for the log line only. _doneKeyFor takes
+  // a Ref and this function has a WidgetRef, so the id is derived here.
+  final who = auth is AuthAuthenticated ? auth.user.id : 'guest';
+  var result = HomeAreaConfirmResult.saved;
   try {
-    final auth = ref.read(authStateProvider);
     if (auth is AuthAuthenticated) {
       final region = await ref.read(regionByIdProvider(id).future);
-      if (region == null) return false;
+      if (region == null) return HomeAreaConfirmResult.failed;
       await ref.read(selectRegionProvider)(
         region: region,
-        source: RegionPreferenceSource.verified,
+        source: RegionPreferenceSource.detected,
       );
     } else {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(guestRegionPrefsKey, id);
       ref.invalidate(currentUserRegionProvider);
     }
-  } catch (_) {
-    return false;
+  } on RegionException catch (e, st) {
+    result = e.code == 'REGION_INVALID'
+        ? HomeAreaConfirmResult.invalidRegion
+        : HomeAreaConfirmResult.failed;
+    // Every refusal is recorded with its code. SOURCE_NOT_ALLOWED in
+    // particular is our bug rather than the member's: they see a generic line,
+    // and without this it would read as "members cannot save their area" with
+    // nothing pointing at the client.
+    ref
+        .read(loggerProvider)
+        .e(
+          'home area save refused: code=${e.code} user=$who '
+          'region=$id source=${RegionPreferenceSource.detected.code}',
+          e,
+          st,
+        );
+  } catch (e, st) {
+    result = HomeAreaConfirmResult.failed;
+    ref
+        .read(loggerProvider)
+        .e('home area save failed: user=$who region=$id', e, st);
   } finally {
     _confirming = false;
   }
+  if (result != HomeAreaConfirmResult.saved) return result;
   try {
     await ref.read(homeConfirmDoneProvider.notifier).markDone();
   } catch (_) {}
   ref.invalidate(homeAreaProvider);
-  return true;
+  return HomeAreaConfirmResult.saved;
 }

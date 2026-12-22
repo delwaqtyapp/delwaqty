@@ -11,6 +11,8 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 
 final _merchantIdProvider = providerMerchantIdProvider;
 
@@ -256,7 +258,7 @@ class _OfferCard extends StatelessWidget {
     final isPercentage = offer.discountType == 'percentage';
     final discountText = isPercentage
         ? '${offer.discountValue.toStringAsFixed(0)}% OFF'
-        : '${offer.discountValue.toStringAsFixed(0)} ${l10n.currencySymbol} OFF';
+        : '${formatMoney(offer.discountValue)} ${l10n.currencySymbol} OFF';
 
     final isExpired =
         offer.expiresAt != null && offer.expiresAt!.isBefore(DateTime.now());
@@ -366,7 +368,7 @@ class _OfferCard extends StatelessWidget {
                       if (offer.minimumOrder > 0)
                         Text(
                           l10n.minOrderRequired(
-                            offer.minimumOrder.toStringAsFixed(0),
+                            formatMoney(offer.minimumOrder),
                             l10n.currencySymbol,
                           ),
                           style: theme.textTheme.bodySmall?.copyWith(
@@ -619,11 +621,14 @@ class _OfferFormSheetState extends ConsumerState<_OfferFormSheet> {
                             ? '%'
                             : l10n.currencySymbol,
                       ),
-                      keyboardType: TextInputType.number,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       validator: (v) {
                         if (v == null || v.isEmpty) return l10n.fieldRequired;
-                        if (double.tryParse(v) == null)
-                          return l10n.fieldRequired;
+                        if (parseMoneyAmount(v, allowZero: true) == null) {
+                          return l10n.enterValidAmount;
+                        }
                         return null;
                       },
                     ),
@@ -636,7 +641,16 @@ class _OfferFormSheetState extends ConsumerState<_OfferFormSheet> {
                         border: const OutlineInputBorder(),
                         prefixText: '${l10n.currencySymbol} ',
                       ),
-                      keyboardType: TextInputType.number,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return null;
+                        if (parseMoneyAmount(v, allowZero: true) == null) {
+                          return l10n.enterValidAmount;
+                        }
+                        return null;
+                      },
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
@@ -647,7 +661,16 @@ class _OfferFormSheetState extends ConsumerState<_OfferFormSheet> {
                         border: const OutlineInputBorder(),
                         prefixText: '${l10n.currencySymbol} ',
                       ),
-                      keyboardType: TextInputType.number,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return null;
+                        if (parseMoneyAmount(v, allowZero: true) == null) {
+                          return l10n.enterValidAmount;
+                        }
+                        return null;
+                      },
                     ),
                     const SizedBox(height: 16),
                     Row(
@@ -760,9 +783,16 @@ class _OfferFormSheetState extends ConsumerState<_OfferFormSheet> {
           ? null
           : _descriptionController.text.trim(),
       discountType: _discountType,
-      discountValue: double.parse(_discountValueController.text),
-      minimumOrder: double.tryParse(_minimumOrderController.text) ?? 0,
-      maximumDiscount: double.tryParse(_maxDiscountController.text),
+      discountValue: parseMoneyAmount(
+        _discountValueController.text,
+        allowZero: true,
+      )!,
+      minimumOrder:
+          parseMoneyAmount(_minimumOrderController.text, allowZero: true) ?? 0,
+      maximumDiscount: parseMoneyAmount(
+        _maxDiscountController.text,
+        allowZero: true,
+      ),
       productIds: widget.offer?.productIds ?? const [],
       isActive: _isActive,
       isAutomatic: widget.offer?.isAutomatic ?? false,

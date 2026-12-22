@@ -66,6 +66,7 @@ const Map<String, ProviderCapability> kRouteCapability = {
   '/merchant-dashboard/pos': ProviderCapability.cashier,
   '/merchant-dashboard/payouts': ProviderCapability.financial,
   '/merchant-dashboard/cashier-license': ProviderCapability.cashier,
+  '/merchant-dashboard/customers': ProviderCapability.cashier,
   '/merchant-dashboard/storefront': ProviderCapability.storefront,
   '/merchant-dashboard/banners': ProviderCapability.banners,
   '/merchant-dashboard/offers': ProviderCapability.offers,

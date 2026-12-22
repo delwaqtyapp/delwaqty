@@ -207,7 +207,7 @@ async function signedPost(handler, messages) {
   }));
 }
 
-const codeMessage = { id: 'wamid.test1', from: '201000000001', text: { body: '123456' } };
+const codeMessage = { id: 'wamid.HBgMVEVTVC1BQ0NPVU5ULTAwMDE=', from: '201000000001', text: { body: '123456' } };
 const pendingOtp = (overrides = {}) => ({
   id: 1, phone: '+201000000001', verified: false,
   created_at: new Date().toISOString(), locked_until: null, ...overrides,
@@ -218,7 +218,7 @@ test('verified phone sends exactly one Arabic confirmation, no link', async () =
   const handler = loadWebhookHandler({ markVerified: true, sent });
   const response = await signedPost(handler, [codeMessage]);
   assert.equal(response.status, 200);
-  assert.deepEqual((await response.json()).results, [{ messageId: 'wamid.test1', from: '+201000000001', ok: true }]);
+  assert.deepEqual((await response.json()).results, [{ messageId: 'wamid.HBgMVEVTVC1BQ0NPVU5ULTAwMDE=', from: '+201000000001', ok: true }]);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].url, 'https://graph.facebook.com/v21.0/test-phone-number-id/messages');
   assert.equal(sent[0].init.headers.Authorization, 'Bearer test-cloud-token');
@@ -343,7 +343,7 @@ test('concurrent identical deliveries produce exactly one guidance reply', async
 test('a delivery id already claimed by a successful verify never gets guidance', async () => {
   const sent = [];
   const handler = loadWebhookHandler({
-    markVerified: false, otpRows: [pendingOtp()], sent, preClaimed: ['wamid.test1'],
+    markVerified: false, otpRows: [pendingOtp()], sent, preClaimed: ['wamid.HBgMVEVTVC1BQ0NPVU5ULTAwMDE='],
   });
   await signedPost(handler, [codeMessage]);
   assert.equal(sent.length, 0);
@@ -398,16 +398,44 @@ test('delete-user cross-account path must use approval lifecycle and never purge
 
 const loginFile = 'supabase/functions/auth-login-identifier/index.ts';
 
+// The padding assertions below are about the handler holding its failure
+// response for at least AUTH_LOGIN_MIN_RESPONSE_MS before it returns. Measuring
+// that on the wall clock races Node's timer resolution: setTimeout can resolve
+// a millisecond before Date.now shows the full delay, so a 40ms floor reads
+// 39ms (that is the master failure this replaced, twice, always 39). A virtual
+// clock makes the handler's own Date.now()/setTimeout decide the pad and
+// advances only by the delays the handler asks for, so a pad that is missing,
+// shorter than the floor, or never awaited still fails, on any machine.
+function virtualClock() {
+  let t = 0;
+  let pending = 0;
+  const delays = [];
+  return {
+    now: () => t,
+    delays,
+    pendingCount: () => pending,
+    setTimeout: (fn, ms) => {
+      delays.push(ms);
+      pending += 1;
+      setImmediate(() => { pending -= 1; t += ms; fn(); });
+      return delays.length;
+    },
+  };
+}
+
 function loadLoginHandler({ beginId = 7, beginError = false, resolveEmail = null,
     resolveError = false, signInError = null, signInDelayMs = 0, signInThrow = false,
-    finishOk = true, finishError = false, calls = [], rpcArgs = [] } = {}) {
+    finishOk = true, finishError = false, calls = [], rpcArgs = [], clock = null } = {}) {
   let handler;
+  const timer = clock ? clock.setTimeout : setTimeout;
   const source = fs.readFileSync(loginFile, 'utf8').replace(
     /^import \{ createClient \} from .*;\r?\n/m, '',
   );
   const context = {
     Request, Response, URL, TextEncoder, crypto: webcrypto,
-    setTimeout, Math, JSON, Number, String, Date, RegExp, Promise, console,
+    setTimeout: timer,
+    Date: clock ? { now: clock.now } : Date,
+    Math, JSON, Number, String, RegExp, Promise, console,
     AbortSignal, fetch: async () => new Response(null, { status: 204 }),
     Deno: {
       env: { get: (key) => ({
@@ -424,7 +452,7 @@ function loadLoginHandler({ beginId = 7, beginError = false, resolveEmail = null
           auth: {
             signInWithPassword: async ({ email, password }) => {
               calls.push(`signIn:${email}`);
-              if (signInDelayMs) await new Promise(r => setTimeout(r, signInDelayMs));
+              if (signInDelayMs) await new Promise(r => timer(r, signInDelayMs));
               if (signInThrow) throw new Error('socket hangup');
               if (signInError) return { data: {}, error: signInError };
               return {
@@ -504,16 +532,15 @@ test('auth-login rejects malformed input before any backend call', async () => {
 
 test('unknown identifier and wrong password are identical, padded, and email-free', async () => {
   const credError = { message: 'invalid', status: 400 }; // GoTrue credential rejection
+  const MIN_PAD_MS = 40; // the loader's AUTH_LOGIN_MIN_RESPONSE_MS fixture
   const unknownCalls = [];
-  const unknown = loadLoginHandler({ resolveEmail: null, signInError: credError, calls: unknownCalls });
-  const t1 = Date.now();
+  const unknownClock = virtualClock();
+  const unknown = loadLoginHandler({ resolveEmail: null, signInError: credError, calls: unknownCalls, clock: unknownClock });
   const r1 = await unknown(loginRequest('no_such_user'));
-  const e1 = Date.now() - t1;
   const wrongCalls = [];
-  const wrong = loadLoginHandler({ resolveEmail: 'real@example.com', signInError: credError, calls: wrongCalls });
-  const t2 = Date.now();
+  const wrongClock = virtualClock();
+  const wrong = loadLoginHandler({ resolveEmail: 'real@example.com', signInError: credError, calls: wrongCalls, clock: wrongClock });
   const r2 = await wrong(loginRequest('some_user'));
-  const e2 = Date.now() - t2;
   assert.equal(r1.status, 401);
   assert.equal(r2.status, 401);
   const t1Text = await r1.text();
@@ -522,8 +549,24 @@ test('unknown identifier and wrong password are identical, padded, and email-fre
   assert.equal(JSON.parse(t2Text).error, 'invalid_credentials');
   assert.ok(!EMAIL_RE.test(t1Text));
   assert.ok(!EMAIL_RE.test(t2Text));
-  assert.ok(e1 >= 40, `unknown-identifier path not padded (${e1}ms)`);
-  assert.ok(e2 >= 40, `wrong-password path not padded (${e2}ms)`);
+  // Padded, and what that word means here. This asserts three things about the
+  // handler, on the clock it reads itself: it asked for a pad, the pad was at
+  // least the floor, and it was awaited before the response returned. What it no
+  // longer asserts is that a caller waited 40ms of real time - that is the
+  // property that flaked (a 40ms target read 39ms whenever the timer resolved a
+  // millisecond early), and not the property that mattered.
+  // A broken sleep() is still caught, three ways, each with its own message:
+  // returning without a timer leaves nothing scheduled ("scheduled 0 pad
+  // delays"), scheduling the timer and returning at once leaves it un-awaited
+  // ("returned before its pad resolved"), and a zero-length timer schedules a
+  // pad under the floor ("not padded").
+  for (const [label, clock] of [['unknown-identifier', unknownClock], ['wrong-password', wrongClock]]) {
+    assert.equal(clock.pendingCount(), 0, `${label} path returned before its pad resolved`);
+    assert.equal(clock.delays.length, 1,
+      `${label} path scheduled ${clock.delays.length} pad delays (${JSON.stringify(clock.delays)}), expected exactly one`);
+    assert.ok(clock.delays[0] >= MIN_PAD_MS, `${label} path not padded (asked for ${clock.delays[0]}ms, floor ${MIN_PAD_MS}ms)`);
+    assert.ok(clock.now() >= MIN_PAD_MS, `${label} path not padded (${clock.now()}ms)`);
+  }
   // unknown identifier still ran the dummy GoTrue password check
   assert.ok(unknownCalls.some(c => c.startsWith('signIn:missing-')), `no dummy signIn: ${unknownCalls}`);
   // both attempts recorded as failures
@@ -643,12 +686,11 @@ test('explicit credential rejections (400/401/422) are the only 401s, identical 
 test('delayed GoTrue on the unknown-identifier dummy path still answers identically', async () => {
   const credError = { message: 'invalid', status: 400 };
   const calls = [];
-  const handler = loadLoginHandler({ resolveEmail: null, signInError: credError, signInDelayMs: 120, calls });
-  const t = Date.now();
+  const clock = virtualClock();
+  const handler = loadLoginHandler({ resolveEmail: null, signInError: credError, signInDelayMs: 120, calls, clock });
   const response = await handler(loginRequest('ghost_user'));
-  const elapsed = Date.now() - t;
   assert.equal(response.status, 401);
-  assert.ok(elapsed >= 120, `dummy path did not wait for GoTrue (${elapsed}ms)`);
+  assert.ok(clock.now() >= 120, `dummy path did not wait for GoTrue (${clock.now()}ms)`);
   assert.ok(calls.some(c => c.startsWith('signIn:missing-')));
 });
 
@@ -667,14 +709,16 @@ const STAFF_ID = '99999999-2222-4333-8444-555555555555';
 
 function loadStaffLoginHandler({ beginId = 7, beginError = false, resolved = null,
     resolveError = false, signInError = null, signInThrow = false,
-    finishOk = true, finishError = false, calls = [], rpcArgs = [] } = {}) {
+    finishOk = true, finishError = false, calls = [], rpcArgs = [], clock = null } = {}) {
   let handler;
   const source = fs.readFileSync(staffLoginFile, 'utf8').replace(
     /^import \{ createClient \} from .*;\r?\n/m, '',
   );
   const context = {
     Request, Response, URL, TextEncoder, crypto: webcrypto,
-    setTimeout, Math, JSON, Number, String, Date, RegExp, Promise, console,
+    setTimeout: clock ? clock.setTimeout : setTimeout,
+    Date: clock ? { now: clock.now } : Date,
+    Math, JSON, Number, String, RegExp, Promise, console,
     AbortSignal, fetch: async () => new Response(null, { status: 204 }),
     Deno: {
       env: { get: (key) => ({
@@ -773,17 +817,25 @@ test('staff-login: unknown user, disabled user and wrong password are identical,
     { label: 'wrong password', resolved: KNOWN_STAFF },
   ]) {
     const calls = [];
-    const handler = loadStaffLoginHandler({ resolved: branch.resolved, signInError: credError, calls });
-    const t = Date.now();
+    const clock = virtualClock();
+    const handler = loadStaffLoginHandler({ resolved: branch.resolved, signInError: credError, calls, clock });
     const r = await handler(staffRequest(goodStaffBody));
-    const elapsed = Date.now() - t;
     assert.equal(r.status, 401, branch.label);
     const text = await r.text();
     bodies.push(text);
     assert.equal(JSON.parse(text).error, 'invalid_credentials');
     assert.ok(!EMAIL_RE.test(text), 'email leaked');
     assert.ok(!text.includes(STAFF_ID), 'staff id leaked on failure');
-    assert.ok(elapsed >= 40, `${branch.label} not padded (${elapsed}ms)`);
+    // Same padded-response invariant as the login case, on the handler's own
+    // clock: exactly one pad delay, at least the floor, awaited before the
+    // response returned. Same thing no longer asserted: that a caller waited on
+    // the wire (see the login case).
+    assert.equal(clock.pendingCount(), 0, `${branch.label} returned before its pad resolved`);
+    assert.equal(clock.delays.length, 1,
+      `${branch.label} scheduled ${clock.delays.length} pad delays (${JSON.stringify(clock.delays)}), expected exactly one`);
+    assert.ok(clock.delays[0] >= 40,
+      `${branch.label} not padded (asked for ${clock.delays[0]}ms, floor 40ms)`);
+    assert.ok(clock.now() >= 40, `${branch.label} not padded (${clock.now()}ms)`);
     assert.ok(calls.includes('auth_login_finish'));
     if (!branch.resolved) {
       assert.ok(calls.some(c => c.startsWith('signIn:missing-')), `no dummy signIn: ${calls}`);

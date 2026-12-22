@@ -2,7 +2,8 @@
 -- revision. Verifies: authorization-first idempotency (no id oracle), the
 -- completed-handoff predicate in both reference paths, linked order/ride
 -- payment sync with never-resurrect guards, replay healing, per-resource
--- exactly-once audit, no settlement ledger writes, historical null-stamp
+-- exactly-once audit, settlement recorded once at collection and never twice
+-- (708), historical null-stamp
 -- compatibility, the collection gate on driver ratings, and the captain
 -- cash-state RPC. Every fixture rolls back.
 -- The reversed-reference two-session race is exercised separately from bash
@@ -541,16 +542,90 @@ begin
     'F: order without a completed linked ride stays null';
 end $$;
 
--- ── Full ledger snapshot: no earnings/commission/merchant rows appeared.
+-- ── 708: collection is the moment settlement is recorded, so the ledger must
+-- GROW here instead of staying still. This block used to assert the four counts
+-- never moved; 708 made the collection stamp the trigger that writes them, and
+-- the property that now has to hold is the one 708's replay depends on: every
+-- completed cash order/ride settles exactly once, on the stamp, and a second
+-- stamp adds nothing.
 do $$
-declare s record;
+declare
+  s record;
+  t record;
+  v_dup int;
+  v_r jsonb;
 begin
   select * into s from zz_cash_ledger_snap;
-  assert (select count(*) from public.driver_obligations)=s.obligations, 'driver_obligations unchanged';
-  assert (select count(*) from public.merchant_ledger)=s.merchant_ledger, 'merchant_ledger unchanged';
-  assert (select count(*) from public.platform_commissions)=s.commissions, 'platform_commissions unchanged';
-  assert (select count(*) from public.driver_earnings)=s.earnings, 'driver_earnings unchanged';
+  select * into t from zz_cash_ctx;
+
+  -- (1) The stamp recorded settlement. Collecting cash and writing no earnings
+  -- is the pre-708 behaviour, and it is now the failure.
+  assert (select count(*) from public.driver_earnings) > s.earnings,
+    '708: collection must record the captain earnings it gates';
+  assert (select count(*) from public.platform_commissions) > s.commissions,
+    '708: collection must record the commission rows it gates';
+
+  -- (2) 749 §4b: cash goods must not credit the merchant ledger. This snapshot
+  -- is still exact, because collection is not what writes that row.
+  assert (select count(*) from public.merchant_ledger) = s.merchant_ledger,
+    '749 §4b: collection credited the merchant ledger for cash goods';
+
+  -- (3) Exactly once per settlement, whichever key it used. The order path
+  -- keys driver_earnings on order_id and the ride path on ride_id, and both
+  -- are one settlement for a linked pair, so the check has to span both.
+  select count(*) into v_dup from (
+    select coalesce(de.order_id, r.order_id) as ord
+      from public.driver_earnings de
+      left join public.rides r on r.id = de.ride_id
+     where coalesce(de.order_id, r.order_id) is not null
+     group by 1 having count(*) > 1) d;
+  assert v_dup = 0, '708: an order carries two captain earnings rows';
+  -- The commission rows are keyed by (reference_type, reference_id) under a
+  -- unique constraint, so a duplicate is impossible; what the stamp can still
+  -- get wrong is the base it computes on, so pin that instead.
+  assert not exists (select 1 from public.platform_commissions
+                      where reference_id=t.o1
+                        and net_amount is distinct from gross_amount - commission_amount),
+    '708: o1 commission row does not add up';
+  assert (select gross_amount from public.platform_commissions
+           where reference_type='order_driver' and reference_id=t.o1)=15,
+    '708: o1 driver commission must be computed on the delivery fee';
+  assert (select gross_amount from public.platform_commissions
+           where reference_type='order' and reference_id=t.o1)=100,
+    '708: o1 merchant commission must be computed on the goods subtotal';
+
+  -- (4) The plain pair o1/r1 - delivered cash order, completed cash ride - is
+  -- the worked case: one earnings row, one driver commission row, one merchant
+  -- row, and one goods obligation at the subtotal owed to the merchant (§4n).
+  assert (select count(*) from public.driver_earnings where order_id=t.o1)=1,
+    '708: o1 must settle exactly once';
+  assert (select count(*) from public.platform_commissions
+           where reference_type='order_driver' and reference_id=t.o1)=1,
+    '708: o1 must carry one driver commission row';
+  assert (select count(*) from public.platform_commissions
+           where reference_type='order' and reference_id=t.o1)=1,
+    '708: o1 must carry one merchant commission row';
+  assert (select count(*) from public.driver_obligations
+           where order_id=t.o1 and kind='goods' and amount=100 and owed_to='merchant')=1,
+    '708: o1 must carry one goods obligation at the subtotal, owed to the merchant';
+
+  -- (5) Replay. o1 was already collected and re-collected earlier in the file
+  -- (the ALREADY_COLLECTED case), so those counts are the replay proof: a
+  -- second stamp that wrote a second settlement would already have shown up.
+  -- Stamp it once more here so the assertion cannot pass by the earlier replay
+  -- having been skipped.
+  perform set_config('request.jwt.claim.sub', t.du::text, true);
+  v_r := public.confirm_cash_collection('order', t.o1);
+  assert v_r->>'ok'='true' and v_r->>'code'='ALREADY_COLLECTED',
+    '708 replay: the second collection was not a no-op: '||v_r::text;
+  assert (select count(*) from public.driver_earnings where order_id=t.o1)=1,
+    '708 replay: a second collection stamped a second earnings row';
+  assert (select count(*) from public.platform_commissions
+           where reference_type='order_driver' and reference_id=t.o1)=1,
+    '708 replay: a second collection stamped a second commission row';
+  assert (select count(*) from public.driver_obligations where order_id=t.o1 and kind='goods')=1,
+    '708 replay: a second collection stamped a second goods obligation';
 end $$;
 
-select 'PASS: oracle closed, completed-handoff gate both paths, never-resurrect sync, replay heals, per-resource audit, historical null-stamp, rating gate + completion check, no ledger writes' as result;
+select 'PASS: oracle closed, completed-handoff gate both paths, never-resurrect sync, replay heals, per-resource audit, historical null-stamp, rating gate + completion check, settlement recorded once at the collection stamp (708)' as result;
 rollback;

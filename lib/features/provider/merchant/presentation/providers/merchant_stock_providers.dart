@@ -19,6 +19,8 @@ class MerchantStockItem {
     required this.lowStockThreshold,
     required this.isInStock,
     this.imageUrl,
+    this.stockState,
+    this.needsOrder,
   });
 
   final String productId;
@@ -31,14 +33,39 @@ class MerchantStockItem {
   final bool isInStock;
   final String? imageUrl;
 
+  /// What the board says about this row: `empty`, `expired_only` or `ok`.
+  ///
+  /// Null when the board did not send the field. The screen then claims
+  /// nothing about the row rather than falling back to a threshold of its own.
+  final String? stockState;
+
+  /// The board's own "this row needs an order" flag.
+  ///
+  /// It already knows the reorder level, the expiry horizon and the lead time,
+  /// so no client has to decide what low means. Null when the board did not
+  /// send it.
+  final bool? needsOrder;
+
   /// Available to sell right now.
   int get availableQuantity =>
       (stockQuantity - reservedQuantity).clamp(0, 1 << 31);
 
-  /// True when the merchant should be warned: at or below the threshold.
-  bool get isLowStock => isInStock && stockQuantity <= lowStockThreshold;
+  /// True when the board counts this row as out of stock.
+  ///
+  /// Reads the board's own verdict (`stock_state`) instead of comparing a
+  /// quantity: a product with five expired units on the shelf is
+  /// `expired_only`, and the board counts it out of stock even though its total
+  /// is above zero. No client-side threshold survives here.
+  bool get isOutOfStock =>
+      stockState == 'empty' || stockState == 'expired_only';
 
-  bool get isOutOfStock => !isInStock || stockQuantity <= 0;
+  /// True when the board flags this row as needing an order and it is not
+  /// already out of stock.
+  ///
+  /// Out wins, so nothing is counted in two buckets. That precedence is a
+  /// display decision and it lives here, not a threshold: both fields are the
+  /// board's.
+  bool get isLowStock => (needsOrder ?? false) && !isOutOfStock;
 
   MerchantStockItem copyWith({
     int? stockQuantity,
@@ -57,136 +84,94 @@ class MerchantStockItem {
       lowStockThreshold: lowStockThreshold ?? this.lowStockThreshold,
       isInStock: isInStock ?? this.isInStock,
       imageUrl: imageUrl,
+      stockState: stockState,
+      needsOrder: needsOrder,
     );
   }
 }
 
-final merchantStockProvider =
-    FutureProvider.family<List<MerchantStockItem>, String>((
-      ref,
-      merchantId,
-    ) async {
-      if (merchantId.isEmpty) return const <MerchantStockItem>[];
-      final client = ref.watch(supabaseClientProvider);
+/// The board's answer for one merchant: its rows, and the tallies the chips show.
+///
+/// Both tallies are counted from fields the board itself sends: `stock_state`
+/// for out, `needs_order` for low. A field the board does not send is a bucket
+/// this screen does not show, rather than one the client works out for itself.
+class MerchantStockBoard {
+  const MerchantStockBoard({required this.items});
 
-      // One round trip: the inventory row is embedded through the
-      // product_inventory -> products foreign key instead of a query per item.
-      var res = await client
-          .from('product_inventory')
-          .select(
-            'product_id, stock_quantity, reserved_quantity, low_stock_threshold, '
-            'is_in_stock',
-          )
-          .eq('merchant_id', merchantId)
-          .order('stock_quantity', ascending: true);
+  final List<MerchantStockItem> items;
 
-      if ((res as List).isEmpty) {
-        // 449 app switch: seed from the owner's own catalog through the
-        // definer RPC (base-table SELECT is 450 territory; same PostgREST
-        // max_rows page cap as the old base-table read).
-        final productsList = await client.rpc(
-          'get_my_products',
-          params: {'p_merchant_id': merchantId},
-        ) as List;
-        if (productsList.isNotEmpty) {
-          final initialRows = productsList.map((raw) {
-            final p = raw as Map<String, dynamic>;
-            final stock = (p['stock_quantity'] as num?)?.toInt() ?? 50;
-            final available = (p['is_available'] as bool?) ?? true;
-            return <String, dynamic>{
-              'merchant_id': merchantId,
-              'product_id': p['id'] as String,
-              'stock_quantity': stock,
-              'reserved_quantity': 0,
-              'low_stock_threshold': 5,
-              'is_in_stock': available && stock > 0,
-            };
-          }).toList();
-          try {
-            await client
-                .from('product_inventory')
-                .upsert(initialRows, onConflict: 'product_id');
-            res = await client
-                .from('product_inventory')
-                .select(
-                  'product_id, stock_quantity, reserved_quantity, low_stock_threshold, '
-                  'is_in_stock',
-                )
-                .eq('merchant_id', merchantId)
-                .order('stock_quantity', ascending: true);
-          } catch (_) {
-            return productsList.map((raw) {
-              final p = raw as Map<String, dynamic>;
-              final stock = (p['stock_quantity'] as num?)?.toInt() ?? 50;
-              final available = (p['is_available'] as bool?) ?? true;
-              return MerchantStockItem(
-                productId: p['id'] as String,
-                productName: (p['name'] as String?) ?? '',
-                price: (p['price'] as num?)?.toDouble() ?? 0,
-                isAvailable: available,
-                imageUrl: p['image_url'] as String?,
-                stockQuantity: stock,
-                reservedQuantity: 0,
-                lowStockThreshold: 5,
-                isInStock: available && stock > 0,
-              );
-            }).toList();
-          }
-        }
-      }
+  /// Whether the board sent `stock_state` for its rows at all.
+  bool get namesStockState => items.any((i) => i.stockState != null);
 
-      // 449/451 app switch: join the inventory page against the owner's
-      // own product rows fetched BY ID through the definer RPC, so the join
-      // never assumes one RPC page holds the whole catalog.
-      final inventoryIds = <String>[
-        for (final row in res as List)
-          (row as Map<String, dynamic>)['product_id'] as String,
-      ];
-      final productsById = <String, Map<String, dynamic>>{};
-      // Chunked at the RPC's 1000-id cap.
-      for (var i = 0; i < inventoryIds.length; i += 1000) {
-        final end = i + 1000 > inventoryIds.length
-            ? inventoryIds.length
-            : i + 1000;
-        final rows = await client.rpc(
-          'get_my_products_by_ids',
-          params: {
-            'p_merchant_id': merchantId,
-            'p_product_ids': inventoryIds.sublist(i, end),
-          },
-        ) as List;
-        for (final raw in rows) {
-          final m = Map<String, dynamic>.from(raw as Map);
-          productsById[m['id'] as String] = m;
-        }
-      }
+  /// Whether the board sent `needs_order` for its rows at all.
+  bool get namesNeedsOrder => items.any((i) => i.needsOrder != null);
 
-      return (res as List).map((row) {
-        final map = row as Map<String, dynamic>;
-        final p = productsById[map['product_id']] ?? const <String, dynamic>{};
-        final stock = (map['stock_quantity'] as num?)?.toInt() ?? 0;
+  /// Rows the board calls `empty` or `expired_only`.
+  int get outOfStockCount => items.where((i) => i.isOutOfStock).length;
+
+  /// Rows the board flags as needing an order, out-of-stock rows excluded.
+  int get lowCount => items.where((i) => i.isLowStock).length;
+
+  factory MerchantStockBoard.fromBoard(Map<String, dynamic> board) {
+    final items = (board['items'] as List?) ?? const [];
+    return MerchantStockBoard(
+      items: items.map((raw) {
+        final item = Map<String, dynamic>.from(raw as Map);
+        final total = (item['total'] as num?)?.toInt() ?? 0;
+        final available = (item['is_available'] as bool?) ?? true;
         return MerchantStockItem(
-          productId: map['product_id'] as String,
-          productName: (p['name'] as String?) ?? '',
-          price: (p['price'] as num?)?.toDouble() ?? 0,
-          isAvailable: (p['is_available'] as bool?) ?? true,
-          imageUrl: p['image_url'] as String?,
-          stockQuantity: stock,
-          reservedQuantity: (map['reserved_quantity'] as num?)?.toInt() ?? 0,
-          lowStockThreshold:
-              (map['low_stock_threshold'] as num?)?.toInt() ?? 10,
-          isInStock: (map['is_in_stock'] as bool?) ?? (stock > 0),
+          productId: item['id'] as String,
+          productName: (item['name'] as String?) ?? '',
+          price: (item['price'] as num?)?.toDouble() ?? 0,
+          isAvailable: available,
+          imageUrl: item['image_url'] as String?,
+          stockQuantity: total,
+          // Nothing ever wrote reserved_quantity; the board has no such concept, and the
+          // page only subtracts it, so it stays zero until reservations are real.
+          reservedQuantity: 0,
+          // The reorder level the alerts actually fire on. 984 backfilled it from the
+          // old copy's threshold, so a merchant who has not touched it sees the number
+          // he already saw.
+          lowStockThreshold: (item['reorder_level'] as num?)?.toInt() ?? 3,
+          isInStock: available && total > 0,
+          stockState: item['stock_state'] as String?,
+          needsOrder: item['needs_order'] as bool?,
         );
-      }).toList();
-    });
+      }).toList(),
+    );
+  }
+}
+
+final merchantStockProvider = FutureProvider.family<MerchantStockBoard, String>((
+  ref,
+  merchantId,
+) async {
+  if (merchantId.isEmpty) {
+    return const MerchantStockBoard(items: <MerchantStockItem>[]);
+  }
+  final client = ref.watch(supabaseClientProvider);
+
+  // One round trip, and one source of truth. The board reads the batch levels and
+  // the totals derived from them, so this screen and the cashier cannot disagree.
+  //
+  // It replaces the product_inventory read and the seed that used to write that
+  // table from here (983, 984): a copy that nothing kept in step, and that had to be
+  // seeded with an invented 50 before it would show a product at all.
+  final res = await client.rpc(
+    'cashier_inventory_board',
+    params: {'p_merchant_id': merchantId},
+  ) as Map<String, dynamic>;
+
+  return MerchantStockBoard.fromBoard(res);
+});
 
 /// Writes the stock level for one product.
 ///
-/// Both writes (the `product_inventory` ledger row and the denormalised
-/// `products` fields) happen inside one server transaction via the
-/// adjust_stock / set_stock_absolute RPCs (migration 617, Area A finding
-/// 19). The old code did two non-atomic client writes and computed the new
-/// level from a stale client read, so concurrent edits lost updates.
+/// Both calls go through adjust_stock / set_stock_absolute, which after 981 are
+/// doors onto pos_stock_apply: one row lock, one ledger movement, one batch picked
+/// by FEFO, and no second table to keep in step (984 dropped the last one). The
+/// old code did two non-atomic client writes and computed the new level from a
+/// stale client read, so concurrent edits lost updates.
 class StockNotifier {
   StockNotifier(this._ref);
 

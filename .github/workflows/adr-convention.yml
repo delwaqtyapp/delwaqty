@@ -19,6 +19,7 @@ name: ADR convention
 # strictness, but it always answers.
 on:
   pull_request:
+  merge_group:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

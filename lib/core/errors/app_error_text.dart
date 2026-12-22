@@ -1,7 +1,9 @@
 import 'package:delwaqty/core/errors/error_handler.dart';
 import 'package:delwaqty/core/errors/exceptions.dart';
+import 'package:delwaqty/features/customer/wallet/wallet_flags.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// The single place where an exception becomes text a person reads.
 ///
@@ -150,8 +152,9 @@ dynamic _readStringField(Object? error, String name) {
 /// arrives as a unique violation whose HINT is the Arabic sentence the captain
 /// should read, and the identity guard raises IDENTITY_DOCUMENT_REQUIRED with
 /// the same shape when the offers switch is locked until the ID is approved.
-/// The hint is the wording the database already ships, so it wins over a
-/// generic line; a missing hint still gets a localized sentence.
+/// The hint is the wording the database already ships, so for an
+/// Arabic UI it wins over a generic line; any other UI language gets
+/// the localized sentence instead of Arabic database text.
 String? captainOnboardingErrorText(AppLocalizations l10n, Object? error) {
   final message = _readStringField(error, 'message') ?? error.toString();
   final hint = _readHintField(error)?.trim();
@@ -160,16 +163,18 @@ String? captainOnboardingErrorText(AppLocalizations l10n, Object? error) {
       code == '23505' &&
       (message.contains('DUPLICATE_DRIVER_PHONE') ||
           message.contains('DUPLICATE_DRIVER_NATIONAL_ID'));
+  final usableHint =
+      (hint != null && hint.isNotEmpty && l10n.localeName == 'ar')
+      ? hint
+      : null;
   if (duplicate) {
-    return (hint != null && hint.isNotEmpty) ? hint : l10n.errorConflict;
+    return usableHint ?? l10n.errorConflict;
   }
   if (message.contains('IDENTITY_DOCUMENT_REQUIRED')) {
-    return (hint != null && hint.isNotEmpty)
-        ? hint
-        : l10n.identityDocumentMissing;
+    return usableHint ?? l10n.identityDocumentMissing;
   }
   if (message.contains('OFFERS_ON_HOLD')) {
-    return (hint != null && hint.isNotEmpty) ? hint : l10n.offersOnHold;
+    return usableHint ?? l10n.offersOnHold;
   }
   return null;
 }
@@ -223,10 +228,14 @@ String appErrorMessage(AppLocalizations l10n, Object? error) {
 /// an optional detail ("INSUFFICIENT_STOCK <product>", "BELOW_MIN_ORDER 100").
 /// Map them to actionable localized sentences instead of the generic
 /// "something went wrong" (UI review: the snackbar hid the real cause).
-String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
+String checkoutErrorMessage(
+  AppLocalizations l10n,
+  Object? error, {
+  bool walletTopUpEnabled = false,
+}) {
   final raw = (_readStringField(error, 'message') ?? error.toString());
   final match = RegExp(
-    r'(COMMISSION_RATE_MISSING|IDEMPOTENCY_MISMATCH|RECIPIENT_PHONE_REQUIRED|RECIPIENT_NAME_REQUIRED|INSUFFICIENT_STOCK|PRODUCT_UNAVAILABLE|PRODUCT_NOT_FOUND|MERCHANT_NOT_FOUND|EMPTY_CART|TOO_MANY_ITEMS|INVALID_QUANTITY|BELOW_MIN_ORDER|COUPON_[A-Z_]+|MISSING_DELIVERY_LOCATION|DELIVERY_OUT_OF_ZONE|ACCOUNT_SUSPENDED|INVALID_PAYMENT_METHOD|REQUIRED_MODIFIER_MISSING|MODIFIER_MAX_EXCEEDED|WALLET_PAYMENT_NOT_AVAILABLE|INSUFFICIENT_WALLET_BALANCE|CARD_PAYMENT_NOT_AVAILABLE)\b\s*([^\n]*)',
+    r'(COMMISSION_RATE_MISSING|IDEMPOTENCY_MISMATCH|RECIPIENT_PHONE_REQUIRED|RECIPIENT_NAME_REQUIRED|INSUFFICIENT_STOCK|STOCK_RECORDS_INCOMPLETE|PRODUCT_UNAVAILABLE|PRODUCT_NOT_FOUND|MERCHANT_NOT_FOUND|EMPTY_CART|TOO_MANY_ITEMS|INVALID_QUANTITY|BELOW_MIN_ORDER|COUPON_[A-Z_]+|MISSING_DELIVERY_LOCATION|DELIVERY_OUT_OF_ZONE|MERCHANT_LOCATION_MISSING|ACCOUNT_SUSPENDED|INVALID_PAYMENT_METHOD|REQUIRED_MODIFIER_MISSING|MODIFIER_MAX_EXCEEDED|WALLET_PAYMENT_NOT_AVAILABLE|INSUFFICIENT_WALLET_BALANCE|CARD_PAYMENT_NOT_AVAILABLE)\b\s*([^\n]*)',
   ).firstMatch(raw);
   if (match == null) return appErrorMessage(l10n, error);
   final code = match.group(1)!;
@@ -240,12 +249,19 @@ String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
       return detail.isNotEmpty
           ? l10n.checkoutOutOfStock(detail)
           : l10n.checkoutItemOutOfStock;
+    case 'STOCK_RECORDS_INCOMPLETE':
+      // A customer does not need to know about batch records, and should not be told about
+      // them. From where he is standing the product is not available, and that is true.
+      return l10n.checkoutItemOutOfStock;
     case 'PRODUCT_UNAVAILABLE':
     case 'PRODUCT_NOT_FOUND':
       return detail.isNotEmpty
           ? l10n.checkoutProductUnavailable(detail)
           : l10n.checkoutMerchantUnavailable;
     case 'MERCHANT_NOT_FOUND':
+    case 'MERCHANT_LOCATION_MISSING':
+      // The store has no verifiable location on the server, so it
+      // cannot take delivery orders until its coordinates are set.
       return l10n.checkoutMerchantUnavailable;
     case 'EMPTY_CART':
       return l10n.checkoutEmptyCartError;
@@ -265,10 +281,15 @@ String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
       return l10n.checkoutWalletNotAvailable;
     case 'INSUFFICIENT_WALLET_BALANCE':
       // The server debits the wallet at create_order (migration 623), so
-      // a balance that dropped after the pre-send check raises this code:
-      // the top-up message, not the generic error. The checkout catch
-      // adds the Top Up action next to it.
-      return l10n.walletPaymentFailed;
+      // a balance that dropped after the pre-send check raises this code.
+      // "Top up first" is only honest while the top-up door is open; with
+      // it closed the neutral sentence names cash instead. The default
+      // (false) keeps any caller without the flag on the honest sentence.
+      // The checkout catch adds the Top Up action next to the top-up
+      // sentence.
+      return walletTopUpEnabled
+          ? l10n.walletPaymentFailed
+          : l10n.checkoutWalletNotAvailable;
     case 'CARD_PAYMENT_NOT_AVAILABLE':
       return l10n.checkoutCardNotAvailable;
     case 'REQUIRED_MODIFIER_MISSING':
@@ -283,7 +304,14 @@ String checkoutErrorMessage(AppLocalizations l10n, Object? error) {
 
 /// Convenience wrapper for call sites that hold a [BuildContext].
 String checkoutErrorText(BuildContext context, Object? error) =>
-    checkoutErrorMessage(AppLocalizations.of(context), error);
+    checkoutErrorMessage(
+      AppLocalizations.of(context),
+      error,
+      walletTopUpEnabled: ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(walletTopUpEnabledProvider),
+    );
 
 /// Convenience wrapper for call sites that hold a [BuildContext].
 String appErrorText(BuildContext context, Object? error) =>
@@ -319,14 +347,28 @@ String adminActionErrorMessage(AppLocalizations l10n, Object? error) {
 /// Delivery-lifecycle RPCs (driver_arrive, start_trip, complete_delivery,
 /// complete_delivery_no_code) reject a suspended or banned captain with the
 /// machine reason driver_not_operational; give the captain a sentence instead
-/// of the generic "something went wrong".
+/// of the generic "something went wrong". start_trip also refuses the OTP
+/// start at a shop whose cashier starts deliveries (1375,
+/// USE_CASHIER_QR_SCAN): the captain is told to show the pickup QR.
 String? _driverLifecycleErrorText(AppLocalizations l10n, Object? error) {
   final raw = (_readStringField(error, 'message') ?? error.toString())
       .toLowerCase();
   if (raw.contains('driver_not_operational')) {
     return l10n.driverNotOperational;
   }
+  if (raw.contains('use_cashier_qr_scan')) {
+    return l10n.pickupQrUseCashierScan;
+  }
   return null;
+}
+
+/// True when start_trip refused the captain's OTP start because the shop has
+/// an active cashier device (1375): the cashier scans the captain's pickup QR
+/// there instead. Matched by text, like the other lifecycle reasons, so the
+/// display layer needs no import of the delivery data source.
+bool isUseCashierQrScanError(Object? error) {
+  final message = _readStringField(error, 'message') ?? error.toString();
+  return message.toUpperCase().contains('USE_CASHIER_QR_SCAN');
 }
 
 /// Server machine codes with their own localized sentence, matched by
@@ -376,6 +418,9 @@ enum AuthFailureKind {
   session,
   invalidCredentials,
   tooManyAttempts,
+  forbidden,
+  notFound,
+  cancelled,
   other,
 }
 
@@ -397,14 +442,23 @@ AuthFailureKind classifyAuthFailure(String? message) {
       m.toLowerCase() == 'invalid login credentials') {
     return AuthFailureKind.invalidCredentials;
   }
-  if (m == kTooManyAttemptsText) return AuthFailureKind.tooManyAttempts;
+  if (m == kTooManyAttemptsText ||
+      m == kRateLimitFailureText ||
+      m.startsWith(kRateLimitWaitPrefix)) {
+    return AuthFailureKind.tooManyAttempts;
+  }
+  if (m == kForbiddenFailureText) return AuthFailureKind.forbidden;
+  if (m == kNotFoundFailureText) return AuthFailureKind.notFound;
+  if (m.toLowerCase().contains('sign in was cancelled')) {
+    return AuthFailureKind.cancelled;
+  }
   return AuthFailureKind.other;
 }
 
-/// Localized text for a message carried by `AuthState.error`. Network, timeout,
-/// server and expired-session failures become short sentences in the app
-/// language; the technical detail stays in the log. Other (already friendly)
-/// messages pass through unchanged.
+/// Localized text for a message carried by `AuthState.error`. Every
+/// failure becomes a short sentence in the app language; the raw
+/// message is only ever matched, never shown, so a server or fallback
+/// string in another language cannot reach the screen.
 String authFailureText(AppLocalizations l10n, String? message) {
   switch (classifyAuthFailure(message)) {
     case AuthFailureKind.network:
@@ -419,7 +473,13 @@ String authFailureText(AppLocalizations l10n, String? message) {
       return l10n.authInvalidCredentials;
     case AuthFailureKind.tooManyAttempts:
       return l10n.authTooManyAttempts;
+    case AuthFailureKind.forbidden:
+      return l10n.errorForbidden;
+    case AuthFailureKind.notFound:
+      return l10n.errorNotFound;
+    case AuthFailureKind.cancelled:
+      return l10n.authSignInCancelled;
     case AuthFailureKind.other:
-      return message ?? l10n.tryAgain;
+      return l10n.somethingWentWrong;
   }
 }

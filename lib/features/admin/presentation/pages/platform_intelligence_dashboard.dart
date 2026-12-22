@@ -20,6 +20,7 @@ import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class PlatformIntelligenceDashboard extends ConsumerStatefulWidget {
   const PlatformIntelligenceDashboard({super.key});
@@ -880,21 +881,21 @@ class _PlatformIntelligenceDashboardState
         [
           _KpiItem(
             l10n.kpiTotalGmv,
-            '$currency ${kpi.totalGmv.toStringAsFixed(0)}',
+            '$currency ${formatMoney(kpi.totalGmv)}',
             Icons.payments_outlined,
             const Color(0xFFAF52DE),
             '/admin/financial-center',
           ),
           _KpiItem(
             l10n.kpiPlatformCommission,
-            '$currency ${kpi.platformCommission.toStringAsFixed(0)}',
+            '$currency ${formatMoney(kpi.platformCommission)}',
             Icons.account_balance_rounded,
             const Color(0xFF5B3DF0),
             '/admin/commissions',
           ),
           _KpiItem(
             l10n.kpiWalletLiability,
-            '$currency ${kpi.totalWalletLiability.toStringAsFixed(0)}',
+            '$currency ${formatMoney(kpi.totalWalletLiability)}',
             Icons.savings_outlined,
             const Color(0xFF14B8A6),
             '/admin/wallet-intelligence',
@@ -1083,7 +1084,7 @@ class _PlatformIntelligenceDashboardState
                           FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
-                              '$currency ${item.amount.toStringAsFixed(0)}',
+                              '$currency ${formatMoney(item.amount)}',
                               style: Theme.of(context).textTheme.titleMedium
                                   ?.copyWith(
                                     fontWeight: FontWeight.w800,

@@ -4,6 +4,7 @@ import 'package:delwaqty/features/driver/domain/entities/vehicle.dart';
 import 'package:delwaqty/features/driver/domain/entities/driver_document.dart';
 import 'package:delwaqty/features/driver/domain/entities/wallet_detail.dart';
 import 'package:delwaqty/features/driver/domain/entities/driver_performance.dart';
+import 'package:delwaqty/features/driver/domain/entities/driver_wallet_summary.dart';
 import 'package:delwaqty/features/driver/domain/repositories/driver_repository.dart';
 import 'package:delwaqty/features/driver/data/datasources/remote/supabase_driver_data_source.dart';
 import 'package:delwaqty/features/driver/data/datasources/remote/supabase_driver_platform_data_source.dart';
@@ -174,4 +175,8 @@ class DriverRepositoryImpl implements DriverRepository {
   @override
   Future<DriverPerformance> getPerformance(String driverId) =>
       _platformDataSource.getPerformance(driverId);
+
+  @override
+  Future<DriverWalletSummary> getWalletSummary(String driverId) =>
+      _platformDataSource.getWalletSummary(driverId);
 }

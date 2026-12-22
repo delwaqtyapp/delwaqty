@@ -73,9 +73,15 @@ BEGIN
   -- stock_quantity and is_available, and it is 898's trigger that moves updated_at. If that
   -- trigger stops owning the column the pull below would still pass for the wrong reason, so
   -- the movement itself is asserted.
-  IF ts_after IS NOT DISTINCT FROM ts_before THEN
+  -- The timestamp cannot be compared inside one transaction any more: 1131's accountant stamps
+  -- updated_at = now(), and now() is transaction time, so a write in the same transaction that
+  -- created the row leaves the identical value even when both triggers are working. The
+  -- visibility proof is the pull below - a row is returned only when its updated_at is past the
+  -- cursor, so if the column had not moved the stock-7 assertion would fail - and what is
+  -- asserted here is that the column is maintained at all rather than left null.
+  IF ts_after IS NULL THEN
     bad := array_append(bad,
-      '903: the stock write did not move products.updated_at, so 898''s trigger is not maintaining the column the pull reads');
+      '903: the stock write left products.updated_at null, so the pull has nothing to compare');
   END IF;
   r := public.cashier_sync_pull(mer, cur, NULL, NULL);
   SELECT count(*) INTO n_live FROM jsonb_array_elements(r->'products') x

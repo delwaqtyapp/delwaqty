@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:delwaqty/features/customer/commerce/domain/cart_line_total.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
 import 'package:flutter/material.dart';
@@ -15,9 +16,11 @@ import 'package:delwaqty/features/customer/location/presentation/providers/locat
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/location/presentation/widgets/smart_map_picker_sheet.dart';
+import 'package:delwaqty/features/customer/wallet/wallet_flags.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/net/read_timeout.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
@@ -27,6 +30,7 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/animated_slide_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class CheckoutPage extends ConsumerStatefulWidget {
   const CheckoutPage({super.key});
@@ -57,6 +61,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
 
   bool _isPlacing = false;
   bool _addressPrefilled = false;
+  // Persistent validation under the address field (walk defect D2): a
+  // Place Order tap that cannot proceed must leave a visible reason on
+  // screen until it is fixed, never a transient snackbar alone.
+  bool _addressError = false;
+  bool _locationError = false;
   // Idempotency key is 'checkout-<cart id>-<sha256 of the order content>':
   // the cart is persisted in SharedPreferences and its id survives a
   // page/app-process death, so a retry after a lost response replays the
@@ -115,6 +124,8 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         _addressController.text = picked.detailedAddress;
         _deliveryLocation = picked;
         _addressPrefilled = true;
+        _locationError = false;
+        _addressError = false;
       });
     }
   }
@@ -213,7 +224,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         'is_default': false,
       });
       if (!mounted) return;
-      ref.invalidate(_savedAddressesProvider);
+      ref.invalidate(checkoutSavedAddressesProvider);
       final labelText = labelController.text.trim();
       setState(() {
         _addressLabel = labelText;
@@ -248,7 +259,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final textTheme = context.textTheme;
     final cartAsync = ref.watch(_cartFutureProvider);
     final userLoc = ref.watch(userLocationProvider).value;
-    final savedAddresses = ref.watch(_savedAddressesProvider).value;
+    final savedAddresses = ref.watch(checkoutSavedAddressesProvider).value;
     if (!_addressPrefilled &&
         _addressController.text.isEmpty &&
         savedAddresses != null &&
@@ -280,6 +291,15 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       _deliveryLocation = userLoc;
       _addressPrefilled = true;
     }
+    // A location that arrived (prefill above, saved address, map pick)
+    // answers the refusal; the error must not outlive its cause. Same
+    // for the address: a chip or a late prefill fills the field
+    // programmatically without firing onChanged, so the "address
+    // required" error clears here too, not only on typing. This runs
+    // after the prefills so a same-frame late fill clears the error in
+    // the frame that fills the field, not a frame later.
+    if (_deliveryLocation != null) _locationError = false;
+    if (_addressController.text.trim().isNotEmpty) _addressError = false;
 
     // Totals are computed here, not inside the cart branch, because the
     // sticky action bar below needs them and it lives outside the branch.
@@ -298,25 +318,60 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     // the +5 and the summary must show exactly that.
     final persistedGroup = ref.watch(persistedCheckoutGroupIdProvider).value;
     final grouped = flagOn && (cartsNow.length > 1 || persistedGroup != null);
+    // The fee on screen is the fee create_order charges: quoted per store
+    // from quote_delivery_fee(merchant, destination) for the pin the
+    // customer picked here (1383) — the server stores the quote and
+    // never charges above it. The merchant's base price (the cart's
+    // cached fee, merchants_public) is a starting price only — a
+    // destination-scoped rule or the automatic rate can price this trip
+    // above it, and confirming the base total would confirm a total the
+    // server does not take. Until every store's quote lands, no total is
+    // confirmed: the summary and the action bar show the quote state
+    // instead of a figure.
+    final destination = _deliveryLocation;
+    DeliveryFeeQuoteRequest quoteFor(commerce.Cart cart) => (
+      merchantId: cart.merchantId,
+      latitude: destination!.latitude,
+      longitude: destination.longitude,
+    );
+    final quoteByMerchant = <String, AsyncValue<double>>{
+      if (destination != null)
+        for (final cart in cartsNow)
+          cart.merchantId: ref.watch(deliveryFeeQuoteProvider(quoteFor(cart))),
+    };
+    final feeReady =
+        destination != null &&
+        cartsNow.every((cart) {
+          final quote = quoteByMerchant[cart.merchantId];
+          return quote != null && quote.hasValue && !quote.isLoading;
+        });
+    final feeFailed =
+        destination != null &&
+        cartsNow.any(
+          (cart) => quoteByMerchant[cart.merchantId]?.hasError ?? false,
+        );
+    double quotedStoreFee(int index) {
+      final quote = quoteByMerchant[cartsNow[index].merchantId]?.value ?? 0;
+      return quote + (grouped && (index > 0 || persistedGroup != null) ? 5 : 0);
+    }
+
     var deliveryFee = 0.0;
-    for (var i = 0; i < cartsNow.length; i++) {
-      final cart = cartsNow[i];
-      final fee =
-          ref.watch(_merchantFeeProvider(cart.merchantId)).value ??
-          cart.deliveryFee;
-      deliveryFee +=
-          fee + (grouped && (i > 0 || persistedGroup != null) ? 5 : 0);
+    if (feeReady) {
+      for (var i = 0; i < cartsNow.length; i++) {
+        deliveryFee += quotedStoreFee(i);
+      }
     }
     final subtotalSum = cartsNow.fold<double>(0, (sum, c) => sum + c.subtotal);
     final discountSum = cartsNow.fold<double>(0, (sum, c) => sum + c.discount);
     // Migration 395: the delay-apology gift shows here as an
     // automatic platform-credit discount. The server is authoritative
     // at create_order; the provider mirrors min(available, amount due)
-    // for display only.
-    final dueBeforeCredit = cartsNow.isEmpty
+    // for display only. The amount due exists only once the fee quote
+    // lands, so the credit mirrors against the quoted total.
+    final dueBeforeCredit = cartsNow.isEmpty || !feeReady
         ? 0.0
         : subtotalSum + deliveryFee - discountSum;
-    final platformCredit = cartsNow.isEmpty
+    final platformCredit = cartsNow.isEmpty || !feeReady
         ? 0.0
         : (ref.watch(_platformCreditProvider(dueBeforeCredit)).value ?? 0.0);
     final creditApplied = dueBeforeCredit <= 0
@@ -324,12 +379,19 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         : platformCredit.clamp(0.0, dueBeforeCredit).toDouble();
     final orderTotal = dueBeforeCredit - creditApplied;
 
+    void retryFeeQuotes() {
+      if (destination == null) return;
+      for (final cart in cartsNow) {
+        ref.invalidate(deliveryFeeQuoteProvider(quoteFor(cart)));
+      }
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Image.asset('assets/logo app/logo.webp', height: 24),
+            Image.asset('assets/branding/logo_icon.webp', height: 24),
             const SizedBox(width: 8),
             // Flexible, not a bare Text: at 320dp with a 2x text scale the
             // title is wider than the bar and used to push the mark out.
@@ -349,6 +411,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               total: orderTotal,
               deliveryFee: deliveryFee,
               isPlacing: _isPlacing,
+              feeReady: feeReady,
+              feeFailed: feeFailed,
+              hasDestination: destination != null,
+              onRetryFee: retryFeeQuotes,
               onPlace: () => _placeOrder(cartsNow, orderTotal),
             ),
       body: cartAsync.when(
@@ -396,15 +462,17 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           return RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(_platformCreditProvider);
-              for (final cart in active) {
-                ref.invalidate(_merchantFeeProvider(cart.merchantId));
-              }
+              retryFeeQuotes();
               // Keep the spinner up until the fresh reads actually come
               // back; a failure surfaces through the provider error state.
               try {
                 await ref.read(_platformCreditProvider(dueBeforeCredit).future);
-                for (final cart in active) {
-                  await ref.read(_merchantFeeProvider(cart.merchantId).future);
+                if (destination != null) {
+                  for (final cart in active) {
+                    await ref.read(
+                      deliveryFeeQuoteProvider(quoteFor(cart)).future,
+                    );
+                  }
                 }
               } catch (_) {}
             },
@@ -423,12 +491,23 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   child: TextField(
                     controller: _addressController,
                     onChanged: (v) {
+                      if (_addressError && v.trim().isNotEmpty) {
+                        setState(() => _addressError = false);
+                      }
                       if (_deliveryLocation != null &&
                           addressEditDropsPin(_pinText, v)) {
                         setState(() => _deliveryLocation = null);
                       }
                     },
                     decoration: InputDecoration(
+                      // Walk defect D2: the refusal lives here until the
+                      // customer fixes it, so a refused Place Order tap
+                      // is never silent.
+                      errorText: _addressError
+                          ? l10n.addressRequired
+                          : (_locationError
+                                ? l10n.exactLocationRequired
+                                : null),
                       hintText: l10n.selectDeliveryAddress,
                       prefixIcon: const Icon(Icons.location_on_outlined),
                       suffixIcon: IconButton(
@@ -562,8 +641,15 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                         ),
                         const SizedBox(width: 8),
                         FilledButton.tonal(
-                          onPressed: () =>
-                              _applyCoupon(active.first, deliveryFee),
+                          // The coupon cap is priced from the quoted fee,
+                          // so applying waits for the quote like the
+                          // confirmation does.
+                          onPressed: feeReady
+                              ? () => _applyCoupon(
+                                  active.first,
+                                  quotedStoreFee(0),
+                                )
+                              : null,
                           child: Text(l10n.apply),
                         ),
                       ],
@@ -596,38 +682,52 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                           // One block per store (672). A single-store
                           // checkout renders the same rows as before.
                           for (var i = 0; i < active.length; i++) ...[
-                            if (active.length > 1) ...[
-                              Align(
-                                alignment: AlignmentDirectional.centerStart,
-                                child: Text(
-                                  active[i].merchantName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
+                            // Which shop, then what he is buying, then what
+                            // it costs. The summary used to open at the
+                            // subtotal, so a single-store checkout confirmed
+                            // a total with no shop name, no item and no
+                            // quantity on it (19 Dec founder report).
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                active[i].merchantName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.bold,
                                 ),
                               ),
-                              const SizedBox(height: 4),
-                            ],
+                            ),
+                            const SizedBox(height: 4),
+                            for (final item in active[i].items)
+                              _SummaryRow(
+                                label:
+                                    '${item.productName} \u00d7 ${item.quantity}',
+                                value:
+                                    '${formatMoney(cartLineTotal(item))} ${l10n.egp}',
+                              ),
                             _SummaryRow(
                               label: l10n.subtotal,
                               value:
-                                  '${active[i].subtotal.toStringAsFixed(0)} ${l10n.egp}',
+                                  '${formatMoney(active[i].subtotal)} ${l10n.egp}',
                             ),
-                            if (_storeFee(ref, active[i]) > 0)
-                              _SummaryRow(
-                                label: l10n.deliveryFee,
-                                // Stores after the first show the
-                                // server-computed +5 (672) in their fee.
-                                value:
-                                    '${(_storeFee(ref, active[i]) + (grouped && (i > 0 || persistedGroup != null) ? 5 : 0)).toStringAsFixed(0)} ${l10n.egp}',
-                              ),
+                            // The quoted fee for this destination, with
+                            // the server-computed +5 (672) on stores
+                            // after the first. Before the quote lands
+                            // the row carries no figure at all: a stale
+                            // base price here is a total the server
+                            // would not charge.
+                            _SummaryRow(
+                              label: l10n.deliveryFee,
+                              value: feeReady
+                                  ? '${formatMoney(quotedStoreFee(i))} ${l10n.egp}'
+                                  : '—',
+                            ),
                             if (active[i].discount > 0)
                               _SummaryRow(
                                 label: l10n.discount,
                                 value:
-                                    '-${active[i].discount.toStringAsFixed(0)} ${l10n.egp}',
+                                    '-${formatMoney(active[i].discount)} ${l10n.egp}',
                                 color: colorScheme.primary,
                               ),
                             if (active.length > 1) ...[
@@ -648,10 +748,12 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                   ),
                                   const SizedBox(width: 8),
                                   FilledButton.tonal(
-                                    onPressed: () => _applyCoupon(
-                                      active[i],
-                                      _storeFee(ref, active[i]),
-                                    ),
+                                    onPressed: feeReady
+                                        ? () => _applyCoupon(
+                                            active[i],
+                                            quotedStoreFee(i),
+                                          )
+                                        : null,
                                     child: Text(l10n.apply),
                                   ),
                                 ],
@@ -664,7 +766,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                             _SummaryRow(
                               label: l10n.platformCredit,
                               value:
-                                  '-${creditApplied.toStringAsFixed(0)} ${l10n.egp}',
+                                  '-${formatMoney(creditApplied)} ${l10n.egp}',
                               color: colorScheme.primary,
                             ),
                           if (active.length == 1)
@@ -680,11 +782,46 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                               label: l10n.phoneNumber,
                               value: '\u2066$phone\u2069',
                             ),
+                          if (!feeReady)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Row(
+                                children: [
+                                  if (destination != null && !feeFailed) ...[
+                                    AppLoader.circular(
+                                      size: 16,
+                                      strokeWidth: 2,
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  Expanded(
+                                    child: Text(
+                                      destination == null
+                                          ? l10n.deliveryFeePickLocation
+                                          : feeFailed
+                                          ? l10n.deliveryFeeUnavailable
+                                          : l10n.deliveryFeeCalculating,
+                                      style: textTheme.bodySmall?.copyWith(
+                                        color: feeFailed
+                                            ? colorScheme.error
+                                            : colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                  if (feeFailed)
+                                    TextButton(
+                                      onPressed: retryFeeQuotes,
+                                      child: Text(l10n.retry),
+                                    ),
+                                ],
+                              ),
+                            ),
                           Divider(color: colorScheme.outlineVariant),
                           _SummaryRow(
                             label: l10n.total,
-                            value:
-                                '${orderTotal.toStringAsFixed(0)} ${l10n.egp}',
+                            value: feeReady
+                                ? '${formatMoney(orderTotal)} ${l10n.egp}'
+                                : '—',
                             isBold: true,
                           ),
                           if (grouped) ...[
@@ -726,13 +863,6 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         ),
       ),
     );
-  }
-
-  /// The store's current delivery fee: the merchant row when readable, the
-  /// cart's cached value otherwise (the server charges the row's value).
-  double _storeFee(WidgetRef ref, commerce.Cart cart) {
-    return ref.watch(_merchantFeeProvider(cart.merchantId)).value ??
-        cart.deliveryFee;
   }
 
   /// Content-hash idempotency key for this checkout attempt: the cart id
@@ -826,7 +956,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           ScaffoldMessenger.of(context).showTrackedSnackBar(
             SnackBar(
               content: Text(
-                '${l10n.couponApplied} -${discount.toStringAsFixed(0)} ${l10n.egp}',
+                '${l10n.couponApplied} -${formatMoney(discount)} ${l10n.egp}',
               ),
               backgroundColor: colorScheme.primary,
             ),
@@ -925,22 +1055,102 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final cs = context.colorScheme;
     final address = _addressController.text.trim();
     if (address.isEmpty) {
+      // Walk defect D2: the refusal stays under the address field until
+      // fixed; the snackbar alone could expire unseen and read as silence.
+      setState(() => _addressError = true);
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(l10n.addressRequired),
           backgroundColor: cs.error,
+          behavior: SnackBarBehavior.floating,
         ),
       );
       return;
     }
     if (_deliveryLocation == null) {
-      ScaffoldMessenger.of(context)
-          .showTrackedSnackBar(SnackBar(content: Text(l10n.pickLocationOnMap)));
+      // Walk defect D2: no exact location, no order - and no silence.
+      // The inline error persists under the address field and the
+      // snackbar's action takes the customer straight to the map picker.
+      setState(() => _locationError = true);
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(
+          content: Text(l10n.exactLocationRequired),
+          backgroundColor: cs.error,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 8),
+          action: SnackBarAction(
+            label: l10n.pickOnMap,
+            textColor: cs.onError,
+            onPressed: _pickAddressOnMap,
+          ),
+        ),
+      );
       return;
     }
+    // The confirmed total is the quoted one: while a store's fee quote is
+    // still loading or failed, there is no total to confirm. The action
+    // bar already disables the button in those states; this keeps a
+    // programmatic call from placing an order against an unquoted total.
+    // A server quote lives 10 minutes (1383) and an expired one no
+    // longer caps the charge, so the tap re-quotes every store below
+    // before placing: the fresh quote is stored server-side at once,
+    // and a moved fee places nothing - the screen re-renders with the
+    // new total for a fresh confirmation. Re-quoting at the tap (not
+    // tracking expires_at here) keeps the server the only clock.
+    final confirmedFees = <String, double>{};
+    for (final cart in carts) {
+      final quote = ref.read(
+        deliveryFeeQuoteProvider((
+          merchantId: cart.merchantId,
+          latitude: _deliveryLocation!.latitude,
+          longitude: _deliveryLocation!.longitude,
+        )),
+      );
+      if (!quote.hasValue || quote.isLoading) return;
+      confirmedFees[cart.merchantId] = quote.value!;
+    }
     setState(() => _isPlacing = true);
+    // Walk defect D5: invalidations after the awaits below used the
+    // widget's ref; leaving checkout mid-order disposed it, the
+    // invalidate threw, and the throw skipped the placed cart's clear.
+    // The container outlives the widget, so invalidation and clearing
+    // complete whether or not this page is still mounted.
+    final container = ProviderScope.containerOf(context);
 
     try {
+      // Re-quote at the tap (see confirmedFees above): an expired
+      // quote must never place an order at its stale fee.
+      var feeMoved = false;
+      for (final cart in carts) {
+        final request = (
+          merchantId: cart.merchantId,
+          latitude: _deliveryLocation!.latitude,
+          longitude: _deliveryLocation!.longitude,
+        );
+        container.invalidate(deliveryFeeQuoteProvider(request));
+        final double freshFee;
+        try {
+          freshFee = await container.read(
+            deliveryFeeQuoteProvider(request).future,
+          );
+        } catch (_) {
+          // The provider now holds the failure, so the screen shows
+          // the fee-retry state; placing against the stale total is
+          // the one thing that must not happen.
+          return;
+        }
+        if (freshFee != confirmedFees[cart.merchantId]) feeMoved = true;
+      }
+      if (feeMoved) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.deliveryFeeUpdatedReviewTotal)),
+        );
+        return;
+      }
       final orderRepo = ref.read(orderRepositoryProvider);
       final cartNotifier = ref.read(cartProvider.notifier);
       final flagOn = await ref.read(multiStoreCartEnabledProvider.future);
@@ -993,7 +1203,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               if (!groupPersisted && groupId != null) {
                 groupPersisted = true;
                 await cartNotifier.setCheckoutGroupId(groupId);
-                ref.invalidate(persistedCheckoutGroupIdProvider);
+                container.invalidate(persistedCheckoutGroupIdProvider);
               }
               // The store's order exists; its cart must not survive a retry.
               await cartNotifier.clear(merchantId: cart.merchantId);
@@ -1017,7 +1227,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   backgroundColor: cs.error,
                 ),
               );
-              ref.invalidate(_platformCreditProvider);
+              container.invalidate(_platformCreditProvider);
               return;
             }
           }
@@ -1035,7 +1245,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
             freshGroupRetried = true;
             groupPersisted = false;
             await cartNotifier.setCheckoutGroupId(null);
-            ref.invalidate(persistedCheckoutGroupIdProvider);
+            container.invalidate(persistedCheckoutGroupIdProvider);
             groupId = _newCheckoutGroupId();
             continue;
           }
@@ -1045,11 +1255,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       // Every store placed: the checkout is over and the group dies with
       // it (the carts are already gone).
       await cartNotifier.setCheckoutGroupId(null);
-      ref.invalidate(persistedCheckoutGroupIdProvider);
+      container.invalidate(persistedCheckoutGroupIdProvider);
 
       if (!mounted) return;
       // The gift was spent server-side; drop the cached balance.
-      ref.invalidate(_platformCreditProvider);
+      container.invalidate(_platformCreditProvider);
       if (placedOrderIds.isEmpty) {
         // Every store was already placed by an earlier attempt (each hit
         // MERCHANT_ALREADY_IN_GROUP): nothing new to show, so a neutral
@@ -1077,21 +1287,33 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       }
       // The server debits the wallet at create_order (migration 623), so
       // a balance that dropped after the pre-send check surfaces here as
-      // INSUFFICIENT_WALLET_BALANCE: show the top-up message + action,
-      // never the generic error. The same code is mapped to this message
-      // in app_error_text.dart (checkoutErrorMessage), so any caller
-      // rendering checkoutErrorText gets it too; this branch only adds
-      // the Top Up action, which a string cannot carry.
+      // INSUFFICIENT_WALLET_BALANCE: answer it readably, never with the
+      // generic error. The sentence follows the top-up switch (the same
+      // mapping lives in app_error_text.dart, checkoutErrorMessage, so any
+      // caller rendering checkoutErrorText gets it too): "top up first"
+      // only while the top-up door is open, otherwise the neutral
+      // sentence that names cash. This branch only adds the Top Up
+      // action, which a string cannot carry.
       if (_createOrderErrorHasCode(e, 'INSUFFICIENT_WALLET_BALANCE')) {
+        final topUpEnabled = ref.read(walletTopUpEnabledProvider);
         ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
-            content: Text(l10n.walletPaymentFailed),
-            backgroundColor: cs.error,
-            action: SnackBarAction(
-              label: l10n.topUp,
-              textColor: AppColors.surfaceLight,
-              onPressed: () => context.push('/wallet/topup'),
+            content: Text(
+              topUpEnabled
+                  ? l10n.walletPaymentFailed
+                  : l10n.checkoutWalletNotAvailable,
             ),
+            backgroundColor: cs.error,
+            // The action leads to the top-up flow, so it follows the same
+            // switch as the wallet's own entries: no door to a balance that
+            // nothing can spend.
+            action: topUpEnabled
+                ? SnackBarAction(
+                    label: l10n.topUp,
+                    textColor: AppColors.surfaceLight,
+                    onPressed: () => context.push('/wallet/topup'),
+                  )
+                : null,
           ),
         );
         return;
@@ -1115,20 +1337,20 @@ final _cartFutureProvider = Provider<AsyncValue<List<commerce.Cart>>>((ref) {
 });
 
 /// Saved delivery addresses (user_addresses) for the checkout picker.
-final _savedAddressesProvider = FutureProvider<List<Map<String, dynamic>>>((
-  ref,
-) async {
-  final client = Supabase.instance.client;
-  final uid = client.auth.currentUser?.id;
-  if (uid == null) return const <Map<String, dynamic>>[];
-  final rows = await client
-      .from('user_addresses')
-      .select('id,label,address,latitude,longitude,is_default')
-      .eq('user_id', uid)
-      .order('is_default', ascending: false)
-      .order('created_at');
-  return (rows as List<dynamic>).cast<Map<String, dynamic>>();
-});
+final checkoutSavedAddressesProvider =
+    FutureProvider<List<Map<String, dynamic>>>((ref) async {
+      final client = Supabase.instance.client;
+      final uid = client.auth.currentUser?.id;
+      if (uid == null) return const <Map<String, dynamic>>[];
+      final rows = await client
+          .from('user_addresses')
+          .select('id,label,address,latitude,longitude,is_default')
+          .eq('user_id', uid)
+          .order('is_default', ascending: false)
+          .order('created_at')
+          .withCustomerReadTimeout();
+      return (rows as List<dynamic>).cast<Map<String, dynamic>>();
+    });
 
 /// Spendable platform credit (migration 395): the delay-apology gift the
 /// server auto-applies as a discount inside create_order. Display-only
@@ -1142,10 +1364,9 @@ final _platformCreditProvider = FutureProvider.autoDispose
       if (auth is! AuthAuthenticated) return 0;
       final client = Supabase.instance.client;
       try {
-        final res = await client.rpc(
-          'my_platform_credit',
-          params: {'p_amount_due': amountDue},
-        );
+        final res = await client
+            .rpc('my_platform_credit', params: {'p_amount_due': amountDue})
+            .withCustomerReadTimeout();
         final map = Map<String, dynamic>.from(res as Map);
         if (map['ok'] != true) return 0;
         return (map['applies'] as num?)?.toDouble() ?? 0;
@@ -1154,21 +1375,70 @@ final _platformCreditProvider = FutureProvider.autoDispose
       }
     });
 
-/// The local cart never stores the merchant's delivery fee, so the summary
-/// must read it from the merchant row (the server charges the same value).
-final _merchantFeeProvider = FutureProvider.family<double, String>((
-  ref,
-  merchantId,
-) async {
-  if (merchantId.isEmpty) return 0;
-  final row = await Supabase.instance.client
-      // 449 app switch: public view (450 revokes base-table SELECT).
-      .from('merchants_public')
-      .select('delivery_fee')
-      .eq('id', merchantId)
-      .maybeSingle();
-  return (row?['delivery_fee'] as num?)?.toDouble() ?? 0;
+/// One delivery-fee quote request: the merchant and the destination the
+/// customer picked on the checkout screen. The record key makes a
+/// destination change a new quote, so a fee resolved for the old pin can
+/// never be shown — or confirmed — for the new one.
+typedef DeliveryFeeQuoteRequest = ({
+  String merchantId,
+  double latitude,
+  double longitude,
 });
+
+/// The fee create_order will charge for this store and destination:
+/// quote_delivery_fee(merchant, dest_lat, dest_lng) (1383) — the
+/// server settles the road distance, stores the quote, and never
+/// charges above it, so the fee confirmed here is the fee taken.
+/// The merchant row's base price is only a starting price and is
+/// never confirmed here. Public so widget tests can stand in a fake
+/// resolver and prove the displayed total is the charged one.
+final deliveryFeeQuoteProvider =
+    FutureProvider.family<double, DeliveryFeeQuoteRequest>((ref, quote) async {
+      if (quote.merchantId.isEmpty) return 0;
+      return settleDeliveryFeeQuote(() async {
+        // The fee quote is what the customer confirms and what the server
+        // charges, so a stall here is the checkout's own dead spinner: it
+        // has to become the fee-failed state with its retry.
+        final res = await Supabase.instance.client
+            .rpc(
+              'quote_delivery_fee',
+              params: {
+                'p_merchant_id': quote.merchantId,
+                'p_dest_lat': quote.latitude,
+                'p_dest_lng': quote.longitude,
+              },
+            )
+            .withCustomerReadTimeout();
+        final row = res is List && res.isNotEmpty ? res.first : res;
+        final feeRaw = row is Map ? row['fee'] : null;
+        final fee = feeRaw is num
+            ? feeRaw.toDouble()
+            : double.tryParse('$feeRaw');
+        if (fee == null) {
+          throw StateError('quote_delivery_fee returned no fee');
+        }
+        return (fee: fee, isFinal: row is Map && row['is_final'] == true);
+      });
+    });
+
+/// Re-quotes while the server reports the road distance still
+/// pending (a cold route: the first quote prices on the straight
+/// line while the Google fetch is in flight), so the total the
+/// customer confirms is the settled one whenever the road answer
+/// lands in time. Bounded: after [maxAttempts] the last quote
+/// stands — the server honors it at charge, so the customer is
+/// never charged above the confirmed total either way.
+Future<double> settleDeliveryFeeQuote(
+  Future<({double fee, bool isFinal})> Function() quoteOnce, {
+  int maxAttempts = 4,
+  Duration retryDelay = const Duration(milliseconds: 1200),
+}) async {
+  for (var attempt = 1; ; attempt++) {
+    final quote = await quoteOnce();
+    if (quote.isFinal || attempt >= maxAttempts) return quote.fee;
+    await Future<void>.delayed(retryDelay);
+  }
+}
 
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle({required this.title});
@@ -1262,9 +1532,12 @@ class _PaymentOptionTile extends StatelessWidget {
         : (isDark
               ? AppColors.brandPurpleDeep.withValues(alpha: 0.12)
               : AppColors.surfaceLight);
+    // Walk defect D4: `selected` alone never produced a checked state, so
+    // the chosen method carried no aria-checked on web and a screen reader
+    // could not tell which payment method was active. A radio in a
+    // mutually exclusive group is the honest shape: checked + group.
     return Semantics(
-      button: true,
-      selected: selected,
+      checked: selected,
       inMutuallyExclusiveGroup: true,
       label: subtitle == null ? label : '$label, $subtitle',
       child: Material(
@@ -1452,18 +1725,34 @@ class _CheckoutActionBar extends StatelessWidget {
     required this.total,
     required this.deliveryFee,
     required this.isPlacing,
+    required this.feeReady,
+    required this.feeFailed,
+    required this.hasDestination,
+    required this.onRetryFee,
     required this.onPlace,
   });
 
   final double total;
   final double deliveryFee;
   final bool isPlacing;
+
+  /// Every store's fee quote for the picked destination has landed. The
+  /// total and fee figures render only then; before that the bar carries
+  /// the quote state, never a figure the server would not charge.
+  final bool feeReady;
+  final bool feeFailed;
+  final bool hasDestination;
+  final VoidCallback onRetryFee;
   final VoidCallback onPlace;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final tt = Theme.of(context).textTheme;
+    // Without a destination there is no quote to wait for: the button
+    // stays live and _placeOrder asks for the pin, as before.
+    final canPlace = !isPlacing && (feeReady || !hasDestination);
+    final feeLoading = hasDestination && !feeReady && !feeFailed;
     return SafeArea(
       top: false,
       child: DecoratedBox(
@@ -1506,7 +1795,15 @@ class _CheckoutActionBar extends StatelessWidget {
                           Text(
                             // The fee is already inside this figure; saying
                             // so stops the fee line reading as additive.
-                            l10n.totalIncludesDelivery,
+                            // Before the quote lands the label carries
+                            // the quote state instead of a figure.
+                            feeReady
+                                ? l10n.totalIncludesDelivery
+                                : feeFailed
+                                ? l10n.deliveryFeeUnavailable
+                                : hasDestination
+                                ? l10n.deliveryFeeCalculating
+                                : l10n.deliveryFeePickLocation,
                             style: tt.bodySmall?.copyWith(
                               color: AppColors.textPrimary,
                             ),
@@ -1514,18 +1811,26 @@ class _CheckoutActionBar extends StatelessWidget {
                           FittedBox(
                             fit: BoxFit.scaleDown,
                             alignment: AlignmentDirectional.centerStart,
-                            child: TweenAnimationBuilder<double>(
-                              tween: Tween<double>(begin: 0, end: total),
-                              duration: const Duration(milliseconds: 450),
-                              curve: Curves.easeOutCubic,
-                              builder: (context, value, _) => Text(
-                                '${value.toStringAsFixed(0)} ${l10n.egp}',
-                                style: tt.headlineSmall?.copyWith(
-                                  color: AppColors.textPrimary,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
+                            child: feeReady
+                                ? TweenAnimationBuilder<double>(
+                                    tween: Tween<double>(begin: 0, end: total),
+                                    duration: const Duration(milliseconds: 450),
+                                    curve: Curves.easeOutCubic,
+                                    builder: (context, value, _) => Text(
+                                      '${formatMoney(value)} ${l10n.egp}',
+                                      style: tt.headlineSmall?.copyWith(
+                                        color: AppColors.textPrimary,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  )
+                                : Text(
+                                    '—',
+                                    style: tt.headlineSmall?.copyWith(
+                                      color: AppColors.textPrimary,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                           ),
                         ],
                       ),
@@ -1552,7 +1857,9 @@ class _CheckoutActionBar extends StatelessWidget {
                             fit: BoxFit.scaleDown,
                             alignment: AlignmentDirectional.centerEnd,
                             child: Text(
-                              '${deliveryFee.toStringAsFixed(0)} ${l10n.egp}',
+                              feeReady
+                                  ? '${formatMoney(deliveryFee)} ${l10n.egp}'
+                                  : '—',
                               style: tt.bodyLarge?.copyWith(
                                 color: AppColors.textPrimary,
                                 fontWeight: FontWeight.w600,
@@ -1570,40 +1877,75 @@ class _CheckoutActionBar extends StatelessWidget {
                 SizedBox(
                   width: double.infinity,
                   height: AppSpacing.d48,
-                  child: DecoratedBox(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          AppColors.brandViolet,
-                          AppColors.brandPurple,
-                          AppColors.brandPurpleDeep,
-                        ],
+                  child: Opacity(
+                    // Dimmed while the fee quote is pending: the button
+                    // must not read as confirmable before the total it
+                    // confirms exists.
+                    opacity: feeLoading ? 0.55 : 1,
+                    child: DecoratedBox(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            AppColors.brandViolet,
+                            AppColors.brandPurple,
+                            AppColors.brandPurpleDeep,
+                          ],
+                        ),
+                        borderRadius: AppSpacing.borderRadiusButton,
                       ),
-                      borderRadius: AppSpacing.borderRadiusButton,
-                    ),
-                    child: Material(
-                      type: MaterialType.transparency,
-                      // Button role for screen readers: the gradient
-                      // DecoratedBox + InkWell alone exposes no button.
-                      child: Semantics(
-                        button: true,
-                        enabled: !isPlacing,
-                        child: InkWell(
-                          onTap: isPlacing ? null : onPlace,
-                          borderRadius: AppSpacing.borderRadiusButton,
-                          child: Center(
-                            child: isPlacing
-                                ? AppLoader.circular(
-                                    size: 20,
-                                    strokeWidth: 2,
-                                    color: AppColors.surfaceLight,
-                                  )
-                                : Text(
-                                    l10n.placeOrder,
-                                    style: AppTextStyles.labelLarge.copyWith(
+                      child: Material(
+                        type: MaterialType.transparency,
+                        // Button role for screen readers: the gradient
+                        // DecoratedBox + InkWell alone exposes no button.
+                        child: Semantics(
+                          button: true,
+                          enabled: canPlace || feeFailed,
+                          child: InkWell(
+                            onTap: isPlacing
+                                ? null
+                                : feeFailed
+                                ? onRetryFee
+                                : canPlace
+                                ? onPlace
+                                : null,
+                            borderRadius: AppSpacing.borderRadiusButton,
+                            child: Center(
+                              child: isPlacing
+                                  ? AppLoader.circular(
+                                      size: 20,
+                                      strokeWidth: 2,
                                       color: AppColors.surfaceLight,
+                                    )
+                                  : feeLoading
+                                  ? Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        AppLoader.circular(
+                                          size: 18,
+                                          strokeWidth: 2,
+                                          color: AppColors.surfaceLight,
+                                        ),
+                                        const SizedBox(width: AppSpacing.d8),
+                                        Flexible(
+                                          child: Text(
+                                            l10n.deliveryFeeCalculating,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppTextStyles.labelLarge
+                                                .copyWith(
+                                                  color: AppColors.surfaceLight,
+                                                ),
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : Text(
+                                      feeFailed ? l10n.retry : l10n.placeOrder,
+                                      style: AppTextStyles.labelLarge.copyWith(
+                                        color: AppColors.surfaceLight,
+                                      ),
                                     ),
-                                  ),
+                            ),
                           ),
                         ),
                       ),

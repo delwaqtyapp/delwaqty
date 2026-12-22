@@ -6,6 +6,7 @@ import 'package:delwaqty/features/admin/financial/presentation/providers/admin_f
 import 'package:delwaqty/features/admin/financial/domain/entities/admin_financial_entities.dart';
 import 'package:delwaqty/features/admin/presentation/providers/platform_intelligence_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 /// Pending top-ups for the badge: its own query, independent of the status
 /// filter on the top-up page.
@@ -46,12 +47,8 @@ class AdminHomeSkeleton extends StatelessWidget {
   }
 }
 
-String _money(AppLocalizations l10n, double v) {
-  final s = v == v.roundToDouble()
-      ? v.toStringAsFixed(0)
-      : v.toStringAsFixed(2);
-  return '${l10n.currencySymbol} $s';
-}
+String _money(AppLocalizations l10n, double v) =>
+    '${l10n.currencySymbol} ${formatMoney(v)}';
 
 /// Total sales card: only real figures. GMV = delivered orders; commission
 /// is what was settled, with the accrued (not yet settled) amount below.

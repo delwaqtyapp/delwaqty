@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -31,7 +32,9 @@ namespace Delwaqty.Pos.Wpf
             var text = Ask(owner, title, prompt, initial);
             if (text == null) return null;
             decimal v;
-            if (!decimal.TryParse(text.Trim(), out v) || v < 0)
+            // The prefill is MoneyText.Money (invariant). Parsing it in the current culture
+            // read "12.50" as 1250 on a comma-decimal Windows, so this is the invariant read.
+            if (!MoneyText.TryParse(text, out v) || v < 0)
             {
                 MessageBox.Show(owner, "أدخل رقماً صحيحاً", title, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return null;

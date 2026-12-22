@@ -89,3 +89,33 @@ also pair a write-scope check was not restricted this way.
   (`_kpi_effective_regions`), the money RPCs (country-admin gate), and the member list
   RPCs (`list_members`, `member_ops_list`, `member_ops_count`, which filter by region in
   their own queries).
+
+## Grant reach: where one permission applies
+
+A grant row is (admin, permission, region). `region_id` NULL means the code
+applies everywhere; a region means it applies there and beneath it. The
+holder's assigned scope still limits it: when a check passes a region,
+`has_permission` fails at the scope gate before it ever reads grants, so a
+region-scoped grant cannot widen access to a region outside the holder's own
+scope. Calls that pass no region skip that gate and accept any grant row. The
+reach is per grant, not per member: one admin can hold `ORDER_VIEW` everywhere
+and `FINANCIAL_VIEW` for one governorate.
+
+The member drawer shows every grant with its reach ("Region Scope" card,
+owner-only). Adding a reach writes `grant_admin_permission` with that region;
+adding "All Egypt" writes it with no region.
+
+Removing a reach is where the semantics bite: `revoke_admin_permission` deletes
+the rows whose region equals the one passed, and **every row of that code when
+no region is passed** (610 L9). So removing the everywhere grant of a code that
+also has region-scoped grants clears those too, and the confirmation lists
+every row that will go before it runs. To remove one region and keep the rest,
+remove the region rows first.
+
+`get_admin_permissions` reports codes only and is not the source for this
+screen; it reads `admin_permission_grants` (permission, region_id) directly,
+under the same admin read policy the denials card uses.
+
+Delegate-side reach is not shown yet: a delegate's grants are written per
+region by the picker, and the owner-side card is deliberately owner-only
+because the codes it manages are owner-only on the write path.

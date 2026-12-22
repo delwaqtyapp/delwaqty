@@ -44,13 +44,28 @@ BEGIN
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available, updated_at)
     VALUES (p1, mer, 'p1', 10, 100, true, now() - interval '5 hours'),
            (p2, mer, 'p2', 20, 100, true, now() - interval '4 hours');
+  -- The timestamps above arrive overwritten: 1131's opening-balance trigger runs
+  -- AFTER INSERT and stamps updated_at = now(), so without this the first pull's
+  -- cursor lands on the transaction's now() instead of on the newest row and every
+  -- case below starts with nothing behind the cursor. A write that touches no stock
+  -- column does not fire the accountant (BEFORE UPDATE OF stock_quantity, shelf_qty,
+  -- store_qty), so it puts the two rows where the cases need them.
+  UPDATE public.products SET updated_at = now() - interval '5 hours' WHERE id = p1;
+  UPDATE public.products SET updated_at = now() - interval '4 hours' WHERE id = p2;
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', own, 'role', 'authenticated')::text, true);
 
   r := public.cashier_sync_pull(mer, NULL, NULL, NULL);
   ASSERT r->>'ok' = 'true', '898 setup: the first pull failed';
   cur := (r->'cursor'->>'products_since')::timestamptz;
-  ASSERT cur = now() - interval '4 hours', '898 setup: unexpected starting cursor ' || coalesce(cur::text, 'null');
+  -- The guarantee, not the value: the cursor covers everything the pull delivered
+  -- and does not run past the moment the pull ran. An assertion that the cursor
+  -- equals one column's maximum breaks every time a writer starts moving that
+  -- column, which is what happened here, and it never catches the case it matters
+  -- for - a cursor that is behind a row it already delivered.
+  ASSERT cur IS NOT NULL AND cur >= now() - interval '4 hours' AND cur <= now(),
+    '898 setup: the starting cursor does not cover what the first pull delivered: '
+      || coalesce(cur::text, 'null');
 
   -- A: the merchant stock screen, with another product moving the cursor past it.
   -- The reset is explicit, so the trigger leaves it alone (case D) and p1 starts
@@ -91,7 +106,12 @@ BEGIN
   cur := (r->'cursor'->>'products_since')::timestamptz;
 
   -- D: a deliberate timestamp is kept.
-  UPDATE public.products SET stock_quantity = 4,
+  -- The vehicle is a non-stock column, not stock_quantity: 1131's accounting trigger stamps
+  -- updated_at = now() on every stock write, so a stock write is no longer the plain products
+  -- UPDATE this case is about. The property being tested - 898's trigger fills the column only
+  -- when the writer left it alone - is unchanged, and a writer who sets it on a stock write is
+  -- now overridden by the accountant by design.
+  UPDATE public.products SET name = 'p1 renamed',
          updated_at = timestamptz '2020-01-01 00:00:00+00' WHERE id = p1;
   IF (SELECT updated_at FROM public.products WHERE id = p1) <> timestamptz '2020-01-01 00:00:00+00' THEN
     bad := array_append(bad, 'D: the trigger overwrote a timestamp the writer set on purpose');

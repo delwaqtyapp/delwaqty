@@ -16,7 +16,6 @@ import 'package:delwaqty/features/admin/financial/presentation/providers/admin_f
 import 'package:delwaqty/features/admin/floating_sidebar/sidebar_theme.dart';
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart'
     show myAdminPermissionsProvider;
-import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
 import 'package:delwaqty/shared/widgets/glass_side_menu.dart';
@@ -108,6 +107,11 @@ final List<_AdminNavGroup> _adminGroups = [
         label: (l) => l.adminVerifications,
       ),
       _AdminNavItem(
+        path: '/admin/pharmacy-licenses',
+        icon: Icons.local_pharmacy_rounded,
+        label: (l) => l.pharmacyLicenseAdminTitle,
+      ),
+      _AdminNavItem(
         path: '/admin/work-requests',
         icon: Icons.work_outline_rounded,
         label: (l) => l.adminWorkRequests,
@@ -141,6 +145,11 @@ final List<_AdminNavGroup> _adminGroups = [
         path: '/admin/orders',
         icon: Icons.receipt_long_rounded,
         label: (l) => l.adminOrdersPage,
+      ),
+      _AdminNavItem(
+        path: '/admin/handoffs',
+        icon: Icons.handshake_outlined,
+        label: (l) => l.adminHandoffFollowups,
       ),
       _AdminNavItem(
         path: '/admin/deliveries',
@@ -227,6 +236,12 @@ final List<_AdminNavGroup> _adminGroups = [
         path: '/admin/merchants',
         icon: Icons.storefront_rounded,
         label: (l) => l.adminMerchants,
+      ),
+      _AdminNavItem(
+        path: '/admin/shop-type-requests',
+        icon: Icons.storefront_outlined,
+        permission: 'MERCHANT_EDIT',
+        label: (l) => l.shopTypeRequestsTitle,
       ),
       _AdminNavItem(
         path: '/admin/push-notifications',
@@ -492,7 +507,7 @@ class _AdminShellState extends ConsumerState<AdminShell> {
             icon: ClipRRect(
               borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
               child: Image(
-                image: Assets.egypt.delwaqtyLogoMark.provider(),
+                image: const AssetImage('assets/branding/logo_icon.webp'),
                 width: 52,
                 height: 52,
                 fit: BoxFit.contain,

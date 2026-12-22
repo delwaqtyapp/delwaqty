@@ -73,7 +73,17 @@ BEGIN
 
   -- ── (1) deliveries view trigger ──────────────────────────────────────────
   -- The caller is c: the rider (sees the row) and a driver (passes the driver check).
+  -- 966 revokes UPDATE on this view from authenticated, so the trigger chain below
+  -- is driven as service_role, which keeps the privilege. The client's door is
+  -- asserted shut first, because that is what 966 bought.
   PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
+  BEGIN
+    UPDATE public.deliveries SET status = 'arrived' WHERE id = r1;
+    RAISE EXCEPTION '604-1z: authenticated still UPDATEs the deliveries view (966 did not land)';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  PERFORM set_config('role','service_role',true);
   -- (a) unassigned ride, non-accept step: the old NULL-driver hole let any driver do this.
   BEGIN
     UPDATE public.deliveries SET status = 'arrived' WHERE id = r1;
@@ -97,7 +107,7 @@ BEGIN
   ASSERT st = 'matched', '604-1b: accept did not match: '||st;
   ASSERT did = drc, '604-1b: accept did not assign the caller';
   ASSERT acc_at > now() - interval '2 minutes' AND acc_at > '2002-01-01'::timestamptz, '604-1b: client timestamp was trusted: '||acc_at;
-  PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
+  PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','service_role',true);
   -- (c) illegal jump accepted -> delivered.
   BEGIN
     UPDATE public.deliveries SET status = 'delivered' WHERE id = r1;
@@ -137,7 +147,7 @@ BEGIN
   SELECT status INTO st FROM public.rides WHERE id = r1;
   ASSERT st = 'cancelled', '604-1g: cancel did not land: '||st;
   -- (h) reject from accepted returns the ride to searching and clears the driver.
-  PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','authenticated',true);
+  PERFORM set_config('request.jwt.claim.sub', c::text, true); PERFORM set_config('role','service_role',true);
   UPDATE public.deliveries SET status = 'accepted' WHERE id = r4;
   UPDATE public.deliveries SET status = 'rejected' WHERE id = r4;
   PERFORM set_config('role','none',true);
@@ -178,18 +188,22 @@ BEGIN
   -- handler, which passes VACUOUSLY on its own marker raise (the marker
   -- itself matches the first LIKE) — the strict form below re-raises the
   -- marker, as 595 does with ZZ595.
-  DELETE FROM public.commission_rates WHERE scope = 'platform' AND entity_type = 'merchant' AND entity_id IS NULL;
+  -- 1352: commission has one source (commission_rules); deleting the retired
+  -- commission_rates row no longer removes the rate. The missing-rate case
+  -- is the merchant rule itself being off.
+  UPDATE public.commission_rules SET is_active = false
+   WHERE entity_type='account_type' AND entity_key='merchant' AND effective_from = CURRENT_DATE - 30;
   BEGIN
     PERFORM public._direct_commission_post(o4);
     RAISE EXCEPTION '604-2e: missing merchant rate did not fail';
   EXCEPTION WHEN raise_exception THEN
     GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
     IF msg LIKE '604-2e%' THEN RAISE; END IF;
-    ASSERT msg LIKE '749: no platform commission rate for merchant%', '604-2e: wrong error: '||msg;
+    ASSERT msg LIKE 'COMMISSION_RATE_MISSING merchant%', '604-2e: wrong error: '||msg;
   END;
   ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE order_id = o4), '604-2e: partial post survived the fail-loud raise';
-  INSERT INTO public.commission_rates (scope, entity_type, entity_id, rate_pct, set_by, reason)
-    VALUES ('platform', 'merchant', NULL, 3, '00000000-0000-0000-0000-000000000000'::uuid, 'migration 749 seed');
+  UPDATE public.commission_rules SET is_active = true
+   WHERE entity_type='account_type' AND entity_key='merchant' AND effective_from = CURRENT_DATE - 30;
 
   -- ── (3) pickup OTP ───────────────────────────────────────────────────────
   ASSERT NOT EXISTS (

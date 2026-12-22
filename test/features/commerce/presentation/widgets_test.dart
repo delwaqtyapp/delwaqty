@@ -134,6 +134,9 @@ void main() {
     });
 
     testWidgets('displays delivery info when delivery available', (
+      // Ruling 17:21 and 17:25: a whole amount prints with no decimal point,
+      // an amount with any fraction prints exactly two. This expectation
+      // encoded the padding that ruling repeals.
       tester,
     ) async {
       await tester.pumpWidget(
@@ -141,7 +144,9 @@ void main() {
       );
 
       expect(find.text('30 min'), findsOneWidget);
-      expect(find.text('10 EGP'), findsOneWidget);
+      // 1383: the card shows the base price as a starting price
+      // ("From"), never as the final fee checkout will charge.
+      expect(find.text('From 10 EGP'), findsOneWidget);
     });
 
     testWidgets('hides delivery info when not available', (tester) async {
@@ -299,6 +304,9 @@ void main() {
     });
 
     testWidgets('displays original price with strikethrough when discounted', (
+      // Ruling 17:21 and 17:25: a whole amount prints with no decimal point,
+      // an amount with any fraction prints exactly two. This expectation
+      // encoded the padding that ruling repeals.
       tester,
     ) async {
       await tester.pumpWidget(

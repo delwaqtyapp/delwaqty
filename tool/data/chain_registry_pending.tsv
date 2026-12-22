@@ -1,0 +1,5 @@
+# Entries the registry carries for files that are not in the tree yet.
+# filename<TAB>PR that will bring it<TAB>date the entry was made (YYYY-MM-DD)
+# An entry here must be deleted in the same commit that brings the file, and it
+# fails on its own after 30 days. Nothing goes in this table without a blame line
+# naming the commit that added the key and a PR that will bring the file.

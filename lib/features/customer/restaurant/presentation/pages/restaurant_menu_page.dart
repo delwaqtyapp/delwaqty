@@ -11,6 +11,8 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/shared/widgets/skeleton_loader.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 
 /// 721 (R4-09): the chips come from the merchant's full distinct category
 /// set, loaded once and independently of the displayed product list — not
@@ -392,7 +394,7 @@ class _CategoryChip extends StatelessWidget {
       onSelected: (_) => onTap(),
       selectedColor: theme.colorScheme.primaryContainer,
       labelStyle: theme.textTheme.labelMedium?.copyWith(
-        color: isSelected ? theme.colorScheme.primary : null,
+        color: isSelected ? theme.colorScheme.primaryForeground : null,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
       ),
       shape: RoundedRectangleBorder(
@@ -486,10 +488,10 @@ class _ProductListTile extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              '${product.price.toStringAsFixed(0)} ${l10n.egp}',
+                              '${formatMoney(product.price)} ${l10n.egp}',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 fontWeight: FontWeight.bold,
-                                color: theme.colorScheme.primary,
+                                color: theme.colorScheme.primaryForeground,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -499,7 +501,7 @@ class _ProductListTile extends StatelessWidget {
                             const SizedBox(width: 8),
                             Flexible(
                               child: Text(
-                                '${product.originalPrice!.toStringAsFixed(0)} ${l10n.egp}',
+                                '${formatMoney(product.originalPrice)} ${l10n.egp}',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   decoration: TextDecoration.lineThrough,
                                   color: theme.colorScheme.onSurfaceVariant,

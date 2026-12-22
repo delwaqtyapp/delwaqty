@@ -1,9 +1,16 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Raised when a payout RPC answers `{ok:false, code}`.
+///
+/// 1023: a cap refusal also carries the limit it broke, and for the daily cap
+/// the amount already used and what is left, so the message can show the number
+/// the server enforced instead of a copy of it kept in the client.
 class PayoutException implements Exception {
-  PayoutException(this.code);
+  PayoutException(this.code, {this.limit, this.used, this.remaining});
   final String code;
+  final num? limit;
+  final num? used;
+  final num? remaining;
   @override
   String toString() => 'payout refused: $code';
 }
@@ -11,7 +18,12 @@ class PayoutException implements Exception {
 Map<String, dynamic> unwrapPayoutResult(Object? res) {
   final map = Map<String, dynamic>.from(res as Map);
   if (map['ok'] != true) {
-    throw PayoutException((map['code'] as String?) ?? 'UNKNOWN');
+    throw PayoutException(
+      (map['code'] as String?) ?? 'UNKNOWN',
+      limit: map['limit'] as num?,
+      used: map['used'] as num?,
+      remaining: map['remaining'] as num?,
+    );
   }
   return map;
 }
@@ -144,6 +156,17 @@ class MerchantPayoutsApi {
     return (map['requests'] as List<dynamic>)
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
+  }
+
+  /// 1023: the caps the approve confirmation has to show. Read from the server
+  /// so the number the owner sees is the number the RPC enforces; a constant
+  /// here would be a copy that goes wrong the day the cap moves.
+  Future<({num perRequest, num perDay})> adminPayoutLimits() async {
+    final map = unwrapPayoutResult(await _client.rpc('admin_payout_limits'));
+    return (
+      perRequest: map['per_request'] as num,
+      perDay: map['per_day'] as num,
+    );
   }
 
   Future<void> adminReview({

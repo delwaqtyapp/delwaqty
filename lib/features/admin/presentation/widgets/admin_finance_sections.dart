@@ -7,6 +7,14 @@ import 'package:delwaqty/features/admin/domain/entities/platform_intelligence.da
 import 'package:delwaqty/features/admin/presentation/widgets/admin_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
+/// Money in the admin finance tables, grouped by thousands.
+///
+/// This is the one grouped money formatter in the app, on purpose: these are
+/// columns of large figures scanned rather than read one at a time, and
+/// `1,234,567.00` is easier to scan than `1234567.00`. Customer figures go
+/// through `formatMoney`, which does not group and says why in its own doc.
+/// Unifying the two is a separate change with its own before/after; it is not
+/// an oversight in either place.
 String financeMoney(AppLocalizations l10n, double v) => l10n.amountWithCurrency(
   NumberFormat('#,##0.00', 'en').format(v),
   l10n.currencySymbol,
@@ -19,6 +27,24 @@ String financeRate(double r) =>
 double _scale(BuildContext c) => MediaQuery.textScalerOf(c).scale(14) / 14 < 1
     ? 1
     : MediaQuery.textScalerOf(c).scale(14) / 14;
+
+/// Card ink for the finance sections. AdminCard's surface follows
+/// the theme, so the fixed light ink (textPrimary/textMuted) is
+/// kept in light only; dark follows onSurface/onSurfaceVariant,
+/// the AdminPageHeader pattern.
+Color _financeInk(BuildContext c) {
+  final theme = Theme.of(c);
+  return theme.brightness == Brightness.dark
+      ? theme.colorScheme.onSurface
+      : AppColors.textPrimary;
+}
+
+Color _financeMuted(BuildContext c) {
+  final theme = Theme.of(c);
+  return theme.brightness == Brightness.dark
+      ? theme.colorScheme.onSurfaceVariant
+      : AppColors.textMuted;
+}
 
 /// Purple GMV hero with three real sub-figures. White icon and text.
 class FinanceHero extends StatelessWidget {
@@ -221,7 +247,7 @@ class FinanceKpiGrid extends StatelessWidget {
                             k.value,
                             style: t.titleLarge?.copyWith(
                               fontWeight: FontWeight.w800,
-                              color: AppColors.textPrimary,
+                              color: _financeInk(context),
                             ),
                           ),
                         ),
@@ -230,7 +256,7 @@ class FinanceKpiGrid extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: t.labelMedium?.copyWith(
-                            color: AppColors.textMuted,
+                            color: _financeMuted(context),
                           ),
                         ),
                       ],
@@ -342,7 +368,7 @@ class FinanceToolsGrid extends StatelessWidget {
                               textAlign: TextAlign.center,
                               overflow: TextOverflow.ellipsis,
                               style: t.labelMedium?.copyWith(
-                                color: AppColors.textPrimary,
+                                color: _financeInk(context),
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -396,7 +422,7 @@ class FinanceSectionTitle extends StatelessWidget {
         text,
         style: Theme.of(context).textTheme.titleMedium?.copyWith(
           fontWeight: FontWeight.w800,
-          color: AppColors.textPrimary,
+          color: _financeInk(context),
         ),
       ),
     );
@@ -413,6 +439,7 @@ class FinanceRulesCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final t = Theme.of(context).textTheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     Widget stat(String label, double v, Color color) => Expanded(
       child: Padding(
         padding: const EdgeInsetsDirectional.only(end: AppSpacing.sm),
@@ -432,7 +459,7 @@ class FinanceRulesCard extends StatelessWidget {
             ),
             Text(
               label,
-              style: t.labelSmall?.copyWith(color: AppColors.textMuted),
+              style: t.labelSmall?.copyWith(color: _financeMuted(context)),
             ),
           ],
         ),
@@ -445,16 +472,22 @@ class FinanceRulesCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              stat(l10n.total, summary.totalCommission, AppColors.brandPurple),
+              stat(
+                l10n.total,
+                summary.totalCommission,
+                dark
+                    ? Theme.of(context).colorScheme.primaryForeground
+                    : AppColors.brandPurple,
+              ),
               stat(
                 l10n.pending,
                 summary.pendingCommission,
-                AppColors.warningLight,
+                dark ? AppColors.warningDark : AppColors.warningTextLight,
               ),
               stat(
                 l10n.realizedStat,
                 summary.fulfilledCommission,
-                AppColors.successLight,
+                dark ? AppColors.successDark : AppColors.successLight,
               ),
             ],
           ),
@@ -488,7 +521,7 @@ class FinanceRulesCard extends StatelessWidget {
                         style: t.labelMedium?.copyWith(
                           color: rule.rate > 0
                               ? AppColors.brandPurple
-                              : AppColors.textMuted,
+                              : AppColors.textMutedStrong,
                           fontWeight: FontWeight.w700,
                         ),
                       ),

@@ -3,6 +3,9 @@
 > **Written:** 2026-12-09, from the service, the commits, and the artefacts themselves.
 > **Subject:** the nightly database backup, the pull request that removed it, and the
 > replacement that did not work.
+> **As of:** 2026-12-09. Everything below is that night's measurement. The epilogue at
+> the end records what has changed since, and it is the only part of this document
+> that speaks about today.
 
 ## Verdict
 
@@ -128,3 +131,31 @@ A backup that has never been restored is a file. A backup encrypted to a key nob
 checked is a rumour. Until one artefact has been decrypted, restored into a database named
 `postgres`, compared table by table against the counts captured at dump time, and made to
 answer a money function, the nightly is a green run and not a backup.
+
+## Epilogue: what has happened since 9 December
+
+The cron came back at 12-09 15:45 EET (`227a18c1a`, inside #1440), and on 12-10 it was
+replaced by four fires a night, `7,37 3,4 * * *`, merged as #1685. The workflow now has 34
+runs in total, not 13. Twelve scheduled fires have produced runs since the restore: eleven
+green, one red.
+
+The red was 12-12 17:58Z, and it was not the dump. The step that failed is the one that
+proves the dump opens and restores, and its log ends on `ERROR: operator class
+"public.gin_trgm_ops" does not exist for access method "gin"` - a schema-qualified
+extension opclass the restore target does not carry. The object was written; its proof was
+not. It was re-covered by dispatch within five hours the same night: 22:07Z red, then
+23:00Z and 23:09Z green.
+
+So the sentence this document opens with is a statement about a three-day window that ended
+on 9 December. It is not a statement about the backup today.
+
+## What is kept, and for how long
+
+This document records artefacts and dates but no retention, which is the number a reader is
+most likely to get wrong. Today the workflow keeps the GitHub Actions artifact for **30
+days** (`retention-days: 30`), and writes a second copy to the bucket as a per-day object
+that nothing in the workflow prunes.
+
+**The bucket object is the backup. The 30-day artifact is a convenience copy that expires.**
+A reader who takes the 30 days as the backup's life would be wrong by the whole life of the
+system.

@@ -1114,6 +1114,79 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
 # operands are compared as the strings both of them are.
 red_for() { awk -v n="$2" '$1=="FAIL" && $2 "" == n "" {f=1} END{exit !f}' <<<"$1"; }
 
+# --- the baseline, and the driver's claim checks ----------------------------------------------------
+# These live here rather than inside mutations() so the self-test can call them with scratch input. A
+# condition that only the 53-mutant sweep can exercise is a condition nobody tests: the sweep lives in
+# a job branch protection does not require, takes about two hours, and before this the only thing that
+# ran (c) or (d) at all was that job.
+BASELINE_FILE_DEFAULT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mutant_red_baseline.txt"
+
+# baseline_for <file> <mutant> -> the cases that mutant reddens without its line naming them, one per
+# line. A missing file is an empty baseline rather than a refusal: the baseline is the escape hatch,
+# and a tree that has never needed one is not broken.
+baseline_for() {
+  local f=$1
+  [ -r "$f" ] || return 0
+  awk -v m="$2" '
+    { sub(/#.*/, "") }
+    { gsub(/^[ \t]+|[ \t]+$/, "") }
+    $0 == "" { next }
+    $1 == m && $2 != "" { print $2 }
+  ' "$f" | sort -u
+}
+
+# baseline_errors <file> -> one line per entry that is not exactly "<known mutant> <case>". An entry
+# whose MUTANT column is misspelled is read by nobody - baseline_for filters on the mutant name, and
+# the driver only asks about mutants it knows - so it neither claims a red nor trips the stale check:
+# fail-safe, since the red it meant to claim still trips (c), but it costs the file its honesty. A
+# misspelled CASE column is already caught: baseline_for does read that entry, it just never matches a
+# red, which is (d).
+baseline_errors() {
+  local f=$1 line m
+  [ -r "$f" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%%#*}
+    line=$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    [ -n "$line" ] || continue
+    set -- $line
+    if [ "$#" -ne 2 ]; then
+      echo "    BAD: baseline entry '$line' is not '<mutant> <case>' - an entry that does not parse is read by nobody"
+      continue
+    fi
+    m=$1
+    case " $MUTANT_NAMES " in
+      *" $m "*) ;;
+      *) echo "    BAD: baseline entry '$line' names '$m', which is not a mutant this harness knows - a misspelled mutant column is read by nobody: it neither claims a red nor trips the stale check" ;;
+    esac
+  done < "$f"
+}
+
+# claim_check <mutant> <red names, newline> <named cases, newline> <baseline entries, newline>
+# -> one BAD line per red nobody claims (c) and per baseline entry that has stopped reddening (d), and
+# a non-zero return when it printed anything. Both are decisions about a rule's blast radius rather
+# than mistakes to correct, so the message names the two ways to settle one.
+claim_check() {
+  local m=$1 reds=$2 named=$3 base=$4 r want claimed bad=0
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    claimed=0
+    while IFS= read -r want; do [ "$want" = "$r" ] && claimed=1; done <<<"$named"
+    if [ "$claimed" = 0 ] && grep -qxF -- "$r" <<<"$base"; then claimed=1; fi
+    if [ "$claimed" = 0 ]; then
+      echo "    BAD: case $r went red and neither the $m line nor the baseline claims it - name it on the $m line, or record '$m $r' in tool/mutant_red_baseline.txt"
+      bad=1
+    fi
+  done <<<"$reds"
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    if ! grep -qxF -- "$r" <<<"$reds"; then
+      echo "    BAD: baseline entry '$m $r' no longer reddens - delete it; an entry that cannot be reproduced records what used to be true, not what is"
+      bad=1
+    fi
+  done <<<"$base"
+  return $bad
+}
+
 self_test() {
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
@@ -1900,6 +1973,45 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zmut the driver's red check matched a longer case name - a prefix match reports a green case as OK"
   fi
+  # zrat1-zrat5: the driver's (c) and (d), and the baseline's own parse, exercised in seconds. Before
+  # these, the only thing that ran them was the 53-mutant sweep - two hours, in a job branch
+  # protection does not require - so a condition that had stopped working could sit green until
+  # somebody read a job log. Each case feeds a scratch input; zrat2 is the control where nothing
+  # should fire, and zrat5 is the control for the lint.
+  local ratout ratrc
+  printf 'no_staleness u\n' > "$tmp/rat_base_ok.txt"
+  printf 'nosuchmutant u\n' > "$tmp/rat_base_bad.txt"
+  printf 'no_staleness\n' > "$tmp/rat_base_short.txt"
+  ratout=$(claim_check no_security "$(printf 'h\nzzz\n')" "$(printf 'h\n')" ""); ratrc=$?
+  if [ "$ratrc" -ne 0 ] && grep -q 'case zzz went red' <<<"$ratout" && ! grep -q 'case h went red' <<<"$ratout"; then
+    pass=$((pass+1)); echo "PASS  zrat1 an unclaimed red is a failure, and the case its line names is not reported"
+  else
+    failn=$((failn+1)); echo "FAIL  zrat1 an unclaimed red printed '$(printf '%s' "$ratout" | head -1)' (exit $ratrc)"
+  fi
+  ratout=$(claim_check no_security "$(printf 'h\nzob\n')" "$(printf 'h\n')" "$(printf 'zob\n')"); ratrc=$?
+  if [ "$ratrc" -eq 0 ] && [ -z "$ratout" ]; then
+    pass=$((pass+1)); echo "PASS  zrat2 a red the baseline claims is claimed, and nothing is printed"
+  else
+    failn=$((failn+1)); echo "FAIL  zrat2 a baselined red was reported anyway (exit $ratrc)"
+  fi
+  ratout=$(claim_check no_security "$(printf 'h\n')" "$(printf 'h\n')" "$(printf 'ghost\n')"); ratrc=$?
+  if [ "$ratrc" -ne 0 ] && grep -q "baseline entry 'no_security ghost' no longer reddens" <<<"$ratout"; then
+    pass=$((pass+1)); echo "PASS  zrat3 a baseline entry that stopped reddening is a failure"
+  else
+    failn=$((failn+1)); echo "FAIL  zrat3 a stale baseline entry was accepted (exit $ratrc)"
+  fi
+  ratout=$(baseline_errors "$tmp/rat_base_bad.txt")
+  if [ -n "$ratout" ] && grep -q 'not a mutant this harness knows' <<<"$ratout"; then
+    pass=$((pass+1)); echo "PASS  zrat4 a baseline entry under a misspelled mutant is refused rather than read by nobody"
+  else
+    failn=$((failn+1)); echo "FAIL  zrat4 a misspelled mutant column in the baseline was accepted"
+  fi
+  ratout="$(baseline_errors "$tmp/rat_base_ok.txt")|$(baseline_errors "$tmp/rat_base_short.txt")"
+  if [ -z "$(baseline_errors "$tmp/rat_base_ok.txt")" ] && grep -q 'is not .<mutant> <case>. - an entry that does not parse' <<<"$ratout"; then
+    pass=$((pass+1)); echo "PASS  zrat5 a well-formed entry passes the lint, and a line that does not parse does not"
+  else
+    failn=$((failn+1)); echo "FAIL  zrat5 the baseline lint answered '$ratout' on a good file and a one-field line"
+  fi
   rm -rf "$tmp"
   # zc1-zc4: the workflow's fallback step. zc1 is the false failure measured on 2026-12-11 at
   # 8466a031: a superseded comment run is cancelled, its gate step has no 'success' outcome, and the
@@ -1984,28 +2096,25 @@ PRODUCED BY: |" 2)" \
 # A red that is genuinely incidental goes in the baseline rather than being named on a line, because a
 # line naming a case it does not hold teaches the next reader that the line is approximate.
 #
+# The baseline is linted before any mutant runs: an entry that is not exactly "<known mutant> <case>"
+# is refused. A misspelled MUTANT column would otherwise be read by nobody - baseline_for filters on
+# the mutant name, so the entry neither claims a red nor trips (d) - which is fail-safe for the merge
+# and dishonest for the file. A misspelled CASE column is already (d): baseline_for does read it, and
+# it never matches a red.
+#
 # What this does not do: it does not make a line's claim true. A mutant that reddens eight cases
 # because it disables one rule still says nothing about which of them would notice the rule changing.
 mutations() {
-  local rc=0
-  local baseline_file
-  baseline_file="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mutant_red_baseline.txt"
-  # baseline_for <mutant> -> the cases that mutant reddens without its line naming them, one per line.
-  # A missing file is an empty baseline rather than a refusal: the baseline is the escape hatch, and a
-  # tree that has never needed one is not broken. A malformed line is not read as a claim about a case
-  # either - the driver's own output is what names it, below.
-  baseline_for() {
-    [ -r "$baseline_file" ] || return 0
-    awk -v m="$1" '
-      { sub(/#.*/, "") }
-      { gsub(/^[ \t]+|[ \t]+$/, "") }
-      $0 == "" { next }
-      $1 == m && $2 != "" { print $2 }
-    ' "$baseline_file" | sort -u
-  }
+  local rc=0 lint
+  local baseline_file=$BASELINE_FILE_DEFAULT
+  # The baseline is linted once, before any mutant runs: an entry that does not parse, or that names a
+  # mutant this harness does not know, is read by nobody below, so it would otherwise sit in the file
+  # looking like a claim.
+  lint=$(baseline_errors "$baseline_file")
+  if [ -n "$lint" ]; then printf '%s\n' "$lint"; rc=1; fi
   mutate() {
     local m=$1; shift
-    local out reds want red_names base r claimed
+    local out reds want red_names base
     # Re-exec instead of calling self_test in process. A rule that is read at startup - the required
     # context list is one - has already been read by the time this function runs, so an in-process
     # mutant sets a variable that nothing will read again and the case stays green. That made a
@@ -2032,29 +2141,12 @@ mutations() {
       else echo "    BAD: case $want stayed green without the rule - the test proves nothing"; rc=1; fi
     done
     [ "$reds" = 0 ] && { echo "    BAD: nothing went red at all"; rc=1; }
-    base=$(baseline_for "$m")
-    # (c) a red nobody claims. The message names the two ways to claim it, because the failure is
-    # about a decision (is this rule load-bearing for that case?) rather than a mistake to correct.
-    while IFS= read -r r; do
-      [ -n "$r" ] || continue
-      claimed=0
-      for want in "$@"; do [ "$want" = "$r" ] && claimed=1; done
-      if [ "$claimed" = 0 ] && grep -qxF -- "$r" <<<"$base"; then claimed=1; fi
-      if [ "$claimed" = 0 ]; then
-        echo "    BAD: case $r went red and neither the $m line nor the baseline claims it - name it on the $m line, or record '$m $r' in tool/mutant_red_baseline.txt"
-        rc=1
-      fi
-    done <<<"$red_names"
-    # (d) a baseline entry that has stopped reddening. This is the half that makes the file a ratchet:
-    # an entry that no longer reproduces is deleted in the change that removed the red, so the list
-    # cannot become a record of what used to be true.
-    while IFS= read -r r; do
-      [ -n "$r" ] || continue
-      if ! grep -qxF -- "$r" <<<"$red_names"; then
-        echo "    BAD: baseline entry '$m $r' no longer reddens - delete it; an entry that cannot be reproduced records what used to be true, not what is"
-        rc=1
-      fi
-    done <<<"$base"
+    # (c) and (d), in one place so the self-test can exercise them with scratch input rather than
+    # leaving them to the sweep. (d) is the half that makes the file a ratchet: an entry that no
+    # longer reproduces is deleted in the change that removed the red, so the list cannot become a
+    # record of what used to be true.
+    base=$(baseline_for "$baseline_file" "$m")
+    claim_check "$m" "$red_names" "$(printf '%s\n' "$@")" "$base" || rc=1
   }
   mutate no_security h i l
   mutate no_carry carry1 carry2 carry3 carry4 carry5 carry6 carry7

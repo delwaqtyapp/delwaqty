@@ -104,7 +104,7 @@ measured at a named head rather than inherited, and the commands above are what 
 The production half - the high-water of 1406 over 721 rows - is a read, not a derivation, and it is dated where
 it is quoted: the 2026-12-22 09:53 EET session, read-only on `bttnlkmwhorjamzemwda`.
 
-The consequence belongs on this line rather than in a footnote. **178 of the 179 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **178 of the 181 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1406**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1406 or it
@@ -112,8 +112,8 @@ never runs there. Only 1410 sits above the mark today as a claim, and 1409 is cl
 
 ## Parity, second half
 
-**179** numbers at or above 1002 exist only on pushed refs and never on master. **1** of them is above
-production's high-water of 1406 - 1410 - and the remaining **178** are at or below it, which is the consequence
+**181** numbers at or above 1002 exist only on pushed refs and never on master. **3** of them are above
+production's high-water of 1406 - 1410, 1413 and 1414 - and the remaining **178** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
@@ -245,7 +245,7 @@ them.
 | 1262 | 1262_insurance_zero_hold_release.sql | LANDED |
 | 1369 | 1369_label_ar_normalise_dedupe_constrain.sql | LANDED |
 
-## 2. CLAIMED on pushed refs, not on master (179 numbers)
+## 2. CLAIMED on pushed refs, not on master (181 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
 master's tree: `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
@@ -436,6 +436,8 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1362 | 1362_new_product_starts_untracked.sql | 1362-new-product-untracked | claim stands |
 | 1370 | 1370_order_refund_credited_counts_remainders.sql | lane/1345-pay-delivery-debt-recut<br>money/1351-chain-proof-r2<br>money/1370-refund-credited-remainder | claim stands |
 | 1410 | 1410_revoke_postgres_sequence_defaults.sql | db/1410-sequence-defaults<br>pr/2064 | claim stands - open as PR #2064 |
+| 1413 | 1413_finalize_driver_earnings_revoke.sql | pr/915<br>fix/919-driver-payout-revoke | claim stands |
+| 1414 | 1414_admin_region_scope_and_promotion.sql | pr/1655<br>security/1303-admin-region-scope-and-promotion | claim stands |
 
 ## 3. ALLOCATED, no file on any ref (1)
 

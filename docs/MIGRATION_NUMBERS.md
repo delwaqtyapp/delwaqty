@@ -1,5 +1,14 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
+Version v245. Cut 2026-12-22 12:50 EET by the keeper. Supersedes v244; **v244 is not to be shipped**.
+One finding, and it is a correction of a state this ledger has described wrongly for weeks. **Two numbers sitting in
+section 2 are on master**: 1262 landed with #1387 at `a2ea6f91` on 2026-12-22, and 1369 has been in master's tree
+since `40713c123` (#2016, 2026-12-20) - across several cuts in which its row said "claim stands" in the section for
+numbers that are only on pushed refs. So the split is **115 numbers on master and 179 only on refs**, not 113 and
+181, and "180 of the 181" is "178 of 179". Section 1 and section 2 both carry that correction and both now name the
+commands that derive their counts, because a split between "on master" and "only on refs" is a query about the tree
+at a moment, not a fact a document can hold.
+
 Version v244. Cut 2026-12-22 12:30 EET by the keeper. Supersedes v243; **v243 is not to be shipped**.
 One change, and it is main's point rather than a new finding: **the 1412 row is in this cut**. v243 was cut at
 `fb95088c`, a base that contains 1412, and carried no row for it - so it was stale about its own base the moment it
@@ -95,7 +104,7 @@ measured at a named head rather than inherited, and the commands above are what 
 The production half - the high-water of 1406 over 721 rows - is a read, not a derivation, and it is dated where
 it is quoted: the 2026-12-22 09:53 EET session, read-only on `bttnlkmwhorjamzemwda`.
 
-The consequence belongs on this line rather than in a footnote. **180 of the 181 pushed-ref claims in the table, at v243's cut head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **178 of the 179 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1406**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1406 or it
@@ -110,7 +119,13 @@ figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
 pushed, is invisible here. So is a patch in a lane's /downloads.
 
-## 1. LANDED on master (113 numbers at or above 1002)
+## 1. LANDED on master (115 numbers at or above 1002)
+
+**The count is derived, not remembered.** The tree's distinct numbers at or above 1002 are printed by
+`git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | awk '$1>=1002' | sort -n -u | wc -l`
+and this section must equal it, row for row. Measured at `fb95088c`: 115. Two numbers arrived here in v245 that
+had been listed in section 2 while already being on master - 1262 and 1369 - and the command above is what found
+them.
 
 | # | file on origin/master | state |
 |---|---|---|
@@ -227,8 +242,16 @@ pushed, is invisible here. So is a patch in a lane's /downloads.
 | 1408 | 1408_fulfillment_change_cannot_strand_a_basket.sql | LANDED |
 | 1411 | 1411_admin_scope_guard_region_arm.sql | LANDED |
 | 1412 | 1412_client_grant_residue_tripwire.sql | LANDED |
+| 1262 | 1262_insurance_zero_hold_release.sql | LANDED |
+| 1369 | 1369_label_ar_normalise_dedupe_constrain.sql | LANDED |
 
-## 2. CLAIMED on pushed refs, not on master (181 numbers)
+## 2. CLAIMED on pushed refs, not on master (179 numbers)
+
+**This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
+master's tree: `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
+crossed against this section's first column must print nothing. Two rows failed that test until v245 - 1262, which
+landed with #1387 at `a2ea6f91` on 2026-12-22, and 1369, which had been on master since `40713c123` (#2016,
+2026-12-20) while this table called it a claim. Both are in section 1 now.
 
 The resolution column is section 5's outcome. "claim stands" means no other ref claims that number.
 
@@ -358,7 +381,6 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1257 | 1257_money_table_client_doors_shut.sql | fix/1257-money-table-doors | claim stands |
 | 1259 | 1259_cashier_keys_default_qualified.sql | ci/1259-cashier-keys-default | claim stands |
 | 1261 | 1261_anon_admin_users_driver_obligations_shut.sql | ci/1261-anon-revoke | claim stands |
-| 1262 | 1262_insurance_zero_hold_release.sql | lane/1262-insurance-zero-hold-release | claim stands |
 | 1263 | 1263_default_acl_client_writes_postcheck.sql | ci/1263-default-acl-postcheck | claim stands |
 | 1267 | 1267_remittance_scan_lock_order.sql | wlock-remittance-scan-lock-order | claim stands |
 | 1268 | 1268_checkout_expected_total.sql | fix/1054-checkout-expected-total | claim stands |
@@ -412,7 +434,6 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1357 | 1357_users_guard_client_branch_without_subject.sql | security/1357-users-role-guard | claim stands |
 | 1360 | 1360_work_request_why_text.sql | ui/area-admin-fourth-option<br>ui/area-admin-fourth-option-v2 | claim stands |
 | 1362 | 1362_new_product_starts_untracked.sql | 1362-new-product-untracked | claim stands |
-| 1369 | 1369_label_ar_normalise_dedupe_constrain.sql | fix/1369-label-ar-normalise | claim stands |
 | 1370 | 1370_order_refund_credited_counts_remainders.sql | lane/1345-pay-delivery-debt-recut<br>money/1351-chain-proof-r2<br>money/1370-refund-credited-remainder | claim stands |
 | 1410 | 1410_revoke_postgres_sequence_defaults.sql | db/1410-sequence-defaults<br>pr/2064 | claim stands - open as PR #2064 |
 

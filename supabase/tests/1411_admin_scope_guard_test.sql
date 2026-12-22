@@ -81,16 +81,13 @@ BEGIN
   -- AND THE ROOT IS NOT ONE OF OURS. _ops_scope_region resolves a NULL region to
   -- the OLDEST ROOT by created_at, and that is migration 301's seeded root, code
   -- EG. A root inserted here would not become "the root": it would be a second
-  -- root, and the resolver would still answer with 301's - so the admin below
-  -- would cover nothing and this test would fail while looking correct. (A second
-  -- root is also the shape a one-root constraint would forbid; no such constraint
-  -- exists in this tree today, so a fixture that inserts one would break whichever
-  -- migration adds it rather than this test.) So the fixture builds on the root that
-  -- already exists: rgA is a governorate under it, rgB a city under rgA, and adA
-  -- is assigned to the seeded root itself - 'self' means an exact region match in
-  -- _admin_covers_region, and the root is exactly what the resolver hands back for
-  -- a coordinate-less merchant. adB stays on rgB, which the resolver never returns
-  -- for this merchant, so adB is the negative case.
+  -- root, the resolver would still answer with 301's, and the admin below would
+  -- cover nothing - the test would fail while looking correct. So the fixture
+  -- builds on the root that already exists: rgA is a governorate under it, rgB a
+  -- city under rgA, and adA is assigned to the seeded root itself - 'self' means
+  -- an exact region match in _admin_covers_region, and the root is exactly what the
+  -- resolver hands back for a coordinate-less merchant. adB stays on rgB, which the
+  -- resolver never returns for this merchant, so adB is the negative case.
   INSERT INTO public.regions(id, code, type, name_ar, parent_region_id)
     VALUES (rgA, 'TEST-1411-RGA', 'governorate', 'منطقة أ', rgRoot),
            (rgB, 'TEST-1411-RGB', 'city', 'مدينة ب', rgA);

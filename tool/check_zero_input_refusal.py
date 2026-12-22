@@ -55,6 +55,11 @@ TABLE = {
     'tool/check_dart_changes.py': [],
     'tool/check_merchant_insert_arity.py': ['{root}'],
     'tool/check_ar_register.py': ['--root', '{root}'],
+    # Reads the register in docs/FOUNDER_DECISIONS.md and every line that claims his
+    # authority or asserts a production state. Pointed at an empty tree it refuses
+    # rather than passing over nothing: "not one file under supabase/, lib/, test/ or
+    # tool/ was examined".
+    'tool/check_founder_claims.py': ['--root', '{root}'],
     'tool/check_migration_filenames.py': ['--dir', '{root}'],
     'tool/check_migration_numbers.py': ['--dir', '{root}'],
     'tool/check_money_rowcount.py': ['--root', '{root}'],

@@ -1,0 +1,102 @@
+# Founder decisions - the register the code cites
+
+Every line in `supabase/`, `lib/`, `test/` or `tool/` that says the founder decided,
+approved, directed or corrected something names an entry here, by id, on that line.
+`tool/check_founder_claims.py` enforces it and goes red on a claim with no entry.
+
+## What this file is, and what it is not
+
+It records **what he said**. It is not an ADR: an ADR records what we concluded, and
+the confusion between those two is the defect this register exists for. When a decision
+carries both, the entry keeps his sentence in `his words` and our reasoning in `what
+the code does`, in separate columns, because a conclusion wearing his authority is
+exactly what happened on 2026-12-19 when a header cited a "founder decision" that no
+message carries.
+
+`docs/DECISION_LOG.md` is a frozen archive - its own header says do not append or edit
+it, and it has had no entry since 2026-12-05, which is part of why lanes started
+writing decisions into code headers instead. New architectural decisions still go to
+`docs/adr/`. This file is the narrower thing the code needs: a citable record of his
+words.
+
+## What a row means
+
+- `message id` is the message that carries the decision, in the channel named beside
+  it. `UNSOURCED` means no message has been found; the row then says what would end
+  that state, and the claim is debt, not authority.
+- **The checker proves an id exists in this file. Nothing in a file can prove a message
+  id is real**, so the id is the reviewer's to check, and the register says so rather
+  than implying a check that is not there.
+- A row is never deleted. A decision he re-takes gets a new row that supersedes it, and
+  the old row keeps its date.
+
+## The backfill, and what it found
+
+Every row below was backfilled from code on 2026-12-22, and **not one of them has a
+message id**. That is the finding, not an omission: ten decisions in the tree attribute
+themselves to him, three of them quoting a verbatim sentence with a timestamp, and none
+of the three sentences is in the message record we can see. The record covers the phone,
+WhatsApp and the app chat; it does not cover calls, or anything said to another person.
+So the rows say `UNSOURCED` and the sentence stays quoted in `his words`, which is the
+honest state: cited, and unverified.
+
+<!-- REGISTER:BEGIN -->
+| id | date | channel | message id | his words | what the code does | cited at |
+| --- | --- | --- | --- | --- | --- | --- |
+| DL-20261209-01 | 2026-12-09 | not found | UNSOURCED | - | A captain's driving licence and vehicle registration are optional behind a platform switch that ships OFF, so an admin can approve a captain holding only a national ID, and the nightly expiry sweep stops holding offers while it is off. The header says "in the register"; the register has no entry after 2026-12-05. | 1317:4, 1317:56, 1317:121, 1317:761 |
+| DL-20261211-01 | 2026-12-11 | not found | UNSOURCED | - | Appearance only: glass blur 18, the feathered hero, the black founder bottom bar, the removed «جميع الخدمات» page, the premium merchant card. Cited as approvals of named images and mockups, not of messages. | home_glass.dart:6,16,29,220,232; app_shell.dart:415; founder_bottom_nav.dart:11; genie_art.dart:4; home_module.dart:38; home_domain.dart:52; home_page.dart:307,617; home_top_area.dart:63,66,240,479,526; premium_merchant_card.dart:10,141; document_management_page.dart:307,383; driver_onboarding_page.dart:714; test/checkout_no_tip_widget_test.dart:14 (appearance rows are grouped here) |
+| DL-20261212-01 | 2026-12-12 | not found | UNSOURCED | «أيوه — صيدلية مرخصة بس وبإثبات ترخيص» - quoted in code as verbatim, Elsayed, 11:27 EET. The sentence is not in the message record for that day. | A licensed pharmacy only, and with licence proof: the gate, its six server closures (1366 R1-R6) and the remaining deltas. | 1355:11, 1355:785; 1366:3; 1382:4; rollback/1355:47; tests/1355:3, 1366:3, 1382:3; merchant_pharmacy_license_page.dart:252 |
+| DL-20261212-02 | 2026-12-12 | not found | UNSOURCED | «الكاشير بيغير حاله الاوردر من تم استلام الطلب الى جارى التجهيز...» - quoted as 21:46 EET. Not in the message record. | The cashier moves an order from received to preparing, and the captain's QR scan starts the delivery. | 1375:3; tests/1375:2; tool/lanes.txt:209; 1384:14 (the same timestamp, cited as approving the CEO proposal); 1398:9 |
+| DL-20261212-03 | 2026-12-12 | not found | UNSOURCED | Tip sentence quoted in 1372:11 as verbatim, Elsayed, 16:38 EET. Not in the message record. | Tips are off-platform: no tip is recorded anywhere, the API refuses a non-zero tip, and the wallet has no tip earning. | 1372:11,104,114,151,168; rollback/1372:10; tests/1372:4; tests/749:3108,4990; tests/sql_test_gaps_cash_window:189; wallet_transaction.dart:7; supabase_wallet_data_source.dart:54; wallet_page.dart:148; wallet_transactions_page.dart:205; daily_target_card.dart:14; test/features/driver/daily_target_card_test.dart:31; test/features/wallet/domain/entities_test.dart:11; test/features/customer/clean_tester_customer_defects_test.dart:61; test/no_tip_recording_guard_test.dart:5; tool/lanes.txt:196 |
+| DL-20261213-01 | 2026-12-13 | not found | UNSOURCED | «اى محل مفيش فيه برنامج كاشير يبدء مسح ال qr من برنامج التاجر...» - quoted. Not in the message record; he sent no messages at all on 13 December. | At a shop with no cashier program, the pickup QR is scanned from the merchant app under the merchant's own account. | 1379:3; tests/1379:2 |
+| DL-20261213-02 | 2026-12-13 | not found | UNSOURCED | - | Launch is cash on delivery only: InstaPay, Vodafone Cash, the wallet and cards ship switched off. | 1377:3 |
+| DL-20261219-01 | 2026-12-19 | not found | UNSOURCED | - | The customer Services directory shows a pharmacy as an address, a map pin and a phone to call, with no prices and no ordering. Written by a lane of this team (39246ddb56), not by him. | 1407:3, 1407:72 |
+<!-- REGISTER:END -->
+
+## What would end each UNSOURCED row
+
+- **DL-20261209-01, DL-20261213-02** - a message is found, or he re-takes the decision
+  and the new row carries the id.
+- **DL-20261211-01** - the same, per image: the entries name images and mockups, so an
+  approval can be sourced by the message that carried the image.
+- **DL-20261212-01, DL-20261212-02, DL-20261212-03, DL-20261213-01** - a verbatim quote
+  is the strongest citation the tree has and these four do not resolve. They end when
+  the sentence is found in a channel we can see, or when he is asked and confirms or
+  denies it, and the row then says which.
+- **DL-20261219-01** - the same, and the database comment now says "scope decision"
+  rather than claiming his authority (#2102), so what remains is the file's header,
+  which R17 keeps.
+
+## Adding a row
+
+1. Find the message. If there is none, say `UNSOURCED` and write the sentence that
+   would end it.
+2. Put **his sentence** in `his words`, exactly as he wrote it, and **our reasoning** in
+   `what the code does`. Never merge them.
+3. Name the id on the code line: `-- Founder decision DL-YYYYMMDD-NN: ...`.
+4. `python3 tool/check_founder_claims.py` must pass, and the baseline must shrink by
+   whatever line the new id just sourced.
+
+## Claims about production
+
+A header that says "not applied" with no query behind it is the same failure as a
+header that says "founder decision" with no message behind it: a document asserting a
+state nobody measured. On 2026-12-22 `1382:48` and `:57` said 1366's six server
+closures were unapplied; they are applied. That line sent a reader looking, and it
+would send the next one looking too.
+
+So a production claim names a measurement row, by id, on the line. A row carries the
+query that decided it, the date it ran and the result, and it says what it did not
+cover - because the measurement below verified that six objects are present and shaped
+like 1366, and did not verify that no later file undid them, and that difference is the
+whole point of writing it down.
+
+<!-- MEASUREMENTS:BEGIN -->
+| id | date | what was claimed | the query that decided it | result | what it did not cover |
+| --- | --- | --- | --- | --- | --- |
+| PM-20261222-01 | 2026-12-22 | "1366's six server closures are unapplied in production" - `1382:48`, `1382:57` | the keeper's production read on 2026-12-22; the query text is not recorded here and is OUTSTANDING - it belongs in this cell before the row is complete | all six present and shaped like 1366: R1 the view predicate with the owner arm, R2 the two restrictive policies by name, R3 `_product_is_medicine` carrying the category arm, R4 `pos_sales_medicine_guard` plus PHARMACY_LICENSE in `staff_create_walk_in_sale`, R5 `cashier_sync_push` carrying both, R6 `PHARMACY_LICENSE_APPROVE` in all three vocabularies. The registry carries its row: 1366 `1366_pharmacy_license_gaps`. | presence and shape, not that no later file undid them. Measured, and not rounded up to "verified". |
+<!-- MEASUREMENTS:END -->
+
+`1382` is an applied file, so R17 keeps its bytes and the false sentence stays in it.
+The correction is this row and the paragraph in `1416`'s header; a reader who opens
+`1382` still sees the claim, and one number later sees the measurement.

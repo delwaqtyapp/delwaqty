@@ -5,13 +5,14 @@
 # this module can read, so a body may exist in the database that the lexer never saw.
 # That is the shape worth pinning.
 #
-# The UNSEEN number is three numbers, not one. At this head 107 files carry a DO block and
-# yield no body: 76 of them mention a body or a body operation and are listed here, and
-# 31 mention none of those - a revoke, a grant, a table change - and are counted in the
-# report line and never pinned. The second set is why this is not one number: a
-# revoke-only migration like 1413 grows 107 and grows the no-body count and does not grow
-# this list, so correct work cannot red the build and nobody has to widen the pin to make
-# it green.
+# The UNSEEN number is three numbers, not one. Measured at this head on 22 December 2026:
+# 109 files carry a DO block and yield no body: 68 of them mention a body or a body
+# operation and are listed here, and 41 mention none of those - a revoke, a grant, a table
+# change - and are counted in the report line and never pinned. The second set is why this
+# is not one number: a revoke-only migration like 1413 grows 109 and grows the no-body
+# count and does not grow this list, so correct work cannot red the build and nobody has to
+# widen the pin to make it green. These three figures are measurements with a date; the
+# tool prints them on every run, and a figure here that the run contradicts is the defect.
 #
 # The rule: the sweep exits 0 when the set that mentions a body is exactly this list. A
 # file that joins that set fails the run and has to be fixed, or added here in a change

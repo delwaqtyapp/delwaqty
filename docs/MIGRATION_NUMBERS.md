@@ -1,11 +1,11 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
-Version v250. Cut 2026-12-22 13:45 EET by the keeper. Supersedes v249; **v249 is not to be shipped**.
+Version v253. Cut 2026-12-22 14:00 EET by the keeper. Supersedes v252; **v252 is not to be shipped**.
 Two corrections, and the first is a defect in this file rather than in a number. **This block had gone stale**: it
 still read "Version v245" and "115 numbers on master and 179 only on refs" four cuts after v245, while the sections
 below had moved on and a paragraph eight lines under it named 1410 and 1414 above the mark. The block is the first
 thing a lane reads before it picks a number, so it is written at every cut from now on rather than at the cuts that
-remembered. **The split is 116 numbers on master and 193 only on refs**, and "191 of the 193" is the pair for the
+remembered. **The split is 117 numbers on master and 192 only on refs**, and "191 of the 192" is the pair for the
 claims at or below the high-water. Section 1 and section 2 both name the commands that derive their counts, because
 a split between "on master" and "only on refs" is a query about the tree at a moment, not a fact a document holds.
 
@@ -99,7 +99,7 @@ a patch sitting in a lane's /downloads is invisible to every scan of this reposi
 
 ## THE LINE, ON ONE LINE
 
-**5 migrations in the tree above production's high-water of 1406: 1407, 1408, 1411, 1412 and 1413.** Measured at `fb95088cac4cd1a4c0866e7d9d057b7d2dc06a72`; the tree's highest number is 1413. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]+' | awk -F_ '$1>1406 {print $1}' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]+' | awk -F_ '{print $1}' | sort -n | tail -1`` prints the top.
+**6 migrations in the tree above production's high-water of 1406: 1407, 1408, 1410, 1411, 1412 and 1413.** Measured at `fb95088cac4cd1a4c0866e7d9d057b7d2dc06a72`; the tree's highest number is 1413. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]+' | awk -F_ '$1>1406 {print $1}' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]+' | awk -F_ '{print $1}' | sort -n | tail -1`` prints the top.
 
 Both halves, with their sources. The 1406 is production's own registry high-water - 721 rows - read in the 09:00
 session of 2026-12-22 (config-h lease, `max(substring(version::text from '^[0-9]+')::bigint)`, never
@@ -109,22 +109,22 @@ measured at a named head rather than inherited, and the commands above are what 
 The production half - the high-water of 1406 over 721 rows - is a read, not a derivation, and it is dated where
 it is quoted: the 2026-12-22 09:53 EET session, read-only on `bttnlkmwhorjamzemwda`.
 
-The consequence belongs on this line rather than in a footnote. **191 of the 193 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **191 of the 192 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1406**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1406 or it
-never runs there. Only 1410 and 1414 sit above the mark today as claims, and 1409 is claimed by nobody.
+never runs there. Only 1414 sits above the mark today as a claim, and 1409 is claimed by nobody.
 
 ## Parity, second half
 
-**193** numbers at or above 1002 exist only on pushed refs and never on master. **2** of them are above
-production's high-water of 1406 - 1410 and 1414 - and the remaining **191** are at or below it, which is the consequence
+**192** numbers at or above 1002 exist only on pushed refs and never on master. **1** of them is above
+production's high-water of 1406 - 1414 - and the remaining **191** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
 pushed, is invisible here. So is a patch in a lane's /downloads.
 
-## 1. LANDED on master (116 numbers at or above 1002)
+## 1. LANDED on master (117 numbers at or above 1002)
 
 **The count is derived, not remembered.** The tree's distinct numbers at or above 1002 are printed by
 `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | awk '$1>=1002' | sort -n -u | wc -l`
@@ -249,9 +249,10 @@ them.
 | 1412 | 1412_client_grant_residue_tripwire.sql | LANDED |
 | 1262 | 1262_insurance_zero_hold_release.sql | LANDED |
 | 1369 | 1369_label_ar_normalise_dedupe_constrain.sql | LANDED |
+| 1410 | 1410_revoke_postgres_sequence_defaults.sql | LANDED |
 | 1413 | 1413_finalize_driver_earnings_revoke.sql | LANDED |
 
-## 2. CLAIMED on pushed refs, not on master (193 numbers)
+## 2. CLAIMED on pushed refs, not on master (192 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
 master's tree: `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
@@ -454,7 +455,6 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1360 | 1360_work_request_why_text.sql | ui/area-admin-fourth-option<br>ui/area-admin-fourth-option-v2 | claim stands |
 | 1362 | 1362_new_product_starts_untracked.sql | 1362-new-product-untracked | claim stands |
 | 1370 | 1370_order_refund_credited_counts_remainders.sql | lane/1345-pay-delivery-debt-recut<br>money/1351-chain-proof-r2<br>money/1370-refund-credited-remainder | claim stands |
-| 1410 | 1410_revoke_postgres_sequence_defaults.sql | db/1410-sequence-defaults<br>pr/2064 | claim stands - open as PR #2064 |
 | 1414 | 1414_admin_region_scope_and_promotion.sql | pr/1655<br>security/1303-admin-region-scope-and-promotion | claim stands |
 
 ## 3. ALLOCATED, no file on any ref (1)
@@ -756,7 +756,7 @@ not carried from the cut that first printed it.
 **Total: 191 distinct numbers across 32 lane families - 204 lane-number pairs**, because a number claimed by more
 than one family is counted once under each - every one of them at or below 1406. **A further 13 numbers are
 claimed only on `pr/` refs** (1193, 1194, 1195, 1196, 1197, 1198, 1199, 1200, 1201, 1202, 1203, 1204, 1205): they are real claims and they are in the total, but no lane is behind them, so
-they appear here rather than in a family. The claims above the mark are 1410 and 1414. v239 printed a distinct total and left
+they appear here rather than in a family. The claim above the mark is 1414. v239 printed a distinct total and left
 the family column to be added up; they are two different questions and both are printed here. This table said 180
 across 32 families and 206 pairs for several cuts after section 2 had moved past it, and named 1410 as the only
 claim above the mark when there were two - the checker found all three on its first run, which is the argument for
@@ -787,7 +787,7 @@ The question 55 and 56 argued about, answered by measurement rather than by choo
 figures. Measured on 2026-12-22 against origin/master `fb95088cac4cd1a4c0866e7d9d057b7d2dc06a72` (tree top 1412, production high-water 1406).
 
 **THE POPULATION, STATED, because v242 stated it twice and called both of them 542.** At that head
-`supabase/migrations` holds **549** `.sql` files. **544** of them carry a number at or below 1406 across **543**
+`supabase/migrations` holds **550** `.sql` files. **544** of them carry a number at or below 1406 across **543**
 distinct numbers - the extra file is 424, which has two, `424a_hardening_acl_and_helpers.sql` and
 `424b_prod_backports.sql`. Excluding `000_baseline.sql`, which carries number 000 and is the baseline rather than a
 migration, that is **543 files over 542 distinct numbers**, and that is the population every count below uses.

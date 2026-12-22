@@ -27,10 +27,22 @@
 --
 -- A3 is here because the revoke in the migration is a claim, and a claim in a comment is not a
 -- check: PostgreSQL grants EXECUTE on a new function to PUBLIC unless something takes it away.
+--
+-- A4 AND A5 ARE HERE BECAUSE A3 CAN ONLY NAME TWO OF THE FOUR GRANTEES THE REVOKE NAMES. The revoke
+-- takes EXECUTE from PUBLIC, anon, authenticated and service_role. has_function_privilege answers
+-- about a role, and PUBLIC is not one, so A3 reads as covering the revoke while saying nothing about
+-- the one grantee that is not a client role at all: service_role. A PUBLIC grant is not missed - if
+-- PUBLIC holds EXECUTE then anon and authenticated do too, by inheritance, and A3 fires - but a
+-- service_role grant is invisible to A3, because nothing in A3 asks about service_role. So A5 reads
+-- the ACL rather than the privilege: no grantee-0 row, no service_role EXECUTE row, and no NULL acl,
+-- which is the state in which PostgreSQL's own default has already handed EXECUTE to PUBLIC. A4 is
+-- the precondition that stops A5 passing over an empty set - the three signatures resolve and
+-- service_role exists - because an assertion whose population is missing reads exactly like one whose
+-- population is clean.
 
 begin;
 
-select plan(13);
+select plan(15);
 
 -- ---------- A. PUBLIC is visible, the name does not depend on the search path, and no client role
 -- ----------    can execute the functions the guard is built from ----------
@@ -64,6 +76,30 @@ select is(
        or has_function_privilege('authenticated', f.sig, 'EXECUTE')),
   0,
   'A3: neither anon nor authenticated can execute any of the three functions, so the guard is not itself new client surface');
+
+select is(
+  (select count(*)::int
+     from (values ('public._1412_client_grant_residue()'::regprocedure),
+                  ('public._1412_allowed_residue()'::regprocedure),
+                  ('public._1412_unexpected_residue()'::regprocedure)) f(oid)
+    cross join pg_roles r
+    where r.rolname = 'service_role'),
+  3,
+  'A4: the three functions resolve to real OIDs and service_role exists, so A5 measures a real population rather than an empty one');
+
+select is(
+  (select count(*)::int
+     from pg_proc p
+     join pg_roles r on r.rolname = 'service_role'
+    where p.oid in ('public._1412_client_grant_residue()'::regprocedure,
+                    'public._1412_allowed_residue()'::regprocedure,
+                    'public._1412_unexpected_residue()'::regprocedure)
+      and (p.proacl is null
+           or exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0)
+           or exists (select 1 from aclexplode(p.proacl) a
+                       where a.grantee = r.oid and a.privilege_type = 'EXECUTE'))),
+  0,
+  'A5: no acl row hands PUBLIC or service_role EXECUTE on any of the three functions, and none is left with a NULL acl - the revoke names four grantees and A3 can only name two');
 
 -- ---------- B. the comparison FIRES on a row outside the allowlist ----------
 select is(

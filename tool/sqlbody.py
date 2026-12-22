@@ -37,20 +37,20 @@ works on, so the starting point of a replay is a body you pass in, not one it gu
 
 sweep() is the entry point that cannot say so, and it used to be quiet about it. It reads a
 directory and has no function name to be told about, so a file whose bodies are installed by
-EXECUTE inside a DO block counts as a file read and contributes none of its bodies - 107 of
-548 files on 2026-12-22 counted as covered while contributing nothing.
+EXECUTE inside a DO block counts as a file read and contributes none of its bodies - 109 of
+550 files at d0aa0e75 counted as covered while contributing nothing.
 
-That 107 is one number for two populations, and this paragraph used to describe all of them
-as bodies installed by EXECUTE. Measured at 61b7c80b, by this module's own reader over its
-own UNSEEN set: 76 of the 107 have a DO block that mentions a body or a body operation - an
+That 109 is one number for two populations, and this paragraph used to describe all of them
+as bodies installed by EXECUTE. Measured at d0aa0e75 by this module's own reader over its own
+UNSEEN set: 68 of the 109 have a DO block that mentions a body or a body operation - an
 EXECUTE, a CREATE FUNCTION or a CREATE PROCEDURE inside the block - so a body may exist that
-this module cannot read, and 31 mention none of those: a revoke, a grant, a table change,
+this module cannot read, and 41 mention none of those: a revoke, a grant, a table change,
 with no body in them at all. Only the first population can hide a body, so only the first is
-pinned. The baseline in tool/sqlbody_unseen_baseline.txt is those 76: the run exits 0 at the
+pinned. The baseline in tool/sqlbody_unseen_baseline.txt is those 68: the run exits 0 at the
 baseline and non-zero when that set grows or a pinned file stops being in it, so a new body
 operation is a refusal at the moment it is added rather than a discovery later.
 
-The 31 are counted in the report line and never pinned per file. A revoke-only migration is
+The 41 are counted in the report line and never pinned per file. A revoke-only migration is
 not a defect, and a pin that named it would fail CI on correct work the first time someone
 wrote one, until someone widened the baseline to make it green - which is how a ratchet stops
 meaning anything. sweep() still names every UNSEEN file, both populations, so nothing is
@@ -61,9 +61,12 @@ on 2026-12-22 and this run reddened on it: its DO block mentions a body operatio
 revoke-only file that contains no body and no body operation at all. The rule counted the privilege word - EXECUTE
 inside `REVOKE EXECUTE ON FUNCTION` and inside `has_function_privilege(..., 'EXECUTE')` - as a body. The predicate
 reads tokens now and asks whether EXECUTE begins a statement (or follows RETURN QUERY), which is the only form that
-installs or runs a body; a quoted or revoked privilege is neither. The baseline was not widened: nine files left the
-pinned set because they were never in it, 1413 among them, and a pin for a correct revoke-only migration would have
-made the paragraph above false the first time someone wrote another one.
+installs or runs a body; a quoted or revoked privilege is neither. The baseline was not widened: eight files left the
+pinned set because they were never in it - 1304, 1314, 1367, 1389, 1406, 551, 563, 880, all of them counting a
+privilege word as a body - and none entered it, and a pin for a correct revoke-only migration would have made the
+paragraph above false the first time someone wrote another one. 1413 was never in the pinned set at all: it is the
+file that reddened the run, and the corrected predicate is what kept it out. That is the whole movement, and it is
+smaller than the sentence this replaces claimed.
 
 Why the split asks only whether a block mentions a body, rather than classifying what it
 does with it: twenty of the blocks that edit a body build the statement into a variable

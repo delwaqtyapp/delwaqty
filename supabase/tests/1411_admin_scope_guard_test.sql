@@ -100,8 +100,8 @@ BEGIN
     VALUES (mA, moA, '1411 merchant', 'food', 'active');
   INSERT INTO public.drivers(id, user_id, full_name, phone)
     VALUES (dr, du, '1411 driver', '+201094100002');
-  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status)
-    VALUES (o1, cu, mA, dr, 'pending');
+  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, subtotal, total_amount)
+    VALUES (o1, cu, mA, dr, 'pending', 0, 0);
 
   INSERT INTO public.merchant_ledger(id, merchant_id, entry_type, amount, description)
     VALUES (led, mA, 'test', 10, '1411 fixture row');

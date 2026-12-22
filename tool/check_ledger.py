@@ -45,6 +45,7 @@ Exit codes:
     2  it cannot answer: no ledger, no tree, no refs, or a sentence it needs is gone
 """
 import argparse
+import base64
 import os
 import re
 import subprocess
@@ -267,6 +268,27 @@ def compare(text, stated, facts):
     return checks, findings
 
 
+def fetch_pr_ref(root, num, local):
+    """One shallow fetch of the exact pull-request ref the ledger names, and nothing else.
+
+    The analyze job checks out with persist-credentials: false, deliberately - a token written into
+    .git/config outlives the step that needed it. So the credential is supplied to this one command as
+    an http header, the token never appears in a URL, git is left unconfigured afterwards, and the only
+    thing written is refs/remotes/origin/pr/<n>. Without a token the fetch falls back to whatever
+    credentials the checkout left, and a failure there is reported as unverifiable rather than absent.
+    """
+    spec = '+refs/pull/%d/head:%s' % (num, local)
+    tok = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
+    if tok:
+        rc, out = git(root, 'remote', 'get-url', 'origin')
+        m = re.match(r'https?://(?:[^@/]+@)?github\.com/([^/]+/[^/]+?)(?:\.git)?/?$', (out or '').strip()) if rc == 0 else None
+        if m:
+            header = base64.b64encode(('x-access-token:%s' % tok).encode()).decode()
+            return git(root, '-c', 'http.https://github.com/.extraheader=AUTHORIZATION: basic %s' % header,
+                       'fetch', '--no-tags', '--depth=1', 'origin', spec)
+    return git(root, 'fetch', '--no-tags', '--depth=1', 'origin', spec)
+
+
 def collisions(root, ref, ledger_text):
     """One number, one file, across every ref - and section 5 read back against it."""
     rc, out = git(root, 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin/', 'refs/heads/')
@@ -288,8 +310,7 @@ def collisions(root, ref, ledger_text):
             continue
         rc2, _ = git(root, 'rev-parse', '--verify', '--quiet', local)
         if rc2 != 0:
-            rc2, _ = git(root, 'fetch', '--no-tags', '--depth=1', 'origin',
-                         '+refs/pull/%d/head:%s' % (num, local))
+            rc2, _ = fetch_pr_ref(root, num, local)
         if rc2 == 0:
             refs.append(local)
         else:

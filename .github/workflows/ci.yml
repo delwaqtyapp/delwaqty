@@ -563,6 +563,12 @@ jobs:
         #
         # The ledger ships as a patch, so on a tree that does not carry it there is nothing
         # to check and this says so rather than passing. The self-test always runs.
+        env:
+          # The cross-check reads the refs the ledger's own rows name, and some of them are pr/ refs that
+          # the checkout above cannot see. The token is used by exactly one shallow fetch per named ref,
+          # passed as an http header on that command - never written to .git/config, never in a URL. The
+          # checkout keeps persist-credentials: false; this does not change it.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 tool/check_ledger.py --self-test
           if [ -f docs/MIGRATION_NUMBERS.md ]; then

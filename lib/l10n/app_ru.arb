@@ -56,6 +56,12 @@
   "merchantDeliveryPolicyTitle": "Условия поставки",
   "merchantDeliveryPolicySaved": "Условия доставки обновлены",
   "merchantDeliveryPolicyFailed": "Не удалось обновить сроки доставки",
+  "merchantDeliveryPolicyOpenGroup": "Этот магазин входит в открытую группу оформления заказа. Других магазинов в ней: {otherStoreCount}. Дождитесь завершения группы, прежде чем менять способ доставки, или обратитесь в поддержку, если она останется открытой.",
+  "@merchantDeliveryPolicyOpenGroup": {"description": "Причина и следующий шаг, если открытая группа блокирует изменение.", "placeholders": {"otherStoreCount": {"type": "int"}}},
+  "merchantDeliveryPolicyOpenGroupsWithOthers": "Этот магазин входит в {groupCount} открытых групп оформления заказа, в которых участвуют другие магазины. Дождитесь их завершения перед сменой способа доставки или обратитесь в поддержку, если они останутся открытыми.",
+  "@merchantDeliveryPolicyOpenGroupsWithOthers": {"description": "Указывает, что хотя бы в одной открытой группе есть другие магазины; groupCount не является общим числом магазинов.", "placeholders": {"groupCount": {"type": "int"}}},
+  "merchantDeliveryPolicyOpenGroupsOwnStore": "Этот магазин входит в {groupCount} открытых групп оформления заказа, в которых есть только он. Дождитесь их завершения перед сменой способа доставки или обратитесь в поддержку, если они останутся открытыми.",
+  "@merchantDeliveryPolicyOpenGroupsOwnStore": {"description": "Используется, когда все открытые группы содержат только этот магазин.", "placeholders": {"groupCount": {"type": "int"}}},
   "merchantDeliveryPolicyRange": "Введите {min} в {max}",
   "@merchantDeliveryPolicyRange": {
     "placeholders": {

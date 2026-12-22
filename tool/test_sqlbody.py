@@ -38,7 +38,7 @@ Each group is one real thing that happened, not a hypothetical:
   J. calibration against the chain                 the five digests above, stage by stage
   K. a rewrite that does not follow a semicolon    655's four swaps, and the shapes that
                                                    refuse instead of reporting zero
-  L. the UNSEEN number and its ratchet              a file whose body is installed by
+  L. the UNSEEN number and its ratchet              a file whose DO block mentions a body
                                                    EXECUTE is counted, named, and pinned
 
 Run: python3 tool/test_sqlbody.py
@@ -1229,10 +1229,11 @@ class GroupK(unittest.TestCase):
 
 
 class GroupL(unittest.TestCase):
-    """The UNSEEN number: a file whose bodies are installed by EXECUTE is counted, not silent.
+    """The UNSEEN number: a file whose DO block mentions a body is counted, not silent.
 
-    Measured on 2026-12-22 at fb95088c: 548 files read, 1966 bodies, 107 UNSEEN. A fifth of
-    the tree contributes no body, and before this group the sweep reported it as coverage.
+    Measured on 2026-12-22 at 61b7c80b: 548 files read, 1966 bodies, 107 UNSEEN - 76 with a
+    DO block that mentions a body or a body operation, 31 with no body in them. Before this
+    group the sweep reported the 107 as coverage; the 76 are pinned, the 31 are counted.
     """
 
     EXECUTED = ("do $x$\nbegin\n  execute 'create or replace function public.f() "
@@ -1295,6 +1296,38 @@ class GroupL(unittest.TestCase):
         with open(baseline, "w", encoding="utf-8") as handle:
             handle.write(os.path.join(root, "a.sql") + "\n")
             handle.write(os.path.join(root, "gone.sql") + "\n")
+        rc, out = self._run(["sweep", root, "--baseline", baseline])
+        self.assertEqual(1, rc)
+        self.assertIn("BASELINE STALE", out)
+
+    REWRITE_ONLY = ("do $x$\nbegin\n  revoke all on function public.f(int) from public;\n"
+                    "end\n$x$;\n")
+
+    def test_a_do_block_with_no_body_is_counted_and_never_pinned(self):
+        # The reason for the split: a revoke-only migration is correct work. It joins UNSEEN
+        # and the no-body count, and it must not fail a run whose baseline does not name it.
+        root = self._tree({"r.sql": self.REWRITE_ONLY})
+        result = sb.sweep(root)
+        self.assertEqual([os.path.join(root, "r.sql")], result.unseen)
+        self.assertEqual([], result.unseen_body_op)
+        self.assertEqual([os.path.join(root, "r.sql")], result.unseen_no_body)
+        self.assertIn("1 UNSEEN", result.report())
+        self.assertIn("0 mention a body or a body operation, 1 have no body in them",
+                      result.report())
+        baseline = os.path.join(root, "baseline.txt")
+        with open(baseline, "w", encoding="utf-8"):
+            pass
+        rc, out = self._run(["sweep", root, "--baseline", baseline])
+        self.assertEqual(0, rc)
+        self.assertIn("0 mention a body or a body operation, exactly the pinned baseline", out)
+
+    def test_a_baseline_naming_a_no_body_file_is_stale(self):
+        # It is never pinnable: a line for it is a line the next sweep calls stale, which is
+        # how the pin stays a statement about bodies rather than a statement about files.
+        root = self._tree({"r.sql": self.REWRITE_ONLY})
+        baseline = os.path.join(root, "baseline.txt")
+        with open(baseline, "w", encoding="utf-8") as handle:
+            handle.write(os.path.join(root, "r.sql") + "\n")
         rc, out = self._run(["sweep", root, "--baseline", baseline])
         self.assertEqual(1, rc)
         self.assertIn("BASELINE STALE", out)

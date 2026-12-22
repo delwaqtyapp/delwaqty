@@ -38,11 +38,29 @@ works on, so the starting point of a replay is a body you pass in, not one it gu
 sweep() is the entry point that cannot say so, and it used to be quiet about it. It reads a
 directory and has no function name to be told about, so a file whose bodies are installed by
 EXECUTE inside a DO block counts as a file read and contributes none of its bodies - 107 of
-548 files on 2026-12-22, a fifth of the tree counted as covered while contributing nothing.
-So sweep() prints a third number, UNSEEN, and names every file in it. The pinned baseline in
-tool/sqlbody_unseen_baseline.txt is 107: the run exits 0 at the baseline and non-zero when
-unseen grows, so a new EXECUTE-installed body is a refusal at the moment it is added rather
-than a discovery later, and the coverage figure stops being a number that is not the number.
+548 files on 2026-12-22 counted as covered while contributing nothing.
+
+That 107 is one number for two populations, and this paragraph used to describe all of them
+as bodies installed by EXECUTE. Measured at 61b7c80b, by this module's own reader over its
+own UNSEEN set: 76 of the 107 have a DO block that mentions a body or a body operation - an
+EXECUTE, a CREATE FUNCTION or a CREATE PROCEDURE inside the block - so a body may exist that
+this module cannot read, and 31 mention none of those: a revoke, a grant, a table change,
+with no body in them at all. Only the first population can hide a body, so only the first is
+pinned. The baseline in tool/sqlbody_unseen_baseline.txt is those 76: the run exits 0 at the
+baseline and non-zero when that set grows or a pinned file stops being in it, so a new body
+operation is a refusal at the moment it is added rather than a discovery later.
+
+The 31 are counted in the report line and never pinned per file. A revoke-only migration is
+not a defect, and a pin that named it would fail CI on correct work the first time someone
+wrote one, until someone widened the baseline to make it green - which is how a ratchet stops
+meaning anything. sweep() still names every UNSEEN file, both populations, so nothing is
+silent; what the pin holds is the set that can hide a body.
+
+Why the split asks only whether a block mentions a body, rather than classifying what it
+does with it: twenty of the blocks that edit a body build the statement into a variable
+earlier in the block with format() or replace() and then EXECUTE the variable, so the call is
+not adjacent to the EXECUTE and no regex over the EXECUTE argument sees it (1160, 1246, 1252,
+1401, 623). A finer taxonomy would pin a set the tool cannot defend in its own words.
 
 Two more limits, parked rather than fixed. Eight DO blocks mix a replace() pair with an
 edit this module does not model - a regexp_replace() or a format() that rewrites the same
@@ -1520,11 +1538,22 @@ class Sweep:
     anchors: int = 0
     refusals: List[Tuple[str, str]] = field(default_factory=list)
     unseen: List[str] = field(default_factory=list)
+    # The two populations inside `unseen`, kept apart because only one of them can hide a
+    # body. `unseen_body_op` is a file whose DO block mentions a body or a body operation -
+    # an EXECUTE, a CREATE FUNCTION or PROCEDURE inside the block - so a body may exist that
+    # this module cannot read. That is the pinned set. `unseen_no_body` is a file whose DO
+    # block mentions none of those: a revoke, a grant, a table change. Counted, never
+    # pinned, because a revoke-only migration is not a defect and a pin on it would red the
+    # build on correct work until someone widened the baseline.
+    unseen_body_op: List[str] = field(default_factory=list)
+    unseen_no_body: List[str] = field(default_factory=list)
 
     def report(self) -> str:
-        return ("sqlbody sweep: %d file(s) read, %d body/bodies, %d UNSEEN, %d DO block(s), "
-                "%d replace pair(s), %d assert anchor(s), %d refusal(s)"
-                % (self.files, self.bodies, len(self.unseen), self.blocks, self.pairs,
+        return ("sqlbody sweep: %d file(s) read, %d body/bodies, %d UNSEEN "
+                "(%d mention a body or a body operation, %d have no body in them), "
+                "%d DO block(s), %d replace pair(s), %d assert anchor(s), %d refusal(s)"
+                % (self.files, self.bodies, len(self.unseen), len(self.unseen_body_op),
+                   len(self.unseen_no_body), self.blocks, self.pairs,
                    self.anchors, len(self.refusals)))
 
 
@@ -1544,6 +1573,7 @@ def sweep(directory: str) -> Sweep:
             text = read_text(path)
             file_bodies = sum(len(bodies) for bodies in function_bodies(text).values())
             file_blocks = 0
+            do_literals = []
             result.bodies += file_bodies
             toks = tokens(text)
             for index, token in enumerate(toks):
@@ -1552,17 +1582,46 @@ def sweep(directory: str) -> Sweep:
                 if not _is_word(toks[index - 1], "do"):
                     continue
                 file_blocks += 1
+                do_literals.append(token.value)
                 result.pairs += len(replace_pairs(token.value))
                 result.anchors += len(assert_anchors(token.value))
             result.blocks += file_blocks
             # A file that carries a DO block and yields no body is the shape this module
-            # cannot see into: the body is installed by EXECUTE at run time, not written as
-            # a CREATE FUNCTION. Counted, never silent - it is the UNSEEN number.
+            # cannot see into, and it is not one shape but two: the block may mention a body
+            # or a body operation, so a body may exist that this module cannot read, or it
+            # may mention none at all - a revoke, a grant, a table change. Both are counted
+            # and named; only the first is pinned, because only the first can hide a body
+            # and a pin on the second would fail CI on correct work.
             if file_blocks and not file_bodies:
                 result.unseen.append(path)
+                if any(_mentions_a_body(text) for text in do_literals):
+                    result.unseen_body_op.append(path)
+                else:
+                    result.unseen_no_body.append(path)
         except SqlBodyError as error:
             result.refusals.append((path, str(error)))
     return result
+
+
+_BODY_OPERATION = re.compile(
+    r"\bEXECUTE\b|\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b", re.IGNORECASE)
+
+
+def _mentions_a_body(text: str) -> bool:
+    """Whether a DO block mentions a body or a body operation at all.
+
+    This is deliberately the loose question and not a taxonomy. A narrower rule - "the
+    EXECUTE argument is a CREATE FUNCTION" or "the EXECUTE argument is a replace()" - was
+    measured against this tree and does not hold: twenty of the blocks that edit a body
+    build the statement into a variable earlier in the block with format() or replace() and
+    EXECUTE the variable, so the call is not adjacent to the EXECUTE and no regex over the
+    EXECUTE argument sees it (1160, 1246, 1252, 1401 and 623 are examples). A pin whose
+    membership rests on a regex the tool cannot defend in its own words is a pin the next
+    reader will argue with. So the split asks only whether the block mentions a body at all:
+    if it does, the file is pinned and the number moves when someone adds one; if it does
+    not, it is a revoke or a grant and cannot hide a body, so it is counted and not pinned.
+    """
+    return bool(_BODY_OPERATION.search(text))
 
 
 def _read_unseen_baseline(path: str) -> set:
@@ -1666,23 +1725,27 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
         baseline_path = args.baseline or os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "sqlbody_unseen_baseline.txt")
         pinned = _read_unseen_baseline(baseline_path)
-        current = set(result.unseen)
+        current = set(result.unseen_body_op)
         grew = sorted(current - pinned)
         shrank = sorted(pinned - current)
         for path in grew:
-            print("UNSEEN GREW: %s is a file with a DO block and no body this module can "
-                  "read, and it is not in the baseline. Read the file: if its body is "
-                  "installed by EXECUTE, that body is invisible to every pin built on this "
-                  "module. Fix it, or add the file to %s deliberately, in a change that says "
-                  "why." % (path, os.path.basename(baseline_path)))
+            print("UNSEEN GREW: %s has a DO block that mentions a body or a body operation, "
+                  "so a body may be invisible to every pin built on this module, and it is "
+                  "not in the baseline. Fix it, or add the file to %s deliberately, in a "
+                  "change that says why. A file whose DO block mentions no body at all - a "
+                  "revoke, a grant - is not this: it is counted and never pinned."
+                  % (path, os.path.basename(baseline_path)))
         for path in shrank:
-            print("BASELINE STALE: %s is in the baseline but is no longer unseen - it now "
-                  "yields a body, or it is gone. Tighten %s in the same change, so the pin "
-                  "keeps meaning what it says." % (path, os.path.basename(baseline_path)))
+            print("BASELINE STALE: %s is in the baseline but no longer mentions a body or a "
+                  "body operation - it now yields a body, it has no body in it, or it is "
+                  "gone. Tighten %s in the same change, so the pin keeps meaning what it says."
+                  % (path, os.path.basename(baseline_path)))
         if grew or shrank:
             return 1
-        print("sqlbody sweep: %d unseen, exactly the pinned baseline in %s"
-              % (len(current), os.path.basename(baseline_path)))
+        print("sqlbody sweep: %d mention a body or a body operation, exactly the pinned "
+              "baseline in %s; %d file(s) with a DO block and no body in them, counted and "
+              "not pinned" % (len(current), os.path.basename(baseline_path),
+                              len(result.unseen_no_body)))
         return 0
 
     if args.command == "chain":

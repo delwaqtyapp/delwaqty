@@ -1,23 +1,30 @@
 # sqlbody sweep - the pinned UNSEEN set.
 #
-# A file listed here carries a DO block and yields no body this module can read: its
-# functions are installed by EXECUTE at run time, so there is no CREATE FUNCTION for the
-# lexer to find. sweep() counts such a file among the files read and contributes none of
-# its bodies, which is why the UNSEEN number exists and why this list is pinned rather
-# than tolerated silently.
+# A file listed here carries a DO block that mentions a body or a body operation - an
+# EXECUTE, a CREATE FUNCTION or a CREATE PROCEDURE inside the block - and yields no body
+# this module can read, so a body may exist in the database that the lexer never saw.
+# That is the shape worth pinning.
 #
-# The rule: the sweep exits 0 when the unseen set is exactly this list. A file that joins
-# the set fails the run and has to be fixed, or added here in a change that says why. A
-# file that leaves the set also fails, so the list is tightened in the same change and the
-# pin keeps meaning what it says. Do not add a line to make a run green.
+# The UNSEEN number is three numbers, not one. At this head 107 files carry a DO block and
+# yield no body: 76 of them mention a body or a body operation and are listed here, and
+# 31 mention none of those - a revoke, a grant, a table change - and are counted in the
+# report line and never pinned. The second set is why this is not one number: a
+# revoke-only migration like 1413 grows 107 and grows the no-body count and does not grow
+# this list, so correct work cannot red the build and nobody has to widen the pin to make
+# it green.
 #
-# Measured 2026-12-22 at fb95088c: 548 files, 1966 bodies, 107 unseen.
+# The rule: the sweep exits 0 when the set that mentions a body is exactly this list. A
+# file that joins that set fails the run and has to be fixed, or added here in a change
+# that says why. A file that leaves it also fails, so the list is tightened in the same
+# change and the pin keeps meaning what it says. Do not add a line to make a run green.
+#
+# Measured 2026-12-22 at 61b7c80b: 548 files, 1966 bodies, 107 unseen, 76 of them with a
+# body or a body operation, 31 with no body in them. The numbers are printed by every run:
+# re-derive them with `python3 tool/sqlbody.py sweep supabase/migrations`.
 supabase/migrations/1022_admin_payout_owner_only.sql
-supabase/migrations/1150_anon_grant_tightening.sql
 supabase/migrations/1160_locked_wallet_can_still_sell.sql
 supabase/migrations/1161_pull_tombstone_strictly_after_cursor.sql
 supabase/migrations/1171_money_refusals_stop_reporting_success.sql
-supabase/migrations/1190_cashier_refusal_clearing.sql
 supabase/migrations/1208_deliveries_view_party_mask.sql
 supabase/migrations/1235_merchant_insurance_refusals_report_failure.sql
 supabase/migrations/1237_obligation_reminder_sweep_scheduled.sql
@@ -29,7 +36,6 @@ supabase/migrations/1252_pos_sync_payment_sum.sql
 supabase/migrations/1256_qr_shortfall_insurance_closed.sql
 supabase/migrations/1260_backup_roles_sequence_select.sql
 supabase/migrations/1265_wallet_topup_execute_revoke.sql
-supabase/migrations/1293_cashier_plan_prices_6_and_12_months_840.sql
 supabase/migrations/1304_revoke_dead_admin_rpcs.sql
 supabase/migrations/1311_admin_upsert_product_keeps_stock.sql
 supabase/migrations/1314_revoke_driver_application_documents_ready.sql
@@ -38,22 +44,18 @@ supabase/migrations/1343_anon_admin_users_and_obligations_shut.sql
 supabase/migrations/1354_grace_starts_at_zero.sql
 supabase/migrations/1361_notification_audience_role_map.sql
 supabase/migrations/1363_cashier_sync_push_rejects_negative_lines.sql
-supabase/migrations/1365_storefront_views_agree_on_hidden.sql
 supabase/migrations/1367_referral_rpcs_revoke_authenticated.sql
 supabase/migrations/1369_label_ar_normalise_dedupe_constrain.sql
 supabase/migrations/1374_create_order_merchant_location_refusal.sql
 supabase/migrations/1376_invoker_plpgsql_search_path.sql
-supabase/migrations/1385_cashier_keys_default_qualified.sql
 supabase/migrations/1386_captain_fee_server_flags.sql
 supabase/migrations/1389_create_topup_request_rejects_nan_and_infinity.sql
-supabase/migrations/1391_cashier_refusal_clearing.sql
 supabase/migrations/1393_delivery_recipient_contact_gate.sql
 supabase/migrations/1394_approve_topup_request_customer_gate.sql
 supabase/migrations/1395_handoff_followup_recut.sql
 supabase/migrations/1396_medicine_brand_terms_server_mirror.sql
 supabase/migrations/1397_null_comparison_guard.sql
 supabase/migrations/1401_order_refund_credited_counts_remainders.sql
-supabase/migrations/1402_drop_product_selling_units_product_kind_unique.sql
 supabase/migrations/1403_drop_product_selling_units_narrow_kind_check.sql
 supabase/migrations/1405_lock_order_obligation_before_queue.sql
 supabase/migrations/1406_revoke_anon_execute_on_request_whatsapp_otp.sql
@@ -62,19 +64,10 @@ supabase/migrations/421_realtime_delete_pk_leak_lockdown.sql
 supabase/migrations/424b_prod_backports.sql
 supabase/migrations/425_driver_locations_post_delivery_privacy.sql
 supabase/migrations/426_rls_wrap_merge.sql
-supabase/migrations/427_drivers_service_types_default.sql
 supabase/migrations/435_pharmacy_purge.sql
-supabase/migrations/439_username_login_identifier.sql
-supabase/migrations/453_staff_tables_rls_pin.sql
-supabase/migrations/462_storage_leftovers.sql
 supabase/migrations/514_kom_el_nour_single_unit.sql
-supabase/migrations/550_definer_search_path_pg_temp.sql
 supabase/migrations/551_lookup_email_revoke_anon.sql
-supabase/migrations/552_discovery_radius_setting.sql
-supabase/migrations/560_driver_earnings_ride_unique.sql
-supabase/migrations/562_receiving_accounts_policy_split.sql
 supabase/migrations/563_product_inventory_select_scoped.sql
-supabase/migrations/564_platform_public_config.sql
 supabase/migrations/565_fk_covering_indexes.sql
 supabase/migrations/566_create_order_key_required.sql
 supabase/migrations/567_submit_order_payment_dup_replay.sql
@@ -86,18 +79,9 @@ supabase/migrations/575_revoke_validates_permission.sql
 supabase/migrations/584_admin_create_notification_text.sql
 supabase/migrations/588_sweep_grants_destructive.sql
 supabase/migrations/589_cashier_money_owner_only_and_rides_admin_select.sql
-supabase/migrations/591_revoke_legacy_money_surface.sql
-supabase/migrations/598_coupon_value_checks.sql
-supabase/migrations/606_egp_only_sweep.sql
-supabase/migrations/618_product_review_one_per_customer.sql
 supabase/migrations/623_wallet_order_payment.sql
-supabase/migrations/636_cashier_plans_active_months_guard.sql
-supabase/migrations/637_cashier_plans_term_and_price_guards.sql
-supabase/migrations/638_cashier_plan_prices_6_and_12_months.sql
 supabase/migrations/649_admin_create_requires_grant.sql
-supabase/migrations/653_deliveries_view_recipient_phone_identity_mask.sql
 supabase/migrations/661_sanction_revoke_requires_grant.sql
-supabase/migrations/666_sanctions_write_lockdown.sql
 supabase/migrations/667_default_privileges_and_write_sweep.sql
 supabase/migrations/674_campaign_feed_optional_region.sql
 supabase/migrations/675_admin_authority_requires_active_account.sql
@@ -106,16 +90,10 @@ supabase/migrations/690_pos_suspended_merchant_cannot_sell.sql
 supabase/migrations/691_pos_requires_cashier_license.sql
 supabase/migrations/692_pos_cash_tendered_change.sql
 supabase/migrations/693_pos_transfer_reference.sql
-supabase/migrations/757_products_pin_repin.sql
-supabase/migrations/840_search_path_hardening.sql
-supabase/migrations/860_admin_region_assignments_scope_default_self.sql
-supabase/migrations/863_driver_documents_bucket.sql
 supabase/migrations/864_postgis_view_grants.sql
 supabase/migrations/880_acl_tightening.sql
 supabase/migrations/881_carries_837_shift_float_correction.sql
 supabase/migrations/905_cashier_guard_revoke_parity.sql
 supabase/migrations/909_direct_handoff_follows_order.sql
 supabase/migrations/924_drop_duplicate_indexes.sql
-supabase/migrations/942_referral_free_delivery_week_unique.sql
-supabase/migrations/966_deliveries_view_update_revoke.sql
 supabase/migrations/971_user_region_write_path.sql

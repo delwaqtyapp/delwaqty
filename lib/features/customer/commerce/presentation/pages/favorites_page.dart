@@ -194,6 +194,13 @@ class _ProviderFavoritesTab extends ConsumerWidget {
         art: GenieKind.error,
         title: l10n.error,
         message: appErrorText(context, e),
+        // The services tab read the favourites list first, so a retry has to
+        // re-read that one too: invalidating only this provider would replay
+        // the same failed parent.
+        onRetry: () {
+          ref.invalidate(_favoritesProvider);
+          ref.invalidate(_favoriteProvidersProvider);
+        },
       ),
     );
   }

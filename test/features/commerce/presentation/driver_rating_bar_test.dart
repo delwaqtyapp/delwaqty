@@ -1,14 +1,21 @@
+import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/driver_rating_bar.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../helpers/golden_harness.dart';
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   setUpAll(() async {
-    await (FontLoader(
-      'Cairo',
-    )..addFont(rootBundle.load('assets/fonts/Cairo-400.ttf'))).load();
+    // The stars are Material icons, not text glyphs; loading them avoids a
+    // passing golden that silently pictures five empty boxes.
+    await loadGoldenFonts(
+      cairoWeights: const [400, 500, 600, 700, 800, 900],
+      materialIcons: true,
+    );
   });
 
   Widget app({
@@ -16,21 +23,18 @@ void main() {
     ValueChanged<int>? onRatingChanged,
     VoidCallback? onSubmit,
   }) {
-    return RepaintBoundary(
-      key: const ValueKey('capture'),
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        locale: const Locale('ar'),
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        theme: ThemeData(fontFamily: 'Cairo'),
-        home: Scaffold(
-          body: DriverRatingBar(
-            rating: rating,
-            onRatingChanged: onRatingChanged ?? (_) {},
-            controller: TextEditingController(),
-            onSubmit: onSubmit ?? () {},
-          ),
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      locale: const Locale('ar'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
+      home: Scaffold(
+        body: DriverRatingBar(
+          rating: rating,
+          onRatingChanged: onRatingChanged ?? (_) {},
+          controller: TextEditingController(),
+          onSubmit: onSubmit ?? () {},
         ),
       ),
     );
@@ -49,25 +53,31 @@ void main() {
   ) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.reset);
 
     var rating = 0;
     var submitted = 0;
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(
+        debugShowCheckedModeBanner: false,
         locale: const Locale('ar'),
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        theme: ThemeData(fontFamily: 'Cairo'),
+        theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
         home: StatefulBuilder(
-          builder: (context, setState) => Scaffold(
-            body: RepaintBoundary(
-              key: const ValueKey('capture'),
-              child: DriverRatingBar(
+          // Capture the whole Scaffold so its opaque themed surface is part of
+          // the frame, just as it is behind the bottomNavigationBar in the app.
+          builder: (context, setState) => RepaintBoundary(
+            key: const ValueKey('capture'),
+            child: Scaffold(
+              backgroundColor: Theme.of(context).colorScheme.surface,
+              body: const SizedBox.expand(),
+              bottomNavigationBar: DriverRatingBar(
                 rating: rating,
                 onRatingChanged: (r) => setState(() => rating = r),
-                controller: TextEditingController(),
+                controller: controller,
                 onSubmit: () => submitted++,
               ),
             ),

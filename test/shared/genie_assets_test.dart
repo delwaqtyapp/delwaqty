@@ -24,6 +24,28 @@ void main() {
     }
   });
 
+  test('every GenieKind points at one of the eight approved scenes', () {
+    const scenes = {
+      'assets/egypt/genie/scene_rate.webp',
+      'assets/egypt/genie/scene_delivery.webp',
+      'assets/egypt/genie/scene_door_handover.webp',
+      'assets/egypt/genie/scene_carry_order.webp',
+      'assets/egypt/genie/scene_cart.webp',
+      'assets/egypt/genie/scene_empty_state.webp',
+      'assets/egypt/genie/scene_order_success.webp',
+      'assets/egypt/genie/scene_search_empty.webp',
+    };
+    // All eight scenes are in use, and no kind can point at older art.
+    expect(GenieKind.values.map((k) => k.path).toSet(), scenes);
+    for (final scene in scenes) {
+      final file = File(scene);
+      expect(file.existsSync(), isTrue, reason: scene);
+      // Approved 512px WebP scenes measure 31.6-48.3KB; cap at 50KB so
+      // the bundle stays light on weak devices.
+      expect(file.lengthSync(), lessThanOrEqualTo(50000), reason: scene);
+    }
+  });
+
   testWidgets('GenieCorner keeps the child size at width 800', (t) async {
     const key = Key('c');
     await t.pumpWidget(

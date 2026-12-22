@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/errors/exceptions.dart';
+import 'package:delwaqty/core/net/read_timeout.dart';
 import 'package:delwaqty/features/customer/home_services/data/datasources/supabase_service_review_data_source.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_review.dart';
 import 'package:delwaqty/features/customer/home_services/domain/repositories/service_review_repository.dart';
@@ -15,10 +16,11 @@ class ServiceReviewRepositoryImpl implements ServiceReviewRepository {
     String? providerId,
   }) async {
     try {
-      return await _dataSource.getServiceReviews(
-        categoryType,
-        providerId: providerId,
-      );
+      return await _dataSource
+          .getServiceReviews(categoryType, providerId: providerId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: 'getServiceReviews failed: $e');
     }
@@ -30,10 +32,11 @@ class ServiceReviewRepositoryImpl implements ServiceReviewRepository {
     String? providerId,
   }) async {
     try {
-      return await _dataSource.getServiceRatingSummary(
-        categoryType,
-        providerId: providerId,
-      );
+      return await _dataSource
+          .getServiceRatingSummary(categoryType, providerId: providerId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: 'getServiceRatingSummary failed: $e');
     }
@@ -45,10 +48,11 @@ class ServiceReviewRepositoryImpl implements ServiceReviewRepository {
     String? providerId,
   }) async {
     try {
-      return await _dataSource.getMyServiceReview(
-        categoryType,
-        providerId: providerId,
-      );
+      return await _dataSource
+          .getMyServiceReview(categoryType, providerId: providerId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: 'getMyServiceReview failed: $e');
     }
@@ -57,7 +61,9 @@ class ServiceReviewRepositoryImpl implements ServiceReviewRepository {
   @override
   Future<Map<String, ServiceReview>> getMyServiceReviews() async {
     try {
-      return await _dataSource.getMyServiceReviews();
+      return await _dataSource.getMyServiceReviews().withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: 'getMyServiceReviews failed: $e');
     }
@@ -69,10 +75,11 @@ class ServiceReviewRepositoryImpl implements ServiceReviewRepository {
     String? providerId,
   }) async {
     try {
-      return await _dataSource.hasCompletedBooking(
-        categoryType,
-        providerId: providerId,
-      );
+      return await _dataSource
+          .hasCompletedBooking(categoryType, providerId: providerId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: 'hasCompletedBooking failed: $e');
     }

@@ -1,0 +1,142 @@
+# Repository await sites that are not customer reads.
+#
+# The check fails on any await under lib/ in a *_repository_impl.dart that does not
+# end .withCustomerReadTimeout(), unless its site is on a line here, and it fails on a
+# line here whose site is no longer unbounded, so a listed method that becomes bounded
+# cannot stay listed.
+#
+# What that does not do, so this list is not read as more than it is: the key is
+# path:method, so an unbounded read added inside a method already listed here as a
+# write is invisible to the check. The list stops a new site appearing; it does not
+# stop a new read joining an old site. That is the price of a key that does not move
+# with every edit above it, and it is stated here, in the check's docstring, and in
+# the step that runs it.
+#
+# Each line says why the site is not a read. That is a statement about the site, not
+# a promise that the read beside it is bounded: a method with a write and a read in
+# it is listed for the write, and the read in it has to carry its own bound.
+#
+# What this list is not: a place to park a read. A line that said a read is a read
+# and unbounded would be a false statement in the shape of a rule, and the check
+# prints every baselined site with its reason so a reviewer reads the claim rather
+# than the count.
+#
+# Format: path:method - why it is not a read
+#
+lib/data/repositories/auth_repository_impl.dart:_persistSignUpDocuments - signup document uploads and the profile rows that point at them, not a read
+lib/data/repositories/auth_repository_impl.dart:_savePendingSignup - writes the pending signup to the local store, no network
+lib/data/repositories/auth_repository_impl.dart:deleteAccount - deletes the account, not a read
+lib/data/repositories/auth_repository_impl.dart:flushPendingSignup - the background retry of a signup: local store writes, profile writes and uploads; its one read is the retry reading back the profile it is writing
+lib/data/repositories/auth_repository_impl.dart:refreshSession - refreshes the session, a write
+lib/data/repositories/auth_repository_impl.dart:resendEmailConfirmation - asks the server to send a mail, a write
+lib/data/repositories/auth_repository_impl.dart:resetPassword - starts a password reset, a write
+lib/data/repositories/auth_repository_impl.dart:signInWithApple - a sign-in, not a read: it writes a session
+lib/data/repositories/auth_repository_impl.dart:signInWithEmail - a sign-in, not a read: it writes a session
+lib/data/repositories/auth_repository_impl.dart:signInWithFacebook - a sign-in, not a read: it writes a session
+lib/data/repositories/auth_repository_impl.dart:signInWithGoogle - a sign-in, not a read: it writes a session
+lib/data/repositories/auth_repository_impl.dart:signInWithIdentifier - a sign-in, not a read: it writes a session
+lib/data/repositories/auth_repository_impl.dart:signInWithPhone - a sign-in, not a read: it writes a session
+lib/data/repositories/auth_repository_impl.dart:signOut - ends the session, a write
+lib/data/repositories/auth_repository_impl.dart:signUpWithEmail - creates the account and its documents, a write
+lib/data/repositories/auth_repository_impl.dart:updateBiometricEnabled - writes the biometric flag on the profile
+lib/data/repositories/auth_repository_impl.dart:verifyOTP - verifies a one-time code, which writes the session
+lib/data/repositories/category_repository_impl.dart:createCategory - creates a category, a write
+lib/data/repositories/category_repository_impl.dart:deleteCategory - deletes a category, a write
+lib/data/repositories/category_repository_impl.dart:deleteCategoryImage - deletes a stored image, a write
+lib/data/repositories/category_repository_impl.dart:updateCategory - updates a category, a write
+lib/data/repositories/category_repository_impl.dart:uploadCategoryImage - uploads an image and writes its url onto the row
+lib/data/repositories/favorite_repository_impl.dart:toggleFavorite - adds or removes a favourite, a write
+lib/data/repositories/order_repository_impl.dart:cancelOrder - cancels an order, a write
+lib/data/repositories/order_repository_impl.dart:createOrder - places an order, a write
+lib/data/repositories/profile_repository_impl.dart:reapplyVerification - submits verification documents, a write
+lib/data/repositories/profile_repository_impl.dart:setContactPhone - writes the contact phone onto the profile
+lib/data/repositories/profile_repository_impl.dart:updateDateOfBirth - writes the date of birth onto the profile
+lib/data/repositories/profile_repository_impl.dart:updateProfile - writes profile fields
+lib/data/repositories/profile_repository_impl.dart:uploadAvatar - uploads an avatar and writes its url
+lib/data/repositories/profile_repository_impl.dart:uploadDocument - uploads a document and writes its url
+lib/data/repositories/review_repository_impl.dart:deleteReview - deletes a review, a write
+lib/data/repositories/review_repository_impl.dart:submitReview - creates a review, a write
+lib/data/repositories/review_repository_impl.dart:updateReview - updates a review, a write
+lib/data/repositories/supabase_notification_repository_impl.dart:clearAll - clears the notification rows, a write
+lib/data/repositories/supabase_notification_repository_impl.dart:deactivateDeviceTokens - deactivates a device token, a write
+lib/data/repositories/supabase_notification_repository_impl.dart:deleteNotification - deletes a notification, a write
+lib/data/repositories/supabase_notification_repository_impl.dart:markAllAsRead - marks rows read, a write
+lib/data/repositories/supabase_notification_repository_impl.dart:markAsRead - marks a row read, a write
+lib/data/repositories/user_repository_impl.dart:deleteUser - deletes the profile, a write
+lib/data/repositories/user_repository_impl.dart:updateLanguage - writes the language onto the profile
+lib/data/repositories/user_repository_impl.dart:updateUser - writes user fields
+lib/data/repositories/user_repository_impl.dart:getCurrentUser - createProfile writes the profile row on first sign-in; the getProfile beside it is bounded
+lib/data/repositories/user_repository_impl.dart:getUserById - createProfile writes the profile row on first read; the getProfile beside it is bounded
+lib/features/customer/home_services/data/repositories/service_booking_repository_impl.dart:cancelBooking - a write: the RPC that moves the booking to cancelled
+lib/features/customer/home_services/data/repositories/service_booking_repository_impl.dart:createBooking - a write: the RPC that creates the booking
+lib/features/customer/home_services/data/repositories/service_booking_repository_impl.dart:updateBookingStatus - a write: the transition RPC, and the re-read of the row it just wrote must not turn a transition that succeeded into a timeout
+lib/features/customer/home_services/data/repositories/service_review_repository_impl.dart:submitServiceReview - a write: it creates the review
+lib/features/customer/restaurant/data/repositories/branch_repository_impl.dart:createBranch - a write
+lib/features/customer/restaurant/data/repositories/branch_repository_impl.dart:deleteBranch - a write
+lib/features/customer/restaurant/data/repositories/branch_repository_impl.dart:updateBranch - a write
+lib/features/customer/restaurant/data/repositories/delivery_zone_repository_impl.dart:createZone - a write
+lib/features/customer/restaurant/data/repositories/delivery_zone_repository_impl.dart:deleteZone - a write
+lib/features/customer/restaurant/data/repositories/delivery_zone_repository_impl.dart:updateZone - a write
+lib/features/customer/restaurant/data/repositories/offer_repository_impl.dart:calculateDiscount - a read through this file's own getOfferById, which carries the bound at its own site
+lib/features/customer/restaurant/data/repositories/offer_repository_impl.dart:createOffer - a write
+lib/features/customer/restaurant/data/repositories/offer_repository_impl.dart:deleteOffer - a write
+lib/features/customer/restaurant/data/repositories/offer_repository_impl.dart:updateOffer - a write
+lib/features/customer/restaurant/data/repositories/order_tracking_repository_impl.dart:addTracking - a write
+lib/features/customer/restaurant/data/repositories/reservation_repository_impl.dart:cancelReservation - a write
+lib/features/customer/restaurant/data/repositories/reservation_repository_impl.dart:createReservation - a write
+lib/features/customer/restaurant/data/repositories/reservation_repository_impl.dart:modifyReservation - a write
+lib/features/customer/restaurant/data/repositories/reservation_repository_impl.dart:updateReservation - a write
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:adminDirectTopup - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:approveSettlement - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:approveTopup - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:collectionSummary - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:commissionTopupProofUrl - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:createAdminReceivingWallet - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:getGrace - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:listAdminReceivingWallets - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:listCollections - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:listCommissionTopups - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:listPlatformReceivingAccounts - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:listSettlements - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:listTopupRequests - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:lookupWalletHolder - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:ownerCreateReceivingAccount - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:ownerUpdateReceivingAccount - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:platformCollectionAudit - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:platformSettlementAudit - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:rejectSettlement - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:rejectTopup - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:reviewCommissionTopup - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:setGrace - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:submitSettlement - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:uploadCommissionTopupReply - admin surface, not a customer read
+lib/features/admin/financial/data/repositories/admin_financial_repository_impl.dart:walletAdjust - admin surface, not a customer read
+lib/features/admin/member_management/data/repositories/supabase_member_repository_impl.dart:getMemberOpsProfile - admin surface, not a customer read
+lib/features/admin/member_management/data/repositories/supabase_member_repository_impl.dart:getMemberProfile - admin surface, not a customer read
+lib/features/admin/member_management/data/repositories/supabase_member_repository_impl.dart:getMemberStatus - admin surface, not a customer read
+lib/features/admin/member_management/data/repositories/supabase_member_repository_impl.dart:getMemberTimeline - admin surface, not a customer read
+lib/features/admin/member_management/data/repositories/supabase_member_repository_impl.dart:listMembers - admin surface, not a customer read
+lib/features/admin/member_management/data/repositories/supabase_member_repository_impl.dart:memberFinancialSummary - admin surface, not a customer read
+lib/features/admin/member_management/data/repositories/supabase_member_repository_impl.dart:memberOpsCount - admin surface, not a customer read
+lib/features/admin/member_management/data/repositories/supabase_member_repository_impl.dart:memberOpsList - admin surface, not a customer read
+lib/features/admin/sanctions/data/repositories/sanctions_repository_impl.dart:getCancelSuspensionDays - admin surface, not a customer read
+lib/features/admin/sanctions/data/repositories/sanctions_repository_impl.dart:getRefusalSuspensionDays - admin surface, not a customer read
+lib/features/admin/sanctions/data/repositories/sanctions_repository_impl.dart:issueSanction - admin surface, not a customer read
+lib/features/admin/sanctions/data/repositories/sanctions_repository_impl.dart:revokeSanction - admin surface, not a customer read
+lib/features/admin/sanctions/data/repositories/sanctions_repository_impl.dart:setCancelSuspensionDays - admin surface, not a customer read
+lib/features/admin/sanctions/data/repositories/sanctions_repository_impl.dart:setRefusalSuspensionDays - admin surface, not a customer read
+lib/features/driver/data/repositories/driver_repository_impl.dart:getStats - captain surface, not a customer read
+lib/features/provider/financial/data/repositories/financial_repository_impl.dart:createTopupRequest - merchant surface, not a customer read
+lib/features/provider/financial/data/repositories/financial_repository_impl.dart:getMyFinancialSummary - merchant surface, not a customer read
+lib/features/provider/financial/data/repositories/financial_repository_impl.dart:getMyGrace - merchant surface, not a customer read
+lib/features/provider/financial/data/repositories/financial_repository_impl.dart:getMyTopupRequests - merchant surface, not a customer read
+lib/features/provider/financial/data/repositories/financial_repository_impl.dart:getTopupProofSignedUrl - merchant surface, not a customer read
+lib/features/provider/financial/data/repositories/financial_repository_impl.dart:resolveReceiver - merchant surface, not a customer read
+lib/features/provider/financial/data/repositories/financial_repository_impl.dart:uploadTopupProof - merchant surface, not a customer read
+lib/features/provider/merchant/data/repositories/merchant_dashboard_repository_impl.dart:createProduct - merchant surface, not a customer read
+lib/features/provider/merchant/data/repositories/merchant_dashboard_repository_impl.dart:deleteProduct - merchant surface, not a customer read
+lib/features/provider/merchant/data/repositories/merchant_dashboard_repository_impl.dart:getMerchantOrders - merchant surface, not a customer read
+lib/features/provider/merchant/data/repositories/merchant_dashboard_repository_impl.dart:getMerchantProducts - merchant surface, not a customer read
+lib/features/provider/merchant/data/repositories/merchant_dashboard_repository_impl.dart:getMerchantStats - merchant surface, not a customer read
+lib/features/provider/merchant/data/repositories/merchant_dashboard_repository_impl.dart:updateOrderStatus - merchant surface, not a customer read
+lib/features/provider/merchant/data/repositories/merchant_dashboard_repository_impl.dart:updateProduct - merchant surface, not a customer read

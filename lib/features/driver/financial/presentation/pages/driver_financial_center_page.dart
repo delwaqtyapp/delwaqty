@@ -175,7 +175,7 @@ class DriverFinancialCenterPage extends ConsumerWidget {
                 // rows are stored net of commission, so the trip sum is
                 // already the driver's net for trips — but it is NOT the
                 // driver's net overall. The card is therefore labelled
-                // trip-only; the total card (trip + bonus + tips +
+                // trip-only; the total card (trip + bonus +
                 // adjustments) is the honest net figure, and the
                 // adjustments card appears whenever a correction exists so
                 // a driver with a correction sees it. Never sum the

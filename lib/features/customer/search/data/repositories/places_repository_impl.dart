@@ -1,3 +1,4 @@
+import 'package:delwaqty/core/net/read_timeout.dart';
 import 'package:delwaqty/features/customer/search/data/cache/ttl_cache.dart';
 import 'package:delwaqty/features/customer/search/data/datasources/local/recent_searches_store.dart';
 import 'package:delwaqty/features/customer/search/data/datasources/remote/supabase_saved_places_data_source.dart';
@@ -46,12 +47,14 @@ class PlacesRepositoryImpl implements PlacesRepository {
     final cacheKey = '$languageCode|$trimmed|${origin?.latitude ?? ''}';
     final cached = _autocompleteCache.get(cacheKey);
     if (cached != null) return cached;
-    final results = await _provider.autocomplete(
-      query: trimmed,
-      languageCode: languageCode,
-      origin: origin,
-      session: _provider.usesSessionTokens ? session : null,
-    );
+    final results = await _provider
+        .autocomplete(
+          query: trimmed,
+          languageCode: languageCode,
+          origin: origin,
+          session: _provider.usesSessionTokens ? session : null,
+        )
+        .withCustomerReadTimeout();
     _autocompleteCache.put(cacheKey, results);
     return results;
   }
@@ -65,11 +68,13 @@ class PlacesRepositoryImpl implements PlacesRepository {
     final cacheKey = '$languageCode|$placeId';
     final cached = _detailsCache.get(cacheKey);
     if (cached != null) return cached;
-    final result = await _provider.details(
-      placeId: placeId,
-      languageCode: languageCode,
-      session: _provider.usesSessionTokens ? session : null,
-    );
+    final result = await _provider
+        .details(
+          placeId: placeId,
+          languageCode: languageCode,
+          session: _provider.usesSessionTokens ? session : null,
+        )
+        .withCustomerReadTimeout();
     _detailsCache.put(cacheKey, result);
     return result;
   }
@@ -84,10 +89,9 @@ class PlacesRepositoryImpl implements PlacesRepository {
     final cacheKey = '$languageCode|$rl,$rn';
     final cached = _reverseCache.get(cacheKey);
     if (cached != null) return cached;
-    final result = await _provider.reverseGeocode(
-      point: point,
-      languageCode: languageCode,
-    );
+    final result = await _provider
+        .reverseGeocode(point: point, languageCode: languageCode)
+        .withCustomerReadTimeout();
     _reverseCache.put(cacheKey, result);
     return result;
   }

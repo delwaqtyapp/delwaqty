@@ -46,7 +46,7 @@ namespace Delwaqty.Pos.Core.Tests
         {
             var cust = OutboxPayloads.Customer("احمد", "010", null);
             var sale = new SaleBuilder { CustomerId = cust.OpId, CustomerName = "احمد" };
-            sale.AddLine(new SaleLine { Name = "بنادول", Qty = 1, UnitPrice = 20 });
+            sale.AddLine(new SaleLine { Name = "سكر", Qty = 1, UnitPrice = 20 });
             sale.AddPayment("deferred", 20);
             sale.Close();
             var saleOp = OutboxPayloads.Sale(sale);
@@ -81,7 +81,7 @@ namespace Delwaqty.Pos.Core.Tests
         {
             var cust = OutboxPayloads.Customer("احمد", "010", null);
             var sale = new SaleBuilder { CustomerId = cust.OpId, CustomerName = "احمد" };
-            sale.AddLine(new SaleLine { Name = "بنادول", Qty = 1, UnitPrice = 20 });
+            sale.AddLine(new SaleLine { Name = "سكر", Qty = 1, UnitPrice = 20 });
             sale.AddPayment("deferred", 20);
             sale.Close();
             var saleOp = OutboxPayloads.Sale(sale);

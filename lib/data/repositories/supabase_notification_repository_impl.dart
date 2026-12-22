@@ -3,6 +3,7 @@ import 'package:delwaqty/core/errors/exceptions.dart';
 import 'package:delwaqty/domain/entities/app_notification.dart';
 import 'package:delwaqty/domain/repositories/notification_repository.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_notification_data_source.dart';
+import 'package:delwaqty/core/net/read_timeout.dart';
 
 final supabaseNotificationRepositoryImplProvider =
     Provider<SupabaseNotificationRepositoryImpl>((ref) {
@@ -22,11 +23,15 @@ class SupabaseNotificationRepositoryImpl implements NotificationRepository {
     int offset = 0,
   }) async {
     try {
-      return await _dataSource.getNotifications(
-        unreadOnly: unreadOnly,
-        limit: limit,
-        offset: offset,
-      );
+      return await _dataSource
+          .getNotifications(
+            unreadOnly: unreadOnly,
+            limit: limit,
+            offset: offset,
+          )
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -35,7 +40,9 @@ class SupabaseNotificationRepositoryImpl implements NotificationRepository {
   @override
   Future<int> getUnreadCount() async {
     try {
-      return await _dataSource.getUnreadCount();
+      return await _dataSource.getUnreadCount().withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -80,7 +87,11 @@ class SupabaseNotificationRepositoryImpl implements NotificationRepository {
   @override
   Future<bool> existsByIdempotencyKey(String key) async {
     try {
-      return await _dataSource.existsByIdempotencyKey(key);
+      return await _dataSource
+          .existsByIdempotencyKey(key)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }

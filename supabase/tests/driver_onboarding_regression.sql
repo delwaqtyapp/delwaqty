@@ -49,6 +49,13 @@ BEGIN
  PERFORM set_config('role','authenticated',true);
  a:=public.upsert_driver_document(d,'vehicle_registration',p,'audit.jpg',1,NULL);
  IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'registration doc rejected: %',a; END IF;
+ -- 1317: submission now needs the national ID row, so it is created here
+ -- rather than after approval. The two inserts run as the session role, as
+ -- they did at their old site.
+ PERFORM set_config('role','none',true);
+ INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents','driver_identity/'||d::text||'/audit790.jpg');
+ INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(d,'identity','driver_identity/'||d::text||'/audit790.jpg','pending');
+ PERFORM set_config('role','authenticated',true);
  a:=public.complete_driver_onboarding(d);
  IF a->>'success' <> 'true' THEN RAISE EXCEPTION 'valid onboarding failed: %',a; END IF;
  a:=public.review_driver_application(d,true,NULL);
@@ -56,12 +63,11 @@ BEGIN
  PERFORM set_config('role','none',true);
  PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
  PERFORM set_config('role','authenticated',true);
- IF (SELECT count(*) FROM public.driver_documents WHERE driver_id=d) <> 2 THEN RAISE EXCEPTION 'admin cannot see documents'; END IF;
- -- 790: approval needs the national ID document, number and a phone.
+ IF (SELECT count(*) FROM public.driver_documents WHERE driver_id=d) <> 3 THEN RAISE EXCEPTION 'admin cannot see documents'; END IF;
+ -- 790: approval needs the national ID number and a phone. The identity row
+ -- itself is created before submission, above.
  PERFORM set_config('role','none',true);
  UPDATE public.drivers SET phone='010'||lpad((random()*99999999)::int::text,8,'0') WHERE id=d AND phone IS NULL;
- INSERT INTO storage.objects(bucket_id,name) VALUES('driver-documents','driver_identity/'||d::text||'/audit790.jpg');
- INSERT INTO public.driver_documents(driver_id,doc_type,file_url,status) VALUES(d,'identity','driver_identity/'||d::text||'/audit790.jpg','pending');
  PERFORM set_config('request.jwt.claim.sub',admin_uid::text,true);
  PERFORM set_config('role','authenticated',true);
  a:=public.admin_review_driver_identity(d,true,'29001011234567',NULL);

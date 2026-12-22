@@ -48,6 +48,10 @@ const Map<AdminPermissionGroup, List<String>> kAdminPermissionGroups = {
     'MERCHANT_EDIT',
     'MERCHANT_APPROVE',
     'MERCHANT_SUSPEND',
+    // 1355: pharmacy license approval (server _valid_permission, 1355).
+    'PHARMACY_LICENSE_APPROVE',
+    // 1387: shop-types registry management (server _valid_permission, 1387).
+    'SHOP_TYPES_MANAGE',
   ],
   AdminPermissionGroup.drivers: [
     'DRIVER_VIEW',
@@ -142,6 +146,8 @@ bool isOwnerOnlyPermission(String code) =>
       'MEMBER_VIEW_LOCATION',
       'MEMBER_VIEW_CHAT_HISTORY',
       'AUDIT_LOG_VIEW',
+      'PHARMACY_LICENSE_APPROVE',
+      'SHOP_TYPES_MANAGE',
     }.contains(code);
 
 /// What [granted] a given actor can offer to revoke: the owner anything, a

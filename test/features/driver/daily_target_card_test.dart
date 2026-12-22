@@ -26,7 +26,10 @@ void main() {
       _e('adjustment', 20, DateTime(2026, 11, 30, 14)),
       _e('trip', 99, DateTime(2026, 11, 29, 23)),
     ];
-    expect(todayEarnings(rows, now), 55);
+    // 40 trip + 5 bonus = 45. The 10 'tip' row is NOT
+    // counted: a tip is cash hand-to-hand outside the platform and
+    // is never recorded (Founder correction 2026-12-12).
+    expect(todayEarnings(rows, now), 45);
   });
 
   test('todayEarnings is zero with no rows', () {

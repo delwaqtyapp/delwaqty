@@ -124,3 +124,35 @@ app: no platform channels, no real data, no device density, no system font
 scaling curve, no keyboard. It answers "does this layout hold up at this width
 and this text scale", which is the question that keeps getting answered "render
 owed".
+
+## Where a committed golden comes from
+
+Every PNG under `test/**/goldens/` came from a `golden-regenerate` run at the
+commit that carries it, rendered with the Flutter version in `.flutter-version`
+and the fonts in `fonts/`, and committed from that run's `goldens-<sha>`
+artifact. That is the only provenance this repository accepts:
+
+1. dispatch `Golden regenerate` with `ref` = the full 40-character sha of the
+   head that will carry the image, and `path` = the test file or directory;
+2. the run prints the Flutter version and the sha256 of the Cairo fonts it
+   rendered with into its step summary, so the image can be traced to a
+   renderer;
+3. download the `goldens-<sha>` artifact and commit those bytes unmodified.
+
+A run that changes no PNG fails on purpose: "regenerated nothing" means either
+the path names no golden test or the images already matched, and neither is
+something to review.
+
+### The hole, stated plainly
+
+Nothing here checks that a committed PNG is the artifact's bytes. The comparison
+asks whether the bytes on disk equal what today's pinned renderer draws; it
+cannot ask who produced them or with which SDK. A golden committed from a
+sandbox therefore passes as soon as that sandbox happens to agree with CI, and
+the record of which toolchain made the image is lost at exactly the moment it
+matters, which is a future SDK bump where the question is whether a picture
+changed because the renderer changed.
+
+Provenance here is a record, not a control. A reviewer looking at the image is
+what closes the gap, and that is also why the workflow never commits: a machine
+that commits its own output turns any bug into the expected picture.

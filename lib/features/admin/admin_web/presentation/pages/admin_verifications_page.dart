@@ -9,6 +9,7 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_page_header.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/features/_shared/admin_registered_value_labels.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/shared/widgets/confirm_dialog.dart';
 
@@ -430,14 +431,14 @@ class _VerificationCard extends StatelessWidget {
     );
   }
 
-  // Localized role chip: never show raw backend codes in Arabic.
-  String _roleLabel(AppLocalizations l10n, String role) => switch (role) {
-    'customer' => l10n.customer,
-    'merchant' => l10n.merchant,
-    'driver' || 'delivery' => l10n.driver,
-    'provider' => l10n.providerAdminLabel,
-    _ => role,
-  };
+  String _roleLabel(AppLocalizations l10n, String role) {
+    final roleLabel = AdminRegisteredValueLabels.userRoles(l10n)[role];
+    if (roleLabel != null) return roleLabel;
+    return AdminRegisteredValueLabels.label(
+      AdminRegisteredValueLabels.verificationUserTypes(l10n),
+      role,
+    );
+  }
 
   Color _roleColor(String role) => switch (role) {
     'merchant' => const Color(0xFF8B5CF6),

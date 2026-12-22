@@ -32,8 +32,10 @@ BEGIN
     ON CONFLICT(id) DO UPDATE SET role=EXCLUDED.role, username=EXCLUDED.username, phone=EXCLUDED.phone;
 
   -- 624A: public catalog: every sellable plan carries a server price. 638 put
-  -- the 6- and 12-month plans on sale at the owner's prices, so the catalog is
-  -- six plans and none of them is NULL.
+  -- the 6- and 12-month plans on sale at the owner's prices, and 1293 set the
+  -- year to the 840 he decided on 5 Dec (638 had carried his 3 Dec number,
+  -- 960). This file asserts the state after every migration, so it carries the
+  -- decided number; the catalog is six plans and none of them is NULL.
   v := public.cashier_plan_catalog();
   ASSERT jsonb_array_length(v->'plans') = 6, '624A: plan count';
   ASSERT (SELECT (p->>'price_egp')::numeric FROM jsonb_array_elements(v->'plans') p
@@ -41,7 +43,7 @@ BEGIN
   ASSERT (SELECT (p->>'price_egp')::numeric FROM jsonb_array_elements(v->'plans') p
            WHERE p->>'plan' = 'core_semiannual') = 480, '624A: 6 month price';
   ASSERT (SELECT (p->>'price_egp')::numeric FROM jsonb_array_elements(v->'plans') p
-           WHERE p->>'plan' = 'core_annual') = 960, '624A: 12 month price';
+           WHERE p->>'plan' = 'core_annual') = 840, '624A: 12 month price';
   ASSERT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v->'plans') p
                       WHERE (p->>'price_egp') IS NULL),
     '624A: an unpriced plan must not be offered';

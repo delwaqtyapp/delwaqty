@@ -89,7 +89,8 @@ class _InventoryBody extends ConsumerWidget {
         actionLabel: l10n.retry,
         onAction: () => ref.invalidate(merchantStockProvider(merchantId)),
       ),
-      data: (items) {
+      data: (board) {
+        final items = board.items;
         if (items.isEmpty) {
           return PremiumEmptyState(
             art: GenieKind.merchantInventory,
@@ -99,50 +100,13 @@ class _InventoryBody extends ConsumerWidget {
           );
         }
 
-        final outOfStock = items.where((i) => i.isOutOfStock).length;
-        final lowStock = items.where((i) => i.isLowStock).length;
-
         return RefreshIndicator(
           onRefresh: () async =>
               ref.invalidate(merchantStockProvider(merchantId)),
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _SummaryChip(
-                          label: l10n.products,
-                          value: '${items.length}',
-                          color: AppColors.brandPurple,
-                          icon: Icons.inventory_2_outlined,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _SummaryChip(
-                          label: l10n.lowStock,
-                          value: '$lowStock',
-                          color: AppColors.warningLight,
-                          icon: Icons.trending_down_rounded,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _SummaryChip(
-                          label: l10n.outOfStock,
-                          value: '$outOfStock',
-                          color: AppColors.errorLight,
-                          icon: Icons.remove_shopping_cart_outlined,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              SliverToBoxAdapter(child: InventorySummaryChips(board: board)),
               SliverList.separated(
                 itemCount: items.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 8),
@@ -156,6 +120,63 @@ class _InventoryBody extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// The three tallies at the top of the stock screen.
+///
+/// Both numbers are tallies of fields the board sends: `stock_state` for out
+/// and `needs_order` for low, with out winning so nothing is counted twice. No
+/// client decides what low means. A field the board does not send is a chip
+/// this row does not show.
+class InventorySummaryChips extends StatelessWidget {
+  const InventorySummaryChips({super.key, required this.board});
+
+  final MerchantStockBoard board;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final showsLow = board.namesNeedsOrder;
+    final showsOut = board.namesStockState;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: _SummaryChip(
+              label: l10n.products,
+              value: '${board.items.length}',
+              color: AppColors.brandPurple,
+              icon: Icons.inventory_2_outlined,
+            ),
+          ),
+          if (showsLow) ...[
+            const SizedBox(width: 8),
+            Expanded(
+              child: _SummaryChip(
+                label: l10n.lowStock,
+                value: '${board.lowCount}',
+                color: AppColors.warningLight,
+                icon: Icons.trending_down_rounded,
+              ),
+            ),
+          ],
+          if (showsOut) ...[
+            const SizedBox(width: 8),
+            Expanded(
+              child: _SummaryChip(
+                label: l10n.outOfStock,
+                value: '${board.outOfStockCount}',
+                color: AppColors.errorLight,
+                icon: Icons.remove_shopping_cart_outlined,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

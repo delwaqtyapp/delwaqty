@@ -120,6 +120,56 @@ A rollback restores first and drops last. A file that drops a function and then 
 
 One ordering is the exception, and only when a function's return type changes. `CREATE OR REPLACE` cannot change a return type, so the only way back is `DROP FUNCTION` and then `CREATE FUNCTION`, and that pair drops first. It is allowed to, on one condition: the `DROP` and the `CREATE` go inside the same `DO` block, as two `EXECUTE`s, so the pair is one step and a `CREATE` that fails puts the old function back. A `DROP` at the top of the file with the `CREATE` below it is not that exception - under plain psql the `DROP` commits on its own, and a failed `CREATE` leaves the function gone with nothing to restore it. `supabase/rollback/659_get_merchant_deliveries_safe_columns_rollback.sql` is the worked example: 659 changed the return type from `record` to `SETOF rides`, so its rollback drops and recreates inside one block. Its postcheck proves the pre-state came back, not that some desired end state is present: those are different claims, and only the first says the rollback worked. If a rollback cannot be made safe from its own file - because a later migration's patch has to be undone before it can run - it refuses loudly and names the file that has to run first, rather than half-succeeding.
 
+## Merging a pull request
+
+Every merge goes through `tool/merge_pr.sh`, not through the merge button and not through a
+hand-written API call:
+
+    tool/merge_pr.sh --pr 1432 --dry-run     # prove both checks at the current head
+    tool/merge_pr.sh --pr 1432
+
+It makes two checks immediately before merging, and refuses on either.
+
+1. The required contexts on `master` match `tool/required_contexts_baseline.txt`. This is read at
+   the moment of merging, because the window it exists for leaves no other trace: #1411 merged on
+   2026-12-09 with `verdict-lanes` removed from the required list and put back seconds later, and
+   the protection read before and after that window is identical.
+2. `tool/merge_gate.sh` passes at the head being merged. That is where the verdict rules live -
+   verdicts naming that exact head, the producing lane, and the security lane by name on money
+   paths - and this script does not re-implement any of them.
+
+The merge pins the head sha, so a push that lands between the checks and the merge makes the API
+refuse instead of merging something nobody gated. Afterwards it reads back the PR's `merged` field
+and the base branch ref, because a 200 from the merge endpoint is not the same claim as "merged".
+
+Changing the baseline is a commit, not a settings change: run
+`python3 tool/check_required_contexts.py --record`, read the diff, and commit it with the reason.
+A context that disappears from the live list is a refusal, because it means a check that is
+supposed to block a merge is not being enforced. A context that appears live but is absent from
+the baseline is also a refusal: a new required check changes what every open PR must satisfy, and
+that should be a commit rather than a setting someone flipped.
+
+A hold on merges is a file, `tool/MERGE_HOLD`, not a message. It carries an owner, a reason and a
+date, and while it exists `tool/merge_pr.sh` refuses and prints all three. Imposing a hold is a
+commit and lifting it is a commit, so both are visible in the history. This exists because on
+2026-12-09 a hold was relayed into one lane's conversation and a merge from another lane went
+through it: a hold that a merge cannot read is not a hold.
+
+Do not order anything by a check run's `completed_at`. The merge gate updates one check run in
+place per head, so a conclusion can change while `completed_at` keeps the time the run first
+finished - on 2026-12-09 `verdict-lanes` read `completed_at 13:24:37Z` with a conclusion that
+flipped much later. Order by `started_at` or by the run id, and when the question is "was the
+verdict posted before the merge", use the verdict comment's own `created_at`.
+
+The check needs a token with admin read on the repository, which the Actions `GITHUB_TOKEN` does
+not have - the protection endpoint returns 403 to it. That is why this lives in the merge path
+rather than in a workflow job: a job that cannot read the protection would report either a
+permanent red or a green that means nothing. Do not "fix" that by adding an admin-read token to
+the repository's secrets. This repository is public, a long-lived admin token in it is exactly the
+class of credential the 2026-12-09 secret scan found in the history, and the merge-path version is
+the better check anyway: the token that merges is the token that reads, so there is no gap between
+what the check saw and what the merge did.
+
 ## Reading a CI job log or golden-failures artifact
 
 CI-log access is per-agent: the credential lives with the agent / CI team
@@ -135,12 +185,60 @@ follow it), then download from the signed URL with plain `urllib` (no auth).
 - Helper: `~/workspace/gh_download.py <api-path> <out-path>` (uses
   `add_surrogate_to_request` from the custom-connector-setup bin).
 
+## A golden is never committed from a sandbox
+
+A golden PNG is an assertion about what the app draws, so it has to be produced
+by the renderer CI uses and no other. A sandbox has its own SDK, its own font
+cache and its own locale; an image made there encodes that machine, not the
+pinned toolchain. It then either fails on every lane for a reason nobody can
+reproduce, or passes for a reason nobody can explain.
+
+The route, and there is no other:
+
+```bash
+# 1. Regenerate at the exact head that will carry the image (full 40-char sha).
+gh workflow run golden-regenerate.yml -f ref=<40-char-sha> -f path=<test file or directory>
+# 2. Wait for it, then take the run id.
+gh run list --workflow golden-regenerate.yml --limit 5
+# 3. Download the artifact named for that sha and commit those bytes unmodified.
+gh run download <run-id> -n goldens-<40-char-sha> -D /tmp/goldens
+```
+
+If the run fails with "changed no PNG", the path names no golden test or the
+images already matched. Neither is a success and neither is a reason to render
+somewhere else.
+
+What this cannot prove: nothing verifies that the committed bytes are the
+artifact's bytes, so a hand-edited or elsewhere-rendered image passes. The
+comparison asks whether the file matches what the pinned renderer draws, not
+who produced it. The review of the image is the control; the artifact and the
+run summary are the record. `docs/FLUTTER_RENDER_HARNESS.md` states the hole in
+full.
+
 ## Code Standards
 
 - Follow `analysis_options.yaml` rules
 - No `// ignore:` comments without justification
 - Max line length: 120 characters
 - Document public APIs
+
+## Time zones in tests
+
+Run the timestamp tests in both zones, not only the one your machine happens to be in:
+
+```bash
+flutter test test/features/customer/commerce/order_tracking_out_for_delivery_timestamp_test.dart
+TZ=Africa/Cairo flutter test test/features/customer/commerce/order_tracking_out_for_delivery_timestamp_test.dart
+```
+
+CI runs the suite under `TZ=UTC` for determinism and then runs the timestamp tests again
+under `TZ=Africa/Cairo`, because at UTC a formatter reading UTC fields and one reading local
+fields produce the same string - so a test that only ever runs at UTC cannot tell them
+apart, and a real bug passes. Cairo is where the customers are; a green run in a zone
+nobody is in is not evidence.
+
+If you write an `if (offset == ...)` guard around an expectation, that file must be in the
+`TZ=Africa/Cairo` step in `.github/workflows/ci.yml`, or the guarded branch never executes.
 
 ## Environment Setup
 
@@ -172,6 +270,8 @@ A rollback is proven only through `scripts/run_rollback.sh`, because plain psql 
       scripts/run_rollback.sh supabase/rollback/449_customer_surface_hardening_rollback.sql
 
 The runner applies the file with `ON_ERROR_STOP=1` and `--single-transaction`, so a raise aborts the whole file and nothing commits, and it fails the run on an `ERROR` line even when psql exits 0.
+
+It also takes the applier's advisory lock inside that transaction, ahead of the file's first statement, so a rollback and a forward apply cannot run against one database at the same time, and it pins `READ COMMITTED` there so the level is chosen rather than inherited from the server's default. The psql call runs under `LC_ALL=C`, because the runner reads its output for an `ERROR` line and a localised psql would print a translated severity word that check does not match.
 
 **Running a rollback by hand is unsupported.** No rollback file carries its own `BEGIN`/`COMMIT`, so a file applied by hand outside the runner has no all-or-nothing behaviour at all.
 

@@ -163,6 +163,21 @@ class AppLocalizationsIt extends AppLocalizations {
       'Non è possibile aggiornare i termini di consegna';
 
   @override
+  String merchantDeliveryPolicyOpenGroup(int otherStoreCount) {
+    return 'Questo negozio fa parte di un gruppo di checkout aperto. Altri negozi nel gruppo: $otherStoreCount. Attendi che il checkout termini prima di cambiare il tipo di evasione, oppure contatta l\'assistenza se resta aperto.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsWithOthers(int groupCount) {
+    return 'Questo negozio fa parte di $groupCount gruppi di checkout aperti, con altri negozi coinvolti. Attendi che terminino prima di cambiare il tipo di evasione, oppure contatta l\'assistenza se restano aperti.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsOwnStore(int groupCount) {
+    return 'Questo negozio fa parte di $groupCount gruppi di checkout aperti, tutti relativi solo a questo negozio. Attendi che terminino prima di cambiare il tipo di evasione, oppure contatta l\'assistenza se restano aperti.';
+  }
+
+  @override
   String merchantDeliveryPolicyRange(String min, String max) {
     return 'Inserisci $min a $max';
   }

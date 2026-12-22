@@ -163,6 +163,21 @@ class AppLocalizationsUk extends AppLocalizations {
       'Чи не можна оновити умови доставки';
 
   @override
+  String merchantDeliveryPolicyOpenGroup(int otherStoreCount) {
+    return 'Цей магазин входить до відкритої групи оформлення замовлення. Інших магазинів у ній: $otherStoreCount. Дочекайтеся завершення групи, перш ніж змінювати спосіб доставки, або зверніться до підтримки, якщо вона залишиться відкритою.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsWithOthers(int groupCount) {
+    return 'Цей магазин входить до $groupCount відкритих груп оформлення замовлення, у яких беруть участь інші магазини. Дочекайтеся їх завершення перед зміною способу доставки або зверніться до підтримки, якщо вони залишаться відкритими.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsOwnStore(int groupCount) {
+    return 'Цей магазин входить до $groupCount відкритих груп оформлення замовлення, у яких є лише він. Дочекайтеся їх завершення перед зміною способу доставки або зверніться до підтримки, якщо вони залишаться відкритими.';
+  }
+
+  @override
   String merchantDeliveryPolicyRange(String min, String max) {
     return 'Введіть від $min до $max';
   }

@@ -163,6 +163,21 @@ class AppLocalizationsRu extends AppLocalizations {
       'Не удалось обновить сроки доставки';
 
   @override
+  String merchantDeliveryPolicyOpenGroup(int otherStoreCount) {
+    return 'Этот магазин входит в открытую группу оформления заказа. Других магазинов в ней: $otherStoreCount. Дождитесь завершения группы, прежде чем менять способ доставки, или обратитесь в поддержку, если она останется открытой.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsWithOthers(int groupCount) {
+    return 'Этот магазин входит в $groupCount открытых групп оформления заказа, в которых участвуют другие магазины. Дождитесь их завершения перед сменой способа доставки или обратитесь в поддержку, если они останутся открытыми.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsOwnStore(int groupCount) {
+    return 'Этот магазин входит в $groupCount открытых групп оформления заказа, в которых есть только он. Дождитесь их завершения перед сменой способа доставки или обратитесь в поддержку, если они останутся открытыми.';
+  }
+
+  @override
   String merchantDeliveryPolicyRange(String min, String max) {
     return 'Введите $min в $max';
   }

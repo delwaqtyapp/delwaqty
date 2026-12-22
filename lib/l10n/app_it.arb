@@ -56,6 +56,12 @@
   "merchantDeliveryPolicyTitle": "Termini di consegna",
   "merchantDeliveryPolicySaved": "Termini di consegna aggiornati",
   "merchantDeliveryPolicyFailed": "Non è possibile aggiornare i termini di consegna",
+  "merchantDeliveryPolicyOpenGroup": "Questo negozio fa parte di un gruppo di checkout aperto. Altri negozi nel gruppo: {otherStoreCount}. Attendi che il checkout termini prima di cambiare il tipo di evasione, oppure contatta l'assistenza se resta aperto.",
+  "@merchantDeliveryPolicyOpenGroup": {"description": "Motivo e passaggio successivo quando un checkout aperto blocca la modifica.", "placeholders": {"otherStoreCount": {"type": "int"}}},
+  "merchantDeliveryPolicyOpenGroupsWithOthers": "Questo negozio fa parte di {groupCount} gruppi di checkout aperti, con altri negozi coinvolti. Attendi che terminino prima di cambiare il tipo di evasione, oppure contatta l'assistenza se restano aperti.",
+  "@merchantDeliveryPolicyOpenGroupsWithOthers": {"description": "Indica che almeno un gruppo aperto coinvolge altri negozi; groupCount non è un totale di negozi.", "placeholders": {"groupCount": {"type": "int"}}},
+  "merchantDeliveryPolicyOpenGroupsOwnStore": "Questo negozio fa parte di {groupCount} gruppi di checkout aperti, tutti relativi solo a questo negozio. Attendi che terminino prima di cambiare il tipo di evasione, oppure contatta l'assistenza se restano aperti.",
+  "@merchantDeliveryPolicyOpenGroupsOwnStore": {"description": "Usato quando tutti i gruppi aperti contengono solo questo negozio.", "placeholders": {"groupCount": {"type": "int"}}},
   "merchantDeliveryPolicyRange": "Inserisci {min} a {max}",
   "@merchantDeliveryPolicyRange": {
     "placeholders": {

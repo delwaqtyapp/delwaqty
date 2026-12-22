@@ -56,6 +56,12 @@
   "merchantDeliveryPolicyTitle": "Lieferfristen",
   "merchantDeliveryPolicySaved": "Lieferbedingungen aktualisiert",
   "merchantDeliveryPolicyFailed": "Kann die Lieferbedingungen nicht aktualisieren",
+  "merchantDeliveryPolicyOpenGroup": "Dieser Laden gehört zu einer offenen Checkout-Gruppe. Weitere Läden darin: {otherStoreCount}. Warte, bis der Checkout abgeschlossen ist, bevor du die Lieferart änderst, oder wende dich an den Support, falls er offen bleibt.",
+  "@merchantDeliveryPolicyOpenGroup": {"description": "Grund und nächster Schritt bei einer blockierten Änderung durch einen offenen Checkout.", "placeholders": {"otherStoreCount": {"type": "int"}}},
+  "merchantDeliveryPolicyOpenGroupsWithOthers": "Dieser Laden ist Teil von {groupCount} offenen Checkout-Gruppen, an denen auch andere Läden beteiligt sind. Warte, bis sie abgeschlossen sind, bevor du die Lieferart änderst, oder wende dich an den Support, falls sie offen bleiben.",
+  "@merchantDeliveryPolicyOpenGroupsWithOthers": {"description": "Sagt, dass mindestens eine offene Gruppe weitere Läden enthält; groupCount ist keine Gesamtzahl weiterer Läden.", "placeholders": {"groupCount": {"type": "int"}}},
+  "merchantDeliveryPolicyOpenGroupsOwnStore": "Dieser Laden ist Teil von {groupCount} offenen Checkout-Gruppen, die nur diesen Laden enthalten. Warte, bis sie abgeschlossen sind, bevor du die Lieferart änderst, oder wende dich an den Support, falls sie offen bleiben.",
+  "@merchantDeliveryPolicyOpenGroupsOwnStore": {"description": "Wird verwendet, wenn alle offenen Gruppen nur diesen Laden enthalten.", "placeholders": {"groupCount": {"type": "int"}}},
   "merchantDeliveryPolicyRange": "{min} auf {max} eingeben",
   "@merchantDeliveryPolicyRange": {
     "placeholders": {

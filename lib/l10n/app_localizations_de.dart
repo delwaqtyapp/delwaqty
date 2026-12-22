@@ -163,6 +163,21 @@ class AppLocalizationsDe extends AppLocalizations {
       'Kann die Lieferbedingungen nicht aktualisieren';
 
   @override
+  String merchantDeliveryPolicyOpenGroup(int otherStoreCount) {
+    return 'Dieser Laden gehört zu einer offenen Checkout-Gruppe. Weitere Läden darin: $otherStoreCount. Warte, bis der Checkout abgeschlossen ist, bevor du die Lieferart änderst, oder wende dich an den Support, falls er offen bleibt.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsWithOthers(int groupCount) {
+    return 'Dieser Laden ist Teil von $groupCount offenen Checkout-Gruppen, an denen auch andere Läden beteiligt sind. Warte, bis sie abgeschlossen sind, bevor du die Lieferart änderst, oder wende dich an den Support, falls sie offen bleiben.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsOwnStore(int groupCount) {
+    return 'Dieser Laden ist Teil von $groupCount offenen Checkout-Gruppen, die nur diesen Laden enthalten. Warte, bis sie abgeschlossen sind, bevor du die Lieferart änderst, oder wende dich an den Support, falls sie offen bleiben.';
+  }
+
+  @override
   String merchantDeliveryPolicyRange(String min, String max) {
     return '$min auf $max eingeben';
   }

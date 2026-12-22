@@ -162,6 +162,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get merchantDeliveryPolicyFailed => 'Could not update delivery terms';
 
   @override
+  String merchantDeliveryPolicyOpenGroup(int otherStoreCount) {
+    return 'This store is in an open checkout group. Other stores in it: $otherStoreCount. Wait for the group to finish before changing this store\'s fulfillment type, or contact support if it stays open.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsWithOthers(int groupCount) {
+    return 'This store is in $groupCount open checkout groups, and other stores are involved. Wait for them to finish before changing this store\'s fulfillment type, or contact support if they remain open.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsOwnStore(int groupCount) {
+    return 'This store is in $groupCount open checkout groups, all containing only this store. Wait for them to finish before changing this store\'s fulfillment type, or contact support if they remain open.';
+  }
+
+  @override
   String merchantDeliveryPolicyRange(String min, String max) {
     return 'Enter $min to $max';
   }

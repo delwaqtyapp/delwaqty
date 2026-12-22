@@ -1,10 +1,14 @@
 -- 955: fence off finalize_driver_earnings. Revoke EXECUTE; do not drop.
 --
--- WHAT IT IS. A function no code calls, no cron job schedules and no app knows
--- about. Verified across the tree: outside its own definition, its GRANTs
--- (000_baseline:24212-24214) and its REVOKE (25109), the name appears only in
--- 616's comment about avoiding it. The repo's 13 cron.schedule calls schedule
--- nothing of the kind, and pg_cron was not installed at all until 2026-11-21
+-- WHAT IT IS. A function no application calls, no cron job schedules and no app
+-- knows about. One test does call it, as the owner: 533's
+-- merchant_commission_wallet test asserts that a direct order is not paid twice,
+-- and it runs as psql's postgres in the pgTAP job, which keeps EXECUTE - so the
+-- client-role revoke below never reaches it. Verified across the tree: outside
+-- its own definition, its GRANTs (000_baseline:24212-24214) and its REVOKE
+-- (25109), the name appears only in that test and in 616's comment about
+-- avoiding it. The repo's 13 cron.schedule calls schedule nothing of the kind,
+-- and pg_cron was not installed at all until 2026-11-21
 -- (docs/bughunt/2026-11-21-live-backend-hunt.md:540-558).
 --
 -- WHY IT IS DANGEROUS ANYWAY. An owner or a SETTLE admin can still run it by

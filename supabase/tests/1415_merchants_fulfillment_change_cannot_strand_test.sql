@@ -4,15 +4,29 @@
 -- table, so the assertions below write to public.merchants directly - the path an authenticated
 -- admin's PATCH /rest/v1/merchants takes - and never call either RPC.
 --   1. the trigger is on the table, BEFORE UPDATE, restricted to the column that matters
---   2. the function runs as its owner and is not executable by a client role
---   3. a direct UPDATE to shipping with a basket mid-checkout is REFUSED
---   4. the refusal is the rule's, not a permission error: it names the code
---   5. a merchant with no basket can still be moved to shipping directly
---   6. shipping -> delivery is allowed with a basket open, because it only ever makes a group valid
---   7. a no-op update on the same value is allowed
+--   2. the function runs as its owner, is not executable by a client role, and takes FOR UPDATE
+--   3. THE FIXTURE IS INSIDE THE WINDOW: the helper is asked for the basket immediately before the
+--      refused update, so a fixture that drifts past thirty minutes reds instead of passing quietly
+--   4. a direct UPDATE to shipping with a basket mid-checkout is REFUSED
+--   5. the refusal is the rule's, not a permission error: it names the code
+--   6. a merchant with no basket can still be moved to shipping directly
+--   7. shipping -> delivery is allowed with a basket open, because it only ever makes a group valid
+--   8. a no-op update on the same value is allowed
+--   9. the boundary pair: the guard reads >= now() - 30 minutes and create_order still reads <
+--  10. the payload carries no store identity, only a count
+--
+-- A TEST FILE THAT HAS NEVER EXECUTED IS A DRAFT. There is no pgTAP in the keeper's environment, so every
+-- assertion below runs for the first time in CI, and "not run locally" is not a formality: it means nobody
+-- knows whether the setup raises. v1 of this file did - it called create_order with a product row that was
+-- generated but never inserted, so the setup DO block raised PRODUCT_NOT_FOUND and the file errored before a
+-- single assertion ran, which is a test that has never tested anything. Underneath that, it opened the basket
+-- on one merchant and asserted the refusal on the other. When a test is the only evidence that a guard works,
+-- the setup is part of the guard: this fixture opens the basket on the merchant it is about to flip, gives
+-- every create_order call a product that belongs to the merchant named in the same call, and asserts the
+-- helper sees that basket immediately before the refused update.
 BEGIN;
 
-SELECT plan(12);
+SELECT plan(14);
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -22,8 +36,8 @@ END $f$;
 
 CREATE TEMP TABLE t1415 AS
   SELECT gen_random_uuid() AS owner_id, gen_random_uuid() AS cust_id,
-         gen_random_uuid() AS ma, gen_random_uuid() AS mb,
-         gen_random_uuid() AS pa, gen_random_uuid() AS pb,
+         gen_random_uuid() AS ma, gen_random_uuid() AS mb, gen_random_uuid() AS mc,
+         gen_random_uuid() AS pa, gen_random_uuid() AS pb, gen_random_uuid() AS pc,
          gen_random_uuid() AS g;
 GRANT SELECT ON t1415 TO PUBLIC;
 
@@ -37,12 +51,16 @@ UPDATE public.users SET role='customer',user_type='customer',verification_status
        full_name='zz1415 customer', phone='+201012345679'
  WHERE id=(SELECT cust_id FROM t1415);
 
+-- ma and mb share one basket; mc is a clean store for the allowed cases
 INSERT INTO public.merchants(id,name,status,is_open,latitude,longitude,delivery_fee,fulfillment_type)
 SELECT ma,'zz1415-store-a','active',true,0,0,15,'delivery' FROM t1415
-UNION ALL SELECT mb,'zz1415-store-b','active',true,0,0,20,'delivery' FROM t1415;
+UNION ALL SELECT mb,'zz1415-store-b','active',true,0,0,20,'delivery' FROM t1415
+UNION ALL SELECT mc,'zz1415-store-c','active',true,0,0,25,'delivery' FROM t1415;
 
 INSERT INTO public.products(id,merchant_id,name,price,is_available,stock_quantity)
-SELECT pa,ma,'zz1415-prod-a',10,true,100 FROM t1415;
+SELECT pa,ma,'zz1415-prod-a',10,true,100 FROM t1415
+UNION ALL SELECT pb,mb,'zz1415-prod-b',10,true,100 FROM t1415
+UNION ALL SELECT pc,mc,'zz1415-prod-c',10,true,100 FROM t1415;
 
 -- 1. the trigger's shape
 SELECT is(
@@ -70,19 +88,43 @@ SELECT is(
   false,
   'A3: neither anon nor authenticated can execute the trigger function directly');
 
--- 3. a basket mid-checkout, committed by store A, and a direct flip of store B
+-- 2b. the lock that makes the guard not a check-then-act. FOR NO KEY UPDATE (what a non-key UPDATE
+-- takes) does NOT conflict with the FOR KEY SHARE an order insert takes; FOR UPDATE does, so the
+-- trigger must take it. A definition that loses this line is a guard with a race, and only this
+-- assertion would say so.
+SELECT ok(
+  pg_get_functiondef('public.merchants_fulfillment_change_cannot_strand()'::regprocedure)
+    LIKE '%FROM public.merchants WHERE id = NEW.id FOR UPDATE%',
+  'A4: the trigger takes FOR UPDATE on the merchant row before it reads the baskets, so a concurrent order insert cannot land between the read and the commit');
+
+-- 3. a basket mid-checkout: store A and store B in one group, opened through the real door
 DO $setup$
 DECLARE r jsonb;
 BEGIN
-  PERFORM pg_temp.as_user((SELECT owner_id FROM t1415));
+  PERFORM pg_temp.as_user((SELECT cust_id FROM t1415));
   PERFORM set_config('role', 'authenticated', true);
+  r := public.create_order((SELECT ma FROM t1415),
+        jsonb_build_array(jsonb_build_object('product_id',(SELECT pa FROM t1415),'quantity',1)),
+        'zz1415-address', 0.001, 0.001, 'cash', null, null, 'zz1415-k1', (SELECT g FROM t1415));
+  ASSERT r->>'ok' = 'true', '3 setup: the basket did not open for store A: ' || r::text;
   r := public.create_order((SELECT mb FROM t1415),
         jsonb_build_array(jsonb_build_object('product_id',(SELECT pb FROM t1415),'quantity',1)),
-        'zz1415-address', 0.001, 0.001, 'cash', null, null, 'zz1415-k1', (SELECT g FROM t1415));
-  ASSERT r->>'ok' = 'true', '3 setup: the basket did not open: ' || r::text;
+        'zz1415-address', 0.001, 0.001, 'cash', null, null, 'zz1415-k2', (SELECT g FROM t1415));
+  ASSERT r->>'ok' = 'true', '3 setup: store B did not join the same group: ' || r::text;
   PERFORM set_config('role', 'postgres', true);
 END
 $setup$;
+
+-- 3b. THE FIXTURE IS INSIDE THE WINDOW, asserted rather than assumed. If the order above is older
+-- than thirty minutes the guard passes for the wrong reason and B1 would prove nothing; this makes
+-- that red instead of quiet. The count also pins the redacted shape: one OTHER store, no names.
+SELECT is(
+  public._fulfillment_open_baskets((SELECT ma FROM t1415)),
+  jsonb_build_array(jsonb_build_object(
+    'checkout_group_id', (SELECT g FROM t1415),
+    'started_at', (SELECT min(o.created_at) FROM public.orders o WHERE o.checkout_group_id = (SELECT g FROM t1415)),
+    'other_stores', 1)),
+  'B0: immediately before the refused update the helper sees this store''s basket, inside the window, with a count of one other store and no identity');
 
 -- the direct PATCH path: a plain UPDATE on the table, not an RPC
 SELECT throws_ok(
@@ -95,22 +137,22 @@ SELECT ok(
   (SELECT fulfillment_type FROM public.merchants WHERE id = (SELECT ma FROM t1415)) = 'delivery',
   'B2: the refused update left the row exactly as it was');
 
--- 5. a merchant with no basket can still be moved
+-- 6. a merchant with no basket can still be moved
 SELECT lives_ok(
-  $$UPDATE public.merchants SET fulfillment_type = 'shipping' WHERE id = (SELECT mb FROM t1415)$$,
+  $$UPDATE public.merchants SET fulfillment_type = 'shipping' WHERE id = (SELECT mc FROM t1415)$$,
   'B3: a merchant with no basket mid-checkout can still be moved to shipping directly');
 
--- 6. the direction that only makes a group valid
+-- 7. the direction that only makes a group valid
 SELECT lives_ok(
-  $$UPDATE public.merchants SET fulfillment_type = 'delivery' WHERE id = (SELECT mb FROM t1415)$$,
+  $$UPDATE public.merchants SET fulfillment_type = 'delivery' WHERE id = (SELECT mc FROM t1415)$$,
   'B4: shipping -> delivery is allowed, because it cannot invalidate a group');
 
--- 7. a no-op
+-- 8. a no-op
 SELECT lives_ok(
   $$UPDATE public.merchants SET fulfillment_type = 'delivery' WHERE id = (SELECT ma FROM t1415)$$,
   'B5: an update that leaves fulfillment_type alone is allowed');
 
--- C. the helper this file replaced: the boundary pair, and the payload that carries no names
+-- 9. the helper this file replaced: the boundary pair, and the payload that carries no names
 SELECT ok(
   pg_get_functiondef('public._fulfillment_open_baskets(uuid)'::regprocedure)
     LIKE '%HAVING min(o.created_at) >= now() - interval ''30 minutes''%',

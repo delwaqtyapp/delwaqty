@@ -19,14 +19,25 @@
 -- save, the type setter, and any future caller including a direct PATCH. The two RPCs keep their
 -- jsonb refusal because a screen reads it; this file does not touch them.
 --
--- WHY THIS IS NOT A CHECK-THEN-ACT. A guard that reads baskets and then writes can be defeated by a
--- basket created between the two statements. It cannot here: orders.merchant_id has a real foreign
--- key (000_baseline.sql:585), so inserting an order takes FOR KEY SHARE on the merchant row, and an
--- UPDATE that would change a key column takes FOR NO KEY UPDATE - the two conflict. Both existing
--- doors also take FOR UPDATE on the merchant row before the guard runs (1408's bodies), so the row
--- is held for the length of the transaction and no order can join the group underneath the check.
--- The trigger therefore runs while the merchant row is locked against the insert that would make it
--- wrong.
+-- WHY THIS IS NOT A CHECK-THEN-ACT, AND WHAT IT TOOK TO MAKE THAT TRUE. A guard that reads baskets and
+-- then writes can be defeated by a basket created between the two statements. The first version of this
+-- file claimed it could not be, and the claim was wrong in two ways. orders.merchant_id has a real foreign
+-- key (000_baseline.sql:585), so an order insert takes FOR KEY SHARE on the merchant row - but an UPDATE
+-- that touches only fulfillment_type is not a key-column update, so it takes FOR NO KEY UPDATE, and FOR NO
+-- KEY UPDATE does NOT conflict with FOR KEY SHARE. That compatibility is exactly why foreign keys do not
+-- block ordinary parent updates. The conflicting pair is FOR KEY SHARE against FOR UPDATE. So on the direct
+-- PATCH path - the only path this file adds - a create_order could insert an order for this merchant while
+-- the flip was in flight, and the basket would land between the helper's read and the commit: the stranding
+-- this trigger exists to prevent.
+--
+-- 1408's two RPCs never had that problem, which is why nobody noticed: their bodies take
+-- SELECT ... INTO v_old FROM public.merchants WHERE id = p_merchant_id FOR UPDATE before the guard runs
+-- (1408:243 and 1408:337), and FOR UPDATE does conflict with the insert's FOR KEY SHARE. The RPC path is
+-- serialised and the direct-PATCH path was not. So the trigger takes the same lock itself, as its first
+-- statement: PERFORM 1 FROM public.merchants WHERE id = NEW.id FOR UPDATE. The row is already locked by the
+-- UPDATE that fired the trigger; this upgrades that lock to the one that blocks a concurrent insert until
+-- commit, so the direct PATCH is serialised exactly the way the RPCs already were. The trigger fires only on
+-- UPDATE OF fulfillment_type, so the lock is taken only on updates that name the column.
 --
 -- THE RULE IS 1408'S, CALLED RATHER THAN COPIED. public._fulfillment_open_baskets(uuid) is the one
 -- definition of "a basket this store is in that can still take another store": a checkout group
@@ -108,6 +119,12 @@ AS $function$
 DECLARE
   v_blocked jsonb;
 BEGIN
+  -- The lock that makes this guard not a check-then-act. A non-key UPDATE holds FOR NO KEY UPDATE, which
+  -- does not conflict with the FOR KEY SHARE an order insert takes; FOR UPDATE does. Taking it here blocks
+  -- a concurrent order insert until this transaction commits, so nothing can join the group underneath the
+  -- read below. 1408's RPCs do the same thing before their guard; this is the direct-PATCH path catching up.
+  PERFORM 1 FROM public.merchants WHERE id = NEW.id FOR UPDATE;
+
   IF NEW.fulfillment_type IS NOT DISTINCT FROM OLD.fulfillment_type THEN
     RETURN NEW;
   END IF;

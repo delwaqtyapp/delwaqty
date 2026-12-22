@@ -1,5 +1,22 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
+Version v244. Cut 2026-12-22 12:30 EET by the keeper. Supersedes v243; **v243 is not to be shipped**.
+One change, and it is main's point rather than a new finding: **the 1412 row is in this cut**. v243 was cut at
+`fb95088c`, a base that contains 1412, and carried no row for it - so it was stale about its own base the moment it
+was cut, which is the same defect the code lane caught twice on v243's predecessor. Section 1 now carries 1412 as
+LANDED (113 numbers at or above 1002), with the merge commit that carried it: #2070, `fb95088c`, 2026-12-22 10:00Z.
+Everything else is v243's content unchanged.
+
+Version v243. Cut 2026-12-22 12:25 EET by the keeper. Supersedes v242; **v242 is not to be shipped**.
+Three corrections, all found by the code lane's HOLD on v242 at head 31d447e7, and one rule that comes out of them.
+**The count above the mark and the tree's top were both wrong**: v242 said three migrations above production's
+high-water and a tree top of 1411, and at `fb95088cac4cd1a4c0866e7d9d057b7d2dc06a72` there are four - 1407, 1408, 1411 and 1412 - with the top at 1412,
+because 1412 landed with #2070 at 10:00Z after v242 was cut. **"NEXT FREE IS 1412" was wrong by one** and is the
+expensive one: a lane following it writes a number that already exists and is refused after doing the work. And
+**the headline count could not be re-derived from the file**, because two different populations were both called
+"542 files at or below 1406" - section 10 now states the population it counts, and every count in this file that
+a merge invalidates is either measured at a named head or replaced by the command that prints it.
+
 Version v242. Cut 2026-12-22 11:45 EET by the keeper. Supersedes v241; **v241 is not to be shipped**.
 What changed, all of it from main's decision of 2026-12-22 11:15-11:39: **55 and 56 are retired** - both were
 measured at high-water 877 against the 2026-12-07 tree, that tree is gone, and neither is adjudicable
@@ -68,16 +85,17 @@ a patch sitting in a lane's /downloads is invisible to every scan of this reposi
 
 ## THE LINE, ON ONE LINE
 
-**3 migrations in the tree above production's high-water of 1406: 1407, 1408 and 1411.**
+**4 migrations in the tree above production's high-water of 1406: 1407, 1408, 1411 and 1412.** Measured at `fb95088cac4cd1a4c0866e7d9d057b7d2dc06a72`; the tree's highest number is 1412. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]+' | awk -F_ '$1>1406 {print $1}' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]+' | awk -F_ '{print $1}' | sort -n | tail -1`` prints the top.
 
 Both halves, with their sources. The 1406 is production's own registry high-water - 721 rows - read in the 09:00
-session of 2026-12-21 (config-h lease, `max(substring(version::text from '^[0-9]+')::bigint)`, never
-`max(version)`; 851 is still absent), and 1406 was then applied by hand on 2026-12-20 14:27. The 3 is exact
-against origin/master 8c3b0f37c: the tree's highest number is 1411. **The 2026-12-22 09:00 session had not
-reported at cut time, so the production half of this line is a recorded fact rather than a fresh read** - the
-next cut should take that read rather than inherit this number.
+session of 2026-12-22 (config-h lease, `max(substring(version::text from '^[0-9]+')::bigint)`, never
+`max(version)`; 851 is still absent), and 1406 was then applied by hand on 2026-12-20 14:27. The 4 is exact
+against `fb95088cac4cd1a4c0866e7d9d057b7d2dc06a72`, where 1412 landed with #2070 at 10:00Z. **A figure on this line changes on every merge, so it is
+measured at a named head rather than inherited, and the commands above are what a reader runs to refresh it.**
+The production half - the high-water of 1406 over 721 rows - is a read, not a derivation, and it is dated where
+it is quoted: the 2026-12-22 09:53 EET session, read-only on `bttnlkmwhorjamzemwda`.
 
-The consequence belongs on this line rather than in a footnote. **180 of the 181 pushed-ref claims in the table
+The consequence belongs on this line rather than in a footnote. **180 of the 181 pushed-ref claims in the table, at v243's cut head and re-derived by the collision checker
 below are numbers at or below 1406**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1406 or it
@@ -92,7 +110,7 @@ figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
 pushed, is invisible here. So is a patch in a lane's /downloads.
 
-## 1. LANDED on master (112 numbers at or above 1002)
+## 1. LANDED on master (113 numbers at or above 1002)
 
 | # | file on origin/master | state |
 |---|---|---|
@@ -208,6 +226,7 @@ pushed, is invisible here. So is a patch in a lane's /downloads.
 | 1407 | 1407_pharmacies_public_directory.sql | LANDED |
 | 1408 | 1408_fulfillment_change_cannot_strand_a_basket.sql | LANDED |
 | 1411 | 1411_admin_scope_guard_region_arm.sql | LANDED |
+| 1412 | 1412_client_grant_residue_tripwire.sql | LANDED |
 
 ## 2. CLAIMED on pushed refs, not on master (181 numbers)
 
@@ -542,9 +561,9 @@ rather than letting the row age into a fact.
 Not unmerged collisions: master carries a file at that number and another ref claims the number with a
 different file. "Do not renumber anything already on master" settles them.
 
-- **1286** - master `1286_carried_shortfall_not_payable_by_code.sql`; `1286_references_trigger_per_schema.sql` on `attic/1286-references-trigger-first-cut` RETIRES or renumbers above 1411 (next free 1412).
-- **1314** - master `1314_revoke_driver_application_documents_ready.sql`; `1314_identity_only_captain_documents.sql` on `captain/1314-identity-only-documents` RETIRES or renumbers above 1411 (next free 1412).
-- **1354** - master `1354_grace_starts_at_zero.sql`; `1354_identity_only_captain_documents.sql` on `captain/1354-identity-only-documents` RETIRES or renumbers above 1411 (next free 1412).
+- **1286** - master `1286_carried_shortfall_not_payable_by_code.sql`; `1286_references_trigger_per_schema.sql` on `attic/1286-references-trigger-first-cut` RETIRES or renumbers above the tree's top at the moment of the renumber - the command in THE LINE prints it, and the next free is not written down here.
+- **1314** - master `1314_revoke_driver_application_documents_ready.sql`; `1314_identity_only_captain_documents.sql` on `captain/1314-identity-only-documents` RETIRES or renumbers above the tree's top at the moment of the renumber - the command in THE LINE prints it, and the next free is not written down here.
+- **1354** - master `1354_grace_starts_at_zero.sql`; `1354_identity_only_captain_documents.sql` on `captain/1354-identity-only-documents` RETIRES or renumbers above the tree's top at the moment of the renumber - the command in THE LINE prints it, and the next free is not written down here.
 - **One file, two numbers, ruled 2026-12-19 21:52: master keeps its file at both 1314 and 1354.** The captain
   lane carries the same document under two numbers; main ruled it is that lane's to clean up when it next
   touches the file, and not worth a renumber tonight.
@@ -561,7 +580,10 @@ from main before every allocation, because no scan of this repository can see it
 **Both sides of 5c have landed since:** 1406 as `bb892d3ae` (2026-12-20, and applied to production by hand the
 same afternoon) and 1407 as `4fce174ae` (2026-12-20 16:39). The collision is closed, not open.
 
-**NEXT FREE IS 1412.** 1409 is claimed by nobody and stays clear; 1410 is claimed on `db/1410-sequence-defaults`
+**THE NEXT FREE NUMBER IS NOT WRITTEN DOWN HERE.** It is printed by ``python3 tool/check_migration_numbers.py --next-free origin/master``, and it is deliberately not a
+literal in this file: v242 wrote "1412" one merge before 1412 landed, and a lane that reads a stale literal
+writes a number that already exists and is refused only after doing the work. A document cannot hold a number
+that changes on every merge. 1409 is claimed by nobody and stays clear; 1410 is claimed on `db/1410-sequence-defaults`
 and open as PR #2064; 1411 landed as `3b8c45ecc` on 2026-12-22. Main's holding order of 21:57 ("keep 1409 and up
 clear until I say otherwise") was spent by the allocations that followed it - 1410 and 1411 - so this ledger
 records the numbers as they stand rather than promising a block: a lane that asks waits for his word, and no row
@@ -707,8 +729,16 @@ numbered 1312 without main's word.
 ## 10. BELOW-MARK NUMBERS WITH NO REGISTRY ROW - the object-presence pass (40 numbers)
 
 The question 55 and 56 argued about, answered by measurement rather than by choosing between two remembered
-figures. Measured on 2026-12-22 against origin/master `a2ea6f919f6d2550aa1e497c681872cbdc22e7df` (tree top 1411, production high-water 1406), over the
-542 migration files numbered at or below 1406.
+figures. Measured on 2026-12-22 against origin/master `fb95088cac4cd1a4c0866e7d9d057b7d2dc06a72` (tree top 1412, production high-water 1406).
+
+**THE POPULATION, STATED, because v242 stated it twice and called both of them 542.** At that head
+`supabase/migrations` holds **548** `.sql` files. **544** of them carry a number at or below 1406 across **543**
+distinct numbers - the extra file is 424, which has two, `424a_hardening_acl_and_helpers.sql` and
+`424b_prod_backports.sql`. Excluding `000_baseline.sql`, which carries number 000 and is the baseline rather than a
+migration, that is **543 files over 542 distinct numbers**, and that is the population every count below uses.
+The object-presence scan read **542** files, because its filename pattern is digits followed by an underscore and
+so skips 424a and 424b while keeping the baseline: a third number, true of a third set. A reader who needs one of
+these figures needs the sentence that says which set it is over.
 
 **THE POPULATION.** The 43 numbers a 2026-12-06 production read found as repo files in 700-917 with no registry
 row: 721, 788, 790, 791, 794, 796, 797, 798, 803, 830, 835, 837, 840, 851, 854, 855, 856, 858, 860, 861, 863,
@@ -744,7 +774,9 @@ presence would not have settled them; they need the grant statements read, not t
 **THE DERIVED FIGURE THAT REPLACES 55 AND 56.** Tree files numbered at or below 1406 with no registry row: **37**.
 Registry rows with no tree file: **215**. The identity that reconciles the two directions, and the form to check
 it in one step: **721 - 215 = 506 = 543 - 37** - production carries 721 registry rows, the tree carries 543 files
-at or below 1406 (542 distinct numbers, because 424 has two files), and the two intersections agree at 506 files.
+at or below 1406 excluding the baseline (542 distinct numbers, because 424 has two files), and the two
+intersections agree at 506 files. Take the baseline out and the same identity gives 38 instead of 37, which is
+the whole reason the population is stated above.
 The 542 form is where the residual one appears, and it is 424's second file, not an error. Measured 2026-12-22
 against a2ea6f919, production high-water 1406.
 

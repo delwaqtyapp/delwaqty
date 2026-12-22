@@ -58,8 +58,9 @@ class Refused(Exception):
     """The check cannot answer. Never a pass."""
 
 
-def git(root, *args):
-    run = subprocess.run(['git', '-C', root] + list(args), capture_output=True, text=True)
+def git(root, *args, **kw):
+    run = subprocess.run(['git', '-C', root] + list(args), capture_output=True, text=True,
+                         env=kw.get('env'))
     return run.returncode, run.stdout.strip()
 
 
@@ -278,6 +279,12 @@ def fetch_pr_ref(root, num, local):
     credentials the checkout left, and a failure there is reported as unverifiable rather than absent.
     """
     spec = '+refs/pull/%d/head:%s' % (num, local)
+    # The token is in this command's argv, so anything that echoes argv or headers is a leak: git's own
+    # trace variables print both. They are stripped for this one call rather than trusted to be unset,
+    # and stderr is captured by git() and never printed - a failed fetch reports which ref failed in
+    # words, not the command that ran.
+    env = {k: v for k, v in os.environ.items()
+           if not (k.startswith('GIT_TRACE') or k in ('GIT_CURL_VERBOSE', 'GIT_HTTP_DEBUG'))}
     tok = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
     if tok:
         rc, out = git(root, 'remote', 'get-url', 'origin')
@@ -285,8 +292,8 @@ def fetch_pr_ref(root, num, local):
         if m:
             header = base64.b64encode(('x-access-token:%s' % tok).encode()).decode()
             return git(root, '-c', 'http.https://github.com/.extraheader=AUTHORIZATION: basic %s' % header,
-                       'fetch', '--no-tags', '--depth=1', 'origin', spec)
-    return git(root, 'fetch', '--no-tags', '--depth=1', 'origin', spec)
+                       'fetch', '--no-tags', '--depth=1', 'origin', spec, env=env)
+    return git(root, 'fetch', '--no-tags', '--depth=1', 'origin', spec, env=env)
 
 
 def collisions(root, ref, ledger_text):

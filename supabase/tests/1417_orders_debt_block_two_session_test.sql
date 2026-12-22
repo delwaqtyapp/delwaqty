@@ -44,6 +44,10 @@ BEGIN
   -- The probe is not a client. Its whole job is to hold a lock on one row, so it must be able to SEE
   -- that row: under RLS it would lock nothing and the test would be measuring an empty set. It is
   -- given BYPASSRLS and the two grants it needs, and nothing else.
+  -- A granted table privilege is a dependency: DROP ROLE fails while one exists, and the CI
+  -- cleanup step drops this login with no || true on purpose. So the grants are taken back at the
+  -- end of this file, in the cleanup block, before the role is dropped there.
+
   ALTER ROLE zz_1417_probe BYPASSRLS;
   GRANT SELECT, UPDATE ON public.users TO zz_1417_probe;
   GRANT SELECT, INSERT ON public.customer_delivery_debts TO zz_1417_probe;
@@ -193,6 +197,9 @@ SELECT is((SELECT count(*)::int FROM public.customer_delivery_debts
 
 -- ─── cleanup ─────────────────────────────────────────────────────────────────────────────────
 SELECT dblink_disconnect('zz1417');
+REVOKE ALL ON public.users FROM zz_1417_probe;
+REVOKE ALL ON public.customer_delivery_debts FROM zz_1417_probe;
+DROP ROLE IF EXISTS zz_1417_probe;
 DROP FUNCTION zz1417_insert(uuid, text);
 DELETE FROM public.customer_delivery_debts WHERE user_id = '14170000-0000-4000-8000-000000000002';
 DELETE FROM public.orders WHERE id IN

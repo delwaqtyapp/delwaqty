@@ -249,7 +249,7 @@ select is(
   'H2: a default ACL in public granting a client role REFERENCES is measured by that query - the comparison is not dead on this database');
 
 select matches(
-  pg_temp._1412_default_acl_refusal()[1],
+  (pg_temp._1412_default_acl_refusal())[1],
   '^.+ \| public \| authenticated \| REFERENCES$',
   'H3: the measured row names grantor, schema, grantee and privilege, which is the shape the RAISE prints');
 

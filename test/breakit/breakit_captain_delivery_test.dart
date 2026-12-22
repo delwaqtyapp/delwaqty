@@ -21,13 +21,15 @@
 // Two sizes on purpose: 360dp at 2x is where the truncation was measured, and
 // 390x844 at 1x is what a normal phone shows. If only the normal phone were
 // rendered, the defect would look fixed.
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:riverpod/misc.dart' show Override;
-import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState, User;
 
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/domain/entities/user.dart';
@@ -70,13 +72,24 @@ class _DriverAuth extends AuthStateNotifier {
   );
 }
 
-class _TestDeliveryProofApi extends DeliveryProofApi {
-  _TestDeliveryProofApi()
-    : super(client: SupabaseClient('http://localhost', 'test-key'));
-
+class _TestDeliveryProofApi implements DeliveryProofApi {
   @override
   Future<DeliveryProof> read(String rideId, {bool admin = false}) async =>
       const DeliveryProof();
+
+  @override
+  Future<String> photoUrl(String path) async => '';
+
+  @override
+  Future<String> upload(String rideId, Uint8List bytes) async => '';
+
+  @override
+  Future<void> completeNoCode({
+    required String rideId,
+    required String driverId,
+    required String path,
+    required String reason,
+  }) async {}
 }
 
 DeliveryOrder _order({

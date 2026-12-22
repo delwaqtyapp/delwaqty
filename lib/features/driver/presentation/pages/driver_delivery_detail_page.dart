@@ -459,6 +459,7 @@ class _DriverDeliveryDetailPageState
                 );
               }
               final status = order.status;
+              final fare = order.fare;
               final canCancel = driverCanCancelDelivery(status);
               final customerPhone = _resolveCustomerPhone(order);
               final pickupLatLng = LatLng(
@@ -616,12 +617,12 @@ class _DriverDeliveryDetailPageState
                           if (order.itemsSummary != null &&
                               order.itemsSummary!.isNotEmpty)
                             _row(l10n.orderItemsSummary, order.itemsSummary!),
-                          if (order.fare != null)
+                          if (fare != null)
                             _row(
                               l10n.fare,
                               formatDriverMoney(
                                 l10n,
-                                order.fare,
+                                fare,
                                 currency: order.currency,
                               ),
                               valueKey: const ValueKey('deliveryFareAmount'),

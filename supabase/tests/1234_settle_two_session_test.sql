@@ -50,6 +50,22 @@
 -- mistake fails named instead of hanging the job. CI drops leftover zz_*_probe logins after the
 -- suite whether this file passed or failed.
 --
+-- THE FIRST CI RUN BROKE FIVE OTHER FILES, AND THE FIX IS IN THIS FILE. pgtap-rls run 51129676423,
+-- job 157897075297: this file passed (plan 10, ok 10, not_ok 0) and five later files errored behind
+-- it - 853_platform_switches_and_insurance_complete_test.sql and four driver-insurance files, each
+-- on a duplicate key in driver_insurance_accounts, each preceded by WARNING
+-- INSURANCE_SHORTFALL_ON_INSERT. The cause was this file: 749's insurance switch defaults OFF by
+-- owner ruling, the settle returns insurance_disabled while it is off, so this file turned both
+-- switches ON and committed them and never put them back. With insurance on, the settle path
+-- creates a driver's insurance account where a later file's fixture was about to insert one, and
+-- 853's flip log counted one row too many because a flip that was already on logs nothing. A test
+-- may leave no rows AND no committed state: the switches and the platform_features rows 1227's sync
+-- trigger moves are snapshotted before the flip and restored at the end, under
+-- session_replication_role = replica so the restore does not log a second set of moves, and a row
+-- this file created is deleted rather than left behind. The session's claim GUCs are cleared for
+-- the same reason - they were set with is_local = false and a session that runs more than one file
+-- would carry them into the next one.
+--
 -- WHAT HAS AND HAS NOT HAPPENED TO THIS FILE. It was written on 2026-12-22 against
 -- origin/master at cfbd71fe7. The two-session mechanism it stages was run that evening against a
 -- local PostgreSQL 16 with the two functions copied VERBATIM from 1234 and the permission and
@@ -61,6 +77,11 @@
 -- NEVER EXECUTED against a chain-built database: the fixture below is modelled on
 -- 1234_order_refund_invariant_test.sql's, which does run in CI, but CI is this file's first real
 -- reader and it is not claimed green.
+--
+-- SINCE THEN it HAS run in CI once: pgtap-rls run 51129676423, job 157897075297, plan 10, ok 10,
+-- not_ok 0, mismatch 0 - and it broke five files behind it, which is the paragraph above. The
+-- snapshot-and-restore fix has been exercised on its own (the switches and the features return to
+-- their prior values, the claim is cleared) but the file as a whole has not been re-run since.
 
 SELECT plan(10);
 
@@ -121,6 +142,20 @@ ON CONFLICT (merchant_id) DO UPDATE SET balance = 100;
 INSERT INTO public.wallets (user_id, balance)
 VALUES ('12340000-0000-4000-8000-000000000002', 0)
 ON CONFLICT (user_id) DO UPDATE SET balance = 0;
+
+-- ─── snapshot the switches before touching them ──────────────────────────────────────────────
+-- The settle returns insurance_disabled when the merchant switch is off, and 749's default is OFF
+-- by owner ruling, so this file has to turn it on - and turning it on is a change to committed
+-- state that every later file in the run inherits. The first CI run of this file proved that the
+-- expensive way: four later files collided on driver_insurance_accounts, because with insurance on
+-- the settle path creates the account its own fixture was about to insert, and 853 counted one log
+-- row too many. So the switches are snapshotted here and restored at the end, including the
+-- platform_features rows 1227's sync trigger moves.
+CREATE TEMP TABLE zz_1234_saved_settings AS
+  SELECT id, insurance_enabled, merchant_insurance_enabled FROM public.insurance_settings WHERE id = 1;
+CREATE TEMP TABLE zz_1234_saved_features AS
+  SELECT key, enabled, updated_by, updated_at FROM public.platform_features
+   WHERE key IN ('insurance', 'insurance_captain', 'insurance_merchant');
 
 DO $sw$
 BEGIN
@@ -286,4 +321,37 @@ DELETE FROM public.users WHERE id IN ('12340000-0000-4000-8000-000000000001',
   '12340000-0000-4000-8000-000000000002','12340000-0000-4000-8000-000000000004');
 DELETE FROM auth.users WHERE id IN ('12340000-0000-4000-8000-000000000001',
   '12340000-0000-4000-8000-000000000002','12340000-0000-4000-8000-000000000004');
+-- ─── restore the switches, and the session state with them ────────────────────────────────────
+-- Restored under session_replication_role = replica so 1227's sync trigger does not fire again and
+-- write a second set of platform_features moves; the point is to leave the database as it was
+-- found, not to log the leaving. A row this file created is deleted rather than left behind.
+DO $restore$
+DECLARE r record; f record;
+BEGIN
+  SELECT * INTO r FROM zz_1234_saved_settings LIMIT 1;
+  IF r.id IS NULL THEN
+    DELETE FROM public.insurance_settings WHERE id = 1;
+  ELSE
+    UPDATE public.insurance_settings
+       SET insurance_enabled = r.insurance_enabled,
+           merchant_insurance_enabled = r.merchant_insurance_enabled
+     WHERE id = 1;
+  END IF;
+
+  FOR f IN SELECT * FROM zz_1234_saved_features LOOP
+    UPDATE public.platform_features
+       SET enabled = f.enabled, updated_by = f.updated_by, updated_at = f.updated_at
+     WHERE key = f.key;
+  END LOOP;
+  DELETE FROM public.platform_features p
+   WHERE p.key IN ('insurance', 'insurance_captain', 'insurance_merchant')
+     AND NOT EXISTS (SELECT 1 FROM zz_1234_saved_features s WHERE s.key = p.key);
+
+  -- the claim GUCs this file set with is_local = false are session-scoped, and a session that runs
+  -- more than one file would carry them into the next one. Cleared, not left to the next SET.
+  PERFORM set_config('request.jwt.claim.sub', '', false);
+  PERFORM set_config('request.jwt.claims', '', false);
+END
+$restore$;
+
 SET session_replication_role = DEFAULT;

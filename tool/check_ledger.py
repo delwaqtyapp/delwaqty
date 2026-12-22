@@ -129,6 +129,23 @@ def parse_counts(text):
         raise Refused('THE LINE no longer states the pushed-ref claim pair')
     stated['claims_n'] = int(m.group(1))
     stated['claims_total'] = int(m.group(2))
+    # THE RESTATEMENT. The parity paragraph says the same figures the summary does, in its own sentence.
+    # v245 was held because that paragraph kept the old pair while the summary and both headings moved,
+    # and the first version of this checker read only the sentence the author was looking at. A count
+    # stated twice is checked twice: a checker that reads one restatement of a figure is a checker that
+    # agrees with whoever wrote it.
+    m = re.search(r'\*\*(\d+)\*\*\s+numbers at or above 1002 exist only on pushed refs', text)
+    if not m:
+        raise Refused('the parity paragraph no longer states the pushed-ref total')
+    stated['parity_total'] = int(m.group(1))
+    m = re.search(r'\*\*(\d+)\*\*\s+of them is above', text)
+    if not m:
+        raise Refused('the parity paragraph no longer states how many are above the high-water')
+    stated['parity_above'] = int(m.group(1))
+    m = re.search(r'remaining\s+\*\*(\d+)\*\*\s+are at or below it', text)
+    if not m:
+        raise Refused('the parity paragraph no longer states the remainder at or below the high-water')
+    stated['parity_rest'] = int(m.group(1))
     m = re.search(r'\*\*(\d+)\s*-\s*(\d+)\s*=\s*(\d+)\s*=\s*(\d+)\s*-\s*(\d+)\*\*', text)
     if not m:
         raise Refused('section 10 no longer states the identity 721 - 215 = 506 = 543 - 37')
@@ -196,6 +213,12 @@ def compare(text, stated, facts):
     if stated['claims_n'] > stated['claims_total']:
         findings.append('THE LINE says %d of %d, which is more than the whole'
                         % (stated['claims_n'], stated['claims_total']))
+    above = sum(1 for n in rows2 if int(n) > facts['high_water'])
+    check('PARITY: the pushed-ref total', stated['parity_total'], len(rows2), 'rows in section 2')
+    check('PARITY: those above the high-water', stated['parity_above'], above,
+          'section 2 rows whose number is above the high-water')
+    check('PARITY: the remainder at or below it', stated['parity_rest'], len(rows2) - above,
+          'rows in section 2 minus those above the high-water')
     a, b, c, d, e = stated['identity']
     if a - b != c or c != d - e:
         findings.append('section 10 identity %d - %d = %d = %d - %d does not hold arithmetically'
@@ -308,6 +331,12 @@ def self_test():
 | 1500 | d.sql | lane/x | claim stands |
 
 **1 migrations in the tree above production's high-water of 1406: 1407.** and **0 of the 1 pushed-ref claims
+## Parity, second half
+
+**1** numbers at or above 1002 exist only on pushed refs and never on master. **1** of them is above
+production's high-water of 1406 - 1500 - and the remaining **0** are at or below it, which is the consequence
+stated under THE LINE.
+
 and **7 - 2 = 5 = 7 - 2** identity, and it holds **10** `.sql` files. **8** of them carry a number at or below 1406 across **8**
 distinct numbers, and it is **7 files over 7 distinct numbers**, and the object-presence scan read **7** files.
 
@@ -357,11 +386,33 @@ distinct numbers, and it is **7 files over 7 distinct numbers**, and the object-
     if not any('does not hold arithmetically' in f for f in findings):
         failures.append('an identity that does not hold should be a finding, got: %s' % findings)
 
+    # THE HOLD THIS CASE COMES FROM. v245's parity paragraph kept the old pair while the summary and both
+    # headings moved; a checker that reads one restatement of a figure agrees with whoever wrote it.
+    bad4 = good.replace('**1** numbers at or above 1002 exist only on pushed refs',
+                        '**2** numbers at or above 1002 exist only on pushed refs')
+    _, findings = compare(bad4, parse_counts(bad4), facts)
+    if not any('PARITY: the pushed-ref total' in f for f in findings):
+        failures.append('a wrong pushed-ref total in the parity paragraph should be a finding, got: %s' % findings)
+
+    bad5 = good.replace('the remaining **0** are at or below it', 'the remaining **1** are at or below it')
+    _, findings = compare(bad5, parse_counts(bad5), facts)
+    if not any('PARITY: the remainder' in f for f in findings):
+        failures.append('a wrong remainder in the parity paragraph should be a finding, got: %s' % findings)
+
+    # and a parity paragraph that is gone is a refusal, not a pass
+    broken_parity = good.replace('**1** numbers at or above 1002 exist only on pushed refs',
+                                 'the pushed refs hold some numbers')
+    try:
+        parse_counts(broken_parity)
+        failures.append('a ledger with no parity sentence should refuse, got a parse')
+    except Refused:
+        pass
+
     if failures:
         for f in failures:
             sys.stderr.write('check_ledger --self-test: %s\n' % f)
         return 1
-    print('check_ledger --self-test: 6 cases, all as expected')
+    print('check_ledger --self-test: 9 cases, all as expected')
     return 0
 
 

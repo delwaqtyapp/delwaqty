@@ -2221,7 +2221,7 @@ mutations() {
   mutate hold_raw_reader zpf2 zpf3
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
-  mutate no_harness_required zctx2 zctx6 zctx7
+  mutate no_harness_required zctx2 zctx6 zctx7 zctx7b
   mutate harness_always_required zctx7
   mutate baseline_ignored zctx2
   mutate baseline_missing_ok zctx4

@@ -45,6 +45,60 @@
 -- not touch 673's block list: the admin status update 449 protects still works, and every other
 -- sensitive-field rule 673 enforces is unchanged. It adds one refusal on one column change.
 
+-- WHY THE REFUSAL CARRIES NO STORE NAMES. The helper's payload is not the trigger's alone: 1408's two RPCs
+-- return it whole to the client, and this trigger's RAISE goes to the client AND to the Postgres log, which is
+-- read by more people than the screen is. Until this file, the payload named every store in the basket -
+-- merchant_id and merchant_name - so an admin scoped to one store learned which other merchants shared a
+-- basket, for a refusal that has nothing to do with it. That is not new with the trigger; 1408 has done it
+-- since it landed. It is fixed here, in the one place that produces the payload, so both doors and the trigger
+-- change together and a reader cannot find a redacted refusal beside a leaking RPC and conclude the payload was
+-- reviewed. What is left is the group, its start, and how many OTHER stores are in it: enough to act on, and
+-- nothing about who they are. Identity inside the caller's scope would be better still, but the helper is
+-- SECURITY DEFINER and takes a merchant id rather than a caller, so that scope would have to be passed in -
+-- more than this patch should carry.
+--
+-- AND THE BOUNDARY, WHICH IS THE SAME FUNCTION. Two predicates answer "is this group still open", written a
+-- month apart in different files: create_order raises CHECKOUT_GROUP_EXPIRED on `v_group_oldest < now() - 30
+-- minutes` (673:228-231), so a group exactly thirty minutes old is still joinable, and 1408's helper kept a
+-- group on `min(o.created_at) > now() - 30 minutes`, so that same group was not a basket here. At that instant
+-- the guard missed a basket the door still accepts - the stranding 1408 exists to prevent, one instant wide.
+-- The two predicates are one rule read from opposite sides, so they are pinned as a pair in this file's test:
+-- a test of the guard alone passes on a guard that is wrong. `>` becomes `>=` here, in the same replacement
+-- that redacts the payload, because two migrations replacing one function means whichever lands second silently
+-- undoes the other.
+
+CREATE OR REPLACE FUNCTION public._fulfillment_open_baskets(
+  p_merchant_id uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT coalesce(jsonb_agg(basket ORDER BY started_at), '[]'::jsonb)
+    FROM (
+      SELECT min(o.created_at) AS started_at,
+             jsonb_build_object(
+               'checkout_group_id', o.checkout_group_id,
+               'started_at', min(o.created_at),
+               -- 1415: a COUNT, not a list. Identity of the other stores is not this refusal's business.
+               'other_stores', count(DISTINCT o.merchant_id) FILTER (WHERE o.merchant_id <> p_merchant_id)
+             ) AS basket
+        FROM public.orders o
+       WHERE o.checkout_group_id IN (
+               SELECT s.checkout_group_id
+                 FROM public.orders s
+                WHERE s.merchant_id = p_merchant_id
+                  AND s.checkout_group_id IS NOT NULL)
+       GROUP BY o.checkout_group_id
+      -- 1415: >= rather than >, so a group exactly thirty minutes old is still a basket here, because
+      -- create_order still lets a store join it.
+      HAVING min(o.created_at) >= now() - interval '30 minutes'
+    ) open_baskets;
+$function$;
+
+REVOKE ALL ON FUNCTION public._fulfillment_open_baskets(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._fulfillment_open_baskets(uuid) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.merchants_fulfillment_change_cannot_strand()
 RETURNS trigger
 LANGUAGE plpgsql

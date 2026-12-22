@@ -12,7 +12,7 @@
 --   7. a no-op update on the same value is allowed
 BEGIN;
 
-SELECT plan(8);
+SELECT plan(12);
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -109,6 +109,25 @@ SELECT lives_ok(
 SELECT lives_ok(
   $$UPDATE public.merchants SET fulfillment_type = 'delivery' WHERE id = (SELECT ma FROM t1415)$$,
   'B5: an update that leaves fulfillment_type alone is allowed');
+
+-- C. the helper this file replaced: the boundary pair, and the payload that carries no names
+SELECT ok(
+  pg_get_functiondef('public._fulfillment_open_baskets(uuid)'::regprocedure)
+    LIKE '%HAVING min(o.created_at) >= now() - interval ''30 minutes''%',
+  'C1: the guard''s freshness test is >= now() - 30 minutes, so a group exactly thirty minutes old is a basket here');
+
+SELECT ok(
+  pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure)
+    LIKE '%< now() - interval ''30 minutes''%',
+  'C2: create_order still expires on `< now() - 30 minutes`, which is the predicate C1 now matches - the pair is pinned, because a test of the guard alone passes on a guard that is wrong');
+
+SELECT ok(
+  pg_get_functiondef('public._fulfillment_open_baskets(uuid)'::regprocedure) NOT LIKE '%merchant_name%',
+  'C3: the helper no longer returns a store name, so neither RPC nor the trigger can disclose one');
+
+SELECT ok(
+  pg_get_functiondef('public._fulfillment_open_baskets(uuid)'::regprocedure) LIKE '%other_stores%',
+  'C4: the payload carries a count of the other stores, which is what a caller can act on without learning who they are');
 
 SELECT * FROM finish(true);
 

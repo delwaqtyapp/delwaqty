@@ -109,9 +109,14 @@ BEGIN
   ASSERT jsonb_typeof(r->'blocked') = 'array', '2: blocked is not an array on refusal';
   ASSERT jsonb_array_length(r->'blocked') = 1, '2: expected exactly one blocked basket, got ' || r::text;
   ASSERT (r->'blocked'->0->>'checkout_group_id')::uuid = t.g, '2: the blocked basket is not the open group';
-  ASSERT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'blocked'->0->'stores') s
-                  WHERE s->>'merchant_name' = 'zz1408-store-a'),
-    '2: the blocked basket does not name the store by name: ' || r::text;
+  -- 1415 redacted this payload: it used to name every store in the basket, which told an admin scoped to
+  -- one store which other merchants shared it. The assertion is now the opposite one, plus the count that
+  -- replaced the names - a pin on the disclosure, not on the absence of a field.
+  ASSERT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'blocked') b,
+                            jsonb_array_elements(b->'stores') s),
+    '2: the blocked payload still names stores by identity - 1415 replaced that with a count: ' || r::text;
+  ASSERT (r->'blocked'->0->>'other_stores')::int = 0,
+    '2: the count of other stores in the blocked basket is wrong (expected 0 for a one-store basket): ' || r::text;
   ASSERT (SELECT fulfillment_type FROM public.merchants WHERE id = t.ma) = 'delivery',
     '2: a refused flip changed the merchant';
   ASSERT (SELECT to_jsonb(o) FROM public.orders o WHERE o.id = v_order) = v_before,

@@ -229,19 +229,10 @@ Future<void> _case(
 
   if (checkMoneyPair) {
     final fareAmount = find.byKey(const ValueKey('deliveryFareAmount'));
-    await tester.scrollUntilVisible(
-      fareAmount,
-      180,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(tester.widget<Text>(fareAmount).data, '42.50\u00A0ج.م');
-
     final cashAmountText = find.byKey(const ValueKey('cashCollectionAmount'));
-    await tester.scrollUntilVisible(
-      cashAmountText,
-      180,
-      scrollable: find.byType(Scrollable).first,
-    );
+    expect(fareAmount, findsOneWidget);
+    expect(cashAmountText, findsOneWidget);
+    expect(tester.widget<Text>(fareAmount).data, '42.50\u00A0ج.م');
     expect(tester.widget<Text>(cashAmountText).data, '42.50\u00A0ج.م');
     expect(find.textContaining('EGP'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -395,7 +386,7 @@ void main() {
     await _case(
       tester,
       'captain_delivery_money_pair_ar',
-      size: const Size(390, 1200),
+      size: const Size(390, 2000),
       scale: 1.0,
       status: 'completed',
       cash: true,

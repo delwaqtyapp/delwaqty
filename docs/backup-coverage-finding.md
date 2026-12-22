@@ -76,9 +76,17 @@ Irregular times mean hand-run. A hand-run copy is not a backup, it is a habit.
 
 ## Why the repository could not tell anyone
 
-- `grep -rn pg_dump` across the tree, outside `.github/workflows/nightly-pg-dump.yml`,
-  returns zero hits. Nothing in this repository dumps anything.
-- `db-backups` and `UNRESTORABLE` appear nowhere in the tree.
+- **Nothing schedules a dump and no script in the tree runs one.** The command is
+  `grep -rn 'pg_dump' --include='*.yml' .github/workflows/ | grep -v nightly-pg-dump.yml`,
+  which returns nothing: no workflow, no cron entry and no `pg_cron` job invokes it. The
+  first version of this paragraph claimed a plain `grep -rn pg_dump` returned zero hits
+  anywhere, and that was false when it was written - `supabase/migrations/435_pharmacy_purge.sql:57`
+  carries a `pg_dump` invocation in a documented pre-flight step, added 2026-11-24, and it is a
+  migration's comment rather than anything that runs on a schedule. The narrower claim is the
+  one that was meant and the one that holds.
+- **`db-backups` and `UNRESTORABLE` appear in no migration, script or application file.** They
+  appear now in two workflows - the absence alarm that reads the bucket and the dump that writes
+  it - both of which postdate this finding; when it was written they appeared nowhere.
 - No script in the tree writes a `.tar.gz`.
 - Production runs 11 `pg_cron` jobs. None of them is a backup.
 

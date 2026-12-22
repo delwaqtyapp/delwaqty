@@ -29,17 +29,31 @@ A teardown is a defect only when all three hold.
 2. **The table's trigger raises on every delete** - the RAISE not inside an IF. A guard
    that raises only when some condition holds is one a teardown can satisfy its way past,
    by setting a role or a flag; a trigger that raises on every delete is a wall. Only the
-   wall makes a teardown fail. At 48c8386d, 18 tables are walls and seven raise only
-   conditionally: `cashier_audit_log`, `cashier_devices`, `cashier_entitlements`,
-   `merchant_staff`, `platform_settings`, `service_providers`, `spatial_ref_sys`.
+   wall makes a teardown fail. `products` is the case to hold onto: its guard,
+   `products_delete_guard` (`1239_pos_stock_batches.sql:688-698`), raises inside
+   `IF EXISTS` on `pos_stock_moves`, so a teardown satisfies its way past it by deleting a
+   product that has no movements - which is exactly the case this condition exists to
+   exclude.
+   This document prints no count of walls and conditional guards, because no command in
+   the tree produces one reliably: it depends on whether a table with two triggers counts
+   once or twice, on guards created somewhere a search for `CREATE TRIGGER` cannot read,
+   and on which of two definitions of a function wins. A number a reader cannot re-run is a
+   number a reader has to trust, and this document exists because that is not evidence.
+   What such a command would need: every trigger whose timing includes `DELETE`, the
+   function each one executes, and whether that function's first `RAISE` sits inside an
+   open `IF`.
 3. **It sits in a transaction that rolls back**, so removing it cannot leak fixtures into
    the next file. Drop this and the removal turns a cleanup problem into a fixture leak.
 
-Under the three conditions the tree at 48c8386d holds zero. Three files have a delete of a
-wall table after their last assertion - 1405 at lines 566, 569 and 590, 395 at line 140,
-400 at line 20 - and all three sit outside any transaction, two of them in the exclusion
-table and not run in CI. #2086 was the one real instance of the shape, and it was found by
-a person reading a file, not by a sweep.
+Under the three conditions the tree holds zero at the heads this rule was written against,
+and the one real instance of the shape was #2086 - found by a person reading a file, not by
+a sweep. Its cleanup stopped deleting its two fixture users, because that delete failed on
+`audit_log_actor_fkey` and the audit row is written by the thing under test; the rows then
+had to stay, and a test two files away counted every `public.users` row with role `owner`
+and asserted the notice count that followed. A sweep for deletes would have called that
+file clean, because the delete was gone - and the defect was in what replaced it. That is
+the shape this rule is for: a count measures a statement, and the defect lives in the
+arrangement around it.
 
 ## Reporting
 

@@ -68,6 +68,15 @@ BEGIN
             THEN 'permission denied for function'
           WHEN f ~ 'admin_assign_region_by_id|assign_admin_region\(|admin_set_user_role'
             THEN 'APPOINT_NO_PERMISSION'
+          -- 1414 rewords this one refusal. The rule is unchanged - a non-owner admin
+          -- is refused - but the four-argument assign_admin_role raises
+          -- 'Not authorized' where 534 raised 'forbidden: owner only'. Two wordings
+          -- for one rule is deliberate and is not to be harmonised: the wrappers
+          -- 534 still covers keep its wording, and the form 1414 defines carries
+          -- its own. A caller told 'forbidden: owner only' by a function whose gate
+          -- is owner-or-country-admin would be told something untrue.
+          WHEN f ~ 'assign_admin_role\(''x@example'
+            THEN 'Not authorized'
           ELSE 'forbidden: owner only'
         END;
         IF position(v_expected in SQLERRM) = 0 THEN

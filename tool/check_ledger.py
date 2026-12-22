@@ -634,6 +634,8 @@ def main():
     ap.add_argument('--tree-ref', default='origin/master')
     ap.add_argument('--ledger', default=None)
     ap.add_argument('--self-test', action='store_true')
+    ap.add_argument('--version', type=int, default=None,
+                    help='the version this cut is called; the block label must equal it')
     args = ap.parse_args()
 
     if args.self_test:
@@ -651,6 +653,7 @@ def main():
             raise Refused('%s is not a git checkout' % root)
         facts = tree_facts(root, args.tree_ref)
         stated = parse_counts(text)
+        expected_version = args.version
         checks, findings = compare(text, stated, facts)
         coll = collisions(root, args.tree_ref, text)
     except Refused as refusal:
@@ -661,6 +664,25 @@ def main():
         print('check_ledger: %-58s stated %-6s derived %-6s %s' %
               (name, was, now, 'ok' if ok else 'MISMATCH'))
         print('check_ledger:     command: %s' % command)
+    # THE LABEL. It cannot be derived from the content, so it is compared with the one thing that knows what
+    # the cut is called: the caller. v252 was pushed with a block reading "Version v250" while every figure in
+    # it was current, and no check in this file could see it - the comparison that used to exist compared the
+    # block with the highest label in the same file and could only ever print ok. This one fires.
+    block_label = stated['version']
+    sup = re.search(r'^Version v\d+\. Cut [^\n]*?Supersedes v(\d+)', text, re.M)
+    if sup and int(sup.group(1)) >= block_label:
+        findings.append('VERSION_LABEL: the block says v%d and that it supersedes v%s, which is not older'
+                        % (block_label, sup.group(1)))
+    if expected_version is not None:
+        print('check_ledger: %-58s stated %-6s derived %-6s %s'
+              % ('VERSION_LABEL: the block against the cut the caller names', block_label, expected_version,
+                 'ok' if block_label == expected_version else 'MISMATCH'))
+        if block_label != expected_version:
+            findings.append('VERSION_LABEL: this cut is v%d and the version block says v%d - the label is one '
+                            'behind the content, which is the defect v252 shipped' % (expected_version, block_label))
+    else:
+        print('check_ledger: VERSION_LABEL: no --version given, so the block is not compared with the cut it '
+              'belongs to; its own figures are checked above')
     findings.extend(version_blocks_ordered(text))
     rows2 = section_rows(text, r'^## 2\.', r'^## ')
 

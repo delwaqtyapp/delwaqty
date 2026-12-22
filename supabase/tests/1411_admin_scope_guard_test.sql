@@ -48,8 +48,9 @@ $probe$;
 
 DO $$
 DECLARE
-  rgA uuid := gen_random_uuid();   -- the root region
-  rgB uuid := gen_random_uuid();   -- a child region, so the root is unambiguous
+  rgRoot uuid := '00000000-0000-0000-0000-000000000001';  -- migration 301's root, code EG
+  rgA uuid := gen_random_uuid();   -- a governorate under that root
+  rgB uuid := gen_random_uuid();   -- a city under rgA, the second level for the negative case
   moA uuid := gen_random_uuid();   -- merchant owner
   du  uuid := gen_random_uuid();   -- driver's user
   cu  uuid := gen_random_uuid();   -- customer, the order's user
@@ -76,8 +77,22 @@ BEGIN
   -- latitude would silently stop covering that path - the test would stay green
   -- and would be measuring a different thing. If a second merchant with real
   -- coordinates is ever added here, it belongs beside this one, not instead.
+  --
+  -- AND THE ROOT IS NOT ONE OF OURS. _ops_scope_region resolves a NULL region to
+  -- the OLDEST ROOT by created_at, and that is migration 301's seeded root, code
+  -- EG. A root inserted here would not become "the root": it would be a second
+  -- root, and the resolver would still answer with 301's - so the admin below
+  -- would cover nothing and this test would fail while looking correct. (A second
+  -- root is also the state migration 1081 is written to forbid with UNIQUE
+  -- (root_marker), which would make a fixture like that break a later money-path
+  -- migration rather than this one.) So the fixture builds on the root that
+  -- already exists: rgA is a governorate under it, rgB a city under rgA, and adA
+  -- is assigned to the seeded root itself - 'self' means an exact region match in
+  -- _admin_covers_region, and the root is exactly what the resolver hands back for
+  -- a coordinate-less merchant. adB stays on rgB, which the resolver never returns
+  -- for this merchant, so adB is the negative case.
   INSERT INTO public.regions(id, code, type, name_ar, parent_region_id)
-    VALUES (rgA, 'TEST-1411-RGA', 'governorate', 'منطقة أ', NULL),
+    VALUES (rgA, 'TEST-1411-RGA', 'governorate', 'منطقة أ', rgRoot),
            (rgB, 'TEST-1411-RGB', 'city', 'مدينة ب', rgA);
 
   INSERT INTO auth.users(id, email)
@@ -94,7 +109,7 @@ BEGIN
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
     VALUES (adA, ow, true), (adB, ow, true);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
-    VALUES (adA, rgA, 'self'), (adB, rgB, 'self');
+    VALUES (adA, rgRoot, 'self'), (adB, rgB, 'self');
 
   INSERT INTO public.merchants(id, owner_user_id, name, type, status)
     VALUES (mA, moA, '1411 merchant', 'food', 'active');

@@ -37,6 +37,37 @@ import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/features/_shared/privacy/phone_share_prompt.dart';
 import 'package:delwaqty/features/driver/presentation/utils/driver_money_format.dart';
 
+/// Maps the status strings emitted by the `deliveries` view to captain-facing labels.
+/// Unknown future values use a neutral localized label instead of exposing the raw value.
+String captainDeliveryStatusLabel(AppLocalizations l10n, String status) {
+  switch (status) {
+    case 'pending':
+      return l10n.pending;
+    case 'searching':
+      return l10n.searching;
+    case 'matched':
+      return l10n.matched;
+    case 'accepted':
+      return l10n.accepted;
+    case 'arrived':
+      return l10n.arrived;
+    case 'picked_up':
+      return l10n.pickedUp;
+    case 'out_for_delivery':
+      return l10n.outForDelivery;
+    case 'inTrip':
+      return l10n.inTransit;
+    case 'delivered':
+      return l10n.delivered;
+    case 'completed':
+      return l10n.completed;
+    case 'cancelled':
+      return l10n.cancelled;
+    default:
+      return l10n.unknown;
+  }
+}
+
 /// The driver may cancel only while the delivery is still theirs to act on.
 /// Once it is delivered (proof submitted) or completed, cancel is support's
 /// job; showing it there offered a destructive action that the server would
@@ -247,33 +278,6 @@ class _DriverDeliveryDetailPageState
       }
     }
     return null;
-  }
-
-  String _statusLabel(AppLocalizations l10n, String status) {
-    switch (status) {
-      case 'searching':
-        return l10n.searching;
-      case 'matched':
-        return l10n.matched;
-      case 'accepted':
-        return l10n.accepted;
-      case 'arrived':
-        return l10n.arrived;
-      case 'picked_up':
-        return l10n.pickedUp;
-      case 'out_for_delivery':
-        return l10n.outForDelivery;
-      case 'inTrip':
-        return l10n.inTransit;
-      case 'delivered':
-        return l10n.delivered;
-      case 'completed':
-        return l10n.completed;
-      case 'cancelled':
-        return l10n.cancelled;
-      default:
-        return status;
-    }
   }
 
   String _serviceTypeLabel(AppLocalizations l10n, String type) {
@@ -593,7 +597,10 @@ class _DriverDeliveryDetailPageState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _row(l10n.status, _statusLabel(l10n, status)),
+                          _row(
+                            l10n.status,
+                            captainDeliveryStatusLabel(l10n, status),
+                          ),
                           _row(
                             l10n.type,
                             _serviceTypeLabel(l10n, order.serviceType),

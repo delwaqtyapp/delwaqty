@@ -83,9 +83,9 @@ BEGIN
   -- EG. A root inserted here would not become "the root": it would be a second
   -- root, and the resolver would still answer with 301's - so the admin below
   -- would cover nothing and this test would fail while looking correct. (A second
-  -- root is also the state migration 1081 is written to forbid with UNIQUE
-  -- (root_marker), which would make a fixture like that break a later money-path
-  -- migration rather than this one.) So the fixture builds on the root that
+  -- root is also the shape a one-root constraint would forbid; no such constraint
+  -- exists in this tree today, so a fixture that inserts one would break whichever
+  -- migration adds it rather than this test.) So the fixture builds on the root that
   -- already exists: rgA is a governorate under it, rgB a city under rgA, and adA
   -- is assigned to the seeded root itself - 'self' means an exact region match in
   -- _admin_covers_region, and the root is exactly what the resolver hands back for

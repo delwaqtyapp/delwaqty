@@ -1105,7 +1105,14 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
 # on, since every one of the 160 case names today is alphanumeric. So the comparison is by field
 # rather than by pattern: exact name or nothing, in both senses. zmut tests all of it, so tidying
 # this back into a grep goes red instead of quietly widening the check.
-red_for() { awk -v n="$2" '$1=="FAIL" && $2==n {f=1} END{exit !f}' <<<"$1"; }
+#
+# The comparison is also as TEXT. awk compares two fields numerically when both look like numbers, so
+# `$2==n` answered a case named `010` with `FAIL  10 ...` - the same shape as the metacharacter hole
+# #2066 closed, one field further on: a name being read as a number. No case name today is
+# numeric-only (checked against the 160 names at 16f759f6), which is why this could sit here unseen;
+# zmut holds it so the next numeric-only name cannot reopen it. `$2 ""` is a string, so the two
+# operands are compared as the strings both of them are.
+red_for() { awk -v n="$2" '$1=="FAIL" && $2 "" == n "" {f=1} END{exit !f}' <<<"$1"; }
 
 self_test() {
   local tmp pass=0 failn=0
@@ -1886,7 +1893,9 @@ PRODUCED BY: |" 2)" \
      && ! red_for "FAIL  zo the case went red (exit 2, wanted 0)" zob \
      && ! red_for "PASS  zo the case passed" zo \
      && red_for "FAIL  zo. a dotted case name went red" "zo." \
-     && ! red_for "FAIL  zob a longer case name went red" "zo."; then
+     && ! red_for "FAIL  zob a longer case name went red" "zo." \
+     && ! red_for "FAIL  10 a numeric-only case name went red" 010 \
+     && red_for "FAIL  010 a numeric-only case name went red" 010; then
     pass=$((pass+1)); echo "PASS  zmut the driver's red check needs the whole case name, not a prefix"
   else
     failn=$((failn+1)); echo "FAIL  zmut the driver's red check matched a longer case name - a prefix match reports a green case as OK"
@@ -1958,11 +1967,45 @@ PRODUCED BY: |" 2)" \
 }
 
 # --- mutation driver ----------------------------------------------------------
+# --- why the red set is named on the lines and not asserted exactly ---------------------------------
+# Every mutate line names every case that mutant reddens, and tool/mutant_red_baseline.txt records the
+# ones a line does not name. The assertion stays deliberately loose: a case that reddens under a rule
+# it does not name is not a defect, it is a rule that is load-bearing for a case nobody attributed to
+# it, and an exact red set would fail on every legitimate change to a case's blast radius. A test that
+# cries wolf gets its assertion loosened by whoever is in a hurry, which is the documented history of
+# the 694-entry allowlist. So the run fails on four things and only these four:
+#   (a) a case the line names is not red      - the rule is not what holds that case;
+#   (b) the red set is empty                  - the mutant disabled nothing;
+#   (c) a red neither the line nor the baseline claims - a rule became load-bearing somewhere nobody
+#       is looking, and the next edit can narrow that case without a red anywhere;
+#   (d) a baseline entry that has stopped reddening - so the baseline can only shrink without someone
+#       editing it deliberately. (d) is what makes this a ratchet rather than a record: a stale entry
+#       is a failure, not a note, so the file cannot drift into a list of things that used to be true.
+# A red that is genuinely incidental goes in the baseline rather than being named on a line, because a
+# line naming a case it does not hold teaches the next reader that the line is approximate.
+#
+# What this does not do: it does not make a line's claim true. A mutant that reddens eight cases
+# because it disables one rule still says nothing about which of them would notice the rule changing.
 mutations() {
   local rc=0
+  local baseline_file
+  baseline_file="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mutant_red_baseline.txt"
+  # baseline_for <mutant> -> the cases that mutant reddens without its line naming them, one per line.
+  # A missing file is an empty baseline rather than a refusal: the baseline is the escape hatch, and a
+  # tree that has never needed one is not broken. A malformed line is not read as a claim about a case
+  # either - the driver's own output is what names it, below.
+  baseline_for() {
+    [ -r "$baseline_file" ] || return 0
+    awk -v m="$1" '
+      { sub(/#.*/, "") }
+      { gsub(/^[ \t]+|[ \t]+$/, "") }
+      $0 == "" { next }
+      $1 == m && $2 != "" { print $2 }
+    ' "$baseline_file" | sort -u
+  }
   mutate() {
     local m=$1; shift
-    local out reds want
+    local out reds want red_names base r claimed
     # Re-exec instead of calling self_test in process. A rule that is read at startup - the required
     # context list is one - has already been read by the time this function runs, so an in-process
     # mutant sets a variable that nothing will read again and the case stays green. That made a
@@ -1978,21 +2021,48 @@ mutations() {
     # passes --mutant itself rather than relying on the environment.
     out=$(env -u MUTANT "$0" --self-test --mutant="$m" 2>&1)
     reds=$(printf '%s\n' "$out" | grep -c '^FAIL')
-    echo "=== MUTANT $m -> $reds case(s) red"
+    # The red set as NAMES, from the child's own "FAIL  <name> <description>" lines. The count is kept
+    # because a reader asks "how many" first, but every test below is on the names: a count can only
+    # say that something went red.
+    red_names=$(printf '%s\n' "$out" | awk '$1=="FAIL" && NF>=2 {print $2}' | sort -u)
+    echo "=== MUTANT $m -> $reds case(s) red: $(printf '%s' "$red_names" | tr '\n' ' ')"
     printf '%s\n' "$out" | grep -E '^(FAIL|self-test)'
     for want in "$@"; do
       if red_for "$out" "$want"; then echo "    OK: case $want went red without the rule"
       else echo "    BAD: case $want stayed green without the rule - the test proves nothing"; rc=1; fi
     done
     [ "$reds" = 0 ] && { echo "    BAD: nothing went red at all"; rc=1; }
+    base=$(baseline_for "$m")
+    # (c) a red nobody claims. The message names the two ways to claim it, because the failure is
+    # about a decision (is this rule load-bearing for that case?) rather than a mistake to correct.
+    while IFS= read -r r; do
+      [ -n "$r" ] || continue
+      claimed=0
+      for want in "$@"; do [ "$want" = "$r" ] && claimed=1; done
+      if [ "$claimed" = 0 ] && grep -qxF -- "$r" <<<"$base"; then claimed=1; fi
+      if [ "$claimed" = 0 ]; then
+        echo "    BAD: case $r went red and neither the $m line nor the baseline claims it - name it on the $m line, or record '$m $r' in tool/mutant_red_baseline.txt"
+        rc=1
+      fi
+    done <<<"$red_names"
+    # (d) a baseline entry that has stopped reddening. This is the half that makes the file a ratchet:
+    # an entry that no longer reproduces is deleted in the change that removed the red, so the list
+    # cannot become a record of what used to be true.
+    while IFS= read -r r; do
+      [ -n "$r" ] || continue
+      if ! grep -qxF -- "$r" <<<"$red_names"; then
+        echo "    BAD: baseline entry '$m $r' no longer reddens - delete it; an entry that cannot be reproduced records what used to be true, not what is"
+        rc=1
+      fi
+    done <<<"$base"
   }
-  mutate no_security l
+  mutate no_security h i l
   mutate no_carry carry1 carry2 carry3 carry4 carry5 carry6 carry7
   mutate carry_ancestor_always ce3 ce4 ce5
-  mutate no_lane_registry z4
-  mutate naive_lane_registry zdb
-  mutate no_sticky_hold d
-  mutate no_money_paths a
+  mutate no_lane_registry z4 zpg4
+  mutate naive_lane_registry zal2 zal4 zdb
+  mutate no_sticky_hold d g t v w zal6 zpb zpe zpf zpf2
+  mutate no_money_paths a carry5 h i j l q rr1 rr5 rr6 z z2 z3 zal zh zp1 zp2 zpa zq zr
   mutate no_rule_file_money rr1 rr5 rr6
   # one_run_per_context restores the old reader: one run per name, newest completed_at, no count. cr1
   # and cr3 are the cases that can only pass when every run is read; cr2 and cr4 stay green either way,
@@ -2012,52 +2082,58 @@ mutations() {
   mutate no_rpc_rule n
   mutate no_staleness u
   mutate no_master_revert u2 u3 u4 u5
-  mutate swallow_revert_read_failure v3 v4 v6
-  mutate first_parent_blind v13
+  mutate swallow_revert_read_failure ucap4 v10 v11 v12 v16 v17 v3 v4 v6
+  mutate first_parent_blind v13 v14 v16 v17
   mutate no_revert_retry v9
-  mutate no_revert_cap v10
-  mutate merge_parents_blind v5 v14 v18
+  mutate no_revert_cap ucap4 v10
+  mutate merge_parents_blind v14 v18 v5
   mutate merge_absent_skips_parents v18
-  mutate merge_always_revert v15
+  mutate merge_always_revert v15 v17 v19
   mutate retry_server_errors v11
-  mutate raw_producer_compare zd zf
-  mutate producer_from_any_head zg
-  mutate strict_head zi zj zk zm
-  mutate normed_hold_lane zl
-  mutate no_cr_strip zn znb zpf3
+  mutate raw_producer_compare zd zf zob zph
+  mutate producer_from_any_head f zg
+  mutate strict_head zi zj zk zm zpf3
+  mutate normed_hold_lane zal5 zl
+  mutate no_cr_strip zn znb zo zpf3
   # zo is NOT on this line, and it cannot be: it asserts only the exit code, and the gate derives its
   # lane set from field_of(), which trims the CR itself - so no mutant of canon_set can change zo's
   # outcome. Measured 2026-12-21 at 9ed01109 with zo's expectation replaced by the literal "ci lane":
   # the child still printed "PASS  zo ... (exit 0)" under no_cr_producer_strip. zob is the case that
   # holds the strip, because it asserts canon_set's own output rather than asking the gate. zo's own
   # subject - a CRLF PRODUCED BY must not read as two lanes - is therefore asserted by nothing yet.
+  # zo IS named on the no_cr_strip line above, because the sweep measured it red there, and the third
+  # condition leaves no room to say otherwise: a red is named on its line or recorded in the baseline,
+  # and baselining a red that reproduces is the record this file exists to avoid. What that line
+  # claims is the red set, not zo's subject: zo reddens under no_cr_strip on the APPROVED BY half -
+  # the security lane's GO keeps its CR and the gate refuses - so naming it there does not make zo's
+  # own subject held, and nobody should read it as though it did.
   mutate no_cr_producer_strip zob
   # The rules the registry work added on 2026-12-10: an approver must be a registered lane, the
   # producer and the approver are keyed the same way, and the workflow that runs the gate is
   # anchored to the base commit.
   mutate no_approver_registry zp zs
-  mutate no_lane_canon_fold zr
-  mutate no_lane_alias zal zal2 zal4 zal5
-  mutate no_producer_canon zq
-  mutate no_union_subtract zp1 zp2
-  mutate composite_approver zp5
-  mutate no_missing_producer zp8
+  mutate no_lane_canon_fold zal zal2 zal3 zal4 zal5 zp7 zp9 zr
+  mutate no_lane_alias zal zal2 zal3 zal4 zal5
+  mutate no_producer_canon zh zp1 zp2 zp9 zpa zq zr
+  mutate no_union_subtract zh zp1 zp2 zp9 zpa
+  mutate composite_approver zp5 zp7
+  mutate no_missing_producer zp8 zph
   mutate no_disagreement_refusal zp9
   mutate no_supersede zpd
   mutate global_supersede zpc
   mutate prefix_hold_lane zpf
   mutate no_headless_nogo zpg
   mutate order_by_created zpg3
-  mutate producer_any_registered zpg4
+  mutate producer_any_registered zpf3 zpg4
   mutate hold_raw_reader zpf2 zpf3
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
-  mutate no_harness_required zctx6
+  mutate no_harness_required zctx2 zctx6 zctx7
   mutate harness_always_required zctx7
   mutate baseline_ignored zctx2
   mutate baseline_missing_ok zctx4
   mutate self_written_required zctx1
-  mutate no_anchoring zab zac zad zae zaf zag
+  mutate no_anchoring zab zac zad zae zaf zag zah
   mutate verdict_field_order zfo
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc

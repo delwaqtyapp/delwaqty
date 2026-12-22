@@ -112,6 +112,15 @@ BEGIN
   SELECT count(*) INTO v_n FROM auth.users WHERE id IN ('12340000-0000-4000-8000-000000000001',
     '12340000-0000-4000-8000-000000000002','12340000-0000-4000-8000-000000000004');
   IF v_n > 0 THEN v_dirty := v_dirty || 'auth.users '; END IF;
+  -- The switches are the leftover this file can leave that no row-level cleanup can find. They are
+  -- checked here and named, not folded into the row list, because "insurance_enabled is on" is a
+  -- different instruction to the person reading the red than "merchants has a fixture row".
+  SELECT count(*) INTO v_n FROM public.insurance_settings
+   WHERE id = 1 AND (insurance_enabled OR merchant_insurance_enabled);
+  IF v_n > 0 THEN
+    RAISE EXCEPTION 'DIRTY1234RACE: the insurance switches are ON (insurance_settings id = 1 has insurance_enabled and/or merchant_insurance_enabled true), and 749 ships both OFF. A previous run of this file left them on - it turns them on to make the settle reachable and restores them at the end, so a crash between those two points leaves this behind. Nothing was inserted. Restore the switches (UPDATE public.insurance_settings SET insurance_enabled = false, merchant_insurance_enabled = false WHERE id = 1) or reset the database, then run again. This refusal is about this file''s leftovers, not about a defect in the file that is running.';
+  END IF;
+
   IF v_dirty <> '' THEN
     RAISE EXCEPTION 'DIRTY1234RACE: fixtures from an earlier run are still present in: %. A run on this database would measure the previous run''s balances, so nothing was inserted. The cleanup at the end of this file is the remedy; run it and run again.', btrim(v_dirty);
   END IF;

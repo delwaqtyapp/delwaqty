@@ -68,7 +68,10 @@ class _DriverAuth extends AuthStateNotifier {
   );
 }
 
-DeliveryOrder _order({String status = 'accepted'}) => DeliveryOrder(
+DeliveryOrder _order({
+  String status = 'accepted',
+  double fare = 87.5,
+}) => DeliveryOrder(
   id: _rideId,
   serviceType: 'delivery',
   merchantName: 'مطعم البركة',
@@ -83,7 +86,7 @@ DeliveryOrder _order({String status = 'accepted'}) => DeliveryOrder(
   dropoffAddress: '١٢ شارع العقاد، عمارة ٧، الدور الثالث، مدينة نصر، القاهرة',
   dropoffNotes: 'الجرس مش شغال، كلمني لما توصل',
   status: status,
-  fare: 87.5,
+  fare: fare,
   deliveryFee: 25.0,
   distance: 6.4,
   estimatedMinutes: 24,
@@ -93,7 +96,12 @@ DeliveryOrder _order({String status = 'accepted'}) => DeliveryOrder(
   createdAt: DateTime(2026, 12, 10, 9, 30),
 );
 
-List<Override> _overrides({String status = 'accepted', bool cash = false}) =>
+List<Override> _overrides({
+  String status = 'accepted',
+  bool cash = false,
+  double fare = 87.5,
+  double cashAmount = 187.5,
+}) =>
     <Override>[
       authStateProvider.overrideWith(_DriverAuth.new),
       driverProfileProvider(_userId).overrideWith(
@@ -111,18 +119,18 @@ List<Override> _overrides({String status = 'accepted', bool cash = false}) =>
         ),
       ),
       deliveryOrderByIdProvider(_rideId)
-          .overrideWith((_) async => _order(status: status)),
+          .overrideWith((_) async => _order(status: status, fare: fare)),
       driverLivePositionProvider(_driverId).overrideWith((_) => null),
       cashCollectionStateProvider(_rideId).overrideWith(
         (_) async => cash
-            ? const CashCollectionState(
+            ? CashCollectionState(
                 rideId: _rideId,
                 orderId: 'order-1',
-                rideStatus: 'picked_up',
+                rideStatus: status,
                 paymentMethod: 'cash',
                 paymentStatus: 'pending',
                 collected: false,
-                amount: 187.5,
+                amount: cashAmount,
               )
             : null,
       ),
@@ -153,6 +161,9 @@ Future<void> _case(
   String status = 'accepted',
   bool cash = false,
   bool scrollToEnd = false,
+  bool checkMoneyPair = false,
+  double fare = 87.5,
+  double cashAmount = 187.5,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -160,7 +171,12 @@ Future<void> _case(
 
   await tester.pumpWidget(
     ProviderScope(
-      overrides: _overrides(status: status, cash: cash),
+      overrides: _overrides(
+        status: status,
+        cash: cash,
+        fare: fare,
+        cashAmount: cashAmount,
+      ),
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
@@ -185,6 +201,26 @@ Future<void> _case(
     await tester.pump(const Duration(milliseconds: 200));
   }
   await tester.pump(const Duration(seconds: 1));
+
+  if (checkMoneyPair) {
+    final fareAmount = find.byKey(const ValueKey('deliveryFareAmount'));
+    await tester.scrollUntilVisible(
+      fareAmount,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(tester.widget<Text>(fareAmount).data, '42.50\u00A0ج.م');
+
+    final cashAmountText = find.byKey(const ValueKey('cashCollectionAmount'));
+    await tester.scrollUntilVisible(
+      cashAmountText,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(tester.widget<Text>(cashAmountText).data, '42.50\u00A0ج.م');
+    expect(find.textContaining('EGP'), findsNothing);
+    expect(tester.takeException(), isNull);
+  }
 
   double scrolled = 0;
   if (scrollToEnd) {
@@ -238,7 +274,7 @@ Future<void> _case(
       greaterThan(0),
       reason: 'the scroll did not move at $size @${scale}x',
     );
-  } else {
+  } else if (!checkMoneyPair) {
     expect(
       call.found,
       isTrue,
@@ -325,6 +361,22 @@ void main() {
       size: const Size(390, 844),
       scale: 1.0,
       status: 'inTrip',
+    );
+  });
+
+  testWidgets('fare details and cash card share the EGP display format', (
+    tester,
+  ) async {
+    await _case(
+      tester,
+      'captain_delivery_money_pair_ar',
+      size: const Size(390, 1200),
+      scale: 1.0,
+      status: 'completed',
+      cash: true,
+      checkMoneyPair: true,
+      fare: 42.5,
+      cashAmount: 42.5,
     );
   });
 

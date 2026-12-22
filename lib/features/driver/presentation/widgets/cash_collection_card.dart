@@ -30,9 +30,10 @@ class CashCollectionCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final currency = state.currency == 'EGP' ? l10n.egp : state.currency;
     final amount = state.amount == null
         ? null
-        : '${formatMoney(state.amount)} ${state.currency}';
+        : l10n.amountWithCurrency(formatMoney(state.amount), currency);
 
     return Card(
       key: const ValueKey('cashCollectionCard'),
@@ -95,6 +96,7 @@ class CashCollectionCard extends StatelessWidget {
                       if (amount != null)
                         Text(
                           amount,
+                          key: const ValueKey('cashCollectionAmount'),
                           style: theme.textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.bold,
                             color: cs.primary,

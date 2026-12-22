@@ -353,7 +353,7 @@ class _DriverDeliveryDetailPageState
 
   // Stacked label-above-value: the fixed 120px label column squeezed
   // long addresses into narrow fragments at large text scales.
-  Widget _row(String label, String value) => Padding(
+  Widget _row(String label, String value, {Key? valueKey}) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -366,7 +366,7 @@ class _DriverDeliveryDetailPageState
           ),
         ),
         const SizedBox(height: 2),
-        Text(value),
+        Text(value, key: valueKey),
       ],
     ),
   );
@@ -625,6 +625,7 @@ class _DriverDeliveryDetailPageState
                                     ? l10n.egp
                                     : order.currency,
                               ),
+                              valueKey: const ValueKey('deliveryFareAmount'),
                             ),
                           if (order.distance != null)
                             _row(

@@ -1,10 +1,10 @@
--- Rollback for 1303: put the four function bodies back and drop the
+-- Rollback for 1414: put the four function bodies back and drop the
 -- four-argument promotion RPC.
 --
 -- This restores three known holes on purpose - an unassigned admin is global
 -- again, a promotion can mint one, and admin_assign_region_by_id writes the
 -- assignment table itself with `is_admin()` as its only guard - because a
--- rollback's job is the pre-state, not the desired state. Re-applying 1303 is
+-- rollback's job is the pre-state, not the desired state. Re-applying 1414 is
 -- the way back.
 --
 -- Pre-state, per body:
@@ -12,7 +12,7 @@
 --                           branch that returns TRUE
 --   _admin_exec_region      baseline 1116 + 658, self-target refused for
 --                           everyone. The 658 ADMIN_REGION_ASSIGN guard is
---                           part of the pre-state: it was working before 1303,
+--                           part of the pre-state: it was working before 1414,
 --                           and a rollback that rewrote the body from the bare
 --                           baseline would wipe it, so the restored body
 --                           re-states the line in 658's own place, first.
@@ -306,7 +306,7 @@ BEGIN
 END;
 $x$;
   IF regexp_replace(v_body, '\s+', ' ', 'g') IS DISTINCT FROM regexp_replace(v_expect, '\s+', ' ', 'g') THEN
-    RAISE EXCEPTION 'ROLLBACK_1303_WRONG_BODY: assign_admin_role is not 385:9-63. It reads: %', v_body;
+    RAISE EXCEPTION 'ROLLBACK_1414_WRONG_BODY: assign_admin_role is not 385:9-63. It reads: %', v_body;
   END IF;
 END
 $post_assign$;
@@ -322,10 +322,10 @@ $post_assign$;
 -- It goes back in place, for the same reason the forward file does not re-emit
 -- 554's text: the live body also carries 603 H6's region scoping of the grant
 -- block, and writing 554's text here would roll 603 back as a side effect of
--- rolling 1303 back. A rollback that quietly drops a control that predates the
+-- rolling 1414 back. A rollback that quietly drops a control that predates the
 -- file it is undoing is worse than no rollback. So this replaces the one call
 -- and refuses if the scoping is not there before or after.
-DO $r1303_named_call$
+DO $r1414_named_call$
 DECLARE
   v_oid oid := to_regprocedure('public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])');
   v_def text;
@@ -333,18 +333,18 @@ DECLARE
   v_before text;
 BEGIN
   IF v_oid IS NULL THEN
-    RAISE EXCEPTION 'ROLLBACK_1303: _legacy_admin_promote_and_configure_member is missing';
+    RAISE EXCEPTION 'ROLLBACK_1414: _legacy_admin_promote_and_configure_member is missing';
   END IF;
   v_def := pg_get_functiondef(v_oid);
   v_clean := regexp_replace(regexp_replace(v_def, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
 
   IF position('region_id IS NOT DISTINCT FROM p_region_id' in v_clean) = 0
      OR position('granted_by, region_id' in v_clean) = 0 THEN
-    RAISE EXCEPTION 'ROLLBACK_1303: the live promote body does not carry 603 H6''s region scoping, so rewriting it would carry the loss forward: %', left(v_clean, 400);
+    RAISE EXCEPTION 'ROLLBACK_1414: the live promote body does not carry 603 H6''s region scoping, so rewriting it would carry the loss forward: %', left(v_clean, 400);
   END IF;
 
   IF position('p_region_id => p_region_id' in v_clean) = 0 THEN
-    RAISE NOTICE 'ROLLBACK_1303: the promote body already calls the three-argument form';
+    RAISE NOTICE 'ROLLBACK_1414: the promote body already calls the three-argument form';
     RETURN;
   END IF;
 
@@ -353,7 +353,7 @@ BEGIN
     'public\.assign_admin_role\(\s*p_email\s*=>[^)]*\)',
     'public.assign_admin_role(p_member_id::text, p_role, ''Configured from Member Operations Center'')');
   IF v_def = v_before THEN
-    RAISE EXCEPTION 'ROLLBACK_1303: the named assign_admin_role call was not found in the promote body';
+    RAISE EXCEPTION 'ROLLBACK_1414: the named assign_admin_role call was not found in the promote body';
   END IF;
 
   EXECUTE v_def;
@@ -361,10 +361,10 @@ BEGIN
   v_def := pg_get_functiondef(v_oid);
   v_clean := regexp_replace(regexp_replace(v_def, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
   IF position('region_id IS NOT DISTINCT FROM p_region_id' in v_clean) = 0 THEN
-    RAISE EXCEPTION 'ROLLBACK_1303: 603 H6''s region scoping is gone from the promote body after the rollback';
+    RAISE EXCEPTION 'ROLLBACK_1414: 603 H6''s region scoping is gone from the promote body after the rollback';
   END IF;
 END
-$r1303_named_call$;
+$r1414_named_call$;
 REVOKE ALL ON FUNCTION public._legacy_admin_promote_and_configure_member(uuid, text, uuid, text[]) FROM PUBLIC, anon, authenticated;
 
 DO $post$
@@ -373,21 +373,21 @@ DECLARE
 BEGIN
   v_def := pg_get_functiondef('public._admin_exec_region(uuid,uuid,uuid,text)'::regprocedure);
   IF position('/* 658 */' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 rollback postcheck: _admin_exec_region lost the 658 ADMIN_REGION_ASSIGN guard in the restore';
+    RAISE EXCEPTION '1414 rollback postcheck: _admin_exec_region lost the 658 ADMIN_REGION_ASSIGN guard in the restore';
   END IF;
   IF position('_exec_requires_grant' in v_def) = 0
      OR position('ADMIN_REGION_ASSIGN' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 rollback postcheck: _admin_exec_region does not require the ADMIN_REGION_ASSIGN code for the target region';
+    RAISE EXCEPTION '1414 rollback postcheck: _admin_exec_region does not require the ADMIN_REGION_ASSIGN code for the target region';
   END IF;
 
   v_def := pg_get_functiondef('public._region_in_scope(uuid,uuid)'::regprocedure);
   IF position('u.role = ''admin''' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 rollback postcheck: _region_in_scope did not get its unassigned-admin branch back';
+    RAISE EXCEPTION '1414 rollback postcheck: _region_in_scope did not get its unassigned-admin branch back';
   END IF;
 
   v_def := pg_get_functiondef('public.admin_assign_region_by_id(text,uuid,text)'::regprocedure);
   IF position('INSERT INTO public.admin_region_assignments' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 rollback postcheck: admin_assign_region_by_id did not get its direct insert back';
+    RAISE EXCEPTION '1414 rollback postcheck: admin_assign_region_by_id did not get its direct insert back';
   END IF;
 
   v_def := pg_get_functiondef('public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])'::regprocedure);
@@ -396,17 +396,17 @@ BEGIN
   -- whose comment still quotes it.
   v_def := regexp_replace(regexp_replace(v_def, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
   IF position('assign_admin_role(p_member_id::text, p_role, ''Configured from Member Operations Center'')' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 rollback postcheck: _legacy_admin_promote_and_configure_member did not get its positional three-argument call back, so the promotion RPC now calls a signature this rollback dropped';
+    RAISE EXCEPTION '1414 rollback postcheck: _legacy_admin_promote_and_configure_member did not get its positional three-argument call back, so the promotion RPC now calls a signature this rollback dropped';
   END IF;
   IF position('assign_admin_role(p_member_id::text, p_role, p_region_id,' in v_def) > 0 THEN
-    RAISE EXCEPTION '1303 rollback postcheck: _legacy_admin_promote_and_configure_member still calls the four-argument assign_admin_role';
+    RAISE EXCEPTION '1414 rollback postcheck: _legacy_admin_promote_and_configure_member still calls the four-argument assign_admin_role';
   END IF;
 
   IF to_regprocedure('public.assign_admin_role(text,text,text)') IS NULL THEN
-    RAISE EXCEPTION '1303 rollback postcheck: the three-argument assign_admin_role was not restored';
+    RAISE EXCEPTION '1414 rollback postcheck: the three-argument assign_admin_role was not restored';
   END IF;
   IF to_regprocedure('public.assign_admin_role(text,text,uuid,text)') IS NOT NULL THEN
-    RAISE EXCEPTION '1303 rollback postcheck: the four-argument assign_admin_role is still present';
+    RAISE EXCEPTION '1414 rollback postcheck: the four-argument assign_admin_role is still present';
   END IF;
 END
 $post$;

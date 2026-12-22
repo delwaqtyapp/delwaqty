@@ -1,11 +1,11 @@
--- 1303, the promotion RPC's own caller, and the region grant guard: asserted through
+-- 1414, the promotion RPC's own caller, and the region grant guard: asserted through
 -- the functions the app actually calls.
 --
 -- Two things this file exists to prove, both behavioural rather than textual:
 --
 --   1. `admin_promote_and_configure_member` still resolves. Its wrapper delegates to
 --      `_legacy_admin_promote_and_configure_member`, which used to call the
---      three-argument `assign_admin_role` positionally; 1303 drops that signature, so
+--      three-argument `assign_admin_role` positionally; 1414 drops that signature, so
 --      before the fix the RPC raised 42883 (undefined_function) the first time anyone
 --      promoted through the member operations centre. The distinguishing signal is the
 --      SQLSTATE: after the fix the create branch answers 22023 (REGION_REQUIRED) when
@@ -14,7 +14,7 @@
 --
 --   2. A supervisor who holds ADMIN_REGION_ASSIGN for one region cannot assign in
 --      another through `admin_assign_region_by_id`, and can assign inside the region
---      the code covers. This is 658's guard surviving 1303's rewrite of
+--      the code covers. This is 658's guard surviving 1414's rewrite of
 --      `_admin_exec_region`; the catalog check in the probe proves the line is there,
 --      and this proves it refuses.
 --
@@ -24,7 +24,7 @@ BEGIN;
 
 SELECT plan(7);
 
-CREATE TEMP TABLE zz1303p ON COMMIT DROP AS
+CREATE TEMP TABLE zz1414p ON COMMIT DROP AS
 SELECT gen_random_uuid() AS owner, gen_random_uuid() AS admin_c,
        gen_random_uuid() AS admin_3, gen_random_uuid() AS member,
        gen_random_uuid() AS region_c, gen_random_uuid() AS region_d,
@@ -33,44 +33,44 @@ SELECT gen_random_uuid() AS owner, gen_random_uuid() AS admin_c,
 -- Fixture. handle_new_user writes the public.users rows on the auth.users insert, so
 -- the roles are set with UPDATE; no authenticated role is assumed until the calls.
 INSERT INTO auth.users(id, email)
-SELECT owner, owner::text || '@zz1303p.invalid' FROM zz1303p
-UNION ALL SELECT admin_c, admin_c::text || '@zz1303p.invalid' FROM zz1303p
-UNION ALL SELECT admin_3, admin_3::text || '@zz1303p.invalid' FROM zz1303p
-UNION ALL SELECT member, member::text || '@zz1303p.invalid' FROM zz1303p;
+SELECT owner, owner::text || '@zz1414p.invalid' FROM zz1414p
+UNION ALL SELECT admin_c, admin_c::text || '@zz1414p.invalid' FROM zz1414p
+UNION ALL SELECT admin_3, admin_3::text || '@zz1414p.invalid' FROM zz1414p
+UNION ALL SELECT member, member::text || '@zz1414p.invalid' FROM zz1414p;
 
 INSERT INTO public.users(id, email, role)
   SELECT id, email, 'customer' FROM auth.users
-   WHERE id IN (SELECT owner FROM zz1303p UNION ALL SELECT admin_c FROM zz1303p
-                UNION ALL SELECT admin_3 FROM zz1303p UNION ALL SELECT member FROM zz1303p)
+   WHERE id IN (SELECT owner FROM zz1414p UNION ALL SELECT admin_c FROM zz1414p
+                UNION ALL SELECT admin_3 FROM zz1414p UNION ALL SELECT member FROM zz1414p)
   ON CONFLICT (id) DO NOTHING;
-UPDATE public.users SET role = 'owner' WHERE id = (SELECT owner FROM zz1303p);
+UPDATE public.users SET role = 'owner' WHERE id = (SELECT owner FROM zz1414p);
 UPDATE public.users SET role = 'admin'
- WHERE id IN (SELECT admin_c FROM zz1303p UNION ALL SELECT admin_3 FROM zz1303p);
+ WHERE id IN (SELECT admin_c FROM zz1414p UNION ALL SELECT admin_3 FROM zz1414p);
 
 INSERT INTO public.regions(id, code, type, name_ar, name_en, parent_region_id)
-SELECT region_c, 'zz1303p-c', 'country', 'zz1303p C', 'zz1303p C', NULL FROM zz1303p
+SELECT region_c, 'zz1414p-c', 'country', 'zz1414p C', 'zz1414p C', NULL FROM zz1414p
 UNION ALL
-SELECT region_d, 'zz1303p-d', 'governorate', 'zz1303p D', 'zz1303p D', region_c FROM zz1303p
+SELECT region_d, 'zz1414p-d', 'governorate', 'zz1414p D', 'zz1414p D', region_c FROM zz1414p
 UNION ALL
-SELECT region_e, 'zz1303p-e', 'governorate', 'zz1303p E', 'zz1303p E', region_c FROM zz1303p;
+SELECT region_e, 'zz1414p-e', 'governorate', 'zz1414p E', 'zz1414p E', region_c FROM zz1414p;
 
 -- admin_c runs C and its descendants; admin_3 sits under admin_c with no assignment of
 -- its own; the member is a plain customer about to be promoted.
 INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
-SELECT admin_c, owner, true, owner FROM zz1303p
+SELECT admin_c, owner, true, owner FROM zz1414p
 UNION ALL
-SELECT admin_3, admin_c, true, owner FROM zz1303p;
+SELECT admin_3, admin_c, true, owner FROM zz1414p;
 
 INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
-SELECT admin_c, region_c, 'descendants', owner FROM zz1303p;
+SELECT admin_c, region_c, 'descendants', owner FROM zz1414p;
 
 -- ADMIN_CREATE unscoped satisfies the executor's create check so the region rule is
 -- what the promotion cases measure; ADMIN_REGION_ASSIGN for D only is the grant the
 -- assignment cases measure.
 INSERT INTO public.admin_permission_grants(admin_id, permission, granted_by, region_id)
-SELECT admin_c, 'ADMIN_CREATE', owner, NULL FROM zz1303p
+SELECT admin_c, 'ADMIN_CREATE', owner, NULL FROM zz1414p
 UNION ALL
-SELECT admin_c, 'ADMIN_REGION_ASSIGN', owner, region_d FROM zz1303p;
+SELECT admin_c, 'ADMIN_REGION_ASSIGN', owner, region_d FROM zz1414p;
 
 -- ── 1. one signature, and it is the four-argument one ────────────────────────
 SELECT ok(to_regprocedure('public.assign_admin_role(text,text,text)') IS NULL,
@@ -82,18 +82,18 @@ SELECT ok(to_regprocedure('public.assign_admin_role(text,text,uuid,text)') IS NO
 -- Cases 2 and 3 go through admin_promote_and_configure_member, which 534 made
 -- owner-only, so the claim here is the owner's. Case 4 goes back to admin_c for
 -- the grant guard, which is the country-admin door.
-SELECT set_config('request.jwt.claim.sub', current_setting('zz1303p.owner'), true);
+SELECT set_config('request.jwt.claim.sub', current_setting('zz1414p.owner'), true);
 
 SELECT throws_ok(
   format('SELECT public.admin_promote_and_configure_member(%L::uuid, %L, NULL::uuid, NULL::text[])',
-         current_setting('zz1303p.member')::uuid, 'admin'),
+         current_setting('zz1414p.member')::uuid, 'admin'),
   '22023', NULL,
   'a promotion through the member operations RPC with no branch answers REGION_REQUIRED, not undefined_function: the call resolved to the four-argument form');
 
 -- ── 3. the same call with a branch in the caller''s scope promotes and assigns ─
 SELECT lives_ok(
   format('SELECT public.admin_promote_and_configure_member(%L::uuid, %L, %L::uuid, NULL::text[])',
-         current_setting('zz1303p.member')::uuid, 'admin', current_setting('zz1303p.region_d')::uuid),
+         current_setting('zz1414p.member')::uuid, 'admin', current_setting('zz1414p.region_d')::uuid),
   'the same RPC promotes the member when the caller supplies a branch inside their scope');
 
 -- the assertion reads the tree as the fixture session: RLS hides these rows
@@ -101,22 +101,22 @@ SELECT lives_ok(
 SELECT set_config('role', 'none', true);
 SELECT ok(
   EXISTS (SELECT 1 FROM public.admin_region_assignments a
-           WHERE a.admin_id = current_setting('zz1303p.member')::uuid
-             AND a.region_id = current_setting('zz1303p.region_d')::uuid),
+           WHERE a.admin_id = current_setting('zz1414p.member')::uuid
+             AND a.region_id = current_setting('zz1414p.region_d')::uuid),
   'the promoted admin carries the branch the promotion was given');
 SELECT set_config('role', 'authenticated', true);
-SELECT set_config('request.jwt.claim.sub', current_setting('zz1303p.admin_c'), true);
+SELECT set_config('request.jwt.claim.sub', current_setting('zz1414p.admin_c'), true);
 
 -- ── 4. the 658 grant guard still refuses the uncovered region, and only it ───
 SELECT throws_ok(
   format('SELECT public.admin_assign_region_by_id(%L, %L::uuid)',
-         current_setting('zz1303p.admin_3'), current_setting('zz1303p.region_e')::uuid),
+         current_setting('zz1414p.admin_3'), current_setting('zz1414p.region_e')::uuid),
   '42501', NULL,
-  'a supervisor holding ADMIN_REGION_ASSIGN for D cannot assign in E after 1303');
+  'a supervisor holding ADMIN_REGION_ASSIGN for D cannot assign in E after 1414');
 
 SELECT lives_ok(
   format('SELECT public.admin_assign_region_by_id(%L, %L::uuid)',
-         current_setting('zz1303p.admin_3'), current_setting('zz1303p.region_d')::uuid),
+         current_setting('zz1414p.admin_3'), current_setting('zz1414p.region_d')::uuid),
   'the same supervisor can assign inside the region their code covers');
 
 SELECT * FROM finish();

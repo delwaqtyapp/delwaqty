@@ -149,7 +149,7 @@ BEGIN
 
   -- ─── E. promoting a suspended member confers no authority ──────────────
   PERFORM set_config('role','authenticated',true);
-  -- 1303 refuses a promotion to admin without a branch (REGION_REQUIRED), so the
+  -- 1414 refuses a promotion to admin without a branch (REGION_REQUIRED), so the
   -- setup now names the same region the manual row below uses.
   v_res := public.admin_promote_and_configure_member(
              sus2, 'admin', '00000000-0000-0000-0000-000000000101'::uuid,
@@ -159,7 +159,7 @@ BEGIN
   PERFORM set_config('role','none',true);
 
   -- the region row the promote path writes for sus2; ON CONFLICT DO NOTHING
-  -- because 1303's promote writes it itself, so the only thing standing between
+  -- because 1414's promote writes it itself, so the only thing standing between
   -- sus2 and a permission is 675 either way
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
     VALUES (sus2, '00000000-0000-0000-0000-000000000101'::uuid, 'descendants', own)

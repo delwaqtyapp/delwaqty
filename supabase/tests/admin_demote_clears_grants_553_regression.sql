@@ -43,7 +43,7 @@ BEGIN
     (s,o,true,o),(t,s,true,o),(t2,s,true,o),(t3,s,true,o),(t4,s,true,o);
   INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES
     (t,'MEMBER_VIEW',o),(t,'ORDERS_VIEW',o),(t3,'VERIFICATION_GRANT',o),(t4,'USERS_VIEW',o);
-  -- 1303: a promotion to admin now needs the branch the admin will run, so the
+  -- 1414: a promotion to admin now needs the branch the admin will run, so the
   -- re-promotion in case 3 supplies one and the fixture has to provide it.
   INSERT INTO public.regions(id, code, type, name_ar, name_en)
     VALUES ('00000000-0000-4000-8000-0000000f5531', 'zz553-r', 'governorate', 'zz553', 'zz553');

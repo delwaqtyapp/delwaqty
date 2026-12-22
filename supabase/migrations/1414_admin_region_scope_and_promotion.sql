@@ -1,4 +1,4 @@
--- 1303: an admin with no region assignment runs nothing, promotion requires a
+-- 1414: an admin with no region assignment runs nothing, promotion requires a
 -- region, and the two region-assignment RPCs stop being a second door.
 --
 -- WHY, in the order the defects were found.
@@ -101,7 +101,7 @@
 -- was measured at two admins on 2026-12-10; a count above zero is a deployment
 -- note, not an error.
 --
--- Rollback: supabase/rollback/1303_admin_region_scope_and_promotion_rollback.sql
+-- Rollback: supabase/rollback/1414_admin_region_scope_and_promotion_rollback.sql
 -- Security reviewer GO is required before this is applied to prod.
 
 -- ── Pre-image gate ───────────────────────────────────────────────────────────
@@ -149,13 +149,13 @@ BEGIN
   -- The pre-image is 358's body, not the baseline's, and that is the whole of why
   -- this file aborted at 480/481 in the chain on 2026-12-20: 358 rewrote
   -- _region_in_scope after the baseline, deleting the unassigned-admin fallback
-  -- and adding a NULL guard, and 1303 compared against the baseline text.
+  -- and adding a NULL guard, and 1414 compared against the baseline text.
   --
   -- Taken from the chain, not from an expectation: 358 is the last definition
   -- before this file, so applying the chain's own files in order in a real
   -- Postgres and reading prosrc at this point returns exactly the text below.
   -- That also settles what section 1 is for - 358 already makes an admin with no
-  -- assignment match nothing, so 1303 pins the text instead of rewriting it.
+  -- assignment match nothing, so 1414 pins the text instead of rewriting it.
   IF regexp_replace(v_body, '\s+', ' ', 'g')
      IS DISTINCT FROM regexp_replace($x$
 BEGIN
@@ -221,11 +221,11 @@ BEGIN
                        'scope', p_scope));
 END;
 $x$, '\s+', ' ', 'g') THEN
-    v_missing := v_missing || format('_admin_exec_region is not the body 1303 rewrites (000_baseline.sql:1116 + 658); it reads: %s', left(v_body, 400));
+    v_missing := v_missing || format('_admin_exec_region is not the body 1414 rewrites (000_baseline.sql:1116 + 658); it reads: %s', left(v_body, 400));
   END IF;
 
   IF array_length(v_missing, 1) IS NOT NULL THEN
-    RAISE EXCEPTION '1303 abort: %', array_to_string(v_missing, '; ');
+    RAISE EXCEPTION '1414 abort: %', array_to_string(v_missing, '; ');
   END IF;
 END
 $gate$;
@@ -330,7 +330,7 @@ BEGIN
     IF v_in_tree THEN
       PERFORM public._admin_exec_role(auth.uid(), v_uid, 'admin', COALESCE(p_reason, 'Role updated'));
     ELSE
-      -- 1303: a new admin must be given the branch it will run. The two checks
+      -- 1414: a new admin must be given the branch it will run. The two checks
       -- below are the visible ones; the binding ones are inside
       -- _admin_exec_create (explicit ADMIN_CREATE grant, appointment strictly
       -- one level below the appointer, region containment). Named here so the
@@ -386,7 +386,7 @@ DECLARE
   v_admin_id uuid;
   v_region_name text;
 BEGIN
-  -- 1303: the guard now reads the region, not only the caller. The INSERT below
+  -- 1414: the guard now reads the region, not only the caller. The INSERT below
   -- is gone: _admin_exec_region refuses a self-target unless the caller is the
   -- owner, requires supervisor-or-owner, re-checks containment and writes the
   -- audit row this function never wrote.
@@ -502,7 +502,7 @@ $function$;
 -- gated on `_is_country_admin_uid`, which would have swapped 534's owner-only
 -- check for a country-admin one and dropped the delegation - promotion widened
 -- from the owner to any country admin. Section 5 does the part that was right:
--- it moves the call to named arguments, in the body 1303 breaks, and leaves the
+-- it moves the call to named arguments, in the body 1414 breaks, and leaves the
 -- wrapper's gate alone.
 
 -- ── 5a. The comment stripper, as a function ──────────────────────────────
@@ -531,7 +531,7 @@ AS $strip$
 $strip$;
 REVOKE ALL ON FUNCTION public._strip_sql_comments(text) FROM PUBLIC, anon, authenticated;
 
-DO $m1303_named_call$
+DO $m1414_named_call$
 DECLARE
   v_oid oid := to_regprocedure('public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])');
   v_def text;
@@ -543,13 +543,13 @@ DECLARE
                       || '                                   p_reason    => ''Configured from Member Operations Center'')';
 BEGIN
   IF v_oid IS NULL THEN
-    RAISE EXCEPTION '1303 abort: _legacy_admin_promote_and_configure_member(uuid,text,uuid,text[]) is missing';
+    RAISE EXCEPTION '1414 abort: _legacy_admin_promote_and_configure_member(uuid,text,uuid,text[]) is missing';
   END IF;
   v_def := pg_get_functiondef(v_oid);
 
   -- A re-run finds the named call and stops.
   IF position('p_region_id => p_region_id' in v_def) > 0 THEN
-    RAISE NOTICE '1303: the promote body already carries the named call';
+    RAISE NOTICE '1414: the promote body already carries the named call';
     RETURN;
   END IF;
 
@@ -558,10 +558,10 @@ BEGIN
   v_clean := regexp_replace(public._strip_sql_comments(v_def), '\s+', ' ', 'g');
   IF position('region_id IS NOT DISTINCT FROM p_region_id' in v_clean) = 0
      OR position('granted_by, region_id' in v_clean) = 0 THEN
-    RAISE EXCEPTION '1303 abort: the live promote body does not carry 603 H6''s region scoping, so patching it would carry the wrong text forward: %', left(v_clean, 400);
+    RAISE EXCEPTION '1414 abort: the live promote body does not carry 603 H6''s region scoping, so patching it would carry the wrong text forward: %', left(v_clean, 400);
   END IF;
   IF (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old) <> 1 THEN
-    RAISE EXCEPTION '1303 abort: the positional assign_admin_role call is not exactly once in the promote body';
+    RAISE EXCEPTION '1414 abort: the positional assign_admin_role call is not exactly once in the promote body';
   END IF;
 
   EXECUTE replace(v_def, v_old, v_new);
@@ -569,17 +569,17 @@ BEGIN
   v_def := pg_get_functiondef(v_oid);
   v_clean := regexp_replace(public._strip_sql_comments(v_def), '\s+', ' ', 'g');
   IF position('p_region_id => p_region_id' in v_clean) = 0 THEN
-    RAISE EXCEPTION '1303 postcheck: the promote body still calls assign_admin_role positionally';
+    RAISE EXCEPTION '1414 postcheck: the promote body still calls assign_admin_role positionally';
   END IF;
   IF position('public.assign_admin_role(p_member_id::text, p_role,' in v_clean) > 0 THEN
-    RAISE EXCEPTION '1303 postcheck: the positional call survived the rewrite';
+    RAISE EXCEPTION '1414 postcheck: the positional call survived the rewrite';
   END IF;
   IF position('region_id IS NOT DISTINCT FROM p_region_id' in v_clean) = 0
      OR position('granted_by, region_id' in v_clean) = 0 THEN
-    RAISE EXCEPTION '1303 postcheck: 603 H6''s region scoping is gone from the promote body';
+    RAISE EXCEPTION '1414 postcheck: 603 H6''s region scoping is gone from the promote body';
   END IF;
 END
-$m1303_named_call$;
+$m1414_named_call$;
 REVOKE ALL ON FUNCTION public._legacy_admin_promote_and_configure_member(uuid, text, uuid, text[]) FROM PUBLIC, anon, authenticated;
 
 -- ── Postcheck ────────────────────────────────────────────────────────────────
@@ -591,32 +591,32 @@ DECLARE
 BEGIN
   v_def := pg_get_functiondef('public._region_in_scope(uuid,uuid)'::regprocedure);
   IF position('u.role = ''admin''' in v_def) > 0 THEN
-    RAISE EXCEPTION '1303 postcheck: _region_in_scope still carries the unassigned-admin branch';
+    RAISE EXCEPTION '1414 postcheck: _region_in_scope still carries the unassigned-admin branch';
   END IF;
   IF position('u.role = ''owner''' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 postcheck: _region_in_scope lost its owner branch';
+    RAISE EXCEPTION '1414 postcheck: _region_in_scope lost its owner branch';
   END IF;
 
   v_def := pg_get_functiondef('public._admin_exec_region(uuid,uuid,uuid,text)'::regprocedure);
   IF position('/* 658 */' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 postcheck: _admin_exec_region lost the 658 ADMIN_REGION_ASSIGN guard in the rewrite';
+    RAISE EXCEPTION '1414 postcheck: _admin_exec_region lost the 658 ADMIN_REGION_ASSIGN guard in the rewrite';
   END IF;
   IF position('_exec_requires_grant' in v_def) = 0
      OR position('ADMIN_REGION_ASSIGN' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 postcheck: _admin_exec_region does not require the ADMIN_REGION_ASSIGN code for the target region';
+    RAISE EXCEPTION '1414 postcheck: _admin_exec_region does not require the ADMIN_REGION_ASSIGN code for the target region';
   END IF;
 
   v_def := pg_get_functiondef('public.admin_assign_region_by_id(text,uuid,text)'::regprocedure);
   IF position('INSERT INTO public.admin_region_assignments' in v_def) > 0 THEN
-    RAISE EXCEPTION '1303 postcheck: admin_assign_region_by_id still writes the assignment table itself';
+    RAISE EXCEPTION '1414 postcheck: admin_assign_region_by_id still writes the assignment table itself';
   END IF;
   IF position('_admin_exec_region' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 postcheck: admin_assign_region_by_id does not delegate to _admin_exec_region';
+    RAISE EXCEPTION '1414 postcheck: admin_assign_region_by_id does not delegate to _admin_exec_region';
   END IF;
 
   v_def := pg_get_functiondef('public.assign_admin_role(text,text,uuid,text)'::regprocedure);
   IF position('REGION_REQUIRED' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 postcheck: the four-argument assign_admin_role does not refuse a promotion without a region';
+    RAISE EXCEPTION '1414 postcheck: the four-argument assign_admin_role does not refuse a promotion without a region';
   END IF;
 
   v_def := pg_get_functiondef('public._legacy_admin_promote_and_configure_member(uuid,text,uuid,text[])'::regprocedure);
@@ -625,20 +625,20 @@ BEGIN
   -- body whose PERFORM had been deleted and whose comment had not.
   v_def := regexp_replace(regexp_replace(v_def, '--[^' || chr(10) || ']*', '', 'g'), '\s+', ' ', 'g');
   IF position('p_region_id => p_region_id' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 postcheck: _legacy_admin_promote_and_configure_member does not pass the region to assign_admin_role, so the promotion RPC still calls a signature this file dropped';
+    RAISE EXCEPTION '1414 postcheck: _legacy_admin_promote_and_configure_member does not pass the region to assign_admin_role, so the promotion RPC still calls a signature this file dropped';
   END IF;
   IF position('''Configured from Member Operations Center''' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 postcheck: the promotion reason text was lost in the rewrite';
+    RAISE EXCEPTION '1414 postcheck: the promotion reason text was lost in the rewrite';
   END IF;
   IF to_regprocedure('public.assign_admin_role(text,text,text)') IS NOT NULL THEN
-    RAISE EXCEPTION '1303 postcheck: the three-argument assign_admin_role still exists, so the positional call was never the problem';
+    RAISE EXCEPTION '1414 postcheck: the three-argument assign_admin_role still exists, so the positional call was never the problem';
   END IF;
 
   SELECT count(*) INTO v_n
     FROM public.users u
    WHERE u.role = 'admin'
      AND NOT EXISTS (SELECT 1 FROM public.admin_region_assignments a WHERE a.admin_id = u.id);
-  v_note := format('1303: %s admin row(s) hold no region assignment and lose global reach when this applies', v_n);
+  v_note := format('1414: %s admin row(s) hold no region assignment and lose global reach when this applies', v_n);
   RAISE NOTICE '%', v_note;
 END
 $post$;

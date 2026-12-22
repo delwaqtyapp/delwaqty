@@ -40,7 +40,7 @@ BEGIN
   UPDATE public.users SET role = 'admin', account_status = 'active' WHERE id IN (v, c, g);
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
     VALUES (v, g, true, o), (c, g, true, o), (g, o, true, o);
-  -- The tree is linked, not flat. 1303 put a scope door in front of
+  -- The tree is linked, not flat. 1414 put a scope door in front of
   -- admin_assign_region_by_id: a caller must have the target region in scope
   -- before the 885 appointment gate runs. With these three regions as siblings,
   -- the governorate admin's 'descendants' scope reached none of the others and

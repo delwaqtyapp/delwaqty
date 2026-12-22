@@ -1,4 +1,4 @@
--- 1303: an admin with no region assignment is scoped to nothing, a promotion
+-- 1414: an admin with no region assignment is scoped to nothing, a promotion
 -- without a branch is refused, and the region RPC cannot widen a caller.
 --
 -- The three defects this file pins, each with the assertion that fails before
@@ -27,7 +27,7 @@
 --      holds the code for one region cannot assign in another (behaviour),
 --      while the same supervisor can assign inside the region the code
 --      covers. The rollback file's own postcheck pins the line in the
---      restored body; `1303_admin_region_scope_and_promotion_rollback_test.sql`
+--      restored body; `1414_admin_region_scope_and_promotion_rollback_test.sql`
 --      proves it by running the rollback.
 --
 -- Fixture repairs, so the file runs on a database the baseline built:
@@ -48,7 +48,7 @@
 -- unscoped ADMIN_CREATE grant precisely so that check is satisfied and the
 -- region rule is what this file measures.
 --
--- Rolled back. Fixtures are named zz1303w so nothing collides.
+-- Rolled back. Fixtures are named zz1414w so nothing collides.
 
 BEGIN;
 
@@ -77,12 +77,12 @@ DECLARE
 BEGIN
   -- ── fixtures ───────────────────────────────────────────────────────────────
   INSERT INTO auth.users(id, email) VALUES
-    (v_owner,   v_owner::text   || '@zz1303w.invalid'),
-    (v_admin_a, v_admin_a::text || '@zz1303w.invalid'),
-    (v_admin_0, v_admin_0::text || '@zz1303w.invalid'),
-    (v_admin_2, v_admin_2::text || '@zz1303w.invalid'),
-    (v_member,  v_member::text  || '@zz1303w.invalid'),
-    (v_member2, v_member2::text || '@zz1303w.invalid')
+    (v_owner,   v_owner::text   || '@zz1414w.invalid'),
+    (v_admin_a, v_admin_a::text || '@zz1414w.invalid'),
+    (v_admin_0, v_admin_0::text || '@zz1414w.invalid'),
+    (v_admin_2, v_admin_2::text || '@zz1414w.invalid'),
+    (v_member,  v_member::text  || '@zz1414w.invalid'),
+    (v_member2, v_member2::text || '@zz1414w.invalid')
     ON CONFLICT DO NOTHING;
 
   -- handle_new_user fires on the auth.users insert above and writes the
@@ -96,9 +96,9 @@ BEGIN
   UPDATE public.users SET role = 'admin' WHERE id IN (v_admin_a, v_admin_0, v_admin_2);
 
   INSERT INTO public.regions(id, code, type, name_ar, name_en, parent_region_id) VALUES
-    (v_region_a,  'zz1303w-a',  'governorate', 'zz1303w A',  'zz1303w A',  NULL),
-    (v_region_a1, 'zz1303w-a1', 'markaz',      'zz1303w A1', 'zz1303w A1', v_region_a),
-    (v_region_b,  'zz1303w-b',  'governorate', 'zz1303w B',  'zz1303w B',  NULL);
+    (v_region_a,  'zz1414w-a',  'governorate', 'zz1414w A',  'zz1414w A',  NULL),
+    (v_region_a1, 'zz1414w-a1', 'markaz',      'zz1414w A1', 'zz1414w A1', v_region_a),
+    (v_region_b,  'zz1414w-b',  'governorate', 'zz1414w B',  'zz1414w B',  NULL);
 
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by) VALUES
     (v_admin_a, v_owner,   true, v_owner),
@@ -115,7 +115,7 @@ BEGIN
   -- ADMIN_REGION_ASSIGN for A (for the region-assignment path): the 658
   -- guard inside _admin_exec_region requires the code covering the target
   -- region, so the in-scope assignment below needs the grant for A, and a
-  -- fixture without it would fail on the guard instead of measuring 1303.
+  -- fixture without it would fail on the guard instead of measuring 1414.
   INSERT INTO public.admin_permission_grants(admin_id, permission, granted_by, region_id) VALUES
     (v_admin_a, 'ADMIN_CREATE', v_owner, NULL),
     (v_admin_a, 'ADMIN_REGION_ASSIGN', v_owner, v_region_a),
@@ -127,16 +127,16 @@ BEGIN
   -- ── 1. an admin with no assignments is scoped to nothing ───────────────────
   SELECT public._region_in_scope(v_admin_0, v_region_b) INTO v_bool;
   IF v_bool IS DISTINCT FROM false THEN
-    v_fail := v_fail || format('1303: an admin with no region assignment is in scope of root B (%s) - that is the fallback that makes an unassigned admin universal', v_bool);
+    v_fail := v_fail || format('1414: an admin with no region assignment is in scope of root B (%s) - that is the fallback that makes an unassigned admin universal', v_bool);
   END IF;
   SELECT public._region_in_scope(v_admin_0, v_region_a) INTO v_bool;
   IF v_bool IS DISTINCT FROM false THEN
-    v_fail := v_fail || format('1303: an admin with no region assignment is in scope of root A (%s)', v_bool);
+    v_fail := v_fail || format('1414: an admin with no region assignment is in scope of root A (%s)', v_bool);
   END IF;
   -- the owner branch must survive the tightening
   SELECT public._region_in_scope(v_owner, v_region_b) INTO v_bool;
   IF v_bool IS DISTINCT FROM true THEN
-    v_fail := v_fail || '1303: the owner is no longer unconditional in _region_in_scope - the tightening removed the wrong branch';
+    v_fail := v_fail || '1414: the owner is no longer unconditional in _region_in_scope - the tightening removed the wrong branch';
   END IF;
 
   -- ── 2. as the country admin of root A ──────────────────────────────────────
@@ -145,22 +145,22 @@ BEGIN
 
   v_state := NULL; v_err := NULL;
   BEGIN
-    PERFORM public.assign_admin_role(v_member::text || '@zz1303w.invalid', 'admin', NULL::uuid);
+    PERFORM public.assign_admin_role(v_member::text || '@zz1414w.invalid', 'admin', NULL::uuid);
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS DISTINCT FROM '22023' THEN
-    v_fail := v_fail || format('1303: promoting a member to admin without a branch was not refused with REGION_REQUIRED (state %s, error %s) - an admin minted this way has no assignment, and defect 1 then makes them global',
+    v_fail := v_fail || format('1414: promoting a member to admin without a branch was not refused with REGION_REQUIRED (state %s, error %s) - an admin minted this way has no assignment, and defect 1 then makes them global',
                                coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
   ELSIF v_err NOT LIKE '%REGION_REQUIRED%' THEN
-    v_fail := v_fail || format('1303: the promotion was refused with 22023 but not for the region (%s)', v_err);
+    v_fail := v_fail || format('1414: the promotion was refused with 22023 but not for the region (%s)', v_err);
   END IF;
 
   -- the demotion path through the same RPC still works with no region
   v_state := NULL; v_err := NULL;
   BEGIN
-    PERFORM public.assign_admin_role(v_admin_2::text || '@zz1303w.invalid', 'driver', NULL::uuid);
+    PERFORM public.assign_admin_role(v_admin_2::text || '@zz1414w.invalid', 'driver', NULL::uuid);
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS NOT NULL THEN
-    v_fail := v_fail || format('1303: assign_admin_role no longer demotes (state %s, error %s) - the wrapper must refuse only the create branch', v_state, v_err);
+    v_fail := v_fail || format('1414: assign_admin_role no longer demotes (state %s, error %s) - the wrapper must refuse only the create branch', v_state, v_err);
   END IF;
   -- put the fixture back for the rest of the file. The demotion removed the
   -- tree row as well as the role, and the region RPC below needs the
@@ -181,58 +181,58 @@ BEGIN
   -- the promotion with a branch inside the caller's scope succeeds
   v_state := NULL; v_err := NULL;
   BEGIN
-    PERFORM public.assign_admin_role(v_member::text || '@zz1303w.invalid', 'admin', v_region_a1);
+    PERFORM public.assign_admin_role(v_member::text || '@zz1414w.invalid', 'admin', v_region_a1);
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS NOT NULL THEN
-    v_fail := v_fail || format('1303: a country admin could not promote with a branch inside their scope (state %s, error %s)', v_state, v_err);
+    v_fail := v_fail || format('1414: a country admin could not promote with a branch inside their scope (state %s, error %s)', v_state, v_err);
   ELSE
     SELECT public._region_in_scope(v_member, v_region_a1) INTO v_bool;
     IF v_bool IS DISTINCT FROM true THEN
-      v_fail := v_fail || '1303: the promoted admin is not in scope of the branch they were given';
+      v_fail := v_fail || '1414: the promoted admin is not in scope of the branch they were given';
     END IF;
     SELECT public._region_in_scope(v_member, v_region_b) INTO v_bool;
     IF v_bool IS DISTINCT FROM false THEN
-      v_fail := v_fail || '1303: the promoted admin is in scope of root B, which nobody gave them';
+      v_fail := v_fail || '1414: the promoted admin is in scope of root B, which nobody gave them';
     END IF;
   END IF;
 
   -- the widening moves through the region RPC
   v_state := NULL; v_err := NULL;
   BEGIN
-    PERFORM public.admin_assign_region_by_id(v_admin_a::text || '@zz1303w.invalid', v_region_b);
+    PERFORM public.admin_assign_region_by_id(v_admin_a::text || '@zz1414w.invalid', v_region_b);
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS DISTINCT FROM '42501' THEN
-    v_fail := v_fail || format('1303: a country admin of root A could assign THEMSELVES root B (state %s, error %s) - the self-widening path is still open through admin_assign_region_by_id',
+    v_fail := v_fail || format('1414: a country admin of root A could assign THEMSELVES root B (state %s, error %s) - the self-widening path is still open through admin_assign_region_by_id',
                                coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
   END IF;
 
   v_state := NULL; v_err := NULL;
   BEGIN
-    PERFORM public.admin_assign_region_by_id(v_admin_2::text || '@zz1303w.invalid', v_region_b);
+    PERFORM public.admin_assign_region_by_id(v_admin_2::text || '@zz1414w.invalid', v_region_b);
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS DISTINCT FROM '42501' THEN
-    v_fail := v_fail || format('1303: a country admin of root A could assign another admin root B (state %s, error %s)',
+    v_fail := v_fail || format('1414: a country admin of root A could assign another admin root B (state %s, error %s)',
                                coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
   END IF;
 
   SELECT count(*) INTO v_seen FROM public.admin_region_assignments WHERE region_id = v_region_b;
   IF v_seen <> 0 THEN
-    v_fail := v_fail || format('1303: %s assignment rows on root B survived the two refusals', v_seen);
+    v_fail := v_fail || format('1414: %s assignment rows on root B survived the two refusals', v_seen);
   END IF;
 
   -- and the in-scope assignment still works
   v_state := NULL; v_err := NULL;
   BEGIN
-    PERFORM public.admin_assign_region_by_id(v_admin_2::text || '@zz1303w.invalid', v_region_a1);
+    PERFORM public.admin_assign_region_by_id(v_admin_2::text || '@zz1414w.invalid', v_region_a1);
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS NOT NULL THEN
-    v_fail := v_fail || format('1303: a country admin could not assign a branch inside their own scope (state %s, error %s) - the fix must not close the legitimate path', v_state, v_err);
+    v_fail := v_fail || format('1414: a country admin could not assign a branch inside their own scope (state %s, error %s) - the fix must not close the legitimate path', v_state, v_err);
   END IF;
   SELECT count(*) INTO v_seen
     FROM public.admin_region_assignments
    WHERE admin_id = v_admin_2 AND region_id = v_region_a1;
   IF v_seen <> 1 THEN
-    v_fail := v_fail || format('1303: the in-scope assignment did not land (%s rows)', v_seen);
+    v_fail := v_fail || format('1414: the in-scope assignment did not land (%s rows)', v_seen);
   END IF;
 
   -- ── 3. the owner ───────────────────────────────────────────────────────────
@@ -240,18 +240,18 @@ BEGIN
 
   v_state := NULL; v_err := NULL;
   BEGIN
-    PERFORM public.admin_assign_region_by_id(v_owner::text || '@zz1303w.invalid', v_region_b);
+    PERFORM public.admin_assign_region_by_id(v_owner::text || '@zz1414w.invalid', v_region_b);
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS NOT NULL THEN
-    v_fail := v_fail || format('1303: the owner could not change their own scope (state %s, error %s) - the self-target refusal must exempt the owner', v_state, v_err);
+    v_fail := v_fail || format('1414: the owner could not change their own scope (state %s, error %s) - the self-target refusal must exempt the owner', v_state, v_err);
   END IF;
 
   v_state := NULL; v_err := NULL;
   BEGIN
-    PERFORM public.assign_admin_role(v_member2::text || '@zz1303w.invalid', 'admin', v_region_b);
+    PERFORM public.assign_admin_role(v_member2::text || '@zz1414w.invalid', 'admin', v_region_b);
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS NOT NULL THEN
-    v_fail := v_fail || format('1303: the owner could not promote into root B (state %s, error %s)', v_state, v_err);
+    v_fail := v_fail || format('1414: the owner could not promote into root B (state %s, error %s)', v_state, v_err);
   END IF;
 
   -- ── 4. the 658 guard survives the rewrite ────────────────────────────────
@@ -259,11 +259,11 @@ BEGIN
   SELECT prosrc INTO v_body
     FROM pg_proc WHERE oid = 'public._admin_exec_region(uuid,uuid,uuid,text)'::regprocedure;
   IF position('/* 658 */' in v_body) = 0 THEN
-    v_fail := v_fail || format('%s', '1303: _admin_exec_region no longer carries the 658 marker - the rewrite wiped the ADMIN_REGION_ASSIGN guard');
+    v_fail := v_fail || format('%s', '1414: _admin_exec_region no longer carries the 658 marker - the rewrite wiped the ADMIN_REGION_ASSIGN guard');
   END IF;
   IF position('_exec_requires_grant' in v_body) = 0
      OR position('ADMIN_REGION_ASSIGN' in v_body) = 0 THEN
-    v_fail := v_fail || format('%s', '1303: _admin_exec_region does not require the ADMIN_REGION_ASSIGN code for the target region');
+    v_fail := v_fail || format('%s', '1414: _admin_exec_region does not require the ADMIN_REGION_ASSIGN code for the target region');
   END IF;
 
   -- Behaviour: a supervisor who holds the code for one region, and runs a
@@ -271,15 +271,15 @@ BEGIN
   -- code does not cover - and can assign in the one it does. Scope alone
   -- (_region_in_scope) passes both, so this pair is the guard, not the scope.
   INSERT INTO public.regions(id, code, type, name_ar, name_en, parent_region_id) VALUES
-    (v_region_c, 'zz1303w-c', 'country',     'zz1303w C', 'zz1303w C', NULL),
-    (v_region_d, 'zz1303w-d', 'governorate', 'zz1303w D', 'zz1303w D', v_region_c),
-    (v_region_e, 'zz1303w-e', 'governorate', 'zz1303w E', 'zz1303w E', v_region_c);
+    (v_region_c, 'zz1414w-c', 'country',     'zz1414w C', 'zz1414w C', NULL),
+    (v_region_d, 'zz1414w-d', 'governorate', 'zz1414w D', 'zz1414w D', v_region_c),
+    (v_region_e, 'zz1414w-e', 'governorate', 'zz1414w E', 'zz1414w E', v_region_c);
   -- the new users are created as postgres, for the same guard reason as
   -- the "put the fixture back" UPDATE above.
   PERFORM set_config('role', 'postgres', true);
   INSERT INTO auth.users(id, email) VALUES
-    (v_admin_c, v_admin_c::text || '@zz1303w.invalid'),
-    (v_admin_3, v_admin_3::text || '@zz1303w.invalid')
+    (v_admin_c, v_admin_c::text || '@zz1414w.invalid'),
+    (v_admin_3, v_admin_3::text || '@zz1414w.invalid')
     ON CONFLICT DO NOTHING;
   INSERT INTO public.users(id, email, role)
     SELECT id, email, 'customer' FROM auth.users
@@ -299,32 +299,32 @@ BEGIN
 
   v_state := NULL; v_err := NULL;
   BEGIN
-    PERFORM public.admin_assign_region_by_id(v_admin_3::text || '@zz1303w.invalid', v_region_e);
+    PERFORM public.admin_assign_region_by_id(v_admin_3::text || '@zz1414w.invalid', v_region_e);
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS DISTINCT FROM '42501' THEN
-    v_fail := v_fail || format('1303: a supervisor holding ADMIN_REGION_ASSIGN for D could assign in E (state %s, error %s) - the 658 guard is gone and scope alone lets the assignment through',
+    v_fail := v_fail || format('1414: a supervisor holding ADMIN_REGION_ASSIGN for D could assign in E (state %s, error %s) - the 658 guard is gone and scope alone lets the assignment through',
                                coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
   ELSIF v_err NOT LIKE '%ADMIN_REGION_ASSIGN%has not been granted%' THEN
-    v_fail := v_fail || format('1303: the E assignment was refused with 42501 but not by the grant guard (%s)', v_err);
+    v_fail := v_fail || format('1414: the E assignment was refused with 42501 but not by the grant guard (%s)', v_err);
   END IF;
   SELECT count(*) INTO v_seen FROM public.admin_region_assignments WHERE admin_id = v_admin_3 AND region_id = v_region_e;
   IF v_seen <> 0 THEN
-    v_fail := v_fail || format('1303: %s assignment rows on E survived the refusal', v_seen);
+    v_fail := v_fail || format('1414: %s assignment rows on E survived the refusal', v_seen);
   END IF;
 
   -- and the assignment inside the covered region still works
   v_state := NULL; v_err := NULL;
   BEGIN
-    PERFORM public.admin_assign_region_by_id(v_admin_3::text || '@zz1303w.invalid', v_region_d);
+    PERFORM public.admin_assign_region_by_id(v_admin_3::text || '@zz1414w.invalid', v_region_d);
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS NOT NULL THEN
-    v_fail := v_fail || format('1303: a supervisor could not assign inside the region their code covers (state %s, error %s) - the guard must refuse only the uncovered region', v_state, v_err);
+    v_fail := v_fail || format('1414: a supervisor could not assign inside the region their code covers (state %s, error %s) - the guard must refuse only the uncovered region', v_state, v_err);
   END IF;
   SELECT count(*) INTO v_seen
     FROM public.admin_region_assignments
    WHERE admin_id = v_admin_3 AND region_id = v_region_d;
   IF v_seen <> 1 THEN
-    v_fail := v_fail || format('1303: the covered assignment did not land (%s rows)', v_seen);
+    v_fail := v_fail || format('1414: the covered assignment did not land (%s rows)', v_seen);
   END IF;
 
   -- The postcheck's presence checks mean code, not prose, and that rests on the
@@ -332,15 +332,15 @@ BEGIN
   -- pass a "comment is gone" case while destroying the check it exists to serve:
   -- a line comment goes, a block comment goes, and code survives.
   IF position('gone' in public._strip_sql_comments(E'SELECT 1; -- gone\n')) > 0 THEN
-    v_fail := v_fail || '1303: the stripper left a line comment in place';
+    v_fail := v_fail || '1414: the stripper left a line comment in place';
   END IF;
   IF position('region_id IS NOT DISTINCT FROM p_region_id'
               in public._strip_sql_comments(
                    '/* region_id IS NOT DISTINCT FROM p_region_id */ SELECT 1;')) > 0 THEN
-    v_fail := v_fail || '1303: a block comment survived the stripper and could satisfy a presence check';
+    v_fail := v_fail || '1414: a block comment survived the stripper and could satisfy a presence check';
   END IF;
   IF position('SELECT 1' in public._strip_sql_comments(E'SELECT 1; -- gone\n')) = 0 THEN
-    v_fail := v_fail || '1303: the stripper removed code as well as comments';
+    v_fail := v_fail || '1414: the stripper removed code as well as comments';
   END IF;
   -- The control, asserted rather than described: the line-only substitution this
   -- file used before the function IS satisfied by a block comment. If that ever
@@ -349,12 +349,12 @@ BEGIN
   IF position('region_id IS NOT DISTINCT FROM p_region_id'
               in regexp_replace('/* region_id IS NOT DISTINCT FROM p_region_id */ SELECT 1;',
                                 '--[^' || chr(10) || ']*', '', 'g')) = 0 THEN
-    v_fail := v_fail || '1303: the line-only strip no longer demonstrates the defect the stripper fixes';
+    v_fail := v_fail || '1414: the line-only strip no longer demonstrates the defect the stripper fixes';
   END IF;
 
   IF array_length(v_fail, 1) IS NOT NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'assert_failure',
-      MESSAGE = format('1303: %s assertion(s) failed', array_length(v_fail, 1)),
+      MESSAGE = format('1414: %s assertion(s) failed', array_length(v_fail, 1)),
       DETAIL  = array_to_string(v_fail, E'\n');
   END IF;
 END

@@ -21,7 +21,7 @@ DECLARE
   v_expected text;
   calls text[] := ARRAY[
     $q$SELECT public.assign_admin_role('%A%'::uuid,'admin',null)$q$,
-    -- 1303 dropped the three-argument text form; an untyped positional call now
+    -- 1414 dropped the three-argument text form; an untyped positional call now
     -- matches both remaining overloads and fails with 42725 before any privilege
     -- check. The call names the four-argument form so the refusal is the ACL's.
     $q$SELECT public.assign_admin_role('x@example.invalid'::text,'admin'::text,null::uuid,'regression'::text)$q$,

@@ -104,7 +104,7 @@ BEGIN
     VALUES (o1, cu, mA, dr, 'pending', 0, 0);
 
   INSERT INTO public.merchant_ledger(id, merchant_id, entry_type, amount, description)
-    VALUES (led, mA, 'test', 10, '1411 fixture row');
+    VALUES (led, mA, 'credit', 10, '1411 fixture row');
   INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by)
     VALUES (pr, mA, 10, moA);
   INSERT INTO public.driver_obligations(id, driver_id, merchant_id, amount, owed_to, due_at)

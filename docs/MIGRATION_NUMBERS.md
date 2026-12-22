@@ -1,11 +1,30 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
+Version v254. Cut 2026-12-22 15:20 EET by the keeper. Supersedes v253; **v253 is not to be shipped**.
+Five rows change and no number is re-allocated. **One is a new claim**: 1415, on
+`db/1415-merchants-fulfillment-third-door`, which the checker named as SECTION2_MISSING against v253 - a migration
+on a pushed branch with no row, which is exactly the state this file exists to make impossible. It is the first
+row above the mark since 1414 and it moves the split to 117 on master and 193 on refs.
+
+**The other four are corrections, and the first three are this file contradicting itself on the page.** 1267, 1271
+and 1279 each had a section 2 row saying a file's "claim stands" while section 5 of the same document recorded the
+other file as HOLDS. Section 5 was right and section 2 was stale: the collisions are live, the files are in the
+tree, and section 2 now carries both sides and points at section 5's ruling. A checker reported them as "recorded
+but not present" because one side of each pair sits only on a `refs/remotes/origin/pr/` mirror, which its
+enumeration does not read - so it was wrong about the reason and right that something was wrong.
+
+**The fourth is a reason that was false, and it was written here.** 1312 was retired at v253 with "no cited ref
+carries the file, and none ever did; the claim was never backed". The second half is untrue: `011865774` added
+`1312_admin_promote_named_arguments.sql` on `security/1303-admin-region-scope-and-promotion`, and `6aa837ae3`
+withdrew it because its pre-image pinned a body that 534 renamed away. The row stays retired - no tip carries the
+file - and its reason now says what happened instead of what was assumed.
+
 Version v253. Cut 2026-12-22 14:00 EET by the keeper. Supersedes v252; **v252 is not to be shipped**.
 Two corrections, and the first is a defect in this file rather than in a number. **This block had gone stale**: it
 still read "Version v245" and "115 numbers on master and 179 only on refs" four cuts after v245, while the sections
 below had moved on and a paragraph eight lines under it named 1410 and 1414 above the mark. The block is the first
 thing a lane reads before it picks a number, so it is written at every cut from now on rather than at the cuts that
-remembered. **The split is 117 numbers on master and 192 only on refs**, and "191 of the 192" is the pair for the
+remembered. **The split is 117 numbers on master and 193 only on refs**, and "191 of the 193" is the pair for the
 claims at or below the high-water. Section 1 and section 2 both name the commands that derive their counts, because
 a split between "on master" and "only on refs" is a query about the tree at a moment, not a fact a document holds.
 
@@ -109,16 +128,16 @@ measured at a named head rather than inherited, and the commands above are what 
 The production half - the high-water of 1406 over 721 rows - is a read, not a derivation, and it is dated where
 it is quoted: the 2026-12-22 09:53 EET session, read-only on `bttnlkmwhorjamzemwda`.
 
-The consequence belongs on this line rather than in a footnote. **191 of the 192 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **191 of the 193 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1406**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1406 or it
-never runs there. Only 1414 sits above the mark today as a claim, and 1409 is claimed by nobody.
+never runs there. 1414 and 1415 sit above the mark today as claims, and 1409 is claimed by nobody.
 
 ## Parity, second half
 
-**192** numbers at or above 1002 exist only on pushed refs and never on master. **1** of them is above
-production's high-water of 1406 - 1414 - and the remaining **191** are at or below it, which is the consequence
+**193** numbers at or above 1002 exist only on pushed refs and never on master. **2** of them are above
+production's high-water of 1406 - 1414 and 1415 - and the remaining **191** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
@@ -252,7 +271,7 @@ them.
 | 1410 | 1410_revoke_postgres_sequence_defaults.sql | LANDED |
 | 1413 | 1413_finalize_driver_earnings_revoke.sql | LANDED |
 
-## 2. CLAIMED on pushed refs, not on master (192 numbers)
+## 2. CLAIMED on pushed refs, not on master (193 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
 master's tree: `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
@@ -402,18 +421,18 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1259 | 1259_cashier_keys_default_qualified.sql | ci/1259-cashier-keys-default | claim stands |
 | 1261 | 1261_anon_admin_users_driver_obligations_shut.sql | ci/1261-anon-revoke | claim stands |
 | 1263 | 1263_default_acl_client_writes_postcheck.sql | ci/1263-default-acl-postcheck | claim stands |
-| 1267 | 1267_remittance_scan_lock_order.sql | wlock-remittance-scan-lock-order | claim stands |
+| 1267 | 1267_remittance_scan_lock_order.sql<br>1267_insurance_switch_missing_row.sql | wlock-remittance-scan-lock-order<br>pr/807<br>pr/1424<br>fix/1267-insurance-switch-missing-row | HOLDS - 1267_insurance_switch_missing_row.sql (section 5) |
 | 1268 | 1268_checkout_expected_total.sql | fix/1054-checkout-expected-total | claim stands |
 | 1269 | 1269_r2_image_gate_cdn_origin.sql | feature/r2-public-images<br>feature/r2-public-images-rebased | claim stands |
 | 1270 | 1270_default_privileges_stop_granting_client_writes.sql | ci/1270-default-privileges | claim stands |
-| 1271 | 1271_insurance_switch_missing_row.sql | fix/1267-insurance-switch-missing-row | claim stands |
+| 1271 | 1271_insurance_switch_missing_row.sql<br>1271_zero_amount_hold_release.sql | fix/1267-insurance-switch-missing-row<br>pr/1423<br>pr/1424 | HOLDS - 1271_zero_amount_hold_release.sql (section 5) |
 | 1272 | 1272_obligation_cause_and_refund_outcome.sql | fix/1272-obligation-cause | claim stands |
 | 1274 | 1274_arrival_penalty_and_door_refusal.sql | cashier/returns-window-till<br>fix/1274-arrival-penalty-and-door-refusal | claim stands |
 | 1275 | 1275_admin_upsert_product_nullable_stock.sql<br>1275_merchant_penalty_collection_and_refusal_earning_type.sql | cashier/returns-window-till<br>feature/admin-upsert-nullable-stock-1275 | HOLDS - 1275_admin_upsert_product_nullable_stock.sql |
 | 1276 | 1276_default_acl_anon_write_assert.sql | fix/1276-default-acl-assert | claim stands |
 | 1277 | 1277_drop_msr_4arg_wrapper.sql | fix/1277-drop-msr-4arg-wrapper | claim stands |
 | 1278 | 1278_pos_stock_admin_region_scope.sql | fix/1278-pos-stock-admin-region-scope<br>fix/1279-pos-stock-remaining-admin-doors<br>fix/1281-pos-customer-set-active<br>fix/1282-customer-inactive-sale-refusal | claim stands |
-| 1279 | 1279_pos_stock_remaining_admin_doors.sql | fix/1279-pos-stock-remaining-admin-doors<br>fix/1281-pos-customer-set-active<br>fix/1282-customer-inactive-sale-refusal | claim stands |
+| 1279 | 1279_pos_stock_remaining_admin_doors.sql<br>1279_refusal_reason_code_and_merchant_charge.sql | fix/1279-pos-stock-remaining-admin-doors<br>fix/1281-pos-customer-set-active<br>fix/1282-customer-inactive-sale-refusal<br>pr/1462<br>pr/1469<br>pr/1472<br>pr/1464 | FLAGGED - exact tie, ruled 2026-12-22 09:26, neither side renumbers (section 5) |
 | 1280 | 1280_refusal_reason_code_and_merchant_charge.sql | check/substitution-patches-carried | claim stands |
 | 1281 | 1281_pos_customer_set_active.sql | fix/1281-pos-customer-set-active<br>fix/1282-customer-inactive-sale-refusal | claim stands |
 | 1283 | 1283_pos_purge_clears_pos_sale_commissions.sql | fix/1283-pos-purge-clears-pos-sale-commissions | claim stands |
@@ -456,6 +475,7 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1362 | 1362_new_product_starts_untracked.sql | 1362-new-product-untracked | claim stands |
 | 1370 | 1370_order_refund_credited_counts_remainders.sql | lane/1345-pay-delivery-debt-recut<br>money/1351-chain-proof-r2<br>money/1370-refund-credited-remainder | claim stands |
 | 1414 | 1414_admin_region_scope_and_promotion.sql | pr/1655<br>security/1303-admin-region-scope-and-promotion | claim stands |
+| 1415 | 1415_merchants_fulfillment_change_cannot_strand.sql | db/1415-merchants-fulfillment-third-door | claim stands |
 
 ## 3. ALLOCATED, no file on any ref (1)
 
@@ -720,7 +740,7 @@ not carried from the cut that first printed it.
 
 | lane family | numbers at or below 1406 | highest it holds |
 |---|---|---|
-| `fix` | 58 | 1349 |
+| `fix` | 59 | 1349 |
 | `lane` | 27 | 1370 |
 | `chore` | 18 | 1075 |
 | `scratch` | 12 | 1179 |
@@ -753,10 +773,10 @@ not carried from the cut that first printed it.
 | `w886-obligation-cash-base` | 1 | 1088 |
 | `wlock-remittance-scan-lock-order` | 1 | 1267 |
 
-**Total: 191 distinct numbers across 32 lane families - 204 lane-number pairs**, because a number claimed by more
+**Total: 191 distinct numbers across 32 lane families - 205 lane-number pairs**, because a number claimed by more
 than one family is counted once under each - every one of them at or below 1406. **A further 13 numbers are
 claimed only on `pr/` refs** (1193, 1194, 1195, 1196, 1197, 1198, 1199, 1200, 1201, 1202, 1203, 1204, 1205): they are real claims and they are in the total, but no lane is behind them, so
-they appear here rather than in a family. The claim above the mark is 1414. v239 printed a distinct total and left
+they appear here rather than in a family. The claims above the mark are 1414 and 1415. v239 printed a distinct total and left
 the family column to be added up; they are two different questions and both are printed here. This table said 180
 across 32 families and 206 pairs for several cuts after section 2 had moved past it, and named 1410 as the only
 claim above the mark when there were two - the checker found all three on its first run, which is the argument for
@@ -773,7 +793,7 @@ deleted silently.
 
 | # | file | ref it was claimed on | retired | why | returns if |
 |---|---|---|---|---|---|
-| 1312 | 1312_admin_promote_named_arguments.sql | security/1303-admin-region-scope-and-promotion | 2026-12-22 | no cited ref carries the file, and none ever did; the claim was never backed | whoever produces the file puts the row back in section 2 with the ref that carries it |
+| 1312 | 1312_admin_promote_named_arguments.sql | security/1303-admin-region-scope-and-promotion | 2026-12-22 | added in 011865774 on this ref, withdrawn in 6aa837ae3 because its pre-image pinned a body 534 renamed away; no tip carries it | whoever produces the file puts the row back in section 2 with the ref that carries it |
 | 55 | the below-mark unrecorded count, no file | none - a figure, not a claim on a number | 2026-12-22 | measured at high-water 877 against the 2026-12-07 tree; that tree is gone and the figure is not adjudicable retroactively | a future measurement of the same quantity, stated with its date, high-water and ref. Section 10 carries today's: 37 tree files at or below 1406 with no registry row |
 | 56 | the below-mark unrecorded count, no file | none - a figure, not a claim on a number | 2026-12-22 | the second of the two remembered figures, retired for the same reason as 55 | as above |
 

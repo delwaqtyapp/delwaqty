@@ -94,7 +94,17 @@ for _arg in "$@"; do
   esac
 done
 unset _arg
-if [ "${INSTINCT_MUTANT:-none}" != "no_inherited_mutant_guard" ] && [ -n "${MUTANT:-}" ] && [ "${MUTANT}" != "none" ]; then
+# The one exception, and it takes BOTH: the name on the command line and the same name in
+# INSTINCT_MUTANT. The mutant that proves this refusal can fire has to reach the child that asserts
+# it, and mutate() runs children with `env -u MUTANT`, so the name travels in INSTINCT_MUTANT as
+# well as the flag. The environment alone must never open this: a shell that merely carried the
+# variable, plus any MUTANT, would run the whole suite with every rule rewritten and this refusal
+# silent - the defect this guard exists to catch, wearing the guard's own name.
+mutant_bypass=0
+if [ "$MUTANT_FLAG_SET" = 1 ] && [ "${MUTANT_FLAG}" = "no_inherited_mutant_guard" ] && [ "${INSTINCT_MUTANT:-none}" = "no_inherited_mutant_guard" ]; then
+  mutant_bypass=1
+fi
+if [ "$mutant_bypass" = 0 ] && [ -n "${MUTANT:-}" ] && [ "${MUTANT}" != "none" ]; then
   echo "REFUSED: MUTANT is set in the environment (MUTANT=${MUTANT}). A mutant is chosen on the command line (--mutant=<name>), never inherited: an inherited one rewrites every case in the suite, so a run in that state cannot be read as a self-test or as a gate result. Unset it and pass --mutant." >&2
   exit 2
 fi
@@ -1874,11 +1884,32 @@ PRODUCED BY: |" 2)" \
   # the shell rewrites every case in the suite, so a run in that state reads as a clean self-test
   # while rules it never meant to disable are off. The refusal must name the value, because the
   # person reading it needs to know which mutant their shell is carrying.
-  zm3=$(MUTANT=no_security bash "${BASH_SOURCE[0]}" --print-mutant 2>&1); zm3rc=$?
-  if [ "$zm3rc" = 2 ] && grep -qF 'MUTANT is set in the environment' <<<"$zm3" && grep -qF 'no_security' <<<"$zm3"; then
-    pass=$((pass+1)); echo "PASS  zm3 an inherited MUTANT is refused, naming the value"
+  # The flag is passed on only when this process is itself under the mutant: the case has to reach
+  # its own child the way the driver reached this one, or the mutant cannot redden it and the case
+  # proves nothing. In a normal run the child gets no flag and the refusal must stand.
+  zm5arg=""; [ "${INSTINCT_MUTANT:-none}" = "no_inherited_mutant_guard" ] && zm5arg="--mutant=no_inherited_mutant_guard"
+  zm5=$(MUTANT=no_security bash "${BASH_SOURCE[0]}" $zm5arg --print-mutant 2>&1); zm5rc=$?
+  if [ "$zm5rc" = 2 ] && grep -qF 'MUTANT is set in the environment' <<<"$zm5" && grep -qF 'no_security' <<<"$zm5"; then
+    pass=$((pass+1)); echo "PASS  zm5 an inherited MUTANT is refused at --print-mutant, naming the value"
   else
-    failn=$((failn+1)); echo "FAIL  zm3 an inherited MUTANT was not refused (exit $zm3rc): $(printf '%s' "$zm3" | head -1)"
+    failn=$((failn+1)); echo "FAIL  zm5 an inherited MUTANT was not refused at --print-mutant (exit $zm5rc): $(printf '%s' "$zm5" | head -1)"
+  fi
+  # zm6 and zm7: the bypass is one name on two carriers, not a switch. zm6 carries the right flag
+  # with a different INSTINCT_MUTANT; zm7 carries the right INSTINCT_MUTANT with no flag - the shape
+  # that was open before this pair existed, where a shell holding the variable alone silenced the
+  # guard for any mutant at all. Both must be refused, and neither involves the mutant, so neither
+  # goes red under it.
+  zm6=$(INSTINCT_MUTANT=no_carry MUTANT=no_security bash "${BASH_SOURCE[0]}" --mutant=no_inherited_mutant_guard --print-mutant 2>&1); zm6rc=$?
+  if [ "$zm6rc" = 2 ] && grep -qF 'MUTANT is set in the environment (MUTANT=no_security)' <<<"$zm6"; then
+    pass=$((pass+1)); echo "PASS  zm6 the bypass stays shut when INSTINCT_MUTANT names a different mutant"
+  else
+    failn=$((failn+1)); echo "FAIL  zm6 a different INSTINCT_MUTANT opened the bypass (exit $zm6rc): $(printf '%s' "$zm6" | head -1)"
+  fi
+  zm7=$(INSTINCT_MUTANT=no_inherited_mutant_guard MUTANT=no_security bash "${BASH_SOURCE[0]}" --print-mutant 2>&1); zm7rc=$?
+  if [ "$zm7rc" = 2 ] && grep -qF 'MUTANT is set in the environment (MUTANT=no_security)' <<<"$zm7"; then
+    pass=$((pass+1)); echo "PASS  zm7 the bypass stays shut for an inherited INSTINCT_MUTANT with no flag on the command line"
+  else
+    failn=$((failn+1)); echo "FAIL  zm7 an inherited INSTINCT_MUTANT alone opened the bypass (exit $zm7rc): $(printf '%s' "$zm7" | head -1)"
   fi
   # zm3-zm4: the other half of the mutant wiring. An inherited MUTANT is refused before any case
   # runs, and the flag the driver passes reaches the rule. Both behaviours were live and correct
@@ -2084,7 +2115,7 @@ mutations() {
   mutate no_security h i l
   mutate no_carry carry1 carry2 carry3 carry4 carry5 carry6 carry7
   mutate carry_ancestor_always ce3 ce4 ce5
-  mutate no_inherited_mutant_guard zm3
+  mutate no_inherited_mutant_guard zm5
   mutate no_lane_registry z4 zpg4
   mutate naive_lane_registry zal2 zal4 zdb
   mutate no_sticky_hold d g t v w zal6 zpb zpe zpf zpf2

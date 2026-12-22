@@ -12,10 +12,10 @@ import 'package:delwaqty/shared/widgets/pressable_scale.dart';
 
 /// The one place the ordinary card's measurements live (2026-12-19).
 ///
-/// 68dp: 12 padding, a 44dp two-line block (name over address), 12 padding.
-/// The 40dp icon sits inside that block, and the call button sits beside the
-/// address rather than on its own row - which is what lets four fit on a
-/// screen instead of three.
+/// 68dp is a minimum for the compact row. The address and open pill have their
+/// own lines, and the card grows when those lines or large text need more room.
+/// At narrow widths, the call button also moves below the identity so it cannot
+/// squeeze the name or address.
 class ServiceCardMetrics {
   const ServiceCardMetrics._();
 
@@ -26,13 +26,15 @@ class ServiceCardMetrics {
   static const double callButton = 44;
   static const double gapBetweenCards = 12;
 
-  /// Two lines, decided 21 Dec: at 320dp the name has about 236dp once the
-  /// pill leaves its line, which clears an ordinary Cairo workshop name by
-  /// 6dp - too thin to rely on, so a long name wraps instead of ellipsizing.
+  /// Below this inner width, the call button takes its own row so the name and
+  /// address keep enough width to use their wrapped lines.
+  static const double inlineCallMinWidth = 312;
+  static const int addressLines = 3;
+
+  /// The name can wrap to two lines before it is ellipsized.
   static const int nameLines = 2;
 
-  /// Grows with the text scale so a large-text customer never gets a clipped
-  /// address; the proportions above are the base.
+  /// The minimum height grows with text scale; wrapped content can grow further.
   static double heightFor(BuildContext context) =>
       height *
       MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.5).toDouble();
@@ -61,11 +63,9 @@ class ServiceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final content = Container(
-      // A floor, not a height: the name may take two lines at 320dp (decided
-      // 21 Dec - it costs no capability, where dropping the call icon would
-      // lose one-tap call), and the card grows by the line rather than
-      // clipping it. At 390dp the name fits on one line and the card is the
-      // 68dp the four-per-screen budget was drawn around.
+      // A floor, not a height. The name and address use their own wrapped
+      // lines; at narrow widths the call button also moves below them. The
+      // card grows with its content and text scale instead of clipping lines.
       constraints: BoxConstraints(
         minHeight: ServiceCardMetrics.heightFor(context),
       ),
@@ -84,16 +84,36 @@ class ServiceCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(
         horizontal: ServiceCardMetrics.padding,
       ),
-      child: Row(
-        children: [
-          _glyph(dark),
-          const SizedBox(width: AppSpacing.d12),
-          Expanded(child: _identity(dark)),
-          if (entry.canCall) ...[
-            const SizedBox(width: AppSpacing.d8),
-            _callButton(context),
-          ],
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final callBelow =
+              entry.canCall &&
+              constraints.maxWidth < ServiceCardMetrics.inlineCallMinWidth;
+          final mainRow = Row(
+            children: [
+              _glyph(dark),
+              const SizedBox(width: AppSpacing.d12),
+              Expanded(child: _identity(dark)),
+              if (entry.canCall && !callBelow) ...[
+                const SizedBox(width: AppSpacing.d8),
+                _callButton(context),
+              ],
+            ],
+          );
+          if (!callBelow) return mainRow;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              mainRow,
+              const SizedBox(height: AppSpacing.d4),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: _callButton(context),
+              ),
+            ],
+          );
+        },
       ),
     );
 
@@ -137,7 +157,9 @@ class ServiceCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.d4),
-          _address(dark),
+          if (_addressText != null) _address(dark),
+          const SizedBox(height: AppSpacing.d4),
+          Align(alignment: AlignmentDirectional.centerEnd, child: _openPill()),
         ],
       ),
     );
@@ -165,37 +187,29 @@ class ServiceCard extends StatelessWidget {
     );
   }
 
-  Widget _address(bool dark) {
+  String? get _addressText {
     final address = entry.address?.trim();
+    return address == null || address.isEmpty ? null : address;
+  }
+
+  Widget _address(bool dark) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (address != null && address.isNotEmpty) ...[
-          Icon(
-            Icons.place_outlined,
-            size: AppSpacing.d16,
-            color: HomeGlass.premiumCardMuted(dark),
-          ),
-          const SizedBox(width: AppSpacing.d4),
-          Expanded(
-            child: Text(
-              address,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.labelXSmall.copyWith(
-                color: HomeGlass.premiumCardMuted(dark),
-              ),
+        Icon(
+          Icons.place_outlined,
+          size: AppSpacing.d16,
+          color: HomeGlass.premiumCardMuted(dark),
+        ),
+        const SizedBox(width: AppSpacing.d4),
+        Expanded(
+          child: Text(
+            _addressText!,
+            maxLines: ServiceCardMetrics.addressLines,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.labelXSmall.copyWith(
+              color: HomeGlass.premiumCardMuted(dark),
             ),
-          ),
-        ] else
-          const Spacer(),
-        const SizedBox(width: AppSpacing.d8),
-        // The pill used to share the name's line, which is what left the name
-        // 97dp at 320dp. It sits here now, and the name has the row.
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerEnd,
-            child: _openPill(),
           ),
         ),
       ],

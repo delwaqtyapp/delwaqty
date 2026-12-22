@@ -1,28 +1,37 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_directory_entry.dart';
 import 'package:delwaqty/features/customer/home_services/presentation/widgets/service_card.dart';
 
-/// The service row, measured rather than looked at.
-///
-/// The design lane measured an ordinary Cairo workshop name at 229.7dp. On the
-/// old row it had 97dp at 320dp because the open/closed pill shared the name's
-/// line, so it truncated at both 320 and 390. The fix is both halves at once -
-/// the pill moves to the address row, and the name may take two lines - so the
-/// assertion here is about CAPACITY (width x lines), not about the line count:
-/// two lines alone would have passed a line-count test while the name was
-/// still truncated.
-const _measuredNameWidth = 229.7;
+const _arabicName = 'ورشة نجارة الأمل';
+const _arabicAddress =
+    'شارع التسعين الشمالي، التجمع الخامس، القاهرة الجديدة، محافظة القاهرة';
+const _englishName = 'Al Amal Carpentry Workshop';
+const _englishAddress =
+    'North 90th Street, Fifth Settlement, New Cairo, Cairo Governorate';
 
-ServiceDirectoryEntry _service({String? address = 'القاهرة'}) {
+Future<void> _loadCairoFont() async {
+  final loader = FontLoader('Cairo');
+  for (final weight in const [300, 400, 500, 600, 700, 800, 900]) {
+    loader.addFont(rootBundle.load('fonts/Cairo-$weight.ttf'));
+  }
+  await loader.load();
+}
+
+ServiceDirectoryEntry _service({
+  required String name,
+  required String address,
+  String? phone,
+}) {
   return ServiceDirectoryEntry(
     kind: ServiceDirectoryKind.service,
     id: 'service-1',
-    name: 'ورشة نجارة الأمل',
+    name: name,
     address: address,
-    phone: null,
+    phone: phone,
     isOpen: true,
   );
 }
@@ -30,29 +39,29 @@ ServiceDirectoryEntry _service({String? address = 'القاهرة'}) {
 Widget _host({
   required ServiceDirectoryEntry entry,
   required double width,
-  Locale locale = const Locale('ar'),
-  double textScale = 1.0,
+  required Locale locale,
+  required double textScale,
 }) {
+  final isArabic = locale.languageCode == 'ar';
   return MaterialApp(
     locale: locale,
+    theme: ThemeData(fontFamily: 'Cairo'),
     home: MediaQuery(
       data: MediaQueryData(
         size: Size(width, 900),
         textScaler: TextScaler.linear(textScale),
       ),
       child: Directionality(
-        textDirection: locale.languageCode == 'ar'
-            ? TextDirection.rtl
-            : TextDirection.ltr,
+        textDirection: isArabic ? TextDirection.rtl : TextDirection.ltr,
         child: Scaffold(
           body: Center(
             child: SizedBox(
               width: width,
               child: ServiceCard(
                 entry: entry,
-                openLabel: 'مفتوح الآن',
-                closedLabel: 'مغلق الآن',
-                callLabel: 'اتصال',
+                openLabel: isArabic ? 'مفتوح الآن' : 'Open now',
+                closedLabel: isArabic ? 'مغلق الآن' : 'Closed now',
+                callLabel: isArabic ? 'اتصال' : 'Call',
               ),
             ),
           ),
@@ -76,82 +85,87 @@ Future<List<FlutterErrorDetails>> _pump(
 }
 
 void main() {
-  group('service row at 296dp (a 320dp page minus its padding)', () {
+  setUpAll(_loadCairoFont);
+
+  for (final width in const [280.0, 296.0, 320.0]) {
     for (final locale in const [Locale('ar'), Locale('en')]) {
       for (final scale in const [1.0, 1.3]) {
-        testWidgets('the name has room for a real workshop name, '
-            '${locale.languageCode} at textScale $scale', (tester) async {
-          final errors = await _pump(
-            tester,
-            _host(
-              entry: _service(),
-              width: 296,
-              locale: locale,
-              textScale: scale,
-            ),
-          );
-          expect(errors, isEmpty, reason: errors.map((e) => '$e').join('\n'));
+        for (final hasPhone in const [false, true]) {
+          testWidgets('name and address fit at ${width.round()}dp, '
+              '${locale.languageCode}, scale $scale, '
+              '${hasPhone ? 'with' : 'without'} phone', (tester) async {
+            final isArabic = locale.languageCode == 'ar';
+            final name = isArabic ? _arabicName : _englishName;
+            final address = isArabic ? _arabicAddress : _englishAddress;
+            final errors = await _pump(
+              tester,
+              _host(
+                entry: _service(
+                  name: name,
+                  address: address,
+                  phone: hasPhone ? '01001234567' : null,
+                ),
+                width: width,
+                locale: locale,
+                textScale: scale,
+              ),
+            );
+            expect(errors, isEmpty, reason: errors.map((e) => '$e').join('\n'));
 
-          final name = tester.renderObject<RenderParagraph>(
-            find.text('ورشة نجارة الأمل'),
-          );
-          final capacity = name.constraints.maxWidth * name.maxLines!;
-          expect(
-            capacity,
-            greaterThanOrEqualTo(_measuredNameWidth),
-            reason:
-                'the name has ${name.constraints.maxWidth.toStringAsFixed(1)}dp '
-                'x ${name.maxLines} line(s) = ${capacity.toStringAsFixed(1)}dp of '
-                'capacity for a name the design lane measured at '
-                '${_measuredNameWidth}dp. Two lines alone is not the fix: with '
-                'the pill still on the name line it is 194dp of capacity, which '
-                'truncates a line later and no less.',
-          );
-          expect(name.maxLines, ServiceCardMetrics.nameLines);
-        });
+            final nameParagraph = tester.renderObject<RenderParagraph>(
+              find.text(name),
+            );
+            final addressParagraph = tester.renderObject<RenderParagraph>(
+              find.text(address),
+            );
+            final measurement =
+                'card=${width.round()}dp, '
+                'locale=${locale.languageCode}, scale=$scale, '
+                'phone=$hasPhone; name width='
+                '${nameParagraph.constraints.maxWidth.toStringAsFixed(1)}dp '
+                'x ${nameParagraph.maxLines} lines, '
+                'address width='
+                '${addressParagraph.constraints.maxWidth.toStringAsFixed(1)}dp '
+                'x ${addressParagraph.maxLines} lines';
+            expect(
+              nameParagraph.didExceedMaxLines,
+              isFalse,
+              reason: 'Name is ellipsized: $measurement',
+            );
+            expect(
+              addressParagraph.didExceedMaxLines,
+              isFalse,
+              reason: 'Address is ellipsized: $measurement',
+            );
+          });
+        }
       }
     }
-  });
+  }
 
-  testWidgets('a service with a number keeps room for the name too', (
+  testWidgets('the open pill has its own line after the address', (
     tester,
   ) async {
-    final entry = ServiceDirectoryEntry(
-      kind: ServiceDirectoryKind.service,
-      id: 'service-2',
-      name: 'ورشة نجارة الأمل',
-      address: 'القاهرة',
-      phone: '01001234567',
-      isOpen: true,
+    await _pump(
+      tester,
+      _host(
+        entry: _service(name: _arabicName, address: _arabicAddress),
+        width: 280,
+        locale: const Locale('ar'),
+        textScale: 1.0,
+      ),
     );
-    final errors = await _pump(tester, _host(entry: entry, width: 296));
-    expect(errors, isEmpty, reason: errors.map((e) => '$e').join('\n'));
-    final name = tester.renderObject<RenderParagraph>(
-      find.text('ورشة نجارة الأمل'),
+    final name = tester.renderObject<RenderParagraph>(find.text(_arabicName));
+    final address = tester.renderObject<RenderParagraph>(
+      find.text(_arabicAddress),
     );
-    final capacity = name.constraints.maxWidth * name.maxLines!;
-    // KNOWN GAP, measured rather than assumed: with the call button on the row
-    // the name gets 102dp x 2 = 204dp, under the 229.7dp a long workshop name
-    // needs, so a service row that carries a number still truncates at 320dp.
-    // No service row carries one today - ServiceDirectoryEntry.fromProvider
-    // sets phone: null because service_providers has no phone column - so this
-    // is latent, and it is a design question (an icon-only call button buys
-    // back about 44dp) rather than something to settle here.
-    expect(capacity, greaterThan(190));
-    expect(name.maxLines, ServiceCardMetrics.nameLines);
-  });
-
-  testWidgets('the pill left the name line', (tester) async {
-    await _pump(tester, _host(entry: _service(), width: 296));
     final pill = tester.renderObject<RenderBox>(find.text('مفتوح الآن'));
-    final name = tester.renderObject<RenderParagraph>(
-      find.text('ورشة نجارة الأمل'),
-    );
-    // The pill's top is below the name's bottom: they are on different rows.
     final pillTop = tester.getTopLeft(find.text('مفتوح الآن')).dy;
-    final nameBottom =
-        tester.getTopLeft(find.text('ورشة نجارة الأمل')).dy + name.size.height;
-    expect(pillTop, greaterThanOrEqualTo(nameBottom - 1));
+    final addressBottom =
+        tester.getTopLeft(find.text(_arabicAddress)).dy + address.size.height;
+    expect(pillTop, greaterThanOrEqualTo(addressBottom - 1));
     expect(pill.size.width, greaterThan(0));
+    expect(name.didExceedMaxLines, isFalse);
+    expect(address.didExceedMaxLines, isFalse);
   });
 }

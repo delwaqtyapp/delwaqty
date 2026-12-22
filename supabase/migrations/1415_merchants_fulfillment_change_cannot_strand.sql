@@ -68,6 +68,34 @@
 -- SECURITY DEFINER and takes a merchant id rather than a caller, so that scope would have to be passed in -
 -- more than this patch should carry.
 --
+-- THIS FILE CHANGES A SHAPE THAT 1408 DOCUMENTS, AND 1408 CANNOT BE CORRECTED. 1408 is applied, so its
+-- header keeps a sentence that is now false:
+--   1408:47  "EACH BLOCKED BASKET CARRIES THE STORE NAMES, not only ids: the dialog shows this list before
+--             the admin gives up, and a refusal with a list of uuids is a refusal nobody can act on. One
+--             entry per basket: checkout_group_id, started_at, stores[{merchant_id, merchant_name}]."
+-- Every word of that was true when it was written and none of it is true after this file: a blocked basket
+-- carries checkout_group_id, started_at and other_stores, and no stores array at all. The reason is not
+-- recorded there either - 1408:22-30 describes the refusal envelope without describing what a basket holds,
+-- which is why the stale sentence is the only place a reader would look. A reader who opens 1408 for the
+-- payload shape will get it from the file that used to produce it, so the correction lives here, in the
+-- migration that moved it, and the ledger carries it too. The rule is the repo's own: a delivered version is
+-- superseded, never swapped, and an applied migration is not edited, not even a comment.
+--
+-- AND THE CLIENT HALF LANDED FIRST, WHICH IS A GAP THIS FILE NAMES RATHER THAN PRETENDS AWAY. e7f66417c on
+-- 22 December 2026 is #2087: the admin dialog and its Dart tests, merged before this migration. It renders the
+-- count from other_stores, and until this file lands it falls back to the 1408 payload that is still on master -
+-- reading merchant_id only and NEVER merchant_name, and counting distinct merchants other than the refused one
+-- so both shapes produce the same number for the same basket. That last clause is the one that decides what this
+-- gap is: a fallback that read the names would have kept the disclosure alive on the client after the server
+-- stopped sending it, and this one cannot, because it never looks at the field. So between e7f66417c and this
+-- migration an admin who hits the refusal reads ids and a count instead of names: a display problem, bounded,
+-- not a disclosure.
+--
+-- The gap closes when this migration lands, and this paragraph is to be removed in the same change that removes
+-- it. A note that stays after the thing it describes is fixed is how a file accumulates lies. The database change
+-- and the screen that reads it are still one change - the merge order split them, and the honest record of a
+-- split is a sentence naming both commits, not a claim that the pair moved together when it did not.
+--
 -- AND THE BOUNDARY, WHICH IS THE SAME FUNCTION. Two predicates answer "is this group still open", written a
 -- month apart in different files: create_order raises CHECKOUT_GROUP_EXPIRED on `v_group_oldest < now() - 30
 -- minutes` (673:228-231), so a group exactly thirty minutes old is still joinable, and 1408's helper kept a
@@ -92,7 +120,7 @@ AS $function$
                'checkout_group_id', o.checkout_group_id,
                'started_at', min(o.created_at),
                -- 1415: a COUNT, not a list. Identity of the other stores is not this refusal's business.
-               'other_stores', count(DISTINCT o.merchant_id) FILTER (WHERE o.merchant_id <> p_merchant_id)
+               'other_stores', count(DISTINCT o.merchant_id) FILTER (WHERE o.merchant_id IS DISTINCT FROM p_merchant_id)
              ) AS basket
         FROM public.orders o
        WHERE o.checkout_group_id IN (

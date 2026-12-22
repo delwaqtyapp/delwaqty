@@ -14,6 +14,10 @@
 --   8. a no-op update on the same value is allowed
 --   9. the boundary pair: the guard reads >= now() - 30 minutes and create_order still reads <
 --  10. the payload carries no store identity, only a count
+-- Fixture assumptions, all four of them explicit: the multi_store_cart flag is on (a group is refused without
+-- it), every create_order call names a product that belongs to the merchant named in the same call, the basket
+-- is opened on the merchant the refusal assertions act on, and the order is inside the thirty-minute window -
+-- asserted by B0 rather than assumed.
 --
 -- A TEST FILE THAT HAS NEVER EXECUTED IS A DRAFT. There is no pgTAP in the keeper's environment, so every
 -- assertion below runs for the first time in CI, and "not run locally" is not a formality: it means nobody
@@ -33,6 +37,24 @@ BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub',u,'role','authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', u::text, true);
 END $f$;
+
+CREATE FUNCTION pg_temp.no_user() RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+END $f$;
+
+-- THE FOURTH FIXTURE ASSUMPTION, and the one that made this file raise the first time it ran:
+-- create_order raises FEATURE_DISABLED for any checkout_group_id unless the multi_store_cart flag is on
+-- (673, the group branch). A basket is a group by definition, so every assertion below depends on this row.
+-- The flip must not run under a customer JWT - guard_platform_settings_owner_fields refuses that.
+DO $flag$
+BEGIN
+  PERFORM pg_temp.no_user();
+  UPDATE public.platform_settings
+     SET feature_flags = coalesce(feature_flags,'{}'::jsonb) || '{"multi_store_cart": true}'::jsonb
+   WHERE id = 'default';
+END $flag$;
 
 CREATE TEMP TABLE t1415 AS
   SELECT gen_random_uuid() AS owner_id, gen_random_uuid() AS cust_id,
@@ -153,22 +175,30 @@ SELECT lives_ok(
   'B5: an update that leaves fulfillment_type alone is allowed');
 
 -- 9. the helper this file replaced: the boundary pair, and the payload that carries no names
+-- C1-C4 read the definitions through to_regprocedure and coalesce, not through a regprocedure cast.
+-- A cast to a function that does not exist raises, which aborts the file and tests nothing: the first CI run of
+-- this file did exactly that, on a 10-arg create_order signature that 788 dropped when it replaced the function
+-- with a 12-arg one. Through to_regprocedure a missing function yields NULL, coalesce turns that into '', the
+-- LIKE is false, and the result is `not ok` - an assertion that failed, which is what a test is for.
 SELECT ok(
-  pg_get_functiondef('public._fulfillment_open_baskets(uuid)'::regprocedure)
+  coalesce(pg_get_functiondef(to_regprocedure('public._fulfillment_open_baskets(uuid)')), '')
     LIKE '%HAVING min(o.created_at) >= now() - interval ''30 minutes''%',
   'C1: the guard''s freshness test is >= now() - 30 minutes, so a group exactly thirty minutes old is a basket here');
 
 SELECT ok(
-  pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure)
+  coalesce(pg_get_functiondef(to_regprocedure(
+    'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)')), '')
     LIKE '%< now() - interval ''30 minutes''%',
-  'C2: create_order still expires on `< now() - 30 minutes`, which is the predicate C1 now matches - the pair is pinned, because a test of the guard alone passes on a guard that is wrong');
+  'C2: create_order still expires on `< now() - 30 minutes`, which is the predicate C1 now matches - the pair is pinned, because a test of the guard alone passes on a guard that is wrong. The signature is 788''s twelve arguments, read off the tree: 788 dropped the ten-argument function, so a cast naming it resolves nothing');
 
 SELECT ok(
-  pg_get_functiondef('public._fulfillment_open_baskets(uuid)'::regprocedure) NOT LIKE '%merchant_name%',
+  coalesce(pg_get_functiondef(to_regprocedure('public._fulfillment_open_baskets(uuid)')), '')
+    NOT LIKE '%merchant_name%',
   'C3: the helper no longer returns a store name, so neither RPC nor the trigger can disclose one');
 
 SELECT ok(
-  pg_get_functiondef('public._fulfillment_open_baskets(uuid)'::regprocedure) LIKE '%other_stores%',
+  coalesce(pg_get_functiondef(to_regprocedure('public._fulfillment_open_baskets(uuid)')), '')
+    LIKE '%other_stores%',
   'C4: the payload carries a count of the other stores, which is what a caller can act on without learning who they are');
 
 SELECT * FROM finish(true);

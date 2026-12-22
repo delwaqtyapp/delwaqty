@@ -224,8 +224,11 @@ BEGIN
   SELECT regexp_replace(p.prosrc, '\s+', ' ', 'g') INTO v_norm
     FROM pg_proc p
    WHERE p.oid = 'public._fulfillment_open_baskets(uuid)'::regprocedure;
-  ASSERT position($c$min(o.created_at) > now() - interval '30 minutes'$c$ in v_norm) > 0,
-    '5c: the helper no longer uses the 30-minute freshness window the guard copies from create_order';
+  -- 1415 moved this boundary from > to >= so the guard's open set equals create_order's not-expired set.
+  -- The window is pinned twice - here and in 1415's own C1/C2 - so both pins move together: a boundary that
+  -- drifts in one place and not the other is a lie in one of the two files.
+  ASSERT position($c$min(o.created_at) >= now() - interval '30 minutes'$c$ in v_norm) > 0,
+    '5c: the helper no longer uses the 30-minute freshness window the guard copies from create_order, at the boundary 1415 set';
 END $t$;
 
 -- 6. the payload shape is the contract, pinned here rather than inferred from the code

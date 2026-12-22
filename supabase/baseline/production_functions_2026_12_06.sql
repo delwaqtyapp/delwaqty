@@ -9,6 +9,10 @@
 --
 -- WHEN READ: 2026-12-06, project bttnlkmwhorjamzemwda (delwaqty production),
 -- role backup_ro / management API, read-only. Nothing was written to production.
+-- NOT BYTE-EXACT SINCE 2026-12-20: two wamids were removed from this file on that date for
+-- privacy, so it is no longer a byte-for-byte copy of production's registry text. The
+-- function bodies below are otherwise as read; a diff against production should expect
+-- those two removals and nothing else.
 --
 -- HOW IT WAS PRODUCED: for every public function not owned by an extension
 -- (pg_depend.deptype <> 'e'), md5(prosrc) was compared with the md5 of every

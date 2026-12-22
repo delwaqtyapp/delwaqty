@@ -111,7 +111,7 @@ void main() {
   // The first cut branched on "the blocked list is non-empty" and fell through to the success
   // snackbar for everything else, so every shape below except the last told the admin the terms
   // were saved. These four cases are the shapes that used to lie.
-  test('a refusal payload yields one other-store count per checkout group', () {
+  test('a 1415 refusal yields one other-store count per checkout group', () {
     final refusal = {
       'ok': false,
       'code': 'FULFILLMENT_CHANGE_BLOCKED',
@@ -164,7 +164,29 @@ void main() {
     expect(outcome.saved, isFalse);
   });
 
-  test('zero other stores is retained and legacy store names are ignored', () {
+  test('a 1408 refusal falls back to stores length without exposing names', () {
+    final legacyRefusal = {
+      'ok': false,
+      'code': 'FULFILLMENT_CHANGE_BLOCKED',
+      'blocked': [
+        {
+          'checkout_group_id': 'g1',
+          'stores': [
+            {'merchant_id': 'm1', 'merchant_name': 'legacy merchant one'},
+            {'merchant_id': 'm2', 'merchant_name': 'legacy merchant two'},
+          ],
+        },
+        {'checkout_group_id': 'g2', 'stores': <Object>[]},
+      ],
+    };
+
+    final outcome = deliveryPolicySaveOutcome(legacyRefusal);
+    expect(outcome.saved, isFalse);
+    expect(outcome.blockedOtherStoreCounts, [2, 0]);
+    expect(blockedOtherStoreCountsFrom(legacyRefusal), [2, 0]);
+  });
+
+  test('an explicit 1415 zero takes precedence over a legacy stores list', () {
     expect(
       blockedOtherStoreCountsFrom({
         'blocked': [
@@ -178,10 +200,14 @@ void main() {
       }),
       [0],
     );
+  });
+
+  test('malformed explicit 1415 count does not fall back to 1408 stores', () {
     expect(
       blockedOtherStoreCountsFrom({
         'blocked': [
           {
+            'other_stores': null,
             'stores': [
               {'merchant_id': 'm1', 'merchant_name': 'not shown'},
             ],

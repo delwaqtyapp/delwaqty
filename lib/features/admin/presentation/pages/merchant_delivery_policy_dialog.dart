@@ -138,17 +138,11 @@ DeliveryPolicySaveOutcome deliveryPolicySaveOutcome(Object? payload) {
 /// The number of other stores in each blocked checkout group, in payload order.
 ///
 /// The 1415 response redacts store identities and returns `other_stores` as a
-/// count per checkout group. Keep one count per group: summing them could count
-/// the same companion store twice when it appears in more than one group.
-/// Malformed groups are skipped, and a group with `other_stores: 0` is retained.
-///
-/// FALLBACK, so this client is safe against a server that has not shipped 1415.
-/// Before 1415 the group carries `stores`, a list of {merchant_id, merchant_name},
-/// and no `other_stores`. Reading `stores.length` as the count keeps the screen
-/// honest on that server - and it reads only the length, never `merchant_name`,
-/// so the redaction this change exists for is not undone on either path. When
-/// both are present `other_stores` wins, because it is the server saying how many
-/// companion stores there are rather than the client inferring it.
+/// count per checkout group. The earlier 1408 response has no count, but does
+/// carry a `stores` array; use only its length as a compatibility fallback.
+/// Never read store identities, and keep one count per group: summing could
+/// count the same companion store twice when it appears in multiple groups.
+/// Malformed groups are skipped, and an explicit `other_stores: 0` is retained.
 List<int> blockedOtherStoreCountsFrom(Object? payload) {
   if (payload is! Map) return const <int>[];
   final blocked = payload['blocked'];
@@ -156,19 +150,20 @@ List<int> blockedOtherStoreCountsFrom(Object? payload) {
   final counts = <int>[];
   for (final group in blocked) {
     if (group is! Map) continue;
-    final count = group['other_stores'];
-    if (count is int && count >= 0) {
-      counts.add(count);
-    } else if (count is num &&
-        count.isFinite &&
-        count >= 0 &&
-        count == count.toInt()) {
-      counts.add(count.toInt());
-    } else if (count == null) {
-      // The pre-1415 shape. The length only: no name is read on this path.
-      final stores = group['stores'];
-      if (stores is List) counts.add(stores.length);
+    if (group.containsKey('other_stores')) {
+      final count = group['other_stores'];
+      if (count is int && count >= 0) {
+        counts.add(count);
+      } else if (count is num &&
+          count.isFinite &&
+          count >= 0 &&
+          count == count.toInt()) {
+        counts.add(count.toInt());
+      }
+      continue;
     }
+    final stores = group['stores'];
+    if (stores is List) counts.add(stores.length);
   }
   return counts;
 }

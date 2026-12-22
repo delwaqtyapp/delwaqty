@@ -61,7 +61,6 @@ BEGIN
     ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v;
 
   DELETE FROM public.notifications WHERE user_id IN (ow, cu) OR data->>'order_id' = o::text;
-  DELETE FROM public.merchant_insurance_ledger WHERE order_id = o OR merchant_id = m;
   DELETE FROM public.refund_requests WHERE order_id = o;
   DELETE FROM public.orders WHERE id = o;
   DELETE FROM public.merchant_insurance_accounts WHERE merchant_id = m;
@@ -220,7 +219,6 @@ DECLARE
   v_before text;
 BEGIN
   DELETE FROM public.notifications WHERE user_id IN (ow, cu) OR data->>'order_id' = o::text;
-  DELETE FROM public.merchant_insurance_ledger WHERE order_id = o OR merchant_id = m;
   DELETE FROM public.refund_requests WHERE order_id = o;
   DELETE FROM public.orders WHERE id = o;
   DELETE FROM public.merchant_insurance_accounts WHERE merchant_id = m;

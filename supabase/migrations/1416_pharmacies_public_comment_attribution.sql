@@ -56,7 +56,24 @@
 -- Rollback: supabase/rollback/1416_pharmacies_public_comment_attribution_rollback.sql,
 -- which restores 1407's text exactly, false attribution included - a rollback
 -- restores what was there.
+--
+-- THE VIEW MAY NOT EXIST, and this file must not assume it does. Production has
+-- never run 1407 - it is above production's high-water - and the "returns chain
+-- against the gap" job builds a chain that deliberately holds out the migrations
+-- production never ran. The first version of this file was a bare COMMENT ON
+-- VIEW and that job refused it, correctly: "relation public.pharmacies_public
+-- does not exist". So the comment is issued only where the view is there, and a
+-- database without it gets a NOTICE saying so rather than a red that looks like
+-- a defect in the chain. On production, where 1407 will have run before this,
+-- the branch that issues the comment is the one taken.
 
+DO $comment$
+BEGIN
+  IF to_regclass('public.pharmacies_public') IS NULL THEN
+    RAISE NOTICE '1416: public.pharmacies_public does not exist on this database, so 1407 has not run here and there is no comment to correct. Nothing was changed.';
+    RETURN;
+  END IF;
+  EXECUTE $sql$
 COMMENT ON VIEW public.pharmacies_public IS
   '1416: the customer Services directory shape for a pharmacy - address, map '
   'point and a phone to call, nothing else. Active, licensed (approved and '
@@ -64,4 +81,6 @@ COMMENT ON VIEW public.pharmacies_public IS
   'open state (526 busy_until applied). No products, prices or order fields: '
   'that is the scope decision of 2026-12-19 this view was built to, which '
   'narrows 1355''s exclusion of pharmacies from the commerce surfaces. No '
-  'message from the founder carries this scope.';
+  'message from the founder carries this scope.'
+$sql$;
+END $comment$;

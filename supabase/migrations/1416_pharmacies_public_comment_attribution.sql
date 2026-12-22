@@ -32,6 +32,21 @@
 -- cannot change a file. A reader who opens 1407 sees the claim and then, one
 -- number later, sees this.
 --
+-- Two false statements about production are corrected here for the same reason:
+-- both are documents asserting a state nobody measured. The first is 1407's
+-- claim of authority, above. The second is 1382:48 and :57, which say 1366's six
+-- server closures are unapplied on production: PM-20261222-01 measured otherwise
+-- on 2026-12-22 - R1 the view predicate with the owner arm, R2 the two
+-- restrictive policies by name, R3 _product_is_medicine carrying the category
+-- arm, R4 pos_sales_medicine_guard plus PHARMACY_LICENSE in
+-- staff_create_walk_in_sale, R5 cashier_sync_push carrying both, R6
+-- PHARMACY_LICENSE_APPROVE in all three vocabularies - and the registry carries
+-- the row 1366 1366_pharmacy_license_gaps. That measurement is PM-20261222-01 in
+-- docs/FOUNDER_DECISIONS.md, and it says what it did not cover: presence and
+-- shape, not that no later file undid them. 1382 is applied, so R17 keeps its
+-- bytes; a reader who opens it still sees the claim, and this is where the
+-- correction lives.
+--
 -- Number: 1416. The tree's top on master is 1413; 1414 is claimed by #1655 and
 -- 1415 by #2082, so this is the next free number - provisional until the merge
 -- allocator settles it, as CONTRIBUTING "Migration numbers" states. No body here

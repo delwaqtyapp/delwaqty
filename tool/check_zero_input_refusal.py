@@ -58,6 +58,10 @@ TABLE = {
     'tool/check_migration_filenames.py': ['--dir', '{root}'],
     'tool/check_migration_numbers.py': ['--dir', '{root}'],
     'tool/check_money_rowcount.py': ['--root', '{root}'],
+    # Needs a git checkout and a high-water before it can say anything. Pointed at an empty
+    # directory it refuses with a sentence (exit 2), which is the answer it owes: a check that
+    # cannot see the tree must not pass on nothing.
+    'tool/check_pr_migration_deadness.py': ['--root', '{root}'],
     'tool/check_pr_base.py': ['--pr', '0'],
     # Reads the comments on a pull request and refuses a head no verdict names.
     # Pointed at pull request 0 it refuses rather than passing over an empty

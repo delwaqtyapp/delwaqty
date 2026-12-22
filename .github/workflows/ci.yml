@@ -195,6 +195,13 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
         with:
+          # The migration deadness check diffs `origin/<base>...HEAD`, which is a three-dot
+          # diff and therefore needs the merge base. A depth-1 checkout shares no ancestor
+          # with the base branch, so the check cannot answer, exits 2, and this required
+          # context goes red on every pull request - a guard that is switched off in week
+          # two. History is the price of asking the question; the Flutter SDK this job
+          # installs is the larger cost beside it.
+          fetch-depth: 0
           persist-credentials: false
       - name: The Flutter version is declared in one place and read from it
         # Runs before anything installs an SDK: it reads files, needs no Flutter,
@@ -290,9 +297,19 @@ jobs:
         # 45 days old.
         env:
           BASE_REF: ${{ github.base_ref }}
+          EVENT: ${{ github.event_name }}
         run: |
           python3 tool/check_pr_migration_deadness.py --self-test
-          python3 tool/check_pr_migration_deadness.py --base "origin/${BASE_REF:-master}"
+          # A merge queue checks out a synthetic merge commit whose first parent is the base
+          # tip, and github.base_ref is empty on that event. Defaulting to master there would
+          # answer a different question on a stacked branch, so the base is read from the
+          # commit itself rather than guessed.
+          if [ "$EVENT" = "merge_group" ]; then
+            base="HEAD^1"
+          else
+            base="origin/${BASE_REF:-master}"
+          fi
+          python3 tool/check_pr_migration_deadness.py --base "$base"
 
       - name: Migration filenames the CLI will apply
         # `supabase db start` applies a migration only when its filename matches

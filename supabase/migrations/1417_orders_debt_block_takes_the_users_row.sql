@@ -28,6 +28,13 @@
 -- before the fix the order goes through while the debt is uncommitted, after it the same order blocks and
 -- is then refused. Written, not yet run - CI is its first reader.
 --
+-- WHICH OF THE TWO LOCKS DOES THE WORK, measured rather than assumed: the guard's. The debt insert holds
+-- FOR KEY SHARE on the users row through customer_delivery_debts.user_id's foreign key whether or not
+-- the writer takes anything of its own, and FOR UPDATE conflicts with FOR KEY SHARE - so the order
+-- insert is stopped by the guard's lock alone, without the writer's cooperation. The writer-side
+-- statement stays as belt and braces: it states the ordering where the debt is created, and it does
+-- not depend on that foreign key continuing to exist.
+--
 -- WHAT THIS FILE CHANGES. Two functions, each pinned by md5 and length before it is touched, so a body
 -- that has moved refuses here instead of being patched blind:
 --   1. _orders_refuse_while_indebted takes the users row FOR UPDATE before it reads the debts.

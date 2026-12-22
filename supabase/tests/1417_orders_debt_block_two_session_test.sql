@@ -8,11 +8,16 @@
 -- debt is being created must not slip through the window between that read and that write. This file
 -- stages the writer in both worlds and watches the order.
 --
--- HOW. Session A (dblink) is the writer. Phase 1 stages it as it was BEFORE 1417 - the debt row
--- inserted, no lock on the users row - and session B's order goes straight through: the defect,
--- reproduced. Phase 2 and 3 stage it as 1417 leaves it - the same debt row, plus FOR UPDATE on the
--- users row - and the same order blocks, then is refused once A commits. The phases differ by that
--- one lock and nothing else.
+-- HOW. Session A (dblink) is the writer. Phase 1 stages it taking no explicit lock at all - the debt
+-- row inserted, nothing held but the FOR KEY SHARE its own foreign key takes - and the order still
+-- blocks, because 1417's guard now takes FOR UPDATE where it used to take nothing. Phase 2 shows the
+-- block is a FOR UPDATE on that row and not any lock at all. Phase 3 runs the writer as 1417 leaves
+-- it, end to end, and the order is refused once the debt commits.
+--
+-- WHAT THIS FILE CANNOT SHOW. The defect itself. Once 1417 is applied the guard's FOR UPDATE is what
+-- closes the window, so the pre-fix outcome ('inserted') is unreachable here; it belongs to a
+-- pre-1417 chain. The first CI run asserted it and got 'blocked', which is this file being wrong
+-- about what a fixed database can demonstrate.
 --
 -- WHY THE BLOCK IS THE GUARD'S LOCK AND NOT THE FOREIGN KEY'S. An INSERT INTO orders takes FOR KEY
 -- SHARE on the referenced users row through its foreign key, and FOR KEY SHARE does not conflict
@@ -137,14 +142,24 @@ SELECT dblink_connect('zz1417', (SELECT v FROM zz_1417_race WHERE k = 'conn'));
 SELECT is(zz1417_insert('14170000-0000-4000-8000-000000000006','2s'), 'inserted',
   'baseline: an order for a customer with no debt is inserted');
 
--- ─── phase 1: the window as it was before 1417 ───────────────────────────────────────────────
--- A creates the debt and holds NO lock on the users row, exactly as _refusal_reason_effects did
--- before 1417. B's guard reads the debts, sees nothing, and lets the order through.
+-- ─── phase 1: the writer takes no explicit lock, and the order still waits ───────────────────
+-- A creates the debt and takes no explicit lock, exactly as _refusal_reason_effects did before 1417.
+-- It still holds something on the users row, and this is the point of the phase: customer_delivery_
+-- debts.user_id is NOT NULL REFERENCES public.users(id), so the INSERT runs a referential check that
+-- takes FOR KEY SHARE on that row. Before 1417 the guard took the same mode there through the
+-- orders.user_id foreign key, FOR KEY SHARE does not conflict with itself, and the order went
+-- through - that was the window. After 1417 the guard takes FOR UPDATE, which DOES conflict with
+-- FOR KEY SHARE, so the same staging now blocks. The first CI run of this file asserted 'inserted'
+-- here and got 'blocked'; that was this file's expectation being wrong, not the fix.
+--
+-- CONSEQUENCE, stated because it is the honest reading: the defect CANNOT be reproduced on a
+-- database that already carries 1417. The 'inserted' outcome belongs to a pre-1417 chain. What is
+-- testable here is the stronger property - the barrier does not need the writer's cooperation.
 SELECT dblink_exec('zz1417','BEGIN');
 SELECT dblink_exec('zz1417', $q$INSERT INTO public.customer_delivery_debts (user_id, order_id, amount)
   VALUES ('14170000-0000-4000-8000-000000000002','14170000-0000-4000-8000-000000000006', 25)$q$);
-SELECT is(zz1417_insert('14170000-0000-4000-8000-000000000008','2s'), 'inserted',
-  'the defect: an order inserted while the debt is uncommitted and no users-row lock is held goes through');
+SELECT is(zz1417_insert('14170000-0000-4000-8000-000000000008','2s'), 'blocked',
+  'the barrier needs no explicit lock from the writer: the debt insert''s own foreign-key FOR KEY SHARE is enough to stop the order');
 SELECT dblink_exec('zz1417','ROLLBACK');
 
 -- ─── phase 2: what B waits on is a FOR UPDATE on the users row ───────────────────────────────
@@ -152,14 +167,14 @@ SELECT dblink_exec('zz1417','ROLLBACK');
 -- blocking here is the proof that the insert path takes FOR UPDATE on that row - which is the
 -- statement 1417 adds to the guard.
 SELECT dblink_exec('zz1417','BEGIN');
-SELECT dblink_exec('zz1417', $q$SELECT 1 FROM public.users WHERE id = '14170000-0000-4000-8000-000000000002' FOR NO KEY UPDATE$q$);
+SELECT dblink('zz1417', $q$SELECT 1 FROM public.users WHERE id = '14170000-0000-4000-8000-000000000002' FOR NO KEY UPDATE$q$);
 SELECT is(zz1417_insert('14170000-0000-4000-8000-000000000009','2s'), 'blocked',
   'the order insert waits on a FOR UPDATE held on the customer row (FOR KEY SHARE alone would not conflict)');
 SELECT dblink_exec('zz1417','ROLLBACK');
 
 -- ─── phase 3: the same writer as 1417 leaves it, end to end ──────────────────────────────────
 SELECT dblink_exec('zz1417','BEGIN');
-SELECT dblink_exec('zz1417', $q$SELECT 1 FROM public.users WHERE id = '14170000-0000-4000-8000-000000000002' FOR UPDATE$q$);
+SELECT dblink('zz1417', $q$SELECT 1 FROM public.users WHERE id = '14170000-0000-4000-8000-000000000002' FOR UPDATE$q$);
 SELECT dblink_exec('zz1417', $q$INSERT INTO public.customer_delivery_debts (user_id, order_id, amount)
   VALUES ('14170000-0000-4000-8000-000000000002','14170000-0000-4000-8000-000000000006', 25)$q$);
 SELECT is(zz1417_insert('14170000-0000-4000-8000-000000000010','3s'), 'blocked',

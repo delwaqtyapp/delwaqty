@@ -42,7 +42,7 @@
 
 begin;
 
-select plan(15);
+select plan(19);
 
 -- ---------- A. PUBLIC is visible, the name does not depend on the search path, and no client role
 -- ----------    can execute the functions the guard is built from ----------
@@ -219,6 +219,46 @@ select is(
     where object_name = 'public._1412_test_granted'),
   0,
   'G2: the restored allowlist does not name the fixture relation');
+
+
+-- ---------- H. the default-ACL refusal, exercised through the query 1412 actually runs ----------
+-- 1412's second refusal lives inside its DO block, and an applied migration is never edited, so this file
+-- cannot call it. It carries a copy of the query instead, and tool/check_default_acl_query_copy.py proves the
+-- copy is verbatim against the migration - which is the only thing that makes this a test of the real query
+-- rather than of itself. The fixture is a default ACL in public, created inside this transaction and rolled
+-- back with it, so the database is left as it was found.
+create function pg_temp._1412_default_acl_refusal() returns text[] language plpgsql stable as $q$
+declare
+  v_defaults_bad text[];
+begin
+  SELECT array_agg(format('%s | %s | %s | %s', pg_get_userbyid(d.defaclrole), coalesce(n.nspname, '-'), CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END, a.privilege_type) ORDER BY 1, 2, 3, 4) INTO v_defaults_bad FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace CROSS JOIN LATERAL aclexplode(d.defaclacl) a WHERE pg_has_role(current_user, d.defaclrole, 'USAGE') AND (n.nspname = 'public' OR d.defaclnamespace = 0) AND a.privilege_type IN ('REFERENCES', 'TRIGGER') AND CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END IN ('anon', 'authenticated', 'PUBLIC');
+  return v_defaults_bad;
+end
+$q$;
+
+select is(
+  pg_temp._1412_default_acl_refusal(),
+  null::text[],
+  'H1: no reachable default in public hands a client role REFERENCES or TRIGGER on this database, so the refusal is silent here - the state 1412 applied against');
+
+alter default privileges for role current_user in schema public grant references on tables to authenticated;
+
+select is(
+  array_length(pg_temp._1412_default_acl_refusal(), 1),
+  1,
+  'H2: a default ACL in public granting a client role REFERENCES is measured by that query - the comparison is not dead on this database');
+
+select matches(
+  pg_temp._1412_default_acl_refusal()[1],
+  '^.+ \| public \| authenticated \| REFERENCES$',
+  'H3: the measured row names grantor, schema, grantee and privilege, which is the shape the RAISE prints');
+
+alter default privileges for role current_user in schema public revoke references on tables from authenticated;
+
+select is(
+  pg_temp._1412_default_acl_refusal(),
+  null::text[],
+  'H4: revoking that default silences it again, so H2 measured the fixture and not a comparison that matches everything');
 
 select * from finish(true);
 

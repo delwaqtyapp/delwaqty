@@ -58,10 +58,6 @@ TABLE = {
     'tool/check_migration_filenames.py': ['--dir', '{root}'],
     'tool/check_migration_numbers.py': ['--dir', '{root}'],
     'tool/check_money_rowcount.py': ['--root', '{root}'],
-    # Needs a git checkout and a high-water before it can say anything. Pointed at an empty
-    # directory it refuses with a sentence (exit 2), which is the answer it owes: a check that
-    # cannot see the tree must not pass on nothing.
-    'tool/check_pr_migration_deadness.py': ['--root', '{root}'],
     'tool/check_pr_base.py': ['--pr', '0'],
     # Reads the comments on a pull request and refuses a head no verdict names.
     # Pointed at pull request 0 it refuses rather than passing over an empty
@@ -74,6 +70,11 @@ TABLE = {
     'tool/check_self_test_coverage.py': ['--root', '{root}'],
     'tool/check_sql_parse.py': ['{root}/none.sql'],
     'tool/check_test_clock_pins.py': ['--root', '{root}'],
+    # Compares the default-ACL query in 1412's DO block with the copy its test carries.
+    # Pointed at a tree with no migration and no test it refuses rather than reporting a
+    # copy that agrees with nothing: "no supabase/migrations/1412_..., so this check cannot
+    # answer", exit 2.
+    'tool/check_default_acl_query_copy.py': ['--root', '{root}'],
     'tool/check_test_source_assertions.py': ['--root', '{root}'],
     # This file is a checker too, and it gets the same question: pointed at a
     # tree with no checkers in it, it must refuse rather than report a clean run

@@ -476,6 +476,7 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1370 | 1370_order_refund_credited_counts_remainders.sql | lane/1345-pay-delivery-debt-recut<br>money/1351-chain-proof-r2<br>money/1370-refund-credited-remainder | claim stands |
 | 1414 | 1414_admin_region_scope_and_promotion.sql | pr/1655<br>security/1303-admin-region-scope-and-promotion | claim stands |
 | 1415 | 1415_merchants_fulfillment_change_cannot_strand.sql | db/1415-merchants-fulfillment-third-door | claim stands |
+| 1416 | 1416_pharmacies_public_comment_attribution.sql | db/1416-pharmacies-public-comment-attribution | claim stands - registered 2026-12-22 on the write path after the DB keeper was found to have cut 1416 and 1417 for two migrations of its own this evening; the keeper renumbers to 1417 and 1418, and this row keeps 1416 because this is the one that exists as a PR with tests |
 
 ## 3. ALLOCATED, no file on any ref (1)
 

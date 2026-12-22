@@ -49,13 +49,19 @@ SKIP_DIRS = ('vendor', 'quarantine')
 CI_YML = os.path.join('.github', 'workflows', 'ci.yml')
 
 
-def ci_exclusions(root):
-    """Paths named in ci.yml's exclusion table, which the pgTAP job does not run.
+def ci_quarantine(root):
+    """Paths named in ci.yml's QUARANTINE table, which run and still fail.
 
     A quarantined file that calls an assertion without a plan would otherwise be
     refused here before the quarantine could excuse it - a red on correct work,
     which is how a checker gets deleted. Read from ci.yml rather than duplicated,
     so the two lists cannot drift apart.
+
+    ci.yml carries two tables of test paths and only one of them is this one:
+    the exclusion table is `<path>|<reason>` (two fields, files that do not run)
+    and the quarantine table is `<path>|<class>|<owner>|<reason>` (four fields,
+    files that run on purpose). Matching any line with a pipe took ten files out
+    of the first table as well; the field count is what tells them apart.
     """
     path = os.path.join(root, CI_YML)
     if not os.path.isfile(path):
@@ -64,8 +70,11 @@ def ci_exclusions(root):
     text = open(path, encoding='utf-8', errors='replace').read()
     for line in text.splitlines():
         m = re.match(r'\s*"?(supabase/tests/[^"|]+?)\s*\|', line)
-        if m:
-            out.add(m.group(1))
+        if not m:
+            continue
+        if line.count('|') < 3:
+            continue
+        out.add(m.group(1))
     return out
 
 
@@ -166,23 +175,35 @@ def self_test():
               encoding='utf-8') as fh:
         fh.write('            "supabase/tests/f_test.sql|SEC556|security reviewer|reads as '
                  'authenticated, access revoked"\n')
-    excluded = ci_exclusions(root)
+    excluded = ci_quarantine(root)
     _, pop, problems, skipped = scan(root, excluded or frozenset())
     if problems or pop != ['supabase/tests/g_test.sql'] or skipped != 1:
         failures.append('a file named in ci.yml exclusions should be skipped and counted, '
                         'got pop=%s problems=%s skipped=%s' % (pop, problems, skipped))
 
+    # A two-field exclusion line is a different table and must not be skipped here.
+    root = tree({'k_test.sql': noplan})
+    os.makedirs(os.path.join(root, '.github', 'workflows'))
+    with open(os.path.join(root, '.github', 'workflows', 'ci.yml'), 'w',
+              encoding='utf-8') as fh:
+        fh.write('            "supabase/tests/k_test.sql|a fixture, not a test"\n')
+    excluded = ci_quarantine(root)
+    _, pop, problems, skipped = scan(root, excluded or frozenset())
+    if skipped != 0 or not any('k_test.sql' in p for p in problems):
+        failures.append('a two-field exclusion line must not be read as quarantine, '
+                        'got skipped=%s problems=%s' % (skipped, problems))
+
     # No ci.yml is not an error, but it is not an empty exclusion list either.
     bare = tree({'h_test.sql': noplan})
-    if ci_exclusions(bare) is not None:
+    if ci_quarantine(bare) is not None:
         failures.append('a tree with no ci.yml should report no exclusion list, got: %r'
-                        % (ci_exclusions(bare),))
+                        % (ci_quarantine(bare),))
 
     if failures:
         for f in failures:
             sys.stderr.write('check_test_plan --self-test: %s\n' % f)
         return 1
-    print('check_test_plan --self-test: 9 cases, all as expected')
+    print('check_test_plan --self-test: 10 cases, all as expected')
     return 0
 
 
@@ -196,7 +217,7 @@ def main():
         return self_test()
 
     root = args.root or ROOT
-    excluded = ci_exclusions(root)
+    excluded = ci_quarantine(root)
     scanned, pop, problems, skipped = scan(root, excluded or frozenset())
     if scanned == 0:
         sys.stderr.write('test_plan check: no .sql file under %s/supabase/tests, so there is '
@@ -211,7 +232,7 @@ def main():
         print('test_plan: no .github/workflows/ci.yml under this root, so no exclusion '
               'table was read: a quarantined file would be judged like any other')
     else:
-        print('test_plan: %d file(s) skipped, named in ci.yml\'s exclusion table; the count '
+        print('test_plan: %d file(s) skipped, named in ci.yml\'s quarantine table; the count '
               'is printed so the skip cannot grow quietly' % skipped)
     print('test_plan: this proves a planned population did not grow an unplanned member. '
           'It does not prove any plan number is right: counting plan items needs pgTAP\'s own '

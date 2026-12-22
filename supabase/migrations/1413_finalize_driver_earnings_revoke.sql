@@ -1,4 +1,4 @@
--- 955: fence off finalize_driver_earnings. Revoke EXECUTE; do not drop.
+-- 1413: fence off finalize_driver_earnings. Revoke EXECUTE; do not drop.
 --
 -- WHAT IT IS. A function no application calls, no cron job schedules and no app
 -- knows about. One test does call it, as the owner: 533's
@@ -38,9 +38,9 @@
 -- Idempotent: REVOKE and COMMENT are. Re-runnable on any database.
 -- No top-level transaction control: the migration runner owns the transaction
 -- (tool/migration_txn_lint.sh enforces this).
--- Rollback: supabase/rollback/955_finalize_driver_earnings_revoke_rollback.sql
+-- Rollback: supabase/rollback/1413_finalize_driver_earnings_revoke_rollback.sql
 -- restores the baseline GRANTs and clears the three comments it sets.
--- Test: supabase/tests/955_finalize_driver_earnings_revoke_test.sql.
+-- Test: supabase/tests/1413_finalize_driver_earnings_revoke_test.sql.
 DO $m$
 BEGIN
   REVOKE EXECUTE ON FUNCTION public.finalize_driver_earnings(timestamp with time zone)
@@ -52,16 +52,16 @@ BEGIN
         'public.finalize_driver_earnings(timestamp with time zone)', 'execute')
      OR has_function_privilege('service_role',
         'public.finalize_driver_earnings(timestamp with time zone)', 'execute') THEN
-    RAISE EXCEPTION '955 postcheck: a client role still holds EXECUTE on finalize_driver_earnings';
+    RAISE EXCEPTION '1413 postcheck: a client role still holds EXECUTE on finalize_driver_earnings';
   END IF;
 END
 $m$;
 
 COMMENT ON FUNCTION public.finalize_driver_earnings(timestamp with time zone) IS
-'FENCED OFF BY 955. No code, cron job, edge function or app calls this. It marks platform_commissions rows settled (read as commission collected) and writes a pending row into platform_settlements, the regional cash-remittance ledger, which pays no driver; its service_role/cron path cannot run because platform_settlements.admin_id is NOT NULL and this inserts auth.uid(). EXECUTE is revoked from authenticated and service_role so a hand run fails loudly. Do not re-grant without deciding whether this function should exist at all.';
+'FENCED OFF BY 1413. No code, cron job, edge function or app calls this. It marks platform_commissions rows settled (read as commission collected) and writes a pending row into platform_settlements, the regional cash-remittance ledger, which pays no driver; its service_role/cron path cannot run because platform_settlements.admin_id is NOT NULL and this inserts auth.uid(). EXECUTE is revoked from authenticated and service_role so a hand run fails loudly. Do not re-grant without deciding whether this function should exist at all.';
 
 COMMENT ON COLUMN public.platform_commissions.net_amount IS
-'The member''s share of gross_amount after commission_amount, for every reference_type. For a driver leg (order_driver, ride) this is NOT the captain payout ledger and nothing pays it out: captain earnings are recorded in driver_earnings and paid through withdrawal_requests, whose status carries the payout state and whose review is an admin approval (887). finalize_driver_earnings, the only function that read this column as a payout, is fenced off by 955. Do not report captain payouts from this column.';
+'The member''s share of gross_amount after commission_amount, for every reference_type. For a driver leg (order_driver, ride) this is NOT the captain payout ledger and nothing pays it out: captain earnings are recorded in driver_earnings and paid through withdrawal_requests, whose status carries the payout state and whose review is an admin approval (887). finalize_driver_earnings, the only function that read this column as a payout, is fenced off by 1413. Do not report captain payouts from this column.';
 
 COMMENT ON COLUMN public.driver_earnings.amount IS
 'The captain earnings ledger: signed amounts, positive for earnings and negative for a withdrawal request (423). Do not read drivers.earnings_balance as the sum of this column - the balance also carries pending withdrawal holds and reversals, so the two can differ. The payout state is not recorded here at all: it lives on withdrawal_requests.status, reviewed by an admin (887). Report captain earnings from this ledger and captain payout state from withdrawal_requests, never from platform_commissions.net_amount, which records the same share and pays nothing.';

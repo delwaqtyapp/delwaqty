@@ -14,16 +14,18 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 ///    Flexible text block which is only legal inside a bounded host.
 /// 2. The grid cell (childAspectRatio 0.74) must never overflow regardless of
 ///    font scale — the Flexible + ellipsis combo guarantees it.
-Widget wrapInApp(Widget child) => MaterialApp(
-  localizationsDelegates: const [
-    AppLocalizations.delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-  ],
-  supportedLocales: const [Locale('en')],
-  home: Scaffold(body: child),
-);
+Widget wrapInApp(Widget child, {Locale locale = const Locale('en')}) =>
+    MaterialApp(
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: locale,
+      home: Scaffold(body: child),
+    );
 
 Merchant buildMerchant() => Merchant(
   id: 'm-reg',
@@ -122,6 +124,44 @@ void main() {
     );
     await tester.pump();
     expect(find.byType(MerchantCard), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  // DT 5: the card's fee is the shop's base price; the charged fee is
+  // resolved for the destination at checkout, so the card must present
+  // it as a starting price in both languages.
+  testWidgets('delivery fee reads as a starting price (en)', (tester) async {
+    await tester.pumpWidget(
+      wrapInApp(
+        SingleChildScrollView(
+          child: SizedBox(
+            width: 340,
+            child: MerchantCard(merchant: buildMerchant(), onTap: () {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('From 10 EGP'), findsOneWidget);
+    expect(find.text('10 EGP'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('delivery fee reads as a starting price (ar)', (tester) async {
+    await tester.pumpWidget(
+      wrapInApp(
+        SingleChildScrollView(
+          child: SizedBox(
+            width: 340,
+            child: MerchantCard(merchant: buildMerchant(), onTap: () {}),
+          ),
+        ),
+        locale: const Locale('ar'),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('يبدأ من 10 ج.م'), findsOneWidget);
+    expect(find.text('10 ج.م'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

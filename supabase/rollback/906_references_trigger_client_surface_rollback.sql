@@ -26,6 +26,11 @@
 -- The proof is a before/after dump of the ACL on every recorded relation: what the
 -- rollback added must equal the recorded rows, and nothing may have been removed.
 --
+-- Every refusal in this file is RAISE EXCEPTION, never ASSERT. plpgsql.check_asserts is a
+-- session setting, so an ASSERT-based refusal is a comment in any session that has it off,
+-- and the rollback would then report success having refused nothing and verified nothing.
+-- The eleven statements that did that were ASSERT until 2026-12-09.
+--
 -- No top-level BEGIN/COMMIT (migration_txn_lint).
 
 -- ─── the run's own markers ─────────────────────────────────────────────────
@@ -58,9 +63,10 @@ BEGIN
   -- the function returns SETOF text: alias it before aggregating
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
-  ASSERT v_drift IS NULL,
-    '906 rollback: a cashier policy pin had already drifted before this rollback (' || v_drift
-    || '); restoring the recorded pins would hide that change';
+  IF v_drift IS NOT NULL THEN
+    RAISE EXCEPTION '%', '906 rollback: a cashier policy pin had already drifted before this rollback (' || v_drift
+      || '); restoring the recorded pins would hide that change';
+  END IF;
 
   SELECT role_name INTO v_applier FROM public._906_applier;
   IF v_applier IS NULL THEN
@@ -76,13 +82,15 @@ BEGIN
     INTO v_replaced
     FROM public._906_revoked r
    WHERE to_regclass(format('%I.%I', r.schema_name, r.relname)) IS DISTINCT FROM r.rel_oid;
-  ASSERT v_replaced IS NULL,
-    '906 rollback: these relations are no longer the ones 906 acted on, so they must not be given its '
-    'grants: ' || coalesce(v_replaced, '');
+  IF v_replaced IS NOT NULL THEN
+    RAISE EXCEPTION '%', '906 rollback: these relations are no longer the ones 906 acted on, so they must not be given its '
+      'grants: ' || coalesce(v_replaced, '');
+  END IF;
 
-  -- Every block below restores something. Under ON_ERROR_STOP a failed assertion above stops the
-  -- file; a hand-run carries on to the next statement, so each block checks this flag instead of
-  -- trusting that the prechecks passed. After a refusal nothing is restored, and the records stay.
+  -- Every block below restores something. A refusal above raises, which aborts this block; a
+  -- hand-run in psql then carries on to the next statement, so each later block checks this flag
+  -- instead of trusting that the prechecks passed. After a refusal nothing is restored, and the
+  -- records stay.
   EXECUTE 'CREATE TEMP TABLE IF NOT EXISTS _906_rb_pre (ok boolean)';
   INSERT INTO _906_rb_pre VALUES (true);
 END
@@ -180,8 +188,18 @@ BEGIN
   -- An apply that changed only the applier's default ACL leaves the relation record
   -- empty and is still reversible: the defaults block below restores it. Refuse only
   -- when there is nothing at all to put back.
-  ASSERT v_count > 0 OR EXISTS (SELECT 1 FROM public._906_default_before),
-    '906 rollback: _906_revoked is empty and no default ACL rows were recorded, so there is nothing to restore';
+  IF NOT EXISTS (SELECT 1 FROM public._906_revoked)
+     AND NOT EXISTS (SELECT 1 FROM public._906_default_before) THEN
+    -- Nothing of 906's own to undo. That is a state to report, not a failure: there is
+    -- nothing to restore, and a rollback that fails when there is nothing to do teaches
+    -- operators to ignore the failures that matter.
+    RAISE NOTICE '906 rollback: nothing of 906''s own to restore - _906_revoked is empty and no '
+      'default ACL rows were recorded';
+  ELSIF EXISTS (SELECT 1 FROM public._906_revoked) AND v_count = 0 THEN
+    -- Rows were recorded and not one of them came back: the restore did not do its work.
+    RAISE EXCEPTION '906 rollback: _906_revoked holds % recorded row(s) and none was granted back, '
+      'so the restore did not do its work', (SELECT count(*) FROM public._906_revoked);
+  END IF;
 END
 $grant$;
 
@@ -214,6 +232,7 @@ DECLARE
   v_applier text;
   v_count   int := 0;
   v_missing text;
+  v_plain   text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
                   WHERE relnamespace = pg_catalog.pg_my_temp_schema()
@@ -238,7 +257,30 @@ BEGIN
   RAISE NOTICE '906 rollback: restored % default ACL rows in public for %', v_count, v_applier;
 
   -- Proven, not assumed: every recorded privilege is back for that grantee, and every
-  -- one that carried the grant option carries it again.
+  -- one that carried the grant option carries it again. Two checks, because they ask
+  -- different questions and one of them used to be missing: `privileges` holds every
+  -- privilege type and `grantable` only the ones with the grant option, so a check that
+  -- unnests `grantable` alone never looks at a plain privilege. The plain check accepts a
+  -- row whether or not it carries the grant option - a privilege granted WITH GRANT OPTION
+  -- is the privilege - so it cannot refuse a correct restore.
+  SELECT string_agg(d.grantee || ':' || gp, ', ' ORDER BY 1) INTO v_plain
+    FROM public._906_default_before d
+    CROSS JOIN LATERAL unnest(d.privileges) AS gp
+   WHERE NOT EXISTS (
+           SELECT 1
+             FROM pg_default_acl a
+             LEFT JOIN pg_namespace n ON n.oid = a.defaclnamespace
+             CROSS JOIN LATERAL aclexplode(a.defaclacl) p
+             JOIN pg_roles g ON g.oid = p.grantee
+            WHERE pg_get_userbyid(a.defaclrole) = v_applier
+              AND n.nspname = 'public'
+              AND g.rolname = d.grantee
+              AND p.privilege_type = gp);
+  IF v_plain IS NOT NULL THEN
+    RAISE EXCEPTION '%', '906 rollback: these default ACL privileges did not come back: '
+      || coalesce(v_plain, '');
+  END IF;
+
   SELECT string_agg(d.grantee || ':' || gp, ', ' ORDER BY 1) INTO v_missing
     FROM public._906_default_before d
     CROSS JOIN LATERAL unnest(d.grantable) AS gp
@@ -253,9 +295,10 @@ BEGIN
               AND g.rolname = d.grantee
               AND p.privilege_type = gp
               AND p.is_grantable);
-  ASSERT v_missing IS NULL,
-    '906 rollback: these default ACL grants did not come back with the grant option 906 dropped: '
-    || coalesce(v_missing, '');
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION '%', '906 rollback: these default ACL grants did not come back with the grant option 906 dropped: '
+      || coalesce(v_missing, '');
+  END IF;
 END
 $defaults$;
 
@@ -283,8 +326,9 @@ BEGIN
     FROM public.cashier_policy_pins p
     JOIN public._906_pin_before b USING (table_name)
    WHERE p.pin IS DISTINCT FROM b.pin;
-  ASSERT v_bad IS NULL,
-    '906 rollback: these pins do not match the pre-906 dump: ' || coalesce(v_bad, '');
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION '%', '906 rollback: these pins do not match the pre-906 dump: ' || coalesce(v_bad, '');
+  END IF;
 END
 $pin$;
 
@@ -318,8 +362,9 @@ BEGIN
                    ELSE has_column_privilege(r.grantee, format('%I.%I', r.schema_name, r.relname),
                                              r.column_name, r.privilege)
               END);
-  ASSERT v_missing IS NULL,
-    '906 rollback: these recorded privileges did not come back: ' || coalesce(v_missing, '');
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION '%', '906 rollback: these recorded privileges did not come back: ' || coalesce(v_missing, '');
+  END IF;
 
   -- the before/after dump, both directions: what the rollback added must be
   -- exactly the recorded rows, and it must have removed nothing.
@@ -332,10 +377,11 @@ BEGIN
     SELECT format('%I.%I', schema_name, relname) || ':' || grantee || ':' || privilege AS x
       FROM public._906_revoked WHERE column_name = '') s;
 
-  ASSERT v_added IS NOT DISTINCT FROM v_recorded,
-    '906 rollback: the privileges this rollback added are not exactly the recorded rows; added: '
-    || coalesce(array_to_string(v_added, ', '), '(none)')
-    || '; recorded: ' || coalesce(array_to_string(v_recorded, ', '), '(none)');
+  IF v_added IS DISTINCT FROM v_recorded THEN
+    RAISE EXCEPTION '%', '906 rollback: the privileges this rollback added are not exactly the recorded rows; added: '
+      || coalesce(array_to_string(v_added, ', '), '(none)')
+      || '; recorded: ' || coalesce(array_to_string(v_recorded, ', '), '(none)');
+  END IF;
 
   -- the column-level grants, the same two-directional proof
   SELECT array_agg(x ORDER BY x) INTO v_coladded FROM (
@@ -345,32 +391,36 @@ BEGIN
   SELECT array_agg(x ORDER BY x) INTO v_colrecorded FROM (
     SELECT format('%I.%I', schema_name, relname) || '.' || column_name || ':' || grantee || ':' || privilege AS x
       FROM public._906_revoked WHERE column_name <> '') s;
-  ASSERT v_coladded IS NOT DISTINCT FROM v_colrecorded,
-    '906 rollback: the column-level grants this rollback added are not exactly the recorded ones; added: '
-    || coalesce(array_to_string(v_coladded, ', '), '(none)')
-    || '; recorded: ' || coalesce(array_to_string(v_colrecorded, ', '), '(none)');
+  IF v_coladded IS DISTINCT FROM v_colrecorded THEN
+    RAISE EXCEPTION '%', '906 rollback: the column-level grants this rollback added are not exactly the recorded ones; added: '
+      || coalesce(array_to_string(v_coladded, ', '), '(none)')
+      || '; recorded: ' || coalesce(array_to_string(v_colrecorded, ', '), '(none)');
+  END IF;
 
   SELECT array_agg(x ORDER BY x) INTO v_colremoved FROM (
     SELECT col || ':' || grantee || ':' || privilege AS x FROM pg_temp._906_colacl_before
     EXCEPT
     SELECT col || ':' || grantee || ':' || privilege FROM pg_temp._906_colacl_after) s;
-  ASSERT v_colremoved IS NULL,
-    '906 rollback: the rollback removed column-level grants it did not record: '
-    || coalesce(array_to_string(v_colremoved, ', '), '');
+  IF v_colremoved IS NOT NULL THEN
+    RAISE EXCEPTION '%', '906 rollback: the rollback removed column-level grants it did not record: '
+      || coalesce(array_to_string(v_colremoved, ', '), '');
+  END IF;
 
   SELECT array_agg(x ORDER BY x) INTO v_removed FROM (
     SELECT rel || ':' || grantee || ':' || privilege AS x FROM pg_temp._906_acl_before
     EXCEPT
     SELECT rel || ':' || grantee || ':' || privilege FROM pg_temp._906_acl_after) s;
-  ASSERT v_removed IS NULL,
-    '906 rollback: the rollback removed privileges it did not record: '
-    || coalesce(array_to_string(v_removed, ', '), '');
+  IF v_removed IS NOT NULL THEN
+    RAISE EXCEPTION '%', '906 rollback: the rollback removed privileges it did not record: '
+      || coalesce(array_to_string(v_removed, ', '), '');
+  END IF;
 
   -- the function returns SETOF text: alias it before aggregating
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
-  ASSERT v_drift IS NULL,
-    '906 rollback: a pin still drifts after the restore: ' || coalesce(v_drift, '');
+  IF v_drift IS NOT NULL THEN
+    RAISE EXCEPTION '%', '906 rollback: a pin still drifts after the restore: ' || coalesce(v_drift, '');
+  END IF;
 
   -- Reached only when every assertion above held. The cleanup below removes the
   -- records, and a hand-run without ON_ERROR_STOP carries on past a failed assertion,

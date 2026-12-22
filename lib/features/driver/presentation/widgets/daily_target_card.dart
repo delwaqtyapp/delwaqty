@@ -7,9 +7,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 
 String _targetKey(String driverId) => 'driver_daily_target_egp_$driverId';
-const _kEarnedTypes = {'trip', 'bonus', 'tip'};
+// A tip is cash hand-to-hand outside the platform and is never
+// recorded (Founder correction 2026-12-12), so no 'tip' earning
+// type exists to count.
+const _kEarnedTypes = {'trip', 'bonus'};
 
 /// Sum of today's (device local day) positive earnings of the earned types.
 double todayEarnings(Iterable<DriverEarning> earnings, DateTime now) {
@@ -169,8 +173,8 @@ class _TargetDialogState extends State<_TargetDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final v = double.tryParse(_controller.text.trim().replaceAll(',', '.'));
-    final valid = v != null && v > 0 && v <= 100000;
+    final v = parseMoneyAmount(_controller.text);
+    final valid = v != null && v <= 100000;
     return AlertDialog(
       title: Text(l10n.dailyTargetEdit),
       content: TextField(

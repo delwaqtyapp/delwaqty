@@ -16,6 +16,10 @@
 begin;
 
 -- Deterministic commission rules (same pattern as settlement_system_regression).
+-- 1352 seeds defaults effective today on an empty table, so retire whatever
+-- default is live before inserting today's fixture (unique active-per-start).
+update public.commission_rules set is_active = false
+ where entity_type = 'account_type' and entity_key in ('merchant', 'driver');
 insert into public.commission_rules(entity_type,entity_key,rate,is_active,effective_from)
 values('account_type','driver',7,true,current_date),('account_type','merchant',3,true,current_date);
 
@@ -253,11 +257,19 @@ begin
   assert a->>'success' = 'true', format('D: accept failed: %s', a);
   a := public.driver_arrive(v_ride, t.d1);
   assert a->>'success' = 'true', format('D: arrive failed: %s', a);
-  perform set_config('request.jwt.claim.sub', t.m::text, true);
-  a := public.delivery_handoff_code('pickup', v_ride, null);
+  -- 1379: the merchant app scans the captain's pickup QR (the OTP start is
+  -- refused at every merchant shop); the QR is for an order in preparation.
+  update public.orders set status = 'confirmed', confirmed_at = now()
+   where id = (select order_id from public.rides where id = v_ride) and status = 'pending';
+  update public.orders set status = 'preparing'
+   where id = (select order_id from public.rides where id = v_ride) and status = 'confirmed';
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
-  a := public.start_trip(v_ride, t.d1, a->>'code');
-  assert a->>'success' = 'true', format('D: start failed: %s', a);
+  a := public.captain_create_pickup_token(v_ride);
+  assert a->>'ok' = 'true', format('pickup QR failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.m::text, true);
+  a := public.merchant_start_delivery((select order_id from public.rides where id = v_ride), a->>'token');
+  assert a->>'ok' = 'true', format('merchant QR scan failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
   perform set_config('request.jwt.claim.sub', t.c2::text, true);
   a := public.delivery_handoff_code('dropoff', v_ride, null);
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
@@ -354,10 +366,19 @@ begin
   a := public.accept_ride_request(v_ride, t.d1);
   assert a->>'success' = 'true', format('E: accept failed: %s', a);
   a := public.driver_arrive(v_ride, t.d1);
-  perform set_config('request.jwt.claim.sub', t.m2::text, true);
-  a := public.delivery_handoff_code('pickup', v_ride, null);
+  -- 1379: the merchant app scans the captain's pickup QR (the OTP start is
+  -- refused at every merchant shop); the QR is for an order in preparation.
+  update public.orders set status = 'confirmed', confirmed_at = now()
+   where id = (select order_id from public.rides where id = v_ride) and status = 'pending';
+  update public.orders set status = 'preparing'
+   where id = (select order_id from public.rides where id = v_ride) and status = 'confirmed';
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
-  a := public.start_trip(v_ride, t.d1, a->>'code');
+  a := public.captain_create_pickup_token(v_ride);
+  assert a->>'ok' = 'true', format('pickup QR failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.m2::text, true);
+  a := public.merchant_start_delivery((select order_id from public.rides where id = v_ride), a->>'token');
+  assert a->>'ok' = 'true', format('merchant QR scan failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
   perform set_config('request.jwt.claim.sub', t.c3::text, true);
   a := public.delivery_handoff_code('dropoff', v_ride, null);
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
@@ -418,10 +439,19 @@ begin
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
   a := public.accept_ride_request(v_ride, t.d1);
   a := public.driver_arrive(v_ride, t.d1);
-  perform set_config('request.jwt.claim.sub', t.m::text, true);
-  a := public.delivery_handoff_code('pickup', v_ride, null);
+  -- 1379: the merchant app scans the captain's pickup QR (the OTP start is
+  -- refused at every merchant shop); the QR is for an order in preparation.
+  update public.orders set status = 'confirmed', confirmed_at = now()
+   where id = (select order_id from public.rides where id = v_ride) and status = 'pending';
+  update public.orders set status = 'preparing'
+   where id = (select order_id from public.rides where id = v_ride) and status = 'confirmed';
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
-  a := public.start_trip(v_ride, t.d1, a->>'code');
+  a := public.captain_create_pickup_token(v_ride);
+  assert a->>'ok' = 'true', format('pickup QR failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.m::text, true);
+  a := public.merchant_start_delivery((select order_id from public.rides where id = v_ride), a->>'token');
+  assert a->>'ok' = 'true', format('merchant QR scan failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
   perform set_config('request.jwt.claim.sub', t.c7::text, true);
   a := public.delivery_handoff_code('dropoff', v_ride, null);
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
@@ -467,10 +497,19 @@ begin
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
   a := public.accept_ride_request(v_ride, t.d1);
   a := public.driver_arrive(v_ride, t.d1);
-  perform set_config('request.jwt.claim.sub', t.m2::text, true);
-  a := public.delivery_handoff_code('pickup', v_ride, null);
+  -- 1379: the merchant app scans the captain's pickup QR (the OTP start is
+  -- refused at every merchant shop); the QR is for an order in preparation.
+  update public.orders set status = 'confirmed', confirmed_at = now()
+   where id = (select order_id from public.rides where id = v_ride) and status = 'pending';
+  update public.orders set status = 'preparing'
+   where id = (select order_id from public.rides where id = v_ride) and status = 'confirmed';
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
-  a := public.start_trip(v_ride, t.d1, a->>'code');
+  a := public.captain_create_pickup_token(v_ride);
+  assert a->>'ok' = 'true', format('pickup QR failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.m2::text, true);
+  a := public.merchant_start_delivery((select order_id from public.rides where id = v_ride), a->>'token');
+  assert a->>'ok' = 'true', format('merchant QR scan failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
   perform set_config('request.jwt.claim.sub', t.c8::text, true);
   a := public.delivery_handoff_code('dropoff', v_ride, null);
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
@@ -508,10 +547,19 @@ begin
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
   a := public.accept_ride_request(v_ride, t.d1);
   a := public.driver_arrive(v_ride, t.d1);
-  perform set_config('request.jwt.claim.sub', t.m::text, true);
-  a := public.delivery_handoff_code('pickup', v_ride, null);
+  -- 1379: the merchant app scans the captain's pickup QR (the OTP start is
+  -- refused at every merchant shop); the QR is for an order in preparation.
+  update public.orders set status = 'confirmed', confirmed_at = now()
+   where id = (select order_id from public.rides where id = v_ride) and status = 'pending';
+  update public.orders set status = 'preparing'
+   where id = (select order_id from public.rides where id = v_ride) and status = 'confirmed';
   perform set_config('request.jwt.claim.sub', t.u1::text, true);
-  a := public.start_trip(v_ride, t.d1, a->>'code');
+  a := public.captain_create_pickup_token(v_ride);
+  assert a->>'ok' = 'true', format('pickup QR failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.m::text, true);
+  a := public.merchant_start_delivery((select order_id from public.rides where id = v_ride), a->>'token');
+  assert a->>'ok' = 'true', format('merchant QR scan failed: %s', a);
+  perform set_config('request.jwt.claim.sub', t.u1::text, true);
   perform set_config('request.jwt.claim.sub', t.c9::text, true);
   a := public.delivery_handoff_code('dropoff', v_ride, null);
   perform set_config('request.jwt.claim.sub', t.u1::text, true);

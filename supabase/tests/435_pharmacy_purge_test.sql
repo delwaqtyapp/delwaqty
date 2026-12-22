@@ -15,10 +15,15 @@ BEGIN
   SELECT pg_get_constraintdef(oid) INTO v_rides FROM pg_constraint
    WHERE conname = 'rides_service_type_check' AND conrelid = 'public.rides'::regclass;
   -- 'pharmacy' returns to this list in pharmacy_merchant_type, a later
-  -- migration; what 435 can still assert here is that the constraint exists and
-  -- that the rides service type never leaked into the merchants list.
-  ASSERT v_merchants IS NOT NULL AND v_merchants NOT LIKE '%pharmacy_delivery%',
-    '435: merchants_type_check missing or lists the rides service type pharmacy_delivery: ' || coalesce(v_merchants, 'NULL');
+  -- migration; what 435 can still assert here is that the type binding
+  -- exists and that the rides service type never leaked into the
+  -- merchants list. Since 1387 the binding is the registry FK, so the
+  -- leak check reads the registry keys.
+  ASSERT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conname = 'merchants_type_fkey'
+                    AND conrelid = 'public.merchants'::regclass AND contype = 'f')
+     AND NOT EXISTS (SELECT 1 FROM public.shop_types WHERE key = 'pharmacy_delivery'),
+    '435: merchants type binding missing or lists the rides service type pharmacy_delivery';
   ASSERT v_rides IS NOT NULL AND v_rides NOT LIKE '%pharmacy%',
     '435: rides_service_type_check missing or still lists pharmacy_delivery: ' || coalesce(v_rides, 'NULL');
 END $$;

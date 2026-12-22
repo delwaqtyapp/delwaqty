@@ -9,11 +9,11 @@ import 'package:delwaqty/features/provider/merchant/domain/cashier_pricing.dart'
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Why `cashier_license_issue` refused. The server owns every rule (trial once
-/// per shop, paid plans admin only, owner of the shop); the client only turns
-/// the RPC's error code into a sentence.
+/// per shop, paid plans platform-owner only, owner of the shop); the client
+/// only turns the RPC's error code into a sentence.
 enum CashierLicenseError {
   trialUsed,
-  adminOnly,
+  ownerOnly,
   notAllowed,
   invalidDays,
   other,
@@ -24,8 +24,12 @@ CashierLicenseError cashierLicenseErrorOf(Object error) {
       ? '${error.message} ${error.details ?? ''}'
       : error.toString();
   if (text.contains('TRIAL_ALREADY_USED')) return CashierLicenseError.trialUsed;
-  if (text.contains('PAID_PLANS_REQUIRE_ADMIN')) {
-    return CashierLicenseError.adminOnly;
+  // PAID_PLANS_REQUIRE_OWNER is the current server refusal (1353);
+  // PAID_PLANS_REQUIRE_ADMIN is the pre-1353 name, kept so an older server
+  // still answers with the same sentence instead of a generic failure.
+  if (text.contains('PAID_PLANS_REQUIRE_OWNER') ||
+      text.contains('PAID_PLANS_REQUIRE_ADMIN')) {
+    return CashierLicenseError.ownerOnly;
   }
   if (text.contains('INVALID_DAYS')) return CashierLicenseError.invalidDays;
   if (text.contains('Not authorized')) return CashierLicenseError.notAllowed;
@@ -94,17 +98,29 @@ class MerchantCashierLicensePage extends ConsumerWidget {
   }
 }
 
+/// The paid-issue door is open only in admin mode for a caller the owner
+/// check has positively confirmed. Anything else — merchant view, a
+/// non-owner admin, an owner check still loading or failed — stays shut.
+bool canIssuePaidPlan({
+  required bool adminMode,
+  required bool paidIssueAllowed,
+}) => adminMode && paidIssueAllowed;
+
 /// Shows a shop's cashier licenses and issues new ones. The merchant owner can
-/// start the one free trial; an admin ([adminMode]) can issue paid plans.
+/// start the one free trial; paid plans are issued by the platform owner
+/// alone, so the paid door needs [paidIssueAllowed] on top of [adminMode].
+/// It defaults to false: a caller that does not pass it gets no paid door.
 class CashierLicensePage extends ConsumerStatefulWidget {
   const CashierLicensePage({
     super.key,
     required this.merchantId,
     this.adminMode = false,
+    this.paidIssueAllowed = false,
   });
 
   final String merchantId;
   final bool adminMode;
+  final bool paidIssueAllowed;
 
   @override
   ConsumerState<CashierLicensePage> createState() => _CashierLicensePageState();
@@ -116,7 +132,7 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
   String _errorText(AppLocalizations l10n, Object e) {
     return switch (cashierLicenseErrorOf(e)) {
       CashierLicenseError.trialUsed => l10n.cashierLicenseTrialUsed,
-      CashierLicenseError.adminOnly => l10n.cashierLicenseAdminOnly,
+      CashierLicenseError.ownerOnly => l10n.cashierLicenseAdminOnly,
       CashierLicenseError.notAllowed => l10n.cashierLicenseNotAllowed,
       CashierLicenseError.invalidDays => l10n.cashierLicenseInvalidDays,
       CashierLicenseError.other => l10n.cashierLicenseIssueFailed,
@@ -317,7 +333,10 @@ class _CashierLicensePageState extends ConsumerState<CashierLicensePage> {
               icon: const Icon(Icons.key_rounded),
               label: Text(l10n.cashierLicenseStartTrial),
             ),
-          if (widget.adminMode)
+          if (canIssuePaidPlan(
+            adminMode: widget.adminMode,
+            paidIssueAllowed: widget.paidIssueAllowed,
+          ))
             FilledButton.icon(
               onPressed: _busy ? null : _askPaidPlan,
               icon: const Icon(Icons.key_rounded),

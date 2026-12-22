@@ -16,12 +16,39 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 /// instead of a dead preview. Typing the barcode by hand is always offered:
 /// phone cameras struggle with wrinkled foil and dim shelves.
 class BarcodeScannerPage extends StatefulWidget {
-  const BarcodeScannerPage({super.key});
+  const BarcodeScannerPage({
+    super.key,
+    this.title,
+    this.aimHint,
+    this.manualHint,
+  });
+
+  /// App bar title; the barcode wording when null.
+  final String? title;
+
+  /// Line under the aim frame; the product-barcode wording when null.
+  final String? aimHint;
+
+  /// Label of the typed-entry field; the barcode wording when null.
+  final String? manualHint;
 
   /// Pushes the scanner and resolves with the barcode, or null on cancel.
-  static Future<String?> show(BuildContext context) {
+  /// The texts default to the product-barcode wording; a caller scanning
+  /// something else (the captain's pickup QR) passes its own.
+  static Future<String?> show(
+    BuildContext context, {
+    String? title,
+    String? aimHint,
+    String? manualHint,
+  }) {
     return Navigator.of(context, rootNavigator: true).push<String>(
-      MaterialPageRoute(builder: (_) => const BarcodeScannerPage()),
+      MaterialPageRoute(
+        builder: (_) => BarcodeScannerPage(
+          title: title,
+          aimHint: aimHint,
+          manualHint: manualHint,
+        ),
+      ),
     );
   }
 
@@ -179,7 +206,7 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage>
       final code = await showModalBottomSheet<String>(
         context: context,
         isScrollControlled: true,
-        builder: (_) => const _ManualEntrySheet(),
+        builder: (_) => _ManualEntrySheet(label: widget.manualHint),
       );
       if (!mounted || code == null || code.isEmpty) return;
       _finish(code);
@@ -201,7 +228,7 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage>
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text(l10n.scannerTitle),
+        title: Text(widget.title ?? l10n.scannerTitle),
         actions: [
           if (_permission == _PermissionUiState.granted)
             ValueListenableBuilder<MobileScannerState>(
@@ -263,7 +290,7 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage>
           start: AppSpacing.lg,
           end: AppSpacing.lg,
           child: Text(
-            l10n.scannerAimHint,
+            widget.aimHint ?? l10n.scannerAimHint,
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyMedium
                 ?.copyWith(color: Colors.white),
@@ -326,7 +353,10 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage>
 /// lifetime is tied to the sheet itself: created in initState, disposed
 /// in dispose, no deferred timers (#78).
 class _ManualEntrySheet extends StatefulWidget {
-  const _ManualEntrySheet();
+  const _ManualEntrySheet({this.label});
+
+  /// Field label; the barcode wording when null.
+  final String? label;
 
   @override
   State<_ManualEntrySheet> createState() => _ManualEntrySheetState();
@@ -364,7 +394,7 @@ class _ManualEntrySheetState extends State<_ManualEntrySheet> {
                 keyboardType: TextInputType.text,
                 textInputAction: TextInputAction.done,
                 decoration: InputDecoration(
-                  labelText: l10n.scannerManualHint,
+                  labelText: widget.label ?? l10n.scannerManualHint,
                   border: const OutlineInputBorder(),
                   prefixIcon: const Icon(Icons.barcode_reader),
                 ),

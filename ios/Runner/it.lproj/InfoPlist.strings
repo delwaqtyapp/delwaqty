@@ -1,0 +1,3 @@
+"NSLocationWhenInUseUsageDescription" = "Delwaqty usa la tua posizione per mostrare i servizi vicini e seguire le consegne.";
+"NSCameraUsageDescription" = "Delwaqty usa la fotocamera per acquisire il tuo documento d'identità e la foto del profilo per la verifica dell'account e per scansionare i codici a barre dei prodotti alla cassa.";
+"NSPhotoLibraryUsageDescription" = "Delwaqty accede alla tua libreria foto per permetterti di caricare il documento d'identità e la foto del profilo per la verifica dell'account.";

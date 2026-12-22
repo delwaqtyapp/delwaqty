@@ -2,8 +2,15 @@ import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
 
 abstract interface class OrderRepository {
+  /// The customer's own orders, newest first.
+  ///
+  /// [statuses] narrows the query itself, not the rows on the way back: the
+  /// twenty newest orders are twenty of the statuses asked for. A caller that
+  /// filters in memory instead sees nothing older than the newest twenty of
+  /// every status, which is how a stuck order from last week disappears behind
+  /// a week of delivered ones. Null or empty keeps every status.
   Future<List<Order>> getOrders({
-    OrderStatus? status,
+    Set<OrderStatus>? statuses,
     int limit = 20,
     int offset = 0,
   });

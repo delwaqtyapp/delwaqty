@@ -188,18 +188,22 @@ BEGIN
   -- handler, which passes VACUOUSLY on its own marker raise (the marker
   -- itself matches the first LIKE) — the strict form below re-raises the
   -- marker, as 595 does with ZZ595.
-  DELETE FROM public.commission_rates WHERE scope = 'platform' AND entity_type = 'merchant' AND entity_id IS NULL;
+  -- 1352: commission has one source (commission_rules); deleting the retired
+  -- commission_rates row no longer removes the rate. The missing-rate case
+  -- is the merchant rule itself being off.
+  UPDATE public.commission_rules SET is_active = false
+   WHERE entity_type='account_type' AND entity_key='merchant' AND effective_from = CURRENT_DATE - 30;
   BEGIN
     PERFORM public._direct_commission_post(o4);
     RAISE EXCEPTION '604-2e: missing merchant rate did not fail';
   EXCEPTION WHEN raise_exception THEN
     GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
     IF msg LIKE '604-2e%' THEN RAISE; END IF;
-    ASSERT msg LIKE '749: no platform commission rate for merchant%', '604-2e: wrong error: '||msg;
+    ASSERT msg LIKE 'COMMISSION_RATE_MISSING merchant%', '604-2e: wrong error: '||msg;
   END;
   ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE order_id = o4), '604-2e: partial post survived the fail-loud raise';
-  INSERT INTO public.commission_rates (scope, entity_type, entity_id, rate_pct, set_by, reason)
-    VALUES ('platform', 'merchant', NULL, 3, '00000000-0000-0000-0000-000000000000'::uuid, 'migration 749 seed');
+  UPDATE public.commission_rules SET is_active = true
+   WHERE entity_type='account_type' AND entity_key='merchant' AND effective_from = CURRENT_DATE - 30;
 
   -- ── (3) pickup OTP ───────────────────────────────────────────────────────
   ASSERT NOT EXISTS (

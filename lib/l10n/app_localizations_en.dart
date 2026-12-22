@@ -489,7 +489,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeServices => 'Home Services';
 
   @override
-  String get cafe => 'Caf�s & Drinks';
+  String get cafe => 'Cafés & Drinks';
 
   @override
   String get petShop => 'Pet Shops';
@@ -526,6 +526,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get discoverNearby => 'Discover Around You';
+
+  @override
+  String get homeHeadline => 'Delwaqty .. everything you need';
+
+  @override
+  String get homeHeadlineSub => 'Restaurants • stores • services .. and more';
+
+  @override
+  String get discoverBest => 'Discover the best';
 
   @override
   String get nearbySubtitle => 'Best options near your location';
@@ -1436,6 +1445,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deliveryZones => 'Delivery Zones';
 
   @override
+  String get deliveryAvailableFeeAtCheckout =>
+      'Delivery is available for this store — the delivery fee and time are shown at checkout';
+
+  @override
   String get deliversTo => 'Delivers to';
 
   @override
@@ -1452,9 +1465,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String estimatedDeliveryTime(Object minutes) {
     return '~$minutes min';
   }
-
-  @override
-  String get noDeliveryZones => 'Delivery not available';
 
   @override
   String get chooseOptions => 'Choose options';
@@ -2016,6 +2026,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get topUpToGetStarted => 'Top up your wallet to get started';
+
+  @override
+  String get walletNoActivity => 'Your wallet has no activity yet.';
 
   @override
   String get selectAmount => 'Select Amount';
@@ -2740,9 +2753,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bonus => 'Bonus';
 
   @override
-  String get tip => 'Tip';
-
-  @override
   String get withdrawalType => 'Withdrawal';
 
   @override
@@ -3248,6 +3258,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get active => 'Active';
 
   @override
+  String get accountDeactivated => 'Deactivated';
+
+  @override
   String get searchDrivers => 'Search by name or phone...';
 
   @override
@@ -3374,7 +3387,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get typeAppliances => 'Appliances';
 
   @override
-  String get typeCafe => 'Caf�';
+  String get typeCafe => 'Café';
 
   @override
   String get typePetShop => 'Pet Shop';
@@ -3438,7 +3451,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tosSection4Body =>
-      'When you place an order through Delwaqty, you agree to pay the total amount shown at checkout, including the item price, delivery fee, service fee, and any applicable taxes. Payments are made in cash to the delivery courier, or from your Delwaqty wallet balance. Prices may vary based on location, demand, and promotional offers. Refunds are subject to our refund policy.';
+      'When you place an order through Delwaqty, you agree to pay the total amount shown at checkout, including the item price, delivery fee, service fee, and any applicable taxes. Payments are made in cash to the delivery courier on delivery. Prices may vary based on location, demand, and promotional offers. Refunds are subject to our refund policy.';
 
   @override
   String get tosSection5Title => '5. Delivery & Services';
@@ -3528,7 +3541,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get faqAnswer1 =>
-      'Simply browse restaurants or stores near you, add items to your cart, confirm your delivery address, and tap Place Order. You pay in cash to the courier on delivery, or from your Delwaqty wallet balance.';
+      'Simply browse restaurants or stores near you, add items to your cart, confirm your delivery address, and tap Place Order. You pay in cash to the courier on delivery.';
 
   @override
   String get faqQuestion2 => 'How to track my order?';
@@ -3623,6 +3636,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get merchant => 'Merchant';
+
+  @override
+  String get merchantStaff => 'Merchant staff';
 
   @override
   String get owner => 'Owner';
@@ -6655,6 +6671,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Add your first category to get started';
 
   @override
+  String get adminHomeServiceCategories => 'Home service categories';
+
+  @override
+  String get adminHomeServiceCategoriesEmpty =>
+      'No home service categories yet';
+
+  @override
   String get adminVerificationsSubtitle =>
       'Review and approve or reject merchant and driver registrations';
 
@@ -7689,6 +7712,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pickLocationOnMap => 'Pick Exact Location on Map';
 
   @override
+  String get exactLocationRequired =>
+      'Pick your exact location on the map so the courier can find you.';
+
+  @override
+  String get pickOnMap => 'Pick on map';
+
+  @override
   String get smartGpsHighPrecision => 'Ultra-Precise Smart GPS';
 
   @override
@@ -8108,6 +8138,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String confirmWithdrawAmount(String amount, String currency) {
+    return 'Withdraw $amount $currency?';
+  }
+
+  @override
   String get confirmBookingMessage => 'Confirm booking this service?';
 
   @override
@@ -8260,15 +8295,78 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reviewDriverDocuments => 'Review driver documents';
 
   @override
-  String get driverDocumentsReviewed => 'I reviewed both required documents';
+  String get driverDocumentsReviewedIdOnly => 'I reviewed the national ID';
+
+  @override
+  String get driverDocumentsReviewedAll =>
+      'I reviewed the national ID, the driving license and the vehicle registration';
 
   @override
   String get driverRequiredDocuments =>
-      'Upload a driving license and vehicle registration before submitting. Rejected or expired documents must be replaced.';
+      'Upload your national ID before submitting. The driving license and vehicle registration are optional.';
 
   @override
   String get driverActiveVehicleRequired =>
       'Add an active vehicle before submitting your application.';
+
+  @override
+  String get identityDocumentSubtitle => 'National ID card';
+
+  @override
+  String get documentRequiredLabel => 'Required';
+
+  @override
+  String get documentOptionalLabel => 'Optional';
+
+  @override
+  String get documentOptionalHint => 'Not required to activate your account';
+
+  @override
+  String get documentRequiredHint => 'Required to activate your account';
+
+  @override
+  String get documentUploadedShort => 'Uploaded';
+
+  @override
+  String get documentNotUploadedLabel => 'Not uploaded';
+
+  @override
+  String get documentsCompleteTitle => 'Ready to activate';
+
+  @override
+  String get onboardingMissingRequiredDocument =>
+      'A required document is still missing. Upload it to continue.';
+
+  @override
+  String get onboardingDocumentsRuleUnconfirmed =>
+      'We could not confirm which documents are required. We will confirm when you submit.';
+
+  @override
+  String get nationalIdRejectedSentence =>
+      'Your national ID was rejected. Upload a new photo and we will review it again.';
+
+  @override
+  String get documentsCompleteBody =>
+      'Your national ID is required. The driving license and vehicle registration are optional, and so is every other document on this screen.';
+
+  @override
+  String get nationalIdUploadedShort => 'National ID uploaded.';
+
+  @override
+  String get onboardingDocumentsLead =>
+      'Your national ID is the only document required.';
+
+  @override
+  String get onboardingDocumentsLeadAll =>
+      'Your national ID, driving license and vehicle registration are required.';
+
+  @override
+  String get onboardingNoOtherDocuments =>
+      'No other document will be asked for';
+
+  @override
+  String get driverDocumentsMissingForReview =>
+      'This captain is missing a required document.';
 
   @override
   String get pickupHandoffCode => 'Pickup handoff code';
@@ -8630,6 +8728,147 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get merchantDeliveryFeeHelper =>
       'The delivery fee is added to the customer bill.';
+
+  @override
+  String get deliveryFeeFixedPlatformHelper =>
+      'The delivery fee is priced by the platform for this store. Change it in Delivery pricing settings.';
+
+  @override
+  String get adminPricingModeTitle => 'Delivery fee mode';
+
+  @override
+  String adminPricingModeCurrent(String mode) {
+    return 'Current mode: $mode';
+  }
+
+  @override
+  String get adminPricingModeManual => 'Manual';
+
+  @override
+  String get adminPricingModeAuto => 'Automatic (road distance)';
+
+  @override
+  String get adminPricingModeManualHint =>
+      'The fee comes from the rules below, or the default fee when no rule matches.';
+
+  @override
+  String get adminPricingModeAutoHint =>
+      'The fee is calculated from the road distance with the automatic rate below.';
+
+  @override
+  String get adminPricingDefaultPrice => 'Default delivery fee (EGP)';
+
+  @override
+  String get adminPricingConfirmModeTitle => 'Change delivery fee mode?';
+
+  @override
+  String get adminPricingConfirmModeManual =>
+      'New orders will use the manual rules and the default fee.';
+
+  @override
+  String get adminPricingConfirmModeAuto =>
+      'New orders will be priced from the road distance.';
+
+  @override
+  String get adminPricingActiveSection => 'Active now';
+
+  @override
+  String get adminPricingRulesTitle => 'Manual pricing rules';
+
+  @override
+  String get adminPricingPrecedence =>
+      'Priority: specific shop > place/village/city/center > governorate > default fee. The minimum fee is always 15 EGP.';
+
+  @override
+  String get adminPricingScopeShop => 'Specific shop';
+
+  @override
+  String get adminPricingScopeRegion => 'Region';
+
+  @override
+  String get adminPricingSearchShopHint => 'Search shops by name';
+
+  @override
+  String get adminPricingSearchRegionHint => 'Search regions by name';
+
+  @override
+  String get adminPricingSearchEmpty => 'No results';
+
+  @override
+  String get adminPricingRuleAmount => 'Delivery fee (EGP)';
+
+  @override
+  String get adminPricingAddRule => 'Add rule';
+
+  @override
+  String get adminPricingNoRules =>
+      'No manual rules yet. The default fee applies to every order.';
+
+  @override
+  String get adminPricingRuleInactive => 'Inactive';
+
+  @override
+  String adminPricingAmountEgp(String amount) {
+    return '$amount EGP';
+  }
+
+  @override
+  String get adminPricingDeleteRuleTitle => 'Delete this rule?';
+
+  @override
+  String adminPricingDeleteRuleBody(String name) {
+    return 'Orders for $name will fall back to the next rule in priority, or the default fee.';
+  }
+
+  @override
+  String get adminPricingRuleSaved => 'Rule saved';
+
+  @override
+  String get adminPricingRuleDeleted => 'Rule deleted';
+
+  @override
+  String get adminPricingSelectTarget => 'Choose a shop or region first';
+
+  @override
+  String get adminPricingAmountInvalid => 'Enter a fee between 15 and 500 EGP';
+
+  @override
+  String get adminPricingAutoTitle => 'Automatic pricing';
+
+  @override
+  String get adminPricingAutoFormula =>
+      'Fee = max(15, base fee + per-km x road distance in km)';
+
+  @override
+  String get adminPricingExampleDistance => 'Example distance (km)';
+
+  @override
+  String adminPricingPreviewFare(String km, String fare) {
+    return 'Fare for $km km: $fare EGP';
+  }
+
+  @override
+  String get adminPricingAutoInvalid =>
+      'Enter valid numbers. Base fee up to 500, per km up to 50.';
+
+  @override
+  String deliveryFeeFrom(String amount) {
+    return 'From $amount';
+  }
+
+  @override
+  String get deliveryFeeCalculating => 'Calculating delivery fee…';
+
+  @override
+  String get deliveryFeeUnavailable => 'Couldn\'t calculate the delivery fee';
+
+  @override
+  String get deliveryFeePickLocation =>
+      'Pick your delivery location to see the fee';
+
+  @override
+  String get deliveryFeeUpdatedReviewTotal =>
+      'The delivery fee changed. Please review the new total, then place your order.';
 
   @override
   String get merchantMinOrderHelper =>
@@ -9141,7 +9380,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'The free trial was already used for this shop.';
 
   @override
-  String get cashierLicenseAdminOnly => 'Paid licenses are issued by an admin.';
+  String get cashierLicenseAdminOnly =>
+      'Paid licenses are issued by the platform owner only.';
 
   @override
   String get cashierLicenseNotAllowed =>
@@ -9357,21 +9597,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminReturnHanded => 'Cash handover recorded';
-
-  @override
-  String get referralTitle => 'Invite friends';
-
-  @override
-  String get referralInviteCodeHint => 'Invite code (optional)';
-
-  @override
-  String get referralCopyCode => 'Copy code';
-
-  @override
-  String get referralCodeCopied => 'Code copied';
-
-  @override
-  String get referralFreeDeliveryActive => 'Free delivery this week';
 
   @override
   String get adminRefundRequests => 'Refund requests';
@@ -9602,15 +9827,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminPricingActive => 'Active';
 
   @override
-  String get adminPricingSaved => 'Pricing saved';
-
-  @override
   String get adminPricingInvalid =>
       'Enter valid numbers. Fees: base and minimum up to 500, per km and per kg up to 50. Multipliers between 1 and 3.';
-
-  @override
-  String get adminPricingReadOnly =>
-      'Only country-level admins and the owner can edit prices. You can view them here.';
 
   @override
   String get adminPricingNotSaved =>
@@ -9621,11 +9839,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Turning this off blocks new requests of this service type until it is turned on again.';
 
   @override
-  String adminPricingConfirmTitle(String service) {
-    return 'Save pricing for $service?';
-  }
-
-  @override
   String adminPricingConfirmSample(String fare) {
     return 'Sample fare for 5 km, 1 kg, standard: $fare';
   }
@@ -9633,6 +9846,21 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get adminPricingConfirmOff =>
       'This service will be turned off. New requests will be blocked.';
+
+  @override
+  String get permShopTypesManage => 'Manage shop types';
+
+  @override
+  String get adminPricingSaved => 'Pricing saved';
+
+  @override
+  String get adminPricingReadOnly =>
+      'Only country-level admins and the owner can edit prices. You can view them here.';
+
+  @override
+  String adminPricingConfirmTitle(String service) {
+    return 'Save pricing for $service?';
+  }
 
   @override
   String get adminPricingConfirmNewOnly => 'Applies to new requests only.';
@@ -11764,6 +11992,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get permMerchantSuspend => 'Suspend merchants';
 
   @override
+  String get permPharmacyLicenseApprove => 'Approve pharmacy licenses';
+
+  @override
   String get permDriverView => 'See drivers';
 
   @override
@@ -12411,6 +12642,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get customerRefusedAlready =>
       'This refusal was already reported. Nothing else was done.';
+
+  @override
+  String get customerRefusedFeeHeld =>
+      'Reported. Your delivery fee is held pending a decision, so it is not counted for you yet.';
 
   @override
   String get customerRefusedDeliveryProven =>
@@ -13230,4 +13465,957 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get reversalReasonHint =>
       'What changed since the refusal? This is recorded in the audit.';
+
+  @override
+  String get remittanceExtNoPendingRequest =>
+      'There is no pending extension request on this obligation. Showing the latest state.';
+
+  @override
+  String get remittanceExtOverdueRefusal =>
+      'The deadline has already passed, so an extension is no longer possible. Hand the cash to the shop as soon as possible.';
+
+  @override
+  String get remittanceExtAlreadyRequestedToday =>
+      'You already requested an extension today. One request per day.';
+
+  @override
+  String get remittanceExtNotFound =>
+      'This obligation was not found or is not yours. Showing the latest state.';
+
+  @override
+  String get remittanceExtInvalidState =>
+      'This obligation is closed or already changed. Showing the latest state.';
+
+  @override
+  String get remittanceExtNotMerchant =>
+      'Only the shop owner account can grant the extension.';
+
+  @override
+  String get remittanceExtNotDriver =>
+      'Only the captain account can request the extension.';
+
+  @override
+  String get remittanceExtUnauthenticated => 'Sign in again and retry.';
+
+  @override
+  String get remittanceExtFailed =>
+      'Something went wrong and the request was not carried out. Retry.';
+
+  @override
+  String remittanceDueOverdue(String due) {
+    return 'Was due $due and is overdue';
+  }
+
+  @override
+  String remittanceDueBy(String due) {
+    return 'Hand over by $due';
+  }
+
+  @override
+  String remittanceDueByMinutes(String due, int minutes) {
+    return 'Hand over by $due · $minutes minutes left';
+  }
+
+  @override
+  String get remittanceExtGrantConfirmTitle => 'Grant one more hour?';
+
+  @override
+  String get remittanceExtRequestConfirmTitle =>
+      'Ask the shop for one more hour?';
+
+  @override
+  String get remittanceExtGrantConfirmBody =>
+      'The captain gets one extra hour on the cash handover deadline. The new deadline will show here after you grant it.';
+
+  @override
+  String get remittanceExtRequestConfirmBody =>
+      'The shop decides, and the deadline does not move without its approval. One request per day, and only before the deadline passes.';
+
+  @override
+  String get remittanceExtGranted =>
+      'Extended by one hour. The new deadline is below.';
+
+  @override
+  String get remittanceExtRequestSent =>
+      'Request sent to the shop. The deadline stays as it is until it approves.';
+
+  @override
+  String get remittanceObligationsLoadFailed =>
+      'Could not load the cash handover obligations.';
+
+  @override
+  String get remittanceCashWithCaptain => 'Cash still with the captain';
+
+  @override
+  String get remittanceCashToHandShop => 'Cash to hand to the shop';
+
+  @override
+  String get remittanceCashMerchantHint =>
+      'The captain hands the cash over within two hours. If he asks for one more hour, you grant it here before the deadline passes.';
+
+  @override
+  String get remittanceCashDriverHint =>
+      'Hand the shop cash over within two hours. If you need one more hour, ask the shop before the deadline passes.';
+
+  @override
+  String remittanceCaptainName(String name) {
+    return 'Captain: $name';
+  }
+
+  @override
+  String remittanceShopName(String name) {
+    return 'Shop: $name';
+  }
+
+  @override
+  String get remittanceOverdueMerchant =>
+      'The deadline passed, so no extension is possible. The captain gets no new work until he hands the cash over.';
+
+  @override
+  String get remittanceOverdueDriver =>
+      'The deadline passed, so no extension is possible. Hand the cash to the shop to take work again.';
+
+  @override
+  String get remittanceExtNotRequested =>
+      'The captain has not requested an extension on this obligation.';
+
+  @override
+  String get remittanceExtWaitingShop =>
+      'Extension requested; waiting for the shop. The deadline stays as it is until it approves.';
+
+  @override
+  String get remittanceExtCaptainAsked =>
+      'The captain asked for one more hour on this deadline.';
+
+  @override
+  String get remittanceExtGrantButton => 'Grant one more hour';
+
+  @override
+  String get remittanceExtRequestButton => 'Ask the shop for one more hour';
+
+  @override
+  String get remittanceQrTitle => 'Hand cash to the merchant';
+
+  @override
+  String get remittanceScanHint =>
+      'Scan the QR the merchant shows after counting the cash, or type the code. This scan is what closes your obligation.';
+
+  @override
+  String get remittanceEnterCode => 'Remittance code';
+
+  @override
+  String get remittanceSuccess =>
+      'Cash handed over and the obligation is closed.';
+
+  @override
+  String get remittanceTokenInvalid =>
+      'That code is not valid. Ask the merchant to show a new QR.';
+
+  @override
+  String get remittanceTokenExpired =>
+      'That QR expired. Ask the merchant to show a new one.';
+
+  @override
+  String get remittanceNoObligations =>
+      'There is no open cash obligation to settle right now.';
+
+  @override
+  String get remittanceAmountTooHigh =>
+      'The amount is more than the open obligation. Recount with the merchant.';
+
+  @override
+  String get remittanceNotDriver => 'This account is not a captain account.';
+
+  @override
+  String get remittanceMerchantTitle => 'Receive cash from the captain';
+
+  @override
+  String get remittanceAmountHint =>
+      'Count the cash the captain handed over, enter the actual amount, then show the QR for him to scan.';
+
+  @override
+  String get remittanceCreateQr => 'Create remittance QR';
+
+  @override
+  String get remittanceQrValidHint =>
+      'The QR is valid for 10 minutes and single-use.';
+
+  @override
+  String get pickupQrTitle => 'Pickup QR for the shop';
+
+  @override
+  String get pickupQrShow => 'Show pickup QR to the shop';
+
+  @override
+  String get pickupQrCreate => 'Create pickup QR';
+
+  @override
+  String get pickupQrHint =>
+      'Show this QR to the shop. The cashier, or the merchant from the merchant app, scans it and the delivery starts.';
+
+  @override
+  String get pickupQrValidHint =>
+      'The QR is valid for 5 minutes and single-use.';
+
+  @override
+  String get pickupQrNotReady => 'The order is not ready for pickup yet.';
+
+  @override
+  String get pickupQrNotYours => 'This delivery is not assigned to you.';
+
+  @override
+  String get pickupQrNoRide =>
+      'There is no active delivery to start right now.';
+
+  @override
+  String get pickupQrSuspended =>
+      'Your account is suspended right now, so this delivery cannot start.';
+
+  @override
+  String get pickupQrUseCashierScan =>
+      'At this shop the delivery starts when the shop scans your pickup QR, at the cashier or from the merchant app. Show the QR to the shop.';
+
+  @override
+  String get pickupQrOrderNotFound =>
+      'The order for this delivery was not found.';
+
+  @override
+  String pickupQrExpiresIn(String time) {
+    return 'The QR expires in $time';
+  }
+
+  @override
+  String get pickupQrExpired =>
+      'This QR expired. Create a new one and show it to the shop.';
+
+  @override
+  String get pickupQrStarted => 'The delivery started.';
+
+  @override
+  String get merchantScanCaptainQr => 'Scan captain QR';
+
+  @override
+  String get merchantScanCaptainQrTitle => 'Scan the captain\'s pickup QR';
+
+  @override
+  String get merchantScanCaptainQrAim =>
+      'Point the camera at the QR on the captain\'s phone';
+
+  @override
+  String get merchantScanCaptainQrManual => 'Code under the captain\'s QR';
+
+  @override
+  String get merchantPickupStarted =>
+      'The delivery started. The order is out for delivery.';
+
+  @override
+  String get merchantPickupNotFound =>
+      'This order is not one of your shop\'s orders. Refresh the list and try again.';
+
+  @override
+  String get merchantPickupNotAllowed =>
+      'This account cannot hand orders to captains at this shop.';
+
+  @override
+  String get merchantPickupTokenInvalid =>
+      'This QR is not valid. Ask the captain to show a new QR and scan it again.';
+
+  @override
+  String get merchantPickupTokenUsed =>
+      'This QR was already used. Refresh the list to see the order\'s status.';
+
+  @override
+  String get merchantPickupTokenExpired =>
+      'This QR expired. Ask the captain to show a new one and scan it straight away.';
+
+  @override
+  String get merchantPickupTokenOrderMismatch =>
+      'This QR is for another order. Open the right order and scan its captain\'s QR.';
+
+  @override
+  String get merchantPickupCaptainMismatch =>
+      'The captain showing this QR is not the captain assigned to this order.';
+
+  @override
+  String get merchantPickupRideNotReady =>
+      'The captain\'s trip cannot start right now. Wait until the captain has arrived, then scan again.';
+
+  @override
+  String get merchantPickupOrderNotReady =>
+      'The order is not ready to leave yet. Start preparing it first, then scan the captain\'s QR.';
+
+  @override
+  String get merchantPickupPriceNotAgreed =>
+      'The captain has not accepted the delivery price yet. Wait for the acceptance, then scan.';
+
+  @override
+  String get merchantPickupCaptainSuspended =>
+      'This captain\'s account is suspended, so the delivery cannot start. The order stays with you.';
+
+  @override
+  String get merchantPickupUseCashier =>
+      'This shop starts deliveries at the cashier. Scan the captain\'s QR on the cashier program instead.';
+
+  @override
+  String get pharmacyLicenseTitle => 'Pharmacy license';
+
+  @override
+  String get pharmacyLicenseOpen => 'Pharmacy license';
+
+  @override
+  String get pharmacyLicenseIntro =>
+      'Only a pharmacy with an approved license proof may sell medicine or use the cashier for it. Submit your license proof here; approval opens the gate, and a rejection tells you why.';
+
+  @override
+  String get pharmacyLicenseStatusNone => 'No proof submitted yet';
+
+  @override
+  String get pharmacyLicenseStatusSubmitted => 'Under review';
+
+  @override
+  String get pharmacyLicenseStatusApproved => 'Approved';
+
+  @override
+  String get pharmacyLicenseStatusRevoked => 'Revoked';
+
+  @override
+  String get pharmacyLicenseStatusRejected => 'Rejected — submit a new proof';
+
+  @override
+  String get pharmacyLicenseStatusExpired => 'Expired — submit a new proof';
+
+  @override
+  String get pharmacyLicenseStatusInactive =>
+      'The approval is not in force right now — submit a new proof';
+
+  @override
+  String get pharmacyLicenseNumber => 'License number';
+
+  @override
+  String pharmacyLicenseNumberValue(String number) {
+    return 'License number: $number';
+  }
+
+  @override
+  String pharmacyLicenseExpiresOn(String date) {
+    return 'Expires $date';
+  }
+
+  @override
+  String pharmacyLicenseReason(String reason) {
+    return 'Reason: $reason';
+  }
+
+  @override
+  String get pharmacyLicensePickProof => 'Choose the license proof file';
+
+  @override
+  String get pharmacyLicensePickProofFirst =>
+      'Enter the license number and choose the proof file first';
+
+  @override
+  String get pharmacyLicenseSubmit => 'Submit for review';
+
+  @override
+  String get pharmacyLicenseSubmitted => 'Proof submitted for review';
+
+  @override
+  String get pharmacyLicenseSubmitConfirmTitle => 'Review before you send';
+
+  @override
+  String pharmacyLicenseSubmitConfirmFile(String file) {
+    return 'File: $file';
+  }
+
+  @override
+  String get pharmacyLicenseSubmitConfirmBody =>
+      'They will be sent for review. Sure?';
+
+  @override
+  String get pharmacyLicenseViewProof => 'View proof';
+
+  @override
+  String get pharmacyLicenseInvalidNumber => 'The license number is too short';
+
+  @override
+  String get pharmacyLicenseInvalidDocument =>
+      'The proof file could not be accepted';
+
+  @override
+  String get pharmacyLicenseProofTypeNotAllowed =>
+      'That file is not accepted — the proof must be a PDF or an image (JPG, PNG or WebP)';
+
+  @override
+  String get pharmacyLicenseProofTooBig =>
+      'The file is larger than 10 MB — choose a smaller file';
+
+  @override
+  String get pharmacyLicenseNotAllowed =>
+      'Only the shop owner can submit the proof';
+
+  @override
+  String get pharmacyLicenseFailed => 'Something went wrong. Try again';
+
+  @override
+  String get pharmacyLicenseAdminTitle => 'Pharmacy licenses';
+
+  @override
+  String get pharmacyLicenseAdminNone => 'Nothing in this queue';
+
+  @override
+  String get pharmacyLicenseAdminApprove => 'Approve';
+
+  @override
+  String get pharmacyLicenseAdminReject => 'Reject';
+
+  @override
+  String get pharmacyLicenseAdminRevoke => 'Revoke';
+
+  @override
+  String get pharmacyLicenseAdminReason => 'Reason';
+
+  @override
+  String get pharmacyLicenseAdminReasonOptional => 'Reason (optional)';
+
+  @override
+  String get pharmacyLicenseAdminExpiryOptional => 'Expiry date (optional)';
+
+  @override
+  String get pharmacyLicenseAdminDone => 'Done';
+
+  @override
+  String get pharmacyLicenseAdminNotAllowed =>
+      'You cannot decide this shop\'s proof';
+
+  @override
+  String get pharmacyLicenseAdminReasonRequired => 'A reason is required';
+
+  @override
+  String get pharmacyLicenseAdminInvalidExpiry =>
+      'The expiry date is already past';
+
+  @override
+  String get pharmacyLicenseAdminAlreadyDecided =>
+      'This proof was already decided';
+
+  @override
+  String get pharmacyLicenseAdminNotSubmitted =>
+      'No proof is waiting for this shop';
+
+  @override
+  String get pharmacyLicenseAdminNotApproved => 'This license is not approved';
+
+  @override
+  String get pharmacyLicenseAdminFailed => 'Something went wrong. Try again';
+
+  @override
+  String get pharmacyLicenseAdminVersionChanged =>
+      'The proof changed after you saw it — review it again before deciding';
+
+  @override
+  String get typePharmacy => 'Pharmacy';
+
+  @override
+  String get typeJuiceShop => 'Juice shop';
+
+  @override
+  String get typeFood => 'Prepared food';
+
+  @override
+  String get typeGeneral => 'General store';
+
+  @override
+  String get shopTypeRequestsTitle => 'Shop type requests';
+
+  @override
+  String get shopTypeRequestsSubtitle =>
+      'Merchants who wrote their activity by hand, waiting for a type decision';
+
+  @override
+  String get shopTypeCurrentType => 'Current type:';
+
+  @override
+  String get shopTypeRequestedActivity => 'Requested activity';
+
+  @override
+  String shopTypeRequestedNameValue(String name) {
+    return 'Requested activity: $name';
+  }
+
+  @override
+  String shopTypeSubmittedAt(String date) {
+    return 'Submitted $date';
+  }
+
+  @override
+  String shopTypeReviewedAt(String date) {
+    return 'Reviewed $date';
+  }
+
+  @override
+  String shopTypeApprovedType(String type) {
+    return 'Approved type: $type';
+  }
+
+  @override
+  String shopTypeReviewNote(String note) {
+    return 'Review note: $note';
+  }
+
+  @override
+  String get shopTypeApproveTitle => 'Approve shop type';
+
+  @override
+  String get shopTypeRejectTitle => 'Reject request';
+
+  @override
+  String get shopTypeSearchType => 'Search shop types';
+
+  @override
+  String get shopTypeNoTypeMatches => 'No shop type matches your search';
+
+  @override
+  String get shopTypeNoteOptional => 'Note (optional)';
+
+  @override
+  String get shopTypePickTypeRequired => 'Choose a shop type to continue';
+
+  @override
+  String get shopTypeConfirmApprove => 'Confirm approval';
+
+  @override
+  String get shopTypeConfirmReject => 'Confirm rejection';
+
+  @override
+  String get shopTypeApprovedDone => 'Request approved';
+
+  @override
+  String get shopTypeRejectedDone => 'Request rejected';
+
+  @override
+  String get shopTypeEmptyPending => 'No pending shop type requests';
+
+  @override
+  String get shopTypeEmptyApproved => 'No approved shop type requests yet';
+
+  @override
+  String get shopTypeEmptyRejected => 'No rejected shop type requests yet';
+
+  @override
+  String get shopTypeUnavailableTitle => 'Not available yet';
+
+  @override
+  String get shopTypeUnavailableBody =>
+      'Shop type requests are not switched on yet. Try again later.';
+
+  @override
+  String get shopTypeLoadFailed => 'Could not load shop type requests';
+
+  @override
+  String get shopTypeLoadMore => 'Load more';
+
+  @override
+  String get shopTypeNotCashierType =>
+      'This type cannot be used with the cashier. Choose another type.';
+
+  @override
+  String get shopTypeAlreadyDecided =>
+      'This request was already decided and has been removed from the list.';
+
+  @override
+  String get shopTypeNotFound =>
+      'This request no longer exists and has been removed from the list.';
+
+  @override
+  String get shopTypeMerchantNotFound =>
+      'The merchant no longer exists, so this request has been removed from the list.';
+
+  @override
+  String get shopTypeDecideFailed => 'Could not save the decision. Try again.';
+
+  @override
+  String get merchantPenaltiesTitle => 'Captain-arrival cancellation fines';
+
+  @override
+  String get merchantPenaltiesSubtitle =>
+      'Fines for orders cancelled after the captain arrived. Confirm or object before the deadline.';
+
+  @override
+  String get merchantPenaltiesEntryHint =>
+      'Review fines and confirm or object before the deadline';
+
+  @override
+  String get merchantPenaltiesEmpty => 'No fines';
+
+  @override
+  String get merchantPenaltiesEmptyHint =>
+      'You have no captain-arrival cancellation fines.';
+
+  @override
+  String get mpStatePendingAck => 'Waiting for your confirmation';
+
+  @override
+  String get mpStateDisputed => 'Your objection is under admin review';
+
+  @override
+  String get mpStateEscalated =>
+      'Under admin review after the confirmation deadline passed';
+
+  @override
+  String get mpStateOutstanding => 'Outstanding — not collected yet';
+
+  @override
+  String get mpStateExecuted => 'Executed';
+
+  @override
+  String get mpStateCollected => 'Collected';
+
+  @override
+  String get mpStateRejected => 'Rejected';
+
+  @override
+  String get mpStateWaived => 'Waived';
+
+  @override
+  String get mpAckButton => 'Confirm fine';
+
+  @override
+  String get mpObjectButton => 'Object';
+
+  @override
+  String get mpAckConfirmTitle => 'Confirm this fine?';
+
+  @override
+  String get mpAckConfirmBody =>
+      'Confirming executes the fine from your wallet. You can object instead if you disagree.';
+
+  @override
+  String get mpObjectTitle => 'Object to this fine';
+
+  @override
+  String get mpObjectNoteHint => 'Why do you object? (sent to admin review)';
+
+  @override
+  String get mpObjectSubmit => 'Send objection';
+
+  @override
+  String mpDeadlineRemaining(Object hours, Object minutes) {
+    return '${hours}h ${minutes}m left to confirm or object';
+  }
+
+  @override
+  String get mpDeadlinePassed => 'The confirmation deadline has passed';
+
+  @override
+  String mpOrderLabel(Object order) {
+    return 'Order $order';
+  }
+
+  @override
+  String get mpRecordedAt => 'Recorded';
+
+  @override
+  String get mpReasonLabel => 'Reason';
+
+  @override
+  String get mpCodeExecuted => 'The fine was executed';
+
+  @override
+  String get mpCodeDisputed => 'Your objection was sent to admin review';
+
+  @override
+  String get mpCodeEscalatedObjectionRecorded =>
+      'Your objection was recorded and will be reviewed with the escalation';
+
+  @override
+  String get mpCodeInAdminReview => 'This fine is under admin review';
+
+  @override
+  String get mpCodeNotPending => 'This fine is not waiting for a decision now';
+
+  @override
+  String get mpCodeGenericError => 'Something went wrong. Please try again';
+
+  @override
+  String get adminMerchantPenaltiesTitle => 'Merchant fine review';
+
+  @override
+  String get adminMpFilterDisputed => 'Objections';
+
+  @override
+  String get adminMpFilterEscalated => 'Escalated';
+
+  @override
+  String get adminMpFilterAll => 'All';
+
+  @override
+  String get adminMpEmpty => 'Nothing to review';
+
+  @override
+  String get adminMpEmptyHint => 'No merchant fines match this filter.';
+
+  @override
+  String get adminMpAccept => 'Uphold fine';
+
+  @override
+  String get adminMpReject => 'Reject fine';
+
+  @override
+  String get adminMpDecisionNoteHint => 'Decision note (optional)';
+
+  @override
+  String get adminMpDecisionDone => 'Decision saved';
+
+  @override
+  String get adminMpDecisionFailed => 'The decision could not be saved';
+
+  @override
+  String get adminMpTotalAmount => 'Total fine';
+
+  @override
+  String get adminMpCaptainShare => 'Captain share';
+
+  @override
+  String get adminMpPlatformShare => 'Platform share';
+
+  @override
+  String get adminMpObjectionNote => 'Objection note';
+
+  @override
+  String get adminMpEscalationEvidence => 'Escalation evidence';
+
+  @override
+  String get adminMpAckDeadline => 'Ack deadline';
+
+  @override
+  String get adminMpObjectedAt => 'Objected at';
+
+  @override
+  String get adminMpEscalatedAt => 'Escalated at';
+
+  @override
+  String get adminMpAckTimeoutLabel => 'Merchant confirmation deadline (hours)';
+
+  @override
+  String adminMpAckTimeoutCurrent(Object hours) {
+    return 'Current deadline: $hours hours';
+  }
+
+  @override
+  String get adminMpAckTimeoutUnknown => 'Current deadline is not set';
+
+  @override
+  String get adminMpAckTimeoutHint => 'Hours, e.g. 48';
+
+  @override
+  String get adminMpAckTimeoutSave => 'Save deadline';
+
+  @override
+  String adminMpAckTimeoutSaved(Object hours) {
+    return 'Deadline saved: $hours hours';
+  }
+
+  @override
+  String get adminMpAckTimeoutInvalid => 'Enter a valid number of hours';
+
+  @override
+  String get captainCompensationsTitle => 'Cancellation compensations';
+
+  @override
+  String get captainCompensationsEmpty =>
+      'No compensations yet. When a merchant cancels after you arrive, your compensation appears here.';
+
+  @override
+  String get capStatePendingAck => 'Waiting for merchant confirmation';
+
+  @override
+  String get capStateDisputed => 'Under admin review';
+
+  @override
+  String get capStateEscalated =>
+      'Under admin review after the merchant deadline passed';
+
+  @override
+  String get capStateOutstanding => 'Confirmed — waiting for collection';
+
+  @override
+  String get capStateExecuted => 'Executed';
+
+  @override
+  String get capStateRejected => 'Rejected';
+
+  @override
+  String get capStateWaived => 'Merchant waived';
+
+  @override
+  String get adminMpMerchant => 'Merchant';
+
+  @override
+  String get adminMpAcceptedDistance => 'Accepted distance';
+
+  @override
+  String get adminMpArrivalDistance => 'Arrival distance at cancellation';
+
+  @override
+  String get adminMpEvidenceOrder => 'Order';
+
+  @override
+  String get adminMpEvidenceAmount => 'Penalty total';
+
+  @override
+  String get adminMpEvidenceCaptainShare => 'Captain share';
+
+  @override
+  String get adminMpEvidencePlatformShare => 'Platform share';
+
+  @override
+  String get adminMpEvidenceReason => 'Cancellation reason';
+
+  @override
+  String get adminMpEvidenceCreatedAt => 'Penalty recorded at';
+
+  @override
+  String get adminMpEvidenceDeadline => 'Ack deadline';
+
+  @override
+  String get adminMpEvidenceReminderAt => 'Reminder sent at';
+
+  @override
+  String get adminMpEvidenceEscalatedAt => 'Escalated at';
+
+  @override
+  String get adminMpEvidenceNotifications =>
+      'Notifications sent to the merchant';
+
+  @override
+  String adminMpEvidenceDistanceKm(String value) {
+    return '$value km';
+  }
+
+  @override
+  String adminMpEvidenceDistanceM(String value) {
+    return '$value m';
+  }
+
+  @override
+  String get adminHandoffFollowups => 'Handoff follow-ups';
+
+  @override
+  String get handoffFollowupsEmpty => 'Nothing needs a follow-up';
+
+  @override
+  String get handoffFollowupsEmptyBody =>
+      'A complaint, or a handoff one side confirmed and the other left for more than 24 hours, shows up here.';
+
+  @override
+  String get handoffFollowupOrder => 'Order';
+
+  @override
+  String get handoffFollowupResolve => 'Close the follow-up';
+
+  @override
+  String get handoffFollowupResolveHint => 'Note (optional)';
+
+  @override
+  String get handoffFollowupResolved => 'Follow-up closed';
+
+  @override
+  String get handoffStatePending => 'Waiting for both sides';
+
+  @override
+  String get handoffStateMerchantConfirmed =>
+      'Shop confirmed, waiting for the captain';
+
+  @override
+  String get handoffStateDriverConfirmed =>
+      'Captain confirmed, waiting for the shop';
+
+  @override
+  String get handoffStateComplaint => 'A complaint is filed';
+
+  @override
+  String get handoffComplaintFromDriver => 'Complaint filed by the captain';
+
+  @override
+  String get handoffComplaintFromMerchant => 'Complaint filed by the shop';
+
+  @override
+  String get handoffStateBothConfirmed => 'Both confirmed';
+
+  @override
+  String get handoffStateResolved => 'Closed';
+
+  @override
+  String get languagePhoneOption => 'Phone language';
+
+  @override
+  String get languageFirstRunTitle => 'Choose your language';
+
+  @override
+  String get authSignInCancelled => 'Sign-in was cancelled.';
+
+  @override
+  String get locationLatitudeLabel => 'Location (Lat)';
+
+  @override
+  String get locationLongitudeLabel => 'Location (Lng)';
+
+  @override
+  String get unitKilo => 'Kilo';
+
+  @override
+  String unitKilos(int count) {
+    return '$count kilos';
+  }
+
+  @override
+  String get unitKiloAndQuarter => 'Kilo and a quarter';
+
+  @override
+  String get unitKiloAndHalf => 'Kilo and a half';
+
+  @override
+  String get unitThreeQuarterKilo => 'Three quarters of a kilo';
+
+  @override
+  String unitGrams(int count) {
+    return '$count grams';
+  }
+
+  @override
+  String unitForAmount(String amount) {
+    return 'For $amount EGP';
+  }
+
+  @override
+  String get unitBundle => 'Bundle';
+
+  @override
+  String get unitOnePiece => 'One piece';
+
+  @override
+  String unitPack(int count) {
+    return 'Pack of $count';
+  }
+
+  @override
+  String get unitCarton => 'Carton';
+
+  @override
+  String get unitLiter => 'Liter';
+
+  @override
+  String unitLiters(String count) {
+    return '$count liters';
+  }
+
+  @override
+  String unitApproxKilo(String count) {
+    return '≈ $count kg';
+  }
+
+  @override
+  String unitApproxGrams(int count) {
+    return '≈ $count g';
+  }
 }

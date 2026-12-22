@@ -5,7 +5,7 @@
 --      with search_path pinned, still executable by authenticated. This file changes
 --      one guard, so a test that would pass because the function was dropped is not a
 --      pass.
---   B  the behaviour, as an authenticated customer: NULL, NaN, +Infinity, -Infinity and
+--   B  the behaviour, as an authenticated payer (provider): NULL, NaN, +Infinity, -Infinity and
 --      a negative amount each come back INVALID_AMOUNT and write no row; a real amount
 --      comes back ok and writes exactly one. The last case is there so the arm can pass:
 --      a test where every input is refused cannot tell a working guard from a function
@@ -71,7 +71,12 @@ BEGIN
 END
 $a$;
 
--- B: the behaviour, as an authenticated customer -------------------------------
+-- B: the behaviour, as an authenticated payer ----------------------------------
+-- The caller is a provider, not a customer: 1380 refuses the customer
+-- role before the amount guard (TOPUP_DISABLED), so a customer caller
+-- can no longer reach the amount predicate this file exists to prove.
+-- The amount guard itself is unchanged; only the caller's role moves
+-- to one the RPC still serves.
 DO $b$
 DECLARE
   u         uuid := gen_random_uuid();
@@ -82,8 +87,8 @@ DECLARE
   v         numeric;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES (u, u::text || '@example.invalid');
-  INSERT INTO public.users(id,email,role) SELECT id, email, 'customer' FROM auth.users WHERE id = u
-  ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.users(id,email,role) SELECT id, email, 'provider' FROM auth.users WHERE id = u
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 
   PERFORM pg_temp.as_user(u);
 

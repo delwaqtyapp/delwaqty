@@ -163,7 +163,7 @@ class PendingHandoffsSectionState
     await _run(
       () => ref
           .read(directPaymentsApiProvider)
-          .handoffComplaint(h.orderId, reason),
+          .handoffComplaint(h.orderId, reason, asDriver: h.isDriver),
       l.handoffComplaintSent,
     );
   }
@@ -359,15 +359,20 @@ class PendingHandoffsSectionState
                         textAlign: TextAlign.center,
                       ),
                     ),
-                    // Only the driver can report, and only before confirming.
-                    if (h.isDriver)
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: TextButton(
-                          onPressed: _busy ? null : () => _complain(h),
-                          child: Text(l.handoffComplain),
-                        ),
+                  ],
+                  // Both sides can report, and confirming does not take the
+                  // action away: the case this exists for is a captain who
+                  // confirmed and was not paid, so hiding it on confirmation
+                  // hid it from the only person it was written for.
+                  if (h.canComplain) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton(
+                        onPressed: _busy ? null : () => _complain(h),
+                        child: Text(l.handoffComplain),
                       ),
+                    ),
                   ],
                 ],
               ),

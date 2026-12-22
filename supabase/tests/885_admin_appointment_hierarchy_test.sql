@@ -2,8 +2,9 @@
 -- Proves the appointing hierarchy: nobody without the action's own code, never a
 -- target at the actor's own level or above (lateral and upward are the same
 -- refusal), never outside the actor's own region, and the allowed case writes
--- its audit row. The owner keeps everything. Creation stays owner-only: the
--- two creation wrappers refuse every non-owner, grant or no grant (cases 5, 9).
+-- its audit row. The owner keeps everything. Creation stays owner-only: case 5
+-- asserts that 1304 closed it at the door, and case 9 restores the grant for
+-- this transaction so the owner-only guard behind that door is still exercised.
 BEGIN;
 
 CREATE FUNCTION pg_temp.as_uid(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
@@ -116,14 +117,15 @@ BEGIN
       ||quote_literal(c2::text)||'::uuid, ''self'')',
     '885 cross-region', 'P0001', 'APPOINT_OUTSIDE_REGION');
 
-  -- 5. creation stays owner-only, full stop: vl holds ADMIN_CREATE, and the
-  --    grant still does not let him mint an admin. The owner-only guard refuses
-  --    before any gate runs.
+  -- 5. creation is closed at the door. 1304 revoked EXECUTE on
+  --    create_admin_account from authenticated, so an authenticated admin is
+  --    refused by the ACL before the function body runs. Both refusals are 42501,
+  --    so the message is the only thing that tells them apart, and it is checked.
   PERFORM pg_temp.as_uid(vl);
   PERFORM pg_temp.must_fail(
     'SELECT public.create_admin_account('||quote_literal(t1::text)||'::uuid, NULL, '
       ||quote_literal(v1::text)||'::uuid, ''self'')',
-    '885 create stays owner-only (ADMIN_CREATE granted)', '42501', 'forbidden: owner only');
+    '885 create is closed at the door by 1304', '42501', 'permission denied for function');
 
   -- 6. allowed: the governorate admin appoints a center inside his governorate
   PERFORM pg_temp.as_uid(gz);
@@ -166,11 +168,19 @@ BEGIN
 
   -- 9. creation is owner-only from the other side too: cx holds
   --    ADMIN_REGION_ASSIGN, and the creation wrapper still refuses owner-only.
+  --    The grant is restored for this transaction, because the ACL now refuses
+  --    before the guard and the claim here is about the guard; the ACL case is
+  --    case 5. A guard that can no longer be reached is not a control, and a
+  --    re-grant must find this check still standing behind it.
+  PERFORM pg_temp.as_super();
+  GRANT EXECUTE ON FUNCTION public.create_admin_account(uuid, uuid, uuid, text) TO authenticated;
   PERFORM pg_temp.as_uid(cx);
   PERFORM pg_temp.must_fail(
     'SELECT public.create_admin_account('||quote_literal(t1::text)||'::uuid, NULL, '
       ||quote_literal(v1::text)||'::uuid, ''self'')',
     '885 wrong code: region-assign is not creation', '42501', 'forbidden: owner only');
+  PERFORM pg_temp.as_super();
+  REVOKE EXECUTE ON FUNCTION public.create_admin_account(uuid, uuid, uuid, text) FROM authenticated;
 
   RAISE NOTICE '885 appointment hierarchy: all assertions passed';
 END $$;

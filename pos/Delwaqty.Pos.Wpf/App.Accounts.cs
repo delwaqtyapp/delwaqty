@@ -299,16 +299,60 @@ namespace Delwaqty.Pos.Wpf
                 if (!File.Exists(path)) return 0;
                 using (var cache = new RetailCatalogCache(path))
                 {
-                    if (LocalDataAdoption.UnpublishedProducts(cache).Count == 0) return 0;
+                    var waiting = LocalDataAdoption.UnpublishedProducts(cache).Count;
+                    if (waiting == 0) return 0;
+                    // 1355: the sweep asks the stored license verdict, not
+                    // the shop type alone - approval itself sets
+                    // type='pharmacy', so a type-only block made licensed
+                    // publishing dead code. A licensed pharmacy publishes
+                    // (medicine flagged; the server keeps it out of every
+                    // customer read). An unlicensed pharmacy publishes
+                    // nothing until its proof is approved, and its
+                    // medicine does not sell at the till either, so the
+                    // sentence must not claim it does.
+                    var licensed = PharmacyPublishGate.LicensedFromFile(
+                        Path.Combine(scopeDir, "pos.db"), shop.Id);
+                    if (PharmacyPublishGate.SweepBlocked(shop.Type, licensed))
+                    {
+                        MessageBox.Show(
+                            "فيه " + waiting + " صنف على الكاشير بس ومش هيتنشر للمنصة: المتجر صيدلية " +
+                            "ومفيش إثبات ترخيص صيدلية معتمد على الخادم، وبيع الأدوية لعملاء التطبيق " +
+                            "موقوف لحد تسجيل الشركة. أصناف الأدوية مش هتتباع من الكاشير كمان لحد ما " +
+                            "الترخيص يتاعتمد، وبعد الاعتماد الأصناف هتتنشر مع التشغيل الجاى.",
+                            "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Information);
+                        return 0;
+                    }
                     var creator = new ProductCreator(accounts.Rpc, shop.Id, localOnly: false);
-                    return RunBlocking(LocalDataAdoption.PublishUnpublishedAsync(cache,
-                        p => creator.CreateAsync(cache, p.Name, p.NameAr, p.Price,
-                            (int)(p.Stock ?? 0), p.Barcode)), 30);
+                    creator.PharmacyLicensedProvider = () => licensed;
+                    // Wait for the sweep to actually finish, however many
+                    // items are waiting: abandoning it at a fixed cap while
+                    // it kept POSTing, then closing the cache under it, left
+                    // created items local- to be created again next launch
+                    // (duplicate products). The creator gets no cache: the
+                    // sweep alone re-keys each created item, atomically, in
+                    // the same pass that created it.
+                    var report = LocalDataAdoption.PublishUnpublishedBlocking(cache,
+                        p => creator.CreateAsync(null, p));
+                    if (report.Failures.Count > 0)
+                    {
+                        // Core words the whole warning: needs-an-edit separated from
+                        // will-retry, and any unshown remainder counted out loud.
+                        MessageBox.Show(report.MerchantMessage(),
+                            "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    }
+                    return report.Published;
                 }
             }
-            catch
+            catch (Exception)
             {
-                return 0; // the items stay local and sellable; retry next launch
+                // Not silent: the items stay local and sellable and retry next
+                // launch, and the merchant hears that they did not publish - in
+                // Arabic, without the technical exception text.
+                MessageBox.Show(
+                    "أصناف على الكاشير لسه ما اتنشرتش للمنصة. " +
+                    "هى شغالة على الكاشير وهيتحاول نشرها تانى مع التشغيل الجاى، واتأكد إن النت شغال.",
+                    "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return 0;
             }
         }
 

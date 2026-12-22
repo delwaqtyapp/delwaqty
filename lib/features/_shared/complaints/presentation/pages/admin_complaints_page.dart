@@ -13,6 +13,7 @@ import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/features/_shared/admin_registered_value_labels.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 
 class AdminComplaintsPage extends ConsumerStatefulWidget {
@@ -120,22 +121,14 @@ class _AdminComplaintsPageState extends ConsumerState<AdminComplaintsPage> {
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       ),
-      items:
-          [
-                'all',
-                'pending',
-                'investigating',
-                'resolved',
-                'rejected',
-                'escalated',
-              ]
-              .map(
-                (s) => DropdownMenuItem(
-                  value: s,
-                  child: Text(_complaintStatusLabel(l10n, s)),
-                ),
-              )
-              .toList(),
+      items: ['all', ...AdminRegisteredValueLabels.complaintStatuses(l10n).keys]
+          .map(
+            (s) => DropdownMenuItem(
+              value: s,
+              child: Text(_complaintStatusLabel(l10n, s)),
+            ),
+          )
+          .toList(),
       onChanged: (v) => setState(() => _statusFilter = v!),
     );
   }
@@ -191,33 +184,12 @@ class _AdminComplaintsPageState extends ConsumerState<AdminComplaintsPage> {
   }
 }
 
-const _kComplaintStatuses = [
-  'pending',
-  'investigating',
-  'resolved',
-  'rejected',
-  'escalated',
-];
-
 String _complaintStatusLabel(AppLocalizations l10n, String status) {
-  switch (status) {
-    case 'all':
-      return l10n.all;
-    case 'pending':
-      return l10n.pending;
-    case 'investigating':
-      return l10n.inProgress;
-    case 'resolved':
-      return l10n.resolved;
-    case 'rejected':
-      return l10n.rejected;
-    case 'escalated':
-      return l10n.escalated;
-    case 'closed':
-      return l10n.closed;
-    default:
-      return status;
-  }
+  if (status == 'all') return l10n.all;
+  return AdminRegisteredValueLabels.label(
+    AdminRegisteredValueLabels.complaintStatuses(l10n),
+    status,
+  );
 }
 
 String _complaintTypeLabel(AppLocalizations l10n, String type) {
@@ -594,25 +566,26 @@ class _ComplaintDetailSheetState extends ConsumerState<_ComplaintDetailSheet> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
-                initialValue: _kComplaintStatuses.contains(_selectedStatus)
+                initialValue:
+                    AdminRegisteredValueLabels.complaintStatuses(
+                      AppLocalizations.of(context),
+                    ).containsKey(_selectedStatus)
                     ? _selectedStatus
                     : null,
                 decoration: InputDecoration(
                   labelText: AppLocalizations.of(context).updateStatus,
                 ),
-                items: _kComplaintStatuses
-                    .map(
-                      (s) => DropdownMenuItem(
-                        value: s,
-                        child: Text(
-                          _complaintStatusLabel(
-                            AppLocalizations.of(context),
-                            s,
+                items:
+                    AdminRegisteredValueLabels.complaintStatuses(
+                          AppLocalizations.of(context),
+                        ).entries
+                        .map(
+                          (entry) => DropdownMenuItem(
+                            value: entry.key,
+                            child: Text(entry.value),
                           ),
-                        ),
-                      ),
-                    )
-                    .toList(),
+                        )
+                        .toList(),
                 onChanged: (v) => setState(() => _selectedStatus = v!),
               ),
               const SizedBox(height: 12),

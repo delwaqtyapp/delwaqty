@@ -7,7 +7,9 @@ import 'package:delwaqty/data/repositories/category_repository_impl.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/admin/data/admin_service_category_repository.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_categories_management_page.dart';
+import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
 import 'package:delwaqty/features/customer/home/domain/entities/platform_category.dart';
 import 'package:delwaqty/features/customer/home/domain/repositories/platform_category_repository.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -68,6 +70,36 @@ class _FakeCategoryRepository implements PlatformCategoryRepository {
   Future<void> deleteCategoryImage(String imageUrl) async {}
 }
 
+class _FakeServiceCategoryRepository implements AdminServiceCategoryRepository {
+  _FakeServiceCategoryRepository(this.categories);
+
+  final List<ServiceCategory> categories;
+  String? toggledId;
+  bool? toggledActive;
+
+  @override
+  Future<List<ServiceCategory>> getAllServiceCategories() async => categories;
+
+  @override
+  Future<void> setServiceCategoryActive({
+    required String id,
+    required bool isActive,
+  }) async {
+    toggledId = id;
+    toggledActive = isActive;
+  }
+
+  @override
+  Future<void> uploadServiceCategoryIcon({
+    required ServiceCategory category,
+    required Uint8List imageBytes,
+    required String fileName,
+  }) async {}
+
+  @override
+  Future<void> removeServiceCategoryIcon(ServiceCategory category) async {}
+}
+
 class _RoleAuthNotifier extends AuthStateNotifier {
   _RoleAuthNotifier(this.user);
 
@@ -100,11 +132,15 @@ void main() {
     WidgetTester tester, {
     required String role,
     required PlatformCategoryRepository repo,
+    AdminServiceCategoryRepository? serviceRepo,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           platformCategoryRepositoryProvider.overrideWithValue(repo),
+          adminServiceCategoryRepositoryProvider.overrideWithValue(
+            serviceRepo ?? _FakeServiceCategoryRepository(const []),
+          ),
           authStateProvider.overrideWith(
             () => _RoleAuthNotifier(userWithRole(role)),
           ),
@@ -157,5 +193,64 @@ void main() {
     expect(find.byTooltip('Upload image'), findsOneWidget);
     expect(find.byTooltip('Remove image'), findsOneWidget);
     expect(find.byTooltip('Remove image'), findsOneWidget);
+  });
+
+  testWidgets('renders home-service section and toggles is_active', (
+    tester,
+  ) async {
+    final serviceRepo = _FakeServiceCategoryRepository([
+      ServiceCategory(
+        id: 's1',
+        nameAr: 'سباكة',
+        nameEn: 'Plumbing',
+        type: ServiceCategoryType.plumbing,
+        iconUrl: 'https://example.com/plumbing.png',
+        createdAt: createdAt,
+      ),
+    ]);
+    await pumpPage(
+      tester,
+      role: 'admin',
+      repo: _FakeCategoryRepository([category]),
+      serviceRepo: serviceRepo,
+    );
+
+    await tester.scrollUntilVisible(find.text('سباكة'), 200);
+    await tester.pumpAndSettle();
+    expect(find.text('Home service categories'), findsOneWidget);
+    expect(find.text('Plumbing'), findsOneWidget);
+    // Upload controls stay owner-only in the service section too.
+    expect(find.byTooltip('Upload image'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('service-category-toggle-s1')));
+    await tester.pumpAndSettle();
+    expect(serviceRepo.toggledId, 's1');
+    expect(serviceRepo.toggledActive, isFalse);
+  });
+
+  testWidgets('owner sees service icon upload/remove controls', (tester) async {
+    final serviceRepo = _FakeServiceCategoryRepository([
+      ServiceCategory(
+        id: 's1',
+        nameAr: 'سباكة',
+        nameEn: 'Plumbing',
+        type: ServiceCategoryType.plumbing,
+        iconUrl: 'https://example.com/plumbing.png',
+        createdAt: createdAt,
+      ),
+    ]);
+    await pumpPage(
+      tester,
+      role: 'owner',
+      repo: _FakeCategoryRepository([category]),
+      serviceRepo: serviceRepo,
+    );
+
+    await tester.scrollUntilVisible(find.text('سباكة'), 200);
+    await tester.pumpAndSettle();
+    // One upload/remove pair for the platform category, one for the
+    // home-service category.
+    expect(find.byTooltip('Upload image'), findsNWidgets(2));
+    expect(find.byTooltip('Remove image'), findsNWidgets(2));
   });
 }

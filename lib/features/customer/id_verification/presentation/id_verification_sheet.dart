@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/platform/secure_screen.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/customer/id_verification/data/id_verification_repository.dart';
 import 'package:delwaqty/features/customer/id_verification/presentation/id_verification_providers.dart';
@@ -238,13 +239,13 @@ class _IdVerificationSheetState extends ConsumerState<IdVerificationSheet> {
                       Icon(
                         Icons.photo_library_outlined,
                         size: 44,
-                        color: cs.primary,
+                        color: cs.primaryForeground,
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
                         l10n.idVerificationPickPhoto,
                         style: context.textTheme.titleMedium?.copyWith(
-                          color: cs.primary,
+                          color: cs.primaryForeground,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -427,7 +428,11 @@ class IdVerificationStatusTile extends ConsumerWidget {
           borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
           border: Border.all(color: cs.primary.withValues(alpha: 0.16)),
         ),
-        child: Icon(Icons.badge_outlined, size: 20, color: cs.primary),
+        child: Icon(
+          Icons.badge_outlined,
+          size: 20,
+          color: cs.primaryForeground,
+        ),
       ),
       title: Text(
         l10n.idVerificationTitle,

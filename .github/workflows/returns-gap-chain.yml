@@ -50,6 +50,17 @@ on:
     branches: [master]
   workflow_dispatch:
 
+concurrency:
+  # Safe to cancel here specifically: this workflow publishes no required context. The six required
+  # ones are Analyze & Format, Test, Secret scan and pgTAP RLS negative tests (ci.yml),
+  # adr-convention, and verdict-lanes (merge-gate.yml) - none of them runs here, so a cancelled run
+  # of this workflow can never leave a cancelled required check on a pull request.
+  # The group is per workflow and per ref, so one branch's push can never cancel another branch's
+  # run. tool/check_cancellable_workflows.py enforces that last part: it fails if a required
+  # context's job is ever moved into a workflow that cancels in progress.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -318,6 +329,111 @@ jobs:
               # cannot answer for it.
               1252_pos_sync_payment_sum.sql)
                 echo "case when position('PAYMENT_SUM_SHORT' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)')), '')) > 0 then 'cashier_sync_push refuses a short payment sum' end" ;;
+              # 1311's claim is that an admin edit which omits the quantity keeps the
+              # merchant's stock instead of zeroing it, so the object it is certified by is
+              # the update path's own line: if that line is not in the installed body, the
+              # file ran and the door it closes is still open.
+              1311_admin_upsert_product_keeps_stock.sql)
+                echo "case when position('COALESCE(p_stock_quantity, stock_quantity)' in coalesce((select prosrc from pg_proc where proname = 'admin_upsert_product' and pronamespace = 'public'::regnamespace), '')) > 0 then 'admin_upsert_product keeps stock when the quantity is omitted' end" ;;
+              # 1355's claim is that a medicine sale without an approved pharmacy
+              # license proof is refused on the door the till writes through, so it
+              # is certified by that door's own body: if the refusal name is not in
+              # cashier_sync_push, the file ran and the gate is not there. Named by
+              # its full signature, so an overload cannot answer for it.
+              1355_pharmacy_license_gate.sql)
+                echo "case when position('PHARMACY_LICENSE_REQUIRED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)')), '')) > 0 then 'cashier_sync_push refuses medicine without an approved pharmacy license' end" ;;
+              # 1356's claim is that the decision queue lists a proof only to a caller
+              # who may decide that shop, so it is certified by the queue's own body:
+              # if the decide predicate is not in admin_list_pharmacy_licenses, the
+              # file ran and the list leaks what the decision door would refuse.
+              # Named by its full signature, so an overload cannot answer for it.
+              1356_pharmacy_license_admin_list.sql)
+                echo "case when position('_pharmacy_license_can_decide' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_list_pharmacy_licenses(text,integer)')), '')) > 0 then 'admin_list_pharmacy_licenses lists only shops the caller may decide' end" ;;
+              # 1383's claim is that one server resolver prices every commerce
+              # delivery fee, the merchant's own pricing door is gone, and the
+              # road distance is fetched by the server itself, so it is
+              # certified by the resolver's existence together with the
+              # 2-arg propose's absence, the rules table's presence and the
+              # server distance fetcher's presence: if any part is missing,
+              # the file ran and the single source is not there. Named by
+              # full signatures, so an overload cannot answer for any half.
+              1383_platform_delivery_fee_single_source.sql)
+                echo "case when to_regprocedure('public.resolve_delivery_fee(uuid,double precision,double precision)') is not null and to_regprocedure('public.delivery_price_propose(uuid,numeric)') is null and to_regclass('public.delivery_pricing_rules') is not null and to_regprocedure('public._google_road_km(double precision,double precision,double precision,double precision)') is not null then 'one resolver prices delivery, the merchant pricing door is gone, and the server fetches the road distance' end" ;;
+              # 1363's claim is that a non-positive sale line is refused on the door
+              # the till writes through, so it is certified by that door's own body:
+              # if the refusal name is not in cashier_sync_push, the file ran and a
+              # negative line still walks the shelf up. Named by its full signature,
+              # so an overload cannot answer for it.
+              1363_cashier_sync_push_rejects_negative_lines.sql)
+                echo "case when position('INVALID_QTY: a sale line carries qty' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)')), '')) > 0 then 'cashier_sync_push refuses a non-positive sale line' end" ;;
+              # 1366's claim is that the six doors 1355 left open are shut, so it is
+              # certified by the backstop trigger and the one medicine definition:
+              # if either is missing, the file ran and a sale door stayed open.
+              1366_pharmacy_license_gaps.sql)
+                echo "case when to_regprocedure('public._product_is_medicine(uuid,boolean,text,text,text)') is not null and exists (select 1 from pg_trigger where tgname = 'pos_sales_medicine_guard' and not tgisinternal) then 'the pharmacy gaps backstop guards pos_sales' end" ;;
+              # 1387's claim is that merchant types are data now: the registry
+              # table exists and merchants.type is bound to it by foreign key
+              # instead of the written CHECK. If either is missing, the file
+              # ran and the type list is still five copies of one list.
+              1387_shop_types_registry.sql)
+                echo "case when to_regclass('public.shop_types') is not null and exists (select 1 from pg_constraint where conname = 'merchants_type_fkey' and conrelid = 'public.merchants'::regclass and contype = 'f') then 'merchants.type is bound to the shop_types registry' end" ;;
+              # 1382's claim is that the three surviving #1901 deltas are shut:
+              # the decider demands region footprint, the search bodies
+              # exclude medicine, and the license history refuses rewrites.
+              # Certified by those bodies and triggers themselves: if any is
+              # missing, the file ran and a delta stayed open.
+              1382_pharmacy_license_remaining_deltas.sql)
+                echo "case when position('_region_in_scope' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._pharmacy_license_can_decide(uuid,uuid)')), '')) > 0 and position('_product_is_medicine' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.search_products_ar(text,integer)')), '')) > 0 and exists (select 1 from pg_trigger where tgname = 'trg_pharmacy_license_events_append_only' and not tgisinternal) then 'the pharmacy deltas guard decider search and history' end" ;;
+              # 1391's claim is that every refusal pos_create_sale can raise names what
+              # clears it at the till: the clearing table exists and holds the fifteen
+              # seeded rows, the two pharmacy rows 1355 added among them. If either is
+              # missing, the file ran and a refused cashier still reads a code with no
+              # clearing path.
+              1391_cashier_refusal_clearing.sql)
+                echo "case when to_regclass('public.cashier_refusal_clearing') is not null and (select count(*) from public.cashier_refusal_clearing where entry = 'pos_create_sale') = 15 then 'the refusal list names a clearing path for all fifteen pos_create_sale codes' end" ;;
+              # 1393's claim is that the recipient gate stands certified on today's
+              # bodies and the sign-up number no longer reaches the ride: dispatch
+              # puts the stored order number on rides.recipient_phone and never the
+              # account phone the assigned captain would read, and create_order
+              # still refuses a delivery with no reachable recipient. Certified by
+              # those bodies themselves, named by full signature so an overload
+              # cannot answer for either half.
+              1393_delivery_recipient_contact_gate.sql)
+                echo "case when position('contact_phone' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._cashier_order_dispatch_core(uuid)')), '')) = 0 and position('select p.phone from public.order_recipient_phones p' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._cashier_order_dispatch_core(uuid)')), '')) > 0 and position('RECIPIENT_PHONE_REQUIRED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)')), '')) > 0 then 'dispatch puts the stored order number on the ride and never the sign-up number' end" ;;
+              # 1394's claim is that a customer top-up request is refused at approval
+              # before any wallet moves: the guarded approve body carries the
+              # TOPUP_DISABLED refusal ahead of the wallet touch, and the reject
+              # body carries none of it, so the cleanup path stays open. Certified
+              # by those bodies themselves, named by full signature.
+              1394_approve_topup_request_customer_gate.sql)
+                echo "case when position('TOPUP_DISABLED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.approve_topup_request(uuid)')), '')) > 0 and position('TOPUP_DISABLED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.approve_topup_request(uuid)')), '')) < position('_ensure_wallet' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.approve_topup_request(uuid)')), '')) and position('TOPUP_DISABLED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.reject_topup_request(uuid,text)')), '')) = 0 then 'a customer top-up request is refused at approval before any wallet moves, and stays rejectable' end" ;;
+              # 1396's claim is that the server name check refuses a brand-name-only
+              # product the way the till does: the match body carries the brand leg,
+              # answers true for a brand name and false for a near-miss and for
+              # sunflower, so a substring creep cannot answer for it. Certified by
+              # the body itself, named by full signature.
+              1396_medicine_brand_terms_server_mirror.sql)
+                echo "case when position('starts_with(w.word, b.term)' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._medicine_name_match(text)')), '')) > 0 and public._medicine_name_match('Panadol Extra') and not public._medicine_name_match('panadolx') and not public._medicine_name_match('دوار الشمس') then 'the server name check refuses a brand-name-only product and allows the near-miss' end" ;;
+              # 1407's claim is that the customer's pharmacy directory exists as a view
+              # of its own, separate from merchants_public, so it is certified by the
+              # view's existence: if to_regclass finds nothing, the file ran and the
+              # directory is not there.
+              1407_pharmacies_public_directory.sql)
+                echo "to_regclass('public.pharmacies_public')" ;;
+              # 1408's claim is that neither admin door can flip a store's fulfillment type
+              # out from under a basket that is mid-checkout, so it is certified by the two
+              # bodies that carry the refusal and by the helper they share: if either door
+              # lost the guard, or the helper is missing, or the helper is executable by a
+              # signed-in customer, the file ran and the rule is not there. Named by full
+              # signature so an overload cannot answer for a door.
+              #
+              # 1408 is held out of the startup set because it requires 1383 (DEPENDENCIES.txt):
+              # 1408 pins the body 1383 leaves behind the combined save, and 1383 is itself held
+              # because it requires 1355. Without that edge the startup set applies 1408 while
+              # 1383 is still hidden, and 1408's A0 refuses a body that has not been patched yet -
+              # which is what this job reported on 2026-12-21, and the declaration was the fix.
+              1408_fulfillment_change_cannot_strand_a_basket.sql)
+                echo "case when to_regprocedure('public._fulfillment_open_baskets(uuid)') is not null and position('FULFILLMENT_CHANGE_BLOCKED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_save_merchant_delivery_policy(uuid,text,numeric,numeric,integer,text,text[])')), '')) > 0 and position('_fulfillment_open_baskets' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_save_merchant_delivery_policy(uuid,text,numeric,numeric,integer,text,text[])')), '')) > 0 and position('FULFILLMENT_CHANGE_BLOCKED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_set_merchant_fulfillment_type(uuid,text,text)')), '')) > 0 and not exists (select 1 from pg_proc p where p.oid = to_regprocedure('public._fulfillment_open_baskets(uuid)') and has_function_privilege('authenticated', p.oid, 'EXECUTE')) then 'both admin doors refuse a fulfillment change that would strand a basket, and the helper is internal' end" ;;
               *)
                 echo "" ;;
             esac

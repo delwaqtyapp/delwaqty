@@ -163,6 +163,21 @@ class AppLocalizationsPl extends AppLocalizations {
       'Nie można zaktualizować warunków dostawy';
 
   @override
+  String merchantDeliveryPolicyOpenGroup(int otherStoreCount) {
+    return 'Ten sklep należy do otwartej grupy realizacji zamówienia. Inne sklepy w grupie: $otherStoreCount. Poczekaj na jej zakończenie przed zmianą typu dostawy albo skontaktuj się z pomocą, jeśli nadal jest otwarta.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsWithOthers(int groupCount) {
+    return 'Ten sklep jest w $groupCount otwartych grupach realizacji zamówienia i uczestniczą w nich inne sklepy. Poczekaj na ich zakończenie przed zmianą typu dostawy albo skontaktuj się z pomocą, jeśli nadal są otwarte.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsOwnStore(int groupCount) {
+    return 'Ten sklep jest w $groupCount otwartych grupach realizacji zamówienia, które obejmują tylko ten sklep. Poczekaj na ich zakończenie przed zmianą typu dostawy albo skontaktuj się z pomocą, jeśli nadal są otwarte.';
+  }
+
+  @override
   String merchantDeliveryPolicyRange(String min, String max) {
     return 'Wpisz $min do $max';
   }

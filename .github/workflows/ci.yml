@@ -42,7 +42,6 @@ concurrency:
   # CodeQL alone while their CI/CD runs were killed seconds after starting.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  FLUTTER_VERSION: '3.50.1'
   JAVA_VERSION: '17'
   # A pull request compiles the ARM64 ABI only: the four APK jobs are the
   # bulk of a run's runner minutes and a PR needs compile proof, not a
@@ -109,7 +108,7 @@ jobs:
           # the test job, unconditionally, with its own self-test). A tool script on
           # neither list is unclassified on purpose: that is how the next generator gets
           # noticed instead of silently skipped.
-          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$|tools/arb_deep_check\.py$)'
+          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule|check_flutter_pin)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$|tools/arb_deep_check\.py$)'
           unclassified=$(echo "$files" | grep -vE "$known" || true)
           if [ -n "$unclassified" ]; then
             echo "unclassified changed file(s): the DB gate runs rather than assume they cannot reach it"
@@ -196,11 +195,27 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
         with:
+          # The migration deadness check diffs `origin/<base>...HEAD`, which is a three-dot
+          # diff and therefore needs the merge base. A depth-1 checkout shares no ancestor
+          # with the base branch, so the check cannot answer, exits 2, and this required
+          # context goes red on every pull request - a guard that is switched off in week
+          # two. History is the price of asking the question; the Flutter SDK this job
+          # installs is the larger cost beside it.
+          fetch-depth: 0
           persist-credentials: false
+      - name: The Flutter version is declared in one place and read from it
+        # Runs before anything installs an SDK: it reads files, needs no Flutter,
+        # and fails on a workflow that writes a version down instead of reading
+        # the pin, or on a pin that disagrees with .flutter-version.
+        run: python3 tool/check_flutter_pin.py
+
+      - name: Read the pinned Flutter version
+        id: pin
+        run: echo "version=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@v2
         if: ${{ needs.changes.outputs.dart != 'false' }}
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ steps.pin.outputs.version }}
           cache: true
       - name: Install dependencies
         if: ${{ needs.changes.outputs.dart != 'false' }}
@@ -208,6 +223,39 @@ jobs:
       - name: Generate code
         if: ${{ needs.changes.outputs.dart != 'false' }}
         run: dart run build_runner build --delete-conflicting-outputs
+      - name: Generated localizations match their ARB
+        if: ${{ needs.changes.outputs.dart != 'false' }}
+        # The pharmacy guard no longer scans the seven generated localizations
+        # files, because they are derived from the ARBs the guard does scan and
+        # their hashes broke on every copy change. That is only safe if
+        # something says the committed copies still match the ARB they come
+        # from. This is that something, and it is the difference between a
+        # green local run and a red CI run on the same commit: regenerate, and
+        # fail on any change under lib/l10n rather than on a hash of it.
+        run: |
+          set -euo pipefail
+          flutter gen-l10n
+          # --ignored, because porcelain reports tracked changes and untracked files but
+          # not ignored ones: an ignored file under lib/l10n that gen-l10n writes would
+          # otherwise pass this check while committing nothing.
+          changed="$(git status --porcelain --ignored -- lib/l10n)"
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            git --no-pager diff --stat -- lib/l10n
+            echo "::error::lib/l10n disagrees with its ARB. The committed generated file does not match what flutter gen-l10n produces from lib/l10n/app_*.arb with the pinned Flutter $(cat .flutter-version). Run flutter gen-l10n on that version and commit the result."
+            exit 1
+          fi
+      - name: Upload the regenerated localizations when they disagree
+        # The fix for a disagreement is a download, not a re-run somewhere else:
+        # whatever gen-l10n produced is the authority, so hand it over instead of
+        # asking the next person to reproduce the toolchain.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gen-l10n-output
+          path: lib/l10n
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Check formatting
         if: ${{ needs.changes.outputs.dart != 'false' }}
         run: dart format --set-exit-if-changed .
@@ -234,6 +282,34 @@ jobs:
 
       - name: Migration transaction lint
         run: bash tool/migration_txn_lint.sh
+
+      - name: PR migration deadness
+        # Five guards read migrations and none answered the question a migration PR has: will this
+        # file ever run, and does anything later overwrite it. 727 sat below production's applied
+        # mark, so no applier would ever select it, and nobody noticed until it was a PR. #844
+        # edited 749, which had already run - and 896 and 907 re-emit functions 749 defines, so the
+        # edit was dead on a fresh database too. 1402 pins six indexes by exact definition and runs
+        # after the file that creates them, which is the mirror direction. apply_migration.py
+        # refuses at or below the mark, but at apply time, after review.
+        #
+        # The mark comes from tool/data/prod_high_water.txt, a claim with a date: this check cannot
+        # read production, and it refuses rather than answering with a stale mark once the claim is
+        # 45 days old.
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          python3 tool/check_pr_migration_deadness.py --self-test
+          # A merge queue checks out a synthetic merge commit whose first parent is the base
+          # tip, and github.base_ref is empty on that event. Defaulting to master there would
+          # answer a different question on a stacked branch, so the base is read from the
+          # commit itself rather than guessed.
+          if [ "$EVENT" = "merge_group" ]; then
+            base="HEAD^1"
+          else
+            base="origin/${BASE_REF:-master}"
+          fi
+          python3 tool/check_pr_migration_deadness.py --base "$base"
 
       - name: Migration filenames the CLI will apply
         # `supabase db start` applies a migration only when its filename matches
@@ -333,6 +409,29 @@ jobs:
         run: |
           set -euo pipefail
           python3 tool/check_merchant_insert_arity.py
+      - name: Arabic copy stays in spoken Egyptian
+        # The Arabic set was rewritten from formal written Arabic into spoken
+        # Egyptian (docs/l10n/ar-style-guide.md). A rewrite of 4,376 strings does
+        # not stay true on its own: the next feature copies the tone of whatever
+        # is beside it, and the strings rewritten first are the oldest code in
+        # the file. This fails the run on a formal marker (يرجى، تم، تعذر، جارٍ،
+        # سيتم، يمكنك، يجب، غير متاح، حالياً، نأسف), on a banned token, and on
+        # placeholder drift against lib/l10n/app_en.arb, plural arms included.
+        #
+        # What it does NOT fail on: a banned synonym for a product noun (أوردر،
+        # ديسكاونت، السائق، رسوم التوصيل). Those print as review lines, because
+        # context decides whether a synonym is wrong, and a guard that fails on
+        # them teaches people to add exceptions instead of reading.
+        #
+        # What it does NOT enforce at all: the register itself. "نأسف للإزعاج"
+        # contains none of those words and still reads wrong; only a reader
+        # catches that. A green run means no forbidden word and no broken
+        # placeholder, never that the copy is right. The review-only rules are
+        # printed by name on every run so the reviewer can see the set.
+        run: |
+          set -euo pipefail
+          python3 tool/check_ar_register.py --self-test
+          python3 tool/check_ar_register.py
       - name: Every checker carries a self-test
         # A checker that has never been shown to fail on a broken input is a note
         # that exits 0. 613, 614 and 615 shipped rollbacks that did not parse and
@@ -485,6 +584,28 @@ jobs:
         run: |
           python3 tool/check_test_source_assertions.py --self-test
           python3 tool/check_test_source_assertions.py
+      - name: Every customer read carries its bound
+        # #2038 bounded twelve reads and its test asserts a property: with
+        # never-completing mocks, 19 seconds is no error and 21 seconds is the app's
+        # TimeoutException. A property test cannot see a thirteenth read added
+        # tomorrow, because it does not enumerate sites. This does.
+        #
+        # This refuses an await in any lib/**/*_repository_impl.dart whose chain
+        # does not end .withCustomerReadTimeout(), unless the site is in
+        # tool/read_bounds_baseline.txt with a reason, and it refuses a baseline
+        # line whose site is no longer unbounded, so a listed method that becomes
+        # bounded cannot stay listed.
+        #
+        # What it does not do: the key is path:method, so an unbounded read added
+        # inside a method already listed as a write is invisible - the list stops a
+        # new site appearing, not a new read joining an old site. It reads text and
+        # not types, so a read through a local variable is flagged rather than
+        # missed; an explicit limit is the only bound it rejects; and a bound that
+        # is swallowed or never awaited is #2038's property test, which is
+        # complementary and neither implies the other. Its output says all of it.
+        run: |
+          python3 tool/check_read_bounds.py --self-test
+          python3 tool/check_read_bounds.py
       - name: ARB deep check (l10n corruption classes)
         # PR #1978 merged with 54 corrupted l10n keys the earlier deep
         # checker could not see (code NO-GO 7809460864): conj-doubling,
@@ -570,10 +691,13 @@ jobs:
             echo
             echo "This diff changes no Dart work, so no Dart test step ran. The merge-gate self-test and the non-Dart edge/python suites still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart suite was tested."
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Read the pinned Flutter version
+        id: pin
+        run: echo "version=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@v2
         if: ${{ needs.changes.outputs.dart != 'false' }}
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ steps.pin.outputs.version }}
           cache: true
       - name: Install dependencies
         if: ${{ needs.changes.outputs.dart != 'false' }}
@@ -636,7 +760,24 @@ jobs:
         run: touch "$RUNNER_TEMP/golden-run-start"
       - name: Run tests with coverage
         if: ${{ needs.changes.outputs.dart != 'false' }}
-        run: flutter test --coverage
+        run: TZ=UTC flutter test --coverage
+      - name: Timestamp tests in the zone the customers are in
+        if: ${{ needs.changes.outputs.dart != 'false' }}
+        # TZ=UTC above is what makes this suite deterministic, and it is also what
+        # makes an offset guard dead: at UTC the local offset is zero, so a formatter
+        # reading UTC fields and one reading local fields produce the same string.
+        # order_tracking_out_for_delivery_timestamp_test.dart holds the assertion
+        # that catches that bug - the literal '13/12/2026 00:30' for 22:30 UTC - and
+        # it sits inside `if (offset == Duration(hours: 2))`, which never runs under
+        # UTC. This second pass executes it.
+        #
+        # It is a second run, not a replacement: both branches have to execute, and
+        # the UTC pass is the one that pins the deterministic rendering. Add a file
+        # here when it grows an offset guard, or the guard is dead again.
+        run: |
+          set -euo pipefail
+          TZ=Africa/Cairo flutter test \
+            test/features/customer/commerce/order_tracking_out_for_delivery_timestamp_test.dart
       - name: Upload coverage
         if: ${{ needs.changes.outputs.dart != 'false' }}
         uses: actions/upload-artifact@v4
@@ -801,9 +942,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Read the pinned Flutter version
+        id: pin
+        run: echo "version=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ steps.pin.outputs.version }}
           cache: true
       - name: Install dependencies
         run: flutter pub get
@@ -819,7 +963,7 @@ jobs:
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
       - name: Update goldens
-        run: flutter test --update-goldens test/features/customer/home/home_search_panel_golden_test.dart test/features/customer/home/home_body_golden_test.dart
+        run: TZ=UTC flutter test --update-goldens test/features/customer/home/home_search_panel_golden_test.dart test/features/customer/home/home_body_golden_test.dart
       - name: Upload generated goldens
         # Same shape as the golden-failures upload: the artifact is the
         # evidence, and the lane commits it via the API after looking at it.

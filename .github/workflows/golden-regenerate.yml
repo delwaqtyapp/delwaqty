@@ -45,9 +45,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # The same version the merge gate's Test context runs, so a golden made here
-      # and a golden checked there are made by the same renderer.
-      FLUTTER_VERSION: '3.50.1'
+      # The version comes from .flutter-version, the same file the merge gate's Test
+      # context reads, so a golden made here and a golden checked there are made by
+      # the same renderer.
       REF: ${{ inputs.ref }}
       TARGET_PATH: ${{ inputs.path }}
     steps:
@@ -87,9 +87,12 @@ jobs:
           fi
           echo "commit_subject=$(git log -1 --pretty=%s)" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 
+      - name: Read the pinned Flutter version
+        id: pin
+        run: echo "version=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ steps.pin.outputs.version }}
           channel: stable
           cache: true
 
@@ -139,7 +142,7 @@ jobs:
       - name: Regenerate the goldens
         run: |
           set -euo pipefail
-          flutter test --update-goldens "$TARGET_PATH"
+          TZ=UTC flutter test --update-goldens "$TARGET_PATH"
 
       - name: Work out what changed, and refuse to call nothing a success
         id: changed

@@ -13,6 +13,7 @@ import 'package:delwaqty/features/_shared/campaigns/domain/entities/campaign.dar
 import 'package:delwaqty/features/_shared/campaigns/presentation/campaign_providers.dart';
 import 'package:delwaqty/features/_shared/notifications/notifications_module.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/nearby_merchant.dart';
@@ -21,6 +22,7 @@ import 'package:delwaqty/features/customer/commerce/domain/repositories/favorite
 import 'package:delwaqty/features/customer/commerce/domain/repositories/merchant_repository.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/commerce_discovery_page.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/cart_floating_pill.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/premium_merchant_card.dart';
 import 'package:delwaqty/features/customer/home/domain/discovery_distance.dart';
 import 'package:delwaqty/features/customer/home/domain/entities/platform_category.dart';
@@ -31,7 +33,7 @@ import 'package:delwaqty/features/customer/location/presentation/providers/locat
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/module/shell_customization.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
-import 'package:delwaqty/shared/widgets/founder_bottom_nav.dart';
+import 'package:delwaqty/shared/widgets/founder_glass_nav.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,7 +49,7 @@ import '../home_services/helpers/service_samples.dart';
 // UI HOLD on PR #1835): the home body with the search panel CLOSED --
 // hero melt, genie logo centre-top, headline, category tiles with the
 // label under the icon, «اكتشف الأفضل» premium tabs, premium cards and
-// the customer glass bottom nav -- plus the restaurants/discovery list
+// the floating customer icon row -- plus the restaurants/discovery list
 // with the same tabs and horizontal premium cards. Arabic, light and
 // dark, 390x844. The drawer and the search button/panel are untouched
 // by these frames: the panel is never opened.
@@ -59,6 +61,24 @@ import '../home_services/helpers/service_samples.dart';
 // every provider the two screens read is overridden.
 
 const _imageUrl = 'https://cdn.delwaqty.test/merchant.png';
+
+Cart _goldenCart() => Cart(
+  id: 'golden-cart',
+  merchantId: 'golden-shop',
+  merchantName: 'Shop',
+  items: const [
+    CartItem(
+      id: 'golden-item',
+      productId: 'golden-product',
+      productName: 'Milk',
+      quantity: 1,
+      unitPrice: 115,
+    ),
+  ],
+  subtotal: 115,
+  total: 115,
+  updatedAt: DateTime(2026, 12, 17),
+);
 
 Uint8List _pizzaBytes() =>
     File('test/features/customer/home/fixtures/pizza.png').readAsBytesSync();
@@ -292,7 +312,7 @@ const _categories = <PlatformCategory>[
   ),
 ];
 
-List<Override> _overrides() {
+List<Override> _overrides({bool showCart = false}) {
   final serviceRepo = _MockCachedServiceRepo();
   when(() => serviceRepo.getCategories())
       .thenAnswer((_) async => serviceSamples);
@@ -324,11 +344,17 @@ List<Override> _overrides() {
     // The customer shell renders the Founder bottom bar (2026-12-17);
     // the golden must show the bar the customer actually ships with.
     shellBottomNavStyleProvider.overrideWithValue(ShellBottomNavStyle.founder),
+    shellFloatingPillProvider.overrideWithValue(
+      showCart ? const CartFloatingPill() : null,
+    ),
     unreadCountStreamProvider.overrideWith((_) => Stream.value(0)),
     cachedServiceBookingRepositoryProvider.overrideWithValue(serviceRepo),
     merchantRepositoryProvider.overrideWithValue(_FakeMerchantRepository()),
     favoriteRepositoryProvider.overrideWithValue(_FakeFavoriteRepository()),
-    cartItemCountProvider.overrideWithValue(0),
+    activeCartsProvider.overrideWithValue(
+      showCart ? [_goldenCart()] : const [],
+    ),
+    cartItemCountProvider.overrideWithValue(showCart ? 1 : 0),
   ];
 }
 
@@ -393,7 +419,7 @@ ThemeData _harnessTheme({required bool dark}) {
   );
 }
 
-Widget _homeApp({required bool dark}) {
+Widget _homeApp({required bool dark, double textScale = 1.0}) {
   final router = GoRouter(
     initialLocation: '/home',
     routes: [
@@ -405,7 +431,7 @@ Widget _homeApp({required bool dark}) {
     ],
   );
   return ProviderScope(
-    overrides: _overrides(),
+    overrides: _overrides(showCart: true),
     child: RepaintBoundary(
       key: const ValueKey('capture'),
       child: MaterialApp.router(
@@ -415,6 +441,11 @@ Widget _homeApp({required bool dark}) {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         theme: _harnessTheme(dark: dark),
         routerConfig: router,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
       ),
     ),
   );
@@ -540,7 +571,7 @@ void main() {
       // The approved main screen, panel closed: headline under the
       // hero, tiles with the label under the icon, the «اكتشف
       // الأفضل» tabs with الأعلى تقييماً selected, premium cards and
-      // the customer glass nav. The search panel is not open.
+      // the customer floating icon row. The search panel is not open.
       expect(find.byKey(const ValueKey('home-search-panel')), findsNothing);
       expect(find.text('دلوقتي .. كل اللي محتاجه'), findsOneWidget);
       expect(find.text('مطاعم • متاجر • خدمات .. وأكثر'), findsOneWidget);
@@ -551,15 +582,22 @@ void main() {
       expect(find.text('الأكثر طلباً'), findsOneWidget);
       expect(find.text('المفضلة'), findsOneWidget);
       expect(find.byType(PremiumMerchantCard), findsWidgets);
+      expect(find.byKey(const ValueKey('cart-floating-pill')), findsOneWidget);
+      final nav = tester.getRect(find.byType(FounderGlassNav));
+      final pill = tester.getRect(
+        find.byKey(const ValueKey('cart-floating-pill')),
+      );
+      expect(nav.top - pill.bottom, 12);
+      final shellBody = tester.getRect(find.byType(StatefulNavigationShell));
+      expect(shellBody.bottom, greaterThan(nav.top));
       expect(find.text('كشري أبو طارق'), findsOneWidget);
-      // Founder bottom bar: five icon destinations, no text labels.
-      expect(find.byType(FounderBottomNav), findsOneWidget);
+      // Founder floating icon row: four icon destinations, no text labels.
+      expect(find.byType(FounderGlassNav), findsOneWidget);
       for (final key in const [
         'founder-nav-home',
-        'founder-nav-search',
-        'founder-nav-chat',
+        'founder-nav-cart',
+        'founder-nav-orders',
         'founder-nav-profile',
-        'founder-nav-menu',
       ]) {
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }
@@ -568,6 +606,104 @@ void main() {
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/home_body_ar_$variant.png'),
+      );
+      await _teardown(tester);
+    });
+
+    testWidgets('home body golden at 320x568, scale 2.0 (ar $variant)', (
+      tester,
+    ) async {
+      setGoldenViewport(tester, size: const Size(320, 568));
+      await tester.pumpWidget(_homeApp(dark: dark, textScale: 2.0));
+      await _settle(tester, dark: dark);
+      expect(find.byType(FounderGlassNav), findsOneWidget);
+      for (final key in const [
+        'founder-nav-home',
+        'founder-nav-cart',
+        'founder-nav-orders',
+        'founder-nav-profile',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
+      final nav = tester.getRect(find.byType(FounderGlassNav));
+      final pill = tester.getRect(
+        find.byKey(const ValueKey('cart-floating-pill')),
+      );
+      expect(nav.top - pill.bottom, 12);
+      final shellBody = tester.getRect(find.byType(StatefulNavigationShell));
+      expect(shellBody.bottom, greaterThan(nav.top));
+      final homeDestination = find.byKey(const ValueKey('founder-nav-home'));
+      // The selected glyph is painted in four copies - a wide glow, a tight
+      // glow, a reverse-tone ring, and the glyph itself. What this guard is for
+      // has not changed: the layer that actually paints has to be the size we
+      // think it is, not just some layer. The two glows sit under an
+      // ImageFiltered inside this destination; the ring and the painting layer
+      // sit directly in the glyph's Stack.
+      final layers = find
+          .descendant(
+            of: homeDestination,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is Icon && widget.icon == Icons.home_rounded,
+            ),
+          )
+          .evaluate()
+          .toList();
+      expect(layers.length, 4, reason: 'selected glyph layers');
+      // A glow copy is the Icon under an ImageFiltered inside this
+      // destination. The walk stops at the destination itself, so a blur
+      // further up the page can never be mistaken for the glyph's own.
+      bool sitsUnderBlur(Element element) {
+        var blurred = false;
+        element.visitAncestorElements((ancestor) {
+          if (ancestor.widget is ImageFiltered) {
+            blurred = true;
+            return false;
+          }
+          return ancestor.widget.key != const ValueKey('founder-nav-home');
+        });
+        return blurred;
+      }
+
+      final painting = <Icon>[];
+      final glowing = <Icon>[];
+      final rings = <Icon>[];
+      for (final element in layers) {
+        final icon = element.widget as Icon;
+        if (sitsUnderBlur(element)) {
+          glowing.add(icon);
+        } else if (icon.size == FounderGlassNav.glyphSize) {
+          painting.add(icon);
+        } else {
+          rings.add(icon);
+        }
+      }
+      // Two blurred copies at the glyph size: the wide glow and the tight glow.
+      expect(glowing.length, 2, reason: 'wide glow and tight glow');
+      expect(
+        glowing.every((icon) => icon.size == FounderGlassNav.glyphSize),
+        isTrue,
+        reason: 'both glows are the glyph size',
+      );
+      // Exactly one unblurred layer at the glyph size, and it is the one that
+      // paints. A blurred glyph, or a glyph of another size, fails here.
+      expect(painting.length, 1, reason: 'exactly one unblurred layer paints');
+      expect(
+        painting.single.size,
+        FounderGlassNav.glyphSize,
+        reason: 'the layer that paints is the size we think it is',
+      );
+      // One unblurred ring, larger than the glyph. Removing it, blurring it or
+      // resizing it fails here.
+      expect(rings.length, 1, reason: 'one reverse-tone ring');
+      expect(
+        rings.single.size,
+        FounderGlassNav.glyphSize + 3.65,
+        reason: 'the ring sits 1.25dp proud of the glyph on each side',
+      );
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byKey(const ValueKey('capture')),
+        matchesGoldenFile('goldens/home_nav_320_scale20_ar_$variant.png'),
       );
       await _teardown(tester);
     });
@@ -615,5 +751,48 @@ void main() {
       );
       await _teardown(tester);
     });
+  }
+
+  for (final bottomInset in [0.0, 34.0]) {
+    testWidgets(
+      'home last card clears the bottom nav at ${bottomInset.toInt()}dp inset',
+      (tester) async {
+        setGoldenViewport(tester, size: const Size(320, 568));
+        tester.view.padding = FakeViewPadding(bottom: bottomInset);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(_homeApp(dark: false));
+        await _settle(tester, dark: false);
+
+        final lastCard = find.byType(PremiumMerchantCard).last;
+        expect(find.byType(PremiumMerchantCard), findsWidgets);
+        final homeScroll = find
+            .descendant(
+              of: find.byType(CustomScrollView).first,
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final position = tester.state<ScrollableState>(homeScroll).position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pump();
+
+        final navRect = tester.getRect(find.byType(FounderGlassNav));
+        final lastCardRect = tester.getRect(lastCard);
+        expect(
+          lastCardRect.bottom,
+          lessThanOrEqualTo(navRect.top),
+          reason:
+              'last home card intersects the bottom nav at a $bottomInset dp bottom inset',
+        );
+        final requiredInsetClearance = bottomInset;
+        expect(
+          lastCardRect.bottom,
+          lessThanOrEqualTo(navRect.top - requiredInsetClearance),
+          reason:
+              'last home card does not clear the bottom nav by the $bottomInset dp system inset',
+        );
+        expect(tester.takeException(), isNull);
+        await _teardown(tester);
+      },
+    );
   }
 }

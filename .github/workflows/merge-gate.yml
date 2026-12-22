@@ -7,7 +7,7 @@ name: Merge gate
 # edit the script that judges it is not gated, and that is the whole reason for the ref below.
 #
 # The required check is `verdict-lanes`, and exactly one thing writes it: the gate itself, through
-# the API, updating a single check run per head in place. No job in this workflow is named
+# the API. No job in this workflow is named
 # verdict-lanes, because a job's conclusion is written by Actions and cannot be revised: a job that
 # fails on a head leaves a failure there that a later successful run on the same head does not
 # clear. That is what made the gate unsatisfiable - the first run on every new head finds no verdict
@@ -22,11 +22,41 @@ name: Merge gate
 # verdict-lanes sat neutral from 04:20:52Z to 04:32:19Z while the pull request read
 # mergeable=true / unstable rather than blocked. The gate caught a HOLD and could not catch silence.
 #
-# Why unfinished rather than absent: absence also blocks, but there is nothing for the comment path
-# to update when the verdict arrives, and a check run CREATED by an issue_comment-triggered run is
-# not evaluated (GitHub evaluates checks only from push, pull_request, pull_request_review,
-# pull_request_target, deployment and deployment_status runs). A run created at the push and
-# PATCHed in place afterwards is always there to update and stays in the suite it was born in.
+# Why unfinished rather than absent: absence also blocks, and an unfinished run is something the
+# comment path can complete. This paragraph used to add a reason that is not established - it said a
+# check run CREATED by an issue_comment-triggered run is not evaluated - and the record below is what
+# replaced it. It is stated as what was seen, not as a rule, because the record does not settle the
+# rule.
+#
+# SEEN on 2026-12-20, at head 7bdaceb3 (18 suites, 07:26:28Z to 08:21:33Z): the merge endpoint refused
+# four times (08:14:28Z, 08:14:57Z, 08:16:38Z and a direct PUT at 08:17:20Z) with 405 "Required status
+# check verdict-lanes is expected", while the only verdict-lanes run at that head - id 156121365241,
+# suite 136722593828 - had been completed and successful since 08:10:45Z, three minutes before the
+# first refusal. At the first refusal the newest suites at the head were 136732998672 and
+# 136732998708, created 08:11:09Z by later workflow runs, and neither contained verdict-lanes; by the
+# last one the newest was 136735536064, created 08:21:33Z, and it did not either. Every suite created
+# at that head after the push lacked the context.
+#
+# SEEN at head 6a31aaf1 the same morning (11 suites, all created 08:27:36Z to 08:27:41Z): verdict-lanes
+# id 156138562020, suite 136736980328, created 08:27:40Z and completed successful at 08:45:30Z, with
+# the newest suite at the head - 136736981723, created 08:27:41Z, one second later - not containing it,
+# and #1994 merged at 08:49:29Z with no protection change.
+#
+# So the run was concluded at both heads and only one was refused. The visible difference is WHEN the
+# newest suite at the head was created relative to the push: at 6a31aaf1 every suite at the head was
+# created within those five seconds, so the newest was one second younger than the one carrying the
+# context, while at 7bdaceb3 the newest suites were created minutes later by later workflow runs. The
+# best reading of that is that a suite created later by a workflow run can displace the one carrying
+# the context; it is a reading and not a fact, and nothing here should be cited as GitHub's rule.
+#
+# One thing that must not be read as evidence either way: #1995 merged at 08:26:56Z inside a 33-second
+# window when verdict-lanes was temporarily not a required context at all. That merge says nothing
+# about suites, and a reader who counts it as a counter-example will reach a wrong conclusion twice.
+#
+# Why a conclusion is still published as a NEW run: it is harmless under either reading - it puts a
+# concluded verdict-lanes run in the newest suite, which satisfies the strict one, and changes nothing
+# under the narrow one - and it makes the dispatch path and the gate path behave the same, which is
+# worth having on its own.
 #
 # The failure direction is safe: an unfinished run does not satisfy a required check, so a gate that
 # never completes leaves the head blocked rather than open. (An earlier draft claimed a run goes
@@ -37,19 +67,25 @@ name: Merge gate
 # mechanism. The clearing routes are a new push, a re-run of this workflow at that head, the
 # gate-rerun label, or an in-place PATCH of the same check run by a later eligible run at the head.
 #
-# WHO MAY CREATE, AND WHO MAY ONLY PATCH: the pull_request path creates the run at the push and is
-# the only path that may create one, because a run created by an issue_comment or dispatch run is not
-# evaluated. Every other path may only update a run that already exists and refuses when there is
-# none. That rule is why "publish nothing" is only safe on a path that could not create anyway: on
-# the creating path it leaves a head carrying a verdict and no check at all.
+# WHO MAY CREATE: the push path creates the placeholder at the head, and that is still the only path
+# that creates one for a head with none - a comment or dispatch run refuses rather than creating, so
+# a head nobody pushed is not judged by a run that merely happened to fire. But every path may
+# PUBLISH A CONCLUSION, and it does so by creating a new run rather than patching the push-time one,
+# because of the measurement above: a conclusion patched into the push-time suite is invisible to the
+# merge endpoint. The old sentence here said a run created by a comment or dispatch run is not
+# evaluated, which is the belief that produced the 405 this change repairs; it was disproved at
+# 7bdaceb3 and must not be restored.
 #
-# THE INVARIANT: exactly one run publishes per head, and it is the one that read the verdicts last.
-# Two runs can write this check run - a push and a comment, or two comments - and the slower one wins,
-# so every decision has to be made on a read that is not older than the conclusion it publishes. That
-# is why the verdict fetch below is re-done rather than reused, and why a disagreement between the
-# script's exit code and the comment fetch is resolved by reading the script once more instead of
-# picking whichever answer is convenient. A future change that publishes from a cached read breaks
-# this invariant, and the symptom is a signed head carrying a red that says nobody signed it.
+# THE INVARIANT: the newest run at a head carries the conclusion that counts, and it is published
+# from a read that is not older than the conclusion itself. Several runs at one head are the expected
+# state now - one per conclusion - and every reader takes the newest, with ties broken by id so two
+# runs in the same second do not sort in whatever order the API returned. Two runs can still write at
+# once - a push and a comment, or two comments - so every decision has to be made on a read that is
+# not older than what it publishes. That is why the verdict fetch below is re-done rather than
+# reused, and why a disagreement between the script's exit code and the comment fetch is resolved by
+# reading the script once more instead of picking whichever answer is convenient. A future change
+# that publishes from a cached read breaks this invariant, and the symptom is a signed head carrying
+# a red that says nobody signed it.
 #
 # There is no manual override. A personal token cannot update a check run the Actions app created:
 # the API answers 403 "You must authenticate via a GitHub App" (checks/runs#update-a-check-run),
@@ -297,25 +333,35 @@ jobs:
             read_verdicts
           fi
 
-          # One check run per head, addressed by name AND head sha. Never "the latest run": a run at
-          # another head is the one object this step must not touch, because a PATCH there would put
-          # a green on a commit nobody signed. Duplicates at one head should not exist - creation is
-          # refused whenever a run is found - so the earliest is taken and a duplicate is logged
-          # rather than silently resolved.
+          # One check run per head, addressed by name AND head sha. Never "the latest run at another
+          # head": a run at another head is the one object this step must not touch, because a PATCH
+          # there would put a green on a commit nobody signed.
+          #
+          # Several runs at ONE head are now expected rather than a defect, and the newest is the
+          # one this step addresses. The reason is measured, not stylistic: GitHub's merge endpoint
+          # evaluates the newest check suite at the head, and a run published once at push time and
+          # then only ever PATCHed stays in that push-time suite. Every later suite at the head -
+          # created by this workflow's own runs, by a label, by a dispatch - lacks verdict-lanes, and
+          # the merge then answers 405 "Required status check verdict-lanes is expected" for a
+          # context that is completed and green. Measured on 2026-12-20: head 7bdaceb3 carried
+          # verdict-lanes only in suite 136722593828 (push, 07:26:32) while suites 136732998672,
+          # 136732998708, 136734607141, 136735022414, 136735429974, 136735430130 and 136735536064
+          # all lacked it. Publishing a new run on each conclusion puts one in a new suite, which is
+          # the suite the merge reads.
           api_get_checked "check runs" "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" || exit 1
           runs=$(printf '%s' "$api_body" | jq -r --arg h "$head" '[ (if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end)
                 | select(.name=="verdict-lanes")
                 | select((.app.slug // "")=="github-actions")
                 | select(.head_sha==$h) ]
-              | sort_by(.started_at)
-              | (if length > 1 then "DUPLICATE" else "-" end) as $dup
-              | "\($dup) \(.[0].id // "") \(.[0].status // "") \(.[0].conclusion // "") \(.[0].completed_at // "")"') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
+              | sort_by([.started_at, .id])
+              | (if length > 1 then "MANY" else "-" end) as $dup
+              | "\($dup) \(.[-1].id // "") \(.[-1].status // "") \(.[-1].conclusion // "") \(.[-1].completed_at // "")"') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
           existing=$(printf '%s' "$runs" | awk '{print $2}')
           existing_status=$(printf '%s' "$runs" | awk '{print $3}')
           existing_concl=$(printf '%s' "$runs" | awk '{print $4}')
           existing_done_at=$(printf '%s' "$runs" | awk '{print $5}')
           case "$runs" in
-            DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
+            MANY*) echo "more than one verdict-lanes run exists at $head; addressing the newest ($existing), which is the run in the newest suite - the one the merge endpoint reads" ;;
           esac
 
           short=$(printf '%s' "$head" | cut -c1-12)
@@ -350,10 +396,12 @@ jobs:
             want=failure
           fi
 
-          # The comment and dispatch paths may only update a run the push created. A run they
-          # created themselves is not evaluated, so it would look published and count for nothing -
-          # whichever conclusion it carries. This guard therefore sits before the conclusion is
-          # published, not inside one branch of it.
+          # The comment and dispatch paths may not create the FIRST run at a head: a head nobody
+          # pushed should not be judged by a run that merely happened to fire. They may publish a
+          # conclusion, and since this change they do it by creating a new run, so a concluded run
+          # exists in the newest suite as well as in the one the push created - see the header for
+          # what was seen and what is a reading. This guard is about creation at a head with no run,
+          # not about who may conclude.
           if [ -z "$existing" ] && [ "$EVENT_NAME" != "pull_request" ]; then
             echo "no verdict-lanes run exists at $head and a $EVENT_NAME run may not create one; a push publishes it"
             exit 0
@@ -424,14 +472,21 @@ jobs:
             state=completed
             concl="$want"
           fi
-          if [ -n "$existing" ]; then
+          # A conclusion is published as a NEW run, a placeholder is updated in place. The
+          # difference is the whole point: a conclusion PATCHed onto the run published at push time
+          # stays in that push-time check suite, and the merge endpoint reads the newest suite at
+          # the head - so the conclusion is invisible to it and the merge refuses a green head.
+          # Creating a run puts verdict-lanes into a new suite, which is the one the merge reads.
+          # Placeholders still PATCH, so a head that is merely waiting does not accumulate runs on
+          # every label, edit and comment.
+          if [ -n "$existing" ] && [ "$state" != "completed" ]; then
             printf '%s' "$payload" > /tmp/check.json
             publish_check PATCH "$api/check-runs/$existing" /tmp/check.json "$existing" "$head" || exit 1
             echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head"
           else
             printf '%s' "$payload" | jq --arg h "$head" '. + {name:"verdict-lanes", head_sha:$h}' > /tmp/check.json
             publish_check POST "$api/check-runs" /tmp/check.json "" "$head" || exit 1
-            echo "verdict-lanes posted as $state${concl:+ $concl} at $head"
+            echo "verdict-lanes posted as a new run, $state${concl:+ $concl} at $head${existing:+ (previous run $existing left as it was)}"
           fi
           # The job's own conclusion is not a required check, so it says only whether this script
           # ran and published: a rejected publish exits 1 above instead of leaving this job
@@ -524,7 +579,7 @@ jobs:
             if [ -z "$head" ]; then echo "no head resolved, so there is no check run to conclude"; exit 0; fi
           fi
           api_get_checked "check runs" "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" || exit 1
-          existing=$(printf '%s' "$api_body" | jq -r --arg h "$head" '[(if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end) | select(.name=="verdict-lanes" and (.app.slug=="github-actions") and .head_sha==$h)] | sort_by(.started_at) | last | .id // empty') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
+          existing=$(printf '%s' "$api_body" | jq -r --arg h "$head" '[(if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end) | select(.name=="verdict-lanes" and (.app.slug=="github-actions") and .head_sha==$h)] | sort_by([.started_at, .id]) | last | .id // empty') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
           if [ -z "$existing" ]; then echo "no verdict-lanes run exists at $head; nothing to conclude"; exit 0; fi
           if [ "$decision" = ERROR ]; then
             title="merge gate: did not finish (the fallback decision could not be made)"
@@ -724,22 +779,26 @@ jobs:
             printf '%s\n' "$out"
             read_verdicts
           fi
-          # The same publication rule as the gate job: the run is addressed by name AND head sha,
-          # never "the latest run", so a dispatch can only ever update a run at the head it named.
+          # The same publication rule as the gate job, for the same measured reason: GitHub's merge
+          # endpoint reads the newest check suite at the head, so a conclusion patched onto the
+          # run created at push time is invisible to it. A dispatch that patched the earliest run
+          # would therefore run green, print "updated to success", and leave the merge answering
+          # 405 - which is the one morning a dispatch exists for. Two paths that behave the same
+          # are worth more than one correct path and one documented trap.
           api_get_checked "check runs" "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" || exit 1
           runs=$(printf '%s' "$api_body" | jq -r --arg h "$head" '[ (if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end)
                 | select(.name=="verdict-lanes")
                 | select((.app.slug // "")=="github-actions")
                 | select(.head_sha==$h) ]
-              | sort_by(.started_at)
-              | (if length > 1 then "DUPLICATE" else "-" end) as $dup
-              | "\($dup) \(.[0].id // "") \(.[0].status // "") \(.[0].conclusion // "") \(.[0].completed_at // "")"') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
+              | sort_by([.started_at, .id])
+              | (if length > 1 then "MANY" else "-" end) as $dup
+              | "\($dup) \(.[-1].id // "") \(.[-1].status // "") \(.[-1].conclusion // "") \(.[-1].completed_at // "")"') || { echo "::error::check runs read was not a check-runs list: $api_body"; exit 1; }
           existing=$(printf '%s' "$runs" | awk '{print $2}')
           existing_status=$(printf '%s' "$runs" | awk '{print $3}')
           existing_concl=$(printf '%s' "$runs" | awk '{print $4}')
           existing_done_at=$(printf '%s' "$runs" | awk '{print $5}')
           case "$runs" in
-            DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
+            MANY*) echo "more than one verdict-lanes run exists at $head; addressing the newest ($existing), which is the run in the newest suite - the one the merge endpoint reads" ;;
           esac
           short=$(printf '%s' "$head" | cut -c1-12)
           refusal=""
@@ -760,9 +819,12 @@ jobs:
             want=failure
           fi
           if [ -z "$existing" ]; then
-            # A dispatch may only update a run the pull_request path created: a run it created
-            # itself is not evaluated, so it would look published and count for nothing.
-            echo "no verdict-lanes run exists at $head and a dispatch may not create one; the pull_request path publishes it"
+            # A dispatch may not create the FIRST run at a head: a head nobody pushed should not be
+            # judged by a run that merely happened to fire. It may conclude one, and it does that by
+            # creating a new run rather than patching - see the header, and the measurement at
+            # 7bdaceb3 on 2026-12-20 that showed a conclusion patched into the push-time suite is
+            # invisible to the merge endpoint.
+            echo "no verdict-lanes run exists at $head and a dispatch may not create the first one; the pull_request path publishes it"
             exit 0
           fi
           withdrawal=""
@@ -801,9 +863,19 @@ jobs:
             state=completed
             concl="$want"
           fi
-          printf '%s' "$payload" > /tmp/check.json
-          publish_check PATCH "$api/check-runs/$existing" /tmp/check.json "$existing" "$head" || exit 1
-          echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head (dispatch)"
+          # A conclusion is published as a NEW run and a placeholder is patched in place - the same
+          # split as the gate job, for the same reason. A dispatch reaches for this on a morning
+          # when the merge endpoint is refusing a green head, so it has to be able to put the
+          # conclusion where the merge reads it, not only where it was first written.
+          if [ -n "$existing" ] && [ "$state" != "completed" ]; then
+            printf '%s' "$payload" > /tmp/check.json
+            publish_check PATCH "$api/check-runs/$existing" /tmp/check.json "$existing" "$head" || exit 1
+            echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head (dispatch)"
+          else
+            printf '%s' "$payload" | jq --arg h "$head" '. + {name:"verdict-lanes", head_sha:$h}' > /tmp/check.json
+            publish_check POST "$api/check-runs" /tmp/check.json "" "$head" || exit 1
+            echo "verdict-lanes posted as a new run, $state${concl:+ $concl} at $head (dispatch)${existing:+ (previous run $existing left as it was)}"
+          fi
           exit 0
 
   verdict-report-on-comment:

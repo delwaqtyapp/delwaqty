@@ -36,7 +36,9 @@ THE GUARANTEES
     row's INSERT is the last statement before COMMIT, so "applied" and
     "recorded" cannot disagree: a failure anywhere rolls back the schema change
     and the row together, and a committed transaction leaves both.
-  * Refuses a file whose number is at or below the registry's high-water. The
+  * Refuses a file whose number is at or below the registry's high-water, and the
+    refusal names the remedy - re-cut above it, or write a forward repair - rather
+    than only the rule. The
     high-water is computed from the digits of `version`, not from max(version):
     as text, '877' sorts above '675' and below '945_x', so a text maximum is not
     an ordering at all.
@@ -160,7 +162,51 @@ USAGE
     # The same, as a gate: a file that could not be verified at all fails too.
     tool/apply_migration.py --target ... --verify --strict supabase/migrations/*.sql
 
+    # Print the exact batch with no connection and no credential, from a registry
+    # snapshot. This is how a hand apply through the dashboard editor pastes the
+    # tool's own bytes and the tool's own registry row.
+    tool/apply_migration.py --snapshot registry-snapshot.json --print-sql \
+        supabase/migrations/1407_x.sql
+
     tool/apply_migration.py --self-test
+
+WHY A PASTED BATCH IS SAFE (read this before using --snapshot)
+
+    The safety is in the batch, not in the person pasting it. Every batch
+    build_batch() produces carries its own DO guard, and that guard re-checks
+    inside the transaction that the version is not already recorded and that it
+    is above the registry's high-water as the server sees it at that moment. A
+    snapshot is a file, so it can be stale; a stale snapshot prints a batch the
+    plan accepted, and the batch then aborts at the paste with the same refusal
+    the live path would have made. Nothing here trusts the snapshot to decide
+    whether the mark has moved, and nothing here asks the person pasting to
+    check it either.
+
+    --snapshot never opens a connection and never reads a credential. It cannot
+    apply: --apply and --verify are refused with it, and it is refused together
+    with --target, because a print that silently preferred one source over the
+    other is how somebody pastes the wrong batch.
+
+WHERE THE BATCH IS, AND WHERE THE PROSE IS
+
+    With --print-sql, stdout is the batch and nothing else: every line of
+    operator, HEAD, high-water, plan and dependency prose goes to stderr. That
+    is not tidiness. The operator pastes stdout into the dashboard editor, and
+    prose in front of the batch is a syntax error on line 1 - whose fix is to
+    find the boundary by eye, which is the manual step this mode exists to
+    remove. Worse, a selection that starts inside the batch, after the guard's
+    DO block, runs the migration WITHOUT its guard.
+
+    So the batch is also wrapped in SQL-comment markers, for the person copying
+    out of a terminal rather than redirecting a file:
+
+        -- ===== BEGIN BATCH: 1410_x =====
+        BEGIN; ... COMMIT;
+        -- ===== END BATCH: 1410_x =====
+
+    `--print-sql > batch.sql` is paste-ready as it stands. A file the plan
+    REFUSES prints no batch at all: the tool does not hand a hand the SQL it has
+    just declined to run, even though that batch's own guard would abort it.
 
 EXIT CODES
 
@@ -879,7 +925,9 @@ def build_batch(migration):
         "    INTO v_hw FROM %(ledger)s WHERE version ~ '^[0-9]';\n"
         "  IF v_hw >= %(digits)d THEN\n"
         "    RAISE EXCEPTION 'refused: version %% is at or below the registry "
-        "high-water %%', %(v)s, v_hw;\n"
+        "high-water %% and was not applied; re-cut it above the high-water, "
+        "or, if this file must land before something already applied, write a "
+        "forward repair instead', %(v)s, v_hw;\n"
         "  END IF;\n"
         "END\n"
         "%(t)s;\n"
@@ -960,10 +1008,228 @@ def resolve_all(paths, allow_uncommitted, check_transactions=True, expect_md5=No
     return migrations
 
 
-def plan(transport, migrations):
+class LiveSource:
+    """The three reads plan() and the dependency gate need, from a connection.
+
+    An interface rather than a transport, so the offline path can answer the same
+    three questions from a file. Nothing here decides anything: each method is
+    the read this tool has always done, named once, so there is one place where
+    "what the plan knows" is defined.
+    """
+
+    def __init__(self, transport):
+        self.transport = transport
+
+    @property
+    def target(self):
+        return self.transport.target
+
+    def high_water(self):
+        return high_water(self.transport)
+
+    def recorded(self, versions, read_only=False):
+        return recorded(self.transport, versions, read_only=read_only)
+
+    def objects(self, wanted):
+        return probe_objects(self.transport, wanted)
+
+
+SNAPSHOT_KEYS = ("target", "high_water", "versions", "objects")
+SNAPSHOT_OBJECT_KINDS = ("function", "type", "policy", "table")
+SNAPSHOT_VERSION_RE = re.compile(r"^[0-9]+[A-Za-z]*$")
+SNAPSHOT_MD5_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+class SnapshotSource:
+    """A registry snapshot read from a file: no connection and no credential.
+
+    The file is written by whoever is about to paste, so every field it can get
+    wrong is refused with the field named rather than defaulted. A missing key,
+    an unknown key, a version that is not a version and an object the probe
+    needs are four different refusals, and each says what to do about it.
+
+        {
+          "target": "project:<ref>",
+          "high_water": 1406,
+          "versions": {
+            "1406": {"name": "1406_revoke_anon_...", "md5": "f70946b4..."},
+            "1405": {"name": "1405_...", "md5": null}
+          },
+          "objects": [
+            {"version": "1405", "kind": "function", "schema": "public",
+             "name": "some_function", "on_name": null, "present": true}
+          ]
+        }
+
+    `versions` answers "is this recorded, and with what text" - md5 is null
+    where the registry kept no text, which is a real state and not an omission.
+    `objects` answers the dependency probe, and it is not optional: the probe is
+    not skipped offline, because a batch printed without it is a batch whose
+    dependency gate never ran. A probe the snapshot cannot answer is a refusal
+    that names the objects to add.
+
+    What this does NOT do is decide whether the mark has moved. The batch
+    build_batch() writes re-checks that inside the transaction at paste time.
+    """
+
+    def __init__(self, path):
+        self.path = Path(path)
+        raw = self._load()
+        missing = [key for key in SNAPSHOT_KEYS if key not in raw]
+        if missing:
+            raise Refused(
+                "--snapshot %s has no %s. A snapshot carries all four: %s"
+                % (self.path, " and ".join(missing), ", ".join(SNAPSHOT_KEYS)))
+        unknown = sorted(set(raw) - set(SNAPSHOT_KEYS))
+        if unknown:
+            raise Refused(
+                "--snapshot %s carries %s, which this tool does not read. A "
+                "field that is silently ignored is a field that is wrong and "
+                "looks right"
+                % (self.path, ", ".join(unknown)))
+        self.target = self._text(raw["target"], "target")
+        self._high_water = self._high_water_value(raw["high_water"])
+        self._versions = self._versions_value(raw["versions"])
+        self._objects = self._objects_value(raw["objects"])
+
+    def _load(self):
+        try:
+            text = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            raise Refused("--snapshot %s does not exist" % self.path)
+        try:
+            raw = json.loads(text)
+        except ValueError as exc:
+            raise Refused("--snapshot %s is not JSON: %s" % (self.path, exc))
+        if not isinstance(raw, dict):
+            raise Refused("--snapshot %s must be a JSON object, not a %s"
+                          % (self.path, type(raw).__name__))
+        return raw
+
+    def _text(self, value, field):
+        if not isinstance(value, str) or not value.strip():
+            raise Refused("--snapshot %s: %s must be a non-empty string, not %r"
+                          % (self.path, field, value))
+        return value.strip()
+
+    def _high_water_value(self, value):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise Refused("--snapshot %s: high_water must be a whole number and "
+                          "not negative, not %r" % (self.path, value))
+        return value
+
+    def _versions_value(self, value):
+        if not isinstance(value, dict):
+            raise Refused("--snapshot %s: versions must be an object of "
+                          "version -> {name, md5}, not a %s"
+                          % (self.path, type(value).__name__))
+        found = {}
+        for version, row in value.items():
+            if (not isinstance(version, str)
+                    or not SNAPSHOT_VERSION_RE.match(version)):
+                raise Refused(
+                    "--snapshot %s: %r is not a version. A version is digits "
+                    "with an optional letter suffix, like 878 or 424a"
+                    % (self.path, version))
+            if not isinstance(row, dict):
+                raise Refused("--snapshot %s: versions[%s] must be an object "
+                              "with name and md5, not a %s"
+                              % (self.path, version, type(row).__name__))
+            extra = sorted(set(row) - {"name", "md5"})
+            if extra:
+                raise Refused("--snapshot %s: versions[%s] carries %s, which "
+                              "this tool does not read"
+                              % (self.path, version, ", ".join(extra)))
+            for field in ("name", "md5"):
+                if field not in row:
+                    raise Refused(
+                        "--snapshot %s: versions[%s] has no %s. Both are needed: "
+                        "name is what the registry row says, md5 is the text it "
+                        "kept, or null where it kept none"
+                        % (self.path, version, field))
+            name = self._text(row["name"], "versions[%s].name" % version)
+            md5 = row["md5"]
+            if md5 is not None and (not isinstance(md5, str)
+                                    or not SNAPSHOT_MD5_RE.match(md5)):
+                raise Refused(
+                    "--snapshot %s: versions[%s].md5 is %r. It is either a "
+                    "32-character lowercase md5, or null when the registry kept "
+                    "no text for that row" % (self.path, version, md5))
+            found[version] = (name, md5)
+        return found
+
+    def _objects_value(self, value):
+        if not isinstance(value, list):
+            raise Refused("--snapshot %s: objects must be a list of {version, "
+                          "kind, schema, name, on_name, present}, not a %s"
+                          % (self.path, type(value).__name__))
+        found = {}
+        for position, row in enumerate(value):
+            where = "objects[%d]" % position
+            if not isinstance(row, dict):
+                raise Refused("--snapshot %s: %s must be an object, not a %s"
+                              % (self.path, where, type(row).__name__))
+            extra = sorted(set(row) - {"version", "kind", "schema", "name",
+                                       "on_name", "present"})
+            if extra:
+                raise Refused("--snapshot %s: %s carries %s, which this tool "
+                              "does not read"
+                              % (self.path, where, ", ".join(extra)))
+            for field in ("version", "kind", "schema", "name", "present"):
+                if field not in row:
+                    raise Refused("--snapshot %s: %s has no %s"
+                                  % (self.path, where, field))
+            version = self._text(row["version"], "%s.version" % where)
+            kind = self._text(row["kind"], "%s.kind" % where)
+            if kind not in SNAPSHOT_OBJECT_KINDS:
+                raise Refused("--snapshot %s: %s.kind is %r. It is one of %s"
+                              % (self.path, where, kind,
+                                 ", ".join(SNAPSHOT_OBJECT_KINDS)))
+            schema = self._text(row["schema"], "%s.schema" % where)
+            name = self._text(row["name"], "%s.name" % where)
+            on_name = row.get("on_name")
+            if on_name is not None:
+                on_name = self._text(on_name, "%s.on_name" % where)
+            if not isinstance(row["present"], bool):
+                raise Refused(
+                    "--snapshot %s: %s.present is %r. It is true or false: the "
+                    "snapshot records what the probe found, and an unknown is "
+                    "not a false" % (self.path, where, row["present"]))
+            key = (version, kind, schema, name, on_name)
+            if key in found:
+                raise Refused("--snapshot %s: %s repeats %s, which the snapshot "
+                              "already answers"
+                              % (self.path, where, " / ".join(
+                                  part or "-" for part in key)))
+            found[key] = row["present"]
+        return found
+
+    def high_water(self):
+        return self._high_water
+
+    def recorded(self, versions, read_only=False):
+        return {version: self._versions[version] for version in versions
+                if version in self._versions}
+
+    def objects(self, wanted):
+        missing = [key for key in wanted if key not in self._objects]
+        if missing:
+            named = [" / ".join(part or "-" for part in key) for key in missing]
+            raise Refused(
+                "--snapshot %s cannot answer the dependency probe: %d object(s) "
+                "it would have to check are not in it, so this print would carry "
+                "a dependency gate that never ran. Add them to \"objects\" with "
+                "the present flag the probe would have returned: %s%s"
+                % (self.path, len(missing), "; ".join(named[:8]),
+                   "" if len(missing) <= 8
+                   else " and %d more" % (len(missing) - 8)))
+        return {key: self._objects[key] for key in wanted}
+
+
+def plan(source, migrations):
     """Decide, before anything is written, what each file would do."""
-    hw = high_water(transport)
-    existing = recorded(transport, [m.version for m in migrations])
+    hw = source.high_water()
+    existing = source.recorded([m.version for m in migrations])
     decisions = []
     for migration in migrations:
         reason = None
@@ -973,7 +1239,10 @@ def plan(transport, migrations):
                       % (name or migration.name,
                          " with different text" if md5 and md5 != migration.md5 else ""))
         elif migration.digits <= hw:
-            reason = "at or below the registry high-water %d" % hw
+            reason = ("at or below the registry high-water %d - not applied; "
+                      "re-cut it above the high-water, or, if this file must land "
+                      "before something already applied, write a forward repair "
+                      "instead" % hw)
         decisions.append((migration, reason))
     return hw, decisions
 
@@ -1312,7 +1581,7 @@ def declared_cycle(declared, start, goal, nodes):
     return False
 
 
-def check_dependencies(transport, migrations, declared, problems=None, probe=True):
+def check_dependencies(source, migrations, declared, problems=None, probe=True):
     """Refuse a migration whose declared dependencies this target does not satisfy.
 
     Only the files about to be applied are gated. A declaration about a
@@ -1331,9 +1600,9 @@ def check_dependencies(transport, migrations, declared, problems=None, probe=Tru
                               if dependency is not None})
     if not wanted_versions:
         print("dependency gate: 0 declaration(s) apply to this run; nothing to "
-              "check")
+              "check", file=sys.stderr)
         return 0
-    recorded_versions = recorded(transport, wanted_versions, read_only=True)
+    recorded_versions = source.recorded(wanted_versions, read_only=True)
 
     objects = {}
     if probe:
@@ -1345,7 +1614,7 @@ def check_dependencies(transport, migrations, declared, problems=None, probe=Tru
             objects[dependency] = [(dependency, kind, schema, name, on_name)
                                    for kind, schema, name, on_name in found]
     wanted = [key for keys in objects.values() for key in keys]
-    present = probe_objects(transport, wanted) if wanted else {}
+    present = source.objects(wanted) if wanted else {}
 
     known = set(run) | set(recorded_versions)
     earlier = set()
@@ -1581,11 +1850,12 @@ def verify(transport, migrations, probe=True, strict=False):
 
 
 def describe(migration, hw, reason):
-    print("  %s" % migration.name)
+    # Prose, so stderr: stdout belongs to the batch.
+    print("  %s" % migration.name, file=sys.stderr)
     print("    version %s, number %d, md5 %s"
-          % (migration.version, migration.digits, migration.md5))
+          % (migration.version, migration.digits, migration.md5), file=sys.stderr)
     print("    %s" % ("REFUSED: " + reason if reason else
-                     "would apply (high-water is %d)" % hw))
+                     "would apply (high-water is %d)" % hw), file=sys.stderr)
 
 
 def attribution():
@@ -1664,7 +1934,209 @@ def self_test():
          "'878'" in batch and "'878_probe'" in batch)
     case("the batch records the file text", "ARRAY[$migration_body_878$SELECT 1;$migration_body_878$]" in batch)
     case("the guard refuses at or below high-water", "high-water" in batch)
+    # The remedy, not only the rule: a refusal an author reads has to say what to do
+    # about it. Both sites carry it, because either can be the one that fires.
+    case("the guard names the remedy, not only the rule",
+         "high-water" in batch and "re-cut" in batch)
+
+    class StubSource:
+        """Enough source for plan(): a high-water and nothing recorded."""
+        target = "project:stub"
+
+        def high_water(self):
+            return 1405
+
+        def recorded(self, versions, read_only=False):
+            return {}
+
+        def objects(self, wanted):
+            return {key: True for key in wanted}
+
+    probe = tmp / "1303_probe.sql"
+    probe.write_text("SELECT 1;\n", encoding="utf-8")
+    _, decisions = plan(StubSource(), [Migration(probe)])
+    reason = decisions[0][1]
+    case("the plan reason names the remedy, not only the rule",
+         reason is not None and "high-water" in reason and "re-cut" in reason)
     case("the guard refuses an already recorded version", "already recorded" in batch)
+
+    # --snapshot: the offline print. What a snapshot replaces is only where the
+    # plan's three reads come from; the batch is still build_batch()'s, so the
+    # guard protecting the mark at paste time is the one the live path writes.
+    import contextlib
+    import io
+
+    snaps = Path(tempfile.mkdtemp())
+
+    def snapshot(name, payload):
+        path = snaps / name
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        return path
+
+    def refuses_call(call):
+        try:
+            call()
+            return False
+        except Refused:
+            return True
+
+    def refuses_snapshot(payload):
+        path = snapshot("refused-%d.json" % len(cases), payload)
+        return refuses_call(lambda: SnapshotSource(path))
+
+    base_snapshot = {"target": "project:abc", "high_water": 1000,
+                     "versions": {"999": {"name": "999_x", "md5": None}},
+                     "objects": []}
+    snap = SnapshotSource(snapshot("ok.json", base_snapshot))
+    case("a snapshot answers the high-water", snap.high_water() == 1000)
+    case("a snapshot answers what is recorded",
+         snap.recorded(["999", "1000"]) == {"999": ("999_x", None)})
+    case("a snapshot answers the target it names", snap.target == "project:abc")
+
+    probe_key = ("999", "function", "public", "f", None)
+    case("a snapshot refuses a probe it cannot answer",
+         refuses_call(lambda: snap.objects([probe_key])))
+    probe_row = {"version": "999", "kind": "function", "schema": "public",
+                 "name": "f", "on_name": None, "present": True}
+    carrying = SnapshotSource(snapshot("probe.json",
+                                       dict(base_snapshot, objects=[probe_row])))
+    case("a snapshot answers a probe it carries",
+         carrying.objects([probe_key]) == {probe_key: True})
+
+    # Strict validation: a hand-written file gets its mistakes named.
+    case("a snapshot with no high_water is refused",
+         refuses_snapshot({k: v for k, v in base_snapshot.items()
+                           if k != "high_water"}))
+    case("a snapshot with a key the tool does not read is refused",
+         refuses_snapshot(dict(base_snapshot, high_waterr=1406)))
+    case("a snapshot whose high_water is a string is refused",
+         refuses_snapshot(dict(base_snapshot, high_water="1406")))
+    case("a snapshot whose md5 is not an md5 is refused",
+         refuses_snapshot(dict(base_snapshot, versions={
+             "999": {"name": "999_x", "md5": "abc"}})))
+    case("a snapshot with a version that is not a version is refused",
+         refuses_snapshot(dict(base_snapshot,
+                               versions={"nine": {"name": "nine", "md5": None}})))
+    case("a snapshot whose present is not a boolean is refused",
+         refuses_snapshot(dict(base_snapshot,
+                               objects=[dict(probe_row, present="yes")])))
+    case("a snapshot that answers the same object twice is refused",
+         refuses_snapshot(dict(base_snapshot, objects=[probe_row, probe_row])))
+    case("a missing snapshot file is refused",
+         refuses_call(lambda: SnapshotSource(snaps / "absent.json")))
+    bad_json = snaps / "bad.json"
+    bad_json.write_text("{not json", encoding="utf-8")
+    case("a snapshot that is not JSON is refused",
+         refuses_call(lambda: SnapshotSource(bad_json)))
+
+    # The case that matters. A snapshot below the server's mark is NOT refused by
+    # the plan, because the plan reads the snapshot - that is exactly what makes a
+    # stale snapshot dangerous. What refuses it is the batch's own guard, so the
+    # batch printed offline has to carry that guard, and it has to be the batch
+    # build_batch() hands the live path rather than a second copy of it.
+    stale = SnapshotSource(snapshot("stale.json", base_snapshot))
+    _, stale_decisions = plan(stale, [Migration(probe)])
+    case("a stale snapshot is not refused by the plan",
+         stale_decisions[0][1] is None)
+    offline_batch = build_batch(Migration(probe))
+    case("the batch printed from a snapshot carries both guard refusals",
+         "high-water" in offline_batch and "already recorded" in offline_batch)
+    case("the batch printed from a snapshot is the batch the live path writes",
+         offline_batch == build_batch(Migration(probe)))
+    case("the printed batch still refuses below the mark on its own",
+         "re-cut" in offline_batch
+         and offline_batch.index("DO $migration_guard$")
+         < offline_batch.index("SELECT 1;"))
+
+    already = SnapshotSource(snapshot("already.json", dict(
+        base_snapshot, versions={"1303": {"name": "1303_probe", "md5": None}})))
+    _, already_decisions = plan(already, [Migration(probe)])
+    case("a snapshot that already records the version is refused by the plan",
+         "already recorded" in (already_decisions[0][1] or ""))
+
+    # The two sources are never mixed, and the offline mode never writes. The
+    # reason is asserted, not only the exit code: a run that refuses for some
+    # other reason is not this refusal.
+    ok_path = snapshot("ok2.json", base_snapshot)
+
+    def refusal(argv):
+        """(exit code, stderr) for a run that must refuse before reading."""
+        err = io.StringIO()
+        quiet_out = io.StringIO()
+        with contextlib.redirect_stderr(err), \
+                contextlib.redirect_stdout(quiet_out):
+            code = main(argv)
+        return code, err.getvalue()
+
+    mixed = refusal(["--snapshot", str(ok_path), "--target", "project:abc",
+                     str(probe)])
+    case("--snapshot with --target is refused",
+         mixed[0] == 2 and "two sources" in mixed[1])
+    writing = refusal(["--snapshot", str(ok_path), "--apply", "--confirm", "1303",
+                       str(probe)])
+    case("--snapshot with --apply is refused",
+         writing[0] == 2 and "cannot apply" in writing[1])
+    verifying = refusal(["--snapshot", str(ok_path), "--verify", str(probe)])
+    case("--snapshot with --verify is refused",
+         verifying[0] == 2 and "no connection to compare to" in verifying[1])
+
+    # End to end: no connection, no credential, the whole batch on stdout. The
+    # file is a real one in supabase/migrations because the tool refuses anything
+    # else, and 1406 declares no dependency, so nothing here leans on the gate.
+    offline_out = io.StringIO()
+    offline_err = io.StringIO()
+    live_snapshot = snapshot("live.json", {"target": "project:abc",
+                                           "high_water": 1405,
+                                           "versions": {}, "objects": []})
+    the_file = MIGRATIONS_DIR / ("1406_revoke_anon_execute_on_request_"
+                                 "whatsapp_otp.sql")
+    with contextlib.redirect_stdout(offline_out), \
+            contextlib.redirect_stderr(offline_err):
+        rc = main(["--snapshot", str(live_snapshot), "--print-sql",
+                   "--allow-uncommitted", str(the_file)])
+    printed = offline_out.getvalue()
+    prose = offline_err.getvalue()
+    case("an offline print exits 0", rc == 0)
+    case("an offline print carries the whole batch",
+         "BEGIN;" in printed and ("INSERT INTO " + LEDGER) in printed
+         and printed.count("COMMIT;") == 1)
+    case("an offline print is the live batch, byte for byte",
+         printed.count(build_batch(Migration(the_file))) == 1)
+
+    # The paste boundary. Prose on stdout is a syntax error on line 1 of the
+    # editor, and the operator's fix is to find the boundary by eye - which is
+    # the manual step --snapshot exists to remove. Worse, a selection that
+    # starts inside the batch after the guard runs the migration WITHOUT it.
+    case("the plan prose goes to stderr, not to stdout",
+         "no connection was made" in prose and "operator " in prose
+         and "no connection was made" not in printed and "operator " not in printed)
+    case("the batch is delimited by SQL-comment markers",
+         "-- ===== BEGIN BATCH: %s =====" % Migration(the_file).name in printed
+         and "-- ===== END BATCH: %s =====" % Migration(the_file).name in printed
+         and printed.index("-- ===== BEGIN BATCH")
+         < printed.index(build_batch(Migration(the_file)))
+         < printed.index("-- ===== END BATCH"))
+    case("stdout holds nothing but the markers and the batch",
+         printed.strip() == ("-- ===== BEGIN BATCH: %s =====\n%s"
+                             "-- ===== END BATCH: %s =====" %
+                             (Migration(the_file).name,
+                              build_batch(Migration(the_file)),
+                              Migration(the_file).name)).strip())
+
+    # A refused file prints no batch at all. Its own guard would abort the paste,
+    # but handing a hand the SQL the tool just declined to run is still a footgun.
+    refused_out = io.StringIO()
+    refused_err = io.StringIO()
+    above = snapshot("above.json", {"target": "project:abc", "high_water": 1407,
+                                    "versions": {}, "objects": []})
+    with contextlib.redirect_stdout(refused_out), \
+            contextlib.redirect_stderr(refused_err):
+        rc = main(["--snapshot", str(above), "--print-sql",
+                   "--allow-uncommitted", str(the_file)])
+    case("a refused file exits 1", rc == 1)
+    case("a refused file prints no batch", refused_out.getvalue().strip() == "")
+    case("a refused file still says why, on stderr",
+         "would not be applied" in refused_err.getvalue())
 
     # A tag that collides with the file is escaped rather than trusted.
     collide = tmp / "879_probe.sql"
@@ -2021,6 +2493,10 @@ def main(argv):
                         help="write; without it the run only plans")
     parser.add_argument("--confirm", help="the versions being applied, restated: 878,879")
     parser.add_argument("--print-sql", action="store_true", help="print the exact batch")
+    parser.add_argument("--snapshot", metavar="PATH",
+                        help="answer the plan and the dependency probe from a "
+                             "registry snapshot: no connection, no credential, "
+                             "cannot apply")
     parser.add_argument("--verify", action="store_true",
                         help="compare files to the database; read-only")
     parser.add_argument("--no-probe", action="store_true",
@@ -2043,10 +2519,25 @@ def main(argv):
 
     if not args.files:
         parser.error("name at least one migration file")
-    if not args.target:
-        print("refused: --target is required. There is no default target and no "
-              "fallback to DATABASE_URL or SUPABASE_DB_URL: the database a "
-              "migration lands on has to be named on purpose.", file=sys.stderr)
+    if args.snapshot and args.target:
+        print("refused: --snapshot and --target are two sources for the same "
+              "three reads, and this tool will not choose between them. Give "
+              "one. Nothing was printed.", file=sys.stderr)
+        return 2
+    if args.snapshot and args.apply:
+        print("refused: --snapshot has no connection, so it cannot apply. Drop "
+              "--apply, or use --target. Nothing was applied.", file=sys.stderr)
+        return 2
+    if args.snapshot and args.verify:
+        print("refused: --verify compares files to a database, and --snapshot "
+              "has no connection to compare to. Use --target for --verify.",
+              file=sys.stderr)
+        return 2
+    if not args.target and not args.snapshot:
+        print("refused: --target or --snapshot is required. There is no default "
+              "target and no fallback to DATABASE_URL or SUPABASE_DB_URL: the "
+              "database a migration lands on has to be named on purpose.",
+              file=sys.stderr)
         return 2
     if args.strict and not args.verify:
         print("refused: --strict only applies to --verify.", file=sys.stderr)
@@ -2060,6 +2551,19 @@ def main(argv):
               "to change. Nothing was applied.", file=sys.stderr)
         return 2
 
+    def say(message=""):
+        """Prose goes to stderr, so stdout carries the batch and nothing else.
+
+        A hand apply pastes stdout into the dashboard editor. Seven lines of
+        operator, HEAD and high-water prose in front of the batch is a syntax
+        error on line 1, and the operator's fix is to find the boundary by eye -
+        the manual step this mode exists to remove, and worse, a selection that
+        starts inside the batch after the guard's DO block runs the migration
+        WITHOUT the guard. Both halves are cheap: prose here, and an explicit
+        SQL-comment marker around the batch for anyone copying from a terminal.
+        """
+        print(message, file=sys.stderr)
+
     try:
         # Every file is checked before a transport is constructed, so a refusal
         # cannot land on the far side of a connection - let alone of a commit.
@@ -2067,17 +2571,39 @@ def main(argv):
                                  check_transactions=not args.verify,
                                  expect_md5=args.expect_md5)
         versions = [m.version for m in migrations]
-        transport = transport_for(args.target)
-        database, server, _user = prove_target(transport)
-        refuse_shape_dump_onto_source(transport, migrations, database, server)
 
-        if args.verify:
-            return verify(transport, migrations, probe=not args.no_probe,
-                          strict=args.strict)
+        # The plan and the dependency gate ask three questions of one source: the
+        # high-water, what is recorded, and which objects exist. With --target
+        # those come from the database; with --snapshot they come from a file and
+        # nothing is contacted. Both feed the same plan() and the same
+        # check_dependencies(), and both print build_batch()'s output, so the two
+        # paths cannot print different SQL for the same file.
+        if args.snapshot:
+            source = SnapshotSource(args.snapshot)
+            if any(m.shape_source for m in migrations):
+                raise Refused(
+                    "a shape dump cannot be printed from a snapshot. The check "
+                    "that a dump is not being run back onto the database it came "
+                    "from needs that database's identity, which a snapshot does "
+                    "not carry. Use --target for this file. Nothing was printed.")
+        else:
+            transport = transport_for(args.target)
+            database, server, _user = prove_target(transport)
+            refuse_shape_dump_onto_source(transport, migrations, database, server)
 
-        hw, decisions = plan(transport, migrations)
-        print("%s -> %s" % (attribution(), transport.target))
-        print("registry high-water: %d" % hw)
+            if args.verify:
+                return verify(transport, migrations, probe=not args.no_probe,
+                              strict=args.strict)
+            source = LiveSource(transport)
+
+        hw, decisions = plan(source, migrations)
+        say("%s -> %s%s"
+            % (attribution(), source.target,
+               " (from snapshot %s; no connection was made)" % args.snapshot
+               if args.snapshot else ""))
+        say("registry high-water: %d%s"
+            % (hw, " (from the snapshot, not read from the server)"
+               if args.snapshot else ""))
         refused = [m for m, reason in decisions if reason]
         for migration, reason in decisions:
             describe(migration, hw, reason)
@@ -2092,7 +2618,7 @@ def main(argv):
                 "nothing and report clean. That is a check that cannot fail, so "
                 "the run stops instead. Put the declarations back, or say in the "
                 "same change why the file is empty" % DEPENDENCIES_FILE.name)
-        unmet = check_dependencies(transport, migrations, declared, problems,
+        unmet = check_dependencies(source, migrations, declared, problems,
                                    probe=not args.no_probe)
         if unmet:
             print("\nrefused: %d declared dependenc%s not satisfied on this "
@@ -2100,18 +2626,33 @@ def main(argv):
                   % (unmet, "y is" if unmet == 1 else "ies are"), file=sys.stderr)
             return 1
 
-        if args.print_sql:
-            for migration in migrations:
-                print("\n-- %s\n%s" % (migration.name, build_batch(migration)))
-
+        # A refused file's batch is never printed. The batch carries the guard
+        # that mirrors the refusal, so a paste would abort - but handing a hand
+        # the SQL the tool just declined to run is a footgun that costs one if.
         if refused:
             print("\nrefused: %d of %d file(s) would not be applied. Nothing was "
                   "written." % (len(refused), len(decisions)), file=sys.stderr)
             return 1
 
+        if args.print_sql:
+            for migration in migrations:
+                batch = build_batch(migration)
+                print("-- ===== BEGIN BATCH: %s =====" % migration.name)
+                print(batch, end="" if batch.endswith("\n") else "\n")
+                print("-- ===== END BATCH: %s =====" % migration.name)
+            if args.snapshot:
+                say("\nprinted from a snapshot. The batch above re-checks the "
+                    "registry high-water and the absence of its own row inside "
+                    "the transaction, so a snapshot that has gone stale aborts at "
+                    "the paste rather than applying below the mark.")
+
         if not args.apply:
-            print("\nplan only: nothing was written. Add --apply --confirm %s to "
-                  "apply." % ",".join(versions))
+            if args.snapshot:
+                say("\nplan only: nothing was written and nothing was "
+                    "connected. Add --print-sql for the batch to paste.")
+            else:
+                say("\nplan only: nothing was written. Add --apply --confirm "
+                    "%s to apply." % ",".join(versions))
             return 0
 
         confirmed = {v.strip() for v in args.confirm.split(",") if v.strip()}
@@ -2124,7 +2665,8 @@ def main(argv):
         worst = 0
         for migration in migrations:
             rc, message = apply_one(transport, migration)
-            print("%s: %s" % ("ok" if rc == 0 else "FAILED", message))
+            print("%s: %s" % ("ok" if rc == 0 else "FAILED", message),
+                  file=sys.stderr)
             worst = max(worst, rc)
             if rc != 0:
                 print("stopped at the first failure; later files were not "

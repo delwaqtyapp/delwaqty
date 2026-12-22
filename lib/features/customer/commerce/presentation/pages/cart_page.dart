@@ -7,6 +7,7 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
+import 'package:delwaqty/features/customer/commerce/domain/cart_line_total.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
@@ -194,20 +195,12 @@ class CartPage extends ConsumerWidget {
                   children: children,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.d16),
-                decoration: BoxDecoration(
-                  gradient: _summaryBarGradient(colorScheme),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: AppColors.shadowFloat,
-                      blurRadius: AppSpacing.d16,
-                      offset: Offset(0, -4),
-                    ),
-                  ],
-                ),
-                child: SafeArea(
-                  top: false,
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.d16,
+                  ),
                   child: Column(
                     children: [
                       _SummaryRow(
@@ -378,26 +371,6 @@ class CartPage extends ConsumerWidget {
   }
 }
 
-/// Warm wash behind the totals bar: the approved gold wash in light mode,
-/// a soft warm plum tint in dark mode — never black.
-LinearGradient _summaryBarGradient(ColorScheme colorScheme) {
-  if (colorScheme.brightness == Brightness.light) {
-    return const LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [AppColors.goldSurfaceStart, AppColors.goldSurfaceEnd],
-    );
-  }
-  return LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [
-      AppColors.brandPurpleDeep.withValues(alpha: 0.32),
-      colorScheme.surfaceContainerHigh,
-    ],
-  );
-}
-
 /// Calm lavender tint for the multi-store note: lavender glass in light
 /// mode, a soft plum tint in dark mode.
 Color _noteTint(ColorScheme colorScheme) {
@@ -514,13 +487,9 @@ class _CartItemCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final colorScheme = context.colorScheme;
-    // The server-provided line total when present, otherwise qty x price.
-    // A zero total is missing, not a price: it bypasses the ?? fallback
-    // and would show 0 EGP, so treat 0 like null.
-    final serverTotal = item.totalPrice;
-    final lineTotal = serverTotal == null || serverTotal == 0
-        ? item.unitPrice * item.quantity
-        : serverTotal;
+    // The line total comes from the one shared rule, so the cart and the
+    // checkout summary cannot disagree about what a line costs.
+    final lineTotal = cartLineTotal(item);
     // Walk defect D3: without an explicit boundary the whole card merged
     // into one semantics node - the quantity buttons lost their own
     // actionable nodes and the line was never announced as a line. The

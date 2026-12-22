@@ -26,6 +26,13 @@ List<String> orderStatusDbValues(OrderStatus status) => switch (status) {
   _ => [status.name],
 };
 
+/// The database values for a set of statuses, deduplicated: the enum spells
+/// several shipped states in a vocabulary the database does not use, so a set
+/// has to be translated one status at a time and then flattened.
+List<String> orderStatusDbValuesAll(Iterable<OrderStatus> statuses) =>
+    {for (final status in statuses) ...orderStatusDbValues(status)}
+        .toList(growable: false);
+
 /// Maps a stored orders.status value onto the Dart enum. Fail-closed: an
 /// unrecognized value becomes OrderStatus.preparing (not cancellable,
 /// no refund/rating/delivered styling), never pending - mapping an
@@ -154,7 +161,7 @@ class SupabaseOrderDataSource {
   }
 
   Future<List<Order>> getOrders({
-    OrderStatus? status,
+    Set<OrderStatus>? statuses,
     int limit = 20,
     int offset = 0,
   }) async {
@@ -169,8 +176,8 @@ class SupabaseOrderDataSource {
           .select('*, order_items(*)')
           .eq('user_id', userId);
 
-      if (status != null) {
-        query = query.inFilter('status', orderStatusDbValues(status));
+      if (statuses != null && statuses.isNotEmpty) {
+        query = query.inFilter('status', orderStatusDbValuesAll(statuses));
       }
 
       final data = await query

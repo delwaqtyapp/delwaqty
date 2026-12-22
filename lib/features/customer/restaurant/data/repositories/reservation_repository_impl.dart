@@ -1,4 +1,5 @@
 import 'package:delwaqty/core/errors/exceptions.dart';
+import 'package:delwaqty/core/net/read_timeout.dart';
 import 'package:delwaqty/features/customer/restaurant/data/datasources/remote/supabase_reservation_data_source.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/entities/reservation.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/repositories/reservation_repository.dart';
@@ -13,7 +14,11 @@ class ReservationRepositoryImpl implements ReservationRepository {
     ReservationStatus? status,
   }) async {
     try {
-      return await _dataSource.getReservations(merchantId, status: status);
+      return await _dataSource
+          .getReservations(merchantId, status: status)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -25,7 +30,11 @@ class ReservationRepositoryImpl implements ReservationRepository {
     ReservationStatus? status,
   }) async {
     try {
-      return await _dataSource.getUserReservations(userId, status: status);
+      return await _dataSource
+          .getUserReservations(userId, status: status)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -34,7 +43,9 @@ class ReservationRepositoryImpl implements ReservationRepository {
   @override
   Future<Reservation?> getReservationById(String id) async {
     try {
-      return await _dataSource.getReservationById(id);
+      return await _dataSource.getReservationById(id).withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -102,12 +113,16 @@ class ReservationRepositoryImpl implements ReservationRepository {
     String? branchId,
   }) async {
     try {
-      return await _dataSource.getAvailableSlots(
-        merchantId: merchantId,
-        date: date,
-        partySize: partySize,
-        branchId: branchId,
-      );
+      return await _dataSource
+          .getAvailableSlots(
+            merchantId: merchantId,
+            date: date,
+            partySize: partySize,
+            branchId: branchId,
+          )
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }

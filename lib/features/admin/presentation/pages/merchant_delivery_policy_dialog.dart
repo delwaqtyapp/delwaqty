@@ -97,6 +97,121 @@ List<String> clearedDeliveryPolicyFields({
   );
 }
 
+/// What the save RPC's answer means.
+///
+/// THE DEFAULT IS REFUSAL. The first cut of this branched on "the blocked list is non-empty" and
+/// fell through to the success snackbar for everything else, so every refusal shape except one -
+/// `ok:false` with an empty list, another code, no code at all, names that are all blank - told
+/// the admin the delivery terms had been saved. That is the defect this change exists to close,
+/// reproduced one layer up: a check that reads as a check and does not look at the thing. So
+/// anything that is not a clear `ok:true` is a refusal, and a payload that cannot be parsed is a
+/// refusal too. Success has to be proven by the payload, never assumed by falling through.
+class DeliveryPolicySaveOutcome {
+  const DeliveryPolicySaveOutcome._(this.saved, this.blockedStoreNames);
+
+  /// The server said ok, and said it with the only value that counts.
+  const DeliveryPolicySaveOutcome.saved() : this._(true, const <String>[]);
+
+  /// Anything else. The names may be empty - a refusal that does not say which stores is still a
+  /// refusal, and it must not be shown as a save.
+  const DeliveryPolicySaveOutcome.refused(List<String> blockedStoreNames)
+    : this._(false, blockedStoreNames);
+
+  final bool saved;
+  final List<String> blockedStoreNames;
+}
+
+/// Reads the answer. `ok` is present in both branches of both server doors (1408), and only
+/// `true` means saved.
+DeliveryPolicySaveOutcome deliveryPolicySaveOutcome(Object? payload) {
+  if (payload is! Map) {
+    return const DeliveryPolicySaveOutcome.refused(<String>[]);
+  }
+  if (payload['ok'] != true) {
+    return DeliveryPolicySaveOutcome.refused(blockedStoreNamesFrom(payload));
+  }
+  return const DeliveryPolicySaveOutcome.saved();
+}
+
+/// The store names in a refusal payload, in the order the server sent them.
+///
+/// Empty when the payload carries no list this can read - which is a refusal with no names, not
+/// a success. The server answers
+/// `{ok:false, code:FULFILLMENT_CHANGE_BLOCKED, blocked:[{checkout_group_id, started_at,
+/// stores:[{merchant_id, merchant_name}]}]}` when an admin tries to switch a store to shipping
+/// while a basket is mid-checkout; the names are what the admin has to see, because the point of
+/// the refusal is that he can wait a few minutes rather than that he did something wrong.
+/// `merchant_id` is parsed and dropped: the screen shows names, and an id on screen would be a
+/// detail the admin cannot act on.
+List<String> blockedStoreNamesFrom(Object? payload) {
+  if (payload is! Map) return const <String>[];
+  final blocked = payload['blocked'];
+  if (blocked is! List) return const <String>[];
+  final names = <String>[];
+  for (final basket in blocked) {
+    if (basket is! Map) continue;
+    final stores = basket['stores'];
+    if (stores is! List) continue;
+    for (final store in stores) {
+      if (store is! Map) continue;
+      final name = store['merchant_name'];
+      if (name is String && name.trim().isNotEmpty && !names.contains(name)) {
+        names.add(name);
+      }
+    }
+  }
+  return names;
+}
+
+/// The refusal, shown with the store names rather than as a bare failure.
+///
+/// A separate widget so it can be tested without a Supabase client: the dialog this
+/// file otherwise shows needs one, and the sentence that matters here - which stores
+/// are mid-checkout - is the content, not the plumbing.
+class FulfillmentBlockedDialog extends StatelessWidget {
+  const FulfillmentBlockedDialog({
+    super.key,
+    required this.title,
+    required this.storeNames,
+  });
+
+  final String title;
+  final List<String> storeNames;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      // scrollable: the list has no natural end - a basket can hold every store the customer
+      // touched - and a plain Column overflowed by 38px at nine long names on a 320dp screen,
+      // 182px at twelve, with the action sharing the last lines. scrollable wraps title and
+      // content in a scroll view and keeps the actions reachable at any count. No cap and no
+      // "and N more": the admin's job here is to see which stores are blocked, and a truncation
+      // would hide exactly the names he needs.
+      scrollable: true,
+      title: Text(title),
+      content: storeNames.isEmpty
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final name in storeNames)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Text(name),
+                  ),
+              ],
+            ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(MaterialLocalizations.of(context).okButtonLabel),
+        ),
+      ],
+    );
+  }
+}
+
 String _initial(Object? v) {
   if (v is num) {
     return v == v.roundToDouble() ? v.toInt().toString() : v.toString();
@@ -332,10 +447,30 @@ Future<void> showMerchantDeliveryPolicyDialog(
     // message below is true. (A lone p_reason is not a change; the server
     // refuses it as 'Nothing to change'.) 1014: p_clear_fields carries the
     // fields the admin blanked, because a NULL parameter means unchanged.
-    await client.rpc(
+    //
+    // 1408: the fulfillment-type refusal is a RETURNED PAYLOAD, not a thrown
+    // error, so the answer has to be read. Before this, the result was
+    // discarded and every refusal the server could return was read as success -
+    // the admin was told the delivery terms were saved when the type had not
+    // changed. That is why the defect was invisible from the screen: the screen
+    // never looked.
+    final answer = await client.rpc(
       'admin_save_merchant_delivery_policy',
       params: {'p_merchant_id': merchant['id'], ...params},
     );
+    final outcome = deliveryPolicySaveOutcome(answer);
+    if (!outcome.saved) {
+      if (context.mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => FulfillmentBlockedDialog(
+            title: l10n.merchantDeliveryPolicyFailed,
+            storeNames: outcome.blockedStoreNames,
+          ),
+        );
+      }
+      return;
+    }
     if (context.mounted) {
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(content: Text(l10n.merchantDeliveryPolicySaved)),

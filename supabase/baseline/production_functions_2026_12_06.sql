@@ -9,6 +9,10 @@
 --
 -- WHEN READ: 2026-12-06, project bttnlkmwhorjamzemwda (delwaqty production),
 -- role backup_ro / management API, read-only. Nothing was written to production.
+-- NOT BYTE-EXACT SINCE 2026-12-20: two wamids were removed from this file on that date for
+-- privacy, so it is no longer a byte-for-byte copy of production's registry text. The
+-- function bodies below are otherwise as read; a diff against production should expect
+-- those two removals and nothing else.
 --
 -- HOW IT WAS PRODUCED: for every public function not owned by an extension
 -- (pg_depend.deptype <> 'e'), md5(prosrc) was compared with the md5 of every
@@ -2011,7 +2015,7 @@ BEGIN
         ON CONFLICT (reference_type, reference_id) DO NOTHING;
 
         IF v_is_cash THEN
-          -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA; his 2h of 2026-12-03 00:48:51, recorded as Q-1 at 22:21, §4a).
+          -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid …[removed 2026-12-20]…; his 2h of 2026-12-03 00:48:51, recorded as Q-1 at 22:21, §4a).
           v_due_hours := 2;
 
           -- Goods money: order value minus the delivery fee (driver keeps the
@@ -2287,7 +2291,7 @@ BEGIN
       ON CONFLICT (reference_type, reference_id) DO NOTHING;
 
       IF v_is_cash THEN
-        -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA; his 2h of 2026-12-03 00:48:51, recorded as Q-1 at 22:21, §4a).
+        -- 749: fixed 2h remittance window (owner 2026-12-03 00:48:51, wamid …[removed 2026-12-20]…; his 2h of 2026-12-03 00:48:51, recorded as Q-1 at 22:21, §4a).
         -- The platform setting settlement_remittance_due_hours is no longer
         -- used for the goods leg; it stays as a fallback only for
         -- obligations created before 749.

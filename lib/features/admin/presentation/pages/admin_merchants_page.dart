@@ -14,6 +14,7 @@ import 'package:delwaqty/features/admin/presentation/pages/merchant_delivery_pol
 import 'package:delwaqty/features/admin/presentation/widgets/shop_type_label.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/features/_shared/admin_registered_value_labels.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 
 import 'dart:async';
@@ -600,18 +601,13 @@ class _MerchantTile extends StatelessWidget {
     final name = merchant['name'] as String? ?? '';
     final type = merchant['type'] as String? ?? '';
     final status = merchant['status'] as String? ?? 'pending';
-    final isVerified = status == 'active' || status == 'verified';
+    final isVerified = status == 'active';
     final isDemo = merchant['is_demo'] == true;
 
-    final statusLabel = switch (status) {
-      // The status action writes 'active', the only live state the schema has,
-      // so the badge uses the same word the menu entry does.
-      'active' => l10n.active,
-      'verified' => l10n.verified,
-      'suspended' => l10n.suspended,
-      'pending' => l10n.pending,
-      _ => status,
-    };
+    final statusLabel = AdminRegisteredValueLabels.label(
+      AdminRegisteredValueLabels.merchantStatuses(l10n),
+      status,
+    );
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),

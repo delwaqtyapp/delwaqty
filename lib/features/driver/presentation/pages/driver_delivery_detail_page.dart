@@ -35,7 +35,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/maps/maps_service.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/features/_shared/privacy/phone_share_prompt.dart';
-import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/features/driver/presentation/utils/driver_money_format.dart';
 
 /// The driver may cancel only while the delivery is still theirs to act on.
 /// Once it is delivered (proof submitted) or completed, cancel is support's
@@ -208,7 +208,7 @@ class _DriverDeliveryDetailPageState
     final message = fare == null
         ? l10n.deliveryCompletedSuccess
         : l10n.deliveryCompletedEarnings(
-            '${formatMoney(fare)} ${order.currency}',
+            formatDriverMoney(l10n, fare, currency: order.currency),
           );
     // Batch 24 #2: pop FIRST, then show the snackbar through the captured
     // messenger (showing before the pop dismissed it with the route), and
@@ -263,6 +263,8 @@ class _DriverDeliveryDetailPageState
         return l10n.pickedUp;
       case 'out_for_delivery':
         return l10n.outForDelivery;
+      case 'inTrip':
+        return l10n.inTransit;
       case 'delivered':
         return l10n.delivered;
       case 'completed':
@@ -351,7 +353,7 @@ class _DriverDeliveryDetailPageState
 
   // Stacked label-above-value: the fixed 120px label column squeezed
   // long addresses into narrow fragments at large text scales.
-  Widget _row(String label, String value) => Padding(
+  Widget _row(String label, String value, {Key? valueKey}) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -364,7 +366,7 @@ class _DriverDeliveryDetailPageState
           ),
         ),
         const SizedBox(height: 2),
-        Text(value),
+        Text(value, key: valueKey),
       ],
     ),
   );
@@ -457,6 +459,7 @@ class _DriverDeliveryDetailPageState
                 );
               }
               final status = order.status;
+              final fare = order.fare;
               final canCancel = driverCanCancelDelivery(status);
               final customerPhone = _resolveCustomerPhone(order);
               final pickupLatLng = LatLng(
@@ -614,15 +617,15 @@ class _DriverDeliveryDetailPageState
                           if (order.itemsSummary != null &&
                               order.itemsSummary!.isNotEmpty)
                             _row(l10n.orderItemsSummary, order.itemsSummary!),
-                          if (order.fare != null)
+                          if (fare != null)
                             _row(
                               l10n.fare,
-                              l10n.amountWithCurrency(
-                                formatMoney(order.fare),
-                                order.currency == 'EGP'
-                                    ? l10n.egp
-                                    : order.currency,
+                              formatDriverMoney(
+                                l10n,
+                                fare,
+                                currency: order.currency,
                               ),
+                              valueKey: const ValueKey('deliveryFareAmount'),
                             ),
                           if (order.distance != null)
                             _row(

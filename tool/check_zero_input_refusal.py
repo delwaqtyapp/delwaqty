@@ -48,14 +48,20 @@ TABLE = {
     'tool/check_ci_lists.py': ['--workflow-dir', '{root}'],
     'tool/check_honest_state.py': ['--file', '{root}/AGENTS.md'],
     'tool/check_cron_reschedule.py': ['--root', '{root}'],
+    'tool/check_flutter_pin.py': ['--root', '{root}'],
     # Reads the changed files, one per line, from stdin. The probe runs it
     # with no arguments, so its stdin is the probe's empty stdin - that is
     # the empty input, and it must refuse it, not pass on nothing.
     'tool/check_dart_changes.py': [],
     'tool/check_merchant_insert_arity.py': ['{root}'],
+    'tool/check_ar_register.py': ['--root', '{root}'],
     'tool/check_migration_filenames.py': ['--dir', '{root}'],
     'tool/check_migration_numbers.py': ['--dir', '{root}'],
     'tool/check_money_rowcount.py': ['--root', '{root}'],
+    # Needs a git checkout and a high-water before it can say anything. Pointed at an empty
+    # directory it refuses with a sentence (exit 2), which is the answer it owes: a check that
+    # cannot see the tree must not pass on nothing.
+    'tool/check_pr_migration_deadness.py': ['--root', '{root}'],
     'tool/check_pr_base.py': ['--pr', '0'],
     # Reads the comments on a pull request and refuses a head no verdict names.
     # Pointed at pull request 0 it refuses rather than passing over an empty
@@ -90,6 +96,11 @@ TABLE = {
     # because the tree is not its input; the API is. Its own --self-test covers
     # the case where a baseline exists but records nothing.
     'tool/check_required_contexts.py': ['--baseline', '{root}/none.txt'],
+    # Reads the repository impl files and enumerates their await sites. Pointed at
+    # a tree with none of them it refuses rather than reporting every site bounded:
+    # "no lib/data/repositories/*_repository_impl.dart under <root>, so nothing was
+    # checked", exit 1.
+    'tool/check_read_bounds.py': ['--root', '{root}'],
     # Compares the staging edge-function inventory with the repository.
     # Pointed at an inventory file that is not there (in a tree with no
     # functions either) it refuses rather than passing over nothing:

@@ -603,3 +603,13 @@
 # (1363, 1366, 1382) is already in the holdout for its own reason; 1407 is the
 # only one that resolves it at creation.
 1407 requires 526 1355
+
+# 1408 fixes #910's fulfillment-type defect (todo opened 2026-12-06): the fulfillment-type doors
+# could flip a store to 'shipping' while a multi-store basket was mid-checkout, so the next
+# store's create_order was refused MIXED_FULFILLMENT after the first store's order had committed.
+# 673 leaves the setter, orders.checkout_group_id and the 30-minute group freshness rule. 1383 is
+# a real edge, not a formality: 1408 pins the POST-1383 body of the combined save (a488e135 /
+# 5715), and 1383 is the file that grows 1014's body into it - so 1408 cannot apply before 1383
+# has run, and the returns-gap job holds 1383 out of the startup set. Number issued by the acting
+# DB keeper 2026-12-19.
+1408 requires 673 1383

@@ -145,7 +145,32 @@ abstract final class AppColors {
   // Semantic Colors
   // ---------------------------------------------------------------------------
 
-  /// Success state color for light theme.
+  /// Foreground/fill pairs for status chips. Success is active or approved
+  /// (and online), warning is restricted or pending, error is suspended,
+  /// banned or rejected, and neutral is unverified or unknown. Text and fill
+  /// have separate light and dark tokens so both stay readable.
+  static const Color statusChipSuccessTextLight = Color(0xFF1B5E20);
+  static const Color statusChipSuccessFillLight = Color(0xFFE8F5E9);
+  static const Color statusChipSuccessTextDark = Color(0xFFA5D6A7);
+  static const Color statusChipSuccessFillDark = Color(0xFF1B5E20);
+
+  static const Color statusChipWarningTextLight = Color(0xFF8D2D00);
+  static const Color statusChipWarningFillLight = Color(0xFFFFF3E0);
+  static const Color statusChipWarningTextDark = Color(0xFFFFD180);
+  static const Color statusChipWarningFillDark = Color(0xFF8D2D00);
+
+  static const Color statusChipErrorTextLight = Color(0xFFB71C1C);
+  static const Color statusChipErrorFillLight = Color(0xFFFFEBEE);
+  static const Color statusChipErrorTextDark = Color(0xFFEF9A9A);
+  static const Color statusChipErrorFillDark = Color(0xFF7F0000);
+
+  static const Color statusChipNeutralTextLight = Color(0xFF424242);
+  static const Color statusChipNeutralFillLight = Color(0xFFEEEEEE);
+  static const Color statusChipNeutralTextDark = Color(0xFFE0E0E0);
+  static const Color statusChipNeutralFillDark = Color(0xFF424242);
+
+  /// Success state color for light theme. For status chips, use
+  /// [statusChipSuccessTextLight] and its paired fill instead.
   static const Color successLight = Color(0xFF2E7D32);
 
   /// Success state color for dark theme.
@@ -190,7 +215,7 @@ abstract final class AppColors {
 
   /// Neutral grey a granted member-permission chip fill is lerped toward when
   /// the chip is disabled (member management drawer).
-  static const Color memberChipDisabledGrey = Color(0xFF8A8799);
+  static const Color memberPermissionChipDisabledTint = Color(0xFF8A8799);
 
   /// Bright surface for light theme.
   static const Color surfaceBrightLight = Color(0xFFFFFBFE);

@@ -7,7 +7,9 @@
 # Scope is sources, not derivatives. The seven generated localizations files
 # (lib/l10n/app_localizations*.dart) are excluded on purpose: each is produced
 # from its ARB, the ARBs are scanned, so a pharmacy term cannot reach one
-# without passing the ARB scan first. Scanning the derivatives added nothing but
+# without passing the ARB scan first. The exclusion is that PATH, not that
+# filename: a file named app_localizations_*.dart anywhere else in the tree is
+# scanned like any other, because nothing there is generated from an ARB. Scanning the derivatives added nothing but
 # hashes that broke on every copy change, and they taught people to re-pin
 # without looking. 434 of the 1128 audited entries existed only for those files.
 #
@@ -266,12 +268,18 @@ list_paths() {
 drop_derived() {
   # Drops hits inside the generated localizations files. See the header: the
   # ARB is the source and is scanned; these files are derived from it.
+  #
+  # The path is matched, not the basename. Matching the basename meant a file
+  # called app_localizations_something.dart anywhere in the tree - a test
+  # fixture, an asset, a page under another directory - was dropped from the
+  # hits as if it were generated, and nothing said so. The exclusion belongs to
+  # the directory the generator writes to, and to nothing else.
   local hits="$1" line out=""
   [ -z "$hits" ] && return 0
   while IFS= read -r line; do
     [ -z "$line" ] && continue
-    case "$(basename "${line%%:*}")" in
-      app_localizations*.dart) continue ;;
+    case "${line%%:*}" in
+      lib/l10n/app_localizations*.dart) continue ;;
     esac
     out+="$line"$'\n'
   done <<< "$hits"
@@ -800,6 +808,14 @@ self_test() {
     > "$tree/lib/l10n/app_localizations_ar.dart"
   st_expect "a generated localizations file is still skipped" 0 "$tree" "$exc"
   rm -f "$tree/lib/l10n/app_localizations_ar.dart"
+
+  # --- the exclusion is the path, not the filename -------------------------
+  mkdir -p "$tree/test/features/admin"
+  printf '%s\n' '  String get pharmacyTitle => "صيدلية";' \
+    > "$tree/test/features/admin/app_localizations_fixture.dart"
+  st_expect "a file named like a generated one outside lib/l10n is scanned" 1 "$tree" "$exc" \
+    "app_localizations_fixture.dart"
+  rm -f "$tree/test/features/admin/app_localizations_fixture.dart"
 
   # --- an incomplete scan is never clean -----------------------------------
   mv "$tree/lib" "$tree/lib.away"

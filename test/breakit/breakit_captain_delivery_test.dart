@@ -27,11 +27,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:riverpod/misc.dart' show Override;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/_shared/delivery_proof/delivery_proof_api.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/cash_collection.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/delivery_order.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
@@ -66,6 +68,15 @@ class _DriverAuth extends AuthStateNotifier {
       createdAt: DateTime(2026, 1, 1),
     ),
   );
+}
+
+class _TestDeliveryProofApi extends DeliveryProofApi {
+  _TestDeliveryProofApi()
+    : super(client: SupabaseClient('http://localhost', 'test-key'));
+
+  @override
+  Future<DeliveryProof> read(String rideId, {bool admin = false}) async =>
+      const DeliveryProof();
 }
 
 DeliveryOrder _order({
@@ -121,6 +132,7 @@ List<Override> _overrides({
       deliveryOrderByIdProvider(_rideId)
           .overrideWith((_) async => _order(status: status, fare: fare)),
       driverLivePositionProvider(_driverId).overrideWith((_) => null),
+      deliveryProofApiProvider.overrideWithValue(_TestDeliveryProofApi()),
       cashCollectionStateProvider(_rideId).overrideWith(
         (_) async => cash
             ? CashCollectionState(

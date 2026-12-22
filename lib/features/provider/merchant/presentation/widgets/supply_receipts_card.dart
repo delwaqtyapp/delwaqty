@@ -70,18 +70,9 @@ String supplyReceiptsClock(DateTime at, {DateTime? now}) {
   return sameDay ? hm : '${DateFormat('dd/MM').format(local)} $hm';
 }
 
-/// A figure as a shopkeeper reads it: grouped, always two decimals.
-///
-/// Two decimals on every figure on this card, because money on one card must be
-/// written one way. `#,##0.##` painted 12.50 as "12.5" beside a total of
-/// "13,608.75", and twelve pounds fifty is not written 12.5. When the shared
-/// app-wide money formatter lands this becomes a one-line swap to it; until
-/// then this stays deliberately dumb and identical everywhere on the card.
+/// Deliberate receipt exception: grouped thousands help at-a-glance reading.
+/// Whether grouping belongs in formatMoney stays open pending a 320dp review.
 String supplyReceiptsMoney(num v) => NumberFormat('#,##0.00', 'en').format(v);
-
-// Deliberate receipt exception: totals group thousands for at-a-glance reading.
-// Whether grouping belongs in formatMoney stays open pending a 320dp review.
-
 /// The currency a figure is written in: the row's own when the server named
 /// one, the app's symbol for the app's own currency, and the bare code
 /// otherwise. A USD row printed with ج.م is a wrong number wearing the right

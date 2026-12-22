@@ -9,10 +9,10 @@ SQL-parse checker's default directories are `supabase/migrations` and
 `supabase/rollback`, so no file under `supabase/tests` is parsed by it at all.
 
 What this check can see, and what it cannot. It does not ask every file under
-`supabase/tests` for a plan - 382 of the 436 files there are not pgTAP files at
+`supabase/tests` for a plan - 382 of the 437 files there are not pgTAP files at
 all, they fail by raising and the exit code is the verdict, and a blanket rule
 would be red on all of them. The population that matters is the files that call a
-pgTAP assertion: 54 of them on a2ea6f919, and every one carries `plan(` or
+pgTAP assertion: 55 of them on ae922785, and every one carries `plan(` or
 `no_plan(`. A file that joins that population without a plan is the defect.
 
 It cannot tell you the plan is the RIGHT number. Counting plan items statically

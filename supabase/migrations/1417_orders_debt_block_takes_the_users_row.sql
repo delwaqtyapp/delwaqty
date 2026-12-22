@@ -16,6 +16,14 @@
 -- merchants trigger hit earlier today, and FOR SHARE does not either. So the lock that makes these
 -- two writers meet is FOR UPDATE on the users row, on both sides.
 --
+-- IT ALSO MOVES A ROLLBACK THAT IS NOT ITS OWN. 1398's rollback refuses to drop _refusal_reason_effects
+-- unless the standing body is the one 1398 wrote (9098/0247caa529d5c735a3220ad0b2ee6c72). The moment
+-- this file lands, the standing body is this file's (9169/a6512876e38035ae2ae0d4c6138b51e8) and that
+-- rollback stops running at all - a guard that cannot recognise a legitimate successor is a guard that
+-- has become a landmine. So the same change widens that pin to accept both bodies, with a comment
+-- saying which is which. A migration cannot edit a rollback file, so the edit travels with this PR
+-- rather than inside this SQL: supabase/rollback/1398_refusal_debt_and_reversal_rollback.sql.
+--
 -- WHAT THIS FILE CHANGES. Two functions, each pinned by md5 and length before it is touched, so a body
 -- that has moved refuses here instead of being patched blind:
 --   1. _orders_refuse_while_indebted takes the users row FOR UPDATE before it reads the debts.

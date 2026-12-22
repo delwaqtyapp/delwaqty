@@ -175,22 +175,30 @@ SELECT lives_ok(
   'B5: an update that leaves fulfillment_type alone is allowed');
 
 -- 9. the helper this file replaced: the boundary pair, and the payload that carries no names
+-- C1-C4 read the definitions through to_regprocedure and coalesce, not through a regprocedure cast.
+-- A cast to a function that does not exist raises, which aborts the file and tests nothing: the first CI run of
+-- this file did exactly that, on a 10-arg create_order signature that 788 dropped when it replaced the function
+-- with a 12-arg one. Through to_regprocedure a missing function yields NULL, coalesce turns that into '', the
+-- LIKE is false, and the result is `not ok` - an assertion that failed, which is what a test is for.
 SELECT ok(
-  pg_get_functiondef('public._fulfillment_open_baskets(uuid)'::regprocedure)
+  coalesce(pg_get_functiondef(to_regprocedure('public._fulfillment_open_baskets(uuid)')), '')
     LIKE '%HAVING min(o.created_at) >= now() - interval ''30 minutes''%',
   'C1: the guard''s freshness test is >= now() - 30 minutes, so a group exactly thirty minutes old is a basket here');
 
 SELECT ok(
-  pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid)'::regprocedure)
+  coalesce(pg_get_functiondef(to_regprocedure(
+    'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)')), '')
     LIKE '%< now() - interval ''30 minutes''%',
-  'C2: create_order still expires on `< now() - 30 minutes`, which is the predicate C1 now matches - the pair is pinned, because a test of the guard alone passes on a guard that is wrong');
+  'C2: create_order still expires on `< now() - 30 minutes`, which is the predicate C1 now matches - the pair is pinned, because a test of the guard alone passes on a guard that is wrong. The signature is 788''s twelve arguments, read off the tree: 788 dropped the ten-argument function, so a cast naming it resolves nothing');
 
 SELECT ok(
-  pg_get_functiondef('public._fulfillment_open_baskets(uuid)'::regprocedure) NOT LIKE '%merchant_name%',
+  coalesce(pg_get_functiondef(to_regprocedure('public._fulfillment_open_baskets(uuid)')), '')
+    NOT LIKE '%merchant_name%',
   'C3: the helper no longer returns a store name, so neither RPC nor the trigger can disclose one');
 
 SELECT ok(
-  pg_get_functiondef('public._fulfillment_open_baskets(uuid)'::regprocedure) LIKE '%other_stores%',
+  coalesce(pg_get_functiondef(to_regprocedure('public._fulfillment_open_baskets(uuid)')), '')
+    LIKE '%other_stores%',
   'C4: the payload carries a count of the other stores, which is what a caller can act on without learning who they are');
 
 SELECT * FROM finish(true);

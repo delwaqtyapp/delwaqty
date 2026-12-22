@@ -94,9 +94,50 @@ whole point of writing it down.
 <!-- MEASUREMENTS:BEGIN -->
 | id | date | what was claimed | the query that decided it | result | what it did not cover |
 | --- | --- | --- | --- | --- | --- |
-| PM-20261222-01 | 2026-12-22 | "1366's six server closures are unapplied in production" - `1382:48`, `1382:57` | the keeper's production read on 2026-12-22; the query text is not recorded here and is OUTSTANDING - it belongs in this cell before the row is complete | all six present and shaped like 1366: R1 the view predicate with the owner arm, R2 the two restrictive policies by name, R3 `_product_is_medicine` carrying the category arm, R4 `pos_sales_medicine_guard` plus PHARMACY_LICENSE in `staff_create_walk_in_sale`, R5 `cashier_sync_push` carrying both, R6 `PHARMACY_LICENSE_APPROVE` in all three vocabularies. The registry carries its row: 1366 `1366_pharmacy_license_gaps`. | presence and shape, not that no later file undid them. Measured, and not rounded up to "verified". |
+| PM-20261222-01 | 2026-12-22 | "1366's six server closures are unapplied in production" - `1382:48`, `1382:57` | **Q1 and Q2 below**, run read-only in the project's SQL editor as the project role, with no role or GUC change, on 2026-12-22. Two statements, not seven: R1-R6 are arms of one `UNION ALL` in Q1, and the registry rows plus the corroborating text came from Q2. | All six present and shaped like 1366: R1 the view predicate with the owner arm, R2 the two restrictive policies by name, R3 `_product_is_medicine` carrying the category arm, R4 `pos_sales_medicine_guard` plus PHARMACY_LICENSE in `staff_create_walk_in_sale`, R5 `cashier_sync_push` carrying both, R6 `PHARMACY_LICENSE_APPROVE` in all three vocabularies. The registry carries its row: 1366 `1366_pharmacy_license_gaps`. | These are definition reads: they prove the objects are present and shaped like 1366, not that a later file did not replace them. Measured, and not rounded up to "verified". |
 <!-- MEASUREMENTS:END -->
 
 `1382` is an applied file, so R17 keeps its bytes and the false sentence stays in it.
 The correction is this row and the paragraph in `1416`'s header; a reader who opens
 `1382` still sees the claim, and one number later sees the measurement.
+
+### The two statements behind PM-20261222-01, verbatim
+
+Q1 - the six closures. Read-only, project SQL editor, project role, no role or GUC
+change, 2026-12-22.
+
+```sql
+with fn as (select p.proname, p.prosrc from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public')
+select 'R1 storefront excludes pharmacy' item, case when to_regclass('public.merchant_storefront') is null then 'NO VIEW' when pg_get_viewdef('public.merchant_storefront'::regclass,true) ilike '%pharmacy%' then 'APPLIED' else 'NOT APPLIED' end verdict
+union all select 'R2 restrictive merchants policy', case when exists(select 1 from pg_policies where schemaname='public' and tablename='merchants' and permissive='RESTRICTIVE' and coalesce(qual,'') ilike '%pharmacy%') then 'APPLIED' else 'NOT APPLIED' end
+union all select 'R3 _product_is_medicine category arm', case when not exists(select 1 from fn where proname='_product_is_medicine') then 'NOT APPLIED' when exists(select 1 from fn where proname='_product_is_medicine' and prosrc ilike '%_medicine_category_match%') then 'APPLIED' else 'PARTIAL' end
+union all select 'R4 pos_sales medicine trigger', case when exists(select 1 from pg_trigger t join pg_class c on c.oid=t.tgrelid where c.relname='pos_sales' and not t.tgisinternal and pg_get_triggerdef(t.oid) ilike '%medicine%') then 'APPLIED' else 'NOT APPLIED' end
+union all select 'R4b staff_create_walk_in_sale license check', case when exists(select 1 from fn where proname='staff_create_walk_in_sale' and prosrc ilike '%PHARMACY_LICENSE%') then 'APPLIED' else 'NOT APPLIED' end
+union all select 'R5 cashier_sync_push replay exempt', case when not exists(select 1 from fn where proname='cashier_sync_push') then 'NO FUNCTION' when exists(select 1 from fn where proname='cashier_sync_push' and prosrc ilike '%pos_sales%' and prosrc ilike '%PHARMACY_LICENSE%') then 'APPLIED' else 'NOT APPLIED' end
+union all select 'R6 PHARMACY_LICENSE_APPROVE in vocabularies', case (select count(*) from fn where proname in ('get_admin_permissions','get_permission_matrix','_valid_permission') and prosrc ilike '%PHARMACY_LICENSE_APPROVE%') when 3 then 'APPLIED' when 0 then 'NOT APPLIED' else 'PARTIAL' end
+order by 1;
+```
+
+Q2 - the registry rows, and the text that corroborates Q1's verdicts.
+
+```sql
+select 'registry 1366' item, coalesce((select string_agg(version::text||' '||name, '; ') from supabase_migrations.schema_migrations where version::text like '1366%'),'<no row>') verdict
+union all select 'registry 1355/1356', coalesce((select string_agg(version::text||' '||name, '; ') from supabase_migrations.schema_migrations where version::text like '1355%' or version::text like '1356%'),'<no row>')
+union all select 'registry 1382', coalesce((select string_agg(version::text||' '||name, '; ') from supabase_migrations.schema_migrations where version::text like '1382%'),'<no row>')
+union all select 'storefront pharmacy arm', coalesce((select substring(pg_get_viewdef('public.merchant_storefront'::regclass,true) from greatest(position('pharmacy' in pg_get_viewdef('public.merchant_storefront'::regclass,true))-90,1) for 210)),'<no match>')
+union all select 'restrictive merchants policies', coalesce((select string_agg(policyname||' ['||cmd||']', '; ') from pg_policies where schemaname='public' and tablename='merchants' and permissive='RESTRICTIVE'),'<none>')
+union all select 'pos_sales medicine trigger', coalesce((select string_agg(t.tgname,', ') from pg_trigger t join pg_class c on c.oid=t.tgrelid where c.relname='pos_sales' and not t.tgisinternal and pg_get_triggerdef(t.oid) ilike '%medicine%'),'<none>');
+```
+
+Three things a reader needs before re-running either of them:
+
+- **Re-running one arm means filtering on `item`.** R1 to R6 are one `UNION ALL`, so
+  "the query behind R2" is an arm of Q1, not a statement of its own.
+- **Q2's first version errored with 42703** - it selected `applied_at` from
+  `supabase_migrations.schema_migrations`, and that column does not exist on this
+  database. The text above is the version that produced the output. A reader who
+  re-runs the first shape gets an error rather than an answer, and will conclude the
+  measurement was wrong.
+- **The `permissive='RESTRICTIVE'` filter in Q1 is the test, not a narrowing.** Without
+  it the read returns every `merchants` policy and proves nothing, and it would come
+  back green-looking and mean nothing.

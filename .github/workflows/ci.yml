@@ -228,7 +228,10 @@ jobs:
         run: |
           set -euo pipefail
           flutter gen-l10n
-          changed="$(git status --porcelain -- lib/l10n)"
+          # --ignored, because porcelain reports tracked changes and untracked files but
+          # not ignored ones: an ignored file under lib/l10n that gen-l10n writes would
+          # otherwise pass this check while committing nothing.
+          changed="$(git status --porcelain --ignored -- lib/l10n)"
           if [ -n "$changed" ]; then
             echo "$changed"
             git --no-pager diff --stat -- lib/l10n
@@ -546,6 +549,28 @@ jobs:
         run: |
           python3 tool/check_test_source_assertions.py --self-test
           python3 tool/check_test_source_assertions.py
+      - name: Every customer read carries its bound
+        # #2038 bounded twelve reads and its test asserts a property: with
+        # never-completing mocks, 19 seconds is no error and 21 seconds is the app's
+        # TimeoutException. A property test cannot see a thirteenth read added
+        # tomorrow, because it does not enumerate sites. This does.
+        #
+        # This refuses an await in any lib/**/*_repository_impl.dart whose chain
+        # does not end .withCustomerReadTimeout(), unless the site is in
+        # tool/read_bounds_baseline.txt with a reason, and it refuses a baseline
+        # line whose site is no longer unbounded, so a listed method that becomes
+        # bounded cannot stay listed.
+        #
+        # What it does not do: the key is path:method, so an unbounded read added
+        # inside a method already listed as a write is invisible - the list stops a
+        # new site appearing, not a new read joining an old site. It reads text and
+        # not types, so a read through a local variable is flagged rather than
+        # missed; an explicit limit is the only bound it rejects; and a bound that
+        # is swallowed or never awaited is #2038's property test, which is
+        # complementary and neither implies the other. Its output says all of it.
+        run: |
+          python3 tool/check_read_bounds.py --self-test
+          python3 tool/check_read_bounds.py
       - name: ARB deep check (l10n corruption classes)
         # PR #1978 merged with 54 corrupted l10n keys the earlier deep
         # checker could not see (code NO-GO 7809460864): conj-doubling,

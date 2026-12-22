@@ -3242,6 +3242,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get active => 'نشط';
 
   @override
+  String get accountDeactivated => 'الحساب مُعطّل';
+
+  @override
   String get searchDrivers => 'ابحث بالاسم أو رقم الهاتف...';
 
   @override
@@ -3613,6 +3616,9 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get merchant => 'تاجر';
+
+  @override
+  String get merchantStaff => 'موظف متجر';
 
   @override
   String get owner => 'مالك';

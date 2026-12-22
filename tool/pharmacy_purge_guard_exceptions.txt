@@ -1,0 +1,248 @@
+# =============================================================================
+# tool/pharmacy_purge_guard_exceptions.txt
+#
+# Every exception the pharmacy purge guard honours. The guard keeps no list of
+# its own: a pharmacy term it does not find here is reported. Each entry is
+# named and reasoned, so a reviewer can read what is permitted and why in one
+# sitting. This file replaces the 694-entry hash allowlist that preceded it
+# (one entry per audited line, unreadable as a whole, so the guard printed
+# clean without protecting anything).
+#
+# ENTRY KINDS
+#
+#   file <path>
+#       Every pharmacy term inside that file, and a pharmacy word in the path
+#       itself. Granted only while the file has no ordering surface: see "the
+#       ordering-surface check" below. An entry that clears nothing is stale
+#       and fails the guard - a file with no pharmacy term in it and no
+#       pharmacy word in its name is granted nothing by the entry, and an entry
+#       planted ahead of the term it expects would go live the day it landed.
+#
+# THE SCAN IS OVER TRACKED FILES
+#
+#   git grep for contents and git ls-files for names: the guard sees what the
+#   index knows. An untracked file is out of scope, so a local run prints clean
+#   while an untracked pharmacy page sits in the tree. That is deliberate - the
+#   guard runs in CI on a checkout, where everything is tracked - but it means
+#   `git add -N <path>` is part of checking your own work before you push.
+#
+#   line <path> [xN] :: <fragment>
+#       N lines of that file whose text contains <fragment> (default 1). The
+#       entry reads as the line it permits. An entry that matches no line is
+#       stale and fails the guard, so this list cannot drift away from the tree.
+#
+#   arb <key>
+#       One named locale key, in any lib/l10n/app_*.arb, for copy used by code
+#       that is not a `file` target (a permission label, a shop-type name, the
+#       dashboard entry). An entry whose key is on no line is stale and fails.
+#
+#   arb-live <regex>
+#       A lib/l10n/app_*.arb line whose key matches <regex> AND which a `file`
+#       target reaches by member access (`l10n.<key>`, matched as `.<key>`).
+#       Only `file` targets count: a licence key mentioned in a wiring file is
+#       not evidence that the copy is used. Copy cleared this way is copy in
+#       use; a pharmacy key no excepted page reaches is dead copy, and dead
+#       copy fails the guard instead of being cleared.
+#
+# THE ORDERING-SURFACE CHECK
+#
+#   A `file` exception is void the moment that file touches money: a price, a
+#   cart, an order, a catalogue, a wallet, a refund, a commission, a fee, a
+#   checkout or a payment. The guard scans each `file` target for those and
+#   fails on the file if it finds one, whatever the exception says.
+#
+#   It looks for them twice. Whole words in any case, where a word boundary is
+#   any non-alphanumeric character, so the snake_case spellings count too:
+#   total, ORDERS, order_id, p_order_id, unit_price, sub_total, total_amount,
+#   order_status, pharmacy_orders, price_usd, wallet_balance, select('order_id')
+#   and fees. Then camelCase continuations in a case-sensitive second pass, so
+#   orderProvider, ordersProvider, cartProvider, productProvider,
+#   productsProvider, menuProvider, merchantProductsProvider, totalsFor,
+#   productId and createOrder all count. Two stems, total and menu, are also
+#   ordinary UI words, so a single innocent continuation word stays clean:
+#   menuItems is a popup menu and totalCount is a length, while menuProvider
+#   and totalsFor are money. The list holds single words only, so a longer name
+#   is money by this rule even when it reads as UI - menuItemBuilder,
+#   menuItemsList and totalRowCount all flag.
+#
+#   IT IS A HEURISTIC, NOT A PROOF. It matches a list of words, so it catches
+#   the obvious shapes and misses anything spelled around them: a catalogue
+#   read through `merchantListProvider`, a price carried in a field called
+#   `value`, a money path behind an opaque helper, `getWallet` with the stem
+#   capitalised and no continuation. It is a tripwire that makes the cheap
+#   mistakes loud, not a guarantee that these two files cannot take money.
+#   Read the two pages when you change them; do not treat a green run as the
+#   review.
+#
+# WHY THE GUARD EXISTS AT ALL
+#
+#   Elsayed purged pharmacy on 24 Nov 2026 until the company is registered
+#   (Google Play requires an organisation account for pharmacy services). On
+#   8 Dec he brought it back as one flow only: a prescription upload in the
+#   customer app, priced by the pharmacy, delivered by Delwaqty. The cashier
+#   and the platform sell no medicine without an approved licence, which is
+#   what the two pages below exist to decide.
+# =============================================================================
+
+
+# -----------------------------------------------------------------------------
+# EXCEPTION pharmacy-license-verification-pages
+#
+# WHAT: the two routed pharmacy-licence pages and their test, wholesale.
+#
+# WHY: ruled on 19 Dec 2026 and not reopened. The 24 Nov purge left these two
+# pages routed and working rather than dead copy: the merchant submits a
+# licence number and a proof document, an admin approves, rejects, expires or
+# revokes it. That is a verification workflow, not drug sales - nothing here
+# prices an item, holds a cart, places an order or lists a product. Play's rule
+# is about selling prescription drugs inside the app; submitting and reviewing
+# a licence is the gate that decides whether a shop may sell medicine at all,
+# and the gate lives on the cashier, not in these pages.
+#
+# HOW IT STAYS NARROW: the ordering-surface check above voids this exception
+# the moment either page reaches a price, a cart, an order or a catalogue. The
+# licence vocabulary is the only thing granted here.
+#
+# REVIEWER NOTE: the merchant page imports
+# merchant/presentation/providers/merchant_providers.dart for
+# providerMerchantIdProvider, and that library also declares
+# merchantProductsProvider (the shop's product catalogue). The page never reads
+# it today, and `product` is in the ordering-surface pattern, so a future edit
+# that watches it fails the guard rather than quietly turning this page into a
+# catalogue screen.
+# -----------------------------------------------------------------------------
+file lib/features/provider/merchant/presentation/pages/merchant_pharmacy_license_page.dart
+file lib/features/admin/presentation/pages/admin_pharmacy_licenses_page.dart
+file test/features/provider/merchant/pharmacy_license_doors_test.dart
+
+
+# -----------------------------------------------------------------------------
+# EXCEPTION pharmacy-license-wiring
+#
+# WHAT: the route, navigation, permission, shop-type and purge-filter lines
+# that connect the two pages to the apps, plus the tests that pin them.
+#
+# WHY: a page with no route is dead code, and these are the lines that make the
+# verification workflow reachable. Each one is listed as the line it permits,
+# so the exception is the wiring itself rather than a licence to write pharmacy
+# code in these files. The fail-closed filters below are the purge still at
+# work: they are the reason a pre-purge pharmacy merchant never renders as a
+# generic shop.
+# -----------------------------------------------------------------------------
+
+# The licence permission: the constant the server's _valid_permission accepts
+# (1355), its label, and the admin picker entry.
+line lib/core/auth/admin_permission_catalog.dart :: // 1355: pharmacy license approval (server _valid_permission, 1355).
+line lib/core/auth/admin_permission_catalog.dart x2 :: 'PHARMACY_LICENSE_APPROVE',
+line lib/core/auth/admin_permission_labels.dart :: 'PHARMACY_LICENSE_APPROVE' => l10n.permPharmacyLicenseApprove,
+
+# Discovery filter: a retired pharmacy row must never render on a customer
+# surface, and this is the term list that keeps it out.
+line lib/data/datasources/remote/supabase_category_data_source.dart :: /// pre-purge pharmacy row) must never render on discovery surfaces even
+line lib/data/datasources/remote/supabase_category_data_source.dart :: /// guard. Terms mirror tool/pharmacy_purge_guard.sh.
+line lib/data/datasources/remote/supabase_category_data_source.dart :: 'pharmac|صيدل|دواء|أدوية|دوائي|drug|medicine|medication|dosage|prescription|active_ingredient',
+
+# Fail-closed merchant queries: a pharmacy-typed merchant is excluded from the
+# generic merchant lists (five call sites), and the parser says so.
+line lib/data/datasources/remote/supabase_merchant_data_source.dart x5 :: .neq('type', 'pharmacy')
+line lib/data/datasources/remote/supabase_merchant_data_source.dart :: /// type such as the pre-purge pharmacy row, or anything unrecognized).
+
+# Admin route to the review queue, its import and its nav item.
+line lib/features/admin/admin_module.dart :: import 'package:delwaqty/features/admin/presentation/pages/admin_pharmacy_licenses_page.dart';
+line lib/features/admin/admin_module.dart :: path: 'pharmacy-licenses',
+line lib/features/admin/admin_module.dart :: _adminPage(const AdminPharmacyLicensesPage()),
+line lib/features/admin/admin_shell.dart :: path: '/admin/pharmacy-licenses',
+line lib/features/admin/admin_shell.dart :: icon: Icons.local_pharmacy_rounded,
+line lib/features/admin/admin_shell.dart :: label: (l) => l.pharmacyLicenseAdminTitle,
+
+# Pharmacy as a shop type: its label and icon, and the fact that a merchant can
+# request the type. The type does not sell medicine; the licence decides that.
+line lib/features/admin/presentation/widgets/shop_type_label.dart :: /// merchant sees on the customer side); pharmacy, juice shop,
+line lib/features/admin/presentation/widgets/shop_type_label.dart :: 'pharmacy' => l10n.typePharmacy,
+line lib/features/admin/presentation/widgets/shop_type_label.dart :: 'pharmacy' => Icons.local_pharmacy_rounded,
+line lib/features/admin/shop_type_requests/domain/shop_type_request.dart :: 'pharmacy',
+line lib/features/customer/commerce/domain/entities/merchant.dart :: /// type. Retired or unknown types (e.g. pre-purge pharmacy caches) return
+
+# Merchant route to the licence page, its import, and the dashboard entry that
+# opens it.
+line lib/features/provider/merchant/merchant_module.dart :: import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_pharmacy_license_page.dart';
+line lib/features/provider/merchant/merchant_module.dart :: path: 'pharmacy-license',
+line lib/features/provider/merchant/merchant_module.dart :: builder: (context, state) => const MerchantPharmacyLicensePage(),
+line lib/features/provider/merchant/presentation/pages/merchant_dashboard_page.dart :: title: l10n.pharmacyLicenseOpen,
+line lib/features/provider/merchant/presentation/pages/merchant_dashboard_page.dart :: icon: Icons.local_pharmacy_rounded,
+line lib/features/provider/merchant/presentation/pages/merchant_dashboard_page.dart :: onTap: () => context.push('/merchant-dashboard/pharmacy-license'),
+
+# Polish "drugi/drugiej" (second) is not a pharmacy term. `drug` is left
+# unbounded in the guard so drugName, drugId and drugstore keep matching; the
+# price is these three lines, named here instead of narrowed away.
+#
+# If you add a fourth Polish string containing "drugi", the guard will fail on
+# it. That is the guard working as intended, not a regression: add the line
+# here with the same reason, and do not narrow the term.
+line lib/l10n/app_pl.arb :: "handoffWaitingOther"
+line lib/l10n/app_pl.arb :: "myRolesExplain"
+line lib/l10n/app_pl.arb :: "handoffFollowupsEmptyBody"
+
+# Tests that pin the wiring above: the permission stays out of the picker, the
+# retired type fails closed, the shop-type label resolves, and delivery types
+# drop the retired pharmacy_delivery.
+line test/core/auth/admin_permission_catalog_test.dart :: // UI HOLD on 7e48b5ae: PHARMACY_LICENSE_APPROVE reached the picker
+line test/data/datasources/remote/supabase_merchant_data_source_test.dart :: test('fails closed on the retired pharmacy type', () {
+line test/data/datasources/remote/supabase_merchant_data_source_test.dart :: // The pre-purge pharmacy row must never surface as a generic merchant.
+line test/data/datasources/remote/supabase_merchant_data_source_test.dart :: expect(parseMerchantRow(merchantRow('pharmacy')), isNull);
+line test/data/datasources/remote/supabase_merchant_data_source_test.dart :: Merchant.fromJson(merchantJson('pharmacy')).type,
+line test/features/admin/member_management/member_drawer_permission_hint_golden_test.dart :: // PHARMACY_LICENSE_APPROVE row. Granting MERCHANT_VIEW opens the
+line test/features/admin/member_management/member_drawer_permission_hint_golden_test.dart :: testWidgets('merchants-open pharmacy label ${entry.key}', (tester) async {
+line test/features/admin/member_management/member_drawer_permission_hint_golden_test.dart :: expect(find.text('PHARMACY_LICENSE_APPROVE'), findsNothing);
+line test/features/admin/member_management/member_drawer_permission_hint_golden_test.dart :: ? 'وافق على تراخيص الصيدليات'
+line test/features/admin/member_management/member_drawer_permission_hint_golden_test.dart :: : 'Approve pharmacy licenses',
+line test/features/admin/shop_type_requests/shop_type_request_entity_test.dart :: 'pharmacy',
+line test/features/customer/delivery/delivery_service_types_test.dart :: // minus 'ride' and the retired 'pharmacy_delivery'.
+line test/features/customer/delivery/delivery_service_types_test.dart :: test('ride, pharmacy_delivery and unknown types are filtered', () {
+line test/features/customer/delivery/delivery_service_types_test.dart :: for (final type in ['ride', 'pharmacy_delivery', 'alien']) {
+
+
+# -----------------------------------------------------------------------------
+# EXCEPTION pharmacy-license-copy
+#
+# WHAT: the locale lines of the 45 pharmacyLicense* keys, the licence
+# permission's label (permPharmacyLicenseApprove), the pharmacy shop-type name
+# (typePharmacy) and the merchant dashboard's entry label (pharmacyLicenseOpen),
+# in all seven ARBs.
+#
+# WHY: ruled 19 Dec 2026. All 45 keys are referenced from live code in all seven
+# locale files and serve the two pages above, so the purge left a working
+# verification workflow, not dead copy. No ARB copy moves as part of this guard
+# work.
+#
+# HOW IT STAYS NARROW: the 44 keys the two pages use are cleared by the
+# arb-live rule, which requires the page to reach the key by member access. A
+# pharmacy key no excepted page reaches is dead copy and fails the guard, so
+# this rule cannot become a place where abandoned strings hide. The three keys
+# used elsewhere are named one by one below, with where they are used.
+#
+# WHAT IT DOES NOT COVER: pharmacy copy under any other key name. A string like
+# "deliveryPharmacyNote": "لا نبيع الأدوية" is reported, because its key is not
+# a licence-workflow key.
+# -----------------------------------------------------------------------------
+# THESE THREE ARE ON THE HONOUR SYSTEM, and that is the one place this file
+# asks to be believed. They are used in line-excepted wiring files, which the
+# member-access rule deliberately cannot see, so the guard cannot tell whether
+# they are still used at all: if one stops being used anywhere, the entry is
+# not stale and the locale line is still cleared. Delete the entry in the same
+# change that stops using the key.
+
+# The permission label, read by the admin permission picker
+# (core/auth/admin_permission_labels.dart).
+arb permPharmacyLicenseApprove
+
+# The shop-type name and icon, read by the admin shop-type label
+# (admin/presentation/widgets/shop_type_label.dart).
+arb typePharmacy
+
+# The merchant dashboard's entry label, read by the card that opens the licence
+# page (merchant_dashboard_page.dart). Not used by the pages themselves.
+arb pharmacyLicenseOpen
+
+# Every other licence key, cleared only while a `file` target reaches it.
+arb-live ^@?(pharmacyLicense[A-Za-z0-9]+)$

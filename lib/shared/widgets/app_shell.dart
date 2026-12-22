@@ -23,6 +23,10 @@ import 'package:delwaqty/shared/widgets/founder_glass_nav.dart';
 /// navigation pill (edge bottom margin 12 + pill vertical padding 8 + the
 /// icon-over-label NavPillButton height + a comfortable breathing gap).
 /// Callers add their own system bottom inset on top.
+///
+/// The customer bar is not this number: it has its own height and its own
+/// resting clearance, kept in `kCustomerNavClearance` beside the bar itself.
+/// Changing this constant moves nine driver and merchant call sites.
 const double kFloatingNavClearance = 100;
 
 class AppShell extends ConsumerWidget {
@@ -317,9 +321,13 @@ class _FounderChrome extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final pill = floatingPill;
     return Scaffold(
-      // Keep the page body above the transparent navigation row. Extending
-      // would let page content paint underneath the floating icons.
-      extendBody: false,
+      // The body paints under the frameless nav. Scaffold exposes the measured
+      // bottom chrome as bottom MediaQuery padding, and a CustomScrollView does
+      // not consume that padding by itself. So a page that scrolls adds its own
+      // spacer: home_page carries
+      // `kCustomerNavClearance + MediaQuery.paddingOf(context).bottom`,
+      // and home_body_golden_test measures the nav rect to prove it clears.
+      extendBody: true,
       body: body,
       // Reserve the pill's real height in the bottom chrome instead of
       // painting it over the page's last content.

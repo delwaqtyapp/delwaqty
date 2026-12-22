@@ -23,6 +23,13 @@ Two halves, and both print their working:
     read back against what is found, so a collision the ledger does not record and a
     collision it records that the tree no longer shows are both findings.
 
+A NOTE ON THE VERSION LABEL. The document's own version number cannot be derived from its content: a file
+saying "Version v245" is internally consistent with itself, and only the counts around it can show that it is
+four cuts old. So the label is not compared with anything it cannot be compared with. What is checked is that
+the blocks descend in number and in date as you read down the file, and that the block's two counts - numbers on
+master, numbers only on refs - are what the tree and section 2 say today. Those counts are what make a stale
+block visible, and they did: v249 still carried v245's 115 and 179.
+
 What it cannot do. It cannot re-derive the production figures - the registry row count and
 the high-water are reads, not derivations, and this checker compares them only for internal
 arithmetic. It also cannot tell whether a sentence MEANS what it says: it checks the numbers
@@ -165,6 +172,20 @@ def parse_counts(text):
         raise Refused('section 10 no longer states the excluding-baseline population')
     stated['no_baseline_files'] = int(m.group(1))
     stated['no_baseline_distinct'] = int(m.group(2))
+    # THE VERSION BLOCK. It is the first thing a lane reads and it was stale for four cuts, so its own two
+    # counts are derived like any other, and its version label must be the highest label in the file - a block
+    # that says v245 while a later block says v249 is a claim about itself that the file contradicts.
+    m = re.search(r'^Version v(\d+)\. Cut (\S+ \S+) EET', text, re.M)
+    if not m:
+        raise Refused('the version block no longer states "Version vN. Cut <date> EET"')
+    stated['version'] = int(m.group(1))
+    stated['version_cut'] = m.group(2)
+    stated['max_version'] = max(int(x) for x in re.findall(r'^Version v(\d+)\.', text, re.M))
+    m = re.search(r'\*\*(?:The split is )?(\d+) numbers on master and (\d+) only on refs\*\*', text)
+    if not m:
+        raise Refused('the version block no longer states the split between master and refs')
+    stated['block_master'] = int(m.group(1))
+    stated['block_refs'] = int(m.group(2))
     m = re.search(r'object-presence scan read\s+\*\*(\d+)\*\*\s+files', text)
     if not m:
         raise Refused('section 10 no longer states the scan population')
@@ -195,6 +216,9 @@ def compare(text, stated, facts):
     missing = sorted({int(n) for n in rows1} - facts['numbers'])
     if missing:
         findings.append('section 1 lists %s, which is not in the tree at all' % missing)
+    check('version block: numbers on master', stated['block_master'], len(facts['numbers_above_floor']),
+          "the tree's distinct numbers at or above 1002")
+    check('version block: numbers only on refs', stated['block_refs'], len(rows2), 'rows in section 2')
     check('section 2 heading vs its rows', stated['sec2'], len(rows2), 'rows in section 2')
     on_master = sorted({int(n) for n in rows2} & facts['numbers'])
     if on_master:
@@ -317,6 +341,181 @@ def collisions(root, ref, ledger_text):
             'unrecorded': sorted(found - recorded), 'absent': sorted(asserted - found)}
 
 
+# Every regex that states a figure this checker derives. A BOLD figure that no pattern covers is a finding:
+# bold is how this document marks a number it wants read, so a bold number nothing derives is a claim with no
+# source - and the version block and the "above the mark" sentence both hid there for four cuts.
+KNOWN_PATTERNS = [
+    r'^## 1\. LANDED on master \(\d+ numbers at or above 1002\)',
+    r'^## 2\. CLAIMED on pushed refs, not on master \(\d+ numbers\)',
+    r'^## 9\. RETIRED ROWS - asserted, then withdrawn \(\d+\)',
+    r'\*\*\d+ migrations in the tree above production',
+    r'\*\*\d+\s+of the\s+\d+\s+pushed-ref claims',
+    r'\*\*(?:The split is )?\d+ numbers on master and \d+ only on refs\*\*',
+    r'\*\*\d+\*\*\s+numbers at or above 1002 exist only on pushed refs',
+    r'\*\*\d+\*\*\s+of them (?:is|are) above',
+    r'remaining\s+\*\*\d+\*\*\s+are at or below it',
+    r'\*\*\d+\s*-\s*\d+\s*=\s*\d+\s*=\s*\d+\s*-\s*\d+\*\*',
+    r'holds\s+\*\*\d+\*\*\s+`\.sql` files',
+    r'\*\*\d+\*\* of them carry a number at or below \d+ across',
+    r'\*\*\d+\s+files over\s+\d+\s+distinct numbers\*\*',
+    r'object-presence scan read\s+\*\*\d+\*\*\s+files',
+    r'^Version v\d+\. Cut \S+ \S+ EET',
+    r'above the mark today as claims?',
+    r'^\*\*\d+\*\* - ',
+    r'^- \*\*\d+\*\* ',
+    r'Registry rows with no tree file: \*\*\d+\*\*',
+    r'\*\*THE DERIVED FIGURE THAT REPLACES 55 AND 56\.\*\*',
+    r'The total, printed once so that a reader does not have to add three sections',
+    r'\*\*Total: \d+ distinct numbers across \d+ lane families - \d+ lane-number pairs\*\*',
+    r"production's own registry high-water - \d+ rows",
+    r'\d+ tree files at or below \d+ with no registry row',
+    r'at or below 1406 and the highest of them',
+    r'object-presence pass \(\d+ numbers\)',
+    r'the count of distinct numbers the lane holds at or below 1406',
+]
+
+# Figures this checker cannot re-derive because they are READS - a production query, or a sum a person
+# made once. Each is printed by every run with its reason, so an exemption is never invisible.
+EXEMPT = (
+    ('Both figures are re-derived by the two commands below',
+     'methodology: the figures it names are inside a code span and are derived by the checks above'),
+    ('**A figure on this line changes on every merge',
+     'methodology: it says the line is measured, and states no figure of its own'),
+    ('Both are claims in section 2 now; the numbers did not change',
+     'narrative about an earlier cut; states no figure'),
+    ('The edit did change the body the chain installs',
+     'narrative about 749; the figures it names are 749 and a pin, both checked elsewhere'),
+    ('The same lane that holds 1267 holds this one',
+     'narrative: names two section-5 entries the collision check already covers'),
+    ("Main's holding order of 21:57", 'narrative: quotes a ruling and the numbers it named at the time'),
+    ('- Production is read here exactly where a line says so',
+     'methodology: describes where production reads are dated'),
+    ('A NUMBER IS SPENT BY WHOEVER LANDS FIRST', 'narrative: quotes the allocation rule of 2026-12-20'),
+    ('They are section 2 rows now, each marked with the number master carries',
+     'narrative: describes the thirteen rows, which are counted by section 2 itself'),
+    ('906 is pinned here rather than in the table above',
+     'a production read: the 2026-12-06 population, not a figure this checker can derive'),
+    ('**THE POPULATION.** The 43 numbers a 2026-12-06 production read found',
+     'a production read of 2026-12-06, and the 40 below it is the same read minus the three named'),
+    ('Every figure in this table and under it is re-derived',
+     'methodology: states that the table is derived, and every figure in it is compared above'),
+    ('The family is the first path segment of the ref',
+     'methodology: states the grouping rule the lane view is derived by'),
+    ('- **851** `851_wallet_accounting.sql`', 'a production registry read: no row for 851 on production'),
+    ('- **906** `906_references_trigger_client_surface.sql`', 'a production registry read: no row for 906'),
+    ('- **1236** `1236_references_trigger_client_surface.sql`', 'a production registry read: no row for 1236'),
+    ('**THE THREE NUMBERS THAT PARAGRAPH NAMES: 851, 906 AND 1236.**', 'names the three the reads found'),
+)
+
+HISTORY = (
+    ("v238 printed 41 as the count at or above 1291",
+     "a past cut's figure, kept in the parity paragraph as history; 1291 is not the anchor any more"),
+    ('still read "Version v245" and "115 numbers on master and 179 only on refs"',
+     "this cut's own account of the stale block it replaces - the figures quoted are the old ones, on purpose"),
+)
+
+
+def version_blocks_ordered(text):
+    """Every "Version vN. Cut <date>" must descend in N and in date as you read down the file."""
+    blocks = re.findall(r'^Version v(\d+)\. Cut (\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) EET', text, re.M)
+    findings = []
+    for i in range(1, len(blocks)):
+        prev, cur = blocks[i - 1], blocks[i]
+        if int(cur[0]) >= int(prev[0]):
+            findings.append('VERSION_ORDER: the block for v%s sits under the block for v%s - a newer cut above '
+                            'an older one, or a duplicate label' % (cur[0], prev[0]))
+        if tuple(cur[1:]) > tuple(prev[1:]):
+            findings.append('VERSION_ORDER: the block for v%s is dated later than the block above it (v%s)'
+                            % (cur[0], prev[0]))
+    return findings
+
+
+def live_region(text):
+    """Everything except the changelog under the current version block."""
+    first = re.search(r'^Version v\d+\.', text, re.M)
+    if not first:
+        raise Refused('no version block, so the live part of the document cannot be told from its history')
+    rest = text[first.start():]
+    second = re.search(r'^Version v\d+\.', rest[1:], re.M)
+    if not second:
+        return text
+    tail = rest[second.start() + 1:]
+    h = tail.find('## ')
+    return text[:first.start()] + rest[:second.start() + 1] + (tail[h:] if h >= 0 else '')
+
+
+def sentences(text):
+    """Sentence-ish units: split on sentence punctuation, and on a line break before a heading, a bold run,
+    a table row or a list item - markdown carries its own boundaries and ignoring them glues paragraphs."""
+    text = re.sub(r'\n(?=#|\*\*|\||- |\d+\. )', '\n@@\n', text)
+    out = []
+    for chunk in re.split(r'\n@@\n', text):
+        for raw in re.split(r'(?<=[.!?])\s+', chunk):
+            one = ' '.join(raw.split())
+            if one:
+                out.append(one)
+    return out
+
+
+def unchecked(text):
+    live = live_region(text)
+    bold_unknown, claim_unknown, other = [], [], []
+    for sentence in sentences(live):
+        if not re.search(r'\d', sentence):
+            continue
+        covered = any(re.search(pat, sentence, re.M) for pat in KNOWN_PATTERNS)
+        # A table row's numbers are covered by the row counts, and a section heading by its own pattern:
+        # neither is a prose claim, and treating them as one buries the prose that is.
+        if sentence.startswith('|') or re.match(r'^(LANDED|CLAIMED|RETIRED|\d+\. )', sentence):
+            continue
+        if re.search(r'\*\*\d+\*\*', sentence) and not covered:
+            bold_unknown.append(sentence)
+        elif re.search(r'\b\d+\b[^.]{0,40}\b(numbers|rows|files|migrations|claims|bodies)\b', sentence) and not covered:
+            claim_unknown.append(sentence)
+        elif not covered:
+            other.append(sentence)
+    return bold_unknown, claim_unknown, other
+
+
+def above_mark_claim(text):
+    m = re.search(r'([\d][\d,\s and]*)\s*sits?\s+above the mark', text)
+    if not m:
+        return None
+    return sorted({int(x) for x in re.findall(r'\d+', m.group(1))})
+
+
+
+
+def row_refs(text):
+    """(number, refs cell) for every row of section 2."""
+    start = text.index('## 2. CLAIMED on pushed refs, not on master')
+    end = text.index('## 3. ', start)
+    out = []
+    for line in text[start:end].split('\n'):
+        m = re.match(r'^\| (\d+) \| ([^|]+) \| ([^|]+) \|', line)
+        if m:
+            out.append((m.group(1), m.group(3).strip()))
+    return out
+
+
+def lane_view(text):
+    """The lane table's rows and its three totals, or (None, None)."""
+    i = text.find('| lane family |')
+    if i < 0:
+        return None, None
+    j = text.find('\n\n', i)
+    block = text[i:j if j > 0 else len(text)]
+    rows = []
+    for line in block.split('\n'):
+        m = re.match(r'^\| `([^`]+)` \| (\d+) \| (\d+) \|$', line)
+        if m:
+            rows.append((m.group(1), int(m.group(2)), int(m.group(3))))
+    m = re.search(r'\*{0,2}Total: (\d+) distinct numbers across (\d+) lane families - '
+                  r'(\d+) lane-number pairs', text)
+    if not m:
+        return None, None
+    return rows, (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
 def self_test():
     failures = []
     facts = {'files': 10, 'numbers_above_floor': [1002, 1003, 1004], 'above_high_water': [1407],
@@ -325,6 +524,9 @@ def self_test():
              'basenames': set(), 'numbers': {1002, 1003, 1004, 1407}}
 
     good = """# T
+Version v250. Cut 2026-12-22 13:45 EET by the keeper. Supersedes v249.
+**The split is 3 numbers on master and 1 only on refs**.
+
 ## 1. LANDED on master (3 numbers at or above 1002)
 
 | # | file on origin/master | state |
@@ -458,6 +660,109 @@ def main():
         print('check_ledger: %-58s stated %-6s derived %-6s %s' %
               (name, was, now, 'ok' if ok else 'MISMATCH'))
         print('check_ledger:     command: %s' % command)
+    findings.extend(version_blocks_ordered(text))
+    rows2 = section_rows(text, r'^## 2\.', r'^## ')
+
+    # THE "ABOVE THE MARK" SENTENCE. It named one number for four cuts while the table beside it named two,
+    # and nothing compared the sentence with the table. It is derivable: the section-2 rows above the mark.
+    above_stated = above_mark_claim(text)
+    if above_stated is not None:
+        above_derived = sorted(int(n) for n in rows2 if int(n) > facts['high_water'])
+        print('check_ledger: %-58s stated %-6s derived %-6s %s'
+              % ('THE LINE: the numbers named above the mark', above_stated, above_derived,
+                 'ok' if above_stated == above_derived else 'MISMATCH'))
+        print('check_ledger:     command: section 2 rows whose number is above the high-water')
+        if above_stated != above_derived:
+            findings.append('THE LINE: the numbers named above the mark: the ledger states %s, the tree '
+                            'gives %s' % (above_stated, above_derived))
+    else:
+        raise Refused('the sentence naming what sits above the mark is gone, so this check cannot answer')
+
+    # EVERY BOLD FIGURE, and every sentence that states a count beside a count word. Bold is how this file
+    # marks a number it wants read, so a bold number nothing derives is a claim with no source.
+    # THE LANE VIEW. Every figure in it comes from section 2's rows, so every figure is re-derived here:
+    # the per-family counts, the highest per family, and the three totals. It said 180 across 32 families and
+    # 206 pairs for several cuts after section 2 moved past it, which is what a hand-built table does.
+    lane_rows, lane_totals = lane_view(text)
+    if lane_rows is None:
+        sys.stderr.write('check_ledger: REFUSED: the lane view table or its totals are gone, so this check '
+                         'cannot answer\n')
+        return 2
+    fams = {}
+    pairs = 0
+    below = [(int(n), refs) for n, refs in row_refs(text) if int(n) <= facts['high_water']]
+    for num, refs in below:
+        families = set()
+        for ref in re.split(r'<br>', refs):
+            ref = ref.strip().strip('`')
+            if ref:
+                families.add(ref.split('/')[0].strip())
+        for f in families:
+            fams.setdefault(f, set()).add(num)
+            pairs += 1
+    derived_rows = sorted(((f, len(ns), max(ns)) for f, ns in fams.items()), key=lambda r: (-r[1], r[0]))
+    if lane_rows != derived_rows:
+        only_doc = [r for r in lane_rows if r not in derived_rows]
+        only_tree = [r for r in derived_rows if r not in lane_rows]
+        findings.append('LANE_VIEW: the table disagrees with section 2 - rows only in the document %s; rows '
+                        'only in the tree %s' % (only_doc[:4], only_tree[:4]))
+    else:
+        print('check_ledger: %-58s stated %-6s derived %-6s ok' % ('LANE_VIEW: per-family counts and maxima',
+              len(lane_rows), len(derived_rows)))
+    distinct = len({n for n, _ in below})
+    stated_total, stated_fams, stated_pairs = lane_totals
+    print('check_ledger: %-58s stated %-6s derived %-6s %s'
+          % ('LANE_VIEW: distinct numbers at or below the mark', stated_total, distinct,
+             'ok' if stated_total == distinct else 'MISMATCH'))
+    print('check_ledger: %-58s stated %-6s derived %-6s %s'
+          % ('LANE_VIEW: lane families', stated_fams, len(fams),
+             'ok' if stated_fams == len(fams) else 'MISMATCH'))
+    print('check_ledger: %-58s stated %-6s derived %-6s %s'
+          % ('LANE_VIEW: lane-number pairs', stated_pairs, pairs,
+             'ok' if stated_pairs == pairs else 'MISMATCH'))
+    for name, was, now in (('distinct numbers', stated_total, distinct), ('lane families', stated_fams, len(fams)),
+                           ('lane-number pairs', stated_pairs, pairs)):
+        if was != now:
+            findings.append('LANE_VIEW: %s - the document states %s, section 2 gives %s' % (name, was, now))
+    # SECTION 10'S HEADING COUNT is the number of rows in its own table.
+    m10 = re.search(r'object-presence pass \((\d+) numbers\)', text)
+    if not m10:
+        raise Refused('section 10 no longer states its population in its heading')
+    i10 = text.index('## 10.')
+    t10 = text[i10:]
+    rows10 = [l for l in t10.split('\n') if re.match(r'^\| \d+ \| `', l)]
+    print('check_ledger: %-58s stated %-6s derived %-6s %s'
+          % ('section 10: rows in its own table', int(m10.group(1)), len(rows10),
+             'ok' if int(m10.group(1)) == len(rows10) else 'MISMATCH'))
+    if int(m10.group(1)) != len(rows10):
+        findings.append('section 10 heading says %s numbers and its table has %d rows'
+                        % (m10.group(1), len(rows10)))
+    # SECTION 5'S OWN ENTRIES. Every number it names in bold is a collision the refs show, so it is
+    # derivable: a bold entry for a number no ref collides on is a row about nothing.
+    sec5 = text[text.index('## 5.'):] if '## 5.' in text else ''
+    for n in sorted({m for m in re.findall(r'^\*\*(\d+)\*\* - ', sec5, re.M)}, key=int):
+        if n not in coll['found']:
+            findings.append('SECTION5_UNBACKED: section 5 names %s in bold and no fetchable ref collides there'
+                            % n)
+    bold_unknown, claim_unknown, other = unchecked(text)
+    for sentence in bold_unknown:
+        if any(marker in sentence for marker, _ in HISTORY):
+            continue
+        if any(marker in sentence for marker, _ in EXEMPT):
+            continue
+        findings.append('UNCHECKED_BOLD: a bold figure nothing derives: %r' % (sentence[:160],))
+    for sentence in claim_unknown:
+        if any(marker in sentence for marker, _ in HISTORY):
+            continue
+        if any(marker in sentence for marker, _ in EXEMPT):
+            continue
+        findings.append('UNCHECKED_CLAIM: a sentence states a count and nothing derives it: %r'
+                        % (sentence[:160],))
+    print('check_ledger: sentences: %d with a bold figure unchecked, %d with a count unchecked, '
+          '%d other digit sentences (information only), %d history and %d read exemptions in force'
+          % (len(bold_unknown), len(claim_unknown), len(other), len(HISTORY), len(EXEMPT)))
+    for marker, why in EXEMPT:
+        print('check_ledger: exempt (a read, not a derivation): %r - %s' % (marker[:70], why))
     for n in coll['unrecorded']:
         findings.append('COLLISION_UNRECORDED: the tree shows a collision at %s and section 5 does '
                         'not record it' % n)

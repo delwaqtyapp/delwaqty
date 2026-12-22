@@ -77,12 +77,21 @@ Irregular times mean hand-run. A hand-run copy is not a backup, it is a habit.
 ## Why the repository could not tell anyone
 
 - **No workflow, cron entry or `pg_cron` job runs a scheduled dump, and the tree carries two
-  executable `pg_dump` invocations, not one.** Taking "invocation" to mean a command that
-  runs `pg_dump` rather than any mention of the name: `supabase/harness/1264_rollback_proof.sh:62`
-  and `.github/workflows/nightly-pg-dump.yml:319`. A plain `grep -rn pg_dump` finds 22 lines
-  in 6 files, most of them prose about dumps; the earlier version of this bullet said "the
-  only invocation in the tree" while the next bullet named the workflow's dump, which is two
-  answers to one question eight lines apart. The harness one is a schema-only dump of
+  commands a workflow or a script runs that execute `pg_dump`, not one.** Command here means
+  something that would execute `pg_dump`, as against a mention of the name:
+  `supabase/harness/1264_rollback_proof.sh:62` and `.github/workflows/nightly-pg-dump.yml:319`.
+  A third command exists that neither a workflow nor a script runs - a person runs it from the
+  comment at `supabase/migrations/435_pharmacy_purge.sql:57`, a documented pre-flight added
+  2026-11-24 - and it is that migration's comment rather than anything on a schedule.
+  Everything else is prose about dumps. The counts are given with the command that produces
+  them and are counted outside this document: `grep -rn pg_dump . --exclude-dir=.git
+  --exclude=backup-coverage-finding.md | wc -l` returns 18, and `grep -rl` over the same
+  arguments returns 5 files; the tree carries the name in 6 files once this one is counted.
+  A total including this document is deliberately not printed, because this bullet names the
+  command it is counting with, so a total would change whenever the sentence changed - which
+  is what the earlier version of this bullet did: it said "the only invocation in the tree"
+  while the next bullet named the workflow's dump, two answers to one question eight lines
+  apart, and quoted 22, the count at master before this edit existed. The harness command is a schema-only dump of
   `public`, taken twice against the same database and diffed byte for byte to prove a rollback
   left the schema unchanged: it writes no archive, keeps nothing and restores nothing, so it is
   a proof step in a harness rather than a backup. The workflow one is the archive this
@@ -90,10 +99,9 @@ Irregular times mean hand-run. A hand-run copy is not a backup, it is a habit.
   `grep -rn 'pg_dump' --include='*.yml' .github/workflows/ | grep -v nightly-pg-dump.yml`,
   which returns nothing: no workflow, no cron entry and no `pg_cron` job invokes it. The
   first version of this paragraph claimed a plain `grep -rn pg_dump` returned zero hits
-  anywhere, and that was false when it was written - `supabase/migrations/435_pharmacy_purge.sql:57`
-  carries a `pg_dump` invocation in a documented pre-flight step, added 2026-11-24, and it is a
-  migration's comment rather than anything that runs on a schedule. The narrower claim is the
-  one that was meant and the one that holds.
+  anywhere, and that was false when it was written: `supabase/migrations/435_pharmacy_purge.sql:57`
+  carries the hand-run command described above. The narrower claim is the one that was meant
+  and the one that holds.
 - **`db-backups` and `UNRESTORABLE` appear in no migration, script or application file.** They
   appear now in two workflows - the absence alarm that reads the bucket and the dump that writes
   it - both of which postdate this finding; when it was written they appeared nowhere.

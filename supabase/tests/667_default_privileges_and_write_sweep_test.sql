@@ -140,10 +140,19 @@ BEGIN
      OR has_sequence_privilege('anon','public._667_probe_seq','UPDATE') THEN
     RAISE EXCEPTION '667 B: a new sequence must not grant anon anything';
   END IF;
-  IF NOT (has_sequence_privilege('authenticated','public._667_probe_seq','USAGE')
-          AND has_sequence_privilege('authenticated','public._667_probe_seq','SELECT')
-          AND has_sequence_privilege('authenticated','public._667_probe_seq','UPDATE')) THEN
-    RAISE EXCEPTION '667 B: a new sequence must grant authenticated rwU';
+  IF NOT has_sequence_privilege('authenticated','public._667_probe_seq','USAGE') THEN
+    RAISE EXCEPTION '667 B: a new sequence must still grant authenticated USAGE';
+  END IF;
+  -- 1410 revoked the SELECT and UPDATE that the default privileges used to hand
+  -- a new sequence to authenticated. USAGE stays, because a role that cannot
+  -- nextval a sequence cannot use a serial column at all; SELECT and UPDATE on
+  -- the sequence object are the two that let a client read or rewrite the
+  -- counter, and those are the two 1410 took away. This pin therefore moved
+  -- with 1410 rather than being relaxed: the same three privileges are still
+  -- named here, two of them now asserted absent.
+  IF has_sequence_privilege('authenticated','public._667_probe_seq','SELECT')
+     OR has_sequence_privilege('authenticated','public._667_probe_seq','UPDATE') THEN
+    RAISE EXCEPTION '667 B: 1410 revoked SELECT and UPDATE on a new sequence from authenticated';
   END IF;
 
   -- A new function still carries the built-in PUBLIC EXECUTE: ALTER DEFAULT

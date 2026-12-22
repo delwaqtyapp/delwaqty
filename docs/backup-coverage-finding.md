@@ -76,7 +76,11 @@ Irregular times mean hand-run. A hand-run copy is not a backup, it is a habit.
 
 ## Why the repository could not tell anyone
 
-- **Nothing schedules a dump and no script in the tree runs one.** The command is
+- **No workflow, cron entry or `pg_cron` job runs a dump. The only `pg_dump` invocation in the
+  tree is `supabase/harness/1264_rollback_proof.sh:62`.** That one is a schema-only dump of
+  `public`, taken twice against the same database and diffed byte for byte to prove a rollback
+  left the schema unchanged: it writes no archive, keeps nothing and restores nothing, so it is
+  a proof step in a harness rather than a backup. The command for the scheduled question is
   `grep -rn 'pg_dump' --include='*.yml' .github/workflows/ | grep -v nightly-pg-dump.yml`,
   which returns nothing: no workflow, no cron entry and no `pg_cron` job invokes it. The
   first version of this paragraph claimed a plain `grep -rn pg_dump` returned zero hits

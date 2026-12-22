@@ -73,6 +73,7 @@ String supplyReceiptsClock(DateTime at, {DateTime? now}) {
 /// Deliberate receipt exception: grouped thousands help at-a-glance reading.
 /// Whether grouping belongs in formatMoney stays open pending a 320dp review.
 String supplyReceiptsMoney(num v) => NumberFormat('#,##0.00', 'en').format(v);
+
 /// The currency a figure is written in: the row's own when the server named
 /// one, the app's symbol for the app's own currency, and the bare code
 /// otherwise. A USD row printed with ج.م is a wrong number wearing the right

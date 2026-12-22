@@ -105,74 +105,72 @@ class _TestDeliveryProofApi implements DeliveryProofApi {
   }) async {}
 }
 
-DeliveryOrder _order({
-  String status = 'accepted',
-  double fare = 87.5,
-}) => DeliveryOrder(
-  id: _rideId,
-  serviceType: 'delivery',
-  merchantName: 'مطعم البركة',
-  merchantAddress: '٧ شارع الجيش، العتبة، القاهرة',
-  driverId: _driverId,
-  driverName: 'محمد السيد',
-  pickupLatitude: 30.0489,
-  pickupLongitude: 31.2461,
-  pickupAddress: '٧ شارع الجيش، العتبة، القاهرة',
-  dropoffLatitude: 30.0626,
-  dropoffLongitude: 31.3355,
-  dropoffAddress: '١٢ شارع العقاد، عمارة ٧، الدور الثالث، مدينة نصر، القاهرة',
-  dropoffNotes: 'الجرس مش شغال، كلمني لما توصل',
-  status: status,
-  fare: fare,
-  deliveryFee: 25.0,
-  distance: 6.4,
-  estimatedMinutes: 24,
-  itemsSummary: '٢ برجر لحم، ١ بطاطس كبير، ٢ كولا',
-  recipientName: 'أحمد سمير',
-  recipientPhone: '+201000000002',
-  createdAt: DateTime(2026, 12, 10, 9, 30),
-);
+DeliveryOrder _order({String status = 'accepted', double fare = 87.5}) =>
+    DeliveryOrder(
+      id: _rideId,
+      serviceType: 'delivery',
+      merchantName: 'مطعم البركة',
+      merchantAddress: '٧ شارع الجيش، العتبة، القاهرة',
+      driverId: _driverId,
+      driverName: 'محمد السيد',
+      pickupLatitude: 30.0489,
+      pickupLongitude: 31.2461,
+      pickupAddress: '٧ شارع الجيش، العتبة، القاهرة',
+      dropoffLatitude: 30.0626,
+      dropoffLongitude: 31.3355,
+      dropoffAddress:
+          '١٢ شارع العقاد، عمارة ٧، الدور الثالث، مدينة نصر، القاهرة',
+      dropoffNotes: 'الجرس مش شغال، كلمني لما توصل',
+      status: status,
+      fare: fare,
+      deliveryFee: 25.0,
+      distance: 6.4,
+      estimatedMinutes: 24,
+      itemsSummary: '٢ برجر لحم، ١ بطاطس كبير، ٢ كولا',
+      recipientName: 'أحمد سمير',
+      recipientPhone: '+201000000002',
+      createdAt: DateTime(2026, 12, 10, 9, 30),
+    );
 
 List<Override> _overrides({
   String status = 'accepted',
   bool cash = false,
   double fare = 87.5,
   double cashAmount = 187.5,
-}) =>
-    <Override>[
-      authStateProvider.overrideWith(_DriverAuth.new),
-      driverProfileProvider(_userId).overrideWith(
-        (_) async => DriverProfile(
-          id: _driverId,
-          userId: _userId,
-          vehicleType: 'motorcycle',
-          vehiclePlate: 'أ ب ج ١٢٣',
-          status: DriverStatus.onDelivery,
-          rating: 4.8,
-          totalDeliveries: 214,
-          onboardingCompleted: true,
-          verificationStatus: 'approved',
-          createdAt: DateTime(2026, 3, 1),
-        ),
-      ),
-      deliveryOrderByIdProvider(_rideId)
-          .overrideWith((_) async => _order(status: status, fare: fare)),
-      driverLivePositionProvider(_driverId).overrideWith((_) => null),
-      deliveryProofApiProvider.overrideWithValue(_TestDeliveryProofApi()),
-      cashCollectionStateProvider(_rideId).overrideWith(
-        (_) async => cash
-            ? CashCollectionState(
-                rideId: _rideId,
-                orderId: 'order-1',
-                rideStatus: status,
-                paymentMethod: 'cash',
-                paymentStatus: 'pending',
-                collected: false,
-                amount: cashAmount,
-              )
-            : null,
-      ),
-    ];
+}) => <Override>[
+  authStateProvider.overrideWith(_DriverAuth.new),
+  driverProfileProvider(_userId).overrideWith(
+    (_) async => DriverProfile(
+      id: _driverId,
+      userId: _userId,
+      vehicleType: 'motorcycle',
+      vehiclePlate: 'أ ب ج ١٢٣',
+      status: DriverStatus.onDelivery,
+      rating: 4.8,
+      totalDeliveries: 214,
+      onboardingCompleted: true,
+      verificationStatus: 'approved',
+      createdAt: DateTime(2026, 3, 1),
+    ),
+  ),
+  deliveryOrderByIdProvider(_rideId)
+      .overrideWith((_) async => _order(status: status, fare: fare)),
+  driverLivePositionProvider(_driverId).overrideWith((_) => null),
+  deliveryProofApiProvider.overrideWithValue(_TestDeliveryProofApi()),
+  cashCollectionStateProvider(_rideId).overrideWith(
+    (_) async => cash
+        ? CashCollectionState(
+            rideId: _rideId,
+            orderId: 'order-1',
+            rideStatus: status,
+            paymentMethod: 'cash',
+            paymentStatus: 'pending',
+            collected: false,
+            amount: cashAmount,
+          )
+        : null,
+  ),
+];
 
 ({bool found, bool clipped, Rect? rect}) _label(
   WidgetTester tester,

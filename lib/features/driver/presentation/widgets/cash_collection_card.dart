@@ -32,11 +32,7 @@ class CashCollectionCard extends StatelessWidget {
     final cs = theme.colorScheme;
     final amount = state.amount == null
         ? null
-        : formatDriverMoney(
-            l10n,
-            state.amount!,
-            currency: state.currency,
-          );
+        : formatDriverMoney(l10n, state.amount!, currency: state.currency);
 
     return Card(
       key: const ValueKey('cashCollectionCard'),

@@ -469,6 +469,11 @@ def main():
                    if int(re.match(r'\d+', n).group(0)) not in facts['numbers']}
     rows2 = section_rows(text, r'^## 2\.', r'^## ')
     for n in rows2:
+        # A row whose number the tree now carries is already reported by the "IS on the tree" finding above.
+        # Reporting it a second time as unbacked is one defect counted twice, and a checker that does that
+        # trains the reader to skim - which is the opposite of what this one is for.
+        if int(re.match(r'\d+', n).group(0)) in facts['numbers']:
+            continue
         if n not in ref_numbers and int(re.match(r'\d+', n).group(0)) >= FLOOR:
             findings.append('SECTION2_UNBACKED: section 2 lists %s, and no fetchable ref carries a file at '
                             'that number' % n)

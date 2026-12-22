@@ -24,6 +24,10 @@
 -- saying which is which. A migration cannot edit a rollback file, so the edit travels with this PR
 -- rather than inside this SQL: supabase/rollback/1398_refusal_debt_and_reversal_rollback.sql.
 --
+-- ITS TEST. supabase/tests/1417_orders_debt_block_two_session_test.sql stages the writer in both worlds:
+-- before the fix the order goes through while the debt is uncommitted, after it the same order blocks and
+-- is then refused. Written, not yet run - CI is its first reader.
+--
 -- WHAT THIS FILE CHANGES. Two functions, each pinned by md5 and length before it is touched, so a body
 -- that has moved refuses here instead of being patched blind:
 --   1. _orders_refuse_while_indebted takes the users row FOR UPDATE before it reads the debts.

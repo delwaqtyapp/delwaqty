@@ -265,7 +265,7 @@ jobs:
           # appeared" it covers every verdict type, including the ones nobody thought of.
           api_get_checked "issue comments" "$api/issues/$PR_NUMBER/comments?per_page=100" || exit 1
           newest_before=$(printf '%s' "$api_body" | jq -r 'if type == "array" then (.[-1].id // 0) else error end') || { echo "::error::issue comments read was not a list: $api_body"; exit 1; }
-          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --carry-auto 2>&1)
           rc=$?
           printf '%s\n' "$out"
           head="$EVENT_HEAD"
@@ -327,7 +327,7 @@ jobs:
           if [ "$newest_now" != "$newest_before" ]; then
             echo "a verdict comment arrived while the gate ran ($newest_before -> $newest_now); reading the gate once more"
             newest_before="$newest_now"
-            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --carry-auto 2>&1)
             rc=$?
             printf '%s\n' "$out"
             read_verdicts
@@ -445,6 +445,24 @@ jobs:
           fi
           # The 60000 cut is the whole summary's budget, prepends included, not the gate output's:
           # the notes above are added after the cut otherwise and the total drifts past it.
+          # A carried pass must not read like an evaluated one. The gate prints CARRY-FROM when it moved
+          # a verdict to this head; the title says so in one line and the first line of the summary names
+          # the two heads, because the title is where a person reads a check and the summary is where
+          # they stop reading. The flag is asked for here rather than inferred by the script, and a
+          # candidate that fails any part of the proof is dropped by the script and never appears on
+          # this line, so a head without a carry behaves exactly as it did before this existed.
+          carried=""
+          carried_short=""
+          if [ "$want" = success ]; then
+            carried=$(printf '%s' "$out" | sed -n 's/^CARRY-FROM: \([0-9a-f]\{40\}\)$/\1/p' | tail -1)
+          fi
+          if [ -n "$carried" ]; then
+            carried_short=$(printf '%s' "$carried" | cut -c1-12)
+            carry_note=$(printf 'CARRIED: the verdicts at %s judge %s. This head is a merge of %s - first parent, and an ancestor - and every path this pull request touches has the same blob at both heads, so the bytes that were approved are the bytes that would merge. The verdicts are read at %s and judged by the same rules there: a money path still needs two distinct approvals, one of them the security lane.\n\n' "$carried" "$head" "$carried" "$carried")
+            prefix=$(printf '%s\n\n%s' "$carry_note" "$prefix")
+            echo "the verdicts at $carried are carried to $head; the title and the summary say so"
+          fi
+          title="merge gate: $want at $short${carried:+, carried from $carried_short} ($EVENT_NAME)"
           budget=$((60000 - ${#prefix} - 2)); if [ "$budget" -lt 0 ]; then budget=0; fi
           summary=$(printf '%s\n\n%s' "$prefix" "$(printf '%s' "$out" | head -c "$budget")")
           if [ "$want" = waiting ] && [ "$stale_success" = 1 ]; then
@@ -468,7 +486,7 @@ jobs:
             fi
             state=in_progress
           else
-            payload=$(jq -n --arg c "$want" --arg t "$summary" --arg ti "merge gate: $want at $short ($EVENT_NAME)" '{status:"completed", conclusion:$c, output:{title:$ti, summary:$t}}')
+            payload=$(jq -n --arg c "$want" --arg t "$summary" --arg ti "$title" '{status:"completed", conclusion:$c, output:{title:$ti, summary:$t}}')
             state=completed
             concl="$want"
           fi
@@ -733,7 +751,7 @@ jobs:
           }
           api_get_checked "issue comments" "$api/issues/$PR_NUMBER/comments?per_page=100" || exit 1
           newest_before=$(printf '%s' "$api_body" | jq -r 'if type == "array" then (.[-1].id // 0) else error end') || { echo "::error::issue comments read was not a list: $api_body"; exit 1; }
-          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --carry-auto 2>&1)
           rc=$?
           printf '%s\n' "$out"
           head="$EVENT_HEAD"
@@ -761,7 +779,7 @@ jobs:
           if [ "$newest_now" != "$newest_before" ]; then
             echo "a verdict comment arrived while the gate ran ($newest_before -> $newest_now); reading the gate once more"
             newest_before="$newest_now"
-            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --carry-auto 2>&1)
             rc=$?
             printf '%s\n' "$out"
             read_verdicts
@@ -774,7 +792,7 @@ jobs:
           # re-read, then the decision.
           if [ "$rc" != 0 ] && [ "${has:-0}" != "0" ]; then
             echo "the first pass exited $rc but a GO names this head now; reading the gate once more"
-            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --carry-auto 2>&1)
             rc=$?
             printf '%s\n' "$out"
             read_verdicts
@@ -849,6 +867,24 @@ jobs:
               prefix=$(printf '%s\n\n%s' "$code_note" "$placeholder")
             fi
           fi
+          # A carried pass must not read like an evaluated one. The gate prints CARRY-FROM when it moved
+          # a verdict to this head; the title says so in one line and the first line of the summary names
+          # the two heads, because the title is where a person reads a check and the summary is where
+          # they stop reading. The flag is asked for here rather than inferred by the script, and a
+          # candidate that fails any part of the proof is dropped by the script and never appears on
+          # this line, so a head without a carry behaves exactly as it did before this existed.
+          carried=""
+          carried_short=""
+          if [ "$want" = success ]; then
+            carried=$(printf '%s' "$out" | sed -n 's/^CARRY-FROM: \([0-9a-f]\{40\}\)$/\1/p' | tail -1)
+          fi
+          if [ -n "$carried" ]; then
+            carried_short=$(printf '%s' "$carried" | cut -c1-12)
+            carry_note=$(printf 'CARRIED: the verdicts at %s judge %s. This head is a merge of %s - first parent, and an ancestor - and every path this pull request touches has the same blob at both heads, so the bytes that were approved are the bytes that would merge. The verdicts are read at %s and judged by the same rules there: a money path still needs two distinct approvals, one of them the security lane.\n\n' "$carried" "$head" "$carried" "$carried")
+            prefix=$(printf '%s\n\n%s' "$carry_note" "$prefix")
+            echo "the verdicts at $carried are carried to $head; the title and the summary say so"
+          fi
+          title="merge gate: $want at $short${carried:+, carried from $carried_short} ($EVENT_NAME)"
           budget=$((60000 - ${#prefix} - 2)); if [ "$budget" -lt 0 ]; then budget=0; fi
           summary=$(printf '%s\n\n%s' "$prefix" "$(printf '%s' "$out" | head -c "$budget")")
           if [ "$want" = waiting ]; then
@@ -859,7 +895,7 @@ jobs:
             fi
             state=in_progress
           else
-            payload=$(jq -n --arg c "$want" --arg t "$summary" --arg ti "merge gate: $want at $short ($EVENT_NAME)" '{status:"completed", conclusion:$c, output:{title:$ti, summary:$t}}')
+            payload=$(jq -n --arg c "$want" --arg t "$summary" --arg ti "$title" '{status:"completed", conclusion:$c, output:{title:$ti, summary:$t}}')
             state=completed
             concl="$want"
           fi

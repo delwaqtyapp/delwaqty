@@ -26,6 +26,12 @@
 # workflow_dispatch, not on a check run completing. A required context that goes red after the gate
 # ran does not reopen the judgement it already published.
 #
+# WHO ASKS FOR A CARRY. This file does not infer one: --carry-from names the head, and the merge gate
+# workflow now passes --carry-auto, which nominates the newest GO's head and then runs every rule
+# above unchanged. A nomination that fails one is dropped with the reason printed and the head is
+# judged at its own sha, so the automatic path can only restore the exact-head reading, never relax
+# it. Until this landed the flag existed and nothing passed it, so every merge-up cost a fresh read.
+#
 # The gate runs from a checkout of the BASE branch, never from the pull request's own head: a PR
 # that can edit the thing that judges it is not gated.
 #
@@ -105,7 +111,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+MUTANT_NAMES="baseline_ignored baseline_missing_ok carry_ancestor_always carry_changed_blind composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -1762,6 +1768,19 @@ PRODUCED BY: |" 2)" \
   anchor_case "zaf a registry path taken from the environment is refused" 1 "$GW" "$tmp/script_env.sh"
   sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"
   anchor_case "zag a registry read from outside the script's own directory is refused" 1 "$GW" "$tmp/script_rel.sh"
+  # The wiring, asserted against the workflow file itself. A carry the workflow never asks for is the
+  # dead code this change exists to remove, and a carried pass that reads like an evaluated one is the
+  # failure it must not create, so both halves are grepped rather than left to a reviewer's eye.
+  if grep -q -- '--carry-auto' "$GW"; then
+    pass=$((pass+1)); echo "PASS  zcw1 the gate asks for a carry instead of waiting for a person to pass one"
+  else
+    failn=$((failn+1)); echo "FAIL  zcw1 the workflow never passes --carry-auto, so a merge-up is never carried"
+  fi
+  if grep -q 'carried from' "$GW"; then
+    pass=$((pass+1)); echo "PASS  zcw2 a carried pass names the head it was carried from, in the check title"
+  else
+    failn=$((failn+1)); echo "FAIL  zcw2 nothing in the workflow tells a carried pass from an evaluated one"
+  fi
 
   # The required contexts are read from tool/required_contexts_baseline.txt rather than restated
   # here. zctx1, zctx3 and zctx4 are about the reader and each writes its own baseline file, so they
@@ -1825,6 +1844,37 @@ PRODUCED BY: |" 2)" \
   run_case "carry5 a money path carried with one approval is refused" 2 "$tmp/carry_money.json" "code reviewer" "" "$tmp/carry_code.json" "" "needs two distinct APPROVED BY"
   run_case "carry6 a merge-up with the same blobs and a GO is carried, and says so" 0 "$tmp/carry_ok.json" "code reviewer" "" "$tmp/carry_code.json" "" "CARRY:"
   run_case "carry7 a money path carried with both approvals passes" 0 "$tmp/carry_money.json" "code reviewer" "" "$tmp/carry_both.json" "" "CARRY:"
+  # The automatic carry. carry1-carry7 prove the proof; these prove the half that was missing, which is
+  # the caller: which head is nominated, and whether the proof is applied to that nomination or
+  # bypassed. carry8 and carry9 test the nomination on comments alone; carry10-carry12 run the same
+  # proof the explicit path runs, through auto_carry_verdict(), so a nomination that fails is dropped
+  # rather than carried. carry10 is the case the carry_changed_blind mutant reddens.
+  local cand
+  cand=$(carry_candidate "$tmp/carry_code.json" "$head")
+  if [ "$cand" = "$car" ]; then
+    pass=$((pass+1)); echo "PASS  carry8 the newest GO names the head to carry from"
+  else
+    failn=$((failn+1)); echo "FAIL  carry8 carry_candidate gave '$cand' and wanted '$car'"
+  fi
+  cand=$(carry_candidate "$tmp/carry_head_only.json" "$head")
+  if [ -z "$cand" ]; then
+    pass=$((pass+1)); echo "PASS  carry9 a GO that names the head being judged is not a candidate"
+  else
+    failn=$((failn+1)); echo "FAIL  carry9 carry_candidate gave '$cand' for a GO naming the head itself"
+  fi
+  auto_case() { # name want dir wanttext
+    local name=$1 want=$2 d=$3 wanttext=$4 ad out got ok=1
+    ad=$(mktemp -d); cp "$d" "$ad/pr.json"; cp "$tmp/carry_code.json" "$ad/comments.json"
+    out=$(auto_carry_verdict "$ad" "$head" 2>&1); got=$?
+    [ "$got" = "$want" ] || ok=0
+    if [ -n "$wanttext" ] && ! grep -qF -- "$wanttext" <<<"$out"; then ok=0; fi
+    if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)"; else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want${wanttext:+, containing: $wanttext})"; fi
+    printf '%s\n' "$out" | sed 's/^/      /'
+    rm -rf "$ad"
+  }
+  auto_case "carry10 a merge-up that moved a path this PR touches is not carried" 1 "$tmp/carry_moved.json" "differ between"
+  auto_case "carry11 a carry head that is not an ancestor is not carried" 1 "$tmp/carry_anc.json" "is not an ancestor"
+  auto_case "carry12 a merge-up that passes the proof is carried" 0 "$tmp/carry_ok.json" ""
   # zctx8: the startup path. A baseline that cannot be read at startup must refuse the whole run
   # rather than continue with an empty required list. This is a real invocation of the script in a
   # directory with no baseline in it - the only way to reach the startup fallback, which until now had
@@ -2285,6 +2335,35 @@ gos_at_head() {
       | select(names_head($head)) ] | length' "$1" 2>/dev/null || echo 0
 }
 
+# carry_candidate <comments.json> <head> -> the newest GO's HEAD value, when it names another head.
+#
+# The gate could always carry a verdict across a merge-up, but only when a person passed
+# --carry-from, so every merge-up cost a fresh read of the diff. This is that caller's other half: it
+# nominates the head to carry from and decides nothing. Every rule is still carry_refusal's - the
+# candidate must be an ancestor, the first parent of this head, carry a GO of its own, and every path
+# this pull request touches must have the same blob at both heads - and a candidate that fails one is
+# dropped by live() with the reason printed, which restores the exact-head reading. A nomination
+# cannot weaken a refusal, because dropping it is the strictest reading the gate has.
+carry_candidate() {
+  jq -r --arg head "$2" '
+    [ .[]
+      | select(.body|test("(?m)^VERDICT:\\s*GO"))
+      | { at: (.at // 0),
+          h: ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "") | gsub("[`*\\s]"; "") | ascii_downcase) }
+      | select(.h|test("^[0-9a-f]{7,40}$"))
+      | select(.h != $head) ]
+    | sort_by(.at) | last | .h // empty' "$1" 2>/dev/null || true
+}
+
+# auto_carry_verdict <dir> <head> -> 0 when the carry in pr.json holds, 1 when it must be dropped,
+# with the reason printed for the drop. The proof is carry_refusal's, unchanged: this only names the
+# two directions so the same call can be tested without an API.
+auto_carry_verdict() {
+  local dir=$1 head=$2 why
+  if why=$(carry_refusal "$dir" "$head"); then printf '%s\n' "$why"; return 1; fi
+  return 0
+}
+
 # --- one entry point for "who approved this head" ------------------------------
 # live() and the self-test's run_case() both call this function, and neither calls gate() directly.
 # That is the property the removed pre-check broke. live() used to decide, before gate() was ever
@@ -2365,7 +2444,9 @@ carry_refusal() {
   jq -r '(.carry.changed // [])[]?' "$c" 2>/dev/null | sort -u > "$dir/carry_changed.txt"
   jq -r '(.files // [])[]?' "$c" 2>/dev/null | sort -u > "$dir/carry_files.txt"
   moved=$(comm -12 "$dir/carry_changed.txt" "$dir/carry_files.txt")
-  if [ -n "$moved" ]; then
+  # The mutant that proves this test bites: with it on, a merge-up that moved a path this pull
+  # request touches is carried anyway, so carry2 and carry10 must both go red.
+  if [ "$MUTANT" != "carry_changed_blind" ] && [ -n "$moved" ]; then
     echo "REFUSED: these paths this pull request touches differ between $csha and $head, so the verdicts at $csha did not read what would merge:"
     printf '%s\n' "$moved" | sed 's/^/  /'
     return 0
@@ -2460,7 +2541,7 @@ carry_evidence() {
 }
 
 live() {
-  local n=$1 repo=$2 carry_from=${3:-} dir; dir=$(mktemp -d)
+  local n=$1 repo=$2 carry_from=${3:-} auto_carry=${4:-0} cand why dir; dir=$(mktemp -d)
   : "${TOKEN:?live mode needs GITHUB_TOKEN (or TOKEN)}"
   local api="https://api.github.com/repos/$repo"
   local pr; pr=$(api "$api/pulls/$n")
@@ -2536,6 +2617,37 @@ live() {
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), up:((.updated_at // .created_at)|fromdateiso8601), id:(.id // 0)} ]' \
     > "$dir/comments.json"
+
+  # An automatic carry: --carry-auto asks the gate to find the head to carry from rather than being
+  # told it, which is what makes a merge-up cost no fresh read. It runs after the comments are read,
+  # because the candidate is a comment, and before the verdict decision, because that decision is made
+  # at the head the verdicts are read at. A candidate that fails any part of the proof is dropped here
+  # with the reason printed, and the head is then judged exactly as it is judged without the flag.
+  if [ "$auto_carry" = 1 ] && [ -z "$carry_from" ]; then
+    cand=$(carry_candidate "$dir/comments.json" "$head")
+    case "$cand" in
+      ""|*[!0-9a-f]*) cand='' ;;
+    esac
+    if [ -n "$cand" ] && [ "${#cand}" -lt 40 ]; then
+      # A verdict that names a short sha names a commit; the API is what turns one into the other, and
+      # a short sha that does not resolve is not a candidate.
+      cand=$(api "$api/commits/$cand" 2>/dev/null | jq -r '.sha // empty' 2>/dev/null)
+      case "$cand" in
+        ""|*[!0-9a-f]*) cand='' ;;
+      esac
+    fi
+    if [ -n "$cand" ]; then
+      carry_json=$(carry_evidence "$api" "$head" "$cand")
+      jq --argjson cy "$carry_json" '.carry = $cy' "$dir/pr.json" > "$dir/pr.json.carry" && mv "$dir/pr.json.carry" "$dir/pr.json"
+      if why=$(auto_carry_verdict "$dir" "$head"); then
+        echo "CARRY-FROM: $cand"
+      else
+        jq '.carry = null' "$dir/pr.json" > "$dir/pr.json.carry" && mv "$dir/pr.json.carry" "$dir/pr.json"
+        printf 'NOTE: a carry from %s was not applied, so the verdicts must name %s:\n' "$cand" "$head"
+        printf '%s\n' "$why" | sed 's/^/  /'
+      fi
+    fi
+  fi
 
   api "$api/commits/$head/check-runs?per_page=100" |
     jq '[.check_runs[] | {id, name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
@@ -2632,10 +2744,11 @@ case "${1:-}" in
   --print-mutant)
     printf '%s\n' "$MUTANT"; exit 0 ;;
   --pr)
-    shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-} CARRY_FROM=''
+    shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-} CARRY_FROM='' AUTO_CARRY=0
     while [ $# -gt 0 ]; do case "$1" in
       --repo) REPO=$2; shift 2 ;;
       --carry-from) CARRY_FROM=${2:-}; shift 2 ;;
+      --carry-auto) AUTO_CARRY=1; shift ;;
       --mutant=*) shift ;;
       *) shift ;;
     esac; done
@@ -2648,7 +2761,7 @@ case "${1:-}" in
         printf '**MUTANT %s active: the rule is disabled in this run**\n' "$MUTANT" >> "$GITHUB_STEP_SUMMARY"
       fi
     fi
-    live "$PRN" "$REPO" "$CARRY_FROM"; exit $? ;;
-  "") echo "usage: merge_gate.sh --pr N --repo owner/name [--carry-from SHA] [--mutant=NAME] | --self-test [--mutants] [--mutant=NAME] | --print-mutant" >&2; exit 2 ;;
+    live "$PRN" "$REPO" "$CARRY_FROM" "$AUTO_CARRY"; exit $? ;;
+  "") echo "usage: merge_gate.sh --pr N --repo owner/name [--carry-from SHA] [--carry-auto] [--mutant=NAME] | --self-test [--mutants] [--mutant=NAME] | --print-mutant" >&2; exit 2 ;;
   *) echo "merge_gate.sh: merge-side mode is not wired; use --pr N or --self-test" >&2; exit 9 ;;
 esac

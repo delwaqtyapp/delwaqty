@@ -195,6 +195,13 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
         with:
+          # The migration deadness check diffs `origin/<base>...HEAD`, which is a three-dot
+          # diff and therefore needs the merge base. A depth-1 checkout shares no ancestor
+          # with the base branch, so the check cannot answer, exits 2, and this required
+          # context goes red on every pull request - a guard that is switched off in week
+          # two. History is the price of asking the question; the Flutter SDK this job
+          # installs is the larger cost beside it.
+          fetch-depth: 0
           persist-credentials: false
       - name: The Flutter version is declared in one place and read from it
         # Runs before anything installs an SDK: it reads files, needs no Flutter,
@@ -275,6 +282,34 @@ jobs:
 
       - name: Migration transaction lint
         run: bash tool/migration_txn_lint.sh
+
+      - name: PR migration deadness
+        # Five guards read migrations and none answered the question a migration PR has: will this
+        # file ever run, and does anything later overwrite it. 727 sat below production's applied
+        # mark, so no applier would ever select it, and nobody noticed until it was a PR. #844
+        # edited 749, which had already run - and 896 and 907 re-emit functions 749 defines, so the
+        # edit was dead on a fresh database too. 1402 pins six indexes by exact definition and runs
+        # after the file that creates them, which is the mirror direction. apply_migration.py
+        # refuses at or below the mark, but at apply time, after review.
+        #
+        # The mark comes from tool/data/prod_high_water.txt, a claim with a date: this check cannot
+        # read production, and it refuses rather than answering with a stale mark once the claim is
+        # 45 days old.
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          python3 tool/check_pr_migration_deadness.py --self-test
+          # A merge queue checks out a synthetic merge commit whose first parent is the base
+          # tip, and github.base_ref is empty on that event. Defaulting to master there would
+          # answer a different question on a stacked branch, so the base is read from the
+          # commit itself rather than guessed.
+          if [ "$EVENT" = "merge_group" ]; then
+            base="HEAD^1"
+          else
+            base="origin/${BASE_REF:-master}"
+          fi
+          python3 tool/check_pr_migration_deadness.py --base "$base"
 
       - name: Migration filenames the CLI will apply
         # `supabase db start` applies a migration only when its filename matches

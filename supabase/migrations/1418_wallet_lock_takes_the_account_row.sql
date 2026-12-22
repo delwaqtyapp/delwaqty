@@ -38,7 +38,7 @@
 -- attributes would be a worse defect than the race it fixed. The patch below reads pg_get_functiondef
 -- and rewrites the whole definition for that reason.
 
--- ROLLBACK: supabase/rollback/1417_wallet_lock_takes_the_account_row_rollback.sql restores the
+-- ROLLBACK: supabase/rollback/1418_wallet_lock_takes_the_account_row_rollback.sql restores the
 -- deployed definition this file pinned.
 
 DO $pin$

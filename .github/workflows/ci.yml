@@ -519,6 +519,23 @@ jobs:
         run: |
           python3 tool/check_test_clock_pins.py --self-test
           python3 tool/check_test_clock_pins.py
+      - name: Every pgTAP file carries a plan
+        # pgTAP raises "You tried to run a test without a plan!" on the first assertion of
+        # a file that has none, and nothing caught that before CI did: on 2026-12-22 a new
+        # file under supabase/tests called select is(...) thirteen times with no plan, and
+        # the pgTAP job was the first thing to say so. check_sql_parse does not read
+        # supabase/tests at all - its default directories are supabase/migrations and
+        # supabase/rollback - so no static check touched the file before the run.
+        #
+        # This refuses a file that calls a pgTAP assertion without plan( or no_plan(). It
+        # does not ask every file under supabase/tests for a plan: most of them are not
+        # pgTAP at all and fail by raising, so a blanket rule would be red on 432 files.
+        # It does not prove a plan NUMBER is right - counting plan items needs pgTAP's own
+        # notion of one, and a grep undercounts a select case that skips in one arm, which
+        # is how a file with plan(12) reads as eleven assertions.
+        run: |
+          python3 tool/check_test_plan.py --self-test
+          python3 tool/check_test_plan.py
       - name: Every checker is named by a workflow
         # The checkers are not discovered by anything: a job runs each one by name, so
         # a checker that ships with a --self-test and refuses an empty input but is

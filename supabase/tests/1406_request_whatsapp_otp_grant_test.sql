@@ -3,7 +3,7 @@
 -- Run after 1406. Assertions only; rolled back.
 --
 -- Two different questions, kept apart on purpose. A1-A7 ask the catalog: who holds execute on
--- public.request_whatsapp_otp(text,text) and public.whatsapp_otp_status(text,text,uuid). B1-B2 ask
+-- public.request_whatsapp_otp(text,text) and public.whatsapp_otp_status(text,text,uuid). B1-B4 ask
 -- the executor: an anon session tries to call each and is refused. The catalog answer and the
 -- control in force are not the same question - a grant can be absent from a function's ACL and
 -- still reachable through a role's memberships, and a revoke can be written and silently not
@@ -89,6 +89,45 @@ select is(
   current_setting('delwaqty.otp_1406_anon_status', true),
   'refused',
   'B2: an anon session is refused whatsapp_otp_status by the executor');
+
+-- ---------- B3-B4. the same control probed as authenticated ----------
+-- 1406 revoked from anon AND authenticated, and the proof for anon lived here while the proof for
+-- authenticated lived in 434, a different migration's test file. A proof belongs in the file that
+-- owns the change: the two probes below are B1 and B2 with the role swapped, so the executor-level
+-- answer is recorded for both roles 1406 names, in the file 1406 shipped.
+do $probe_1406_authenticated$
+declare
+  v_rwo_refused boolean := false;
+  v_status_refused boolean := false;
+begin
+  perform set_config('role', 'authenticated', true);
+  begin
+    perform public.request_whatsapp_otp('+201000000000'::text, 'register'::text);
+  exception
+    when insufficient_privilege then v_rwo_refused := true;
+  end;
+  begin
+    perform public.whatsapp_otp_status('+201000000000'::text, 'register'::text, gen_random_uuid());
+  exception
+    when insufficient_privilege then v_status_refused := true;
+  end;
+  perform set_config('role', 'none', true);
+  perform set_config('delwaqty.otp_1406_authenticated_rwo',
+    case when v_rwo_refused then 'refused' else 'allowed' end, true);
+  perform set_config('delwaqty.otp_1406_authenticated_status',
+    case when v_status_refused then 'refused' else 'allowed' end, true);
+end
+$probe_1406_authenticated$;
+
+select is(
+  current_setting('delwaqty.otp_1406_authenticated_rwo', true),
+  'refused',
+  'B3: an authenticated session is refused request_whatsapp_otp by the executor, the second role 1406 revoked');
+
+select is(
+  current_setting('delwaqty.otp_1406_authenticated_status', true),
+  'refused',
+  'B4: an authenticated session is refused whatsapp_otp_status by the executor, the second role 1406 revoked');
 
 -- ---------- C. service_role still works ----------
 do $probe_1406_service_role$

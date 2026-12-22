@@ -564,9 +564,12 @@ jobs:
         #
         # This refuses a file that calls a pgTAP assertion without plan( or no_plan(). It
         # does not ask every file under supabase/tests for a plan: most of them are not
-        # pgTAP at all and fail by raising, so a blanket rule would be red on 382 files -
-        # the 437 under supabase/tests less the 55 that call an assertion, measured by
-        # running this check against the tree at ae922785.
+        # pgTAP at all and fail by raising, so a blanket rule would be red on the 383 files
+        # under supabase/tests that call no pgTAP assertion (438 in the tree at 6813c689:
+        # 414 scanned plus the 24 the quarantine table names, less the 55 that call one).
+        # The pair is dated because it moves with the tree, and this check prints the
+        # current pair on every run - so nobody has to trust this comment for a number the
+        # tool can produce, and the comment is not the source of record.
         # It does not prove a plan NUMBER is right - counting plan items needs pgTAP's own
         # notion of one, and a grep undercounts a select case that skips in one arm, which
         # is how a file with plan(12) reads as eleven assertions.

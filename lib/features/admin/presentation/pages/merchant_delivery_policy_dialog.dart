@@ -141,6 +141,14 @@ DeliveryPolicySaveOutcome deliveryPolicySaveOutcome(Object? payload) {
 /// count per checkout group. Keep one count per group: summing them could count
 /// the same companion store twice when it appears in more than one group.
 /// Malformed groups are skipped, and a group with `other_stores: 0` is retained.
+///
+/// FALLBACK, so this client is safe against a server that has not shipped 1415.
+/// Before 1415 the group carries `stores`, a list of {merchant_id, merchant_name},
+/// and no `other_stores`. Reading `stores.length` as the count keeps the screen
+/// honest on that server - and it reads only the length, never `merchant_name`,
+/// so the redaction this change exists for is not undone on either path. When
+/// both are present `other_stores` wins, because it is the server saying how many
+/// companion stores there are rather than the client inferring it.
 List<int> blockedOtherStoreCountsFrom(Object? payload) {
   if (payload is! Map) return const <int>[];
   final blocked = payload['blocked'];
@@ -156,6 +164,10 @@ List<int> blockedOtherStoreCountsFrom(Object? payload) {
         count >= 0 &&
         count == count.toInt()) {
       counts.add(count.toInt());
+    } else if (count == null) {
+      // The pre-1415 shape. The length only: no name is read on this path.
+      final stores = group['stores'];
+      if (stores is List) counts.add(stores.length);
     }
   }
   return counts;

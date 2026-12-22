@@ -1944,6 +1944,21 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
+  # zc10: merge-gate must NOT cancel its own superseded runs. A cancelled run leaves a cancelled
+  # check suite, and a verdict published later joins that suite instead of a live one; GitHub does
+  # not count a check inside a cancelled suite when it evaluates a required context. Measured
+  # 2026-12-22 at c253af49 (#2089): merge-gate run cancelled 12:52:43, verdict-lanes POSTed at
+  # 13:16:48 into that suite, merge refused three times with "Required status check verdict-lanes is
+  # expected" while the check was green at the right head. At 64f7bbe8 (#2088) the same POST landed
+  # in a suite that concluded success, and that pull request merged first time. ci.yml keeps
+  # cancelling on purpose: its runs are the expensive ones and its contexts were green in a
+  # successful suite at both heads examined. The asymmetry is the rule, not an oversight.
+  zc10=$(awk '/^concurrency:/{f=1} f{print} /^jobs:/{exit}' "$wf")
+  if printf '%s' "$zc10" | grep -q 'github.event_name' && printf '%s' "$zc10" | grep -q 'cancel-in-progress: false'; then
+    pass=$((pass+1)); echo "PASS  zc10 merge-gate does not cancel its own superseded runs, so a verdict keeps a live suite to land in"
+  else
+    failn=$((failn+1)); echo "FAIL  zc10 merge-gate cancels its own runs, which leaves the verdict a cancelled suite to attach to (block: '$(printf '%s' "$zc10" | tr '\n' ' ')')"
+  fi
   # zpub1: the summary and the exit code must come from ONE gate run. The old code called
   # judge_head twice, so the two halves could describe different runs and each run paid the API cost
   # twice. The counter is a file the stub appends to, not a text comparison: asserting that the text

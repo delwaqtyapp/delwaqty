@@ -135,7 +135,26 @@ concurrency:
   # mid-flight has nothing to complete. Two runs of the same event still cancel each other, which is
   # what cancel-in-progress is for.
   group: merge-gate-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}
-  cancel-in-progress: true
+  # FALSE HERE AND TRUE EVERYWHERE ELSE, ON PURPOSE - do not extend this to ci.yml by symmetry.
+  #
+  # A cancelled run leaves a cancelled check suite, and a verdict published later attaches to that
+  # suite rather than to a live one: a check run created with head_sha joins the app's existing suite
+  # at that sha, and GitHub does not count a check inside a cancelled suite when it evaluates a
+  # required context. Measured 2026-12-22 at c253af49 (#2089): the merge-gate run at 12:52:27 was
+  # cancelled at 12:52:43, the verdict-lanes POST at 13:16:48 joined that suite, and the merge
+  # endpoint refused three times with "Required status check verdict-lanes is expected" while the
+  # check was at the right head, from github-actions, completed and successful. At 64f7bbe8 (#2088)
+  # the same POST landed in a suite whose conclusion was success, and that pull request merged first
+  # time. So this workflow's own cancelled suite is the thing that swallows a verdict, and it is the
+  # only workflow where cancelling buys nothing: it evaluates, it does not build or test, and a
+  # superseded run that finishes costs a few minutes of a runner rather than the queue.
+  #
+  # ci.yml keeps cancelling, and that asymmetry is deliberate: its runs are the expensive ones and
+  # cancelling superseded heads is what has kept the queue survivable. A ci.yml run cancelled
+  # mid-flight can still leave the same shape behind, which is why the status publisher is the
+  # backstop for this rather than a replacement for it - and for the cases nobody here controls: a
+  # manual cancel, the six-hour limit, a runner lost mid-run.
+  cancel-in-progress: false
 
 jobs:
   gate:

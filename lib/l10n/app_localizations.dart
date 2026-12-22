@@ -402,6 +402,24 @@ abstract class AppLocalizations {
   /// **'Could not update delivery terms'**
   String get merchantDeliveryPolicyFailed;
 
+  /// Reason and next step when one open checkout group blocks a fulfillment change.
+  ///
+  /// In en, this message translates to:
+  /// **'This store is in an open checkout group. Other stores in it: {otherStoreCount}. Wait for the group to finish before changing this store\'s fulfillment type, or contact support if it stays open.'**
+  String merchantDeliveryPolicyOpenGroup(int otherStoreCount);
+
+  /// States that other stores are involved in at least one open group; group count is not an other-store total.
+  ///
+  /// In en, this message translates to:
+  /// **'This store is in {groupCount} open checkout groups, and other stores are involved. Wait for them to finish before changing this store\'s fulfillment type, or contact support if they remain open.'**
+  String merchantDeliveryPolicyOpenGroupsWithOthers(int groupCount);
+
+  /// Used when all blocked groups contain only this store.
+  ///
+  /// In en, this message translates to:
+  /// **'This store is in {groupCount} open checkout groups, all containing only this store. Wait for them to finish before changing this store\'s fulfillment type, or contact support if they remain open.'**
+  String merchantDeliveryPolicyOpenGroupsOwnStore(int groupCount);
+
   /// No description provided for @merchantDeliveryPolicyRange.
   ///
   /// In en, this message translates to:

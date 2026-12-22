@@ -161,6 +161,21 @@ class AppLocalizationsAr extends AppLocalizations {
   String get merchantDeliveryPolicyFailed => 'معرفناش نحدّث شروط التوصيل';
 
   @override
+  String merchantDeliveryPolicyOpenGroup(int otherStoreCount) {
+    return 'المتجر ده عنده عربة مفتوحة وقت تأكيد الطلب. عدد المتاجر الأخرى فيها: $otherStoreCount. استنى لما الطلب يخلص قبل ما تغيّر نوع التوصيل، أو تواصل مع الدعم لو العربة فضلت مفتوحة.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsWithOthers(int groupCount) {
+    return 'عدد العربات المفتوحة للمتجر ده وقت تأكيد الطلب هو $groupCount. متاجر أخرى مشاركة فيها. استنى لما الطلبات تخلص قبل ما تغيّر نوع التوصيل، أو تواصل مع الدعم لو فضلت مفتوحة.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsOwnStore(int groupCount) {
+    return 'عدد العربات المفتوحة للمتجر ده وقت تأكيد الطلب هو $groupCount. كلها خاصة بالمتجر ده بس. استنى لما الطلبات تخلص قبل ما تغيّر نوع التوصيل، أو تواصل مع الدعم لو فضلت مفتوحة.';
+  }
+
+  @override
   String merchantDeliveryPolicyRange(String min, String max) {
     return 'من $min لـ $max';
   }

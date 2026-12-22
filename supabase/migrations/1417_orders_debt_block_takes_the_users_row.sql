@@ -24,10 +24,18 @@
 -- saying which is which. A migration cannot edit a rollback file, so the edit travels with this PR
 -- rather than inside this SQL: supabase/rollback/1398_refusal_debt_and_reversal_rollback.sql.
 --
--- ITS TEST. supabase/tests/1417_orders_debt_block_two_session_test.sql stages the writer in both worlds:
--- before the fix the order goes through while the debt is uncommitted, after it the same order blocks and
--- is then refused. Written, not yet run - CI is its first reader.
+-- ITS TEST. supabase/tests/1417_orders_debt_block_two_session_test.sql, plan 8. It does not stage the
+-- pre-fix world, because it cannot: once this file is applied, the guard's FOR UPDATE is what closes the
+-- window, and the outcome that belonged to the old world - the order going through while the debt is
+-- uncommitted - is unreachable on any database carrying 1417. That reproduction belongs to a chain that
+-- predates this file. What the test stages instead is a writer that takes no lock of its own, and the
+-- order is stopped anyway: the guard does not depend on the writer's cooperation, so an old body still
+-- running during a rolling deploy is covered too. The phases, the lock-mode argument and the reason each
+-- expectation is what it is live in the test's own header, not here. It has been run, and what the run
+-- on this file proves is the assertion that matters: the debt insert's own foreign-key FOR KEY SHARE is
+-- what stops the order.
 --
+
 -- WHICH OF THE TWO LOCKS DOES THE WORK, measured rather than assumed: the guard's. The debt insert holds
 -- FOR KEY SHARE on the users row through customer_delivery_debts.user_id's foreign key whether or not
 -- the writer takes anything of its own, and FOR UPDATE conflicts with FOR KEY SHARE - so the order

@@ -129,6 +129,10 @@ END
 $struct$;
 SELECT ok(true, 'both functions carry the customer-row lock as a statement of their own');
 
+-- NOTE ON THE dblink CALLS BELOW. dblink_exec refuses a statement that returns rows, and a bare
+-- a bare SELECT on dblink fails too: it returns record and there is nowhere to put it. The form that
+-- works is the set-returning one with the column declared. The row exists only to hold the lock.
+--
 -- ─── session A, connected ────────────────────────────────────────────────────────────────────
 CREATE TEMP TABLE zz_1417_race (k text PRIMARY KEY, v text);
 INSERT INTO zz_1417_race(k, v) VALUES
@@ -167,14 +171,14 @@ SELECT dblink_exec('zz1417','ROLLBACK');
 -- blocking here is the proof that the insert path takes FOR UPDATE on that row - which is the
 -- statement 1417 adds to the guard.
 SELECT dblink_exec('zz1417','BEGIN');
-SELECT dblink('zz1417', $q$SELECT 1 FROM public.users WHERE id = '14170000-0000-4000-8000-000000000002' FOR NO KEY UPDATE$q$);
+SELECT * FROM dblink('zz1417', $q$SELECT 1 FROM public.users WHERE id = '14170000-0000-4000-8000-000000000002' FOR NO KEY UPDATE$q$) AS t(x integer);
 SELECT is(zz1417_insert('14170000-0000-4000-8000-000000000009','2s'), 'blocked',
   'the order insert waits on a FOR UPDATE held on the customer row (FOR KEY SHARE alone would not conflict)');
 SELECT dblink_exec('zz1417','ROLLBACK');
 
 -- ─── phase 3: the same writer as 1417 leaves it, end to end ──────────────────────────────────
 SELECT dblink_exec('zz1417','BEGIN');
-SELECT dblink('zz1417', $q$SELECT 1 FROM public.users WHERE id = '14170000-0000-4000-8000-000000000002' FOR UPDATE$q$);
+SELECT * FROM dblink('zz1417', $q$SELECT 1 FROM public.users WHERE id = '14170000-0000-4000-8000-000000000002' FOR UPDATE$q$) AS t(x integer);
 SELECT dblink_exec('zz1417', $q$INSERT INTO public.customer_delivery_debts (user_id, order_id, amount)
   VALUES ('14170000-0000-4000-8000-000000000002','14170000-0000-4000-8000-000000000006', 25)$q$);
 SELECT is(zz1417_insert('14170000-0000-4000-8000-000000000010','3s'), 'blocked',

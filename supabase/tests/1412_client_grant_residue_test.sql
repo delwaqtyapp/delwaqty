@@ -14,12 +14,23 @@
 -- claim. C1 shows the allowlist contains an allowlisted tuple - that is all it shows, and on its own
 -- it does not show the comparison is live. E1 shows the comparison matching the fixture's own
 -- measured tuples, through the shipping comparison function, with E2 as the control: remove one of
--- them from the allowlist and the other fires. E1 and E2 replace the allowlist INSIDE THIS FILE'S
--- TRANSACTION ONLY, with two rows and one row rather than a copy of the shipping twelve, and G1
--- asserts after the rollback that the shipping allowlist is twelve rows again - so a harness that
--- committed this file would go red here instead of quietly leaving a narrowed allowlist behind.
+-- them from the allowlist and the other fires.
+--
+-- ONE TRANSACTION, AND THE ALLOWLIST IS PUT BACK BY THIS FILE RATHER THAN BY A ROLLBACK. E1 and E2
+-- replace the allowlist for the length of this transaction, with two rows and then one row rather
+-- than a copy of the shipping twelve. The shipping definition is saved first with
+-- pg_get_functiondef and restored from it before G1, so the file does not depend on a rollback
+-- landing in the right place - and G1 and G2 assert the restore happened: twelve tuples, and no row
+-- naming the fixture. The first version of this file ran its last two assertions after a mid-file
+-- rollback; no other file in this suite asserts after a rollback, and pgTAP's own bookkeeping cannot
+-- be assumed to survive one, so the dependency is gone rather than bet on.
+--
+-- A3 is here because the revoke in the migration is a claim, and a claim in a comment is not a
+-- check: PostgreSQL grants EXECUTE on a new function to PUBLIC unless something takes it away.
 
 begin;
+
+select plan(13);
 
 -- ---------- A. PUBLIC is visible, the name does not depend on the search path, and no client role
 -- ----------    can execute the functions the guard is built from ----------
@@ -44,9 +55,6 @@ select is(
   1,
   'A2: the relation is named schema-qualified from the catalog, so the comparison does not depend on the session search_path');
 
--- A tripwire that hands a client role a new executable surface is the class of thing this file
--- exists to notice. PostgreSQL grants EXECUTE on a new function to PUBLIC, so the revoke in 1412 has
--- to be there and has to be checked here, not assumed from the file text.
 select is(
   (select count(*)::int
      from (values ('public._1412_client_grant_residue()'),
@@ -103,10 +111,12 @@ select is(
   'D2: the allowlist names three relations');
 
 -- ---------- E. the comparison MATCHES a MEASURED row, and the match is not a blanket ----------
--- The allowlist is replaced here for the length of this transaction, with the fixture's own two
--- measured tuples and nothing else. Not a copy of the shipping twelve: two rows, so a change to the
--- shipping allowlist cannot leave a stale copy in this file, and G1 checks the replacement did not
--- outlive the transaction.
+-- The shipping allowlist is saved here and restored from this saved definition before G1. Not a copy
+-- of the twelve rows: pg_get_functiondef returns what is installed, so there is nothing in this file
+-- to go stale when the allowlist changes.
+create temp table _1412_saved_allowlist as
+  select pg_get_functiondef('public._1412_allowed_residue()'::regprocedure) as def;
+
 create or replace function public._1412_allowed_residue()
 returns table (object_name text, grantee text, privilege text)
 language sql immutable
@@ -153,22 +163,27 @@ select is(
   0,
   'F1: the fixture table and its grants are gone, so this file leaves no residue of its own');
 
-rollback;
-
--- ---------- G. the temporary allowlist did not outlive the transaction ----------
--- This runs after the rollback, in its own transaction, against the shipping function. If the harness
--- committed the block above, the allowlist is still one row and this goes red.
-begin;
+-- ---------- G. the shipping allowlist is put back, and that is asserted ----------
+do $restore_1412$
+declare
+  v_def text;
+begin
+  select def into v_def from _1412_saved_allowlist;
+  execute v_def;
+end
+$restore_1412$;
 
 select is(
   (select count(*)::int from public._1412_allowed_residue()),
   12,
-  'G1: the shipping allowlist is twelve tuples after the rollback - E1 and E2 replaced it only inside this file''s transaction');
+  'G1: the shipping allowlist is twelve tuples again - E1 and E2 replaced it inside this transaction and this file restored it');
 
 select is(
   (select count(*)::int from public._1412_allowed_residue()
     where object_name = 'public._1412_test_granted'),
   0,
-  'G2: the shipping allowlist does not name the fixture relation');
+  'G2: the restored allowlist does not name the fixture relation');
+
+select * from finish(true);
 
 rollback;

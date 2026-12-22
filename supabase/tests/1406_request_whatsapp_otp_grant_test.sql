@@ -24,7 +24,7 @@
 
 begin;
 
-select plan(12);
+select plan(14);
 
 -- ---------- A. the catalog ----------
 select ok(

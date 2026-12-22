@@ -65,9 +65,9 @@ BEGIN
   DELETE FROM public.orders WHERE id = o;
   DELETE FROM public.merchant_insurance_accounts WHERE merchant_id = m;
   DELETE FROM public.merchants WHERE id = m;
-  DELETE FROM auth.users WHERE id IN (ow, cu);
 
-  INSERT INTO auth.users(id, email) SELECT z, z::text || '@example.invalid' FROM unnest(ARRAY[ow, cu]) z;
+  INSERT INTO auth.users(id, email) SELECT z, z::text || '@example.invalid' FROM unnest(ARRAY[ow, cu]) z
+    ON CONFLICT (id) DO NOTHING;
   INSERT INTO public.users(id, email, role, full_name, phone)
     VALUES (ow, ow::text || '@example.invalid', 'owner',    'O1234', '+201093400001'),
            (cu, cu::text || '@example.invalid', 'customer', 'C1234', '+201093400002')
@@ -223,7 +223,12 @@ BEGIN
   DELETE FROM public.orders WHERE id = o;
   DELETE FROM public.merchant_insurance_accounts WHERE merchant_id = m;
   DELETE FROM public.merchants WHERE id = m;
-  DELETE FROM auth.users WHERE id IN (ow, cu);
+  -- The users stay. The settle this file exercises writes an audit_log row
+  -- naming each of them as the actor, and audit_log is deliberately not
+  -- deletable, so removing the users would fail on audit_log_actor_fkey.
+  -- The reference is created by the thing under test, which is why it cannot
+  -- be cleaned up by deleting its subject. These fixtures are uuid-keyed and
+  -- nothing later reads them, so leaving them costs nothing.
 
   SELECT v INTO v_before FROM zz_1234 WHERE k = 'switch_before';
   UPDATE public.insurance_settings

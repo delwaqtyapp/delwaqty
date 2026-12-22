@@ -227,8 +227,15 @@ BEGIN
   -- naming each of them as the actor, and audit_log is deliberately not
   -- deletable, so removing the users would fail on audit_log_actor_fkey.
   -- The reference is created by the thing under test, which is why it cannot
-  -- be cleaned up by deleting its subject. These fixtures are uuid-keyed and
-  -- nothing later reads them, so leaving them costs nothing.
+  -- be cleaned up by deleting its subject.
+  --
+  -- Nothing later reads these rows by id, but role is read across the whole
+  -- suite: 1395_handoff_followup_recut.sql:674 loops over every public.users
+  -- row with role 'owner' and its test asserts the notice count that follows,
+  -- so a fixture left standing as an owner breaks a file it has nothing to do
+  -- with. This file runs before 1395 in suite order, so the owner is demoted
+  -- here rather than left as one.
+  UPDATE public.users SET role = 'customer' WHERE id IN (ow, cu);
 
   SELECT v INTO v_before FROM zz_1234 WHERE k = 'switch_before';
   UPDATE public.insurance_settings

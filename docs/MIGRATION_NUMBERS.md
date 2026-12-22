@@ -112,8 +112,8 @@ never runs there. Only 1410 sits above the mark today as a claim, and 1409 is cl
 
 ## Parity, second half
 
-**181** numbers at or above 1002 exist only on pushed refs and never on master. **1** of them is above
-production's high-water of 1406 - 1410 - and the remaining **180** are at or below it, which is the consequence
+**179** numbers at or above 1002 exist only on pushed refs and never on master. **1** of them is above
+production's high-water of 1406 - 1410 - and the remaining **178** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
@@ -674,7 +674,7 @@ Main's rule, in his words: "A migration number is allocated at cut time, immedia
 branch creation, and any branch whose number is at or below the registry high-water is renumbered as part of its
 merge-up rather than discovered by the applier."
 
-The measurement that forced it is the one in THE LINE: of the 181 numbers section 2 claims, 180 are at or below
+The measurement that forced it is the one in THE LINE: of the 179 numbers section 2 claims, 178 are at or below
 production's high-water of 1406. They were numbered while 1405 was still ahead of them, and the number was spent
 by someone else before they were pushed. A number allocated at branch creation is not a reservation; it is a
 claim that expires. It is the migration equivalent of a stale base: under strict protection a stale base does

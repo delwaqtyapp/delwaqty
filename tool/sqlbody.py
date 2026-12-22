@@ -56,6 +56,15 @@ wrote one, until someone widened the baseline to make it green - which is how a 
 meaning anything. sweep() still names every UNSEEN file, both populations, so nothing is
 silent; what the pin holds is the set that can hide a body.
 
+**The first real test of the rule, and the correction it forced.** 1413_finalize_driver_earnings_revoke.sql landed
+on 2026-12-22 and this run reddened on it: its DO block mentions a body operation, said the sweep, and it is a
+revoke-only file that contains no body and no body operation at all. The rule counted the privilege word - EXECUTE
+inside `REVOKE EXECUTE ON FUNCTION` and inside `has_function_privilege(..., 'EXECUTE')` - as a body. The predicate
+reads tokens now and asks whether EXECUTE begins a statement (or follows RETURN QUERY), which is the only form that
+installs or runs a body; a quoted or revoked privilege is neither. The baseline was not widened: nine files left the
+pinned set because they were never in it, 1413 among them, and a pin for a correct revoke-only migration would have
+made the paragraph above false the first time someone wrote another one.
+
 Why the split asks only whether a block mentions a body, rather than classifying what it
 does with it: twenty of the blocks that edit a body build the statement into a variable
 earlier in the block with format() or replace() and then EXECUTE the variable, so the call is
@@ -1610,18 +1619,44 @@ _BODY_OPERATION = re.compile(
 def _mentions_a_body(text: str) -> bool:
     """Whether a DO block mentions a body or a body operation at all.
 
-    This is deliberately the loose question and not a taxonomy. A narrower rule - "the
-    EXECUTE argument is a CREATE FUNCTION" or "the EXECUTE argument is a replace()" - was
-    measured against this tree and does not hold: twenty of the blocks that edit a body
-    build the statement into a variable earlier in the block with format() or replace() and
-    EXECUTE the variable, so the call is not adjacent to the EXECUTE and no regex over the
-    EXECUTE argument sees it (1160, 1246, 1252, 1401 and 623 are examples). A pin whose
-    membership rests on a regex the tool cannot defend in its own words is a pin the next
-    reader will argue with. So the split asks only whether the block mentions a body at all:
-    if it does, the file is pinned and the number moves when someone adds one; if it does
-    not, it is a revoke or a grant and cannot hide a body, so it is counted and not pinned.
+    THE FIRST REAL TEST OF THIS RULE WAS A FALSE POSITIVE, and it is the reason this function reads tokens
+    rather than the text. 1413_finalize_driver_earnings_revoke.sql is a correct revoke-only migration: it takes
+    EXECUTE away from anon, authenticated and service_role and asserts that they no longer have it. Its DO block
+    contains no body and no body operation, and the regex this function used to be - \bEXECUTE\b, a CREATE
+    FUNCTION, a CREATE PROCEDURE - matched the PRIVILEGE WORD inside `REVOKE EXECUTE ON FUNCTION ...` and inside
+    `has_function_privilege(..., 'EXECUTE')`, counted the file as one that may hide a body, and reddened a build
+    on correct work. A guard that reds correct work is deleted in week two, so the predicate was corrected rather
+    than the file pinned.
+
+    The correction is the distinction the old regex could not make: SQL spells two things EXECUTE. The statement
+    begins a statement - after `;`, after BEGIN, THEN, ELSE, LOOP or DECLARE - and the privilege is an argument.
+    tokens() already separates code from literals, so a quoted 'EXECUTE' is not a word here at all, and
+    _at_statement_start() is what decides the rest. `RETURN QUERY EXECUTE` is the one dynamic form that does not
+    begin its statement, and it is matched on the word before.
+
+    The question this function answers is unchanged: whether a block mentions a body at all. Only the token that
+    counts as a mention changed.
     """
-    return bool(_BODY_OPERATION.search(text))
+    toks = tokens(text)
+    for index, token in enumerate(toks):
+        if token.kind != WORD:
+            continue
+        word = token.value.lower()
+        if word == "execute":
+            if _at_statement_start(toks, index):
+                return True
+            if index > 0 and _is_word(toks[index - 1], "query"):
+                return True
+        elif word == "create":
+            nxt = index + 1
+            if nxt < len(toks) and _is_word(toks[nxt], "or"):
+                nxt += 1
+                if nxt < len(toks) and _is_word(toks[nxt], "replace"):
+                    nxt += 1
+            if (nxt < len(toks) and toks[nxt].kind == WORD
+                    and toks[nxt].value.lower() in ("function", "procedure")):
+                return True
+    return False
 
 
 def _read_unseen_baseline(path: str) -> set:

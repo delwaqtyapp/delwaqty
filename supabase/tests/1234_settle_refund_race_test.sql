@@ -66,7 +66,6 @@ BEGIN
   DELETE FROM public.orders WHERE id = o;
   DELETE FROM public.merchant_insurance_accounts WHERE merchant_id = m;
   DELETE FROM public.merchants WHERE id = m;
-  DELETE FROM public.users WHERE id IN (ow, cu);
   DELETE FROM auth.users WHERE id IN (ow, cu);
 
   INSERT INTO auth.users(id, email) SELECT z, z::text || '@example.invalid' FROM unnest(ARRAY[ow, cu]) z;
@@ -226,7 +225,6 @@ BEGIN
   DELETE FROM public.orders WHERE id = o;
   DELETE FROM public.merchant_insurance_accounts WHERE merchant_id = m;
   DELETE FROM public.merchants WHERE id = m;
-  DELETE FROM public.users WHERE id IN (ow, cu);
   DELETE FROM auth.users WHERE id IN (ow, cu);
 
   SELECT v INTO v_before FROM zz_1234 WHERE k = 'switch_before';

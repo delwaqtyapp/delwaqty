@@ -70,6 +70,7 @@ dev_dependencies:
   riverpod_lint: ^3.1.9
   flutter_gen_runner: ^5.15.0
   plugin_platform_interface: any
+  google_maps_flutter_platform_interface: ^2.16.0
 dependency_overrides:
   path_provider_foundation: 2.4.2
 flutter:

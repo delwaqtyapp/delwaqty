@@ -89,13 +89,30 @@ class MerchantRepositoryImpl implements MerchantRepository {
   ) async {
     // Already fail-soft at the data source; keep it that way here: the
     // multi-store guard treats an id missing from the map as unknown.
-    return _dataSource.getFulfillmentTypes(ids);
+    //
+    // The timeout lands where the failure already lands. A stalled read would
+    // otherwise wait on the socket while the customer's add-to-cart waits on
+    // this call, before the conflict dialog is even built; bounded, it returns
+    // the same empty map a failed query returns, so the guard keeps failing
+    // closed to the replace-only dialog instead of throwing into the cart.
+    try {
+      return await _dataSource
+          .getFulfillmentTypes(ids)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      _logger.w(
+        'fulfillment types unanswered for $ids; treating all as unknown',
+      );
+      return const {};
+    }
   }
 
   @override
   Future<List<Merchant>> getFeaturedMerchants() async {
     try {
-      return await _dataSource.getFeaturedMerchants();
+      return await _dataSource.getFeaturedMerchants().withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       _logger.e('Failed to get featured merchants', e);
       throw ServerException(message: e.toString());
@@ -105,7 +122,9 @@ class MerchantRepositoryImpl implements MerchantRepository {
   @override
   Future<List<Merchant>> searchMerchants(String query) async {
     try {
-      return await _dataSource.searchMerchants(query);
+      return await _dataSource.searchMerchants(query).withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       _logger.e('Failed to search merchants: $query', e);
       throw ServerException(message: e.toString());
@@ -115,7 +134,11 @@ class MerchantRepositoryImpl implements MerchantRepository {
   @override
   Future<List<Merchant>> getMerchantsByType(MerchantType type) async {
     try {
-      return await _dataSource.getMerchantsByType(type);
+      return await _dataSource
+          .getMerchantsByType(type)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       _logger.e('Failed to get merchants by type: ${type.name}', e);
       throw ServerException(message: e.toString());

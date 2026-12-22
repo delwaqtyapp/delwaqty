@@ -14,6 +14,7 @@ import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/features/_shared/admin_registered_value_labels.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 
@@ -860,17 +861,8 @@ class _DocumentThumb extends StatelessWidget {
   }
 }
 
-String _verificationTypeLabel(AppLocalizations l10n, String code) {
-  switch (code) {
-    case 'driver':
-      return l10n.driver;
-    case 'merchant':
-      return l10n.merchant;
-    case 'customer':
-      return l10n.customer;
-    case 'provider':
-      return l10n.providerAdminLabel;
-    default:
-      return code;
-  }
-}
+String _verificationTypeLabel(AppLocalizations l10n, String code) =>
+    AdminRegisteredValueLabels.label(
+      AdminRegisteredValueLabels.verificationUserTypes(l10n),
+      code,
+    );

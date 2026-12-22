@@ -3258,6 +3258,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get active => 'Active';
 
   @override
+  String get accountDeactivated => 'Deactivated';
+
+  @override
   String get searchDrivers => 'Search by name or phone...';
 
   @override
@@ -3633,6 +3636,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get merchant => 'Merchant';
+
+  @override
+  String get merchantStaff => 'Merchant staff';
 
   @override
   String get owner => 'Owner';

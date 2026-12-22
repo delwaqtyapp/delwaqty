@@ -11,7 +11,9 @@ class OfferRepositoryImpl implements OfferRepository {
   @override
   Future<List<Offer>> getOffers(String merchantId) async {
     try {
-      return await _dataSource.getOffers(merchantId);
+      return await _dataSource.getOffers(merchantId).withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -20,7 +22,11 @@ class OfferRepositoryImpl implements OfferRepository {
   @override
   Future<List<Offer>> getBranchOffers(String branchId) async {
     try {
-      return await _dataSource.getBranchOffers(branchId);
+      return await _dataSource
+          .getBranchOffers(branchId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -29,7 +35,11 @@ class OfferRepositoryImpl implements OfferRepository {
   @override
   Future<List<Offer>> getCategoryOffers(String categoryId) async {
     try {
-      return await _dataSource.getCategoryOffers(categoryId);
+      return await _dataSource
+          .getCategoryOffers(categoryId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -38,7 +48,11 @@ class OfferRepositoryImpl implements OfferRepository {
   @override
   Future<List<Offer>> getAutomaticOffers(String merchantId) async {
     try {
-      return await _dataSource.getAutomaticOffers(merchantId);
+      return await _dataSource
+          .getAutomaticOffers(merchantId)
+          .withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }
@@ -60,7 +74,9 @@ class OfferRepositoryImpl implements OfferRepository {
   @override
   Future<Offer?> getOfferById(String id) async {
     try {
-      return await _dataSource.getOfferById(id);
+      return await _dataSource.getOfferById(id).withCustomerReadTimeout();
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       throw ServerException(message: e.toString());
     }

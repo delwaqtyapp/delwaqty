@@ -1900,20 +1900,10 @@ class _StickyCartBar extends ConsumerWidget {
     final otherCount = others.fold<int>(0, (sum, c) => sum + c.items.length);
     final otherTotal = others.fold<double>(0, (sum, c) => sum + c.total);
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-      decoration: BoxDecoration(
-        color: context.colorScheme.surface,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 12,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.d16),
         child: Row(
           children: [
             Container(

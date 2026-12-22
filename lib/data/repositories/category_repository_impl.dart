@@ -5,6 +5,7 @@ import 'package:delwaqty/features/customer/home/domain/entities/platform_categor
 import 'package:delwaqty/features/customer/home/domain/repositories/platform_category_repository.dart';
 import 'package:delwaqty/data/datasources/remote/supabase_category_data_source.dart';
 import 'package:delwaqty/services/logger/app_logger.dart';
+import 'package:delwaqty/core/net/read_timeout.dart';
 
 final categoryRepositoryImplProvider = Provider<CategoryRepositoryImpl>((ref) {
   return CategoryRepositoryImpl(
@@ -26,7 +27,7 @@ class CategoryRepositoryImpl implements PlatformCategoryRepository {
   @override
   Future<List<PlatformCategory>> getActiveCategories() async {
     try {
-      return await _dataSource.getActiveCategories();
+      return await _dataSource.getActiveCategories().withCustomerReadTimeout();
     } catch (e) {
       _logger.e('Failed to get active categories', e);
       rethrow;
@@ -36,7 +37,7 @@ class CategoryRepositoryImpl implements PlatformCategoryRepository {
   @override
   Future<List<PlatformCategory>> getAllCategories() async {
     try {
-      return await _dataSource.getAllCategories();
+      return await _dataSource.getAllCategories().withCustomerReadTimeout();
     } catch (e) {
       _logger.e('Failed to get all categories', e);
       rethrow;
@@ -46,7 +47,7 @@ class CategoryRepositoryImpl implements PlatformCategoryRepository {
   @override
   Future<PlatformCategory?> getCategoryById(String id) async {
     try {
-      return await _dataSource.getCategoryById(id);
+      return await _dataSource.getCategoryById(id).withCustomerReadTimeout();
     } catch (e) {
       _logger.e('Failed to get category: $id', e);
       rethrow;

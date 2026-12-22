@@ -20,7 +20,7 @@
 #    A hold that a merge cannot read is not a hold. Removing the file is a commit, so lifting a
 #    hold is as visible as imposing one.
 #
-# Usage: tool/merge_pr.sh --pr N [--method merge|squash|rebase] [--dry-run]
+# Usage: tool/merge_pr.sh --pr N [--method merge|squash|rebase] [--carry-from SHA] [--dry-run]
 #
 # Requires GITHUB_TOKEN or TOKEN in the environment, with admin read on the repository: the
 # protection endpoint returns 403 to a token that cannot see it, and that is a refusal here.
@@ -35,18 +35,27 @@ BRANCH="${BASE_BRANCH:-master}"
 METHOD="merge"
 DRY=0
 PR=""
+CARRY=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --pr) PR="${2:-}"; shift 2 ;;
     --method) METHOD="${2:-}"; shift 2 ;;
+    --carry-from) CARRY="${2:-}"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
     -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 
-[ -n "$PR" ] || { echo "usage: tool/merge_pr.sh --pr N [--method merge|squash|rebase] [--dry-run]" >&2; exit 2; }
+[ -n "$PR" ] || { echo "usage: tool/merge_pr.sh --pr N [--method merge|squash|rebase] [--carry-from SHA] [--dry-run]" >&2; exit 2; }
+# The carry is asked for explicitly, never inferred, and it names a commit rather than a branch for
+# the same reason the gate refuses one: a branch or a short sha names a different commit tomorrow, and
+# what the operator is asserting is that the verdicts at this head still apply to the merge.
+if [ -n "$CARRY" ] && ! printf '%s' "$CARRY" | grep -Eq '^[0-9a-f]{40}$'; then
+  echo "REFUSED: --carry-from '$CARRY' is not a full 40-character lowercase commit sha. A branch or a short sha names a different commit tomorrow." >&2
+  exit 2
+fi
 # A squashed or rebased merge rewrites the commits, and the commits are where a lane's identity
 # lives: PRODUCED BY is checked against what the tree says, so squash turns a reviewed change into
 # one whose producer nobody can read. Merge commits only.
@@ -146,14 +155,24 @@ if [ "$prc" != 0 ]; then
 fi
 
 
+if [ -n "$CARRY" ]; then
+  echo "== carry-from: $CARRY (the gate will carry the verdicts at that head)"
+fi
+
 echo "== 2. the gate at that head"
-if ! bash tool/merge_gate.sh --pr "$PR" --repo "$REPO"; then
+gate_args=(--pr "$PR" --repo "$REPO")
+[ -n "$CARRY" ] && gate_args+=(--carry-from "$CARRY")
+if ! bash tool/merge_gate.sh "${gate_args[@]}"; then
   echo "REFUSED: the gate did not pass at $head. Nothing merged." >&2
   exit 1
 fi
 
 if [ "$DRY" = 1 ]; then
-  echo "== dry run: both checks passed at $head; a real run would $METHOD #$PR now."
+  if [ -n "$CARRY" ]; then
+    echo "== dry run: both checks passed at $head; a real run would $METHOD #$PR at $head, carrying verdicts from $CARRY now."
+  else
+    echo "== dry run: both checks passed at $head; a real run would $METHOD #$PR now."
+  fi
   exit 0
 fi
 

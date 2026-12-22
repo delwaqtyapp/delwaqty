@@ -23,6 +23,10 @@ import 'package:delwaqty/shared/widgets/founder_glass_nav.dart';
 /// navigation pill (edge bottom margin 12 + pill vertical padding 8 + the
 /// icon-over-label NavPillButton height + a comfortable breathing gap).
 /// Callers add their own system bottom inset on top.
+///
+/// The customer bar is not this number: it has its own height and its own
+/// resting clearance, kept in `kCustomerNavClearance` beside the bar itself.
+/// Changing this constant moves nine driver and merchant call sites.
 const double kFloatingNavClearance = 100;
 
 class AppShell extends ConsumerWidget {
@@ -294,7 +298,12 @@ class AppShell extends ConsumerWidget {
 /// Customer shell chrome for the Founder floating icon bar: the shell body, the
 /// floating pill slot above the bar, and the bar's four destinations. Home
 /// and profile are shell branches; cart and orders are pushed routes.
-class _FounderChrome extends StatelessWidget {
+///
+/// The orders destination's dot is read from [founderNavOrdersDotProvider],
+/// which the customer app fills with the live orders source. Before that slot
+/// existed the bar could draw a dot that nothing passed, so the widget's
+/// goldens showed a state no screen produced.
+class _FounderChrome extends ConsumerWidget {
   const _FounderChrome({
     required this.body,
     required this.selectedModuleId,
@@ -309,12 +318,16 @@ class _FounderChrome extends StatelessWidget {
   final Widget? floatingPill;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final pill = floatingPill;
     return Scaffold(
-      // Keep the page body above the transparent navigation row. Extending
-      // would let page content paint underneath the floating icons.
-      extendBody: false,
+      // The body paints under the frameless nav. Scaffold exposes the measured
+      // bottom chrome as bottom MediaQuery padding, and a CustomScrollView does
+      // not consume that padding by itself. So a page that scrolls adds its own
+      // spacer: home_page carries
+      // `kCustomerNavClearance + MediaQuery.paddingOf(context).bottom`,
+      // and home_body_golden_test measures the nav rect to prove it clears.
+      extendBody: true,
       body: body,
       // Reserve the pill's real height in the bottom chrome instead of
       // painting it over the page's last content.
@@ -352,6 +365,7 @@ class _FounderChrome extends StatelessWidget {
                 id: 'orders',
                 icon: Icons.receipt_long_outlined,
                 label: AppLocalizations.of(context).myOrders,
+                showDot: ref.watch(founderNavOrdersDotProvider),
                 onTap: () => context.push('/orders'),
               ),
               FounderNavDestination(
@@ -506,13 +520,6 @@ class GlassMenuPanel extends StatelessWidget {
                   : Colors.black.withValues(alpha: 0.05),
               width: 0.5,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.14),
-                blurRadius: 44,
-                offset: const Offset(0, 14),
-              ),
-            ],
           ),
           child: SafeArea(
             top: false,

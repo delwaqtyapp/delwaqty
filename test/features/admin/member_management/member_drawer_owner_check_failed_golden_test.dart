@@ -21,6 +21,33 @@ import '../../../helpers/golden_harness.dart';
 /// the lookup as "not the owner", so the card never appeared there. That is how
 /// it shipped reading one word per line at 320 dp and text scale 2, which is the
 /// width this drawer actually gets. Pinning the state here keeps it readable.
+void _expectBadgeContrast(WidgetTester tester, String label) {
+  final textFinder = find.text(label);
+  expect(textFinder, findsOneWidget);
+  final text = tester.widget<Text>(textFinder);
+  final badge = tester.widget<Container>(
+    find.ancestor(of: textFinder, matching: find.byType(Container)).first,
+  );
+  final background = (badge.decoration! as BoxDecoration).color!;
+  expect(
+    _contrastRatio(text.style!.color!, background),
+    greaterThanOrEqualTo(4.5),
+    reason: 'Badge label "$label" must meet 4.5:1 contrast',
+  );
+}
+
+double _contrastRatio(Color foreground, Color background) {
+  final foregroundLuminance = foreground.computeLuminance();
+  final backgroundLuminance = background.computeLuminance();
+  final lighter = foregroundLuminance > backgroundLuminance
+      ? foregroundLuminance
+      : backgroundLuminance;
+  final darker = foregroundLuminance > backgroundLuminance
+      ? backgroundLuminance
+      : foregroundLuminance;
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 void main() {
   setUpAll(() async {
     await loadGoldenFonts(
@@ -134,6 +161,35 @@ void main() {
       // The card has to be there at all: a missing card would otherwise only
       // show up as a pixel difference, with no clue which way it went.
       expect(find.byIcon(Icons.error_outline), findsWidgets);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(MemberDrawer)),
+      );
+      _expectBadgeContrast(tester, l10n.active);
+      _expectBadgeContrast(tester, l10n.unverified);
+      expect(find.text(l10n.customer), findsOneWidget);
+      final badgeBlockFinder = find.byKey(
+        const ValueKey('member-drawer-badge-block'),
+      );
+      final badgeBlock = tester.getSize(badgeBlockFinder);
+      final textScale = MediaQuery.textScalerOf(
+        tester.element(find.byType(MemberDrawer)),
+      ).scale(11);
+      // The block is a FLOOR now, not a fixed height. badgeRowHeight is
+      // scale(11) * 1.4 + 6 - 36.8 at scale 2 - while the badge's own box there
+      // is 40.0: 34 of Cairo line box plus 6 of vertical padding. This used to
+      // assert the fixed 79.6, which pinned a slot 3.2 shorter than the badge it
+      // held, so every frame in this directory was clipping its chips. Assert
+      // the structure instead: the floor is met, and the block is exactly two
+      // rows of the badge's own height plus the 6 between them.
+      final badgeRowFloor = textScale * 1.4 + 6;
+      expect(badgeBlock.height, greaterThanOrEqualTo(badgeRowFloor * 2 + 6));
+      final badgeText = tester.getSize(
+        find.descendant(
+          of: badgeBlockFinder,
+          matching: find.text(l10n.customer),
+        ),
+      );
+      expect(badgeBlock.height, closeTo((badgeText.height + 6) * 2 + 6, 0.01));
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile(

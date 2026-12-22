@@ -53,12 +53,67 @@ MONEY_RPCS=(
   "_wallet_credit" "_platform_credit_grant" "_platform_credit_spend" "_platform_credit_restore"
 )
 CLIENT_PREFIXES=("lib/" "pos/")
+# Money by exact path, for a rule file that is not a directory. AGENTS.md is the rule table this gate
+# and the checkers enforce, and tool/ is already money by path, so the mechanism was protected and the
+# rule it enforces was not: a pull request that changed only the rule text merged on one lane's GO, and
+# the gate then enforced the rewritten rule faithfully. Measured by the DB keeper on 2026-12-20 at
+# 02:21 while adding the R13 security-posture exception; that PR was money for another reason (it
+# touched a baseline under tool/), so the gap it found was the next rule-only change.
+# CONTRIBUTING.md and CLAUDE.md are deliberately not here: they carry process text, and no checker in
+# this tree reads them, so they are documentation rather than a rule the gate enforces. Adding them
+# would make a prose edit to a root document a two-lane change, which is how a money list stops
+# meaning anything.
+# A required check's configuration is a rule its checker enforces, even when the checker is a
+# third-party action, and neither of these is money by any prefix:
+#   .gitleaks.toml          read by gitleaks-action@v2 at .github/workflows/ci.yml:925, the
+#                           Secret scan. It already allowlists three regexes, so one lane's GO on a
+#                           fourth makes the scan blind to whatever that regex matches.
+#   analysis_options.yaml   read by `flutter analyze` at .github/workflows/ci.yml:254, Analyze &
+#                           Format. Weakening a lint there makes that context pass on code it would
+#                           otherwise fail.
+RULE_PATHS=("AGENTS.md" ".gitleaks.toml" "analysis_options.yaml")
 # REQUIRED_CONTEXTS is read from tool/required_contexts_baseline.txt below, after MUTANT is set.
 SECURITY_LANE="security reviewer"
 CODE_LANE="code reviewer"
 VERDICT_LOGIN=${VERDICT_LOGIN:-delwaqtyapp}
 TOKEN=${GITHUB_TOKEN:-${TOKEN:-}}
-MUTANT=${MUTANT:-none}
+
+# --- the mutant is chosen on the command line, never inherited -------------------------------------
+# MUTANT is read here and by every rule below, several of them at startup before the dispatch at the
+# bottom of the file has looked at an argument, so it has to be settled before the first read: a flag
+# parsed there would arrive after the rules that were already read.
+# An inherited mutant is worse than no mutant. It rewrites the baseline every case in the suite is
+# compared against, so a self-test run in that state proves nothing about the tree; and in a --pr run
+# it turns a rule off in a real gate run that still looks green. The harness passes its mutant on the
+# command line, so nothing legitimate needs the environment for this.
+MUTANT_FLAG=""
+MUTANT_FLAG_SET=0
+for _arg in "$@"; do
+  case "$_arg" in
+    --mutant=*) MUTANT_FLAG=${_arg#--mutant=}; MUTANT_FLAG_SET=1 ;;
+  esac
+done
+unset _arg
+if [ -n "${MUTANT:-}" ] && [ "${MUTANT}" != "none" ]; then
+  echo "REFUSED: MUTANT is set in the environment (MUTANT=${MUTANT}). A mutant is chosen on the command line (--mutant=<name>), never inherited: an inherited one rewrites every case in the suite, so a run in that state cannot be read as a self-test or as a gate result. Unset it and pass --mutant." >&2
+  exit 2
+fi
+# The mutants this harness knows, by name: every rule that reads MUTANT compares it with one of these.
+# A name that is not on this list is not a mutant, it is a typo, and a typo runs the baseline while the
+# harness reports a clean suite for a rule it never disabled - the same failure as an inherited MUTANT,
+# arriving as a misspelling instead of an environment variable, and quieter: in a --pr run it would
+# print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
+# mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
+# `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
+MUTANT_NAMES="baseline_ignored baseline_missing_ok carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
+  case " $MUTANT_NAMES " in
+    *" $MUTANT_FLAG "*) ;;
+    *) echo "REFUSED: --mutant='${MUTANT_FLAG}' is not a mutant this harness knows (an empty --mutant= names nothing), so a run with it would report the baseline as a clean suite for a rule it never disabled. Known mutants: $MUTANT_NAMES" >&2
+       exit 2 ;;
+  esac
+fi
+MUTANT=${MUTANT_FLAG:-none}
 
 # --- the required contexts, read from the file that records the decision ----------------------------
 # tool/required_contexts_baseline.txt is where the decision about what blocks a merge on master is
@@ -421,9 +476,18 @@ approver_lanes() {
 
 money_paths_hit() {
   local f p
-  for f in "$@"; do for p in "${MONEY_PATHS[@]}"; do
-    case "$f" in "$p"*) echo "  $f   (matched $p)"; break ;; esac
-  done; done
+  for f in "$@"; do
+    for p in "${MONEY_PATHS[@]}"; do
+      case "$f" in "$p"*) echo "  $f   (matched $p)"; continue 2 ;; esac
+    done
+    # Exact match, not a prefix: AGENTS.md is a file, and a path that merely starts with its name is
+    # another file. no_rule_file_money removes this half so the case that exists for it can go green.
+    if [ "$MUTANT" != "no_rule_file_money" ]; then
+      for p in "${RULE_PATHS[@]}"; do
+        case "$f" in "$p") echo "  $f   (the rule file $p)"; continue 2 ;; esac
+      done
+    fi
+  done
 }
 # Not "money_paths_hit | grep -q .": grep -q exits at its first match, the writer can take SIGPIPE,
 # and under pipefail that reads as "no match" - a money diff classed non-money once it names more
@@ -568,16 +632,37 @@ gate() {
   # 1. contexts, exact or matrix-suffixed, from Actions only
   local ctx missing=0
   for ctx in "${REQUIRED_CONTEXTS[@]}"; do
-    local row st cc app
-    row=$(jq -r --arg n "$ctx" '[.[]|select(.name==$n or (.name|startswith($n+" ")))]|sort_by(.completed_at//"")|last|"\(.status // "MISSING")|\(.conclusion // "-")|\(.app // "-")"' "$dir/checks.json")
-    st=${row%%|*}; cc=${row#*|}; cc=${cc%%|*}; app=${row##*|}
-    if [ "$app" != "-" ] && [ "$app" != "github-actions" ]; then
+    local runs n st cc app badline listing
+    # EVERY run with this name at the head, not the newest one. A required context name is not unique:
+    # on 2026-12-20 at cd62a10 two runs named Analyze & Format sat at one sha - an instant no-op marker
+    # that succeeded and the real job that failed - and the gate read one of them and happened to get
+    # the failure. Read the success and it would have written GATE PASS over a red job. A context is
+    # green only when every run with its name is green, and the count plus each run's id and
+    # completed_at are printed, so a lane reading a refusal can see which run is holding the head
+    # without going to the API.
+    #
+    # verdict-lanes is NOT the example and was wrongly named as one in the first cut of this change: it
+    # is in SELF_WRITTEN_CONTEXTS and load_required_contexts drops it, because this gate writes that
+    # check and requiring it would refuse the head on the run that has to publish it. So
+    # --print-required-contexts at this head prints six names with verdict-lanes absent, this loop
+    # never judges it, and no run count here can decide it. The incident this change closes is the
+    # Analyze & Format one above.
+    runs=$(jq -c --arg n "$ctx" '[.[]|select(.name==$n or (.name|startswith($n+" ")))]' "$dir/checks.json")
+    if [ "$MUTANT" = "one_run_per_context" ]; then
+      # The reader this replaces: one run, the newest completed_at, and no count.
+      runs=$(printf '%s' "$runs" | jq -c 'sort_by(.completed_at//"")|last|if .==null then [] else [.] end')
+    fi
+    n=$(printf '%s' "$runs" | jq 'length')
+    # A run of this name from another app is a refusal even beside a green Actions run: the name is
+    # the only thing that ties a run to a context, and a stranger's run of the same name is not the
+    # job this gate decided to trust.
+    app=$(printf '%s' "$runs" | jq -r '[.[]|select((.app//"-") != "-" and (.app//"-") != "github-actions")|.app]|first // "-"')
+    if [ "$app" != "-" ]; then
       echo "REFUSED: the required context '$ctx' comes from app '$app', not Actions, so it does not count"
       fails=$((fails+1)); continue
     fi
-    case "$st|$cc" in
-      completed\|success) ;;
-      MISSING\|-)
+    if [ "$n" = 0 ]; then
+      echo "CONTEXTS: $ctx (0 run(s) read)"
         # Harness suites is the one required context that can be absent because its workflow cannot
         # start, not because it failed: it only runs when the diff touches supabase paths. Absent on
         # such a diff is a refusal; absent on any other diff is not a signal at all.
@@ -587,20 +672,26 @@ gate() {
         # shape this change removes for the context list, one level down, and it is load-bearing only
         # while that job is invisible on most pull requests. When the job reports on every pull request
         # (issue #1770) this whole branch goes, and the copy goes with it: do not maintain it.
-        if [ "$ctx" = "Harness suites" ]; then
-          local harness=0 f
-          for f in "${files[@]}"; do case "$f" in supabase/*|.github/workflows/harness-suites.yml) harness=1 ;; esac; done
-          if [ "$harness" = 0 ] && [ "$MUTANT" != "harness_always_required" ]; then
-            # Say what matched, not just that something did not. An excused absence and a broken
-            # workflow used to print the same line, so a reader could only trust it. This one a
-            # reader can check against the diff.
-            echo "NOT APPLICABLE: Harness suites (no file in the diff is under supabase/ or .github/workflows/harness-suites.yml, so its workflow cannot start)"
-            continue
-          fi
+      if [ "$ctx" = "Harness suites" ]; then
+        local harness=0 f
+        for f in "${files[@]}"; do case "$f" in supabase/*|.github/workflows/harness-suites.yml) harness=1 ;; esac; done
+        if [ "$harness" = 0 ] && [ "$MUTANT" != "harness_always_required" ]; then
+          # Say what matched, not just that something did not. An excused absence and a broken
+          # workflow used to print the same line, so a reader could only trust it. This one a
+          # reader can check against the diff.
+          echo "NOT APPLICABLE: Harness suites (no file in the diff is under supabase/ or .github/workflows/harness-suites.yml, so its workflow cannot start)"
+          continue
         fi
-        echo "PENDING: $ctx (MISSING)"; missing=1 ;;
-      *) echo "PENDING: $ctx ($st|$cc)"; missing=1 ;;
-    esac
+      fi
+      echo "PENDING: $ctx (MISSING)"; missing=1
+      continue
+    fi
+    listing=$(printf '%s' "$runs" | jq -r '[.[]|"\(.id // "no-id")@\(.completed_at // "-") \(.status // "MISSING")|\(.conclusion // "-")"]|join(", ")')
+    echo "CONTEXTS: $ctx ($n run(s) read: $listing)"
+    # The first run that is not completed+success decides the line, so a reader keeps the same
+    # "PENDING: <context> (<status>|<conclusion>)" shape as before, beside the full list above.
+    badline=$(printf '%s' "$runs" | jq -r '[.[]|select((.status//"") != "completed" or (.conclusion//"") != "success")]|if length==0 then "" else (.[0]|"\(.status // "MISSING")|\(.conclusion // "-")") end')
+    if [ -n "$badline" ]; then st=${badline%%|*}; cc=${badline#*|}; echo "PENDING: $ctx ($st|$cc)"; missing=1; fi
   done
   [ "$missing" = 0 ] || fails=$((fails+1))
 
@@ -1005,6 +1096,24 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
   return "$bad"
 }
 
+# The mutation driver's own check: did THIS case go red in the child's output? The suite prints
+# "FAIL  <name> <description>", so the name is a field, not a substring. A grep for `^FAIL  zo` is a
+# prefix match and `FAIL  zob ...` satisfies it: on 2026-12-21 the driver printed "OK: case zo went
+# red" for a case that printed PASS, called every rule held, and exited 0. Anchoring with a trailing
+# space fixed that and left the name still a PATTERN - `FAIL  zob ...` satisfies the name `zo.`,
+# because the dot is a metacharacter - which the security lane found on 2026-12-21 and did not hold
+# on, since every one of the 160 case names today is alphanumeric. So the comparison is by field
+# rather than by pattern: exact name or nothing, in both senses. zmut tests all of it, so tidying
+# this back into a grep goes red instead of quietly widening the check.
+#
+# The comparison is also as TEXT. awk compares two fields numerically when both look like numbers, so
+# `$2==n` answered a case named `010` with `FAIL  10 ...` - the same shape as the metacharacter hole
+# #2066 closed, one field further on: a name being read as a number. No case name today is
+# numeric-only (checked against the 160 names at 16f759f6), which is why this could sit here unseen;
+# zmut holds it so the next numeric-only name cannot reopen it. `$2 ""` is a string, so the two
+# operands are compared as the strings both of them are.
+red_for() { awk -v n="$2" '$1=="FAIL" && $2 "" == n "" {f=1} END{exit !f}' <<<"$1"; }
+
 self_test() {
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
@@ -1014,10 +1123,45 @@ self_test() {
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/code.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/customer/wallet/presentation/wallet_page.dart\"],\"rpc_hits\":[{\"file\":\"lib/features/customer/wallet/presentation/wallet_page.dart\",\"rpc\":\"wallet_topup\"}]}" > "$tmp/client.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[]}" > "$tmp/empty.json"
+  # A rule-only diff, and the control beside it: a root document that no checker reads. The control is
+  # what keeps "the rule file is money" from becoming "any root file is money".
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"AGENTS.md\"]}" > "$tmp/rules.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"README.md\"]}" > "$tmp/readme.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"AGENTS.md.bak\"]}" > "$tmp/rulesbak.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\".gitleaks.toml\"]}" > "$tmp/gitleaks.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"analysis_options.yaml\"]}" > "$tmp/analysis.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/stale.json"
-  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_ok.json"
+  # Carry fixtures. The carry block is what live() writes from the API; here it is written by hand so
+  # each case can break exactly one of its fields and nothing else.
+  local car="3333333333333333333333333333333333333333"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"carry\":{\"head\":\"$car\",\"ancestor\":true,\"first_parent\":\"$car\",\"changed\":[]}}" > "$tmp/carry_ok.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"carry\":{\"head\":\"$car\",\"ancestor\":false,\"first_parent\":\"$car\",\"changed\":[]}}" > "$tmp/carry_anc.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"carry\":{\"head\":\"$car\",\"ancestor\":true,\"first_parent\":\"$car\",\"changed\":[\"lib/features/cart/presentation/cart_page.dart\"]}}" > "$tmp/carry_moved.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"carry\":{\"head\":\"$car\",\"ancestor\":true,\"first_parent\":\"$other\",\"changed\":[]}}" > "$tmp/carry_rebase.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"supabase/migrations/1256_qr_shortfall_insurance_closed.sql\"],\"carry\":{\"head\":\"$car\",\"ancestor\":true,\"first_parent\":\"$car\",\"changed\":[]}}" > "$tmp/carry_money.json"
+  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|to_entries|map({id:(.key+101),name:.value,status:"completed",conclusion:"success",app:"github-actions",completed_at:"2026-12-20T00:00:00Z"})' > "$tmp/checks_ok.json"
   printf '%s' '[]' > "$tmp/checks_none.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .==$names[-1] then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
+  # One context name can have more than one run at a head. Each fixture drops the single green Test run
+  # checks_ok.json carries and puts back exactly the runs the case is about, so a case that says "two
+  # runs" cannot pass because there were three. The two-run pair appears in both orders because the
+  # reader this replaces sorted by completed_at and took the last.
+  mkruns() { local out=$1 name=$2 r; shift 2
+    jq -c --arg n "$name" '[.[]|select(.name != $n)]' "$tmp/checks_ok.json" > "$out"
+    for r in "$@"; do jq -c --argjson r "$r" '. + [$r]' "$out" > "$out.tmp" && mv "$out.tmp" "$out"; done; }
+  mkruns "$tmp/cr_1.json" Test \
+    '{"id":501,"name":"Test","status":"completed","conclusion":"failure","app":"github-actions","completed_at":"2026-12-20T02:00:00Z"}' \
+    '{"id":502,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:10:00Z"}'
+  mkruns "$tmp/cr_2.json" Test \
+    '{"id":511,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:00:00Z"}' \
+    '{"id":512,"name":"Test","status":"completed","conclusion":"failure","app":"github-actions","completed_at":"2026-12-20T02:10:00Z"}'
+  mkruns "$tmp/cr_3.json" Test \
+    '{"id":521,"name":"Test","status":"in_progress","app":"github-actions","completed_at":"2026-12-20T01:50:00Z"}' \
+    '{"id":522,"name":"Test","status":"completed","conclusion":"failure","app":"github-actions","completed_at":"2026-12-20T02:00:00Z"}' \
+    '{"id":523,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:10:00Z"}'
+  mkruns "$tmp/cr_4.json" Test \
+    '{"id":531,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:00:00Z"}' \
+    '{"id":532,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:10:00Z"}'
 
   # id is the comment id the refusal messages name, so a lane can find the verdict it has to re-post.
   cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at, id:$at}'; }
@@ -1061,6 +1205,11 @@ PRODUCED BY: CI lane" 1)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane
   w "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'security reviewer')" 3)" > "$tmp/i.json"
   w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'migration keeper' 'CI lane')" 3)" > "$tmp/l.json"
   w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/bp.json"
+  # A GO at the carry head, and one that names the head being merged instead. The second is the case
+  # that catches a carry with nothing on it: a GO at the new head is not a GO at the old one.
+  w "$(cmt "$(body "$car" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/carry_code.json"
+  w "$(cmt "$(body "$car" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$car" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/carry_both.json"
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/carry_head_only.json"
   w "$(cmt "HEAD: $head
 VERDICT: GO
 APPROVED BY: code reviewer
@@ -1078,6 +1227,21 @@ APPROVED BY: security reviewer
   run_case "a money PR with only a code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/a.json" "" "needs two distinct APPROVED BY values"
   run_case "b money PR with security and code GOs" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
   run_case "c non-money PR with one code GO" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
+  # rr1-rr3: the rule file is money. tool/ is already money by path, so before this the mechanism was
+  # protected and the rule it enforces was not: a change to the rule text alone merged on one lane's GO
+  # and the gate then enforced the rewritten rule. rr1 asserts the refusal names the rule file, so a
+  # pass cannot come from some other money rule; rr3 is the control.
+  run_case "rr1 a rule-file-only PR with one code GO" 2 "$tmp/rules.json" "CI lane" "" "$tmp/a.json" "" "the rule file AGENTS.md"
+  run_case "rr2 a rule-file-only PR with security and code GOs" 0 "$tmp/rules.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
+  run_case "rr3 a root document no checker reads is not money" 0 "$tmp/readme.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
+  # rr4 is the exactness property itself: if the match became a prefix, AGENTS.md.bak would be money
+  # and this case would go red while rr1-rr3 stayed green.
+  run_case "rr4 a path that merely starts with the rule file name is not money" 0 "$tmp/rulesbak.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
+  # rr5-rr6: a required check's configuration is a rule its checker enforces. Secret scan reads
+  # .gitleaks.toml and Analyze & Format reads analysis_options.yaml, so a change to either decides
+  # what a required context fails on.
+  run_case "rr5 the secret scan's allowlist with one code GO" 2 "$tmp/gitleaks.json" "CI lane" "" "$tmp/a.json" "" "the rule file .gitleaks.toml"
+  run_case "rr6 the analyzer's options with one code GO" 2 "$tmp/analysis.json" "CI lane" "" "$tmp/a.json" "" "the rule file analysis_options.yaml"
   run_case "d security HOLD answered by a code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/d.json" "" "posted a HOLD"
   run_case "e security HOLD answered by its own GO at this head" 0 "$tmp/money.json" "CI lane" "" "$tmp/e.json" "" "GATE PASS"
   # A head with no verdict naming it is neutral, not refused: nothing has been judged, and a
@@ -1090,6 +1254,16 @@ APPROVED BY: security reviewer
   run_case "k required context missing" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_none.json" "PENDING: Test (MISSING)"
   run_case "l two lanes, neither security" 2 "$tmp/money.json" "CI lane" "" "$tmp/l.json" "" "APPROVED BY: security reviewer"
   run_case "m required context from another app" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_foreign.json" "comes from app 'other-app'"
+  # cr1-cr4: a required context name is not unique, so one green run does not make it green. At
+  # cd62a10 on 2026-12-20 Analyze & Format had an instant no-op marker that succeeded and the real job
+  # that failed at the same sha, and at 43d26cf1 on 2026-12-21 verdict-lanes had three runs at one head
+  # whose newest was the success. The reader took the newest and could have written GATE PASS over a
+  # red job. cr1 is the shape that matters - older red, newer green - and it asserts the count and the
+  # runs, not only the refusal, because "how many did you read" is the question a reader will ask.
+  run_case "cr1 a context with an older red run and a newer green one is refused" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_1.json" "CONTEXTS: Test (2 run(s) read: 501@2026-12-20T02:00:00Z completed|failure, 502@2026-12-20T02:10:00Z completed|success)"
+  run_case "cr2 the same two runs in the other order are refused too" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_2.json" "PENDING: Test (completed|failure)"
+  run_case "cr3 three runs, the newest green and one still in progress" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_3.json" "CONTEXTS: Test (3 run(s) read: 521@2026-12-20T01:50:00Z in_progress|-, 522@2026-12-20T02:00:00Z completed|failure, 523@2026-12-20T02:10:00Z completed|success)"
+  run_case "cr4 two green runs of one context still pass" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_4.json" "GATE PASS"
   run_case "n client change naming a money RPC, one lane" 2 "$tmp/client.json" "CI lane" "" "$tmp/a.json" "" "names wallet_topup"
   run_case "o client change with no money RPC, one lane" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "p client change naming a money RPC, both lanes" 0 "$tmp/client.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
@@ -1183,6 +1357,38 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   det_merge_case "v19 the merge deleted the file and the head matches no parent: not a revert" EMPTY "$cm" NOTFOUND BLOBB OTHERBLOB DIFFERENT
   det_case "v6 a forbidden contents read is unreadable, not absent" '^unreadable	f.txt' "$c1" '{"message":"Forbidden"}'
   det_case "v7 a file that did not exist before master's change has nothing to restore" EMPTY "$c1" '{"message":"Not Found"}'
+  # carry_evidence reads the API and decides whether the carry head is an ancestor of the head being
+  # merged. The seven carry cases above hand in a finished carry block, so without these the one
+  # function that decides whether a carry is legitimate has no case that watches it fail. The status
+  # semantics are GitHub's, read here rather than assumed: ahead and identical mean the carry head is
+  # an ancestor, behind and diverged do not, and the merge base must be the carry head as well - a
+  # status that says ahead for some other reason does not pass.
+  carry_stub() {
+    local u; for u; do :; done
+    case "$u" in
+      */commits/*) [ -f "$tmp/stub/carry_commit.json" ] || return 22; cat "$tmp/stub/carry_commit.json" ;;
+      */compare/*) [ -f "$tmp/stub/carry_compare.json" ] || return 22; cat "$tmp/stub/carry_compare.json" ;;
+      *) return 22 ;;
+    esac
+  }
+  ce_case() { # name want-jq-expression commit-body compare-body
+    local name=$1 want=$2 out ok=1
+    rm -f "$tmp/stub"/*
+    [ -z "$3" ] || printf '%s' "$3" > "$tmp/stub/carry_commit.json"
+    [ -z "$4" ] || printf '%s' "$4" > "$tmp/stub/carry_compare.json"
+    out=$( api() { carry_stub "$@"; }; carry_evidence "https://stub" "$head" "$car" )
+    printf '%s' "$out" | jq -e "$want" >/dev/null 2>&1 || ok=0
+    if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name"; else failn=$((failn+1)); echo "FAIL  $name (got: ${out:-nothing})"; fi
+  }
+  local cp1='{"parents":[{"sha":"p0"}]}' cnot="9999999999999999999999999999999999999999"
+  ce_case "ce1 status ahead with the carry head as merge base: ancestor" '.ancestor == true and .first_parent == "p0" and .unreadable == [] and .changed == ["x.dart"]' "$cp1" "{\"status\":\"ahead\",\"merge_base_commit\":{\"sha\":\"$car\"},\"files\":[{\"filename\":\"x.dart\"}]}"
+  ce_case "ce2 status identical: ancestor" '.ancestor == true and .changed == []' "$cp1" "{\"status\":\"identical\",\"merge_base_commit\":{\"sha\":\"$car\"},\"files\":[]}"
+  ce_case "ce3 status diverged: not an ancestor" '.ancestor == false' "$cp1" "{\"status\":\"diverged\",\"merge_base_commit\":{\"sha\":\"$cnot\"},\"files\":[{\"filename\":\"x.dart\"}]}"
+  ce_case "ce4 status behind: not an ancestor" '.ancestor == false' "$cp1" "{\"status\":\"behind\",\"merge_base_commit\":{\"sha\":\"$car\"},\"files\":[]}"
+  ce_case "ce5 ahead but the merge base is not the carry head: not an ancestor" '.ancestor == false' "$cp1" "{\"status\":\"ahead\",\"merge_base_commit\":{\"sha\":\"$cnot\"},\"files\":[]}"
+  ce_case "ce6 the comparison cannot be read: unreadable, not absent" '.ancestor == false and (.unreadable|length) == 1' "$cp1" ""
+  ce_case "ce8 a comparison at the API's 300-file cap is unreadable, not a short list" '.ancestor == true and (.unreadable|length) == 1' "$cp1" "{\"status\":\"ahead\",\"merge_base_commit\":{\"sha\":\"$car\"},\"files\":$(jq -nc '[range(300)|{filename:("f\(.)")}]')}"
+  ce_case "ce7 the parents cannot be read: unreadable, not absent" '(.unreadable|length) == 1 and .first_parent == ""' "" "{\"status\":\"ahead\",\"merge_base_commit\":{\"sha\":\"$car\"},\"files\":[]}"
   det_retry_case() { rm -f "$tmp/stub"/*; printf '%s' '{"message":"API rate limit exceeded"}' > "$tmp/stub/commits_f.txt.first"
     printf '%s' "$c1" > "$tmp/stub/commits_f.txt"; printf '%s' '{"sha":"BLOBB"}' > "$tmp/stub/contents_p0_f.txt"
     printf '%s' '[{"filename":"f.txt","status":"modified","sha":"BLOBB"}]' > "$tmp/stub_files.json"
@@ -1256,6 +1462,20 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   # fixture as zal2 on purpose: zal2 asks whether the lane is recognised, this one asks whether the
   # run says so.
   run_case "zal4 a producer resolved through the alias map says so in the run" 0 "$tmp/code.json" "security lane" "" "$tmp/zal2.json" "" "resolved to 'security reviewer' via alias"
+  # A HOLD written in prose. The HOLD path appends a lane without the registry check the GO path
+  # makes, so `APPROVED BY: none - Delwaqty UI acceptance keeper refusing` - the text of three real
+  # HOLDs on #2048 - stands as the lane `none delwaqty ui acceptance keeper refusing`. That lane is
+  # on no registry and no GO may name it, because a GO under it is refused as an approving lane the
+  # registry does not list. The refusal therefore stands at every head the pull request will ever
+  # have, and the request cannot pass. The prose does name a real lane, and the alias maps it there.
+  # These two cases are the pair: answered by the lane it names once aliased, and still not
+  # answerable by any other lane.
+  w "$(cmt "$(body "$head" HOLD 'none - Delwaqty UI acceptance keeper refusing' 'ci lane')" 1)" \
+    "$(cmt "$(body "$head" GO 'Delwaqty UI acceptance keeper' 'ci lane')" 2)" > "$tmp/zal5.json"
+  run_case "zal5 a HOLD whose APPROVED BY is prose is answered by the lane it names" 0 "$tmp/code.json" "CI lane" "" "$tmp/zal5.json" "" "GATE PASS"
+  w "$(cmt "$(body "$head" HOLD 'none - Delwaqty UI acceptance keeper refusing' 'ci lane')" 1)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 2)" > "$tmp/zal6.json"
+  run_case "zal6 the alias does not let another lane answer that HOLD" 2 "$tmp/code.json" "CI lane" "" "$tmp/zal6.json" "" "posted a HOLD"
   # The producer is compared as a lane, not as the string a verdict happened to use, and only GOs
   # that name the head being judged contribute one. Both were measured on a real pull request at a
   # real head: two lanes signed the same change as `ci lane` and `delwaqty CI lane`, and the gate
@@ -1592,6 +1812,19 @@ PRODUCED BY: |" 2)" \
   # must not be blocked by its absence. One direction without the other is how a conditional control
   # becomes a permanent block, and a case for one direction only is how it becomes nothing.
   run_case "zctx7 a diff that cannot start Harness suites passes without it, and the line says what matched" 0 "$tmp/code.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_noharness.json" "no file in the diff is under supabase/"
+
+  # Carry. Four refusals and two passes, each fixture breaking exactly one thing so a case that goes
+  # green cannot be green for the wrong rule. A carry that is allowed prints the CARRY line, which is
+  # what stops it being silent; the two passes are one non-money and one money path with both
+  # approvals, because a carry that quietly halves the money-path requirement is the failure this
+  # whole feature is one step away from.
+  run_case "carry1 a carry head that is not an ancestor is refused" 2 "$tmp/carry_anc.json" "code reviewer" "" "$tmp/carry_code.json" "" "is not an ancestor"
+  run_case "carry2 a carry whose tree moved on a path this PR touches is refused" 2 "$tmp/carry_moved.json" "code reviewer" "" "$tmp/carry_code.json" "" "differ between"
+  run_case "carry3 a carry from a head that is not the first parent is refused" 2 "$tmp/carry_rebase.json" "code reviewer" "" "$tmp/carry_code.json" "" "is not a merge of"
+  run_case "carry4 a carry from a head nobody approved is refused" 2 "$tmp/carry_ok.json" "code reviewer" "" "$tmp/carry_head_only.json" "" "there is nothing to carry"
+  run_case "carry5 a money path carried with one approval is refused" 2 "$tmp/carry_money.json" "code reviewer" "" "$tmp/carry_code.json" "" "needs two distinct APPROVED BY"
+  run_case "carry6 a merge-up with the same blobs and a GO is carried, and says so" 0 "$tmp/carry_ok.json" "code reviewer" "" "$tmp/carry_code.json" "" "CARRY:"
+  run_case "carry7 a money path carried with both approvals passes" 0 "$tmp/carry_money.json" "code reviewer" "" "$tmp/carry_both.json" "" "CARRY:"
   # zctx8: the startup path. A baseline that cannot be read at startup must refuse the whole run
   # rather than continue with an empty required list. This is a real invocation of the script in a
   # directory with no baseline in it - the only way to reach the startup fallback, which until now had
@@ -1619,6 +1852,54 @@ PRODUCED BY: |" 2)" \
     failn=$((failn+1)); echo "FAIL  zctx9 a fixture baseline's own context was not required: $(printf '%s' "$out9" | tr '\n' ' ')"
   fi
   rm -rf "$sb2"
+  # zm1-zm2: a mutant name that is not a mutant. The suite reports a clean run either way, so a typo
+  # used to run the baseline silently, and in a --pr run it printed "MUTANT <typo> active" while no
+  # rule of that name existed. Both cases check the refusal text and not only the exit code, because
+  # an unreadable baseline also exits 2 and a case that reads the code alone would go green for it.
+  zm1=$(bash "${BASH_SOURCE[0]}" --print-mutant --mutant=no_securty 2>&1); zm1rc=$?
+  if [ "$zm1rc" = 2 ] && grep -qF 'is not a mutant this harness knows' <<<"$zm1" && grep -qF 'no_securty' <<<"$zm1"; then
+    pass=$((pass+1)); echo "PASS  zm1 a mutant name this harness does not know is refused, naming the value"
+  else
+    failn=$((failn+1)); echo "FAIL  zm1 an unknown mutant name was not refused (exit $zm1rc): $(printf '%s' "$zm1" | head -1)"
+  fi
+  zm2=$(bash "${BASH_SOURCE[0]}" --print-mutant --mutant= 2>&1); zm2rc=$?
+  if [ "$zm2rc" = 2 ] && grep -qF 'is not a mutant this harness knows' <<<"$zm2"; then
+    pass=$((pass+1)); echo "PASS  zm2 an empty --mutant= is refused rather than read as none"
+  else
+    failn=$((failn+1)); echo "FAIL  zm2 an empty --mutant= was accepted as the baseline (exit $zm2rc)"
+  fi
+  # zm3-zm4: the other half of the mutant wiring. An inherited MUTANT is refused before any case
+  # runs, and the flag the driver passes reaches the rule. Both behaviours were live and correct
+  # before these cases existed - which is exactly why they are here: a rule nothing holds is true
+  # today and guaranteed by nothing.
+  zm3=$(MUTANT=no_carry bash "${BASH_SOURCE[0]}" --self-test 2>&1); zm3rc=$?
+  if [ "$zm3rc" = 2 ] && grep -qF 'MUTANT is set in the environment (MUTANT=no_carry)' <<<"$zm3" && ! grep -q '^self-test:' <<<"$zm3"; then
+    pass=$((pass+1)); echo "PASS  zm3 an inherited MUTANT is refused before a single case runs, naming the value"
+  else
+    failn=$((failn+1)); echo "FAIL  zm3 an inherited MUTANT was not refused (exit $zm3rc): $(printf '%s' "$zm3" | head -1)"
+  fi
+  zm4=$(bash "${BASH_SOURCE[0]}" --print-mutant --mutant=no_carry 2>&1); zm4rc=$?
+  if [ "$zm4rc" = 0 ] && [ "$zm4" = "no_carry" ]; then
+    pass=$((pass+1)); echo "PASS  zm4 --print-mutant prints the mutant the flag named, so the route the driver uses is testable"
+  else
+    failn=$((failn+1)); echo "FAIL  zm4 --print-mutant printed '$(printf '%s' "$zm4" | head -1)' for --mutant=no_carry (exit $zm4rc)"
+  fi
+  # zmut: the driver's assertion itself. It is one grep, so it is testable with strings, and it has
+  # to be: this is the check that reported a green case as OK. `FAIL  zob ...` must not answer for
+  # zo - that is the measured output that let no_cr_producer_strip pass with zo printing PASS.
+  if red_for "FAIL  zo the case went red" zo \
+     && red_for "FAIL  zo the case went red (exit 2, wanted 0)" zo \
+     && ! red_for "FAIL  zob a longer case name went red" zo \
+     && ! red_for "FAIL  zo the case went red (exit 2, wanted 0)" zob \
+     && ! red_for "PASS  zo the case passed" zo \
+     && red_for "FAIL  zo. a dotted case name went red" "zo." \
+     && ! red_for "FAIL  zob a longer case name went red" "zo." \
+     && ! red_for "FAIL  10 a numeric-only case name went red" 010 \
+     && red_for "FAIL  010 a numeric-only case name went red" 010; then
+    pass=$((pass+1)); echo "PASS  zmut the driver's red check needs the whole case name, not a prefix"
+  else
+    failn=$((failn+1)); echo "FAIL  zmut the driver's red check matched a longer case name - a prefix match reports a green case as OK"
+  fi
   rm -rf "$tmp"
   # zc1-zc4: the workflow's fallback step. zc1 is the false failure measured on 2026-12-11 at
   # 8466a031: a superseded comment run is cancelled, its gate step has no 'success' outcome, and the
@@ -1686,31 +1967,107 @@ PRODUCED BY: |" 2)" \
 }
 
 # --- mutation driver ----------------------------------------------------------
+# --- why the red set is named on the lines and not asserted exactly ---------------------------------
+# Every mutate line names every case that mutant reddens, and tool/mutant_red_baseline.txt records the
+# ones a line does not name. The assertion stays deliberately loose: a case that reddens under a rule
+# it does not name is not a defect, it is a rule that is load-bearing for a case nobody attributed to
+# it, and an exact red set would fail on every legitimate change to a case's blast radius. A test that
+# cries wolf gets its assertion loosened by whoever is in a hurry, which is the documented history of
+# the 694-entry allowlist. So the run fails on four things and only these four:
+#   (a) a case the line names is not red      - the rule is not what holds that case;
+#   (b) the red set is empty                  - the mutant disabled nothing;
+#   (c) a red neither the line nor the baseline claims - a rule became load-bearing somewhere nobody
+#       is looking, and the next edit can narrow that case without a red anywhere;
+#   (d) a baseline entry that has stopped reddening - so the baseline can only shrink without someone
+#       editing it deliberately. (d) is what makes this a ratchet rather than a record: a stale entry
+#       is a failure, not a note, so the file cannot drift into a list of things that used to be true.
+# A red that is genuinely incidental goes in the baseline rather than being named on a line, because a
+# line naming a case it does not hold teaches the next reader that the line is approximate.
+#
+# What this does not do: it does not make a line's claim true. A mutant that reddens eight cases
+# because it disables one rule still says nothing about which of them would notice the rule changing.
 mutations() {
   local rc=0
+  local baseline_file
+  baseline_file="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mutant_red_baseline.txt"
+  # baseline_for <mutant> -> the cases that mutant reddens without its line naming them, one per line.
+  # A missing file is an empty baseline rather than a refusal: the baseline is the escape hatch, and a
+  # tree that has never needed one is not broken. A malformed line is not read as a claim about a case
+  # either - the driver's own output is what names it, below.
+  baseline_for() {
+    [ -r "$baseline_file" ] || return 0
+    awk -v m="$1" '
+      { sub(/#.*/, "") }
+      { gsub(/^[ \t]+|[ \t]+$/, "") }
+      $0 == "" { next }
+      $1 == m && $2 != "" { print $2 }
+    ' "$baseline_file" | sort -u
+  }
   mutate() {
     local m=$1; shift
-    local out reds want
+    local out reds want red_names base r claimed
     # Re-exec instead of calling self_test in process. A rule that is read at startup - the required
     # context list is one - has already been read by the time this function runs, so an in-process
     # mutant sets a variable that nothing will read again and the case stays green. That made a
     # registration print BAD while the same mutant, run as its own process, killed its case. The
     # runner must exercise the script the way it is invoked.
-    out=$(MUTANT="$m" "$0" --self-test 2>&1)
+    # The mutant travels on the command line, so the child provably inherits nothing: there is no
+    # environment variable for a caller to set and none for the harness to leak into the baseline.
+    # The other side of that: MUTANT is a plain shell variable here, not exported, so a mutant no
+    # longer propagates to a child process at all. Nothing depends on that today - the only child
+    # that is the real gate is zc7, which asserts PUBLISH for a genuine death and reads the same
+    # either way, and the rest are fixtures - but a case that spawns the gate expecting a mutant to
+    # apply will get a clean child and pass for the wrong reason. If such a case is ever written, it
+    # passes --mutant itself rather than relying on the environment.
+    out=$(env -u MUTANT "$0" --self-test --mutant="$m" 2>&1)
     reds=$(printf '%s\n' "$out" | grep -c '^FAIL')
-    echo "=== MUTANT $m -> $reds case(s) red"
+    # The red set as NAMES, from the child's own "FAIL  <name> <description>" lines. The count is kept
+    # because a reader asks "how many" first, but every test below is on the names: a count can only
+    # say that something went red.
+    red_names=$(printf '%s\n' "$out" | awk '$1=="FAIL" && NF>=2 {print $2}' | sort -u)
+    echo "=== MUTANT $m -> $reds case(s) red: $(printf '%s' "$red_names" | tr '\n' ' ')"
     printf '%s\n' "$out" | grep -E '^(FAIL|self-test)'
     for want in "$@"; do
-      if grep -q "^FAIL  $want" <<<"$out"; then echo "    OK: case $want went red without the rule"
+      if red_for "$out" "$want"; then echo "    OK: case $want went red without the rule"
       else echo "    BAD: case $want stayed green without the rule - the test proves nothing"; rc=1; fi
     done
     [ "$reds" = 0 ] && { echo "    BAD: nothing went red at all"; rc=1; }
+    base=$(baseline_for "$m")
+    # (c) a red nobody claims. The message names the two ways to claim it, because the failure is
+    # about a decision (is this rule load-bearing for that case?) rather than a mistake to correct.
+    while IFS= read -r r; do
+      [ -n "$r" ] || continue
+      claimed=0
+      for want in "$@"; do [ "$want" = "$r" ] && claimed=1; done
+      if [ "$claimed" = 0 ] && grep -qxF -- "$r" <<<"$base"; then claimed=1; fi
+      if [ "$claimed" = 0 ]; then
+        echo "    BAD: case $r went red and neither the $m line nor the baseline claims it - name it on the $m line, or record '$m $r' in tool/mutant_red_baseline.txt"
+        rc=1
+      fi
+    done <<<"$red_names"
+    # (d) a baseline entry that has stopped reddening. This is the half that makes the file a ratchet:
+    # an entry that no longer reproduces is deleted in the change that removed the red, so the list
+    # cannot become a record of what used to be true.
+    while IFS= read -r r; do
+      [ -n "$r" ] || continue
+      if ! grep -qxF -- "$r" <<<"$red_names"; then
+        echo "    BAD: baseline entry '$m $r' no longer reddens - delete it; an entry that cannot be reproduced records what used to be true, not what is"
+        rc=1
+      fi
+    done <<<"$base"
   }
-  mutate no_security l
-  mutate no_lane_registry z4
-  mutate naive_lane_registry zdb
-  mutate no_sticky_hold d
-  mutate no_money_paths a
+  mutate no_security h i l
+  mutate no_carry carry1 carry2 carry3 carry4 carry5 carry6 carry7
+  mutate carry_ancestor_always ce3 ce4 ce5
+  mutate no_lane_registry z4 zpg4
+  mutate naive_lane_registry zal2 zal4 zdb
+  mutate no_sticky_hold d g t v w zal6 zpb zpe zpf zpf2
+  mutate no_money_paths a carry5 h i j l q rr1 rr5 rr6 z z2 z3 zal zh zp1 zp2 zpa zq zr
+  mutate no_rule_file_money rr1 rr5 rr6
+  # one_run_per_context restores the old reader: one run per name, newest completed_at, no count. cr1
+  # and cr3 are the cases that can only pass when every run is read; cr2 and cr4 stay green either way,
+  # which is the control that the mutant is not simply breaking the loop.
+  mutate one_run_per_context cr1 cr3
   # zc1 alone: removing the cancellation guard must publish on a superseded run and leave zc2 (a
   # genuine death still concludes the check) green. If one mutant killed both, the two behaviours
   # would not be distinguished and the fix would be decoration.
@@ -1725,46 +2082,58 @@ mutations() {
   mutate no_rpc_rule n
   mutate no_staleness u
   mutate no_master_revert u2 u3 u4 u5
-  mutate swallow_revert_read_failure v3 v4 v6
-  mutate first_parent_blind v13
+  mutate swallow_revert_read_failure ucap4 v10 v11 v12 v16 v17 v3 v4 v6
+  mutate first_parent_blind v13 v14 v16 v17
   mutate no_revert_retry v9
-  mutate no_revert_cap v10
-  mutate merge_parents_blind v5 v14 v18
+  mutate no_revert_cap ucap4 v10
+  mutate merge_parents_blind v14 v18 v5
   mutate merge_absent_skips_parents v18
-  mutate merge_always_revert v15
+  mutate merge_always_revert v15 v17 v19
   mutate retry_server_errors v11
-  mutate raw_producer_compare zd zf
-  mutate producer_from_any_head zg
-  mutate strict_head zi zj zk zm
-  mutate normed_hold_lane zl
-  mutate no_cr_strip zn znb zpf3
-  mutate no_cr_producer_strip zo zob
+  mutate raw_producer_compare zd zf zob zph
+  mutate producer_from_any_head f zg
+  mutate strict_head zi zj zk zm zpf3
+  mutate normed_hold_lane zal5 zl
+  mutate no_cr_strip zn znb zo zpf3
+  # zo is NOT on this line, and it cannot be: it asserts only the exit code, and the gate derives its
+  # lane set from field_of(), which trims the CR itself - so no mutant of canon_set can change zo's
+  # outcome. Measured 2026-12-21 at 9ed01109 with zo's expectation replaced by the literal "ci lane":
+  # the child still printed "PASS  zo ... (exit 0)" under no_cr_producer_strip. zob is the case that
+  # holds the strip, because it asserts canon_set's own output rather than asking the gate. zo's own
+  # subject - a CRLF PRODUCED BY must not read as two lanes - is therefore asserted by nothing yet.
+  # zo IS named on the no_cr_strip line above, because the sweep measured it red there, and the third
+  # condition leaves no room to say otherwise: a red is named on its line or recorded in the baseline,
+  # and baselining a red that reproduces is the record this file exists to avoid. What that line
+  # claims is the red set, not zo's subject: zo reddens under no_cr_strip on the APPROVED BY half -
+  # the security lane's GO keeps its CR and the gate refuses - so naming it there does not make zo's
+  # own subject held, and nobody should read it as though it did.
+  mutate no_cr_producer_strip zob
   # The rules the registry work added on 2026-12-10: an approver must be a registered lane, the
   # producer and the approver are keyed the same way, and the workflow that runs the gate is
   # anchored to the base commit.
   mutate no_approver_registry zp zs
-  mutate no_lane_canon_fold zr
-  mutate no_lane_alias zal zal2 zal4
-  mutate no_producer_canon zq
-  mutate no_union_subtract zp1 zp2
-  mutate composite_approver zp5
-  mutate no_missing_producer zp8
+  mutate no_lane_canon_fold zal zal2 zal3 zal4 zal5 zp7 zp9 zr
+  mutate no_lane_alias zal zal2 zal3 zal4 zal5
+  mutate no_producer_canon zh zp1 zp2 zp9 zpa zq zr
+  mutate no_union_subtract zh zp1 zp2 zp9 zpa
+  mutate composite_approver zp5 zp7
+  mutate no_missing_producer zp8 zph
   mutate no_disagreement_refusal zp9
   mutate no_supersede zpd
   mutate global_supersede zpc
   mutate prefix_hold_lane zpf
   mutate no_headless_nogo zpg
   mutate order_by_created zpg3
-  mutate producer_any_registered zpg4
+  mutate producer_any_registered zpf3 zpg4
   mutate hold_raw_reader zpf2 zpf3
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
-  mutate no_harness_required zctx6
+  mutate no_harness_required zctx2 zctx6 zctx7
   mutate harness_always_required zctx7
   mutate baseline_ignored zctx2
   mutate baseline_missing_ok zctx4
   mutate self_written_required zctx1
-  mutate no_anchoring zab zac zad zae zaf zag
+  mutate no_anchoring zab zac zad zae zaf zag zah
   mutate verdict_field_order zfo
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
@@ -1948,13 +2317,81 @@ revert_refusal() {
   return $rc
 }
 
+# carry_refusal <dir> <head> -> prints why a carry cannot be honoured, and returns 0.
+# Returns 1 when there is no carry block, or when the carry holds.
+#
+# A carry moves a verdict, never a head. The block is written by live() from the API and never by a
+# person, so every field below is something the gate read rather than something it was told:
+#   carry: {head, ancestor, first_parent, changed: [path], unreadable: [why]}
+# The rules are the ones R3 has always described and the gate stopped enforcing when the old
+# --carry-from path was removed: the carry head must be a full sha, an ancestor, the first parent of
+# the head being merged (a merge-up, not a rebase), must carry a GO of its own, and every path this
+# pull request touches must have the same blob at both heads. What it does not relax is anything
+# downstream: the carried verdicts are judged at their own head by the same rules, so a money path
+# still needs two distinct approvals there, one of them the security lane.
+carry_refusal() {
+  local dir=$1 head=$2 c csha anc fp unread moved
+  c="$dir/pr.json"
+  csha=$(jq -r '.carry.head // empty' "$c" 2>/dev/null)
+  [ -n "$csha" ] || return 1
+  if ! printf '%s' "$csha" | grep -Eq '^[0-9a-f]{40}$'; then
+    echo "REFUSED: the carry head '$csha' is not a full 40-character lowercase commit sha. A branch or a short sha names a different commit tomorrow."
+    return 0
+  fi
+  if [ "$csha" = "$head" ]; then
+    echo "REFUSED: the carry head is the head being judged ($head). A carry from a head to itself approves nothing."
+    return 0
+  fi
+  unread=$(jq -r '(.carry.unreadable // [])[]?' "$c" 2>/dev/null)
+  if [ -n "$unread" ]; then
+    echo "REFUSED: could not tell whether the verdicts at the carry head still apply to this head. This is a read failure, not a judgement: re-run the gate."
+    printf '%s\n' "$unread" | sed 's/^/  /'
+    return 0
+  fi
+  anc=$(jq -r '.carry.ancestor // false' "$c" 2>/dev/null)
+  fp=$(jq -r '.carry.first_parent // empty' "$c" 2>/dev/null)
+  if [ "$anc" != "true" ]; then
+    echo "REFUSED: $csha is not an ancestor of $head, so the content the verdicts approved is not in this branch. A carry across a rebase or a force-push would apply a verdict to a tree nobody read."
+    return 0
+  fi
+  if [ "$fp" != "$csha" ]; then
+    echo "REFUSED: $head is not a merge of $csha (its first parent is ${fp:-not stated}). A carry is only for a merge-up, where the reviewed content is the first parent and everything else is the base branch arriving."
+    return 0
+  fi
+  if [ "$(gos_at_head "$dir/comments.json" "$csha")" = 0 ]; then
+    echo "REFUSED: no GO verdict names the carry head $csha, so there is nothing to carry. A carry is not a way to merge a head nobody approved."
+    return 0
+  fi
+  jq -r '(.carry.changed // [])[]?' "$c" 2>/dev/null | sort -u > "$dir/carry_changed.txt"
+  jq -r '(.files // [])[]?' "$c" 2>/dev/null | sort -u > "$dir/carry_files.txt"
+  moved=$(comm -12 "$dir/carry_changed.txt" "$dir/carry_files.txt")
+  if [ -n "$moved" ]; then
+    echo "REFUSED: these paths this pull request touches differ between $csha and $head, so the verdicts at $csha did not read what would merge:"
+    printf '%s\n' "$moved" | sed 's/^/  /'
+    return 0
+  fi
+  return 1
+}
+
 judge_head() { # <dir> [approved] [produced_raw]
-  local dir=$1 approved=${2:-} produced_raw=${3:-} head produced ngo
+  local dir=$1 approved=${2:-} produced_raw=${3:-} head produced ngo vhead gate_dir
   head=$(jq -r .head "$dir/pr.json")
-  [ -n "$produced_raw" ] || produced_raw=$(producers_at_head "$dir/comments.json" "$head")
-  produced=$(canon_set "$produced_raw")
-  ngo=$(gos_at_head "$dir/comments.json" "$head")
   echo "head: $head"
+  # A carry moves the verdicts, not the head. Every rule below still decides; the only thing that
+  # changes is which head the verdicts are read at, and the CARRY line says so in the run.
+  vhead=$head; gate_dir=$dir
+  if [ "$MUTANT" != "no_carry" ] && [ -n "$(jq -r '.carry.head // empty' "$dir/pr.json" 2>/dev/null)" ]; then
+    if carry_refusal "$dir" "$head"; then echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
+    vhead=$(jq -r '.carry.head' "$dir/pr.json")
+    gate_dir="$dir/carry"; mkdir -p "$gate_dir"
+    jq --arg v "$vhead" '.head = $v' "$dir/pr.json" > "$gate_dir/pr.json"
+    [ -f "$dir/comments.json" ] && cp "$dir/comments.json" "$gate_dir/comments.json"
+    [ -f "$dir/checks.json" ] && cp "$dir/checks.json" "$gate_dir/checks.json"
+    echo "CARRY: no verdict names $head. The verdicts at $vhead apply: $head is a merge of $vhead (first parent, and an ancestor), every path this pull request touches has the same blob at both heads, and a GO names $vhead. They are read at $vhead and judged by the same rules - a money path still needs two distinct approvals there, one of them $SECURITY_LANE."
+  fi
+  [ -n "$produced_raw" ] || produced_raw=$(producers_at_head "$dir/comments.json" "$vhead")
+  produced=$(canon_set "$produced_raw")
+  ngo=$(gos_at_head "$dir/comments.json" "$vhead")
   echo "produced by (read from the verdict text, not authenticated): ${produced_raw:-not stated}"
   # A producer spelling the alias map resolved is printed, not absorbed. The ambiguity stays visible
   # in the run, and the lanes get a signal that converges them on the canonical spelling without
@@ -1977,11 +2414,53 @@ judge_head() { # <dir> [approved] [produced_raw]
     echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
     return 4
   fi
-  gate "$dir" "$produced" "$approved" "$produced_raw"
+  gate "$gate_dir" "$produced" "$approved" "$produced_raw"
+}
+
+# carry_evidence <api base url> <head> <carry head> -> the carry block, one JSON line.
+#
+# GitHub's compare semantics, read rather than assumed: for compare/A...B, "ahead" means B contains A
+# and "identical" means the two trees match; "behind" and "diverged" both mean A is not an ancestor
+# of B, which is the rebase and force-push shape a carry must refuse. The merge base is required to
+# be A as well, so a status that says ahead for some other reason does not pass. A failed read is
+# recorded in unreadable, never turned into an absence: a carry that could not be checked is a
+# refusal with a reason, not a pass with a shrug.
+carry_evidence() {
+  local api=$1 head=$2 c=$3 ccom='' ccmp='' fp='' anc=false changed='[]' unread='[]'
+  if ! ccom=$(api "$api/commits/$head" 2>/dev/null); then
+    unread=$(jq -n --arg r "the parents of $head could not be read" '[$r]')
+  fi
+  fp=$(printf '%s' "$ccom" | jq -r '.parents[0].sha // empty' 2>/dev/null)
+  if ! ccmp=$(api "$api/compare/$c...$head" 2>/dev/null); then
+    unread=$(jq -n --arg r "the comparison $c...$head could not be read" '[$r]')
+  else
+    local st mb
+    st=$(printf '%s' "$ccmp" | jq -r '.status // empty' 2>/dev/null)
+    mb=$(printf '%s' "$ccmp" | jq -r '.merge_base_commit.sha // empty' 2>/dev/null)
+    if { [ "$st" = ahead ] || [ "$st" = identical ]; } && [ "$mb" = "$c" ]; then anc=true; fi
+    # The mutant that proves the cases above bite: force the reading true and the three not-an-ancestor
+    # cases must go red. A status reader nobody has watched fail is the one thing in this feature that
+    # decides, and it was the gap that held the first cut back.
+    if [ "$MUTANT" = "carry_ancestor_always" ]; then anc=true; fi
+    changed=$(printf '%s' "$ccmp" | jq -c '[.files[]?.filename]' 2>/dev/null) || changed='[]'
+    [ -n "$changed" ] || changed='[]'
+    # The comparison endpoint returns at most 300 files and says nothing when it cuts the list, so a
+    # merge-up bigger than that hands back a partial changed set. The intersection in carry_refusal
+    # would then pass a path this PR touches that the merge-up did change - the ride-through the
+    # feature exists to stop, failing in the direction of allowing. A capped list is unreadable, not a
+    # short one: measured 2026-12-20, a 464-file comparison returns exactly 300 with status ahead and
+    # nothing in the payload saying it was cut, and page 2 returns no files at all.
+    if [ "$(printf '%s' "$ccmp" | jq -r '(.files // []) | length' 2>/dev/null || echo 0)" -ge 300 ]; then
+      unread=$(printf '%s' "$unread" | jq --arg r "the comparison $c...$head returned 300 files, which is the API's cap, so the changed set may be cut and cannot be intersected with this pull request" '. + [$r]')
+    fi
+  fi
+  jq -n --arg h "$c" --argjson anc "$anc" --arg fp "${fp:-}" --argjson changed "$changed" \
+        --argjson unread "$unread" \
+     '{head:$h, ancestor:$anc, first_parent:$fp, changed:$changed, unreadable:$unread}'
 }
 
 live() {
-  local n=$1 repo=$2 dir; dir=$(mktemp -d)
+  local n=$1 repo=$2 carry_from=${3:-} dir; dir=$(mktemp -d)
   : "${TOKEN:?live mode needs GITHUB_TOKEN (or TOKEN)}"
   local api="https://api.github.com/repos/$repo"
   local pr; pr=$(api "$api/pulls/$n")
@@ -2038,16 +2517,28 @@ live() {
   reverts=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="revert"{print $2}' | jq -R . | jq -s 'map(select(length>0))')
   unreadable=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="unreadable"{print $2 ": " $3}' | jq -R . | jq -s 'map(select(length>0))')
 
+  # The carry is asked for explicitly, never inferred: --carry-from names the head whose verdicts the
+  # operator says still apply, and carry_evidence records what the API says about that claim.
+  local carry_json='null'
+  if [ -n "$carry_from" ]; then
+    if ! printf '%s' "$carry_from" | grep -Eq '^[0-9a-f]{40}$'; then
+      echo "REFUSED: --carry-from '$carry_from' is not a full 40-character lowercase commit sha. A branch or a short sha names a different commit tomorrow."
+      echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+    fi
+    carry_json=$(carry_evidence "$api" "$head" "$carry_from")
+  fi
+
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
      --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson rv "${reverts:-[]}" --argjson ru "${unreadable:-[]}" \
-     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru}' > "$dir/pr.json"
+     --argjson cy "${carry_json}" \
+     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru, carry:$cy}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), up:((.updated_at // .created_at)|fromdateiso8601), id:(.id // 0)} ]' \
     > "$dir/comments.json"
 
   api "$api/commits/$head/check-runs?per_page=100" |
-    jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
+    jq '[.check_runs[] | {id, name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
 
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 
@@ -2124,6 +2615,10 @@ fallback_step_decision() {
 
 lane_alias_load
 
+# A --mutant= flag may come before the mode as well as after it. It was read at the top of the file,
+# where it has to be read, so the dispatch drops it here rather than reading it as a mode.
+while [ $# -gt 0 ]; do case "$1" in --mutant=*) shift ;; *) break ;; esac; done
+
 case "${1:-}" in
   --self-test)
     if [ "${2:-}" = "--mutants" ]; then mutations; exit $?; fi
@@ -2134,10 +2629,26 @@ case "${1:-}" in
     fallback_step_decision "${2:-}" "${3:-}"; exit 0 ;;
   --print-required-contexts)
     printf '%s\n' "${REQUIRED_CONTEXTS[@]}"; exit 0 ;;
+  --print-mutant)
+    printf '%s\n' "$MUTANT"; exit 0 ;;
   --pr)
-    shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-}
-    while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; *) shift ;; esac; done
-    live "$PRN" "$REPO"; exit $? ;;
-  "") echo "usage: merge_gate.sh --pr N --repo owner/name | --self-test [--mutants]" >&2; exit 2 ;;
+    shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-} CARRY_FROM=''
+    while [ $# -gt 0 ]; do case "$1" in
+      --repo) REPO=$2; shift 2 ;;
+      --carry-from) CARRY_FROM=${2:-}; shift 2 ;;
+      --mutant=*) shift ;;
+      *) shift ;;
+    esac; done
+    # A mutant that is on in a gate run is a rule that is off. It says so at the top of the run and in
+    # the step summary, so a verdict published with a rule disabled cannot be read as a clean one. The
+    # command line is the only way in: an inherited MUTANT is refused above.
+    if [ "$MUTANT" != "none" ]; then
+      printf 'MUTANT %s active: the rule is disabled in this run\n' "$MUTANT"
+      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        printf '**MUTANT %s active: the rule is disabled in this run**\n' "$MUTANT" >> "$GITHUB_STEP_SUMMARY"
+      fi
+    fi
+    live "$PRN" "$REPO" "$CARRY_FROM"; exit $? ;;
+  "") echo "usage: merge_gate.sh --pr N --repo owner/name [--carry-from SHA] [--mutant=NAME] | --self-test [--mutants] [--mutant=NAME] | --print-mutant" >&2; exit 2 ;;
   *) echo "merge_gate.sh: merge-side mode is not wired; use --pr N or --self-test" >&2; exit 9 ;;
 esac

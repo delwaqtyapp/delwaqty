@@ -56,9 +56,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # The same version build-apk.yml pins. A web build on a different SDK
-  # proves something about a toolchain nobody ships.
-  FLUTTER_VERSION: '3.50.1'
+  # The Flutter version is not written here: .flutter-version at the repo root is
+  # the one place it is declared, and every workflow reads it. A web build on a
+  # different SDK proves something about a toolchain nobody ships.
   # Staging Supabase project ref (public identifier, also in the staging
   # harness). The build must talk to staging, never to production defaults.
   STAGING_REF: 'adcgqoccrgauqdoplsgg'
@@ -72,9 +72,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Read the pinned Flutter version
+        id: pin
+        run: echo "version=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ steps.pin.outputs.version }}
           channel: stable
           cache: true
       - name: Dependencies

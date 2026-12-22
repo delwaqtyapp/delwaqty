@@ -50,8 +50,12 @@ A value can be written in two places by two replacements that each look right on
 
 The way to find it is to read two replacement texts against each other and ask what the branch looks like after both have run. That is slower than running the tests and it is the only way to catch a bug the tests are shaped to miss.
 
-## Two smaller rules
+## Three smaller rules
 
 **Anchors are only valid against the head they were read from.** A patch built at one head and re-sent at the next applies against a body that no longer exists, and the failure looks like a bad anchor rather than a stale one. Rebuild the strings from the head you are sending to.
 
 **A rollback is verified by what the migration touched, not by what the patch changed.** The migration is the thing that has to be undone. The patch is only how it was undone.
+
+**A row a rollback writes back is guarded, or it is not a rollback.** A rollback that re-inserts a row it removed needs one of two spellings, and either satisfies this rule: ON CONFLICT DO NOTHING, or a WHERE NOT EXISTS on the rows it selects. Neither is a fallback for the other - ON CONFLICT needs a unique constraint on the columns it names and errors without one, WHERE NOT EXISTS needs none. Without either it fails in one of two ways. A duplicate key aborts the whole rollback transaction, which leaves the database un-rolled-back rather than wrong. Worse, it can insert a second row where one existed, silently: a customer granted free delivery twice, a commission posted twice. The second is why the guard is not optional - and strip the dollar-quoted function bodies before you look for one, because most INSERTs in a rollback are fragments of a restored function body rather than data the rollback writes. A literal grep counts 487 INSERT INTO in this tree, 466 of them inside a dollar-quoted body; outside those bodies there are 21 data inserts, in 16 files, and all 21 are guarded.
+
+Every one of the 21 in this tree on 22 December 2026 uses ON CONFLICT; the WHERE NOT EXISTS form is permitted by this rule and not yet demonstrated by it.

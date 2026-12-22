@@ -604,7 +604,12 @@ same afternoon) and 1407 as `4fce174ae` (2026-12-20 16:39). The collision is clo
 **THE NEXT FREE NUMBER IS NOT WRITTEN DOWN HERE.** It is printed by ``python3 tool/check_migration_numbers.py --next-free origin/master``, and it is deliberately not a
 literal in this file: v242 wrote "1412" one merge before 1412 landed, and a lane that reads a stale literal
 writes a number that already exists and is refused only after doing the work. A document cannot hold a number
-that changes on every merge. 1409 is claimed by nobody and stays clear; 1410 is claimed on `db/1410-sequence-defaults`
+that changes on every merge. The rule the command serves, stated once: the next free number is the highest of
+the tree's top, production's high-water and every pushed claim, plus one - and `--next-free` scans
+`origin/master` alone, so it cannot see a number claimed on an unmerged branch. On 2026-12-22 it printed 1413
+while `origin/pr/915` carried `1413_finalize_driver_earnings_revoke.sql` and `origin/pr/1655` carried
+`1414_admin_region_scope_and_promotion.sql`, which is the difference between a command and the rule it stands for.
+1409 is claimed by nobody and stays clear; 1410 is claimed on `db/1410-sequence-defaults`
 and open as PR #2064; 1411 landed as `3b8c45ecc` on 2026-12-22. Main's holding order of 21:57 ("keep 1409 and up
 clear until I say otherwise") was spent by the allocations that followed it - 1410 and 1411 - so this ledger
 records the numbers as they stand rather than promising a block: a lane that asks waits for his word, and no row
@@ -674,7 +679,7 @@ Main's rule, in his words: "A migration number is allocated at cut time, immedia
 branch creation, and any branch whose number is at or below the registry high-water is renumbered as part of its
 merge-up rather than discovered by the applier."
 
-The measurement that forced it is the one in THE LINE: of the 179 numbers section 2 claims, 178 are at or below
+The measurement that forced it is the one in THE LINE: of the 181 numbers section 2 claims, 180 are at or below
 production's high-water of 1406. They were numbered while 1405 was still ahead of them, and the number was spent
 by someone else before they were pushed. A number allocated at branch creation is not a reservation; it is a
 claim that expires. It is the migration equivalent of a stale base: under strict protection a stale base does
@@ -848,3 +853,28 @@ against a2ea6f919, production high-water 1406.
 came back applied with rows; the rest were not read in this pass, and a number with no registry row can still
 have had its work applied by hand, which is exactly how the 851/906/1236 premise went wrong. The table says what
 the tree carries and, where it was read, what production carries.
+
+**THE THREE NUMBERS THAT PARAGRAPH NAMES: 851, 906 AND 1236.** It points at them and nothing else in this
+document records them, so they are recorded here. None of the three carries a row in `supabase_migrations` on
+production, read 2026-12-22 09:53 EET on `bttnlkmwhorjamzemwda` at high-water 1406, and none of them needs one.
+
+- **851** `851_wallet_accounting.sql`, on master since 2026-12-05. It creates six objects - `my_wallet_summary`,
+  `my_day_movement`, `account_wallet_balances`, `account_day_totals`, `_wallet_resolve_account` and
+  `_pay_shop_cancel_compensation` - and `1390_wallet_accounting.sql` creates all six again, which its own header
+  states as the point of the file: "the wallet bucket tags, carried from 851". 1390 is the carrier and is
+  applied, so 851's label is dead and 851's work is not. Applying 851 would duplicate 1390.
+- **906** `906_references_trigger_client_surface.sql`, on master since 2026-12-06, is where the 119 came from,
+  and its own header says what the 119 was measured on: "CI job 145936333980, a database built by applying every
+  migration". It was never a production figure. Production holds three relations, and the twelve tuples 1412
+  allows are on those three.
+- **1236** `1236_references_trigger_client_surface.sql`, on master since 2026-12-09, says in its first line that
+  it is 906 carried forward, and it was renumbered from 1210. The sweep reached production through
+  `1287_references_trigger_per_schema.sql` and then `1392_references_trigger_client_surface.sql`; 1236 is a third
+  copy of a sweep that has already run, at a number below the high-water that can never apply as numbered.
+
+What a reader should take from it: grepping `schema_migrations` for these three and finding nothing has found a
+fact, not a hole. They are dead labels, not dead work. None is renumbered, because renumbering would land a fourth
+copy of something already delivered; and none is retired, because section 9 retires a claim that was asserted and
+then withdrawn, which is a different thing from a file on master whose content arrived under a later number. 906 is
+pinned here rather than in the table above because that table's population is the 2026-12-06 read of 700-917, which
+returned 43 numbers and did not include 906; 1236 is above that read's ceiling.

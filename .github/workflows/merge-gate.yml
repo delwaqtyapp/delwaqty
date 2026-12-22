@@ -595,7 +595,7 @@ jobs:
   gate-dispatch:
     # Not named verdict-lanes for the same reason as the gate job: this job's own conclusion is not a
     # required check. The judgement goes into the same single check run per head, in place.
-    name: merge gate (dispatch)
+    name: gate script (dispatch)
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:

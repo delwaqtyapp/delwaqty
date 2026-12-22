@@ -275,6 +275,25 @@ def collisions(root, ref, ledger_text):
     refs = [r for r in out.splitlines() if r]
     if not refs:
         raise Refused('no refs in %s - refusing rather than reporting clean' % root)
+    # The document names the refs its rows are claimed on, and a pr/ ref is not in the enumeration above.
+    # Fetching every pull request head to satisfy a cross-check would be slow enough to be disabled the
+    # first time it mattered, so exactly the refs the rows name are fetched and nothing wider. A ref that
+    # cannot be fetched is not absence - it is unverifiable, and the two are reported with different words,
+    # because "the ledger invented thirteen rows" and "this run could not look" are different claims.
+    unreachable = {}
+    for num in sorted({int(m) for _, cell in row_refs(ledger_text) for m in re.findall(r'pr/(\d+)', cell)}):
+        name = 'pr/%d' % num
+        local = 'refs/remotes/origin/%s' % name
+        if local in refs or ('refs/heads/%s' % name) in refs:
+            continue
+        rc2, _ = git(root, 'rev-parse', '--verify', '--quiet', local)
+        if rc2 != 0:
+            rc2, _ = git(root, 'fetch', '--no-tags', '--depth=1', 'origin',
+                         '+refs/pull/%d/head:%s' % (num, local))
+        if rc2 == 0:
+            refs.append(local)
+        else:
+            unreachable[name] = num
     rc, out = git(root, 'ls-tree', '-r', '--name-only', ref, 'supabase/migrations/')
     if rc != 0:
         raise Refused('cannot read %s' % ref)
@@ -336,7 +355,8 @@ def collisions(root, ref, ledger_text):
             continue
         for f, rs in files.items():
             ref_numbers.setdefault(n, (f, rs[0]))
-    return {'refs': len(refs), 'reclaimed': reclaimed, 'unmerged': unmerged, 'below': below,
+    return {'refs': len(refs), 'unreachable': unreachable,
+            'reclaimed': reclaimed, 'unmerged': unmerged, 'below': below,
             'recorded': recorded, 'found': found, 'ref_numbers': ref_numbers,
             'unrecorded': sorted(found - recorded), 'absent': sorted(asserted - found)}
 
@@ -822,15 +842,33 @@ def main():
         if int(re.match(r'\d+', n).group(0)) in facts['numbers']:
             continue
         if n not in ref_numbers and int(re.match(r'\d+', n).group(0)) >= FLOOR:
-            findings.append('SECTION2_UNBACKED: section 2 lists %s, and no fetchable ref carries a file at '
-                            'that number' % n)
+            needed = [r for r in re.findall(r'pr/\d+', dict(row_refs(text)).get(n, ''))
+                      if r in (coll.get('unreachable') or {})]
+            if needed:
+                findings.append('SECTION2_UNVERIFIABLE: section 2 lists %s, and the ref it names (%s) could '
+                                'not be fetched in this run - this row was not checked, and it is not '
+                                'reported as absent' % (n, ', '.join(sorted(set(needed)))))
+            else:
+                findings.append('SECTION2_UNBACKED: section 2 lists %s, and no fetchable ref carries a file '
+                                'at that number' % n)
     for n in sorted(set(ref_numbers) - set(rows2), key=lambda x: int(re.match(r'\d+', x).group(0))):
         f, r = ref_numbers[n]
         findings.append('SECTION2_MISSING: %s carries %s at %s and section 2 has no row for it'
                         % (r, f, n))
     for n in coll['absent']:
-        findings.append('RECORDED_NOT_PRESENT: the ledger records a collision at %s and no ref shows '
-                        'one now' % n)
+        needed = [r for r in re.findall(r'pr/\d+', dict(row_refs(text)).get(n, ''))
+                  if r in (coll.get('unreachable') or {})]
+        if needed:
+            findings.append('COLLISION_UNVERIFIABLE: the ledger records a collision at %s and the ref it '
+                            'names (%s) could not be fetched in this run - the collision was not looked '
+                            'for, and its absence is not reported' % (n, ', '.join(sorted(set(needed)))))
+        else:
+            findings.append('RECORDED_NOT_PRESENT: the ledger records a collision at %s and no ref shows '
+                            'one now' % n)
+    if coll.get('unreachable'):
+        print('check_ledger: cross-check - %d pr/ ref(s) named by the ledger could not be fetched here '
+              '(%s); rows on them are reported as unverifiable, never as absent'
+              % (len(coll['unreachable']), ', '.join(sorted(coll['unreachable']))))
     print('check_ledger: collisions - refs scanned %d, re-claimed %d, unmerged duplicates %d, '
           'below the floor %d, recorded in the ledger %d'
           % (coll['refs'], len(coll['reclaimed']), len(coll['unmerged']), len(coll['below']),

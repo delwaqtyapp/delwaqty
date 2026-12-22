@@ -259,41 +259,71 @@ class _ComplaintTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final metadata =
+        '${_complaintTypeLabel(l10n, complaint.complaintType)} · ${_complaintStatusLabel(l10n, complaint.status)}';
+    final priorityChip = Chip(
+      key: const ValueKey('complaint-tile-priority'),
+      label: Text(
+        _complaintPriorityLabel(l10n, complaint.priority),
+        style: Theme.of(context).textTheme.labelSmall,
+      ),
+      backgroundColor: complaint.priority == 'urgent'
+          ? Colors.red.withValues(alpha: 0.2)
+          : null,
+    );
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: AnimatedFadeIn(
         child: GlassCard(
-          child: ListTile(
-            leading: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: _statusColor(complaint.status).withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                Icons.warning_rounded,
-                color: _statusColor(complaint.status),
-              ),
-            ),
-            title: Text(
-              complaint.subject,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: Text(
-              '${_complaintTypeLabel(l10n, complaint.complaintType)} · ${_complaintStatusLabel(l10n, complaint.status)}',
-              maxLines: 1,
-            ),
-            trailing: Chip(
-              label: Text(
-                _complaintPriorityLabel(l10n, complaint.priority),
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
-              backgroundColor: complaint.priority == 'urgent'
-                  ? Colors.red.withValues(alpha: 0.2)
-                  : null,
-            ),
-            onTap: onTap,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact =
+                  constraints.maxWidth < 300 ||
+                  MediaQuery.textScalerOf(context).scale(14) > 18;
+              final metadataText = Text(
+                metadata,
+                key: const ValueKey('complaint-tile-metadata'),
+                softWrap: true,
+              );
+
+              return ListTile(
+                isThreeLine: compact,
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: _statusColor(complaint.status)
+                        .withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.warning_rounded,
+                    color: _statusColor(complaint.status),
+                  ),
+                ),
+                title: Text(
+                  complaint.subject,
+                  key: const ValueKey('complaint-tile-subject'),
+                  softWrap: true,
+                ),
+                subtitle: compact
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          metadataText,
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: priorityChip,
+                          ),
+                        ],
+                      )
+                    : metadataText,
+                trailing: compact ? null : priorityChip,
+                onTap: onTap,
+              );
+            },
           ),
         ),
       ),

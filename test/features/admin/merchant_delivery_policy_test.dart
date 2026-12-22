@@ -1,8 +1,35 @@
 import 'package:delwaqty/features/admin/presentation/pages/merchant_delivery_policy_dialog.dart';
+import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+Widget _blockedDialogApp(List<int> counts, {double textScale = 1}) =>
+    MaterialApp(
+      locale: const Locale('ar'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      theme: ThemeData(fontFamily: 'Cairo'),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
+      home: FulfillmentBlockedDialog(
+        title: lookupAppLocalizations(const Locale('ar'))
+            .merchantDeliveryPolicyFailed,
+        otherStoreCounts: counts,
+      ),
+    );
+
+Future<void> _loadCairoFont() async {
+  await (FontLoader(
+    'Cairo',
+  )..addFont(rootBundle.load('fonts/Cairo-400.ttf'))).load();
+}
+
 void main() {
+  setUpAll(_loadCairoFont);
   test('blank fields are left out, valid ones typed', () {
     final p = parseDeliveryPolicy(minOrder: '12.5', minutes: '40');
     expect(p, {'p_min_order': 12.5, 'p_delivery_time_min': 40});
@@ -84,7 +111,7 @@ void main() {
   // The first cut branched on "the blocked list is non-empty" and fell through to the success
   // snackbar for everything else, so every shape below except the last told the admin the terms
   // were saved. These four cases are the shapes that used to lie.
-  test('a refusal payload yields the store names', () {
+  test('a 1415 refusal yields one other-store count per checkout group', () {
     final refusal = {
       'ok': false,
       'code': 'FULFILLMENT_CHANGE_BLOCKED',
@@ -92,16 +119,25 @@ void main() {
         {
           'checkout_group_id': 'g1',
           'started_at': '2026-12-19T20:00:00Z',
-          'stores': [
-            {'merchant_id': 'm1', 'merchant_name': 'zz-store-a'},
-            {'merchant_id': 'm2', 'merchant_name': 'zz-store-b'},
-          ],
+          'other_stores': 2,
+        },
+        {
+          'checkout_group_id': 'g2',
+          'started_at': '2026-12-19T20:01:00Z',
+          'other_stores': 0,
         },
       ],
     };
-    final outcome = deliveryPolicySaveOutcome(refusal);
+    final outcome = deliveryPolicySaveOutcome(
+      refusal,
+      refusedMerchantId: 'refused',
+    );
     expect(outcome.saved, isFalse);
-    expect(outcome.blockedStoreNames, ['zz-store-a', 'zz-store-b']);
+    expect(outcome.blockedOtherStoreCounts, [2, 0]);
+    expect(blockedOtherStoreCountsFrom(refusal, refusedMerchantId: 'refused'), [
+      2,
+      0,
+    ]);
   });
 
   test('ok:false with an empty blocked list is still a refusal', () {
@@ -109,18 +145,18 @@ void main() {
       'ok': false,
       'code': 'FULFILLMENT_CHANGE_BLOCKED',
       'blocked': <Object>[],
-    });
+    }, refusedMerchantId: 'refused');
     expect(outcome.saved, isFalse);
-    expect(outcome.blockedStoreNames, isEmpty);
+    expect(outcome.blockedOtherStoreCounts, isEmpty);
   });
 
   test('another refusal code is a refusal, not a save', () {
     final outcome = deliveryPolicySaveOutcome({
       'ok': false,
       'code': 'DELIVERY_FEE_FIXED',
-    });
+    }, refusedMerchantId: 'refused');
     expect(outcome.saved, isFalse);
-    expect(outcome.blockedStoreNames, isEmpty);
+    expect(outcome.blockedOtherStoreCounts, isEmpty);
   });
 
   test('a payload with no ok key is a refusal, not a save', () {
@@ -130,32 +166,90 @@ void main() {
       'delivery_fee': 15,
       'min_order': 0,
       'delivery_time_min': 30,
-    });
+    }, refusedMerchantId: 'refused');
     expect(outcome.saved, isFalse);
   });
 
-  test('a refusal whose names are all blank is a refusal with no names', () {
-    final outcome = deliveryPolicySaveOutcome({
+  test('a 1408 refusal counts distinct other merchants, not orders', () {
+    final legacyRefusal = {
       'ok': false,
       'code': 'FULFILLMENT_CHANGE_BLOCKED',
       'blocked': [
         {
+          'checkout_group_id': 'g1',
           'stores': [
-            {'merchant_id': 'm1', 'merchant_name': '   '},
+            {'merchant_id': 'refused', 'merchant_name': 'refused merchant'},
+            {'merchant_id': 'm2', 'merchant_name': 'legacy merchant two'},
+            {'merchant_id': 'm2', 'merchant_name': 'duplicate order from m2'},
+            {'merchant_id': 'm3', 'merchant_name': 'legacy merchant three'},
+          ],
+        },
+        {
+          'checkout_group_id': 'g2',
+          'stores': [
+            {'merchant_id': 'refused', 'merchant_name': 'refused merchant'},
+            {'merchant_id': 'refused', 'merchant_name': 'second refused order'},
           ],
         },
       ],
-    });
+    };
+
+    final outcome = deliveryPolicySaveOutcome(
+      legacyRefusal,
+      refusedMerchantId: 'refused',
+    );
     expect(outcome.saved, isFalse);
-    expect(outcome.blockedStoreNames, isEmpty);
+    expect(outcome.blockedOtherStoreCounts, [2, 0]);
+    expect(
+      blockedOtherStoreCountsFrom(legacyRefusal, refusedMerchantId: 'refused'),
+      [2, 0],
+    );
+  });
+
+  test('an explicit 1415 zero takes precedence over a legacy stores list', () {
+    expect(
+      blockedOtherStoreCountsFrom({
+        'blocked': [
+          {
+            'other_stores': 0,
+            'stores': [
+              {'merchant_id': 'm1', 'merchant_name': 'not shown'},
+            ],
+          },
+        ],
+      }, refusedMerchantId: 'refused'),
+      [0],
+    );
+  });
+
+  test('malformed explicit 1415 count does not fall back to 1408 stores', () {
+    expect(
+      blockedOtherStoreCountsFrom({
+        'blocked': [
+          {
+            'other_stores': null,
+            'stores': [
+              {'merchant_id': 'm1', 'merchant_name': 'not shown'},
+            ],
+          },
+        ],
+      }, refusedMerchantId: 'refused'),
+      isEmpty,
+    );
   });
 
   test('a payload that is not a map at all is a refusal', () {
-    expect(deliveryPolicySaveOutcome(null).saved, isFalse);
-    expect(deliveryPolicySaveOutcome('ok').saved, isFalse);
+    expect(
+      deliveryPolicySaveOutcome(null, refusedMerchantId: 'refused').saved,
+      isFalse,
+    );
+    expect(
+      deliveryPolicySaveOutcome('ok', refusedMerchantId: 'refused').saved,
+      isFalse,
+    );
   });
 
-  test('only ok:true is a save, and it carries no names', () {
+  test('only ok:true is a save, and it carries no blocked counts', () {
     final outcome = deliveryPolicySaveOutcome({
       'ok': true,
       'fulfillment_type': 'shipping',
@@ -163,22 +257,73 @@ void main() {
       'min_order': 0,
       'delivery_time_min': 30,
       'blocked': <Object>[],
-    });
+    }, refusedMerchantId: 'refused');
     expect(outcome.saved, isTrue);
-    expect(outcome.blockedStoreNames, isEmpty);
+    expect(outcome.blockedOtherStoreCounts, isEmpty);
   });
 
-  testWidgets('the blocked dialog shows every store name', (tester) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: FulfillmentBlockedDialog(
-          title: 'Could not update delivery terms',
-          storeNames: ['zz-store-a', 'zz-store-b'],
-        ),
-      ),
-    );
-    expect(find.text('Could not update delivery terms'), findsOneWidget);
-    expect(find.text('zz-store-a'), findsOneWidget);
-    expect(find.text('zz-store-b'), findsOneWidget);
+  testWidgets('the zero-count message gives an action in Arabic at 1x and 2x', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final l10n = lookupAppLocalizations(const Locale('ar'));
+    final message = l10n.merchantDeliveryPolicyOpenGroup(0);
+    for (final scale in [1.0, 2.0]) {
+      await tester.pumpWidget(_blockedDialogApp([0], textScale: scale));
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+      expect(message, contains('0'));
+      expect(message, contains('استنى'));
+      expect(message, contains('الدعم'));
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('multiple groups say when other stores are involved in Arabic', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final l10n = lookupAppLocalizations(const Locale('ar'));
+    final message = l10n.merchantDeliveryPolicyOpenGroupsWithOthers(2);
+    for (final scale in [1.0, 2.0]) {
+      await tester.pumpWidget(_blockedDialogApp([2, 0], textScale: scale));
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+      expect(message, contains('2'));
+      expect(message, contains('متاجر أخرى'));
+      expect(message, contains('استنى'));
+      expect(message, contains('الدعم'));
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('multiple groups with zero companions say they are store-only', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final l10n = lookupAppLocalizations(const Locale('ar'));
+    final message = l10n.merchantDeliveryPolicyOpenGroupsOwnStore(2);
+    for (final scale in [1.0, 2.0]) {
+      await tester.pumpWidget(_blockedDialogApp([0, 0], textScale: scale));
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+      expect(message, contains('2'));
+      expect(message, contains('المتجر ده بس'));
+      expect(message, contains('استنى'));
+      expect(message, contains('الدعم'));
+      expect(tester.takeException(), isNull);
+    }
   });
 }

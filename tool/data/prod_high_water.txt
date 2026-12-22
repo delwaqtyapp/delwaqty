@@ -1,0 +1,14 @@
+# Production's applied migration high-water, as read from its own registry.
+#
+# 1406  # read 2026-12-22 09:53 EET, project bttnlkmwhorjamzemwda, read-only SQL editor on a
+#       # config-h lease: 721 rows in supabase_migrations.schema_migrations, and the highest
+#       # numeric version is 1406. 1407, 1408 and 1411 are on master and not applied.
+#
+# This is a CLAIM WITH A DATE, not a live reading. tool/check_pr_migration_deadness.py cannot read
+# production, so it reads this line, and it REFUSES to answer once the date above is more than 45
+# days old - a stale mark silently under-reports every migration numbered between the real mark and
+# the stale one, which is the defect the check exists to catch.
+#
+# Update it when production is applied to. The number and the date must be on one line, because a
+# number without a date cannot be aged and is treated as unreadable.
+1406  # read 2026-12-22 09:53 EET

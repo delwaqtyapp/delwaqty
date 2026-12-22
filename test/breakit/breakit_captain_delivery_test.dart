@@ -21,17 +21,26 @@
 // Two sizes on purpose: 360dp at 2x is where the truncation was measured, and
 // 390x844 at 1x is what a normal phone shows. If only the normal phone were
 // rendered, the defect would look fixed.
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platform_interface.dart'
+    show
+        GoogleMapsFlutterPlatform,
+        GroundOverlayUpdates,
+        MethodChannelGoogleMapsFlutter;
 import 'package:riverpod/misc.dart' show Override;
 
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/_shared/delivery_proof/delivery_proof_api.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/cash_collection.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/delivery_order.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
@@ -54,6 +63,14 @@ Future<void> _loadFonts() async {
   );
 }
 
+class _TestMapsPlatform extends MethodChannelGoogleMapsFlutter {
+  @override
+  Future<void> updateGroundOverlays(
+    GroundOverlayUpdates groundOverlayUpdates, {
+    required int mapId,
+  }) async {}
+}
+
 class _DriverAuth extends AuthStateNotifier {
   @override
   AuthState build() => AuthState.authenticated(
@@ -68,65 +85,92 @@ class _DriverAuth extends AuthStateNotifier {
   );
 }
 
-DeliveryOrder _order({String status = 'accepted'}) => DeliveryOrder(
-  id: _rideId,
-  serviceType: 'delivery',
-  merchantName: 'مطعم البركة',
-  merchantAddress: '٧ شارع الجيش، العتبة، القاهرة',
-  driverId: _driverId,
-  driverName: 'محمد السيد',
-  pickupLatitude: 30.0489,
-  pickupLongitude: 31.2461,
-  pickupAddress: '٧ شارع الجيش، العتبة، القاهرة',
-  dropoffLatitude: 30.0626,
-  dropoffLongitude: 31.3355,
-  dropoffAddress: '١٢ شارع العقاد، عمارة ٧، الدور الثالث، مدينة نصر، القاهرة',
-  dropoffNotes: 'الجرس مش شغال، كلمني لما توصل',
-  status: status,
-  fare: 87.5,
-  deliveryFee: 25.0,
-  distance: 6.4,
-  estimatedMinutes: 24,
-  itemsSummary: '٢ برجر لحم، ١ بطاطس كبير، ٢ كولا',
-  recipientName: 'أحمد سمير',
-  recipientPhone: '+201000000002',
-  createdAt: DateTime(2026, 12, 10, 9, 30),
-);
+class _TestDeliveryProofApi implements DeliveryProofApi {
+  @override
+  Future<DeliveryProof> read(String rideId, {bool admin = false}) async =>
+      const DeliveryProof();
 
-List<Override> _overrides({String status = 'accepted', bool cash = false}) =>
-    <Override>[
-      authStateProvider.overrideWith(_DriverAuth.new),
-      driverProfileProvider(_userId).overrideWith(
-        (_) async => DriverProfile(
-          id: _driverId,
-          userId: _userId,
-          vehicleType: 'motorcycle',
-          vehiclePlate: 'أ ب ج ١٢٣',
-          status: DriverStatus.onDelivery,
-          rating: 4.8,
-          totalDeliveries: 214,
-          onboardingCompleted: true,
-          verificationStatus: 'approved',
-          createdAt: DateTime(2026, 3, 1),
-        ),
-      ),
-      deliveryOrderByIdProvider(_rideId)
-          .overrideWith((_) async => _order(status: status)),
-      driverLivePositionProvider(_driverId).overrideWith((_) => null),
-      cashCollectionStateProvider(_rideId).overrideWith(
-        (_) async => cash
-            ? const CashCollectionState(
-                rideId: _rideId,
-                orderId: 'order-1',
-                rideStatus: 'picked_up',
-                paymentMethod: 'cash',
-                paymentStatus: 'pending',
-                collected: false,
-                amount: 187.5,
-              )
-            : null,
-      ),
-    ];
+  @override
+  Future<String> photoUrl(String path) async => '';
+
+  @override
+  Future<String> upload(String rideId, Uint8List bytes) async => '';
+
+  @override
+  Future<void> completeNoCode({
+    required String rideId,
+    required String driverId,
+    required String path,
+    required String reason,
+  }) async {}
+}
+
+DeliveryOrder _order({String status = 'accepted', double fare = 87.5}) =>
+    DeliveryOrder(
+      id: _rideId,
+      serviceType: 'delivery',
+      merchantName: 'مطعم البركة',
+      merchantAddress: '٧ شارع الجيش، العتبة، القاهرة',
+      driverId: _driverId,
+      driverName: 'محمد السيد',
+      pickupLatitude: 30.0489,
+      pickupLongitude: 31.2461,
+      pickupAddress: '٧ شارع الجيش، العتبة، القاهرة',
+      dropoffLatitude: 30.0626,
+      dropoffLongitude: 31.3355,
+      dropoffAddress:
+          '١٢ شارع العقاد، عمارة ٧، الدور الثالث، مدينة نصر، القاهرة',
+      dropoffNotes: 'الجرس مش شغال، كلمني لما توصل',
+      status: status,
+      fare: fare,
+      deliveryFee: 25.0,
+      distance: 6.4,
+      estimatedMinutes: 24,
+      itemsSummary: '٢ برجر لحم، ١ بطاطس كبير، ٢ كولا',
+      recipientName: 'أحمد سمير',
+      recipientPhone: '+201000000002',
+      createdAt: DateTime(2026, 12, 10, 9, 30),
+    );
+
+List<Override> _overrides({
+  String status = 'accepted',
+  bool cash = false,
+  double fare = 87.5,
+  double cashAmount = 187.5,
+}) => <Override>[
+  authStateProvider.overrideWith(_DriverAuth.new),
+  driverProfileProvider(_userId).overrideWith(
+    (_) async => DriverProfile(
+      id: _driverId,
+      userId: _userId,
+      vehicleType: 'motorcycle',
+      vehiclePlate: 'أ ب ج ١٢٣',
+      status: DriverStatus.onDelivery,
+      rating: 4.8,
+      totalDeliveries: 214,
+      onboardingCompleted: true,
+      verificationStatus: 'approved',
+      createdAt: DateTime(2026, 3, 1),
+    ),
+  ),
+  deliveryOrderByIdProvider(_rideId)
+      .overrideWith((_) async => _order(status: status, fare: fare)),
+  driverLivePositionProvider(_driverId).overrideWith((_) => null),
+  deliveryProofApiProvider.overrideWithValue(_TestDeliveryProofApi()),
+  cashCollectionStateProvider(_rideId).overrideWith(
+    (_) async => cash
+        ? CashCollectionState(
+            rideId: _rideId,
+            orderId: 'order-1',
+            rideStatus: status,
+            paymentMethod: 'cash',
+            paymentStatus: 'pending',
+            collected: false,
+            amount: cashAmount,
+          )
+        : null,
+  ),
+];
 
 ({bool found, bool clipped, Rect? rect}) _label(
   WidgetTester tester,
@@ -153,6 +197,9 @@ Future<void> _case(
   String status = 'accepted',
   bool cash = false,
   bool scrollToEnd = false,
+  bool checkMoneyPair = false,
+  double fare = 87.5,
+  double cashAmount = 187.5,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -160,7 +207,12 @@ Future<void> _case(
 
   await tester.pumpWidget(
     ProviderScope(
-      overrides: _overrides(status: status, cash: cash),
+      overrides: _overrides(
+        status: status,
+        cash: cash,
+        fare: fare,
+        cashAmount: cashAmount,
+      ),
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
@@ -185,6 +237,17 @@ Future<void> _case(
     await tester.pump(const Duration(milliseconds: 200));
   }
   await tester.pump(const Duration(seconds: 1));
+
+  if (checkMoneyPair) {
+    final fareAmount = find.byKey(const ValueKey('deliveryFareAmount'));
+    final cashAmountText = find.byKey(const ValueKey('cashCollectionAmount'));
+    expect(fareAmount, findsOneWidget);
+    expect(cashAmountText, findsOneWidget);
+    expect(tester.widget<Text>(fareAmount).data, '42.50\u00A0ج.م');
+    expect(tester.widget<Text>(cashAmountText).data, '42.50\u00A0ج.م');
+    expect(find.textContaining('EGP'), findsNothing);
+    expect(tester.takeException(), isNull);
+  }
 
   double scrolled = 0;
   if (scrollToEnd) {
@@ -238,7 +301,7 @@ Future<void> _case(
       greaterThan(0),
       reason: 'the scroll did not move at $size @${scale}x',
     );
-  } else {
+  } else if (!checkMoneyPair) {
     expect(
       call.found,
       isTrue,
@@ -264,7 +327,15 @@ Future<void> _case(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(_loadFonts);
+  late GoogleMapsFlutterPlatform originalMapsPlatform;
+  setUpAll(() async {
+    originalMapsPlatform = GoogleMapsFlutterPlatform.instance;
+    GoogleMapsFlutterPlatform.instance = _TestMapsPlatform();
+    await _loadFonts();
+  });
+  tearDownAll(() {
+    GoogleMapsFlutterPlatform.instance = originalMapsPlatform;
+  });
 
   // The screen draws a GoogleMap, which is a platform view: in a widget test
   // its create message reaches no host and throws, taking the whole case down
@@ -325,6 +396,22 @@ void main() {
       size: const Size(390, 844),
       scale: 1.0,
       status: 'inTrip',
+    );
+  });
+
+  testWidgets('fare details and cash card share the EGP display format', (
+    tester,
+  ) async {
+    await _case(
+      tester,
+      'captain_delivery_money_pair_ar',
+      size: const Size(390, 2000),
+      scale: 1.0,
+      status: 'completed',
+      cash: true,
+      checkMoneyPair: true,
+      fare: 42.5,
+      cashAmount: 42.5,
     );
   });
 

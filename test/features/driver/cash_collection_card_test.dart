@@ -18,20 +18,22 @@ void main() {
     )..addFont(rootBundle.load('fonts/Cairo-400.ttf'))).load();
   });
 
-  CashCollectionState state({required bool collected}) => CashCollectionState(
-    rideId: 'ride-1',
-    orderId: 'order-1',
-    rideStatus: 'completed',
-    paymentMethod: 'cash',
-    paymentStatus: collected ? 'paid' : 'pending',
-    collected: collected,
-    amount: 115,
-    currency: 'EGP',
-  );
+  CashCollectionState state({required bool collected, double amount = 115}) =>
+      CashCollectionState(
+        rideId: 'ride-1',
+        orderId: 'order-1',
+        rideStatus: 'completed',
+        paymentMethod: 'cash',
+        paymentStatus: collected ? 'paid' : 'pending',
+        collected: collected,
+        amount: amount,
+        currency: 'EGP',
+      );
 
   Widget app({
     required bool collected,
     bool busy = false,
+    double amount = 115,
     VoidCallback? onCollect,
     VoidCallback? onDone,
   }) {
@@ -47,7 +49,7 @@ void main() {
           body: Padding(
             padding: const EdgeInsets.all(16),
             child: CashCollectionCard(
-              state: state(collected: collected),
+              state: state(collected: collected, amount: amount),
               busy: busy,
               onCollect: onCollect ?? () {},
               onDone: onDone ?? () {},
@@ -71,7 +73,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('مبلغ مطلوب تحصيله'), findsOneWidget);
-    expect(find.text('115 EGP'), findsOneWidget);
+    expect(find.text('115\u00A0ج.م'), findsOneWidget);
     expect(find.text('اتحصّل'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('cashCollectButton')));
@@ -83,6 +85,17 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'fractional amount keeps both piastres and the Arabic currency label',
+    (tester) async {
+      await tester.pumpWidget(app(collected: false, amount: 42.5));
+      await tester.pumpAndSettle();
+
+      expect(find.text('42.50\u00A0ج.م'), findsOneWidget);
+      expect(find.textContaining('EGP'), findsNothing);
+    },
+  );
 
   testWidgets('busy state disables the collect button', (tester) async {
     var taps = 0;

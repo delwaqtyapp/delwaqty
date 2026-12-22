@@ -6282,6 +6282,12 @@ abstract class AppLocalizations {
   /// **'Active'**
   String get active;
 
+  /// No description provided for @accountDeactivated.
+  ///
+  /// In en, this message translates to:
+  /// **'Deactivated'**
+  String get accountDeactivated;
+
   /// No description provided for @searchDrivers.
   ///
   /// In en, this message translates to:
@@ -6977,6 +6983,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Merchant'**
   String get merchant;
+
+  /// No description provided for @merchantStaff.
+  ///
+  /// In en, this message translates to:
+  /// **'Merchant staff'**
+  String get merchantStaff;
 
   /// No description provided for @owner.
   ///

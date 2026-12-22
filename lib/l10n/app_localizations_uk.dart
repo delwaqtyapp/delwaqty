@@ -3272,6 +3272,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get active => 'Активний';
 
   @override
+  String get accountDeactivated => 'Деактивовано';
+
+  @override
   String get searchDrivers => 'Пошук по назві або телефону...';
 
   @override
@@ -3648,6 +3651,9 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get merchant => 'Продавець';
+
+  @override
+  String get merchantStaff => 'Персонал магазину';
 
   @override
   String get owner => 'Власники';

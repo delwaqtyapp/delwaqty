@@ -82,7 +82,15 @@ Where the high-water comes from, in order: --high-water, then
 DELWAQTY_PROD_HIGH_WATER, then tool/data/prod_high_water.txt. That file is a
 claim with a date, not a reading: this check cannot read production, so the file
 carries the date it was read and the check REFUSES when the claim is older than
-45 days rather than answering with a stale mark. A stale mark would silently
+45 days rather than answering with a stale mark, and REFUSES separately when the
+date is in the future, because a future date never ages and would pass that
+limit for ever.
+
+Stated because it is a hole a person can open by hand: --high-water and
+DELWAQTY_PROD_HIGH_WATER both skip the age gate by design - a caller who supplies
+the mark has stated its provenance - and no workflow sets either, so CI is gated
+by the dated file. Passing one of them on a machine is a decision to be trusted
+rather than aged. A stale mark would silently
 under-report every file numbered between the real mark and the stale one, which is
 the failure this whole file exists to catch, one layer down.
 
@@ -256,6 +264,17 @@ def resolve_high_water(root, flag, today=None):
                          'in the form # read YYYY-MM-DD' % HIGH_WATER_FILE)
     today = today or datetime.date.today()
     age = (today - datetime.date.fromisoformat(seen)).days
+    if age < 0:
+        # A future date never ages, so the limit below would never fire and the above-the-mark
+        # exemption - which exists only because it expires by itself - would be switched off for
+        # good. Refused separately from staleness because the two are different mistakes and an
+        # operator needs to be told which one they made.
+        raise ValueError(
+            'the applied mark in %s is dated %s, which is %d day(s) in the FUTURE (today is %s). '
+            'A future date never ages, so it would pass the %d-day limit for ever and switch off '
+            'both the staleness refusal and the exemption for a file above the mark, which exists '
+            'only because it expires by itself. Correct the date on that line. %s'
+            % (HIGH_WATER_FILE, seen, -age, today.isoformat(), MAX_CLAIM_AGE_DAYS, REMEDY))
     if age > MAX_CLAIM_AGE_DAYS:
         raise ValueError(
             'the applied mark in %s was read %d days ago (limit %d), so it may already be wrong '
@@ -478,7 +497,17 @@ def self_test():
                     '--base', 'HEAD~1', '--high-water', '1406'], tmp)
         cases.append(('exemption refused when a later file re-emits it', proc.returncode, 1))
 
-    # case 9: a stale dated read refuses rather than exempting on a mark it cannot trust
+    # case 9: a future-dated read refuses - a future date never ages, so the limit cannot fire
+    with tempfile.TemporaryDirectory() as tmp:
+        make_repo(tmp, {'supabase/migrations/1419_fix.sql': 'select 2;\n',
+                        'tool/data/prod_high_water.txt': '1406  # read 2099-01-01\n'},
+                  {'supabase/migrations/1419_fix.sql': 'select 1;\n'})
+        proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp, '--base', 'HEAD~1'], tmp)
+        cases.append(('future-dated high-water refuses', proc.returncode, 2))
+        cases.append(('future date applies no exemption',
+                      0 if 'exempt: 1' not in proc.stdout else 1, 0))
+
+    # case 10: a stale dated read refuses rather than exempting on a mark it cannot trust
     with tempfile.TemporaryDirectory() as tmp:
         make_repo(tmp, {'supabase/migrations/1419_fix.sql': 'select 2;\n',
                         'tool/data/prod_high_water.txt': '1406  # read 2020-01-01\n'},

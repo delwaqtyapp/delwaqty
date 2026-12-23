@@ -1,0 +1,85 @@
+name: ACL drift, production
+
+# 880 revoked four grants on production and 1422 restored one of them, because a grant came back
+# outside the applier and nothing was reading the ACLs afterwards. supabase/tests/1422_acl_drift_880.sql
+# covers the chain; it cannot cover production, because what happened there was not in the chain.
+# With a 26-hour log retention, a re-grant is answerable for a day and unanswerable after it, so
+# this job is the only thing that can see one while it is still catchable.
+#
+# READ-ONLY BY CONSTRUCTION. It runs one SELECT (tool/check_acl_drift.sql), which contains no write
+# of any kind, and it fails when that SELECT returns a row. It repairs nothing on purpose: a job
+# that fixed drift would be the same out-of-registry change that caused this, with a cron on it.
+
+on:
+  schedule:
+    # 03:17 UTC, after the nightly dump has run. Not on the hour: the platform's shared runners are
+    # busiest there and this job has no deadline.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  read-acls:
+    name: The ACL cells 880 and 1422 pin, read from production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PGHOST: aws-0-eu-north-1.pooler.supabase.com
+      PGPORT: "5432"
+      PGDATABASE: postgres
+      PGSSLMODE: require
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # The same two environment secrets the nightly dump uses. Named when missing, and both
+      # checked in one pass so a job with two missing inputs does not report one per run.
+      - name: Require secrets
+        env:
+          PGUSER: ${{ secrets.PGUSER }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+        run: |
+          missing=()
+          [ -n "$PGUSER" ] || missing+=("environment secret PGUSER: the read-only role this job reads ACLs as")
+          [ -n "$PGPASSWORD" ] || missing+=("environment secret PGPASSWORD: that role's password")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "The read did not run. ${#missing[@]} input(s) are missing:" >&2
+            printf '  - %s\n' "${missing[@]}" >&2
+            echo "Nothing above is a value; these are names and where they belong." >&2
+            exit 1
+          fi
+
+      - name: Install postgresql-client 17
+        run: |
+          sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
+          wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/pgdg.asc >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+
+      # A cell that cannot be read is not a cell that is fine: an absent function makes
+      # to_regprocedure return NULL and the row then reads as "should hold EXECUTE and does not",
+      # which fails here rather than passing quietly.
+      - name: Read the pinned ACL cells
+        env:
+          PGUSER: ${{ secrets.PGUSER }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+        run: |
+          set -euo pipefail
+          OUT=$(/usr/lib/postgresql/17/bin/psql -At -F'|' -v ON_ERROR_STOP=1 -f tool/check_acl_drift.sql)
+          if [ -n "$OUT" ]; then
+            echo "ACL drift on production. Each line is fn|role|should_hold_execute|holds_execute:" >&2
+            printf '%s\n' "$OUT" >&2
+            echo "" >&2
+            echo "This job does not repair anything. A re-grant here is the same out-of-registry change" >&2
+            echo "that 880 lost a grant to; the fix is a migration, applied through the applier, that" >&2
+            echo "restates the intended ACL - and then this read should go green on its own." >&2
+            exit 1
+          fi
+          echo "All pinned ACL cells are where 880 and 1422 put them."

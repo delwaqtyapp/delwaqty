@@ -13,10 +13,23 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/**'
-      # The guard reads migrations only. Test filenames are descriptive and are
-      # not policed here: see the note in tool/test_number_collisions.txt.
+      # Test filenames are descriptive and are not policed here: see the note in
+      # tool/test_number_collisions.txt. The number lives in supabase/migrations/.
       - 'tool/check_migration_numbers.py'
-      - '.github/workflows/migration-number-guard.yml'
+      # EVERY INPUT THIS GUARD READS, not the two files this change happened to touch. A check
+      # a change can skip is not a check, and the hole is on both sides of the comparison: the
+      # ledger is what the documents are checked against, so a commit that moves the ledger's
+      # figure and leaves the documents alone has to start this job too.
+      #   the ledger, read as the figure the documents are compared to
+      - 'docs/MIGRATION_NUMBERS.md'
+      #   the two documents that state it (DEPENDENCIES.txt is under supabase/migrations/)
+      - 'docs/migration-deployment.md'
+      #   the second rule's build path: the start script it reads and the chain tool it must
+      #   call, and every workflow, because build_path_findings scans all of them for a
+      #   workflow that runs `supabase db start` itself
+      - 'tool/start_local_db.sh'
+      - 'tool/apply_migration_chain.py'
+      - '.github/workflows/**'
 
 concurrency:
   # Safe to cancel here specifically: this workflow publishes no required context. The six required

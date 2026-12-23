@@ -57,6 +57,11 @@
 -- and authenticated, 24 rows; postgres's carries SELECT, MAINTAIN, REFERENCES, TRIGGER and the sequence
 -- privileges, and no TRUNCATE. A wider predicate refuses on every database in the tree.
 --
+-- WHAT THE SWEEP COVERS. Every table in public, including the log table this file creates - the log is
+-- a table like any other and skipping it in the loop while the test counted it is how a skip that lived
+-- only in a loop condition would have hidden itself. It cannot reach spatial_ref_sys, which is PostGIS's
+-- table owned by the extension's role; the test names that exclusion and says why.
+--
 -- WHAT THE SWEEP CANNOT DO. It protects the tables that exist when it runs. A table created afterwards by
 -- supabase_admin inherits client TRUNCATE, and no credential this repository holds can revoke that
 -- default - so the WARNING below is the only thing that will ever notice, and it has to keep noticing.
@@ -102,7 +107,6 @@ BEGIN
       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
      WHERE c.relkind IN ('r', 'p')
        AND n.nspname = 'public'
-       AND c.relname <> 'acl_truncate_revocations'
        AND (pg_catalog.has_table_privilege('anon', c.oid, 'TRUNCATE')
          OR pg_catalog.has_table_privilege('authenticated', c.oid, 'TRUNCATE'))
      ORDER BY c.relname

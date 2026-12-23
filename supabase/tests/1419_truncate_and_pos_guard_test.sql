@@ -8,15 +8,19 @@
 SELECT plan(10);
 
 SELECT is(
-  (SELECT count(*)::int
+  (SELECT COALESCE(pg_catalog.string_agg(c.relname, ', ' ORDER BY c.relname), '')
      FROM pg_catalog.pg_class c
      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-     CROSS JOIN (VALUES ('anon'), ('authenticated')) AS g(grantee)
     WHERE c.relkind IN ('r', 'p')
       AND n.nspname = 'public'
-      AND pg_catalog.has_table_privilege(g.grantee, c.oid, 'TRUNCATE')),
-  0,
-  'no table in public grants TRUNCATE to anon or authenticated');
+      -- spatial_ref_sys is PostGIS's table, owned by the extension's role and not this migration's to
+      -- change; redteam_pgtap_negative_rls.sql excludes it for the same reason. Everything else must be
+      -- clean, and a failure here names the tables rather than counting them.
+      AND c.relname <> 'spatial_ref_sys'
+      AND (pg_catalog.has_table_privilege('anon', c.oid, 'TRUNCATE')
+        OR pg_catalog.has_table_privilege('authenticated', c.oid, 'TRUNCATE'))),
+  '',
+  'no table in public, other than the PostGIS-owned spatial_ref_sys, grants TRUNCATE to anon or authenticated');
 
 SELECT ok(to_regclass('public.acl_truncate_revocations') IS NOT NULL,
   'the record of revoked TRUNCATE grants exists');

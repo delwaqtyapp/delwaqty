@@ -149,6 +149,15 @@ DeliveryPolicySaveOutcome deliveryPolicySaveOutcome(
 /// Keep one count per group: summing could count the same companion store
 /// twice when it appears in multiple groups.
 /// Malformed groups are skipped, and an explicit `other_stores: 0` is retained.
+///
+/// THE FALLBACK IS NOT DEAD CODE, and this note is here so nobody deletes it as a
+/// tidy-up. Both halves of 1415 are on master - this client at e7f66417c (#2087)
+/// and 1415_merchants_fulfillment_change_cannot_strand.sql at 702d033c4 (#2082) -
+/// but production has not applied the migration yet. Until it has, the server
+/// answering an admin's delivery-policy save is still the 1408 one, which carries
+/// `stores` and no count, so a client that read only `other_stores` would show no
+/// count where there is one. Remove this branch once 1415 is applied to
+/// production, or keep it deliberately and say why here.
 List<int> blockedOtherStoreCountsFrom(
   Object? payload, {
   required String refusedMerchantId,

@@ -35,6 +35,19 @@ What it checks, in the order it reports them:
            are named;
        B2. later files pin an object this file defines by exact definition, and
            are named with what to do about it.
+
+     B's one exception, and it is computed rather than declared: a MODIFIED file
+     whose number is ABOVE the applied high-water has not been applied to the
+     environment that high-water describes, so there is no database it has run on
+     and swapping it swaps nothing. The edit is allowed and PRINTED, in the shape
+     of the other counted exceptions here: "exempt: 1 - <file> (1419) edited in
+     place, above the applied high-water of 1406". It is printed on every run,
+     including "exempt: 0", so a silent exemption is not a thing this file can
+     produce. The exemption does not survive B1 or B2: if a later file re-emits
+     what this one defines, or pins an object it defines, the edit is dead on a
+     fresh database whatever the mark is, and it is refused with those reasons.
+     There is no list of blessed files: the moment production reaches the number,
+     the exemption stops applying on its own.
   C. A modification whose every changed line sits inside a pin assertion is
      reported as PIN UPDATE and does NOT fail. That is the remedy B2 prescribes -
      "revisit the pin in the same change" - and a check that prescribed a fix and
@@ -59,6 +72,11 @@ What it does NOT do, stated so nobody reads more into a pass than is there:
   * It cannot see a file's effect on production. A file at or below the mark is
     refused because the applier refuses it - not because this check read the
     registry.
+  * The exemption is about ONE population: the database the high-water was read
+    from. A file above that mark may still have been applied to another
+    environment - staging, a customer database - and this check cannot see that.
+    It allows the edit and prints it; whether the file has run elsewhere is a
+    review question, and the dated read is what makes it answerable.
 
 Where the high-water comes from, in order: --high-water, then
 DELWAQTY_PROD_HIGH_WATER, then tool/data/prod_high_water.txt. That file is a
@@ -288,7 +306,7 @@ def analyse(root, base, high_water):
     pins, reemits, numbers, files = build_indexes(root)
     base_top = max((n for n, _ in files), default=0)
     next_free = max(high_water, base_top) + 1
-    findings, notes = [], []
+    findings, notes, exemptions = [], [], []
 
     for status, rel in changed_migrations(root, base):
         n = migration_number(rel)
@@ -324,6 +342,13 @@ def analyse(root, base, high_water):
                 return ', '.join(paths)
             return '%s and %d more' % (', '.join(paths[:limit]), len(paths) - limit)
 
+        # B's one exception: a file above the applied mark has not been applied to the database
+        # that mark describes, so editing it swaps nothing any database has run. Computed from the
+        # mark read in this run rather than declared, and refused where B1 or B2 still holds.
+        if status == 'M' and n > high_water and not dead_by and not pin_files:
+            exemptions.append((rel, n))
+            continue
+
         self_pins = bool(objs & pinned_names(text))
         if status == 'M' and (pin_files or self_pins) and changed_lines_are_pins(root, base, rel, text):
             notes.append(
@@ -346,7 +371,7 @@ def analyse(root, base, high_water):
                        % (brief(pin_files), ', '.join(sorted(objs & set(pins))[:4]), n))
         findings.append(' '.join(why))
 
-    return findings, notes, high_water, base_top, next_free
+    return findings, notes, exemptions, high_water, base_top, next_free
 
 
 def self_test():
@@ -422,6 +447,45 @@ def self_test():
         proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp, '--base', 'HEAD~1'], tmp)
         cases.append(('missing high-water refuses', proc.returncode, 2))
 
+    # case 6: a file above the applied mark edited in place is allowed, and says so
+    with tempfile.TemporaryDirectory() as tmp:
+        make_repo(tmp, {'supabase/migrations/1419_fix.sql': 'select 2;\n'},
+                  {'supabase/migrations/1406_old.sql': 'select 1;\n',
+                   'supabase/migrations/1419_fix.sql': 'select 1;\n'})
+        proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp,
+                    '--base', 'HEAD~1', '--high-water', '1406'], tmp)
+        cases.append(('file above the mark edited in place passes', proc.returncode, 0))
+        cases.append(('the exemption is printed', 0 if 'exempt: 1' in proc.stdout else 1, 0))
+
+    # case 7: the same edit at or below the mark still refuses
+    with tempfile.TemporaryDirectory() as tmp:
+        make_repo(tmp, {'supabase/migrations/1400_old.sql': 'select 2;\n'},
+                  {'supabase/migrations/1400_old.sql': 'select 1;\n',
+                   'supabase/migrations/1419_fix.sql': 'select 1;\n'})
+        proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp,
+                    '--base', 'HEAD~1', '--high-water', '1406'], tmp)
+        cases.append(('file at or below the mark edited refuses', proc.returncode, 1))
+        cases.append(('refusal keeps its reason',
+                      0 if 'superseded, never swapped' in proc.stdout else 1, 0))
+
+    # case 8: above the mark, but a later file re-emits it - the exemption does not cover that
+    with tempfile.TemporaryDirectory() as tmp:
+        make_repo(tmp,
+                  {'supabase/migrations/1419_fix.sql': 'CREATE OR REPLACE FUNCTION public.g() RETURNS int LANGUAGE sql AS $$ select 2 $$;\n'},
+                  {'supabase/migrations/1419_fix.sql': 'CREATE OR REPLACE FUNCTION public.g() RETURNS int LANGUAGE sql AS $$ select 1 $$;\n',
+                   'supabase/migrations/1420_late.sql': 'CREATE OR REPLACE FUNCTION public.g() RETURNS int LANGUAGE sql AS $$ select 3 $$;\n'})
+        proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp,
+                    '--base', 'HEAD~1', '--high-water', '1406'], tmp)
+        cases.append(('exemption refused when a later file re-emits it', proc.returncode, 1))
+
+    # case 9: a stale dated read refuses rather than exempting on a mark it cannot trust
+    with tempfile.TemporaryDirectory() as tmp:
+        make_repo(tmp, {'supabase/migrations/1419_fix.sql': 'select 2;\n',
+                        'tool/data/prod_high_water.txt': '1406  # read 2020-01-01\n'},
+                  {'supabase/migrations/1419_fix.sql': 'select 1;\n'})
+        proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp, '--base', 'HEAD~1'], tmp)
+        cases.append(('stale high-water refuses', proc.returncode, 2))
+
     bad = [(name, got, want) for name, got, want in cases if got != want]
     for name, got, want in cases:
         print('%s %-40s got %s want %s' % ('ok  ' if got == want else 'FAIL', name, got, want))
@@ -475,15 +539,19 @@ def main():
         print('cannot answer: %s' % exc, file=sys.stderr)
         return 2
 
-    findings, notes, high_water, base_top, next_free = analyse(root, base, high_water)
+    findings, notes, exemptions, high_water, base_top, next_free = analyse(root, base, high_water)
 
     if args.json:
         print(json.dumps({'base': base, 'high_water': high_water, 'high_water_source': source,
                           'base_top': base_top, 'next_free': next_free,
+                          'exemptions': [{'file': rel, 'number': n} for rel, n in exemptions],
                           'findings': findings, 'notes': notes}, indent=2))
     else:
         print('pr migration deadness: base %s, applied high-water %d (%s), base tree top %d, '
               'next free %d' % (base, high_water, source, base_top, next_free))
+        print('exempt: %d%s' % (len(exemptions), '' if not exemptions else ' - ' + '; '.join(
+            '%s (%d) edited in place, above the applied high-water of %d' % (rel, n, high_water)
+            for rel, n in exemptions)))
         for note in notes:
             print('note: %s' % note)
         for f in findings:

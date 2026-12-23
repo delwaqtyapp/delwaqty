@@ -43,7 +43,6 @@ itself, or a start script that stopped calling the chain tool, fails here.
 
 import argparse
 import re
-import re
 import sys
 import tempfile
 from pathlib import Path
@@ -324,6 +323,48 @@ def self_test():
             print("self-test FAIL: a start script that stopped calling the chain tool was not reported")
         else:
             print("self-test ok: a start script without the chain tool is reported")
+    # The document check. The reviewer of this change proved all four refusal paths by hand; the
+    # convention here is that a refusal path gets a case, and this change argues for exactly that
+    # convention elsewhere, so the cases are planted rather than described.
+    def doc_root(ledger, deployment,
+                 dependencies="production's registry high-water is\n# now 1406\n"):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "docs").mkdir()
+        (tmp / "supabase" / "migrations").mkdir(parents=True)
+        (tmp / "docs" / "MIGRATION_NUMBERS.md").write_text(ledger, encoding="utf-8")
+        (tmp / "docs" / "migration-deployment.md").write_text(deployment, encoding="utf-8")
+        (tmp / "supabase" / "migrations" / "DEPENDENCIES.txt").write_text(
+            dependencies, encoding="utf-8")
+        return tmp
+
+    LEDGER = "The 1406 is production's own registry high-water - 721 rows - read in the 09:00 read.\n"
+    DEPLOY = "Production's registry\n  high-water is 1406 while master's top is 1419.\n"
+    doc_cases = [
+        ("the documents agree with the ledger", LEDGER, DEPLOY, 0, ""),
+        ("a document disagrees with the ledger", LEDGER,
+         DEPLOY.replace("is 1406", "is 877"), 1, "877"),
+        ("the ledger states more than one figure", LEDGER + "production's high-water of 1405\n",
+         DEPLOY, 1, "more than one"),
+        ("the ledger states no figure this check can read", "no figure here\n",
+         DEPLOY, 1, "states no production high-water"),
+        ("a document stops stating the figure at all", LEDGER,
+         "the guide no longer says it\n", 1, "no longer states"),
+    ]
+    for label, ledger, deployment, expected, needle in doc_cases:
+        root = doc_root(ledger, deployment)
+        try:
+            got = doc_high_water_findings(root)
+        finally:
+            for child in sorted(root.rglob("*"), reverse=True):
+                child.unlink() if child.is_file() else child.rmdir()
+            root.rmdir()
+        ok = len(got) == expected and (not needle or any(needle in f for f in got))
+        if not ok:
+            failures += 1
+        print("self-test %s: %s (expected %d finding(s)%s, got %d: %s)"
+              % ("ok" if ok else "FAIL", label, expected,
+                 ", naming %r" % needle if needle else "", len(got), "; ".join(got) or "none"))
+
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1

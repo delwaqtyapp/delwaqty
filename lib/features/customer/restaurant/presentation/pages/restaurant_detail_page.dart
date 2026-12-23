@@ -705,6 +705,46 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
         '/restaurant/${widget.merchantId}/gallery',
       ),
     ];
+    // Keep the five actions in one row at normal text. At 1.5x and above,
+    // three wider columns keep Arabic words whole and leave the 1x layout alone.
+    final labelFontSize = AppTextStyles.labelSmall.fontSize ?? 11.0;
+    final scaledLabelSize = MediaQuery.textScalerOf(context)
+        .scale(labelFontSize);
+    final reflowForLargeText = scaledLabelSize / labelFontSize >= 1.5;
+
+    Widget buildAction(IconData icon, String label, String route) {
+      return GestureDetector(
+        onTap: () => context.push(route),
+        child: Column(
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: _glassRowDecoration(theme).copyWith(
+                borderRadius: BorderRadius.circular(
+                  AppSpacing.radiusServiceCard,
+                ),
+              ),
+              child: Icon(
+                icon,
+                color: AppColors.brandPurple,
+                size: AppSpacing.d24,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.d8),
+            Text(
+              label,
+              style: AppTextStyles.labelSmall.copyWith(
+                color: theme.colorScheme.onSurface,
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -717,43 +757,33 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
           ),
         ),
         const SizedBox(height: AppSpacing.d12),
-        Row(
-          children: actions.map((action) {
-            final (icon, label, route) = action;
-            return Expanded(
-              child: GestureDetector(
-                onTap: () => context.push(route),
-                child: Column(
-                  children: [
-                    Container(
-                      width: 52,
-                      height: 52,
-                      decoration: _glassRowDecoration(theme).copyWith(
-                        borderRadius: BorderRadius.circular(
-                          AppSpacing.radiusServiceCard,
-                        ),
-                      ),
-                      child: Icon(
-                        icon,
-                        color: AppColors.brandPurple,
-                        size: AppSpacing.d24,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.d8),
-                    Text(
-                      label,
-                      style: AppTextStyles.labelSmall.copyWith(
-                        color: theme.colorScheme.onSurface,
-                      ),
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
+        LayoutBuilder(
+          key: const ValueKey('restaurant-quick-actions-layout'),
+          builder: (context, constraints) {
+            if (reflowForLargeText) {
+              const columns = 3;
+              final spacing = AppSpacing.d8;
+              final itemWidth =
+                  (constraints.maxWidth - spacing * (columns - 1)) / columns;
+              return Wrap(
+                spacing: spacing,
+                runSpacing: AppSpacing.d12,
+                children: actions.map((action) {
+                  final (icon, label, route) = action;
+                  return SizedBox(
+                    width: itemWidth,
+                    child: buildAction(icon, label, route),
+                  );
+                }).toList(),
+              );
+            }
+            return Row(
+              children: actions.map((action) {
+                final (icon, label, route) = action;
+                return Expanded(child: buildAction(icon, label, route));
+              }).toList(),
             );
-          }).toList(),
+          },
         ),
       ],
     );

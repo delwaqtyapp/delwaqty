@@ -351,8 +351,12 @@ BEGIN
   IF has_function_privilege('anon', 'public._strip_sql_comments(text)', 'EXECUTE') THEN
     v_fail := v_fail || '1414: anon still holds EXECUTE on _strip_sql_comments';
   END IF;
-  IF NOT has_function_privilege(current_user, 'public._strip_sql_comments(text)', 'EXECUTE') THEN
-    v_fail := v_fail || '1414: the revoke went too far - the session role lost _strip_sql_comments';
+  -- service_role, not current_user: the pgTAP runner is a superuser, and a superuser
+  -- holds EXECUTE on every function whatever the ACL says, so asking about
+  -- current_user would pass for a revoke that stripped every role. This is the role
+  -- the migration's own grant list names as the one that keeps it.
+  IF NOT has_function_privilege('service_role', 'public._strip_sql_comments(text)', 'EXECUTE') THEN
+    v_fail := v_fail || '1414: the revoke went too far - service_role lost _strip_sql_comments';
   END IF;
   IF position('gone' in public._strip_sql_comments(E'SELECT 1; -- gone\n')) > 0 THEN
     v_fail := v_fail || '1414: the stripper left a line comment in place';

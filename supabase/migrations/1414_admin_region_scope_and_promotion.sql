@@ -185,6 +185,13 @@ $x$, '\s+', ' ', 'g') THEN
     v_missing := v_missing || format('_region_in_scope is not the body 358 installs, which is the chain''s text at this point (not the baseline''s: 358 removed the unassigned-admin fallback and added the NULL guard); it reads: %s', left(v_body, 400));
   END IF;
 
+  -- THIS LITERAL IS THE BODY THE FILE EXPECTS TO FIND, NOT THE ONE IT INSTALLS. It is
+  -- compared against prosrc here and the gate aborts before the CREATE OR REPLACE
+  -- below, so it must match the chain's current body exactly - 000_baseline.sql:1116
+  -- plus 658, which adds the _exec_requires_grant line and nothing else. The body this
+  -- file then installs carries 42501 on the supervisor refusal; that difference is the
+  -- change being made, and folding it back into this literal would abort the file at
+  -- its own gate. Two sentences that look identical in a diff are not the same thing.
   SELECT prosrc INTO v_body
     FROM pg_proc WHERE oid = 'public._admin_exec_region(uuid,uuid,uuid,text)'::regprocedure;
   IF regexp_replace(v_body, '\s+', ' ', 'g')
@@ -196,7 +203,7 @@ BEGIN
     RAISE EXCEPTION 'Cannot change your own scope';
   END IF;
   IF NOT (public._is_owner_uid(p_actor) OR public.is_supervisor_of(p_actor, p_admin_id)) THEN
-    RAISE EXCEPTION 'Not authorized for this admin' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'Not authorized for this admin';
   END IF;
   IF p_scope NOT IN ('self','descendants') THEN
     RAISE EXCEPTION 'Invalid scope';

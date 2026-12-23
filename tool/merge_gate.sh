@@ -2089,7 +2089,13 @@ PRODUCED BY: |" 2)" \
   # cancelling on purpose: its runs are the expensive ones and its contexts were green in a
   # successful suite at both heads examined. The asymmetry is the rule, not an oversight.
   zc10=$(awk '/^concurrency:/{f=1} f{print} /^jobs:/{exit}' "$wf")
-  if printf '%s' "$zc10" | grep -q 'github.event_name' && printf '%s' "$zc10" | grep -q 'cancel-in-progress: false'; then
+  # Anchored to the LINE SHAPE, not to the string. A bare grep for `cancel-in-progress: false` is
+  # satisfied by any comment that quotes it, and this block now carries prose about exactly that
+  # literal - measured: strip the real configuration lines out of the block and the bare greps still
+  # found both strings in the commentary. `-x` matches a whole line and the leading two spaces
+  # exclude a `#` comment, so the assertion can only be met by the configuration itself. The group
+  # line is anchored the same way, at the start of the line and ending in the event-name expression.
+  if printf '%s' "$zc10" | grep -qxE '  cancel-in-progress: false' && printf '%s' "$zc10" | grep -qE '^  group: merge-gate-.*\{\{ github\.event_name \}\}$'; then
     pass=$((pass+1)); echo "PASS  zc10 merge-gate does not cancel its own superseded runs, so a verdict keeps a live suite to land in"
   else
     failn=$((failn+1)); echo "FAIL  zc10 merge-gate cancels its own runs, which leaves the verdict a cancelled suite to attach to (block: '$(printf '%s' "$zc10" | tr '\n' ' ')')"

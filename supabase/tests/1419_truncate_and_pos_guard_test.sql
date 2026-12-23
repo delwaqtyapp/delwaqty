@@ -5,7 +5,7 @@
 -- pg_get_functiondef would pass if the same string moved into a comment, which is the failure mode the
 -- 1418 fix already produced once tonight.
 
-SELECT plan(9);
+SELECT plan(10);
 
 SELECT is(
   (SELECT count(*)::int
@@ -39,14 +39,27 @@ SELECT is(
      JOIN pg_catalog.pg_class c ON c.oid = tg.tgrelid
      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public'
-      AND c.relname IN ('pos_debt_ledger', 'pos_price_history', 'pos_insurance_sales', 'pos_insurance_companies')
+      AND c.relname IN ('pos_debt_ledger', 'pos_price_history')
       AND tg.tgname = 'zz_1419_client_write_guard'
       AND NOT tg.tgisinternal),
-  4,
-  'all four POS money tables carry the client write guard');
+  2,
+  'the two money-record tables carry the client write guard');
+
+SELECT is(
+  (SELECT count(*)::int
+     FROM pg_catalog.pg_trigger tg
+     JOIN pg_catalog.pg_class c ON c.oid = tg.tgrelid
+     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relname IN ('pos_insurance_sales', 'pos_insurance_companies')
+      AND tg.tgname = 'zz_1419_client_write_guard'
+      AND NOT tg.tgisinternal),
+  0,
+  'the two merchant-writable insurance tables are not guarded, deliberately');
 
 -- ─── behaviour, on a scratch table carrying the same trigger ────────────────────────────────
 CREATE TABLE public.zz_1419_probe (id integer PRIMARY KEY, amount numeric);
+GRANT SELECT, UPDATE, DELETE ON public.zz_1419_probe TO authenticated;
 CREATE TRIGGER zz_1419_client_write_guard BEFORE UPDATE OR DELETE ON public.zz_1419_probe
   FOR EACH ROW EXECUTE FUNCTION public.pos_money_row_client_guard();
 INSERT INTO public.zz_1419_probe (id, amount) VALUES (1, 10);

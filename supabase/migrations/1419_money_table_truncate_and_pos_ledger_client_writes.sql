@@ -14,15 +14,25 @@
 -- or authenticated actually holds TRUNCATE, found in the catalog at apply time. The log table below
 -- records exactly what was taken, so the rollback restores those grants and only those.
 --
--- P1, THE FOUR POS TABLES. pos_debt_ledger, pos_price_history, pos_insurance_sales and
--- pos_insurance_companies carry a policy FOR ALL TO authenticated for the merchant owner, and FOR ALL
--- includes UPDATE and DELETE. A policy is a permission, not a guarantee: where the table grant exists, a
--- merchant can rewrite or delete the row that records what they owe the platform. The guard below is the
--- shape this codebase already uses for exactly this problem - orders_guard_sensitive refuses direct
--- client writes to a table the RPCs own, allows the table owner (so DEFINER RPCs and the backend work),
--- and allows an active admin. These four get the same treatment for UPDATE and DELETE, the two verbs
--- that can move money. A trigger rather than a narrower policy, because a narrower policy leaves the
--- grant in place for the next policy someone writes; the trigger refuses the verb whatever the policy says.
+-- P1, TWO OF THE FOUR POS TABLES. pos_debt_ledger, pos_price_history, pos_insurance_sales and
+-- pos_insurance_companies all carry a policy FOR ALL TO authenticated for the merchant owner, and FOR ALL
+-- includes UPDATE and DELETE. The guard below covers pos_debt_ledger and pos_price_history ONLY. The
+-- other two are not covered, and that is deliberate rather than an oversight: they are merchant-writable
+-- by policy on purpose - their granting policy is (_is_merchant_owner_only AND _cashier_has_pro) OR
+-- _admin_write_scope - and supabase/tests/419_cashier_license_gate_test.sql writes pos_insurance_companies
+-- as a client and expects it to work. Guarding a path the policy grants is how a correct-sounding fix
+-- breaks a feature.
+--
+-- On the two tables this file does guard, production holds no client INSERT, UPDATE or DELETE at all, so
+-- the guard is not closing a live hole there either: it is a standing defence on the two tables that hold
+-- the platform's own record of what a merchant owes and what a price was, so that a grant added later
+-- cannot quietly open one.
+--
+-- The guard is the shape this codebase already uses for exactly this problem - orders_guard_sensitive
+-- refuses direct client writes to a table the RPCs own, allows the table owner (so DEFINER RPCs and the
+-- backend work), and allows an active admin. A trigger rather than a narrower policy, because a narrower
+-- policy leaves the grant in place for the next policy someone writes; the trigger refuses the verb
+-- whatever the policy says.
 --
 -- P2, THE CLASS. 1294 measured that supabase_admin grants anon and authenticated eight privileges on
 -- every table it creates in public, and built public.assert_table_default_clean to refuse it. That
@@ -79,27 +89,44 @@ REVOKE ALL ON TABLE public.acl_truncate_revocations FROM authenticated;
 
 DO $sweep$
 DECLARE
-  r    record;
-  v_n  integer := 0;
+  r         record;
+  v_n       integer := 0;
+  v_was     boolean;
+  v_grantee text;
 BEGIN
   FOR r IN
     SELECT n.nspname AS sch,
            c.relname AS tbl,
-           g.grantee
+           c.oid     AS rel
       FROM pg_catalog.pg_class c
       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-      CROSS JOIN (VALUES ('anon'), ('authenticated')) AS g(grantee)
      WHERE c.relkind IN ('r', 'p')
        AND n.nspname = 'public'
        AND c.relname <> 'acl_truncate_revocations'
-       AND pg_catalog.has_table_privilege(g.grantee, c.oid, 'TRUNCATE')
-     ORDER BY c.relname, g.grantee
+       AND (pg_catalog.has_table_privilege('anon', c.oid, 'TRUNCATE')
+         OR pg_catalog.has_table_privilege('authenticated', c.oid, 'TRUNCATE'))
+     ORDER BY c.relname
   LOOP
-    EXECUTE format('REVOKE TRUNCATE ON TABLE %I.%I FROM %I', r.sch, r.tbl, r.grantee);
-    INSERT INTO public.acl_truncate_revocations (schema_name, table_name, grantee)
-         VALUES (r.sch, r.tbl, r.grantee)
-    ON CONFLICT (schema_name, table_name, grantee) DO NOTHING;
-    v_n := v_n + 1;
+    -- PUBLIC first: a grant that arrives that way is not removed by revoking the named roles, and those
+    -- roles keep holding it through PUBLIC until it goes. That is the case that left a table still
+    -- granting TRUNCATE after the first version of this sweep ran.
+    EXECUTE format('REVOKE TRUNCATE ON TABLE %I.%I FROM PUBLIC', r.sch, r.tbl);
+
+    FOREACH v_grantee IN ARRAY ARRAY['anon', 'authenticated']
+    LOOP
+      v_was := pg_catalog.has_table_privilege(v_grantee, r.rel, 'TRUNCATE');
+      CONTINUE WHEN NOT v_was;         -- never held it; nothing to take and nothing to log
+      EXECUTE format('REVOKE TRUNCATE ON TABLE %I.%I FROM %I', r.sch, r.tbl, v_grantee);
+      -- Log the outcome, not the intention: only a privilege the catalogue now reports as gone.
+      IF NOT pg_catalog.has_table_privilege(v_grantee, r.rel, 'TRUNCATE') THEN
+        INSERT INTO public.acl_truncate_revocations (schema_name, table_name, grantee)
+             VALUES (r.sch, r.tbl, v_grantee)
+        ON CONFLICT (schema_name, table_name, grantee) DO NOTHING;
+        v_n := v_n + 1;
+      ELSE
+        RAISE WARNING '1419: % still holds TRUNCATE on %.% after the REVOKE and is not logged', v_grantee, r.sch, r.tbl;
+      END IF;
+    END LOOP;
   END LOOP;
 
   RAISE NOTICE '1419: revoked TRUNCATE on % (table, grantee) pairs', v_n;
@@ -130,7 +157,7 @@ DO $guards$
 DECLARE
   t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['pos_debt_ledger', 'pos_price_history', 'pos_insurance_sales', 'pos_insurance_companies']
+  FOREACH t IN ARRAY ARRAY['pos_debt_ledger', 'pos_price_history']
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c
                      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace

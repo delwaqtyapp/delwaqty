@@ -1,7 +1,7 @@
 -- Rollback for 1419. No BEGIN/COMMIT: the applier wraps this.
 --
 -- WHAT THIS UNDOES, in the order the forward migration did it:
---   1. the four BEFORE UPDATE OR DELETE guards on the POS money tables, and the function behind them;
+--   1. the two BEFORE UPDATE OR DELETE guards on the POS money-record tables, and the function behind them;
 --   2. every TRUNCATE grant the sweep took, restored from the log table rather than from a list, so a
 --      table that never held the grant does not gain one on the way back;
 --   3. the log table itself, last, because steps 1 and 2 read it.
@@ -12,7 +12,7 @@ DO $undo_guards$
 DECLARE
   t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['pos_debt_ledger', 'pos_price_history', 'pos_insurance_sales', 'pos_insurance_companies']
+  FOREACH t IN ARRAY ARRAY['pos_debt_ledger', 'pos_price_history']
   LOOP
     IF EXISTS (SELECT 1 FROM pg_catalog.pg_class c
                  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace

@@ -2,12 +2,15 @@
 --
 -- P3, THE ONE THAT IS LIVE TODAY. TRUNCATE is not subject to row-level security: RLS filters rows on
 -- SELECT, INSERT, UPDATE and DELETE, and a TRUNCATE runs under the table privilege alone. 000_baseline
--- grants TRUNCATE on 126 tables in public to anon and authenticated - the money tables among them:
+-- grants TRUNCATE on 95 tables in public to anon or authenticated - the money tables among them:
 -- admin_receiving_wallets, financial_receiving_accounts, platform_settlements, orders, order_items,
 -- payment_transactions, merchant_ledger, driver_earnings, pos_sales, platform_receiving_accounts.
--- PostgREST has no verb that maps to TRUNCATE, so the API path is closed today and the grant is inert
--- there. It is not inert anywhere else: any SQL session that authenticates as anon or authenticated has
--- a one-statement wipe of the money model that every policy in this database would otherwise prevent.
+-- A further 31 public tables carry TRUNCATE for postgres or service_role only, and that half is the
+-- server side's own privilege rather than a client grant; 95 + 31 = 126, which is the any-role count and
+-- not the client-exposed one. PostgREST has no verb that maps to TRUNCATE, so the API path is closed
+-- today and the grant is inert there. It is not inert anywhere else: any SQL session that authenticates
+-- as anon or authenticated has a one-statement wipe of the money model that every policy in this
+-- database would otherwise prevent.
 --
 -- WHY A SWEEP AND NOT A LIST. The tables named in the report are the ones a reader happened to look at.
 -- The grant is a baseline-wide default, so the fix has to be a census: every table in public where anon
@@ -48,8 +51,9 @@
 -- WHY NOT A LATER MIGRATION. A migration numbered after this one can never close a gap this one creates:
 -- the number is the order, so 1419 applies first, its sweep revokes the PUBLIC grant and records nothing,
 -- and a later file that refuses to run without 1419's log table finds the grant already gone. That shape
--- was built and run - 1421 re-swept and reported "revoked TRUNCATE on 0 (table, grantee) pairs" - and it
--- is correct code with nothing left to act on. The correction has to be here or it cannot be anywhere.
+-- was built and run: 1421's apply-time sweep recorded 0 pairs, and 1419's own sweep in the same run
+-- printed "1419: revoked TRUNCATE on 0 (table, grantee) pairs". It is correct code with nothing left to
+-- act on. The correction has to be here or it cannot be anywhere.
 --
 -- P1, TWO OF THE FOUR POS TABLES. pos_debt_ledger, pos_price_history, pos_insurance_sales and
 -- pos_insurance_companies all carry a policy FOR ALL TO authenticated for the merchant owner, and FOR ALL
@@ -299,10 +303,10 @@ COMMENT ON FUNCTION public.pos_money_row_client_guard() IS
 -- The admin branch calls public._is_active_admin_uid as the INVOKING role, not as the definer, so a
 -- client session reaching this guard must hold EXECUTE on that function or the refusal becomes a
 -- permission error about a different function than the one being refused. It does hold it - the chain is
--- green with this file applied - but 1420 revokes EXECUTE on three helpers of that same class. This
--- function is deliberately not one of them: revoking it would turn the admin branch of this guard into a
--- 42501 for the admin it exists to allow. Anyone reading the two files together should see a choice
--- rather than an omission.
+-- green with this file applied - but open #2108 (1420) revokes EXECUTE on three helpers of that same
+-- class. This function is deliberately not one of them: revoking it would turn the admin branch of this
+-- guard into a 42501 for the admin it exists to allow. Anyone reading the two files together should see
+-- a choice rather than an omission.
 
 DO $guards$
 DECLARE

@@ -38,6 +38,28 @@
 -- policy still allows them through the RPCs, and a revoke would break the RPCs' own path. It does not
 -- touch any row-level policy. It does not change what a client can read.
 
+-- WHY THE PREDICATE IS NARROW. The refusal below refuses TRUNCATE on tables and nothing else, because
+-- the other privileges are granted to authenticated by the baseline on purpose: new tables get SELECT for
+-- authenticated by default, and each migration that creates a sensitive table writes its own REVOKE.
+-- Refusing that design would refuse the platform's standing choice, and a guard that refuses the design
+-- gets switched off by the first person who hits it. This file asserts only the privilege the design does
+-- not grant. Measured on production 2026-12-22: supabase_admin's public default carries TRUNCATE for anon
+-- and authenticated, 24 rows; postgres's carries SELECT, MAINTAIN, REFERENCES, TRIGGER and the sequence
+-- privileges, and no TRUNCATE. A wider predicate refuses on every database in the tree.
+--
+-- WHAT THE SWEEP CANNOT DO. It protects the tables that exist when it runs. A table created afterwards by
+-- supabase_admin inherits client TRUNCATE, and no credential this repository holds can revoke that
+-- default - so the WARNING below is the only thing that will ever notice, and it has to keep noticing.
+--
+-- TWO THINGS ABOUT THE WARNING AND THE LOG. The WARNING prints on every apply in production by design:
+-- it reports a default this repository cannot change, so it keeps reporting it for as long as that is
+-- true, and a warning that repeats is the intended behaviour rather than a defect to silence. And a
+-- TRUNCATE privilege that arrives through PUBLIC is logged as revoked even when the REVOKE was a no-op,
+-- because the sweep records what it intended to take rather than what the catalogue reported - so the
+-- rollback would GRANT to a named role a privilege the platform had only ever given to PUBLIC. No table
+-- in the tree holds TRUNCATE through PUBLIC today; if one ever does, that log row is the thing to check
+-- before trusting the rollback.
+
 CREATE TABLE IF NOT EXISTS public.acl_truncate_revocations (
   schema_name text        NOT NULL,
   table_name  text        NOT NULL,

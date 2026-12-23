@@ -377,6 +377,22 @@ jobs:
           python3 -m pip install --quiet 'pglast==8.9'
           python3 tool/check_sql_parse.py
 
+      - name: The body sweep reads every migration, and names the ones it cannot
+        # The sweep counts files and bodies, and used to call a file green when it found no body in
+        # it: a file that installs its body with EXECUTE inside a DO block contributes nothing to
+        # either number and raised nothing, and a fifth of the tree is that shape. It now prints
+        # UNSEEN beside the other two, prints every unseen file with the function it installs and
+        # the line, and fails when a name appears that is not in tool/sqlbody_unseen_baseline.txt.
+        #
+        # It runs here, unconditionally, in the job the merge gate requires: no path filter and no
+        # event condition, because a ratchet a pull request can skip is advisory in practice. The
+        # two fixture files run first, so a change that breaks the lexer fails on the fixtures
+        # rather than on the tree.
+        run: |
+          python3 tool/test_sqlbody.py
+          python3 tool/test_livebody.py
+          python3 tool/sqlbody.py sweep supabase/migrations
+
       - name: Cron reschedule guard
         # A migration that unschedules a cron job by name and schedules the same
         # name again gives the job a NEW jobid with an EMPTY run history on every
@@ -1083,6 +1099,16 @@ jobs:
         # 5c8c1310d the pgTAP job failed three times on a fresh runner with nothing
         # listening on 54322, and each attempt was colliding with the one before it.
         run: tool/start_local_db.sh --debug
+      - name: The ACL drift read is proven, in both directions
+        if: ${{ needs.changes.outputs.db != 'false' }}
+        # tool/check_acl_drift.sql is what the nightly job runs against production, and its first
+        # version failed open: with a function absent, a cell that expects NO grant read as fine,
+        # so the two functions whose cells all expect false would have been reported clean had
+        # either been dropped. The fix is one clause, and a clause nobody has seen fire is a claim.
+        # This step is the firing, on the same chain database the pgTAP suite uses: clean run must
+        # be empty, then a function is dropped inside a transaction that is rolled back and the
+        # run must name it once per pinned cell. It never holds a production credential.
+        run: tool/prove_acl_drift_read.sh
       - name: The already-applied refusal fires on a second apply
         if: ${{ needs.changes.outputs.db != 'false' }}
         # The proof, not a nicety. The chain applies each migration once, so a second

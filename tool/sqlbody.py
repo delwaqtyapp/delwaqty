@@ -31,7 +31,9 @@ literal and a prose $n$ in a header is not one either.
 
 Two things this module deliberately does not do. It does not execute SQL, so a file that
 installs a body with EXECUTE inside a DO block has no CREATE FUNCTION for it here - 1242
-rewrites bodies that way, and replay() says so instead of pretending the file defines them.
+rewrites bodies that way. replay() says so instead of pretending the file defines them, and
+sweep() counts such a file as UNSEEN, prints it by name, and fails the run when a new one
+appears: a file that could not be read is not a file that passed.
 And it does not know which body a database holds: every entry point takes the text it
 works on, so the starting point of a replay is a body you pass in, not one it guesses.
 
@@ -60,7 +62,9 @@ on any pull request that touches supabase/migrations or this module.
 from __future__ import annotations
 
 import argparse
+import glob
 import hashlib
+import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -350,6 +354,12 @@ def _fold_string_prefixes(toks: List[Token]) -> List[Token]:
                 and toks[i + 1].kind == STRING_TOKEN
                 and token.end == toks[i + 1].start
                 and token.value.lower() in _STRING_PREFIXES):
+            # E'' decodes its backslash escapes; B'', X'' and N'' do not, and a plain '...'
+            # never does. The prefix is dropped here, so this is the last place that knows.
+            if token.value.lower() == "e":
+                literal = toks[i + 1]
+                toks[i + 1] = Token(literal.kind, decode_escapes(literal.value),
+                                    literal.start, literal.end, literal.region)
             i += 1
             continue
         if (token.kind == WORD and token.value.lower() == "u" and i + 2 < len(toks)
@@ -377,6 +387,55 @@ def unquote_string(literal: str) -> str:
     """The value of a single-quoted literal, '' collapsed to '."""
     body = literal[1:-1]
     return body.replace("''", "'")
+
+
+_ESCAPE_SEQUENCES = {'n': '\n', 't': '\t', 'r': '\r', 'b': '\b', 'f': '\f',
+                     '\\': '\\', "'": "'", '"': '"'}
+
+
+def decode_escapes(value: str) -> str:
+    """The value of an E'...' literal, whose backslash escapes Postgres decodes.
+
+    A plain '...' literal does NOT decode: with standard_conforming_strings on, which is the
+    default and this repository's setting, 'a\nb' is the four characters a, backslash, n, b.
+    E'a\nb' is three, with a newline. Anchors in this chain are written with E'' whenever they
+    span lines - 610's _wallet_credit rewrite is the one that found this - so a reader that
+    keeps the backslash looks for a string the database never had, and every replay over that
+    file refuses with "anchor is not in the body" while the anchor is there.
+    """
+    out: List[str] = []
+    i = 0
+    while i < len(value):
+        c = value[i]
+        if c != "\\" or i + 1 >= len(value):
+            out.append(c)
+            i += 1
+            continue
+        nxt = value[i + 1]
+        if nxt in _ESCAPE_SEQUENCES:
+            out.append(_ESCAPE_SEQUENCES[nxt])
+            i += 2
+            continue
+        if nxt == "x":
+            m = re.match(r"[0-9A-Fa-f]{1,2}", value[i + 2:])
+            if m:
+                out.append(chr(int(m.group(0), 16)))
+                i += 2 + len(m.group(0))
+                continue
+        if nxt in "01234567":
+            m = re.match(r"[0-7]{1,3}", value[i + 1:])
+            out.append(chr(int(m.group(0), 8)))
+            i += 1 + len(m.group(0))
+            continue
+        if nxt in "uU":
+            m = re.match(r"[0-9A-Fa-f]{4,8}", value[i + 2:])
+            if m:
+                out.append(chr(int(m.group(0), 16)))
+                i += 2 + len(m.group(0))
+                continue
+        out.append(nxt)
+        i += 2
+    return "".join(out)
 
 
 def _is_word(token: Token, word: str) -> bool:
@@ -1498,9 +1557,376 @@ def replay_chain(paths: Sequence[str], name: str) -> Replay:
 # files and the command line
 # --------------------------------------------------------------------------------------
 
+# --------------------------------------------------------------------------------------
+# installs
+# --------------------------------------------------------------------------------------
+#
+# A body reaches the tree four ways, and only the first two leave their text in a file:
+#
+#   create   CREATE [OR REPLACE] FUNCTION ... AS $tag$ ... $tag$   - the text is in the file
+#   drop     DROP FUNCTION ...                                      - no body afterwards
+#   surgery  a DO block that reads pg_get_functiondef, rewrites it and EXECUTEs the result
+#   execute  a DO block that EXECUTEs text containing CREATE ... FUNCTION
+#
+# The last two install a body no file text contains. WHICH function they touch is a different
+# question from WHETHER they install, and both answers have to be stated. An install whose
+# target cannot be named is not "not an install": it is an install this module cannot
+# attribute, and a reader that drops it silently reports the last literal body it saw and
+# calls that resolved. That is the defect this section exists to close - 1248:172 patches
+# _pos_stock_apply_internal and 1384:904 patches merchant_cancel_order_after_arrival, and
+# both went unseen because the old detector only read a to_regprocedure() argument.
+
+INSTALL_KINDS = ("create", "drop", "surgery", "execute")
+
+_CREATE_FN_VERB = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\b", re.I)
+# The lookahead is load-bearing: `FUNCTION public.%I()` would otherwise match with the schema
+# taken as the name ("public"), and a target list that names the schema is worse than none - it
+# says the install is attributed when it is not.
+_CREATE_FN = re.compile(
+    r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?([A-Za-z_][A-Za-z0-9_]*)(?![.\w%])",
+    re.I)
+# A schema-qualified signature whose arguments are types only: no quotes, no calls.
+_SIGNATURE_ARG = re.compile(
+    r"^\s*public\.([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*(?:[A-Za-z_][A-Za-z0-9_\[\] ]*(?:,\s*)?)*\)\s*$")
+_SIGNATURE = re.compile(r"^\s*(?:public\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(", re.I)
+_PRONAME_EQ = re.compile(r"\bproname\s*=\s*'([A-Za-z_][A-Za-z0-9_]*)'", re.I)
+_PRONAME_VAR = re.compile(r"\bproname\s*=\s*([A-Za-z_][A-Za-z0-9_]*)", re.I)
+_ARRAY_LITERAL = re.compile(r"ARRAY\s*\[([^\]]*)\]", re.I | re.S)
+_FOREACH = re.compile(r"\bFOREACH\s+([A-Za-z_][A-Za-z0-9_]*)\s+IN\s+ARRAY\s+([A-Za-z_][A-Za-z0-9_]*|ARRAY\s*\[)", re.I)
+_STRING_IN = re.compile(r"'((?:[^']|'')*)'")
+
+
+@dataclass(frozen=True)
+class Install:
+    """One install or rewrite of a function body, and whether its text is in the file.
+
+    `targets` is empty when the block installs a body this module cannot attribute to a
+    function. That is a finding, not a miss: every caller has to decide what to do with an
+    install it cannot name, and the only answer that stays honest is to refuse.
+    """
+
+    offset: int
+    kind: str
+    targets: Tuple[str, ...]
+    mechanism: str
+    body_text: Optional[str] = None
+
+    @property
+    def visible(self) -> bool:
+        """The body's text is in the file, so a reader can cite it."""
+        return self.kind in ("create", "drop")
+
+    @property
+    def unattributable(self) -> bool:
+        return not self.targets
+
+
+def _literals(block: str) -> List[str]:
+    """Every string and dollar literal in a block, decoded, in file order."""
+    out = []
+    for region in lex(block):
+        if region.kind == DOLLAR:
+            out.append(region.content or "")
+        elif region.kind == STRING:
+            out.append(unquote_string(region.text))
+    return out
+
+
+def _code_only(block: str) -> str:
+    """The block with comments and literals blanked, so a regex sees statements and not prose."""
+    out = []
+    for region in lex(block):
+        if region.kind in (LINE_COMMENT, BLOCK_COMMENT, STRING, DOLLAR):
+            out.append(" " * (region.end - region.start))
+        else:
+            out.append(region.text)
+    return "".join(out)
+
+
+def _no_comments(block: str) -> str:
+    """The block with comments blanked and literals kept.
+
+    Names are read from here: a comment that quotes SQL must not become a target, and a name
+    inside a literal - the only place `proname = 'f'` and `ARRAY['f','g']` keep it - must.
+    """
+    out = []
+    for region in lex(block):
+        if region.kind in (LINE_COMMENT, BLOCK_COMMENT):
+            out.append(" " * (region.end - region.start))
+        else:
+            out.append(region.text)
+    return "".join(out)
+
+
+_BODY_INDEX: Dict[str, Tuple[Tuple[str, str], ...]] = {}
+
+
+def _body_index(text: str) -> Tuple[Tuple[str, str], ...]:
+    """(name, body) for every function this file installs, cached by the text's digest.
+
+    The fixed point below re-reads every file once per hop, and re-parsing 551 migrations for each
+    hop is most of a resolver run. The digest is over the same bytes the parser read, so a cache
+    hit cannot go stale within a run.
+    """
+    key = md5_of(text)
+    hit = _BODY_INDEX.get(key)
+    if hit is None:
+        hit = tuple((d.name, d.body.text) for d in _definitions(text)
+                    if d.kind == "create" and d.body is not None)
+        _BODY_INDEX[key] = hit
+    return hit
+
+
+def helper_installers(text: str, known: frozenset = frozenset()) -> Tuple[str, ...]:
+    """Names of functions in a file whose body installs a body itself, directly or by calling one
+    that does.
+
+    652 defines pg_temp.p652_fn and then calls it ten times from one DO block: the block has no
+    pg_get_functiondef and no EXECUTE of its own, so a classifier that reads only the block sees a
+    block that does nothing and reports the body from before 652. 655, 665 and 1388 do the same.
+
+    A body installs when it EXECUTEs FUNCTION DDL - pg_get_functiondef output or a CREATE ...
+    FUNCTION statement - and NOT when it merely EXECUTEs a GRANT or a REVOKE, which is why the
+    verb is part of the test rather than EXECUTE alone. `known` carries the names already known to
+    install, so a helper reached through another helper is still followed: 652's shape one hop out
+    is a helper that only calls the helper.
+    """
+    direct = []
+    bodies = _body_index(text)
+    for name, body in bodies:
+        upper = body.upper()
+        if "EXECUTE" in upper and ("PG_GET_FUNCTIONDEF" in upper or _CREATE_FN_VERB.search(body)):
+            direct.append(name)
+    names = set(direct) | (set(known) & {name for name, _ in bodies})
+    reachable = set(known) | names
+    # Fixed point over calls: a function whose body calls an installer is an installer. The set
+    # only grows and is bounded by the functions in the file, so this terminates.
+    changed = True
+    while changed:
+        changed = False
+        for name, body in bodies:
+            if name in names:
+                continue
+            code = _no_comments(body)
+            for installer in reachable:
+                if re.search(r"\b(?:pg_temp\.)?%s\s*\(" % re.escape(installer), code, re.I):
+                    names.add(name)
+                    reachable.add(name)
+                    changed = True
+                    break
+    return tuple(sorted(names))
+
+
+def helper_call_targets(block: str, helpers: frozenset) -> Tuple[str, ...]:
+    """The functions a block patches by calling an installer helper, read from the call's arguments.
+
+    Only literals INSIDE the call's parentheses count. Reading every literal in the block instead
+    picks up the guard's own pre-check - `position('648: ...' in pg_get_functiondef('public.
+    has_permission(text,uuid,uuid)'::regprocedure))` - and reports has_permission as patched by a
+    block that only checks it, which is a false refusal on a function that is fine.
+    """
+    if not helpers:
+        return ()
+    toks = tokens(block)
+    names = set()
+    for index, token in enumerate(toks):
+        if token.kind != "word":
+            continue
+        bare = token.value.split(".")[-1].lower()
+        if bare not in helpers:
+            continue
+        open_index = None
+        for j in range(index + 1, min(index + 3, len(toks))):
+            if toks[j].value == "(":
+                open_index = j
+                break
+        if open_index is None:
+            continue
+        close_index = _match_paren(toks, open_index)
+        if close_index is None:
+            continue
+        chunk = block[toks[open_index].end:toks[close_index].start]
+        for value in _literals(chunk):
+            # A SIGNATURE, not a call: 'public.f(uuid, text)' names a function; the replacement
+            # text 'public.admin_has_permission(''ORDER_VIEW'', v_region)' mentions one it
+            # merely calls, and taking that as a target refuses a function nobody patched.
+            match = _SIGNATURE_ARG.match(value)
+            if match:
+                names.add(match.group(1).lower())
+        for match in _CREATE_FN.finditer(chunk):
+            names.add(match.group(1).lower())
+        for match in _PRONAME_EQ.finditer(chunk):
+            names.add(match.group(1).lower())
+    return tuple(sorted(names))
+
+
+def _calls_helper(block: str, helpers: frozenset) -> bool:
+    if not helpers:
+        return False
+    code = _no_comments(block)
+    for name in helpers:
+        if re.search(r"\b(?:pg_temp\.)?%s\s*\(" % re.escape(name), code, re.I):
+            return True
+    return False
+
+
+def do_block_targets(block: str) -> Tuple[str, ...]:
+    """The bare names a DO block installs or rewrites, or () when it cannot be told.
+
+    Five shapes, all read statically:
+
+      to_regprocedure('public.f(uuid)')            a signature argument
+      WHERE p.proname = 'f'                        a predicate on the catalog
+      FOREACH v IN ARRAY ARRAY['f','g'] ... proname = v
+      EXECUTE 'CREATE OR REPLACE FUNCTION public.f ...'
+      v_def := $x$CREATE OR REPLACE FUNCTION public.f ...$x$
+
+    Anything else - a name built with format(), a variable filled by a SELECT, a name read
+    from a table - comes back empty, which the callers treat as "this may be anything".
+    """
+    code = _no_comments(block)
+    literals = _literals(block)
+    names = set()
+
+    for value in literals:
+        match = _SIGNATURE.match(value)
+        if match:
+            names.add(match.group(1).lower())
+
+    for match in _CREATE_FN.finditer(block):
+        names.add(match.group(1).lower())
+
+    for match in _PRONAME_EQ.finditer(code):
+        names.add(match.group(1).lower())
+
+    # FOREACH v IN ARRAY <list> LOOP ... WHERE proname = v: the loop variable carries the names,
+    # and the predicate only says which variable. The list is either an inline ARRAY['a','b'] or
+    # a variable assigned one in the DECLARE block. 1171 patches five functions and 1235 two this
+    # way; reading the predicate alone finds no name at all, which is how both went unseen.
+    for loop in _FOREACH.finditer(code):
+        loop_var, source = loop.group(1).lower(), loop.group(2)
+        if not any(m.group(1).lower() == loop_var for m in _PRONAME_VAR.finditer(code)):
+            continue
+        if source.upper().startswith("ARRAY"):
+            chunk = code[loop.start(2):]
+            array = re.match(r"ARRAY\s*\[([^\]]*)\]", chunk, re.I | re.S)
+            body = array.group(1) if array else ""
+        else:
+            assignment = re.search(r"\b%s\b[^;]*?ARRAY\s*\[([^\]]*)\]" % re.escape(source),
+                                   code, re.I | re.S)
+            body = assignment.group(1) if assignment else ""
+        for literal in _STRING_IN.finditer(body):
+            value = literal.group(1).strip()
+            if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", value):
+                names.add(value.lower())
+
+    return tuple(sorted(names))
+
+
+def _is_surgery(block: str, code: str) -> bool:
+    """A block that rewrites a body out of pg_get_functiondef output and executes it.
+
+    Reading pg_get_functiondef is not surgery: most uses are checks - an md5 against a pin,
+    a position() that must be non-zero. A rewrite applies replace() to that text and EXECUTEs
+    the result. Counting the checks as surgery is what refused _wallet_credit over a
+    precondition at 1166:74 that only verifies the body it then replaces with a literal CREATE.
+    """
+    upper = code.upper()
+    if "PG_GET_FUNCTIONDEF" not in upper or "EXECUTE" not in upper:
+        return False
+    if re.search(r"EXECUTE\s+REPLACE\s*\(", block, re.I):
+        return True
+    if "REGEXP_REPLACE(" in upper:
+        return True
+    try:
+        if replace_pairs(block):
+            return True
+    except SqlBodyError:
+        # A replace() this module cannot read is still a rewrite, and the honest reading of a
+        # rewrite it cannot follow is that the body it produces is not in the file either.
+        return True
+    return False
+
+
+def _is_execute_install(block: str, code: str) -> bool:
+    """A block that EXECUTEs text containing CREATE ... FUNCTION. EXECUTE FUNCTION is a trigger.
+
+    The verb is what makes it an install, not the name: `EXECUTE format('CREATE OR REPLACE
+    FUNCTION public.%I() ...', 'f')` installs a body and the name arrives as a format argument.
+    Reading only literals that already contain a name missed it and reported the previous body -
+    which is the defect, one shape over from the pg_get_functiondef one.
+    """
+    if "EXECUTE" not in code.upper():
+        return False
+    literals = _literals(block)
+    if any(_CREATE_FN_VERB.search(value) for value in literals):
+        return True
+    # 'CREATE ' || 'OR REPLACE FUNCTION public.f ...' is one statement and two literals.
+    return bool(_CREATE_FN_VERB.search("".join(literals)))
+
+
+def unclassified_blocks(text: str, helpers: frozenset = frozenset()) -> List[int]:
+    """Offsets of DO blocks that touch EXECUTE or pg_get_functiondef and are not install events.
+
+    This is the number that keeps an install count honest: it says how much of the tree the
+    classifier looked at and did not classify. Most of these are GRANT, REVOKE and checks, and
+    the point of printing the count is that "most" is not "all".
+    """
+    seen = {event.offset for event in installs(text, helpers=helpers)}
+    out: List[int] = []
+    toks = tokens(text)
+    for index, token in enumerate(toks):
+        if token.kind != LITERAL or index == 0:
+            continue
+        if not _is_word(toks[index - 1], "do"):
+            continue
+        upper = (token.value or "").upper()
+        if ("EXECUTE" in upper or "PG_GET_FUNCTIONDEF" in upper) and token.start not in seen:
+            out.append(token.start)
+    return out
+
+
+def installs(text: str, helpers: frozenset = frozenset()) -> List[Install]:
+    """Every install or rewrite of a function body in a file, in the file's own order.
+
+    Order is the file's, not the chain's: a file that installs a body and then rewrites it in
+    a later DO block leaves the rewrite, and a reader that sorted these would lose that.
+    """
+    out: List[Install] = []
+    for offset, kind, payload in _events(text):
+        if kind in ("create", "drop"):
+            name = payload.name
+            body = payload.body.text if kind == "create" and payload.body is not None else None
+            out.append(Install(offset, kind, (name,) if name else (),
+                               "CREATE OR REPLACE" if kind == "create" else "DROP", body))
+            continue
+        block = payload.content or ""
+        code = _code_only(block)
+        if _is_surgery(block, code):
+            out.append(Install(offset, "surgery", do_block_targets(block),
+                               "pg_get_functiondef rewritten in a DO block"))
+        elif _is_execute_install(block, code):
+            out.append(Install(offset, "execute", do_block_targets(block),
+                               "body built and EXECUTEd in a DO block"))
+        elif _calls_helper(block, helpers):
+            out.append(Install(offset, "surgery", helper_call_targets(block, helpers),
+                               "calls a helper that rewrites pg_get_functiondef output"))
+    return out
+
+
 @dataclass
 class Sweep:
-    """What a directory of migrations turned out to contain, and what was refused."""
+    """What a directory of migrations turned out to contain, what was refused, and what it could
+    not read.
+
+    `blind` is the denominator's other half, counted per install rather than per file. A body that
+    reaches the tree through pg_get_functiondef surgery or through EXECUTE inside a DO block has
+    no text in any file, so it contributes nothing to the count of bodies and used to contribute
+    nothing to any number here while the run exited 0. The unit matters: keyed on the file, a file
+    that grew another unreadable install stayed green, and a file that gained one readable body
+    dropped off the list while its unreadable installs stayed invisible. Keyed on the install, the
+    first is a new entry and the second changes nothing.
+    """
 
     files: int = 0
     bodies: int = 0
@@ -1508,29 +1934,76 @@ class Sweep:
     pairs: int = 0
     anchors: int = 0
     refusals: List[Tuple[str, str]] = field(default_factory=list)
+    blind: List[Tuple[str, str, str]] = field(default_factory=list)
+    unclassified: int = 0
 
     def report(self) -> str:
-        return ("sqlbody sweep: %d file(s) read, %d body/bodies, %d DO block(s), "
-                "%d replace pair(s), %d assert anchor(s), %d refusal(s)"
-                % (self.files, self.bodies, self.blocks, self.pairs, self.anchors,
-                   len(self.refusals)))
+        files = len({key.split(" | ")[0] for key, _, _ in self.blind})
+        lines = ["sqlbody sweep: %d file(s) read, %d body/bodies, %d DO block(s), "
+                 "%d replace pair(s), %d assert anchor(s), %d refusal(s), "
+                 "%d install(s) with no file text in %d file(s), %d block(s) that touch EXECUTE "
+                 "or pg_get_functiondef and are not installs this module recognises"
+                 % (self.files, self.bodies, self.blocks, self.pairs, self.anchors,
+                    len(self.refusals), len(self.blind), files, self.unclassified)]
+        for key, where, why in self.blind:
+            lines.append("  unseen: %s - %s, %s" % (key, where, why))
+        return "\n".join(lines)
+
+
+def blind_installs(path: str, text: str,
+                   helpers: frozenset = frozenset()) -> List[Tuple[str, str, str]]:
+    """[(key, where, why)] for every install in a file whose body no file text contains.
+
+    The key is `file | kind | function | ordinal`, with `?` where the function cannot be named.
+    A function name is an identity; a line number is not, because inserting a comment above a DO
+    block moves every line below it and the ratchet would then fire on files whose installs did
+    not change. Repeated installs of one function in one file are told apart by ordinal, and the
+    line is carried beside the key so a reader can go and look.
+    """
+    out: List[Tuple[str, str, str]] = []
+    seen = {}
+    for event in installs(text, helpers=helpers):
+        if event.visible:
+            continue
+        for target in (event.targets or ("?",)):
+            ordinal = seen.get(target, 0) + 1
+            seen[target] = ordinal
+            key = "%s | %s | %s | %d" % (os.path.basename(path), event.kind, target, ordinal)
+            out.append((key, "%s:%d" % (os.path.basename(path),
+                                        text.count("\n", 0, event.offset) + 1),
+                        event.mechanism))
+    return out
 
 
 def sweep(directory: str) -> Sweep:
     """Read every migration in `directory` and count what this module finds.
 
-    The point is the denominator: a count of bodies with no count of files examined says
-    nothing about the files this module refused, and a refusal is the one outcome that
-    must never be quiet. An empty directory is a failure, not a pass.
+    The point is the denominator: a count of bodies with no count of installs whose body is not in
+    any file says nothing about what this module could not read, and an unreadable install is the
+    one outcome that must never be quiet. An empty directory is a failure, not a pass.
     """
-    import glob
-
     result = Sweep()
-    for path in sorted(glob.glob("%s/*.sql" % directory.rstrip("/"))):
+    paths = sorted(glob.glob("%s/*.sql" % directory.rstrip("/")))
+    # A helper that installs bodies can be defined in one file and called from another, so the
+    # set is read over the whole directory before any file is classified.
+    helpers = frozenset()
+    for _ in range(8):
+        out = set()
+        for path in paths:
+            try:
+                out |= set(helper_installers(read_text(path), helpers))
+            except SqlBodyError:
+                continue
+        if frozenset(out) == helpers:
+            break
+        helpers = frozenset(out)
+    for path in paths:
         result.files += 1
         try:
             text = read_text(path)
             result.bodies += sum(len(bodies) for bodies in function_bodies(text).values())
+            result.blind.extend(blind_installs(path, text, helpers))
+            result.unclassified += len(unclassified_blocks(text, helpers))
             toks = tokens(text)
             for index, token in enumerate(toks):
                 if token.kind != LITERAL or index == 0:
@@ -1576,6 +2049,9 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
 
     sweep_cmd = sub.add_parser("sweep", help="read every migration in a directory")
     sweep_cmd.add_argument("directory")
+    sweep_cmd.add_argument("--baseline", default=os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "sqlbody_unseen_baseline.txt"),
+        help="pinned list of files that cannot be parsed; the run fails when a new name appears")
 
     chain_cmd = sub.add_parser("chain", help="replay several files in order")
     chain_cmd.add_argument("files", nargs="+")
@@ -1620,7 +2096,37 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
         print(result.report())
         for path, message in result.refusals:
             print("refused: %s: %s" % (path, message))
-        return 0 if result.files and not result.refusals else 1
+        if not result.files:
+            return 1
+        # THE RATCHET, keyed on installs rather than files. Exit 0 at the pinned list. A new
+        # install whose body no file text contains fails the run, and so does an entry that
+        # disappeared: a file leaving the list is a change to what this sweep can read, and the
+        # commit that changes it is the one that edits the baseline. Printing the improvement
+        # and exiting 0 is what let a file gain one readable body, drop off the list, and keep
+        # installing the body nobody can see.
+        baseline = set()
+        try:
+            with open(args.baseline) as handle:
+                baseline = {line.strip() for line in handle
+                            if line.strip() and not line.startswith("#")}
+        except OSError as error:
+            print("sqlbody sweep: no baseline at %s (%s) - refusing to call an unbounded count a "
+                  "pass" % (args.baseline, error))
+            return 2
+        unseen = {key for key, _, _ in result.blind}
+        grown = sorted(unseen - baseline)
+        gone = sorted(baseline - unseen)
+        print("sqlbody sweep: installs with no file text %d, baseline %d, new %d, cleared %d"
+              % (len(unseen), len(baseline), len(grown), len(gone)))
+        for key in grown:
+            print("  NEW UNSEEN: %s - an install whose body no file text contains, and not in the "
+                  "baseline" % key)
+        for key in gone:
+            print("  CLEARED: %s - no longer unreadable or no longer here; tighten the baseline in "
+                  "this commit" % key)
+        if result.refusals or grown or gone:
+            return 1
+        return 0
 
     if args.command == "chain":
         print(replay_chain(args.files, args.function).report())

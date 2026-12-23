@@ -19,6 +19,8 @@ import 'package:delwaqty/features/driver/presentation/widgets/daily_target_card.
 import 'package:delwaqty/features/driver/data/captain_penalty_claims_api.dart';
 import 'package:delwaqty/features/driver/presentation/widgets/captain_compensations_section.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/app_shell.dart';
+import 'package:delwaqty/shared/widgets/money_text.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/core/utils/money_parse.dart';
 import 'package:delwaqty/shared/widgets/withdraw_confirm_dialog.dart';
@@ -95,7 +97,14 @@ class _EarningsBody extends ConsumerWidget {
         ref.invalidate(captainPenaltyClaimsProvider);
       },
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        // The "المركز المالي" pill floats over this list; without the
+        // clearance it is drawn on top of the last card's money rows.
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          16 + kFloatingNavClearance + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
           // Friendly zero state: a brand-new driver sees one welcoming card
           // instead of a wall of zero stats and jargon.
@@ -198,7 +207,7 @@ class _EarningsBody extends ConsumerWidget {
                         // so it never squeezes the title column.
                         Align(
                           alignment: AlignmentDirectional.centerEnd,
-                          child: Text(
+                          child: MoneyText(
                             '${positive ? '+' : ''}${l10n.amountWithCurrency(formatMoney(e.amount), l10n.currencySymbol)}',
                             style: AppTextStyles.bodyMedium.copyWith(
                               fontWeight: FontWeight.bold,
@@ -381,7 +390,7 @@ class _BreakdownRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Text(
+        MoneyText(
           l10n.amountWithCurrency(formatMoney(value), l10n.currencySymbol),
           style: AppTextStyles.bodyMedium.copyWith(
             fontWeight: FontWeight.w600,
@@ -423,7 +432,7 @@ class _BalanceCard extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Text(
+          MoneyText(
             l10n.amountWithCurrency(
               stats.balance.toStringAsFixed(2),
               l10n.currencySymbol,
@@ -434,7 +443,10 @@ class _BalanceCard extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 16),
+          // Two money figures with a real gap: side by side with none, the
+          // currency of one touched the digits of the next at 2x text.
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: _sub(
@@ -444,6 +456,7 @@ class _BalanceCard extends ConsumerWidget {
                   l10n,
                 ),
               ),
+              const SizedBox(width: 16),
               Expanded(
                 child: _sub(
                   context,
@@ -485,14 +498,24 @@ class _BalanceCard extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.onPrimary
-                .withValues(alpha: 0.85),
+        // Both columns reserve the same label height, so each amount sits
+        // directly under its own label instead of under a shared label row
+        // where nobody can tell which figure belongs to which word.
+        SizedBox(
+          height: 34,
+          child: Align(
+            alignment: AlignmentDirectional.topStart,
+            child: Text(
+              label,
+              maxLines: 2,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onPrimary
+                    .withValues(alpha: 0.85),
+              ),
+            ),
           ),
         ),
-        Text(
+        MoneyText(
           l10n.amountWithCurrency(formatMoney(value), l10n.currencySymbol),
           style: AppTextStyles.bodyMedium.copyWith(
             color: Theme.of(context).colorScheme.onPrimary,

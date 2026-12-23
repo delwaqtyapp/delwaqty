@@ -12,6 +12,7 @@ import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/money_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
@@ -120,7 +121,7 @@ class WalletPage extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(height: AppSpacing.d8),
-                      Text(
+                      MoneyText(
                         l10n.amountWithCurrency(
                           balance.balance.toStringAsFixed(2),
                           l10n.currencySymbol,
@@ -389,7 +390,11 @@ class _TransactionTile extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  '${isCredit ? '+' : '-'}${l10n.amountWithCurrency(transaction.amount.toStringAsFixed(2), l10n.currencySymbol)}',
+                  // The sign is a neutral character: in an RTL paragraph it
+                  // jumps to the far end of the number, so a debit reads as
+                  // "87.25-" and a person can mistake it for a credit. The
+                  // isolate pins the sign to the number it belongs to.
+                  '\u2066${isCredit ? '+' : '-'}${l10n.amountWithCurrency(transaction.amount.toStringAsFixed(2), l10n.currencySymbol)}\u2069',
                   style: AppTextStyles.price.copyWith(color: amountColor),
                   maxLines: 1,
                 ),

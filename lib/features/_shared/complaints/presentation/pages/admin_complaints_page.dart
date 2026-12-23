@@ -259,8 +259,8 @@ class _ComplaintTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final metadata =
-        '${_complaintTypeLabel(l10n, complaint.complaintType)} · ${_complaintStatusLabel(l10n, complaint.status)}';
+    final typeLabel = _complaintTypeLabel(l10n, complaint.complaintType);
+    final statusLabel = _complaintStatusLabel(l10n, complaint.status);
     final priorityChip = Chip(
       key: const ValueKey('complaint-tile-priority'),
       label: Text(
@@ -281,10 +281,22 @@ class _ComplaintTile extends StatelessWidget {
               final compact =
                   constraints.maxWidth < 300 ||
                   MediaQuery.textScalerOf(context).scale(14) > 18;
-              final metadataText = Text(
-                metadata,
+              final metadataText = Column(
                 key: const ValueKey('complaint-tile-metadata'),
-                softWrap: true,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    typeLabel,
+                    key: const ValueKey('complaint-tile-type'),
+                    softWrap: true,
+                  ),
+                  Text(
+                    statusLabel,
+                    key: const ValueKey('complaint-tile-status'),
+                    softWrap: true,
+                  ),
+                ],
               );
 
               return ListTile(

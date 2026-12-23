@@ -74,6 +74,9 @@ emit() { # status body - curl appends -w output to the body with no trailing new
 }
 case "$method $url" in
   "PUT "*"/merge")
+    # SIM_MERGE_SLEEP makes the merge POST hang so the wrapper's bound kills it: the case that
+    # proves a killed POST is refused as UNKNOWN rather than parsed as a refusal by the endpoint.
+    if [ -n "${SIM_MERGE_SLEEP:-}" ]; then sleep "$SIM_MERGE_SLEEP"; fi
     echo "MERGED $url" >> "$SIM_DIR/merge.log"
     emit 200 '{"merged":true}'; exit 0 ;;
   "GET "*"/branches/$SIM_BRANCH/protection")
@@ -82,6 +85,14 @@ case "$method $url" in
     fi
     emit 200 "$(cat "$SIM_DIR/protection.json")"; exit 0 ;;
   "GET "*"/pulls/"*)
+    # SIM_GET_HANG makes the FIRST n answers to this endpoint hang past the wrapper's bound, so the
+    # 175 retry in get() can be driven: once with a first attempt that dies and a second that
+    # answers, once with both attempts dying.
+    if [ -n "${SIM_GET_HANG:-}" ]; then
+      n=$(cat "$SIM_DIR/getcount" 2>/dev/null || echo 0)
+      n=$((n+1)); printf '%s' "$n" > "$SIM_DIR/getcount"
+      if [ "$n" -le "$SIM_GET_HANG" ]; then sleep "${SIM_GET_SLEEP:-3}"; fi
+    fi
     emit 200 "{\"head\":{\"sha\":\"$SIM_HEAD\"},\"base\":{\"ref\":\"$SIM_BRANCH\"},\"merged\":true}"; exit 0 ;;
   "GET "*"/git/ref/heads/"*)
     emit 200 "{\"object\":{\"sha\":\"$SIM_HEAD\"}}"; exit 0 ;;
@@ -149,8 +160,9 @@ def write_stub(work):
     return bin_dir
 
 
-def run(work, repo, script, contexts, hold=False, unreadable=False, extra=()):
-    for name in ("calls.log", "merge.log"):
+def run(work, repo, script, contexts, hold=False, unreadable=False, extra=(), merge_sleep=None,
+        api_timeout=None, get_hang=None):
+    for name in ("calls.log", "merge.log", "getcount"):
         with open(os.path.join(work, name), "w"):
             pass
     with open(os.path.join(work, "protection.json"), "w") as fh:
@@ -166,6 +178,12 @@ def run(work, repo, script, contexts, hold=False, unreadable=False, extra=()):
         "GITHUB_REPOSITORY": "delwaqtyapp/delwaqty",
         "BASE_BRANCH": BASE,
     })
+    if merge_sleep:
+        env["SIM_MERGE_SLEEP"] = str(merge_sleep)
+    if get_hang:
+        env["SIM_GET_HANG"] = str(get_hang)
+    if api_timeout:
+        env["MERGE_API_TIMEOUT"] = str(api_timeout)
     env.pop("TOKEN", None)
     return subprocess.run(["bash", script, "--pr", "1600"] + list(extra), cwd=repo, env=env,
                           capture_output=True, text=True)
@@ -413,6 +431,56 @@ def main():
                       "assertion still passed, so it is decoration")
                 failures += 1
 
+        # THE LINE THIS PR EXISTS FOR, and until this case existed nothing would have noticed its
+        # removal: a merge POST killed at its limit must be refused as UNKNOWN with exit 3, and must
+        # never reach the %{http_code} parse, where a partial body reads as "the endpoint refused" -
+        # a different and much more comfortable claim than "whether it landed is not known".
+        proc = run(work, repo, MERGE_PR, contexts, merge_sleep=3, api_timeout=1)
+        failures += not report("the merge POST is killed at its limit", proc, merge_sent(work),
+                               False, 3)
+        if "UNKNOWN" in (proc.stderr or "") and "not known" in (proc.stderr or ""):
+            print("PASS  the merge POST is killed at its limit: the refusal says UNKNOWN and exits 3")
+        else:
+            print("FAIL  the merge POST is killed at its limit: the refusal does not say UNKNOWN, so "
+                  "a killed POST would be reported as a refusal by the endpoint")
+            failures += 1
+        if "did not accept the merge" in (proc.stderr or ""):
+            print("FAIL  the merge POST is killed at its limit: it reached the http_code parse, which "
+                  "is the fall-through this case exists to prevent")
+            failures += 1
+        else:
+            print("PASS  the merge POST is killed at its limit: it never reaches the http_code parse")
+
+        # THE 175 RETRY, which the wrapper's header promises and get() performs. A GET killed with
+        # no output is retried once; the retry's answer is what comes back; and a stub that hangs
+        # twice stops at two attempts, because "a second 175 is a finding, not a reason for a third
+        # attempt" is a promise in the wrapper's own words and nothing else holds it.
+        proc = run(work, repo, MERGE_PR, contexts, get_hang=1, api_timeout=1)
+        pulls = [l for l in calls(work) if "/pulls/" in l]
+        if proc.returncode == 0 and merge_sent(work) and "retrying it once" in (proc.stderr or ""):
+            print("PASS  a GET killed with no output is retried once and the second answer is used: "
+                  "exit 0, %d /pulls/ call(s) in all, merge sent" % len(pulls))
+        else:
+            print("FAIL  a GET killed with no output is not retried once: exit %d, %d attempt(s), "
+                  "merge sent=%s" % (proc.returncode, len(pulls), merge_sent(work)))
+            failures += 1
+        if "retry after 175" in (proc.stderr or ""):
+            print("PASS  the retry announces itself as one, so a stall reads as a retry rather than "
+                  "as a second unexplained call")
+        else:
+            print("FAIL  the retry does not announce itself: a lane reading the output cannot tell a "
+                  "retry from a second call")
+            failures += 1
+        proc = run(work, repo, MERGE_PR, contexts, get_hang=2, api_timeout=1)
+        pulls = [l for l in calls(work) if "/pulls/" in l]
+        if proc.returncode == 2 and len(pulls) == 2 and "a second 175 is a finding" in (proc.stderr or ""):
+            print("PASS  a GET killed twice stops at two attempts, says so, and lands in the "
+                  "could-not-run path (exit 2)")
+        else:
+            print("FAIL  a GET killed twice: exit %d, %d attempt(s) - the retry must be one attempt "
+                  "and the second 175 a finding" % (proc.returncode, len(pulls)))
+            failures += 1
+
         # THE FOURTH MUTANT, and the one the security reviewer found missing: the gate
         # invocation deleted while the banner above it stays, so the output still reads as if the
         # step happened. Until the gate stub recorded that it ran, this was green on every case -
@@ -443,8 +511,8 @@ def main():
     if failures:
         print("merge_pr_test: %d case(s) wrong" % failures)
         return 1
-    print("merge_pr_test: %d cases and the two capture assertions, the merge POST is sent only "
-          "when the protection matches" % 6)
+    print("merge_pr_test: %d cases, the two capture assertions, the killed-POST case and the "
+          "175-retry cases, the merge POST is sent only when the protection matches" % 7)
     return 0
 
 

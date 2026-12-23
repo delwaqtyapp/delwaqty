@@ -81,7 +81,24 @@ api="https://api.github.com/repos/$REPO"
 # retry-safe; the merge POST below is not, because a POST that printed nothing may already have
 # been received.
 API_TIMEOUT="${MERGE_API_TIMEOUT:-90}"
-get() { bash tool/net_call.sh --label "api $1" --timeout "$API_TIMEOUT" --retry-safe -- curl -sS -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" "$1"; }
+# THE 175 RETRY, which the wrapper's header promises and this caller has to perform: 175 means the
+# child was killed and wrote nothing at all, and the rule is to retry the same call ONCE, at once,
+# before deferring. A second 175 is a finding, not a reason for a third attempt. It is here rather
+# than left to the operator because a GET that wrote nothing has no state to be confused about, and
+# because a reader of the comment above would otherwise assume the retry already happened.
+get() {
+  local out rc
+  out=$(bash tool/net_call.sh --label "api $1" --timeout "$API_TIMEOUT" --retry-safe -- curl -sS -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" "$1")
+  rc=$?
+  if [ "$rc" = 175 ]; then
+    echo "   net: the call wrote nothing before it was killed; retrying it once, as the wrapper's contract says" >&2
+    out=$(bash tool/net_call.sh --label "api $1 (retry after 175)" --timeout "$API_TIMEOUT" --retry-safe -- curl -sS -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" "$1")
+    rc=$?
+    [ "$rc" = 175 ] && echo "   net: the retry also wrote nothing before it was killed; a second 175 is a finding, not a reason for a third attempt" >&2
+  fi
+  printf '%s' "$out"
+  return "$rc"
+}
 
 # Everything below is read from origin/$BRANCH, not from this working tree. A hold committed on
 # the branch an hour ago is invisible to a clone that is behind, and a gate run from a stale

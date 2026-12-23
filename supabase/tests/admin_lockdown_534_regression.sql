@@ -15,13 +15,17 @@ DECLARE
   a uuid := gen_random_uuid();
   t uuid := gen_random_uuid();
   o uuid := gen_random_uuid();
+  rg uuid := gen_random_uuid();
   r text := '';
   n int;
   f text;
   v_expected text;
   calls text[] := ARRAY[
     $q$SELECT public.assign_admin_role('%A%'::uuid,'admin',null)$q$,
-    $q$SELECT public.assign_admin_role('x@example.invalid','admin',null)$q$,
+    -- 1414 dropped the three-argument text form; an untyped positional call now
+    -- matches both remaining overloads and fails with 42725 before any privilege
+    -- check. The call names the four-argument form so the refusal is the ACL's.
+    $q$SELECT public.assign_admin_role('x@example.invalid'::text,'admin'::text,null::uuid,'regression'::text)$q$,
     $q$SELECT public.assign_admin_region('%A%'::uuid,'%A%'::uuid,'descendants')$q$,
     $q$SELECT public.assign_admin_region('x@example.invalid','x','descendants')$q$,
     $q$SELECT public.admin_assign_region_by_id('x@example.invalid','%A%'::uuid,'descendants')$q$,
@@ -41,6 +45,12 @@ BEGIN
     ON CONFLICT(id) DO NOTHING;
   UPDATE public.users SET role = 'owner' WHERE id = o;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES (a,o,true,o);
+
+  -- 1414: a promotion carries the branch the admin will run. The region is created here so the
+  -- promotion below can name it; the tree row is still created by the promotion and not by an
+  -- insert, which is what the case at the top of this file asserts is refused.
+  INSERT INTO public.regions(id, code, type, name_ar, name_en, parent_region_id)
+  VALUES (rg, 'zz534-r', 'country', 'zz534 R', 'zz534 R', NULL);
 
   PERFORM set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', a::text, true);
@@ -65,6 +75,15 @@ BEGIN
             THEN 'permission denied for function'
           WHEN f ~ 'admin_assign_region_by_id|assign_admin_region\(|admin_set_user_role'
             THEN 'APPOINT_NO_PERMISSION'
+          -- 1414 rewords this one refusal. The rule is unchanged - a non-owner admin
+          -- is refused - but the four-argument assign_admin_role raises
+          -- 'Not authorized' where 534 raised 'forbidden: owner only'. Two wordings
+          -- for one rule is deliberate and is not to be harmonised: the wrappers
+          -- 534 still covers keep its wording, and the form 1414 defines carries
+          -- its own. A caller told 'forbidden: owner only' by a function whose gate
+          -- is owner-or-country-admin would be told something untrue.
+          WHEN f ~ 'assign_admin_role\(''x@example'
+            THEN 'Not authorized'
           ELSE 'forbidden: owner only'
         END;
         IF position(v_expected in SQLERRM) = 0 THEN
@@ -130,7 +149,11 @@ BEGIN
     RAISE EXCEPTION 'owner grant did not land';
   END IF;
 
-  -- the owner promotes a member through assign_admin_role and the tree row lands
+  -- the owner promotes a member, and the tree row lands. After 1414 the promotion route is
+  -- admin_promote_and_configure_member with the branch the admin will run: the three-argument
+  -- assign_admin_role cannot carry a region, so it no longer creates an admin that is not one.
+  PERFORM public.admin_promote_and_configure_member(t, 'admin', rg, NULL);
+  -- and the three-argument wrapper still reaches the tree for a member who is already an admin
   PERFORM public.assign_admin_role(t, 'admin', 'regression');
   IF NOT EXISTS (SELECT 1 FROM public.admin_management WHERE admin_id = t) THEN
     RAISE EXCEPTION 'owner promote did not land';

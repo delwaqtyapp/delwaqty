@@ -149,16 +149,21 @@ BEGIN
 
   -- ─── E. promoting a suspended member confers no authority ──────────────
   PERFORM set_config('role','authenticated',true);
+  -- 1414 refuses a promotion to admin without a branch (REGION_REQUIRED), so the
+  -- setup now names the same region the manual row below uses.
   v_res := public.admin_promote_and_configure_member(
-             sus2, 'admin', NULL::uuid, ARRAY['SETTINGS_EDIT']::text[]);
+             sus2, 'admin', '00000000-0000-0000-0000-000000000101'::uuid,
+             ARRAY['SETTINGS_EDIT']::text[]);
   ASSERT (v_res->>'ok')::boolean IS TRUE,
     format('675: promoting a suspended member failed outright (%s)', v_res::text);
   PERFORM set_config('role','none',true);
 
-  -- same region row the promote path would have written if it had been given a
-  -- region, so the only thing standing between sus2 and a permission is 675
+  -- the region row the promote path writes for sus2; ON CONFLICT DO NOTHING
+  -- because 1414's promote writes it itself, so the only thing standing between
+  -- sus2 and a permission is 675 either way
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
-    VALUES (sus2, '00000000-0000-0000-0000-000000000101'::uuid, 'descendants', own);
+    VALUES (sus2, '00000000-0000-0000-0000-000000000101'::uuid, 'descendants', own)
+  ON CONFLICT DO NOTHING;
 
   -- the grant was written - the fix is at the authorization gate, not in the
   -- promote path, so this row existing is expected and is not authority

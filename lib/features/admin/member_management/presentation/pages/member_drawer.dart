@@ -29,6 +29,7 @@ import 'package:delwaqty/shared/widgets/stat_card.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/shared/widgets/animated_feedback.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/features/admin/data/admin_role_assignment.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 
 class MemberDrawer extends ConsumerWidget {
@@ -3336,12 +3337,24 @@ class MemberAdminRoleAndPermissionsSectionState
     final email = (basic['email'] as String?)?.trim() ?? '';
     final identifier = email.isNotEmpty ? email : widget.memberId;
 
+    // 1414: promotion carries its region. The same precedence the drawer's own
+    // region card uses, so the role change and the region it lands in cannot
+    // disagree; a member with no region sends null and the server refuses the
+    // create with REGION_REQUIRED, which now has a sentence of its own.
+    final regionMap = widget.profile['region'] as Map<String, dynamic>? ?? {};
+    final regionId =
+        ref.read(adminDetailProvider(widget.memberId)).value?.regionId ??
+        (regionMap['region_id'] as String?) ??
+        (basic['region_id'] as String?);
+
     setState(() => _isUpdatingRole = true);
     try {
       final client = ref.read(supabaseClientProvider);
-      await client.rpc(
-        'assign_admin_role',
-        params: {'p_email': identifier, 'p_role': newRole},
+      await assignAdminRole(
+        client,
+        email: identifier,
+        role: newRole,
+        regionId: regionId,
       );
       if (!mounted) return;
       setState(() => _localRoleOverride = newRole);

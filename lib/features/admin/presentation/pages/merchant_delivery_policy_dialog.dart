@@ -6,27 +6,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Limits enforced by admin_save_merchant_delivery_policy (969, same bounds as 592). Checked here
-/// too so the admin sees the problem inside the dialog.
-const double kMaxDeliveryFee = 500;
+/// too so the admin sees the problem inside the dialog. The delivery fee is
+/// not one of them any more: 1383 made it the fixed platform price, so the
+/// dialog shows it read-only and never sends it.
 const double kMaxMinOrder = 10000;
 const int kMinDeliveryMinutes = 5;
 const int kMaxDeliveryMinutes = 240;
 
-/// Parses the three fields. Returns null when any filled field is out of range
-/// or not a number. A blank field carries no value: on its own it means "leave
-/// unchanged", and [clearedDeliveryPolicyFields] is what turns a blank field
-/// that had a value into an explicit clear.
+/// Parses the two editable fields. Returns null when any filled field is out
+/// of range or not a number. A blank field carries no value: on its own it
+/// means "leave unchanged", and [clearedDeliveryPolicyFields] is what turns
+/// a blank field that had a value into an explicit clear. The delivery fee
+/// is the fixed platform price (1383) and is never parsed or sent.
 Map<String, Object>? parseDeliveryPolicy({
-  required String fee,
   required String minOrder,
   required String minutes,
 }) {
   final out = <String, Object>{};
-  if (fee.trim().isNotEmpty) {
-    final v = double.tryParse(fee.trim());
-    if (v == null || v < 0 || v > kMaxDeliveryFee) return null;
-    out['p_delivery_fee'] = v;
-  }
   if (minOrder.trim().isNotEmpty) {
     final v = double.tryParse(minOrder.trim());
     if (v == null || v < 0 || v > kMaxMinOrder) return null;
@@ -64,27 +60,23 @@ String? fulfillmentTypeFromMerchant(Map<String, dynamic> merchant) {
 /// list is how the dialog says "remove this", and the server refuses a name it
 /// does not know instead of ignoring it.
 List<String> clearedDeliveryPolicyFields({
-  required String fee,
   required String minOrder,
   required String minutes,
-  required String initialFee,
   required String initialMinOrder,
   required String initialMinutes,
 }) {
   bool cleared(String now, String before) =>
       before.trim().isNotEmpty && now.trim().isEmpty;
   return [
-    if (cleared(fee, initialFee)) 'delivery_fee',
     if (cleared(minOrder, initialMinOrder)) 'min_order',
     if (cleared(minutes, initialMinutes)) 'delivery_time_min',
   ];
 }
 
-/// Which of the three fields hold a value that the RPC would refuse. Blank is
-/// fine (unchanged). At least one field must be filled: that is checked by the
-/// caller through [parseDeliveryPolicy].
-({bool fee, bool minOrder, bool minutes}) deliveryPolicyBadFields({
-  required String fee,
+/// Which of the two editable fields hold a value that the RPC would refuse.
+/// Blank is fine (unchanged). At least one field must be filled: that is
+/// checked by the caller through [parseDeliveryPolicy].
+({bool minOrder, bool minutes}) deliveryPolicyBadFields({
   required String minOrder,
   required String minutes,
 }) {
@@ -95,7 +87,6 @@ List<String> clearedDeliveryPolicyFields({
   }
 
   return (
-    fee: bad(fee, 0, kMaxDeliveryFee),
     minOrder: bad(minOrder, 0, kMaxMinOrder),
     minutes: bad(
       minutes,
@@ -104,6 +95,140 @@ List<String> clearedDeliveryPolicyFields({
       whole: true,
     ),
   );
+}
+
+/// What the save RPC's answer means.
+///
+/// THE DEFAULT IS REFUSAL. The first cut of this branched on "the blocked list is non-empty" and
+/// fell through to the success snackbar for everything else, so every refusal shape except one -
+/// `ok:false` with an empty list, another code, no code at all, or invalid group counts - told
+/// the admin the delivery terms had been saved. That is the defect this change exists to close,
+/// reproduced one layer up: a check that reads as a check and does not look at the thing. So
+/// anything that is not a clear `ok:true` is a refusal, and a payload that cannot be parsed is a
+/// refusal too. Success has to be proven by the payload, never assumed by falling through.
+class DeliveryPolicySaveOutcome {
+  const DeliveryPolicySaveOutcome._(this.saved, this.blockedOtherStoreCounts);
+
+  /// The server said ok, and said it with the only value that counts.
+  const DeliveryPolicySaveOutcome.saved() : this._(true, const <int>[]);
+
+  /// Anything else. Counts may be empty - a refusal without group details is
+  /// still a refusal, and must not be shown as a save.
+  const DeliveryPolicySaveOutcome.refused(List<int> blockedOtherStoreCounts)
+    : this._(false, blockedOtherStoreCounts);
+
+  final bool saved;
+  final List<int> blockedOtherStoreCounts;
+}
+
+/// Reads the answer. `ok` is present in both branches of both server doors (1408), and only
+/// `true` means saved.
+DeliveryPolicySaveOutcome deliveryPolicySaveOutcome(
+  Object? payload, {
+  required String refusedMerchantId,
+}) {
+  if (payload is! Map) {
+    return const DeliveryPolicySaveOutcome.refused(<int>[]);
+  }
+  if (payload['ok'] != true) {
+    return DeliveryPolicySaveOutcome.refused(
+      blockedOtherStoreCountsFrom(
+        payload,
+        refusedMerchantId: refusedMerchantId,
+      ),
+    );
+  }
+  return const DeliveryPolicySaveOutcome.saved();
+}
+
+/// The number of other stores in each blocked checkout group, in payload order.
+///
+/// The 1415 response redacts store identities and returns `other_stores` as a
+/// count per checkout group. The earlier 1408 response has no count, but carries
+/// one `stores` entry per order; derive the same distinct-other-merchant count.
+/// Keep one count per group: summing could count the same companion store
+/// twice when it appears in multiple groups.
+/// Malformed groups are skipped, and an explicit `other_stores: 0` is retained.
+List<int> blockedOtherStoreCountsFrom(
+  Object? payload, {
+  required String refusedMerchantId,
+}) {
+  if (payload is! Map) return const <int>[];
+  final blocked = payload['blocked'];
+  if (blocked is! List) return const <int>[];
+  final counts = <int>[];
+  for (final group in blocked) {
+    if (group is! Map) continue;
+    if (group.containsKey('other_stores')) {
+      final count = group['other_stores'];
+      if (count is int && count >= 0) {
+        counts.add(count);
+      } else if (count is num &&
+          count.isFinite &&
+          count >= 0 &&
+          count == count.toInt()) {
+        counts.add(count.toInt());
+      }
+      continue;
+    }
+    final stores = group['stores'];
+    if (stores is List) {
+      counts.add(
+        stores
+            .whereType<Map>()
+            .map((store) => store['merchant_id'])
+            .whereType<String>()
+            .where((merchantId) => merchantId != refusedMerchantId)
+            .toSet()
+            .length,
+      );
+    }
+  }
+  return counts;
+}
+
+/// The refusal, shown with only the count of other stores in each open group.
+///
+/// A separate widget so it can be tested without a Supabase client. The reason
+/// and next step are the content; merchant identities never reach this widget.
+class FulfillmentBlockedDialog extends StatelessWidget {
+  const FulfillmentBlockedDialog({
+    super.key,
+    required this.title,
+    required this.otherStoreCounts,
+  });
+
+  final String title;
+  final List<int> otherStoreCounts;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final String? message = switch (otherStoreCounts.length) {
+      0 => null,
+      1 => l10n.merchantDeliveryPolicyOpenGroup(otherStoreCounts.single),
+      _ =>
+        otherStoreCounts.any((count) => count > 0)
+            ? l10n.merchantDeliveryPolicyOpenGroupsWithOthers(
+                otherStoreCounts.length,
+              )
+            : l10n.merchantDeliveryPolicyOpenGroupsOwnStore(
+                otherStoreCounts.length,
+              ),
+    };
+
+    return AlertDialog(
+      scrollable: true,
+      title: Text(title),
+      content: message == null ? null : Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(MaterialLocalizations.of(context).okButtonLabel),
+        ),
+      ],
+    );
+  }
 }
 
 String _initial(Object? v) {
@@ -138,7 +263,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     text: _initial(widget.merchant['delivery_time_min']),
   );
   final reason = TextEditingController();
-  ({bool fee, bool minOrder, bool minutes})? bad;
+  ({bool minOrder, bool minutes})? bad;
 
   // 672: the owner flips the store between delivery and shipping himself.
   late String? _fulfillmentType = widget.fulfillmentType;
@@ -174,10 +299,12 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     String? error,
     String? helper,
     TextInputType? keyboard,
+    bool enabled = true,
   }) => Padding(
     padding: EdgeInsets.only(top: _blockGap()),
     child: TextField(
       controller: c,
+      enabled: enabled,
       keyboardType: keyboard,
       decoration: InputDecoration(
         labelText: label,
@@ -204,14 +331,15 @@ class _PolicyDialogState extends State<_PolicyDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // 1383: the fee is the fixed platform price. The row value is the
+          // server mirror of that price; the field only displays it.
           _field(
             fee,
             l10n.deliveryFee,
             suffix: l10n.currencySymbol,
             keyboard: money,
-            error: bad?.fee == true
-                ? l10n.merchantDeliveryPolicyRange('0', '500')
-                : null,
+            enabled: false,
+            helper: l10n.deliveryFeeFixedPlatformHelper,
           ),
           _field(
             minOrder,
@@ -279,28 +407,23 @@ class _PolicyDialogState extends State<_PolicyDialog> {
         FilledButton(
           onPressed: () {
             final b = deliveryPolicyBadFields(
-              fee: fee.text,
               minOrder: minOrder.text,
               minutes: minutes.text,
             );
             final p = parseDeliveryPolicy(
-              fee: fee.text,
               minOrder: minOrder.text,
               minutes: minutes.text,
             );
             final cleared = clearedDeliveryPolicyFields(
-              fee: fee.text,
               minOrder: minOrder.text,
               minutes: minutes.text,
-              initialFee: _initial(widget.merchant['delivery_fee']),
               initialMinOrder: _initial(widget.merchant['min_order']),
               initialMinutes: _initial(widget.merchant['delivery_time_min']),
             );
             final typeChanged =
                 _fulfillmentType != null &&
                 _fulfillmentType != _fulfillmentTypeInitial;
-            if (b.fee ||
-                b.minOrder ||
+            if (b.minOrder ||
                 b.minutes ||
                 (p == null && cleared.isEmpty && !typeChanged)) {
               setState(() => bad = b);
@@ -343,10 +466,33 @@ Future<void> showMerchantDeliveryPolicyDialog(
     // message below is true. (A lone p_reason is not a change; the server
     // refuses it as 'Nothing to change'.) 1014: p_clear_fields carries the
     // fields the admin blanked, because a NULL parameter means unchanged.
-    await client.rpc(
+    //
+    // 1408: the fulfillment-type refusal is a RETURNED PAYLOAD, not a thrown
+    // error, so the answer has to be read. Before this, the result was
+    // discarded and every refusal the server could return was read as success -
+    // the admin was told the delivery terms were saved when the type had not
+    // changed. That is why the defect was invisible from the screen: the screen
+    // never looked.
+    final answer = await client.rpc(
       'admin_save_merchant_delivery_policy',
       params: {'p_merchant_id': merchant['id'], ...params},
     );
+    final outcome = deliveryPolicySaveOutcome(
+      answer,
+      refusedMerchantId: merchant['id'] as String,
+    );
+    if (!outcome.saved) {
+      if (context.mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => FulfillmentBlockedDialog(
+            title: l10n.merchantDeliveryPolicyFailed,
+            otherStoreCounts: outcome.blockedOtherStoreCounts,
+          ),
+        );
+      }
+      return;
+    }
     if (context.mounted) {
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(content: Text(l10n.merchantDeliveryPolicySaved)),

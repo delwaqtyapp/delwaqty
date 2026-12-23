@@ -27,6 +27,24 @@
 # and after it runs:
 #   * an output that contains an ERROR line, even when the exit code is zero.
 #
+# It takes the applier's advisory lock, inside the same transaction and before the
+# file's first statement, because the file's read is the decision: a rollback reads
+# a function body, decides, and replaces it. apply_migration.py serialises the same
+# way, on hashtext('delwaqty.apply_migration'), taken before its own registry
+# re-check. Without this, a rollback and a forward apply can run against one
+# database at the same time, each believing it holds the operation.
+#
+# The same string and the same call form on purpose. A different key would exclude
+# only itself, and the two-int form (pg_advisory_xact_lock(int, int)) lives in a
+# different space entirely and would exclude nothing at all. The name reads as an
+# apply and now covers a rollback as well; renaming it is the advisory-lock-family
+# work, and it has to be taken by both tools in one change, old key then new, or an
+# applier that is already running stops excluding a rollback that has moved.
+#
+# No lock_timeout: this script's failure path says the outcome is unknown, and that
+# would be a lie for a lock that was never taken. Waiting is the correct behaviour
+# for a rollback queued behind an apply, and it is visible in the printed line.
+#
 # What it does not claim: a nonzero exit means the outcome is unknown, not that
 # nothing committed. psql returns nonzero for a lost connection as readily as
 # for a failed statement, and a transaction whose COMMIT never came back may
@@ -105,7 +123,30 @@ printf 'run_rollback: %s -> %s\n' "${path#"$rollback_dir"/}" "$target"
 out="$(mktemp)"
 trap 'rm -f "$out"' EXIT
 
-psql "$url" -X -q -v ON_ERROR_STOP=1 --single-transaction -f "$path" >"$out" 2>&1
+# -c runs before -f, and --single-transaction wraps both in one transaction
+# ("execute as a single transaction", psql --help), so the lock is held by the
+# transaction that reads the body and replaces it, and released by its COMMIT or
+# its rollback. The lock statement is first for exactly that reason - only the
+# isolation level sits ahead of it, because SET TRANSACTION has to be the
+# transaction's first statement.
+#
+# The isolation level is pinned rather than inherited. Everything below reads a
+# row, decides, and writes on that decision, and the answer must not depend on
+# whatever default_transaction_isolation the database was configured with. READ
+# COMMITTED is the level apply_migration.py runs at, so both tools now see the
+# same rows under the same rules, and a server set to REPEATABLE READ cannot give
+# this transaction a snapshot taken before its lock was granted.
+#
+# LC_ALL=C because the checks after this call read psql's output as text - an
+# ERROR line, a severity word. A localised psql prints those words translated, so
+# the same failure would print a line none of those checks recognise, and exit 0
+# would then be reported as success. Pinned on this one command rather than
+# exported, so it cannot change how the rest of the script prints.
+printf 'run_rollback: taking the applier lock delwaqty.apply_migration inside this transaction\n'
+LC_ALL=C psql "$url" -X -q -v ON_ERROR_STOP=1 --single-transaction \
+    -c "SET TRANSACTION ISOLATION LEVEL READ COMMITTED;" \
+    -c "SELECT pg_advisory_xact_lock(hashtext('delwaqty.apply_migration'));" \
+    -f "$path" >"$out" 2>&1
 rc=$?
 cat "$out"
 

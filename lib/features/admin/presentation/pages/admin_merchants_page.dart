@@ -11,8 +11,10 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/cashier_license_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/merchant_delivery_policy_dialog.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/shop_type_label.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/features/_shared/admin_registered_value_labels.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 
 import 'dart:async';
@@ -192,6 +194,11 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                             builder: (_) => CashierLicensePage(
                               merchantId: merchant['id'] as String,
                               adminMode: true,
+                              // Paid plans are the platform owner's alone
+                              // (1353). isOwner is false while the owner
+                              // check loads or fails, so the door fails
+                              // closed for every non-owner admin.
+                              paidIssueAllowed: isOwner,
                             ),
                           ),
                         ),
@@ -594,18 +601,13 @@ class _MerchantTile extends StatelessWidget {
     final name = merchant['name'] as String? ?? '';
     final type = merchant['type'] as String? ?? '';
     final status = merchant['status'] as String? ?? 'pending';
-    final isVerified = status == 'active' || status == 'verified';
+    final isVerified = status == 'active';
     final isDemo = merchant['is_demo'] == true;
 
-    final statusLabel = switch (status) {
-      // The status action writes 'active', the only live state the schema has,
-      // so the badge uses the same word the menu entry does.
-      'active' => l10n.active,
-      'verified' => l10n.verified,
-      'suspended' => l10n.suspended,
-      'pending' => l10n.pending,
-      _ => status,
-    };
+    final statusLabel = AdminRegisteredValueLabels.label(
+      AdminRegisteredValueLabels.merchantStatuses(l10n),
+      status,
+    );
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1221,19 +1223,5 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
   }
 }
 
-String _merchantTypeLabel(AppLocalizations l10n, String type) {
-  switch (type) {
-    case 'restaurant':
-      return l10n.restaurant;
-    case 'grocery':
-      return l10n.grocery;
-    case 'market':
-      return l10n.market;
-    case 'bakery':
-      return l10n.bakery;
-    case 'cafe':
-      return l10n.cafe;
-    default:
-      return type;
-  }
-}
+String _merchantTypeLabel(AppLocalizations l10n, String type) =>
+    shopTypeLabel(l10n, type);

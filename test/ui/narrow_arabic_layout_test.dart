@@ -75,7 +75,7 @@ const List<double> kTextScales = <double>[1.6, 2.0];
 void main() {
   setUpAll(() async {
     final font = FontLoader('Cairo')
-      ..addFont(rootBundle.load('assets/fonts/Cairo-400.ttf'));
+      ..addFont(rootBundle.load('fonts/Cairo-400.ttf'));
     await font.load();
   });
 
@@ -657,7 +657,7 @@ class _FakeOrderRepository implements OrderRepository {
 
   @override
   Future<List<Order>> getOrders({
-    OrderStatus? status,
+    Set<OrderStatus>? statuses,
     int limit = 20,
     int offset = 0,
   }) async => orders;

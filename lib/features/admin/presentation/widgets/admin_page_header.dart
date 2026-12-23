@@ -21,6 +21,16 @@ class AdminPageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // Light keeps the exact brand ink it always rendered; dark
+    // follows the theme so the title stays readable on the dark
+    // scaffold instead of navy on near-black.
+    final titleColor = theme.brightness == Brightness.dark
+        ? theme.colorScheme.onSurface
+        : const Color(0xFF1A1035);
+    final subtitleColor = theme.brightness == Brightness.dark
+        ? theme.colorScheme.onSurfaceVariant
+        : const Color(0xFF6B7280);
     final titleBlock = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -33,10 +43,10 @@ class AdminPageHeader extends StatelessWidget {
             alignment: AlignmentDirectional.centerStart,
             child: Text(
               title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.w800,
-                color: Color(0xFF1A1035),
+                color: titleColor,
                 height: 1.1,
               ),
             ),
@@ -46,11 +56,7 @@ class AdminPageHeader extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             subtitle!,
-            style: const TextStyle(
-              fontSize: 14,
-              color: Color(0xFF6B7280),
-              height: 1.4,
-            ),
+            style: TextStyle(fontSize: 14, color: subtitleColor, height: 1.4),
           ),
         ],
       ],

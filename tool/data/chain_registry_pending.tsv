@@ -3,8 +3,3 @@
 # An entry here must be deleted in the same commit that brings the file, and it
 # fails on its own after 30 days. Nothing goes in this table without a blame line
 # naming the commit that added the key and a PR that will bring the file.
-1134_pos_stock_exact_kinds.sql	#1251	2026-12-08
-1136_pos_stock_drop_product_inventory.sql	#1251	2026-12-08
-1137_pos_void_core_stock_and_deferred.sql	#1251	2026-12-08
-1138_pos_void_restore_ledger.sql	#1251	2026-12-08
-1139_pos_stock_ledger_ownership.sql	#1251	2026-12-08

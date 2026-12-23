@@ -94,6 +94,7 @@ class _RecordingWaveState extends State<_RecordingWave>
   @override
   Widget build(BuildContext context) {
     const base = [4.0, 8, 12, 7, 14, 9, 5, 11, 6, 13, 8, 4];
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return AnimatedBuilder(
       animation: _c,
       builder: (context, _) => Row(
@@ -105,7 +106,9 @@ class _RecordingWaveState extends State<_RecordingWave>
               height: base[i] * (0.7 + 0.5 * _c.value),
               margin: const EdgeInsets.symmetric(horizontal: 1),
               decoration: BoxDecoration(
-                color: AppColors.chatBrandPurple,
+                color: isDark
+                    ? AppColors.brandVioletForeground
+                    : AppColors.chatBrandPurple,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),

@@ -72,15 +72,17 @@ BEGIN
     VALUES (o1,cu,m1,d1,'delivered','pending','cash',100,15,115),
            (o2,cu,m2,d1,'delivered','pending','cash',100,15,115);
 
-  -- one obligation per state the client renders
-  INSERT INTO public.driver_obligations(id,driver_id,order_id,merchant_id,kind,amount,owed_to,status,due_at)
-    VALUES (ob_hand,d1,o1,m1,'goods',100,'merchant','open',now()+interval '2 hours'),
-           (ob_late,d1,NULL,m1,'goods',150,'merchant','open',now()-interval '1 hour'),
-           (ob_done,d1,NULL,m1,'goods',200,'merchant','settled',now()+interval '1 hour'),
-           (ob_ride,d1,NULL,m1,'goods',80,'merchant','open',now()+interval '30 minutes'),
-           (ob_plat,d1,NULL,m1,'commission',40,'platform','open',now()+interval '3 hours'),
-           (ob_conf,d1,NULL,m1,'goods',60,'merchant','open',now()+interval '1 hour'),
-           (ob_disp,d1,NULL,m1,'goods',70,'merchant','open',now()+interval '1 hour');
+  -- one obligation per state the client renders. The settled row carries settled_via and
+  -- settled_amount because 1289's closure constraint requires a settled obligation to record
+  -- what settled it; a full settlement needs no shortfall resolution.
+  INSERT INTO public.driver_obligations(id,driver_id,order_id,merchant_id,kind,amount,owed_to,status,due_at,settled_via,settled_amount)
+    VALUES (ob_hand,d1,o1,m1,'goods',100,'merchant','open',now()+interval '2 hours',NULL,NULL),
+           (ob_late,d1,NULL,m1,'goods',150,'merchant','open',now()-interval '1 hour',NULL,NULL),
+           (ob_done,d1,NULL,m1,'goods',200,'merchant','settled',now()+interval '1 hour','admin_code',200),
+           (ob_ride,d1,NULL,m1,'goods',80,'merchant','open',now()+interval '30 minutes',NULL,NULL),
+           (ob_plat,d1,NULL,m1,'commission',40,'platform','open',now()+interval '3 hours',NULL,NULL),
+           (ob_conf,d1,NULL,m1,'goods',60,'merchant','open',now()+interval '1 hour',NULL,NULL),
+           (ob_disp,d1,NULL,m1,'goods',70,'merchant','open',now()+interval '1 hour',NULL,NULL);
   UPDATE public.driver_obligations SET dispute_reason='854 fixture dispute' WHERE id = ob_disp;
 
   -- the captain says he handed the cash over; the shop has not confirmed.

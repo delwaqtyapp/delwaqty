@@ -13,7 +13,7 @@ void main() {
   setUpAll(() async {
     await (FontLoader(
       'Cairo',
-    )..addFont(rootBundle.load('assets/fonts/Cairo-400.ttf'))).load();
+    )..addFont(rootBundle.load('fonts/Cairo-400.ttf'))).load();
   });
 
   OrderDeliveryRide ride({DateTime? collectedAt}) => OrderDeliveryRide(
@@ -57,7 +57,7 @@ void main() {
       controller.add(ride());
       await tester.pumpAndSettle();
       expect(
-        find.text('يمكنك تقييم الكابتن بعد تحصيل المبلغ.'),
+        find.text('تقدر تقييم الكابتن بعد ما المبلغ يتحصّل.'),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('driverRatingCard')), findsNothing);
@@ -67,7 +67,10 @@ void main() {
       controller.add(ride(collectedAt: DateTime(2026)));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('driverRatingCard')), findsOneWidget);
-      expect(find.text('يمكنك تقييم الكابتن بعد تحصيل المبلغ.'), findsNothing);
+      expect(
+        find.text('تقدر تقييم الكابتن بعد ما المبلغ يتحصّل.'),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
     },
   );

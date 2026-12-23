@@ -10,27 +10,18 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/_shared/order_payments/order_payments_repository.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/utils/money_parse.dart';
 
 String _money(AppLocalizations l10n, Object? v) {
   final n = (v as num?)?.toDouble() ?? 0;
   return l10n.amountWithCurrency(formatMoney(n), l10n.currencySymbol);
 }
 
-/// Parses Arabic-Indic digits and a comma decimal separator.
-double? parseOrderAmount(String raw) {
-  final t = raw.trim().replaceAll('\u066B', '.').replaceAll(',', '.');
-  final b = StringBuffer();
-  for (final c in t.runes) {
-    if (c >= 0x0660 && c <= 0x0669) {
-      b.write(c - 0x0660);
-    } else if (c >= 0x06F0 && c <= 0x06F9) {
-      b.write(c - 0x06F0);
-    } else {
-      b.writeCharCode(c);
-    }
-  }
-  return double.tryParse(b.toString());
-}
+/// Parses a typed order-payment amount with the shared money rules in
+/// money_parse.dart (Arabic-Indic digits, thousands groups, a decimal
+/// comma). Zero stays zero: a deposit or a direct fee of zero is a real
+/// answer its callers judge, not a missing amount.
+double? parseOrderAmount(String raw) => parseMoneyAmount(raw, allowZero: true);
 
 String statusLabel(AppLocalizations l10n, String? s) => switch (s) {
   'confirmed' => l10n.opStatusConfirmed,

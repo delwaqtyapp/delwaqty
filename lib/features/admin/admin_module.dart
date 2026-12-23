@@ -12,6 +12,7 @@ import 'package:delwaqty/features/admin_management/presentation/pages/admin_prof
 import 'package:delwaqty/features/admin/presentation/pages/admin_merchants_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_reviews_moderation_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_orders_page.dart';
+import 'package:delwaqty/features/admin/presentation/pages/admin_handoff_followups_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_settings_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_settings_menu_page.dart';
 import 'package:delwaqty/features/customer/settings/presentation/pages/privacy/fingerprint_login_page.dart';
@@ -20,12 +21,15 @@ import 'package:delwaqty/features/admin/presentation/pages/admin_drivers_page.da
 import 'package:delwaqty/features/admin/presentation/pages/admin_audit_log_page.dart';
 import 'package:delwaqty/features/admin/sanctions/presentation/pages/admin_sanctions_page.dart';
 import 'package:delwaqty/features/admin/sanctions/presentation/pages/admin_penalties_policy_page.dart';
+import 'package:delwaqty/features/admin/sanctions/presentation/pages/admin_merchant_penalties_page.dart';
 import 'package:delwaqty/features/admin/location_tracking/presentation/pages/admin_live_tracking_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_analytics_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/service_performance_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_deliveries_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_push_notifications_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_verifications_page.dart';
+import 'package:delwaqty/features/admin/presentation/pages/admin_pharmacy_licenses_page.dart';
+import 'package:delwaqty/features/admin/presentation/pages/admin_shop_type_requests_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_work_requests_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_financial_center.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_delivery_intelligence_page.dart';
@@ -170,6 +174,13 @@ class AdminModule extends FeatureModule {
           path: 'orders',
           pageBuilder: (context, state) => _adminPage(const AdminOrdersPage()),
         ),
+        // 1395's sweep points the owner at this list; the path is pinned in
+        // that migration's postcheck, so it is '/admin/handoffs' here.
+        GoRoute(
+          path: 'handoffs',
+          pageBuilder: (context, state) =>
+              _adminPage(const AdminHandoffFollowupsPage()),
+        ),
         GoRoute(
           path: 'settings',
           pageBuilder: (context, state) =>
@@ -230,6 +241,11 @@ class AdminModule extends FeatureModule {
               _adminPage(const AdminPenaltiesPolicyPage()),
         ),
         GoRoute(
+          path: 'merchant-penalties',
+          pageBuilder: (context, state) =>
+              _adminPage(const AdminMerchantPenaltiesPage()),
+        ),
+        GoRoute(
           path: 'delivery-pricing',
           pageBuilder: (context, state) =>
               _adminPage(const AdminDeliveryPricingPage()),
@@ -258,6 +274,18 @@ class AdminModule extends FeatureModule {
           path: 'verifications',
           pageBuilder: (context, state) =>
               _adminPage(const AdminVerificationsPage()),
+        ),
+        GoRoute(
+          path: 'pharmacy-licenses',
+          pageBuilder: (context, state) =>
+              _adminPage(const AdminPharmacyLicensesPage()),
+        ),
+        GoRoute(
+          path: 'shop-type-requests',
+          pageBuilder: (context, state) => _adminPage(
+            const AdminShopTypeRequestsPage(),
+            requiredPermission: 'MERCHANT_EDIT',
+          ),
         ),
         GoRoute(
           path: 'work-requests',

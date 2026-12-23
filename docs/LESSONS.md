@@ -126,7 +126,7 @@ and cost one query.
 `pg_get_viewdef`, `pg_get_constraintdef` and `pg_get_functiondef` return a reconstruction, not the
 source. Only `pg_get_functiondef`'s body is verbatim `prosrc`; the view and constraint deparsers
 print their own whitespace and parentheses, so a condition copied out of the file that defines the
-object will not be found in the output even when the object is exactly what that file wrote. 1055's
+object will not be found in the output even when the object is exactly what that file wrote. 1208's
 post-check counted `r.status = 'searching'::text AND r.rider_id IS DISTINCT FROM auth.uid()` inside
 `pg_get_viewdef` and found 0 on every server, because its own `CREATE VIEW` writes that condition
 across four lines. The migration refused to apply anywhere, and the first time it was executed was

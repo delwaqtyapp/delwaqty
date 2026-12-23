@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Core.Sales;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -31,9 +32,11 @@ namespace Delwaqty.Pos.Wpf
         {
             decimal price;
             int stock;
-            if (!decimal.TryParse(PriceBox.Text, out price) || price < 0)
+            // The price is typed here, and it is read the way the till prints money: invariant.
+            // "12.50" on a comma-decimal Windows used to save as 1250.
+            if (!MoneyText.TryParse(PriceBox.Text, out price) || price < 0)
             {
-                MessageBox.Show(this, "أدخل سعراً صحيحاً", "إضافة صنف",
+                MessageBox.Show(this, "أدخل سعراً صحيحاً بالأرقام بنقطة عشرية (مثال: 12.50)", "إضافة صنف",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -50,7 +53,8 @@ namespace Delwaqty.Pos.Wpf
                     return;
                 }
                 CreatedProductId = await _creator.CreateAsync(_cache,
-                    NameEnBox.Text, NameArBox.Text, price, stock, BarcodeBox.Text);
+                    NameEnBox.Text, NameArBox.Text, price, stock, BarcodeBox.Text,
+                    declaredMedicine: MedicineCheck.IsChecked == true);
                 DialogResult = true;
                 Close();
             }
@@ -64,6 +68,7 @@ namespace Delwaqty.Pos.Wpf
         /// <summary>Say the REAL reason, not always "needs internet".</summary>
         internal static string Explain(Exception ex)
         {
+            if (ex is MedicineSaleRefusedException) return ex.Message;
             var m = ex.Message ?? "";
             if (ex is HttpRequestException || ex is TaskCanceledException)
                 return "تعذر الاتصال بالخادم. تأكد من الإنترنت وحاول مرة أخرى.";

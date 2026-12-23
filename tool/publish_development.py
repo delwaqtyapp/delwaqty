@@ -43,6 +43,12 @@ BUILD_WORKFLOW = 'Build APK'
 BUILD_JOBS = {f'Build APK ({flavor})' for flavor in FLAVORS}
 CI_WORKFLOW = 'CI/CD'
 CI_JOBS = {'Analyze & Format', 'Test'}
+# 'Update goldens' is manual-only by design: .github/workflows/ci.yml runs it
+# only on workflow_dispatch with update_goldens=true, and it never reports a
+# required check. Every push run therefore reports it skipped, so refusing on
+# that skip refuses every push evidence run. It is the one skipped job that is
+# not a skipped gate; every other skipped job still refuses.
+CI_MANUAL_ONLY_JOBS = {'Update goldens'}
 # Which CI/CD runs are evidence about a commit. A push to master tests exactly the
 # commit it names. A workflow_dispatch on master does too. A pull_request run does
 # NOT: it checks out a synthetic merge commit of the head and the base, and reports
@@ -166,7 +172,9 @@ def validate_build_run(run, ci_run):
       tests the commit it names.
     * the branch. A green run on a release branch names a different history.
     * a skipped job. `Test` skipped is not `Test` passed, and a CI run whose
-      `changes` filter skipped everything is still a green run.
+      `changes` filter skipped everything is still a green run. The one
+      exception is a job that is manual-only by design (CI_MANUAL_ONLY_JOBS):
+      it is skipped on every push run, so its skip says nothing about gates.
 
     In the BUILD run only the four flavor jobs are read, and each must be
     `success`, so a skipped flavor is a flavor that was not built. The reporter job
@@ -230,7 +238,8 @@ def validate_build_run(run, ci_run):
             f'The {CI_WORKFLOW} run for {head[:9]} did not run {sorted(uncovered)} '
             f'successfully ({ {n: ci_jobs.get(n) for n in uncovered} }), so the gates '
             f'are not proven on the commit this build came from')
-    skipped = {name: c for name, c in ci_jobs.items() if c == 'skipped'}
+    skipped = {name: c for name, c in ci_jobs.items()
+               if c == 'skipped' and name not in CI_MANUAL_ONLY_JOBS}
     if skipped:
         raise SystemExit(
             f'The {CI_WORKFLOW} run for {head[:9]} skipped {sorted(skipped)}. A skipped '

@@ -15,6 +15,7 @@ import 'package:delwaqty/features/provider/merchant/merchant_module.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_dashboard_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_storefront_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
+import 'package:delwaqty/features/customer/splash/splash_module.dart';
 import 'package:delwaqty/features/provider/services/domain/provider_service_info.dart';
 import 'package:delwaqty/features/provider/services/presentation/providers/provider_service_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -135,6 +136,7 @@ void main() {
   setUpAll(() {
     FeatureRegistry.instance
       ..registerAll([
+        SplashModule(),
         _NavTab(
           ProviderTabIds.dashboard,
           '/merchant-dashboard',
@@ -148,7 +150,6 @@ void main() {
         _NavTab(ProviderTabIds.cashier, '/provider-cashier', 17),
         _NavTab(ProviderTabIds.financial, '/provider-financial-center', 20),
         _Standalone([
-          '/splash',
           '/welcome',
           '/login',
           '/register',
@@ -391,6 +392,20 @@ void main() {
   });
 
   group('auth redirects', () {
+    testWidgets('legacy /splash link redirects to /login', (tester) async {
+      final (c, _) = makeContainer(
+        ProviderProfile.forCategory(ProviderCategory.restaurant),
+      );
+      final router = await pumpApp(tester, c);
+
+      router.go('/splash');
+      await settle(tester);
+
+      expect(location(router), '/login');
+      expect(find.text('route:/login'), findsOneWidget);
+      expect(find.text('route:/splash'), findsNothing);
+    });
+
     testWidgets('signed out users land on welcome', (tester) async {
       final (c, _) = makeContainer(
         ProviderProfile.forCategory(ProviderCategory.restaurant),

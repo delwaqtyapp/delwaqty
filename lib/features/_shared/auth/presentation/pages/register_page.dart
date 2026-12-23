@@ -12,9 +12,9 @@ import 'package:delwaqty/domain/enums/user_type.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/signup_error_text.dart';
-import 'package:delwaqty/features/customer/commerce/data/referral_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
+import 'package:delwaqty/shared/widgets/error_state.dart';
 
 /// Sign-up on the approved design. Every new account is a customer. The
 /// mobile number is a contact field only: it is never verified here and it
@@ -34,7 +34,6 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
-  final _inviteCodeController = TextEditingController();
   bool _obscure = true;
   bool _obscureConfirm = true;
   bool _acceptedTerms = false;
@@ -47,7 +46,6 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     _emailController.dispose();
     _passwordController.dispose();
     _confirmController.dispose();
-    _inviteCodeController.dispose();
     super.dispose();
   }
 
@@ -66,11 +64,6 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           userType: UserType.customer,
           language: language,
         );
-    // 727: best-effort invite registration — never blocks signup.
-    final inviteCode = _inviteCodeController.text.trim();
-    if (inviteCode.isNotEmpty) {
-      await ReferralApi().register(inviteCode);
-    }
   }
 
   void _back() {
@@ -137,8 +130,13 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               padding: EdgeInsets.symmetric(vertical: 32),
               child: Center(child: CircularProgressIndicator()),
             )
+          else if (methods.hasError)
+            ErrorState(
+              message: l10n.errorLoading,
+              onRetry: () => ref.invalidate(authMethodsProvider),
+            )
           else if (!signupOpen)
-            _SignupClosedCard(google: methods.asData?.value.google ?? true)
+            _SignupClosedCard(google: methods.asData?.value.google ?? false)
           else
             Form(
               key: _formKey,
@@ -206,16 +204,6 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                         : null,
                   ),
                   const SizedBox(height: 12),
-                  // 727: optional invite code — who invited this user.
-                  AuthField(
-                    controller: _inviteCodeController,
-                    hint: l10n.referralInviteCodeHint,
-                    icon: Icons.group_add_rounded,
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: (_) => isLoading ? null : _onRegister(),
-                    ltr: true,
-                  ),
-                  const SizedBox(height: 12),
                   _TermsRow(
                     accepted: _acceptedTerms,
                     showError: _termsError,
@@ -259,8 +247,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   }
 }
 
-/// Shown instead of the form while the server keeps email sign-up closed
-/// (auth_methods.email false, or the lookup failed).
+/// Shown only when the server successfully reports email sign-up as closed.
 class _SignupClosedCard extends StatelessWidget {
   const _SignupClosedCard({required this.google});
 

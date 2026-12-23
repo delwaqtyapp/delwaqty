@@ -61,6 +61,10 @@ BEGIN
   ASSERT (r2->'cursor'->>'ledger_after') = (cur->>'ledger_after'), '865 B: the ledger cursor moved with nothing new';
 
   -- C: a deleted product is reported once, and is no longer in the list
+  -- 1131 refuses to delete a product that has stock movements, which is the right refusal for a
+  -- merchant and the wrong one for a fixture teardown: the movement record goes first, then the
+  -- product, so the tombstone this block is about is still what the pull reports.
+  DELETE FROM public.pos_stock_moves WHERE product_id = p2;
   DELETE FROM public.products WHERE id = p2;
   r3 := public.cashier_sync_pull(mer, (cur->>'products_since')::timestamptz,
       (cur->>'customers_since')::timestamptz, (cur->>'ledger_after')::bigint);
@@ -122,6 +126,7 @@ BEGIN
   --    saved the newer cursor, and nothing ever sent that deletion again.
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
     VALUES (p3, mer, 'p3', 30, 5, true);
+  DELETE FROM public.pos_stock_moves WHERE product_id = p3;
   DELETE FROM public.products WHERE id = p3;
   UPDATE public.pos_product_tombstones SET deleted_at = now() - interval '10 minutes'
    WHERE merchant_id = mer AND product_id = p3;

@@ -150,6 +150,11 @@ ON CONFLICT (driver_id) DO UPDATE SET balance=500, reserved=0;
 -- that leaned on the default would quietly stop testing the feature the day it
 -- ships off.
 UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
+-- 1170 split this one flag into two switches, and the merchant column is a
+-- one-time copy that does not follow insurance_enabled afterwards. The suite
+-- turns both sides on here, or every merchant-side assertion below would be
+-- testing the off path (and 925's refusal, not the behaviour it is about).
+UPDATE public.insurance_settings SET merchant_insurance_enabled = true WHERE id = 1;
 
 -- DT-19: share the fixture ids with the section blocks.
 CREATE TEMP TABLE _749_fx (k text PRIMARY KEY, v uuid);
@@ -187,9 +192,10 @@ VALUES (o,c,m1,d1,'delivering','pending','cash',220,15,235);
 UPDATE public.orders SET cash_collected_at = now() - interval '10 minutes' WHERE id=o;
 UPDATE public.orders SET status='delivered' WHERE id=o;
 PERFORM public._record_order_settlement(o); -- idempotent replay (708 trigger path)
--- LESSON-029: no ORDER BY created_at — the (order_id, kind) partial unique
--- index guarantees exactly one goods obligation per order; a plain SELECT
--- fails loudly if that ever stops being true.
+-- LESSON-029: no ORDER BY created_at — since 1256 the order/kind index is partial on
+-- status='open' (one OPEN obligation per order), so a settled row and a carried shortfall
+-- can coexist; this plain SELECT still fails loudly if the order ever carries more than one
+-- goods row.
 SELECT id, due_at INTO ob, v_ts FROM public.driver_obligations
   WHERE order_id=o AND kind='goods';
 IF ob IS NULL THEN RAISE EXCEPTION '§4b: no goods obligation created for cash order'; END IF;
@@ -1701,9 +1707,15 @@ IF (SELECT count(*) FROM public.merchant_insurance_ledger
   WHERE merchant_id=m1 AND order_id=o AND kind='refund_payout') <> 1 THEN
   RAISE EXCEPTION '§4u F2: duplicate refund must write no second refund_payout row';
 END IF;
-IF (SELECT payment_status FROM public.orders WHERE id=o) <> 'refunded'
-   AND (SELECT status FROM public.orders WHERE id=o) <> 'refunded' THEN
-  RAISE EXCEPTION '§4u: refund must mark the order refunded';
+-- 1228 rule change, not a code change. The merge-lane lead's 04:16 decision
+-- (todo-01M9C79Z0BCAJ52S02KSHDJQK9) removed the flip on a partial refund: an
+-- order becomes 'refunded' only when the refund reaches the order total, because
+-- marking it refunded on 150 of 165 tells the customer they got all their money
+-- back. This assertion previously demanded exactly that: it required a
+-- 150-of-165 refund to mark the order refunded.
+IF (SELECT payment_status FROM public.orders WHERE id=o) = 'refunded'
+   OR (SELECT status FROM public.orders WHERE id=o) = 'refunded' THEN
+  RAISE EXCEPTION '§4u: a 150-of-165 partial refund must leave the order paid, not refunded';
 END IF;
 -- insufficient balance blocks the refund: 300 > 250 available -> rejected, no negative
 -- (fresh order: the F2 guard above already covers the repeat call on `o`)
@@ -1754,6 +1766,10 @@ DECLARE
   o3 uuid;
   ob2 uuid;
   ob3 uuid;
+  ob4 uuid;
+  o4 uuid;
+  o5 uuid;
+  ob5 uuid;
   r uuid;
   tok text;
   v jsonb;
@@ -1876,16 +1892,160 @@ END IF;
 IF EXISTS (SELECT 1 FROM public.driver_insurance_ledger WHERE order_id=o2 AND kind='guarantee_payout') THEN
   RAISE EXCEPTION '§4v: QR scan with the toggle OFF must consume 0 insurance (no guarantee_payout row)';
 END IF;
-IF NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger WHERE order_id=o2 AND kind='merchant_borne_excess' AND amount=40) THEN
-  RAISE EXCEPTION '§4v: QR scan with the toggle OFF must record the FULL shortfall (40) as merchant_borne_excess';
+-- 1256: while the switch is closed there is no excess for anyone to bear. The shortfall does
+-- not leave the captain's ledger: the row settles for the cash that arrived and the 40 is
+-- carried as an open goods obligation for the same order, owed to the same merchant.
+IF EXISTS (SELECT 1 FROM public.merchant_cash_ledger WHERE order_id=o2 AND kind='merchant_borne_excess') THEN
+  RAISE EXCEPTION '§4v (1256): QR scan with the toggle OFF must not write merchant_borne_excess';
+END IF;
+IF (SELECT settled_amount FROM public.driver_obligations WHERE id=ob2) <> 60
+   OR (SELECT actual_amount FROM public.driver_obligations WHERE id=ob2) <> 60
+   OR (SELECT shortfall FROM public.driver_obligations WHERE id=ob2) <> 0 THEN
+  RAISE EXCEPTION '§4v (1256): the settled row must record only the cash that arrived (60) and no shortfall of its own';
+END IF;
+SELECT id INTO ob4 FROM public.driver_obligations
+ WHERE order_id=o2 AND kind='goods' AND status='open';
+IF ob4 IS NULL THEN
+  RAISE EXCEPTION '§4v (1256): the 40 shortfall must be carried as an open goods obligation for o2';
+END IF;
+IF (SELECT amount FROM public.driver_obligations WHERE id=ob4) <> 40
+   OR (SELECT owed_to FROM public.driver_obligations WHERE id=ob4) <> 'merchant'
+   OR (SELECT driver_id FROM public.driver_obligations WHERE id=ob4) <> d2 THEN
+  RAISE EXCEPTION '§4v (1256): the carried row must be 40 owed to the merchant by d2';
 END IF;
 IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d2) <> v_bal THEN
   RAISE EXCEPTION '§4v: QR scan with the toggle OFF must leave the captain insurance balance unchanged';
 END IF;
+-- 1256: the merchant hears the arithmetic and only the arithmetic: what arrived, what the
+-- captain still owes. No insurance clause, no switch, no "not covered".
+-- (the amount renders as 40.00: the token column is numeric(12,2), so v_short carries scale 2)
 IF (SELECT count(*) FROM public.notifications
-  WHERE user_id=mu AND type='remittance_received' AND body LIKE '%ميزة التأمين مغلقة%') <> v_cnt + 1 THEN
-  RAISE EXCEPTION '§4v: QR scan with the toggle OFF must tell the merchant the insurance feature is closed';
+  WHERE user_id=mu AND type='remittance_received' AND body LIKE '%ميزة التأمين مغلقة%') <> v_cnt THEN
+  RAISE EXCEPTION '§4v (1256): the merchant receipt must carry no insurance clause while the switch is closed';
 END IF;
+IF NOT EXISTS (SELECT 1 FROM public.notifications
+  WHERE user_id=mu AND type='remittance_received' AND body ~ 'وفضل على الكابتن 40(\.00)? جنيه') THEN
+  RAISE EXCEPTION '§4v (1256): the merchant receipt must say what the captain still owes (40)';
+END IF;
+IF NOT EXISTS (SELECT 1 FROM public.notifications
+  WHERE type='cash_shortfall_captain_debt' AND (data->>'carried')::numeric = 40
+    AND (data->>'driver_id') = d2::text) THEN
+  RAISE EXCEPTION '§4v (1256): the owner notice must carry the same arithmetic (40, d2)';
+END IF;
+-- 1256: the guard the strict order/kind index used to give, now in _record_order_settlement's
+-- body. o2 carries a settled row and a carried open row; a replay must add nothing.
+PERFORM public._record_order_settlement(o2);
+PERFORM public._record_order_settlement(o2);
+IF (SELECT count(*) FROM public.driver_obligations WHERE order_id=o2 AND kind='goods') <> 2 THEN
+  RAISE EXCEPTION '§4v (1256): a replay of _record_order_settlement must not add a goods obligation to an order that already has one';
+END IF;
+-- The same protection on an order whose single goods row is settled: exactly one row after,
+-- which is the outcome the strict index gave before 1256.
+o5 := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o5,c,m1,d2,'delivering','pending','cash',100,15,115);
+UPDATE public.orders SET cash_collected_at = now() - interval '10 minutes' WHERE id=o5;
+UPDATE public.orders SET status='delivered' WHERE id=o5;
+PERFORM public._record_order_settlement(o5);
+SELECT id INTO ob5 FROM public.driver_obligations WHERE order_id=o5 AND kind='goods';
+IF ob5 IS NULL THEN
+  RAISE EXCEPTION '§4v (1256): _record_order_settlement must still create the first goods obligation';
+END IF;
+PERFORM public._749_settle_obligation(ob5, 'test_settle', 100, 100, 0, 0);
+PERFORM public._record_order_settlement(o5);
+PERFORM public._record_order_settlement(o5);
+IF (SELECT count(*) FROM public.driver_obligations WHERE order_id=o5 AND kind='goods') <> 1 THEN
+  RAISE EXCEPTION '§4v (1256): a settled order must not gain a second goods obligation from a replay';
+END IF;
+-- 1256: _driver_insurance_payer takes the open row when an order carries two captains.
+IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations WHERE order_id=o2 AND status='held') THEN
+  RAISE EXCEPTION '§4v (1256): fixture drift - o2 still holds a reservation, so the payer test cannot see the obligations';
+END IF;
+UPDATE public.driver_obligations SET driver_id = d1 WHERE id = ob4;
+IF public._driver_insurance_payer(o2) <> d1 THEN
+  RAISE EXCEPTION '§4v (1256): the insurance payer must be the captain on the open row, got %', public._driver_insurance_payer(o2);
+END IF;
+UPDATE public.driver_obligations SET driver_id = d2 WHERE id = ob4;
+IF public._driver_insurance_payer(o2) <> d2 THEN
+  RAISE EXCEPTION '§4v (1256): the insurance payer must follow the open row back to d2';
+END IF;
+-- 1256: the carried debt is collectable through the merchant's own confirm, and the commission
+-- posts once per order, not once per obligation row.
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_confirm_obligation_paid(ob4);
+PERFORM set_config('role','none',true);
+IF NOT coalesce((v->>'ok')::boolean,false) THEN
+  RAISE EXCEPTION '§4v (1256): the carried 40 must be collectable through merchant_confirm_obligation_paid, got %', v::text;
+END IF;
+IF EXISTS (SELECT 1 FROM public.driver_obligations WHERE order_id=o2 AND kind='goods' AND status='open') THEN
+  RAISE EXCEPTION '§4v (1256): confirming the carried debt must leave no open goods obligation on o2';
+END IF;
+IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id=o2 AND kind='commission') <> 1 THEN
+  RAISE EXCEPTION '§4v (1256): the merchant commission must post once per order, not once per obligation row';
+END IF;
+-- 1256: and through merchant_stop_remittance's cash mode on a fresh order, which is a second
+-- call into the commission poster for the same order.
+o4 := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o4,c,m1,d2,'delivered','pending','cash',100,15,115);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d2,o4,m1,'goods',100,'merchant',now() - interval '3 days');
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_create_remittance_token(60);
+PERFORM set_config('role','none',true);
+tok := v->>'token';
+PERFORM set_config('request.jwt.claim.sub',dx::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.captain_confirm_remittance_qr(tok);
+PERFORM set_config('role','none',true);
+IF NOT coalesce((v->>'ok')::boolean,false) THEN
+  RAISE EXCEPTION '§4v (1256): the second closed-state scan must succeed, got %', v::text;
+END IF;
+SELECT id INTO ob4 FROM public.driver_obligations WHERE order_id=o4 AND kind='goods' AND status='open';
+IF ob4 IS NULL OR (SELECT amount FROM public.driver_obligations WHERE id=ob4) <> 40 THEN
+  RAISE EXCEPTION '§4v (1256): the second closed-state scan must carry its own 40';
+END IF;
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_stop_remittance(ob4, 20, 'باقي الكاش كاش', 'cash');
+PERFORM set_config('role','none',true);
+IF NOT coalesce((v->>'ok')::boolean,false) THEN
+  RAISE EXCEPTION '§4v (1256): the carried 40 must be collectable through merchant_stop_remittance, got %', v::text;
+END IF;
+IF (SELECT status FROM public.driver_obligations WHERE id=ob4) <> 'settled' THEN
+  RAISE EXCEPTION '§4v (1256): merchant_stop_remittance must settle the carried row';
+END IF;
+IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id=o4 AND kind='commission') <> 1
+   OR (SELECT count(*) FROM public.driver_commission_ledger WHERE order_id=o4 AND kind='commission') <> 1 THEN
+  RAISE EXCEPTION '§4v (1256): the commissions must post once per order on the carried path too';
+END IF;
+-- 1256: the carry, collected, then the order settled again. Nothing posts twice and no settled
+-- row comes back. o4 now carries two settled goods rows (100 and the collected 40) and no
+-- earnings row of its own path, which is the state a carried shortfall leaves behind.
+PERFORM public._record_order_settlement(o4);
+PERFORM public._record_order_settlement(o4);
+IF (SELECT count(*) FROM public.driver_obligations WHERE order_id=o4 AND kind='goods') <> 2 THEN
+  RAISE EXCEPTION '§4v (1256): settling the order again after the carry was collected must not add a goods obligation';
+END IF;
+IF EXISTS (SELECT 1 FROM public.driver_obligations WHERE order_id=o4 AND kind='goods' AND status='open') THEN
+  RAISE EXCEPTION '§4v (1256): settling the order again after the carry must not reopen a settled row';
+END IF;
+-- The primitive itself, replayed on the collected carried row: it only transitions a row that is
+-- still open, so a replay changes nothing and posts nothing.
+PERFORM public._749_settle_obligation(ob4, 'resettle', 40, 40, 0, 0);
+IF (SELECT status FROM public.driver_obligations WHERE id=ob4) <> 'settled'
+   OR (SELECT settled_via FROM public.driver_obligations WHERE id=ob4) <> 'stop_remittance_cash' THEN
+  RAISE EXCEPTION '§4v (1256): a settle replay on a collected carried row must leave it exactly as it was';
+END IF;
+IF (SELECT count(*) FROM public.merchant_commission_ledger WHERE order_id=o4 AND kind='commission') <> 1
+   OR (SELECT count(*) FROM public.driver_commission_ledger WHERE order_id=o4 AND kind='commission') <> 1 THEN
+  RAISE EXCEPTION '§4v (1256): a second settlement after the carry must not post a second commission';
+END IF;
+
 -- (round 26, LESSON-040) stop remittance with the toggle OFF: the
 -- insurance mode refuses, the obligation stays open, the cash mode still settles.
 o3 := gen_random_uuid();
@@ -1941,9 +2101,11 @@ IF coalesce((v->>'ok')::boolean, true)
    OR v->>'code' IS DISTINCT FROM 'CAPTAIN_INSURANCE_OFF' THEN
   RAISE EXCEPTION '§4v: merchant_accept_underinsured_captain must return ok=false code=CAPTAIN_INSURANCE_OFF while the toggle is OFF, got %', v::text;
 END IF;
--- clean up the toggle-off cases (obligations + orders)
-DELETE FROM public.driver_obligations WHERE order_id IN (o2, o3);
-DELETE FROM public.orders WHERE id IN (o2, o3);
+-- clean up the toggle-off cases (obligations + orders). driver_earnings first: 1256's o5 goes
+-- through _record_order_settlement, which writes an order-keyed earnings row with an FK to orders.
+DELETE FROM public.driver_earnings WHERE order_id IN (o4, o5);
+DELETE FROM public.driver_obligations WHERE order_id IN (o2, o3, o4, o5);
+DELETE FROM public.orders WHERE id IN (o2, o3, o4, o5);
 -- toggle back ON: capacity check applies again (available 0 < 100 -> not offered)
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
@@ -2941,73 +3103,66 @@ DECLARE
   v_bal numeric;
   v_res numeric;
   v_avail numeric;
+  v_refused boolean;
 BEGIN
--- ══════════ §4e — tips: 20 EGP tip on a 220 order posts 20 to the tips ledger
---   and 0 to the commission ledger; 3%/7% on 220 only; tip never reserved,
---   never counts toward capacity, never added to the remittance ══════════
+-- ══════════ §4e — tips are OFF-PLATFORM (Founder correction 2026-12-12;
+--   server closure 1372): every tip-recording attempt is refused and
+--   writes nothing; 3%/7% on 220 only; nothing is reserved, counted
+--   toward capacity, or added to the remittance ══════════
 o := gen_random_uuid();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
   payment_method,subtotal,delivery_fee,total_amount)
 VALUES (o,c,m1,d1,'delivered','pending','cash',220,15,235);
 SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
 v_avail := v_res; -- reserved before any tip (must not move)
+-- the order's own customer attempts a 20 EGP tip: refused, no ledger row
 PERFORM set_config('request.jwt.claim.sub',c::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_record_tip(o,20,'customer');
+v_refused := false;
+BEGIN
+  v := public.driver_record_tip(o,20,'customer');
+  v_refused := COALESCE((v->>'ok')::boolean,true) = false AND COALESCE(v->>'code','') = 'TIPS_OFF_PLATFORM';
+EXCEPTION WHEN insufficient_privilege THEN v_refused := true;
+END;
 PERFORM set_config('role','none',true);
-IF (SELECT COALESCE(sum(amount),0) FROM public.driver_tips_ledger
-  WHERE driver_id=d1 AND order_id=o AND source='customer') <> 20 THEN
-  RAISE EXCEPTION '§4e: customer tip must post 20 EGP to the tips ledger';
+IF NOT v_refused THEN
+  RAISE EXCEPTION '§4e: customer tip recording must be refused, got %', COALESCE(v::text,'<no result>');
 END IF;
--- 749 fix round (item 1): only the order's customer may post a customer tip.
--- mu owns the order's merchant, so this caller passes the merchant check and
--- must still be refused by the customer check.
-PERFORM set_config('request.jwt.claim.sub',mu::text,true);
-PERFORM set_config('role','authenticated',true);
-v := public.driver_record_tip(o,20,'customer');
-PERFORM set_config('role','none',true);
-IF COALESCE(v->>'code','') <> 'FORBIDDEN' THEN
-  RAISE EXCEPTION '§4e: a caller who is not the order customer must be refused, got %', v::text;
-END IF;
--- 749 fix round (item 1): one tip per (order, source) — the same tip cannot be
--- posted twice, and the balance must not move. driver_record_tip does not raise
--- for this: the unique index is the race guard and the function turns it (and
--- the pre-check) into the clean code ALREADY_TIPPED, so a double tap on the tip
--- button is not an error screen. Assert the code the caller actually gets.
-PERFORM set_config('request.jwt.claim.sub',c::text,true);
-PERFORM set_config('role','authenticated',true);
-v := public.driver_record_tip(o,20,'customer');
-PERFORM set_config('role','none',true);
-IF COALESCE((v->>'ok')::boolean, true) OR COALESCE(v->>'code','') <> 'ALREADY_TIPPED' THEN
-  RAISE EXCEPTION '§4e: a repeated customer tip must come back ALREADY_TIPPED, got %', v::text;
-END IF;
-IF (SELECT count(*) FROM public.driver_tips_ledger
-     WHERE driver_id=d1 AND order_id=o AND source='customer') <> 1 THEN
-  RAISE EXCEPTION '§4e: exactly one customer tip row must exist after the repeat attempt';
+IF EXISTS (SELECT 1 FROM public.driver_tips_ledger
+  WHERE driver_id=d1 AND order_id=o) THEN
+  RAISE EXCEPTION '§4e: a refused tip must write no tips-ledger row';
 END IF;
 IF EXISTS (SELECT 1 FROM public.driver_commission_ledger
   WHERE driver_id=d1 AND order_id=o AND kind='commission') THEN
   RAISE EXCEPTION '§4e: a tip must post 0 EGP to the commission ledger';
 END IF;
--- shop-to-captain tip posts the same way
+-- shop-to-captain tip attempt is refused the same way
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
-PERFORM public.driver_record_tip(o,10,'merchant');
+v_refused := false;
+BEGIN
+  v := public.driver_record_tip(o,10,'merchant');
+  v_refused := COALESCE((v->>'ok')::boolean,true) = false AND COALESCE(v->>'code','') = 'TIPS_OFF_PLATFORM';
+EXCEPTION WHEN insufficient_privilege THEN v_refused := true;
+END;
 PERFORM set_config('role','none',true);
-IF (SELECT COALESCE(sum(amount),0) FROM public.driver_tips_ledger
-  WHERE driver_id=d1 AND order_id=o AND source='merchant') <> 10 THEN
-  RAISE EXCEPTION '§4e: shop-to-captain tip must post the same way as a customer tip';
+IF NOT v_refused THEN
+  RAISE EXCEPTION '§4e: shop-to-captain tip recording must be refused, got %', COALESCE(v::text,'<no result>');
 END IF;
--- tip never reserved as insurance and never counts toward capacity
+IF EXISTS (SELECT 1 FROM public.driver_tips_ledger
+  WHERE driver_id=d1 AND order_id=o) THEN
+  RAISE EXCEPTION '§4e: a refused shop tip must write no tips-ledger row';
+END IF;
+-- nothing tip-shaped is reserved as insurance or counted toward capacity
 SELECT reserved INTO v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
 IF v_res <> v_avail THEN
-  RAISE EXCEPTION '§4e: tip must never change the insurance reservation';
+  RAISE EXCEPTION '§4e: a tip attempt must never change the insurance reservation';
 END IF;
--- tip never added to the remittance amount: obligation stays 220
+-- no tip is added to the remittance amount: obligation stays 220
 INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
 VALUES (d1,o,m1,'goods',220,'merchant',now()+interval '2 hours');
 IF (SELECT amount FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 220 THEN
-  RAISE EXCEPTION '§4e: a tip must never be added to the remittance amount';
+  RAISE EXCEPTION '§4e: no tip may be added to the remittance amount';
 END IF;
 -- commissions on the QR scan stay on 220 (not 240 / 250)
 INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
@@ -4340,9 +4495,10 @@ VALUES (o,c,m2,d1,'delivering','pending','cash',220,15,235);
 UPDATE public.orders SET cash_collected_at = now() - interval '10 minutes' WHERE id=o;
 UPDATE public.orders SET status='delivered' WHERE id=o;
 PERFORM public._record_order_settlement(o); -- idempotent replay (708 trigger path)
--- LESSON-029: no ORDER BY created_at — the (order_id, kind) partial unique
--- index guarantees exactly one goods obligation per order; a plain SELECT
--- fails loudly if that ever stops being true.
+-- LESSON-029: no ORDER BY created_at — since 1256 the order/kind index is partial on
+-- status='open' (one OPEN obligation per order), so a settled row and a carried shortfall
+-- can coexist; this plain SELECT still fails loudly if the order ever carries more than one
+-- goods row.
 SELECT id INTO ob FROM public.driver_obligations WHERE order_id=o AND kind='goods';
 IF ob IS NULL THEN RAISE EXCEPTION '§4c/A25: no goods obligation created for cash order'; END IF;
 IF EXISTS (SELECT 1 FROM public.order_direct_payments WHERE order_id=o) THEN
@@ -4823,76 +4979,58 @@ DECLARE
   m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
   d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
   o uuid := gen_random_uuid();
-  v jsonb; v_n int; v_bal numeric; r public.driver_tips_ledger%ROWTYPE;
+  v jsonb; v_n int; v_refused boolean;
 BEGIN
   INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
     payment_method,subtotal,delivery_fee,total_amount)
   VALUES (o,c,m1,d1,'delivered','pending','cash',100,15,115);
 
-  -- a signed-in stranger is not the order's customer
+  -- 1372: tip recording is closed for every caller — stranger, the
+  -- order's own customer, and the merchant owner alike. A tip is cash
+  -- hand-to-hand off-platform (Founder correction 2026-12-12); the
+  -- platform records none.
   PERFORM set_config('request.jwt.claim.sub', cu::text, true);
   PERFORM set_config('role','authenticated',true);
-  v := public.driver_record_tip(o, 10, 'customer');
+  v_refused := false;
+  BEGIN
+    v := public.driver_record_tip(o, 10, 'customer');
+    v_refused := COALESCE((v->>'ok')::boolean,true) = false AND COALESCE(v->>'code','') = 'TIPS_OFF_PLATFORM';
+  EXCEPTION WHEN insufficient_privilege THEN v_refused := true;
+  END;
   PERFORM set_config('role','none',true);
-  IF COALESCE((v->>'ok')::boolean, false) OR v->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN
-    RAISE EXCEPTION '§4e-tips: a stranger tipped as the order customer: %', v::text;
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '§4e-tips: a stranger recorded a tip: %', COALESCE(v::text,'<no result>');
   END IF;
-  SELECT count(*) INTO v_n FROM public.driver_tips_ledger WHERE order_id = o;
-  IF v_n <> 0 THEN RAISE EXCEPTION '§4e-tips: a rejected tip wrote % ledger rows', v_n; END IF;
 
-  -- the order's own customer tips: recorded against the order's captain.
-  -- balance_after is the captain's RUNNING total (driver_record_tip sums his
-  -- whole ledger), and earlier sections have already tipped him, so the
-  -- expectation is read from the ledger instead of pinned to the literal 10.
-  SELECT COALESCE(sum(amount), 0) INTO v_bal FROM public.driver_tips_ledger WHERE driver_id = d1;
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   PERFORM set_config('role','authenticated',true);
-  v := public.driver_record_tip(o, 10, 'customer');
+  v_refused := false;
+  BEGIN
+    v := public.driver_record_tip(o, 10, 'customer');
+    v_refused := COALESCE((v->>'ok')::boolean,true) = false AND COALESCE(v->>'code','') = 'TIPS_OFF_PLATFORM';
+  EXCEPTION WHEN insufficient_privilege THEN v_refused := true;
+  END;
   PERFORM set_config('role','none',true);
-  IF NOT COALESCE((v->>'ok')::boolean, false) THEN
-    RAISE EXCEPTION '§4e-tips: the order customer could not tip: %', v::text;
-  END IF;
-  SELECT * INTO r FROM public.driver_tips_ledger WHERE order_id = o AND source = 'customer';
-  IF r.driver_id IS DISTINCT FROM d1 OR r.amount <> 10 OR r.balance_after <> v_bal + 10
-     OR r.actor_id IS DISTINCT FROM c THEN
-    RAISE EXCEPTION '§4e-tips: customer tip row wrong: %', r;
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '§4e-tips: the order customer recorded a tip: %', COALESCE(v::text,'<no result>');
   END IF;
 
-  -- the same tip again pays nothing twice
-  PERFORM set_config('request.jwt.claim.sub', c::text, true);
-  PERFORM set_config('role','authenticated',true);
-  v := public.driver_record_tip(o, 10, 'customer');
-  PERFORM set_config('role','none',true);
-  IF COALESCE((v->>'ok')::boolean, false) OR v->>'code' IS DISTINCT FROM 'ALREADY_TIPPED' THEN
-    RAISE EXCEPTION '§4e-tips: a repeated customer tip was accepted: %', v::text;
-  END IF;
-  SELECT count(*), COALESCE(sum(amount),0) INTO v_n, v_bal
-    FROM public.driver_tips_ledger WHERE order_id = o;
-  IF v_n <> 1 OR v_bal <> 10 THEN
-    RAISE EXCEPTION '§4e-tips: after a repeat the order carries % tips worth %', v_n, v_bal;
-  END IF;
-
-  -- the customer cannot post the merchant's tip
-  PERFORM set_config('request.jwt.claim.sub', c::text, true);
-  PERFORM set_config('role','authenticated',true);
-  v := public.driver_record_tip(o, 5, 'merchant');
-  PERFORM set_config('role','none',true);
-  IF COALESCE((v->>'ok')::boolean, false) OR v->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN
-    RAISE EXCEPTION '§4e-tips: a customer posted a merchant tip: %', v::text;
-  END IF;
-
-  -- the merchant owner tips the same order: a separate source, so it lands
   PERFORM set_config('request.jwt.claim.sub', mu::text, true);
   PERFORM set_config('role','authenticated',true);
-  v := public.driver_record_tip(o, 5, 'merchant');
+  v_refused := false;
+  BEGIN
+    v := public.driver_record_tip(o, 5, 'merchant');
+    v_refused := COALESCE((v->>'ok')::boolean,true) = false AND COALESCE(v->>'code','') = 'TIPS_OFF_PLATFORM';
+  EXCEPTION WHEN insufficient_privilege THEN v_refused := true;
+  END;
   PERFORM set_config('role','none',true);
-  IF NOT COALESCE((v->>'ok')::boolean, false) THEN
-    RAISE EXCEPTION '§4e-tips: the merchant owner could not tip: %', v::text;
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '§4e-tips: the merchant owner recorded a tip: %', COALESCE(v::text,'<no result>');
   END IF;
-  SELECT count(*), COALESCE(sum(amount),0) INTO v_n, v_bal
-    FROM public.driver_tips_ledger WHERE order_id = o;
-  IF v_n <> 2 OR v_bal <> 15 THEN
-    RAISE EXCEPTION '§4e-tips: after both sources the order carries % tips worth %', v_n, v_bal;
+
+  SELECT count(*) INTO v_n FROM public.driver_tips_ledger WHERE order_id = o;
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION '§4e-tips: refused tips wrote % ledger rows', v_n;
   END IF;
 
   -- and a tip is never a commission: nothing reached the merchant's ledger
@@ -4900,7 +5038,7 @@ BEGIN
     RAISE EXCEPTION '§4e-tips: a tip posted to the merchant commission ledger';
   END IF;
 END $do$;
-$s_tips$, '§4e-tips: the payer is the order customer or the merchant owner, once per source, never a commission');
+$s_tips$, '§4e-tips: tip recording closed — every caller refused, no ledger row, never a commission');
 
 -- §4g: the cash fare is already in the captain's hand, so it is not withdrawable.
 SELECT lives_ok($s_cash_fare$
@@ -5250,6 +5388,8 @@ DECLARE
   v_refused boolean;
 BEGIN
   UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
+  -- 1170: the merchant switch is its own key; this section refunds through the merchant wallet.
+  UPDATE public.insurance_settings SET merchant_insurance_enabled = true WHERE id = 1;
   INSERT INTO public.merchant_insurance_accounts(merchant_id, balance) VALUES (m1, 500), (m2, 500)
     ON CONFLICT (merchant_id) DO UPDATE SET balance = 500;
 
@@ -5377,6 +5517,8 @@ DECLARE
   v jsonb;
 BEGIN
   UPDATE public.insurance_settings SET insurance_enabled = true WHERE id = 1;
+  -- 1170: the merchant switch is its own key; this section refunds through the merchant wallet.
+  UPDATE public.insurance_settings SET merchant_insurance_enabled = true WHERE id = 1;
   INSERT INTO public.driver_insurance_accounts(driver_id, balance, reserved) VALUES (d2, 500, 0)
     ON CONFLICT (driver_id) DO UPDATE SET balance = 500, reserved = 0;
   INSERT INTO public.merchant_insurance_accounts(merchant_id, balance) VALUES (m1, 500)
@@ -5754,4 +5896,5 @@ $s_arm$, '749 §4q-arm both arms warn on short cover and reserve nothing');
 
 SELECT * FROM finish();
 ROLLBACK;
+
 

@@ -8,8 +8,6 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_common.dart';
-import 'package:delwaqty/features/_shared/order_payments/customer_order_payments_card.dart'
-    show parseOrderAmount;
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 enum DirectActor { customer, merchant, driver }
@@ -135,14 +133,15 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
   }
 
   Future<void> _propose() async {
-    final id = widget.orderId;
-    final fee = await showDialog<num>(
-      context: context,
-      builder: (_) => const _FeeDialog(),
+    // 1383: the merchant does not price delivery. The fee is the admin
+    // price the server resolved for this order; proposing confirms it.
+    final l = AppLocalizations.of(context);
+    final resolved = _data?['resolved_delivery_fee'];
+    await _confirmed(
+      l.directPropose,
+      '${l.directFee}: ${_money(l, resolved)}',
+      () => _api.proposeFee(widget.orderId, null),
     );
-    if (fee != null && mounted && id == widget.orderId) {
-      await _act(() => _api.proposeFee(id, fee));
-    }
   }
 
   String _money(AppLocalizations l, Object? amount) => amount is num
@@ -486,70 +485,6 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _FeeDialog extends StatefulWidget {
-  const _FeeDialog();
-  @override
-  State<_FeeDialog> createState() => _FeeDialogState();
-}
-
-class _FeeDialogState extends State<_FeeDialog> {
-  final _controller = TextEditingController();
-  final _key = GlobalKey<FormState>();
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    return AlertDialog(
-      title: Text(l.directPropose),
-      content: Form(
-        key: _key,
-        child: TextFormField(
-          controller: _controller,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(labelText: l.directFee),
-          validator: (v) {
-            final n = parseOrderAmount(v ?? '');
-            return n == null ||
-                    !n.isFinite ||
-                    n < 0 ||
-                    ((n * 100).roundToDouble() - n * 100).abs() > 0.000001
-                ? l.directFeeInvalid
-                : null;
-          },
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(
-            l.cancel,
-            style: TextStyle(
-              fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-            ),
-          ),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (_key.currentState!.validate())
-              Navigator.pop(context, parseOrderAmount(_controller.text));
-          },
-          child: Text(
-            l.directPropose,
-            style: TextStyle(
-              fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

@@ -175,8 +175,17 @@ Parts:
    ```
 
 3. Deploy the function to staging:
-   `supabase functions deploy auth-login-identifier --no-verify-jwt --project-ref adcgqoccrgauqdoplsgg`
-   (`--no-verify-jwt`: a caller at login time has no session JWT.)
+   `supabase functions deploy auth-login-identifier --project-ref adcgqoccrgauqdoplsgg`
+   (JWT verification ON: the caller at login time has no session JWT, but
+   the client calls through `functions.invoke`, which sends the anon key
+   as the bearer token - a valid JWT the gateway accepts. Reconciled
+   2026-12-12: the live staging value was measured through the Management
+   API as `verify_jwt=true`, matching `supabase/config.toml`, and staging
+   login works with it on. The earlier `--no-verify-jwt` form of this
+   command was wrong and is removed; `supabase/config.toml` is
+   authoritative, and the staging deploy workflow
+   (`.github/workflows/staging-edge-functions.yml`) enforces it on every
+   master push.)
    Record the deployed function version.
 4. Smoke on staging, with FRESH fixtures per run (new test accounts and
    fresh identifier buckets, so earlier attempts never pollute counts).
@@ -240,7 +249,10 @@ Parts:
    prod target; record target redacted + SHAs). Re-run the full
    privilege audit from step 1.2.
 2. Deploy the function to prod:
-   `supabase functions deploy auth-login-identifier --no-verify-jwt --project-ref bttnlkmwhorjamzemwda`.
+   `supabase functions deploy auth-login-identifier --project-ref bttnlkmwhorjamzemwda`
+   (JWT verification ON, as reconciled for staging in step 1.3:
+   `supabase/config.toml` declares `verify_jwt = true` and the client
+   sends the anon key as bearer. Do not add `--no-verify-jwt`.)
 3. Repeat the smoke suite from step 1.4 against prod with fresh prod
    test fixtures. Do NOT inject any GoTrue outage or delay against prod
    - outage parity is proven on staging/mocks only; on prod verify only
@@ -271,10 +283,27 @@ pre-#60 builds.
 
 ## 5. Incidents, containment and cleanup (honest labels)
 
-- **Emergency disable (outage containment, NOT a rollback):**
-  `supabase functions delete auth-login-identifier --project-ref <ref>`.
-  New (#60) builds then fail closed with the stable "temporarily
-  unavailable" message; pre-#60 builds still work via the lookup RPCs
+- **Emergency disable (outage containment, NOT a rollback):** two steps,
+  in this order, because staging functions are now deployed automatically
+  on every master push (`.github/workflows/staging-edge-functions.yml`)
+  and a bare delete would be undone - and then certified as correct - by
+  the next run:
+  1. Set the repository Actions variable
+     `STAGING_EDGE_FUNCTIONS_DISABLED` to `auth-login-identifier`
+     (Settings -> Secrets and variables -> Actions -> Variables). The
+     deploy workflow reads it before deploying: a listed function is
+     never recreated, and verification fails while a disabled function
+     is still deployed, so an incomplete disable stays loud. A variable,
+     not a `config.toml` flag, because containment during an incident
+     must not cost a pull request; the variable can only subtract
+     functions from the deploy set, never retarget the job.
+  2. Delete the deployed artifact:
+     `supabase functions delete auth-login-identifier --project-ref <ref>`.
+  To re-enable: clear the variable, then dispatch the "Staging edge
+  functions" workflow from master (it refuses any other ref) and watch
+  the verification step pass.
+  New (#60) builds then fail closed with the stable
+  "temporarily unavailable" message; pre-#60 builds still work via the lookup RPCs
   (until part 3's revoke - after that, disabling the function breaks
   ALL builds' password login). This buys time; it does not restore a
   previous state.

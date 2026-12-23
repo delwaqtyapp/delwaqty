@@ -135,5 +135,16 @@ void parseAmountTests() {
       expect(parseOrderAmount('45,5'), 45.5);
       expect(parseOrderAmount('abc'), isNull);
     });
+    test('thousands separator reads as thousands', () {
+      expect(parseOrderAmount('1,000'), 1000);
+      expect(parseOrderAmount('2,500'), 2500);
+      expect(parseOrderAmount('١٬٠٠٠'), 1000);
+      expect(parseOrderAmount('1,000.50'), 1000.50);
+    });
+    test('ambiguous shapes are refused, zero stays zero', () {
+      expect(parseOrderAmount('12,345'), isNull);
+      expect(parseOrderAmount('1.234'), isNull);
+      expect(parseOrderAmount('0'), 0);
+    });
   });
 }

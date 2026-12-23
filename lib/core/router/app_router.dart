@@ -36,7 +36,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
 
   final router = GoRouter(
     navigatorKey: rootNavigatorKey,
-    initialLocation: '/splash',
+    initialLocation: '/login',
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
       final authState = ref.read(authStateProvider);
@@ -77,7 +77,8 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           isAuth &&
           authState.whenOrNull(authenticated: (user) => user.isAdmin) == true;
 
-      if (isSplash || isOnboarding) return null;
+      if (isSplash) return '/login';
+      if (isOnboarding) return null;
 
       // A recovery link signed a temporary session in: stay on the
       // set-new-password screen until it is finished or cancelled.

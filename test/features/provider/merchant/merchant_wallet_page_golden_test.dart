@@ -99,6 +99,9 @@ DirectPaymentsApi _api() => DirectPaymentsApi(
     },
     'get_active_receiving_accounts' => {'ok': true, 'accounts': []},
     'my_pending_handoffs' => {'ok': true, 'items': []},
+    // No captain owes this shop cash, so the extension section is empty
+    // and the pinned image is unchanged.
+    'merchant_list_open_obligations' => const [],
     _ => {'ok': true},
   },
 );

@@ -179,6 +179,8 @@ def check(directory, out=sys.stdout, root=None):
             file=out,
         )
     findings = build_path_findings(root) if root is not None else []
+    if root is not None:
+        findings = findings + doc_high_water_findings(root)
     if not duplicates and not findings:
         print(
             "migration number guard: ok, no two migrations share a number, and the "
@@ -201,6 +203,68 @@ def check(directory, out=sys.stdout, root=None):
     if findings:
         print(BUILD_PATH_NOTE, file=out)
     return 1
+
+
+HIGH_WATER_DOCS = (
+    # (file, pattern that must state the number, in the doc that states it)
+    ("docs/migration-deployment.md", r"Production's registry\s+high-water is\s+(\d+)"),
+    ("supabase/migrations/DEPENDENCIES.txt",
+     r"production's registry\s+high-water is\s*(?:\n#\s*)?now\s+(\d+)"),
+)
+LEDGER = "docs/MIGRATION_NUMBERS.md"
+LEDGER_PATTERNS = (
+    r"The (\d+) is production's own registry high-water",
+    r"production's high-water of (\d+)",
+    r"production's registry high-water is (\d+)",
+)
+
+
+def doc_high_water_findings(root=Path(".")):
+    """Findings where a document states a production high-water the ledger does not.
+
+    docs/migration-deployment.md said production was at 877 and master at 945 while
+    production was at 1406 and the tree top was 1419, and nothing read it, so it stayed wrong
+    for weeks. The number is a copy of a figure the ledger states with its source; a copy
+    nothing compares is a copy that drifts. This compares it, and it refuses rather than
+    passes when the ledger states no figure it can read - an unreadable source is not
+    agreement.
+    """
+    root = Path(root)
+    ledger = root / LEDGER
+    if not ledger.exists():
+        return ["the ledger %s is not here, so no document's production high-water can be "
+                "checked against it" % LEDGER]
+    text = ledger.read_text(encoding="utf-8")
+    stated = set()
+    for pattern in LEDGER_PATTERNS:
+        stated.update(re.findall(pattern, text))
+    if not stated:
+        return ["%s states no production high-water this check can read; the documents below "
+                "copy that figure and cannot be checked against nothing" % LEDGER]
+    if len(stated) > 1:
+        return ["%s states more than one production high-water (%s); a document cannot be "
+                "checked against a figure the source disagrees with itself about"
+                % (LEDGER, ", ".join(sorted(stated)))]
+    figure = stated.pop()
+    findings = []
+    for name, pattern in HIGH_WATER_DOCS:
+        path = root / name
+        if not path.exists():
+            findings.append("%s is not here, and it is one of the two documents that states "
+                            "production's high-water" % name)
+            continue
+        body = path.read_text(encoding="utf-8")
+        found = re.findall(pattern, body)
+        if not found:
+            findings.append("%s no longer states production's registry high-water in a form "
+                            "this check can read (expected the ledger's %s); restore the "
+                            "sentence or teach this check the new one" % (name, figure))
+            continue
+        for value in found:
+            if value != figure:
+                findings.append("%s says production's registry high-water is %s; %s says %s"
+                                % (name, value, LEDGER, figure))
+    return findings
 
 
 def self_test():
@@ -259,6 +323,48 @@ def self_test():
             print("self-test FAIL: a start script that stopped calling the chain tool was not reported")
         else:
             print("self-test ok: a start script without the chain tool is reported")
+    # The document check. The reviewer of this change proved all four refusal paths by hand; the
+    # convention here is that a refusal path gets a case, and this change argues for exactly that
+    # convention elsewhere, so the cases are planted rather than described.
+    def doc_root(ledger, deployment,
+                 dependencies="production's registry high-water is\n# now 1406\n"):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "docs").mkdir()
+        (tmp / "supabase" / "migrations").mkdir(parents=True)
+        (tmp / "docs" / "MIGRATION_NUMBERS.md").write_text(ledger, encoding="utf-8")
+        (tmp / "docs" / "migration-deployment.md").write_text(deployment, encoding="utf-8")
+        (tmp / "supabase" / "migrations" / "DEPENDENCIES.txt").write_text(
+            dependencies, encoding="utf-8")
+        return tmp
+
+    LEDGER = "The 1406 is production's own registry high-water - 721 rows - read in the 09:00 read.\n"
+    DEPLOY = "Production's registry\n  high-water is 1406 while master's top is 1419.\n"
+    doc_cases = [
+        ("the documents agree with the ledger", LEDGER, DEPLOY, 0, ""),
+        ("a document disagrees with the ledger", LEDGER,
+         DEPLOY.replace("is 1406", "is 877"), 1, "877"),
+        ("the ledger states more than one figure", LEDGER + "production's high-water of 1405\n",
+         DEPLOY, 1, "more than one"),
+        ("the ledger states no figure this check can read", "no figure here\n",
+         DEPLOY, 1, "states no production high-water"),
+        ("a document stops stating the figure at all", LEDGER,
+         "the guide no longer says it\n", 1, "no longer states"),
+    ]
+    for label, ledger, deployment, expected, needle in doc_cases:
+        root = doc_root(ledger, deployment)
+        try:
+            got = doc_high_water_findings(root)
+        finally:
+            for child in sorted(root.rglob("*"), reverse=True):
+                child.unlink() if child.is_file() else child.rmdir()
+            root.rmdir()
+        ok = len(got) == expected and (not needle or any(needle in f for f in got))
+        if not ok:
+            failures += 1
+        print("self-test %s: %s (expected %d finding(s)%s, got %d: %s)"
+              % ("ok" if ok else "FAIL", label, expected,
+                 ", naming %r" % needle if needle else "", len(got), "; ".join(got) or "none"))
+
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1

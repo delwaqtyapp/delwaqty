@@ -1,14 +1,21 @@
 import 'package:flutter/material.dart';
-import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/core/theme/home_glass.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
+import 'package:delwaqty/features/customer/home_services/domain/entities/service_directory_entry.dart';
 import 'package:delwaqty/features/customer/home_services/data/repositories/service_booking_repository_impl.dart';
+import 'package:delwaqty/features/customer/home_services/data/repositories/service_directory_repository.dart';
+import 'package:delwaqty/features/customer/home_services/presentation/widgets/pharmacy_card.dart';
+import 'package:delwaqty/features/customer/home_services/presentation/widgets/service_card.dart';
+import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/features/customer/home_services/presentation/widgets/service_reviews_button.dart';
@@ -18,13 +25,44 @@ final _categoriesProvider = FutureProvider<List<ServiceCategory>>((ref) async {
   return repo.getCategories();
 });
 
-class HomeServicesPage extends ConsumerWidget {
+final _serviceDirectoryProvider = FutureProvider<List<ServiceDirectoryEntry>>((
+  ref,
+) async {
+  final location = ref.watch(userLocationProvider).value;
+  return ref
+      .watch(serviceDirectoryRepositoryProvider)
+      .load(latitude: location?.latitude, longitude: location?.longitude);
+});
+
+/// The Services hub (2026-12-19).
+///
+/// The list at the top is the approved frame: pharmacies and service
+/// providers in one order, nearest first, a pharmacy row carrying a map and a
+/// service row carrying a pin. The trade grid below it is the hub's existing
+/// content, kept because it is the only route into a trade's booking flow.
+class HomeServicesPage extends ConsumerStatefulWidget {
   const HomeServicesPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeServicesPage> createState() => _HomeServicesPageState();
+}
+
+class _HomeServicesPageState extends ConsumerState<HomeServicesPage> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final categoriesAsync = ref.watch(_categoriesProvider);
+    final directoryAsync = ref.watch(_serviceDirectoryProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -37,14 +75,76 @@ class HomeServicesPage extends ConsumerWidget {
         centerTitle: false,
       ),
       body: RefreshIndicator(
-        onRefresh: () async => ref.invalidate(_categoriesProvider),
-        child: categoriesAsync.when(
-          loading: () => _buildLoadingSkeleton(context),
-          error: (_, _) => ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              const SizedBox(height: 80),
-              PremiumEmptyState(
+        onRefresh: () async {
+          ref.invalidate(_categoriesProvider);
+          ref.invalidate(_serviceDirectoryProvider);
+        },
+        child: ListView(
+          padding: const EdgeInsetsDirectional.fromSTEB(
+            AppSpacing.screenHorizontalPadding,
+            AppSpacing.d12,
+            AppSpacing.screenHorizontalPadding,
+            AppSpacing.d24,
+          ),
+          children: [
+            Text(
+              l10n.servicesDirectorySubtitle,
+              style: AppTextStyles.bodySmall.copyWith(
+                color: HomeGlass.onGlassSecondary(dark),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.d12),
+            TextField(
+              controller: _search,
+              onChanged: (value) => setState(() => _query = value.trim()),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: l10n.servicesDirectorySearchHint,
+                prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: HomeGlass.chipTint(dark),
+                border: OutlineInputBorder(
+                  borderRadius: AppSpacing.borderRadiusPill,
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.d16,
+                  vertical: AppSpacing.d12,
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.d16),
+            directoryAsync.when(
+              loading: () => Column(
+                children: [
+                  for (var i = 0; i < 3; i++) ...[
+                    const ShimmerCard(),
+                    const SizedBox(height: ServiceCardMetrics.gapBetweenCards),
+                  ],
+                ],
+              ),
+              error: (_, _) => PremiumEmptyState(
+                art: GenieKind.error,
+                icon: Icons.error_outline,
+                title: l10n.error,
+                message: l10n.errorLoading,
+                actionLabel: l10n.retry,
+                onAction: () => ref.invalidate(_serviceDirectoryProvider),
+              ),
+              data: (all) => _directory(context, l10n, dark, all),
+            ),
+            const SizedBox(height: AppSpacing.d24),
+            Text(
+              l10n.homeServices,
+              style: AppTextStyles.titleMedium.copyWith(
+                color: HomeGlass.onGlass(dark),
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.d12),
+            categoriesAsync.when(
+              loading: () => const ShimmerCard(),
+              error: (_, _) => PremiumEmptyState(
                 art: GenieKind.error,
                 icon: Icons.error_outline,
                 title: l10n.error,
@@ -52,75 +152,120 @@ class HomeServicesPage extends ConsumerWidget {
                 actionLabel: l10n.retry,
                 onAction: () => ref.invalidate(_categoriesProvider),
               ),
-            ],
-          ),
-          data: (categories) {
-            if (categories.isEmpty) {
-              return ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: [
-                  const SizedBox(height: 80),
-                  PremiumEmptyState(
-                    art: GenieKind.trackSearching,
-                    icon: Icons.home_repair_service_outlined,
-                    title: l10n.noResults,
-                    message: l10n.nearbyEmptyHint,
-                  ),
-                ],
-              );
-            }
-            return _buildCategoryGrid(context, categories);
-          },
+              data: (categories) => _categoryGrid(context, l10n, categories),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildLoadingSkeleton(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: GridView.builder(
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          mainAxisSpacing: 14,
-          crossAxisSpacing: 14,
-          mainAxisExtent: _tileExtent(context),
-        ),
-        itemCount: 8,
-        itemBuilder: (_, _) => const ShimmerCard(),
-      ),
-    );
-  }
-
-  // Row height grows with the text scale so two-line Arabic category
-  // names never crop inside the card.
-  static double _tileExtent(BuildContext context) =>
-      140 *
-      MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.8).toDouble();
-
-  Widget _buildCategoryGrid(
+  Widget _directory(
     BuildContext context,
+    AppLocalizations l10n,
+    bool dark,
+    List<ServiceDirectoryEntry> all,
+  ) {
+    final query = _query.toLowerCase();
+    final rows = query.isEmpty
+        ? all
+        : all
+              .where(
+                (e) =>
+                    e.name.toLowerCase().contains(query) ||
+                    (e.address ?? '').toLowerCase().contains(query),
+              )
+              .toList();
+
+    if (rows.isEmpty) {
+      return PremiumEmptyState(
+        art: GenieKind.trackSearching,
+        icon: Icons.home_repair_service_outlined,
+        title: l10n.noResults,
+        message: l10n.nearbyEmptyHint,
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final entry in rows) ...[
+          if (entry.isPharmacy)
+            PharmacyCard(
+              entry: entry,
+              openLabel: l10n.servicesOpenNow,
+              closedLabel: l10n.servicesClosedNow,
+              directionsLabel: l10n.servicesDirections,
+              callLabel: l10n.servicesCall,
+              callWithNumber: l10n.servicesCallWithNumber,
+              noteLabel: l10n.servicesPharmacyPhoneNote,
+            )
+          else
+            ServiceCard(
+              entry: entry,
+              openLabel: l10n.servicesOpenNow,
+              closedLabel: l10n.servicesClosedNow,
+              callLabel: l10n.servicesCall,
+            ),
+          const SizedBox(height: ServiceCardMetrics.gapBetweenCards),
+        ],
+        Row(
+          children: [
+            Icon(
+              Icons.info_outline,
+              size: AppSpacing.d16,
+              color: HomeGlass.onGlassSecondary(dark),
+            ),
+            const SizedBox(width: AppSpacing.d8),
+            Expanded(
+              child: Text(
+                l10n.servicesMapNote,
+                style: AppTextStyles.labelXSmall.copyWith(
+                  color: HomeGlass.onGlassSecondary(dark),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _categoryGrid(
+    BuildContext context,
+    AppLocalizations l10n,
     List<ServiceCategory> categories,
   ) {
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: GridView.builder(
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          mainAxisSpacing: 14,
-          crossAxisSpacing: 14,
-          mainAxisExtent: _tileExtent(context),
-        ),
-        itemCount: categories.length,
-        itemBuilder: (context, index) {
-          final category = categories[index];
-          return _CategoryCard(
-            category: category,
-            onTap: () =>
-                context.push('/home-services/providers/${category.type.name}'),
-          );
-        },
+    if (categories.isEmpty) {
+      return PremiumEmptyState(
+        art: GenieKind.trackSearching,
+        icon: Icons.home_repair_service_outlined,
+        title: l10n.noResults,
+        message: l10n.nearbyEmptyHint,
+      );
+    }
+    final textScale = MediaQuery.textScalerOf(context)
+        .scale(1.0)
+        .clamp(1.0, 1.8)
+        .toDouble();
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 14,
+        crossAxisSpacing: 14,
+        mainAxisExtent: 140 * textScale,
       ),
+      itemCount: categories.length,
+      itemBuilder: (context, index) {
+        final category = categories[index];
+        return _CategoryCard(
+          category: category,
+          onTap: () =>
+              context.push('/home-services/providers/${category.type.name}'),
+        );
+      },
     );
   }
 }

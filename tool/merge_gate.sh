@@ -2235,7 +2235,32 @@ mutations() {
 # --- live mode ---------------------------------------------------------------
 # Reads the API and writes the same three fixture files the self-test writes, so the code that
 # runs in CI is the code the cases exercise.
-api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+# THE HEARTBEAT LIVES HERE, and this is the only place it can: one gate run is 22 API calls
+# behind a single `bash tool/merge_gate.sh`, so a wrapper around merge_pr.sh would announce the
+# gate and then say nothing for exactly as long as the gate says nothing. On 2026-12-22 that was
+# 100 seconds, killed, with no evidence of which call it was in.
+#
+# net_call.sh prints the label before the call blocks, so a kill leaves the last line as the
+# endpoint it died on. Every call through here is a read - the gate decides, it does not write -
+# so they are all declared retry-safe: killed with no output, the call can be repeated at once.
+#
+# THAT FLAG IS A PROPERTY OF THE CALL SITES, NOT OF api(). It is true today because all 18
+# invocations of api() in this file are reads - grepped for -X POST/PATCH/PUT/DELETE and for
+# --data, and there are none. The day a write joins this function, the blanket --retry-safe is
+# wrong at that one line: a write that printed nothing may already have been received. Read the
+# flag as "every call through here is a read", and change it the day that stops being true.
+#
+# The child's own exit code and both streams pass through unchanged, which is what the callers
+# below depend on: they branch on curl's exit status and on the HTTP code curl writes, and the
+# self-test replaces this function outright (api() { stub_api "$@"; }), which still works because
+# the replacement is a plain function and nothing here wraps it a second time.
+GATE_API_TIMEOUT="${GATE_API_TIMEOUT:-90}"
+NET_CALL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/net_call.sh"
+api() {
+  local label="${!#}"
+  "$NET_CALL" --label "gate api ${label##*/repos/}" --timeout "$GATE_API_TIMEOUT" --retry-safe -- \
+    curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"
+}
 
 # detect_reverts <api base url> <base sha> <files.json> -> one TSV line per file it could not clear.
 #   revert<TAB>path               the PR head's blob equals the blob master had before master last changed it

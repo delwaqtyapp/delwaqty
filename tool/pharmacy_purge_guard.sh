@@ -43,6 +43,10 @@
 # say nothing about pharmacy: that is what a resurrected feature looks like
 # before its first line of code.
 #
+# The check reads code, not prose or evidence: comment-only lines are skipped
+# (a comment cannot reach money, and these comments tend to say what is absent)
+# and files under test/ are not checked at all (a test can only assert).
+#
 # THE ORDERING-SURFACE CHECK IS A HEURISTIC, NOT A PROOF. It matches the words
 # in ORDERING, and a term list can only catch the spellings on it. A catalogue
 # reached through a name with none of those words - a `merchantListProvider`
@@ -137,8 +141,29 @@ camel_alternation() {
   printf '%s' "$out"
 }
 
-ORDERING_CAMEL_MONEY="($(camel_alternation "$ORDERING_MONEY|order"))(s|es)?[A-Z]"
-ORDERING_CAMEL_AMBIGUOUS="($(camel_alternation "$ORDERING_AMBIGUOUS"))(s|es)?[A-Z][A-Za-z]*"
+capital_alternation() {
+  # "price|cart" -> (Price|Cart), for the half of pass B that has to sit
+  # inside a camelCase identifier (merchantProducts, walletBalance).
+  local list="$1" w cap out=""
+  local IFS='|'
+  for w in $list; do
+    cap="$(printf '%s' "${w:0:1}" | tr '[:lower:]' '[:upper:]')${w:1}"
+    out+="${out:+|}$cap"
+  done
+  printf '%s' "$out"
+}
+
+# Pass B has two halves, because a stem can start a word (orderProvider) or
+# sit inside an identifier (merchantProductsProvider). Requiring a non-letter
+# before the stem keeps "borderRadius" out of it - the stem there is "order"
+# inside a word - while the capital-first half still catches the identifier
+# case, where the stem is preceded by a lowercase letter but begins a word.
+ORDERING_CAMEL_MONEY="((^|[^A-Za-z])($(camel_alternation "$ORDERING_MONEY|order"))(s|es)?[A-Z])|([a-z]($(capital_alternation "$ORDERING_MONEY|order"))(s|es)?[A-Z])"
+ORDERING_CAMEL_AMBIGUOUS="((^|[^A-Za-z])($(camel_alternation "$ORDERING_AMBIGUOUS"))(s|es)?[A-Z][A-Za-z]*)|([a-z]($(capital_alternation "$ORDERING_AMBIGUOUS"))(s|es)?[A-Z][A-Za-z]*)"
+# The token itself, without the character that had to precede it: this is what
+# the continuation filter reads, so "pMenuButton" arrives as "MenuButton" and
+# " totalCount" as "totalCount".
+ORDERING_AMBIGUOUS_TOKEN="($(camel_alternation "$ORDERING_AMBIGUOUS"))(s|es)?[A-Z][A-Za-z]*"
 
 SCAN_ROOTS=(lib test assets)
 
@@ -227,6 +252,12 @@ ordering_hits() {
     [ -z "$line" ] && continue
     content="${line#*:}"
     content="${content#*:}"
+    # A comment cannot reach money, and the comments around these surfaces
+    # tend to say what is absent ("no products and no prices"). The check is
+    # about code paths, so comment-only lines are not a surface.
+    case "$(trim "$content")" in
+      '//'*) continue ;;
+    esac
     if grep -qiE "$ORDERING_WORDS" <<< "$content"; then
       printf '%s\n' "$line"
       continue
@@ -248,7 +279,7 @@ ordering_hits() {
         keep=1
         break
       fi
-    done < <(grep -oE "$ORDERING_CAMEL_AMBIGUOUS" <<< "$content")
+    done < <(grep -oE "$ORDERING_AMBIGUOUS_TOKEN" <<< "$content")
     [ "$keep" -eq 1 ] && printf '%s\n' "$line"
   done <<< "$raw"
   } | awk '!seen[$0]++'
@@ -503,6 +534,13 @@ run_guard() {
   local found
   for e in ${FILE_EXC[@]+"${FILE_EXC[@]}"}; do
     [ -f "$root/$e" ] || continue
+    # A test cannot take money; it can only assert. The model shape test names
+    # price, product_id, stock and cart precisely to prove the model carries
+    # none of them, and a tripwire that fires on that evidence would punish
+    # the proof instead of the defect.
+    case "$e" in
+      test/*) continue ;;
+    esac
     found="$(ordering_hits "$root" "$e")" || { rm -f "$members"; return 2; }
     if [ -n "$found" ]; then
       problems+=("ordering surface in an excepted licence file - the exception is void: $e")
@@ -726,12 +764,25 @@ self_test() {
     "final rows = await repo.orders(limit: 5);"
     "final rows = await repo.orders();"
     "final totalCount = rows.length;"
+    "borderRadius: BorderRadius.circular(12),"
+    "final border = const BorderSide.none;"
   )
   for s in "${innocent[@]}"; do
     printf '%s\n' "$s" >> "$mpage"
     st_expect "not money, stays clean: $s" 0 "$tree" "$exc"
     sed -i '$d' "$mpage"
   done
+
+  # --- a comment or a test naming money is evidence, not a surface ---------
+  printf '%s\n' '  // prices and ordering stay with the pharmacy, not here' >> "$mpage"
+  st_expect "a comment naming prices in an excepted page stays clean" 0 "$tree" "$exc"
+  sed -i '$d' "$mpage"
+
+  printf '%s\n' \
+    "  final row = {'price': 12.5, 'product_id': 'x', 'cart': <dynamic>[]};" \
+    >> "$tfile"
+  st_expect "a test naming price, product_id and cart stays clean" 0 "$tree" "$exc"
+  sed -i '$d' "$tfile"
 
   # --- copy nothing uses is dead copy, and dead copy fails -------------------
   sed -i 's|  "unrelatedCopy"|  "pharmacyLicenseOrphan": "نص قديم",\n  "unrelatedCopy"|' \

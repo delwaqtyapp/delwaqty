@@ -156,10 +156,14 @@ BEGIN
   --    appointing a strictly lower target inside his own region, who is not his
   --    subordinate, still gets the legacy refusal - and leaves no assignment behind.
   PERFORM pg_temp.as_uid(cx);
+  -- 42501, not P0001: 1414 moved this refusal (now raised in _admin_exec_region)
+  -- onto the ACL's own SQLSTATE, the same one every other refusal on this surface
+  -- carries. The rule and the wording are unchanged; only the code the system
+  -- classifies it by. must_fail compares SQLSTATE exactly, so it is stated here.
   PERFORM pg_temp.must_fail(
     'SELECT public.assign_admin_region('||quote_literal(t1::text)||'::uuid, '
       ||quote_literal(v1::text)||'::uuid, ''self'')',
-    '885 not my subordinate', 'P0001', 'Not authorized for this admin');
+    '885 not my subordinate', '42501', 'Not authorized for this admin');
   PERFORM pg_temp.as_super();
   IF EXISTS (SELECT 1 FROM public.admin_region_assignments a
               WHERE a.admin_id = t1 AND a.region_id = v1) THEN

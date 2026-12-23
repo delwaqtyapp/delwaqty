@@ -21,6 +21,14 @@ on:
       # so a change to it needs a test that runs it. Without this line a rewrite of the publication
       # logic would land with the self-test still green, which is what happened three times tonight.
       - 'tool/merge_gate_publish_test.py'
+      # The protection read at the merge call site. merge_pr.sh is where protection is read
+      # before a merge, and check_required_contexts.py plus its baseline are the comparison it
+      # runs; a change to any of the three has to run the test that pins the call site, or the
+      # guard can be deleted quietly and every run stays green.
+      - 'tool/merge_pr.sh'
+      - 'tool/merge_pr_test.py'
+      - 'tool/check_required_contexts.py'
+      - 'tool/required_contexts_baseline.txt'
       - '.github/workflows/merge-gate-tests.yml'
       - '.github/workflows/merge-gate.yml'
   push:
@@ -28,6 +36,14 @@ on:
     paths:
       - 'tool/merge_gate.sh'
       - 'tool/lanes.txt'
+      - 'tool/merge_pr.sh'
+      - 'tool/check_required_contexts.py'
+      - 'tool/required_contexts_baseline.txt'
+      # The three test files themselves. Without them a master push that touches only a test
+      # runs nothing on this side, which is how a test stops being run without anyone noticing.
+      - 'tool/merge_pr_test.py'
+      - 'tool/merge_gate_publish_test.py'
+      - 'tool/gate_dispatch_guard.sh'
 
 permissions:
   contents: read
@@ -50,6 +66,14 @@ jobs:
         # The step is where the placeholder, the withdrawal, the comment path and the two-run race
         # live, and none of that is visible to merge_gate.sh --self-test.
         run: python3 tool/merge_gate_publish_test.py
+      - name: The protection read at the merge call site, case by case
+        # merge_pr.sh reads protection immediately before the merge POST and refuses on a
+        # difference. That read had no case at all: deleting it, moving it above the hold check
+        # or taking it out of the path before the POST all left every run green. This drives the
+        # real script against a stubbed API and asserts whether the POST was sent, then runs it
+        # twice more with the read deleted and with the read moved, and requires the case to go
+        # red both times.
+        run: python3 tool/merge_pr_test.py
       - name: Every rule has a case that goes red without it
         run: bash tool/merge_gate.sh --self-test --mutants
       - name: The cases, fifty times - a race shows as a red on some run and not others

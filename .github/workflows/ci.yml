@@ -554,6 +554,27 @@ jobs:
         run: |
           python3 tool/check_test_clock_pins.py --self-test
           python3 tool/check_test_clock_pins.py
+      - name: The migration ledger agrees with the tree
+        # Three holds in a row on 2026-12-22, and every one was a count in a heading or a
+        # sentence that the tree no longer agreed with: "3 migrations above the high-water"
+        # when there were four, a next-free number one merge stale, and 181 claimed numbers
+        # when two of them were on master. Each was checkable with one command and nothing
+        # ran it. This runs all of them and prints the command behind each figure.
+        #
+        # The ledger ships as a patch, so on a tree that does not carry it there is nothing
+        # to check and this says so rather than passing. The self-test always runs.
+        #
+        # AND A MISSING LEDGER IS RED. The first cut of this step ran the checker only when the file was
+        # there and printed a note when it was not, which turned the checker's refusal (exit 2) into a
+        # green. That green is how a PR deleting all 943 lines of the ledger reached review with every
+        # check passing. The checker refuses on its own; the step must not soften it.
+        run: |
+          python3 tool/check_ledger.py --self-test
+          # The pull mirrors, mapped to the names the ledger uses. Section 2 records claims on pr/ refs, and a
+          # runner without them cannot tell a real claim from a fabricated one: a row naming a mirror nobody
+          # fetched used to pass over in silence, which is the hiding place this closes.
+          git fetch --no-tags origin '+refs/pull/*/head:refs/remotes/origin/pr/*'
+          python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md
       - name: Every checker is named by a workflow
         # The checkers are not discovered by anything: a job runs each one by name, so
         # a checker that ships with a --self-test and refuses an empty input but is

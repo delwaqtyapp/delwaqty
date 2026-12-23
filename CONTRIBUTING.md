@@ -149,12 +149,13 @@ supposed to block a merge is not being enforced. A context that appears live but
 the baseline is also a refusal: a new required check changes what every open PR must satisfy, and
 that should be a commit rather than a setting someone flipped.
 
-Four things will refuse a merge that has nothing wrong with it, and all four are properties of
-where the head and the checks stand rather than of the change. **A head that is behind the base
-cannot merge however many signatures it carries**, so merge master into the branch before the last
-signature and not after it: a verdict belongs to a sha, a merge-up moves the sha, and doing it
-afterwards costs both signatures to buy the same currency. **A head whose `verdict-lanes` run
-predates its last signature cannot merge either**, because GitHub reads the check run and not the
+Five things will refuse a merge that has nothing wrong with it, and all five are properties of
+where the head, the checks and the merge stand rather than of the change. **A head that is behind
+the base cannot merge however many signatures it carries**, so merge master into the branch before
+the last signature and not after it: a verdict belongs to a sha, a merge-up moves the sha, and doing
+it afterwards costs both signatures to buy the same currency - unless the merge-up only brings the
+base branch in and the gate is asked to carry, which is the case described further down. **A head
+whose `verdict-lanes` run predates its last signature cannot merge either**, because GitHub reads the check run and not the
 script: the script re-judged the head and passed, and the merge endpoint still answered `405
 Required status check "verdict-lanes" is failing`. And **a dispatch is undone by the next verdict**,
 because every verdict comment starts a fresh run of its own: dispatch before the last signature
@@ -176,8 +177,8 @@ newest wins, so a second one to "make sure" the first took is the way to end up 
 The remedy for the stale run is the gate's own dispatch, which judges the same head with the same
 `merge_gate.sh --pr` call and relaxes nothing:
 `gh workflow run merge-gate.yml --ref master -f pr=<n> -f head=<40-character sha>`. Three of the
-four were found on 2026-12-23; the behind-base shape was found on 22 December, on #2069, in the hour
-three lanes spent looking for a missing check that was never missing. All four are routine from here.
+five were found on 2026-12-23; the behind-base shape was found on 22 December, on #2069, in the hour
+three lanes spent looking for a missing check that was never missing. All five are routine from here.
 
 The stale run has a cause worth knowing, because it decides what the remedy has to be: a run created
 by a comment after the check run concluded cannot patch it. The comment path may only update a run

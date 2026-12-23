@@ -1621,6 +1621,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get days => 'дни';
 
   @override
+  String get hours => 'hours';
+
+  @override
   String get analytics => 'Аналитика';
 
   @override
@@ -2045,6 +2048,22 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get recentTransactions => 'Недавние сделки';
+
+  @override
+  String get ledgerStatusComputed => 'Computed';
+
+  @override
+  String get ledgerStatusReversed => 'Reversed';
+
+  @override
+  String get ledgerRefPosSale => 'POS sale';
+
+  @override
+  String get ledgerRefOrderDriver => 'Captain commission';
+
+  @override
+  String get ledgerEmptyBody =>
+      'Transactions will appear here after the first one.';
 
   @override
   String get noTransactions => 'Никаких сделок пока нет';
@@ -2778,6 +2797,22 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get bonus => 'Бонус';
+
+  @override
+  String get walletTxTypePayment => 'Платёж';
+
+  @override
+  String get walletTxTypeRefund => 'Возврат';
+
+  @override
+  String get walletTxTypeWithdrawal => 'Вывод';
+
+  @override
+  String get walletTxTypeTransfer => 'Перевод';
+
+  @override
+  String get walletTransactionsEmptyHint =>
+      'Операции по кошельку появятся здесь, когда клиенты начнут ими пользоваться.';
 
   @override
   String get withdrawalType => 'Снятие';

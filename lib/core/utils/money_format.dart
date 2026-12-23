@@ -129,3 +129,23 @@ String _fixedHalfAwayFromZero(double value, int decimals) {
   final String sign = negative && digits != BigInt.zero ? '-' : '';
   return decimals == 0 ? '$sign$pounds' : '$sign$pounds.$piastres';
 }
+
+/// Inserts thousands separators into the whole part of a formatted figure.
+///
+/// "152300.50" is a number a person has to count digits to read; "152,300.50"
+/// is one they can compare at a glance. On a money screen in an admin panel the
+/// whole job is spotting a figure that looks wrong, so the separators are part
+/// of the figure rather than decoration. The fraction is left exactly as it is.
+String groupThousands(String formatted) {
+  final dot = formatted.indexOf('.');
+  final whole = dot == -1 ? formatted : formatted.substring(0, dot);
+  final rest = dot == -1 ? '' : formatted.substring(dot);
+  final negative = whole.startsWith('-');
+  final digits = negative ? whole.substring(1) : whole;
+  final buffer = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) buffer.write(',');
+    buffer.write(digits[i]);
+  }
+  return '${negative ? '-' : ''}$buffer$rest';
+}

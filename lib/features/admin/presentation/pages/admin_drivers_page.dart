@@ -68,6 +68,14 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
     // Stats are over the loaded page only: the full table is no longer
     // downloaded, so a global total cannot be derived here (F13).
     final drivers = driversAsync.asData?.value ?? const <DriverModel>[];
+    // A load that failed is not a fleet of zero drivers. The cards go blank and
+    // dim rather than printing 0, which reads as "we have none" when the truth
+    // is "we could not ask" - the same defect the orders count cards had.
+    // "Unknown" is not "reloading". While a refresh is in flight the previous
+    // numbers stay on screen - wiping them and putting them back a second later
+    // is a flicker that makes a dashboard feel broken in its normal case. They
+    // go blank only when the load failed and there is nothing to show.
+    final statsUnknown = driversAsync.hasError && !driversAsync.hasValue;
     final totalDrivers = drivers.length;
     final activeDrivers = drivers.where((d) => d.isActive).length;
     final pendingDrivers = drivers.where((d) => !d.isVerified).length;
@@ -99,38 +107,41 @@ class _AdminDriversPageState extends ConsumerState<AdminDriversPage> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
             child: GlassCard(
               padding: const EdgeInsets.all(12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  _StatItem(
-                    label: l10n.total,
-                    value: '$totalDrivers',
-                    icon: Icons.people_outline_rounded,
-                    color: cs.primary,
-                    cs: cs,
-                  ),
-                  _StatItem(
-                    label: l10n.active,
-                    value: '$activeDrivers',
-                    icon: Icons.check_circle_outline_rounded,
-                    color: AppColors.successLight,
-                    cs: cs,
-                  ),
-                  _StatItem(
-                    label: l10n.pending,
-                    value: '$pendingDrivers',
-                    icon: Icons.pending_outlined,
-                    color: AppColors.warningLight,
-                    cs: cs,
-                  ),
-                  _StatItem(
-                    label: l10n.rating,
-                    value: avgRating,
-                    icon: Icons.star_outline_rounded,
-                    color: AppColors.brandGold,
-                    cs: cs,
-                  ),
-                ],
+              child: Opacity(
+                opacity: statsUnknown ? 0.45 : 1,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _StatItem(
+                      label: l10n.total,
+                      value: statsUnknown ? '' : '$totalDrivers',
+                      icon: Icons.people_outline_rounded,
+                      color: cs.primary,
+                      cs: cs,
+                    ),
+                    _StatItem(
+                      label: l10n.active,
+                      value: statsUnknown ? '' : '$activeDrivers',
+                      icon: Icons.check_circle_outline_rounded,
+                      color: AppColors.successLight,
+                      cs: cs,
+                    ),
+                    _StatItem(
+                      label: l10n.pending,
+                      value: statsUnknown ? '' : '$pendingDrivers',
+                      icon: Icons.pending_outlined,
+                      color: AppColors.warningLight,
+                      cs: cs,
+                    ),
+                    _StatItem(
+                      label: l10n.rating,
+                      value: statsUnknown ? '' : avgRating,
+                      icon: Icons.star_outline_rounded,
+                      color: AppColors.brandGold,
+                      cs: cs,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

@@ -1,4 +1,5 @@
 import 'package:delwaqty/shared/widgets/genie_art.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -14,6 +15,32 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 /// The page used to be three static "No data yet" placeholders even though
 /// `platform_service_performance` and the provider both existed — the RPC's
 /// per-category completion and SLA numbers were never rendered.
+/// The server sends a category code; the app has the word for every one of
+/// them already. Printing the code in an Arabic admin report is the same defect
+/// as printing "delivery" on a captain's card.
+String serviceCategoryLabel(AppLocalizations l10n, String category) =>
+    switch (category) {
+      'plumbing' => l10n.serviceCategoryPlumbing,
+      'electrical' || 'electrician' => l10n.serviceCategoryElectrical,
+      'carpentry' => l10n.serviceCategoryCarpentry,
+      'painting' => l10n.serviceCategoryPainting,
+      'cleaning' => l10n.serviceCategoryCleaning,
+      'ac_maintenance' => l10n.serviceCategoryAcMaintenance,
+      'pipe_change' => l10n.serviceCategoryPipeChange,
+      'plastering' => l10n.serviceCategoryPlastering,
+      'carpet_cleaning' => l10n.serviceCategoryCarpetCleaning,
+      'dish_repair' => l10n.serviceCategoryDishRepair,
+      'pest_control' => l10n.serviceCategoryPestControl,
+      'appliance_repair' => l10n.serviceCategoryApplianceRepair,
+      'doctor' => l10n.serviceCategoryDoctor,
+      'nurse' => l10n.serviceCategoryNurse,
+      'teacher' => l10n.serviceCategoryTeacher,
+      'barber' => l10n.serviceCategoryBarber,
+      'ride' => l10n.deliveryRides,
+      'delivery' => l10n.delivery,
+      _ => category,
+    };
+
 class ServicePerformancePage extends ConsumerWidget {
   const ServicePerformancePage({super.key});
 
@@ -64,14 +91,6 @@ class ServicePerformancePage extends ConsumerWidget {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
               children: [
-                AnimatedFadeIn(
-                  child: Text(
-                    l10n.adminServicePerformance,
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                const SizedBox(height: 16),
                 if (data.homeServices.isNotEmpty) ...[
                   _CategoryGroup(
                     title: l10n.homeServices,
@@ -179,12 +198,14 @@ class _PerformanceRow extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  item.category.isEmpty ? '—' : item.category,
+                  item.category.isEmpty
+                      ? '—'
+                      : serviceCategoryLabel(l10n, item.category),
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
               Text(
-                '${item.totalBookings} ${l10n.bookings} · '
+                '${groupThousands('${item.totalBookings}')} ${l10n.bookings} · '
                 '${item.avgRating.toStringAsFixed(1)} ★',
                 style: Theme.of(context).textTheme.bodySmall,
               ),

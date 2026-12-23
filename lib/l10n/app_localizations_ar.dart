@@ -1607,6 +1607,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get days => 'أيام';
 
   @override
+  String get hours => 'ساعات';
+
+  @override
   String get analytics => 'التحليلات';
 
   @override
@@ -2027,6 +2030,21 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get recentTransactions => 'المعاملات الأخيرة';
+
+  @override
+  String get ledgerStatusComputed => 'محسوبة';
+
+  @override
+  String get ledgerStatusReversed => 'معكوسة';
+
+  @override
+  String get ledgerRefPosSale => 'بيع كاشير';
+
+  @override
+  String get ledgerRefOrderDriver => 'عمولة الكابتن';
+
+  @override
+  String get ledgerEmptyBody => 'ستظهر المعاملات هنا عند أول عملية.';
 
   @override
   String get noTransactions => 'مفيش معاملات لسه';
@@ -2752,6 +2770,22 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get bonus => 'مكافأة';
+
+  @override
+  String get walletTxTypePayment => 'دفع';
+
+  @override
+  String get walletTxTypeRefund => 'استرداد';
+
+  @override
+  String get walletTxTypeWithdrawal => 'سحب';
+
+  @override
+  String get walletTxTypeTransfer => 'تحويل';
+
+  @override
+  String get walletTransactionsEmptyHint =>
+      'ستظهر حركات المحفظة هنا لما يبدأ العملاء يستخدموها.';
 
   @override
   String get withdrawalType => 'سحب';

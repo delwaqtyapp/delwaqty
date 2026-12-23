@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/services/admin/admin_providers.dart';
@@ -119,7 +120,7 @@ class _RevenueOverviewSection extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           child: ReadableFitText(
                             atomic: true,
-                            '${l10n.currencySymbol} ${metrics.totalRevenue.toStringAsFixed(2)}',
+                            '${l10n.currencySymbol} ${groupThousands(formatMoney(metrics.totalRevenue))}',
                             textAlign: TextAlign.center,
                             style: AppTextStyles.titleMedium.copyWith(
                               fontSize: 28,
@@ -132,7 +133,7 @@ class _RevenueOverviewSection extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           child: Text(
-                            '${l10n.revenueChart} • ${metrics.totalDeliveries} ${l10n.orders}',
+                            '${l10n.revenueChart} • ${groupThousands('${metrics.totalDeliveries}')} ${l10n.orders}',
                             textAlign: TextAlign.center,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -206,7 +207,7 @@ class _RevenueChartSection extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${l10n.currencySymbol} ${revenueList.fold(0.0, (sum, r) => sum + (r.amount as double)).toStringAsFixed(2)}',
+                        '${l10n.currencySymbol} ${groupThousands(formatMoney(revenueList.fold<double>(0.0, (sum, r) => sum + (r.amount as double))))}',
                         style: AppTextStyles.titleMedium.copyWith(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
@@ -327,7 +328,7 @@ class _PeakHoursSection extends StatelessWidget {
                   })
                   .join(' • ');
               return _PeerMetricCard(
-                label: '${l10n.peakHours} (${hours.length} ${l10n.days})',
+                label: '${l10n.peakHours} (${hours.length} ${l10n.hours})',
                 value: topHours.isNotEmpty ? topHours : '00:00 - 00:00',
                 icon: Icons.access_time_rounded,
                 color: const Color(0xFF00C7BE),
@@ -434,7 +435,7 @@ class _TopMerchantsSection extends StatelessWidget {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   Text(
-                                    '$deliveries ${l10n.orders}',
+                                    '${groupThousands('$deliveries')} ${l10n.orders}',
                                     style: AppTextStyles.bodySmall,
                                   ),
                                 ],
@@ -446,7 +447,7 @@ class _TopMerchantsSection extends StatelessWidget {
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 child: Text(
-                                  '${l10n.currencySymbol} ${revenue.toStringAsFixed(2)}',
+                                  '${l10n.currencySymbol} ${groupThousands(formatMoney(revenue))}',
                                   maxLines: 1,
                                   style: AppTextStyles.bodyMedium.copyWith(
                                     fontWeight: FontWeight.bold,
@@ -566,7 +567,7 @@ class _DriverPerformanceSection extends StatelessWidget {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   Text(
-                                    '$completed ${l10n.orders} • ⭐ ${rating.toStringAsFixed(1)}',
+                                    '${groupThousands('$completed')} ${l10n.orders} • ⭐ ${rating.toStringAsFixed(1)}',
                                     style: AppTextStyles.bodySmall,
                                   ),
                                 ],
@@ -578,7 +579,7 @@ class _DriverPerformanceSection extends StatelessWidget {
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 child: Text(
-                                  '${l10n.currencySymbol} ${revenue.toStringAsFixed(2)}',
+                                  '${l10n.currencySymbol} ${groupThousands(formatMoney(revenue))}',
                                   maxLines: 1,
                                   style: AppTextStyles.bodyMedium.copyWith(
                                     fontWeight: FontWeight.bold,

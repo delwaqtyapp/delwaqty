@@ -1620,6 +1620,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get days => 'Дні народження';
 
   @override
+  String get hours => 'hours';
+
+  @override
   String get analytics => 'Аналітика';
 
   @override
@@ -2043,6 +2046,22 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get recentTransactions => 'Останні операції';
+
+  @override
+  String get ledgerStatusComputed => 'Computed';
+
+  @override
+  String get ledgerStatusReversed => 'Reversed';
+
+  @override
+  String get ledgerRefPosSale => 'POS sale';
+
+  @override
+  String get ledgerRefOrderDriver => 'Captain commission';
+
+  @override
+  String get ledgerEmptyBody =>
+      'Transactions will appear here after the first one.';
 
   @override
   String get noTransactions => 'Ніяких операцій';
@@ -2777,6 +2796,22 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get bonus => 'Бонус';
+
+  @override
+  String get walletTxTypePayment => 'Платіж';
+
+  @override
+  String get walletTxTypeRefund => 'Повернення';
+
+  @override
+  String get walletTxTypeWithdrawal => 'Виведення';
+
+  @override
+  String get walletTxTypeTransfer => 'Переказ';
+
+  @override
+  String get walletTransactionsEmptyHint =>
+      'Операції з гаманцем з’являться тут, коли клієнти почнуть ними користуватися.';
 
   @override
   String get withdrawalType => 'Зняття коштів';

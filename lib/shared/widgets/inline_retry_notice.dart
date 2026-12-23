@@ -11,6 +11,10 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 /// which is the defect the founder reported on 19 Dec: a store page whose
 /// branches, hours and offers failed simply showed a shorter page.
 ///
+/// That is the rule this widget exists to keep, and it holds on its own: any
+/// section that can fail gets this notice instead of shrinking the page in
+/// silence, whether or not it is one he happened to see.
+///
 /// One line, the app's own retry verb, and no colour of its own: the text
 /// reads from the shared theme like every other secondary line, so this adds
 /// no new surface for the design system to approve.

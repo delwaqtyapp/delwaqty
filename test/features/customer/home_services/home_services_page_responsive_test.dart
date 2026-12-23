@@ -110,6 +110,10 @@ void main() {
 
   group('HomeServicesPage common form factors (dpr 1.0)', () {
     const sizes = <(double, double)>[
+      // 320dp is the width the pharmacy card was redesigned for: 296dp of card
+      // once the page's padding is taken, which is where the old two-column
+      // layout ellipsized the address.
+      (320, 640),
       (360, 640),
       (360, 800),
       (412, 915),

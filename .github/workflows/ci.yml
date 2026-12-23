@@ -266,6 +266,13 @@ jobs:
       - name: Design token guard
         run: bash tool/design_guard.sh
 
+      - name: The network wrapper's two halves
+        # A heartbeat that only fires on a fast call proves nothing, and an exit code for
+        # "killed with no output" that is never produced is a code nobody has seen. The
+        # self-test drives both against a call that hangs on purpose, and against one that
+        # writes before it hangs, which must not be reported as retry-safe.
+        run: bash tool/net_call.sh --self-test
+
       - name: Pharmacy purge guard
         run: |
           bash tool/pharmacy_purge_guard.sh --self-test

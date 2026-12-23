@@ -1598,6 +1598,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get directions => 'Directions';
 
   @override
+  String get directionsUnavailableReason =>
+      'Select a branch with a map pin or address to get directions.';
+
+  @override
   String get shareRestaurant => 'Share Restaurant';
 
   @override

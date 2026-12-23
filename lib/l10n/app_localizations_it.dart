@@ -1603,6 +1603,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get directions => 'Indicazioni';
 
   @override
+  String get directionsUnavailableReason =>
+      'Seleziona una sede con posizione sulla mappa o indirizzo per ottenere le indicazioni.';
+
+  @override
   String get shareRestaurant => 'Condividi su Twitter';
 
   @override

@@ -557,6 +557,7 @@
   "allReviews": "Wszystkie recenzje",
   "contactInfo": "Informacje kontaktowe",
   "directions": "Kierunki",
+  "directionsUnavailableReason": "Wybierz oddział z pinezką na mapie lub adresem, aby wyznaczyć trasę.",
   "shareRestaurant": "Podziel się restauracją",
   "reportRestaurant": "Sprawozdanie",
   "merchantDashboard": "Panel sprzedawcy",

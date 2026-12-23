@@ -557,6 +557,7 @@
   "allReviews": "Всі відгуки",
   "contactInfo": "Контактна інформація",
   "directions": "Маршрут",
+  "directionsUnavailableReason": "Виберіть філію з позначкою на мапі або адресою, щоб прокласти маршрут.",
   "shareRestaurant": "Поділитися рестораном",
   "reportRestaurant": "Звіти",
   "merchantDashboard": "Панель продавця",

@@ -557,6 +557,7 @@
   "allReviews": "Tutti i commenti",
   "contactInfo": "Informazioni di contatto",
   "directions": "Indicazioni",
+  "directionsUnavailableReason": "Seleziona una sede con posizione sulla mappa o indirizzo per ottenere le indicazioni.",
   "shareRestaurant": "Condividi su Twitter",
   "reportRestaurant": "Relazione",
   "merchantDashboard": "Dashboard",

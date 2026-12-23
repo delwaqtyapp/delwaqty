@@ -539,9 +539,12 @@ BEGIN
        AND pg_get_triggerdef(t.oid) ILIKE '%stock_quantity%'
      ORDER BY t.tgname
   LOOP
-    v_names  := v_names  || v_rec.tgname;
-    v_defs   := v_defs   || v_rec.def;
-    v_states := v_states || v_rec.tgenabled;
+    -- tgname is name and tgenabled is "char": text[] || either has no operator, which is
+    -- a wall this file hit on its first execution (v_states := v_states || v_rec.tgenabled,
+    -- "operator does not exist: text[] || char"). The casts are not decoration.
+    v_names  := v_names  || v_rec.tgname::text;
+    v_defs   := v_defs   || v_rec.def::text;
+    v_states := v_states || v_rec.tgenabled::text;
   END LOOP;
 
   IF array_length(v_names, 1) IS NULL THEN

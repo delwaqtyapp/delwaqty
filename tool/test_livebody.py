@@ -15,7 +15,9 @@ be making exactly the mistake it exists to prevent, so the fixture asserts the R
 """
 
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -117,6 +119,148 @@ class Refuses(unittest.TestCase):
         r = livebody.resolve('_no_such_function_anywhere', directory=MIGRATIONS)
         self.assertFalse(r.resolved)
         self.assertTrue(any('no file in the chain installs' in x for x in r.refusals), r.refusals)
+
+
+class ResolverSeesTheUnnamedSurgery(unittest.TestCase):
+    """The reviewer's two real-tree counterexamples.
+
+    Both bodies are installed by a DO block that reads pg_get_functiondef into a variable and
+    EXECUTEs a replacement. The detector only read a to_regprocedure() argument, so it could not
+    name the function in that shape, reported the last literal body, and exited 0 - the failure
+    the tool exists to prevent, committed by the tool. Each case asserts the refusal AND that the
+    superseded body is not reported.
+    """
+
+    def test_pos_stock_apply_internal_is_refused_at_1248(self):
+        r = livebody.resolve('_pos_stock_apply_internal', directory=MIGRATIONS)
+        self.assertFalse(r.resolved)
+        # 1243's body, which does not pass p_batch_id. 1248:172 patches it afterwards.
+        self.assertNotEqual(r.md5, '6f41830ee64316d9d751c5700ca16003')
+        self.assertIn('1248_pos_stock_consume_named_batch.sql:172', ' '.join(r.refusals))
+
+    def test_merchant_cancel_order_after_arrival_is_refused_at_1384(self):
+        r = livebody.resolve('merchant_cancel_order_after_arrival', directory=MIGRATIONS)
+        self.assertFalse(r.resolved)
+        # 1338's body, which has no ack deadline. 1384:904 adds it afterwards.
+        self.assertNotEqual(r.md5, 'a72cc2408a3fd935178da5b59ca82aa7')
+        self.assertIn('1384_merchant_penalty_ack_timeout_escalation.sql:904',
+                      ' '.join(r.refusals))
+
+
+class SyntheticTrees(unittest.TestCase):
+    """The same shapes, small enough that a pass cannot hide behind the size of the real tree."""
+
+    def tree(self, files):
+        directory = tempfile.mkdtemp()
+        for name, text in files.items():
+            with open(os.path.join(directory, name), 'w') as handle:
+                handle.write(text)
+        self.addCleanup(shutil.rmtree, directory)
+        return directory
+
+    LITERAL = ('CREATE OR REPLACE FUNCTION public.f()\n RETURNS integer\n LANGUAGE sql\n'
+               'AS $fn$\n SELECT 1\n$fn$;\n')
+
+    def test_a_surgery_block_that_cannot_be_named_refuses(self):
+        directory = self.tree({
+            '1000_f.sql': self.LITERAL,
+            '1001_rewrite.sql': (
+                'DO $rw$\nDECLARE\n  v_def text;\nBEGIN\n'
+                "  SELECT pg_get_functiondef(p.oid) INTO v_def FROM pg_proc p WHERE p.proname = 'f';\n"
+                "  v_def := replace(v_def, 'SELECT 1', 'SELECT 2');\n"
+                '  EXECUTE v_def;\nEND\n$rw$;\n'),
+        })
+        r = livebody.resolve('f', paths=livebody.chain_paths(directory))
+        self.assertFalse(r.resolved, 'the surgery installs a body no file text contains')
+        self.assertIsNone(r.body)
+        self.assertIn('1001_rewrite.sql', ' '.join(r.refusals))
+
+    def test_an_execute_format_install_refuses(self):
+        directory = self.tree({
+            '1000_f.sql': self.LITERAL,
+            '1001_exec.sql': (
+                'DO $ex$\nBEGIN\n'
+                "  EXECUTE format('CREATE OR REPLACE FUNCTION public.%I() RETURNS integer "
+                "LANGUAGE sql AS $fn$ SELECT 2 $fn$', 'f');\n"
+                'END\n$ex$;\n'),
+        })
+        r = livebody.resolve('f', paths=livebody.chain_paths(directory))
+        self.assertFalse(r.resolved, 'the body is built at run time and named by format()')
+        self.assertIn('1001_exec.sql', ' '.join(r.refusals))
+
+    def test_a_literal_install_still_resolves(self):
+        # The control: a chain of literal definitions with no unreadable install resolves.
+        directory = self.tree({
+            '1000_f.sql': self.LITERAL,
+            '1002_f_again.sql': self.LITERAL.replace('SELECT 1', 'SELECT 3'),
+        })
+        r = livebody.resolve('f', paths=livebody.chain_paths(directory))
+        self.assertTrue(r.resolved, r.refusals)
+        self.assertIn('1002_f_again.sql', r.provenance.file)
+
+
+class RatchetOnInstalls(unittest.TestCase):
+    """The ratchet's unit is the install, not the file.
+
+    A file that grows another unreadable install must fail, and a file that gains one readable
+    body must not drop off the list while its unreadable install is still there. Both of those
+    passed under a file-name key, which is why the count got greener as coverage got worse.
+    """
+
+    def setUp(self):
+        self.directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.directory)
+        self.baseline = os.path.join(self.directory, 'baseline.txt')
+
+    def write(self, name, text):
+        with open(os.path.join(self.directory, name), 'w') as handle:
+            handle.write(text)
+
+    def gate(self):
+        return sqlbody._main(['sweep', self.directory, '--baseline', self.baseline])
+
+    def keys(self):
+        return {key for key, _, _ in
+                sqlbody.blind_installs(os.path.join(self.directory, '1001_x.sql'),
+                                       sqlbody.read_text(os.path.join(self.directory, '1001_x.sql')))}
+
+    SURGERY = ('DO $rw$\nDECLARE\n  v_def text;\nBEGIN\n'
+               "  SELECT pg_get_functiondef(p.oid) INTO v_def FROM pg_proc p WHERE p.proname = 'f';\n"
+               "  v_def := replace(v_def, 'SELECT 1', 'SELECT 2');\n  EXECUTE v_def;\nEND\n$rw$;\n")
+    LITERAL = ('CREATE OR REPLACE FUNCTION public.f()\n RETURNS integer\n LANGUAGE sql\n'
+               'AS $fn$\n SELECT 1\n$fn$;\n')
+
+    def test_a_new_unreadable_install_in_a_baselined_file_fails(self):
+        self.write('1000_f.sql', self.LITERAL)
+        self.write('1001_x.sql', self.SURGERY)
+        self.write('baseline.txt', '\n'.join(sorted(self.keys())) + '\n')
+        self.assertEqual(self.gate(), 0)
+        # One more surgery block in the same file: same file, one more body nobody can read.
+        self.write('1001_x.sql', self.SURGERY + self.SURGERY)
+        self.assertEqual(self.gate(), 1, 'a second unreadable install in a listed file must fail')
+
+    def test_a_visible_body_does_not_clear_an_unreadable_install(self):
+        self.write('1000_f.sql', self.LITERAL)
+        self.write('1001_x.sql', self.SURGERY)
+        before = self.keys()
+        self.write('baseline.txt', '\n'.join(sorted(before)) + '\n')
+        self.assertEqual(self.gate(), 0)
+        # The file gains a parseable body. Its surgery is still there and still unreadable.
+        self.write('1001_x.sql', self.LITERAL + self.SURGERY)
+        self.assertEqual(self.keys(), before, 'the unreadable install is still listed')
+        self.assertEqual(self.gate(), 0)
+
+    def test_a_cleared_entry_fails_until_the_baseline_changes(self):
+        self.write('1000_f.sql', self.LITERAL)
+        self.write('1001_x.sql', self.SURGERY)
+        self.write('baseline.txt', '\n'.join(sorted(self.keys())) + '\n')
+        self.assertEqual(self.gate(), 0)
+        self.write('1001_x.sql', '-- the surgery moved into a literal CREATE\n')
+        self.assertEqual(self.gate(), 1, 'a cleared entry is a commit to the baseline, not a pass')
+
+    def test_a_missing_baseline_refuses(self):
+        self.write('1000_f.sql', self.LITERAL)
+        self.assertEqual(self.gate(), 2)
 
 
 if __name__ == '__main__':

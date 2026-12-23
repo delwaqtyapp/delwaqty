@@ -4,15 +4,23 @@
 WHY THIS EXISTS. "Which definition is live" is a different question for every function in this
 chain, because it uses three mechanisms and only the last one wins: CREATE OR REPLACE, an anchor
 rewrite inside a DO block, and a drop-and-re-create in a later file. Two lanes read the file they
-had open and cited it - 601:548 for _wallet_credit - when the live body was a later one, because
-a later file dropped the function and created it again. The guards happened to be identical, so
-the finding survived by luck. This answers the question once, with provenance, so a reviewer
-cites it instead of re-deriving the chain.
+had open and cited 601:548 for _wallet_credit when the live body was a later one, because a later
+file dropped the function and created it again. The guards happened to be identical, so the
+finding survived by luck. This answers the question once, with provenance, so a reviewer cites it
+instead of re-deriving the chain.
 
 WHAT IT WILL NOT DO. Where the body is not in any file text it refuses and says why. A body
 assembled by pg_get_functiondef string surgery is the server's printed form and no file contains
 it; a body installed by EXECUTE inside a DO block is built at run time. Returning the last literal
-CREATE in those cases is the exact mistake this module exists to prevent.
+CREATE in those cases is the exact mistake this module exists to prevent - 1248:172 patches
+_pos_stock_apply_internal and 1384:904 patches merchant_cancel_order_after_arrival, and both went
+unreported for as long as this module could not name the function such a block operates on.
+
+ONE DERIVATION, NOT TWO. There is no second path that "agrees": the walk and sqlbody.replay_chain
+read the same lexer and the same events, so their agreement is a check that two loops over one
+reading agree, not evidence that the reading is right. Corrupt the shared primitive and both go
+quiet together. The claim this module makes is the one it can keep: one ordered walk over every
+install in the chain, with every install it cannot read named rather than skipped.
 
 Usage:
     python3 tool/livebody.py _wallet_credit
@@ -69,7 +77,7 @@ _SCAN_CACHE = {}
 
 
 def scan(path):
-    """(text, events) for a migration, cached: a resolver run touches every file once per name,
+    """(text, installs) for a migration, cached: a resolver run touches every file once per name,
     and a test that resolves four names should not read the tree four times."""
     try:
         stamp = os.path.getmtime(path)
@@ -79,7 +87,7 @@ def scan(path):
     if hit is not None and hit[0] == stamp:
         return hit[1], hit[2]
     text = sqlbody.read_text(path)
-    events = list(sqlbody._events(text))
+    events = sqlbody.installs(text)
     _SCAN_CACHE[path] = (stamp, text, events)
     return text, events
 
@@ -99,6 +107,26 @@ class Provenance:
 
 
 @dataclass
+class Blind:
+    """An install whose text is not in the file, and the function it touches if it can be told."""
+
+    index: int
+    file: str
+    line: int
+    kind: str
+    targets: tuple
+    mechanism: str = ""
+
+    @property
+    def unattributable(self):
+        return not self.targets
+
+    def __str__(self):
+        who = ', '.join(self.targets) if self.targets else 'a function this module cannot name'
+        return '%s:%d (%s on %s)' % (self.file, self.line, self.kind, who)
+
+
+@dataclass
 class Resolution:
     name: str
     definitions: int = 0
@@ -107,6 +135,7 @@ class Resolution:
     length: Optional[int] = None
     provenance: Optional[Provenance] = None
     stages: int = 0
+    installs_seen: int = 0
     refusals: List[str] = field(default_factory=list)
 
     @property
@@ -114,100 +143,41 @@ class Resolution:
         return self.body is not None and not self.refusals
 
 
-def _blocks(events):
-    """The DO blocks in a file's events, as (offset, content)."""
-    for offset, kind, payload in events:
-        if kind in ('create', 'drop'):
-            continue
-        yield payload.start, (payload.content or '')
-
-
-def surgery_sites(paths, bare):
-    """[(index, file, line)] where a block REWRITES this function out of pg_get_functiondef output.
-
-    Reading pg_get_functiondef is not surgery: most uses in this chain are checks - an md5 against
-    a pin, a position() that must be non-zero - and a detector that counted those refused
-    _wallet_credit over a precondition at 1166:74 that only verifies the body it then replaces
-    with a literal CREATE. A rewrite reads the printed body, applies replace(), and EXECUTEs the
-    result. It also has to BE about this function: a block that rewrites another function and
-    merely calls this one is not a rewrite of it.
-    """
-    sites = []
-    for index, path in enumerate(paths):
-        text, events = scan(path)
-        if 'pg_get_functiondef' not in text:
-            continue
-        for offset, block in _blocks(events):
-            upper = block.upper()
-            if 'PG_GET_FUNCTIONDEF' not in upper or 'REPLACE(' not in upper or 'EXECUTE' not in upper:
-                continue
-            if sqlbody._function_named_by(block) == bare:
-                sites.append((index, os.path.basename(path), _line_of(text, offset)))
-    return sites
-
-
-def execute_sites(paths, bare):
-    """[(index, file, line)] where a block installs this function with EXECUTE, not a CREATE."""
-    sites = []
-    pattern = re.compile(r"EXECUTE\s+.*?CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?%s\b"
-                         % re.escape(bare), re.I | re.S)
-    for index, path in enumerate(paths):
-        text, events = scan(path)
-        if 'EXECUTE' not in text.upper():
-            continue
-        for offset, block in _blocks(events):
-            if pattern.search(block):
-                sites.append((index, os.path.basename(path), _line_of(text, offset)))
-    return sites
-
-
 def _walk(paths, bare):
     """Carry the body through the chain in order, and say where each step came from.
 
-    Returns (body, provenance, stages, winner) where winner is the index of the file that last
-    touched it. Raises Refused at the first anchor that is not in the body it is applied to, and
-    carries that file's index so the caller can name an earlier surgery as the cause.
+    Returns (body, provenance, stages, winner, blind) where winner is the index of the file that
+    last installed or dropped the body, and blind is every install that leaves no file text and
+    that could be this function. Nothing is applied that this module cannot read: a rewrite is
+    not simulated, because simulating it would be this module's opinion of Postgres, which is the
+    thing a reviewer citing this tool must not be given.
     """
     body = None
     provenance = None
     winner = -1
     stages = 0
+    blind: List[Blind] = []
     for index, path in enumerate(paths):
         text, events = scan(path)
         base = os.path.basename(path)
-        for offset, kind, payload in events:
-            if kind in ('create', 'drop'):
-                if payload.name != bare:
+        for event in events:
+            line = _line_of(text, event.offset)
+            if event.visible:
+                if bare not in event.targets:
                     continue
                 stages += 1
-                line = _line_of(text, offset)
-                if kind == 'create' and payload.body is not None:
-                    body = payload.body.text
+                winner = index
+                if event.kind == 'create':
+                    body = event.body_text
                     provenance = Provenance(base, line, 'CREATE OR REPLACE')
                 else:
                     body = None
                     provenance = Provenance(base, line, 'DROP')
-                winner = index
                 continue
-            block = payload.content or ''
-            pairs = sqlbody.replace_pairs(block)
-            if not pairs or sqlbody._function_named_by(block) != bare:
-                continue
-            if body is None:
-                raise Refused('%s:%d rewrites %s before any file installs it'
-                              % (base, _line_of(text, payload.start), bare), index)
-            for anchor, _ in pairs:
-                if anchor not in body:
-                    raise Refused('the anchor at %s:%d is not in the body carried from %s'
-                                  % (base, _line_of(text, payload.start),
-                                     provenance.file if provenance else 'nowhere'), index)
-            for anchor, replacement in pairs:
-                body = body.replace(anchor, replacement)
-            provenance = Provenance(base, _line_of(text, payload.start),
-                                    'anchor rewrite in a DO block')
-            winner = index
-            stages += 1
-    return body, provenance, stages, winner
+            if event.unattributable or bare in event.targets:
+                blind.append(Blind(index, base, line, event.kind, event.targets,
+                                   event.mechanism))
+    return body, provenance, stages, winner, blind
 
 
 def resolve(name, paths=None, directory='supabase/migrations'):
@@ -216,83 +186,66 @@ def resolve(name, paths=None, directory='supabase/migrations'):
     paths = list(paths) if paths is not None else chain_paths(directory)
     result = Resolution(bare)
 
-    # The definition count is printed on every run, refusal included: a list that was cut short
-    # must not be able to look complete.
-    for path in paths:
-        text, events = scan(path)
-        for offset, kind, payload in events:
-            if kind in ('create', 'drop') and payload.name == bare:
-                result.definitions += 1
-
     try:
-        body, provenance, stages, winner = _walk(paths, bare)
+        body, provenance, stages, winner, blind = _walk(paths, bare)
     except Refused as refusal:
-        cause = [s for s in surgery_sites(paths, bare)
-                 if refusal.index is None or s[0] <= refusal.index]
-        if cause:
-            result.refusals.append(
-                'the body is not the one the files describe: %s rewrites it out of '
-                'pg_get_functiondef output, and the walk breaks after that at %s'
-                % (', '.join('%s:%d' % (f, l) for _, f, l in cause), refusal))
-        else:
-            result.refusals.append(str(refusal))
+        result.refusals.append(str(refusal))
         return result
 
+    # Every install in the chain is counted on every run, refusal included: a walk that stopped
+    # early must not be able to look complete.
+    for path in paths:
+        text, events = scan(path)
+        result.installs_seen += len(events)
+        for event in events:
+            if event.visible and bare in event.targets:
+                result.definitions += 1
+
+    result.stages = stages
     if body is None:
         result.refusals.append('no file in the chain installs %s and none drops it last' % bare)
         return result
 
-    # A surgery BEFORE the winning literal definition is superseded by it: 610 rewrites
-    # _wallet_credit out of pg_get_functiondef output, and 1166 then drops the function and
-    # creates it again, so the surgery leaves nothing behind. A site at or after the winner is the
+    # A rewrite before the winning literal definition is superseded by it: 610 rewrites
+    # _wallet_credit out of pg_get_functiondef output and 1166 then drops the function and
+    # creates it again, so the surgery leaves nothing behind. One at or after the winner is the
     # last word, and then no file text is the body.
-    late_surgery = [s for s in surgery_sites(paths, bare) if s[0] >= winner]
-    late_execute = [s for s in execute_sites(paths, bare) if s[0] >= winner]
-    if late_surgery:
-        result.refusals.append(
-            'assembled by pg_get_functiondef string surgery at %s (%d site(s) at or after the last '
-            'literal definition) - the server prints the body, so no file text is the body'
-            % (', '.join('%s:%d' % (f, l) for _, f, l in late_surgery), len(late_surgery)))
-    if late_execute:
-        result.refusals.append(
-            'installed by EXECUTE inside a DO block at %s (%d site(s) at or after the last literal '
-            'definition) - the text is built at run time, so no file text is the body'
-            % (', '.join('%s:%d' % (f, l) for _, f, l in late_execute), len(late_execute)))
-    if result.refusals:
-        return result
-
-    # The replay is a second, independent path to the same body. Two paths that agree are evidence;
-    # one path is this module's own opinion.
-    try:
-        replay = sqlbody.replay_chain(paths, bare)
-    except sqlbody.SqlBodyError as error:
-        result.refusals.append('the chain replay refused where the walk did not: %s' % error)
-        return result
-    replayed = replay.stages[-1]
-    if replayed.md5 != sqlbody.md5_of(body):
-        result.refusals.append(
-            'the walk and the replay disagree: walk %s/%d, replay %s/%s at %s'
-            % (sqlbody.md5_of(body)[:8], len(body), replayed.md5 and replayed.md5[:8],
-               replayed.length, replayed.detail))
+    late = [b for b in blind if b.index >= winner]
+    if late:
+        named = [b for b in late if bare in b.targets]
+        unknown = [b for b in late if b.unattributable]
+        if named:
+            result.refusals.append(
+                'the body is not the one the files describe: %d install(s) at or after the last '
+                'literal definition rewrite it out of text no file contains - %s'
+                % (len(named), ', '.join('%s:%d (%s)' % (b.file, b.line, b.mechanism)
+                                         for b in named)))
+        if unknown:
+            result.refusals.append(
+                '%d DO block(s) at or after the last literal definition install or rewrite a body '
+                'this module cannot attribute to a function, so they may be %s - %s'
+                % (len(unknown), bare, ', '.join('%s:%d (%s)' % (b.file, b.line, b.mechanism)
+                                                 for b in unknown)))
         return result
 
     result.body = body
     result.md5 = sqlbody.md5_of(body)
     result.length = len(body)
     result.provenance = provenance
-    result.stages = stages
     return result
 
 
 def report(resolution):
     """The text a person reads. Every line that could look complete carries its count."""
     lines = ['livebody: %s' % resolution.name,
-             '  definitions in the chain: %d, replayed in %d stage(s)'
-             % (resolution.definitions, resolution.stages)]
+             '  definitions in the chain: %d, stages carried: %d, installs seen: %d'
+             % (resolution.definitions, resolution.stages, resolution.installs_seen)]
+    lines.append('  derivation: one ordered walk over the chain, literal definitions only - '
+                 'no second path, no database')
     if resolution.resolved:
         lines.append('  live body: md5 %s, %d characters' % (resolution.md5, resolution.length))
         lines.append('  provenance: %s' % resolution.provenance)
-        lines.append('  the walk and the replay agree on the digest')
+        lines.append('  installs with no file text at or after that definition: 0')
     else:
         for refusal in resolution.refusals:
             lines.append('  REFUSED: %s' % refusal)
@@ -323,6 +276,7 @@ def main(argv=None):
             'resolved': resolution.resolved,
             'definitions': resolution.definitions,
             'stages': resolution.stages,
+            'installs_seen': resolution.installs_seen,
             'md5': resolution.md5,
             'length': resolution.length,
             'provenance': (str(resolution.provenance) if resolution.provenance else None),

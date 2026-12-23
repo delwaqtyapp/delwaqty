@@ -18,7 +18,7 @@
 # and checks, and the sweep prints that count beside this one so a zero cannot be mistaken for
 # coverage.
 #
-# Counted on master 256382f06: 420 installs in 103 files.
+# Counted on master 256382f06: 413 installs in 103 files.
 1022_admin_payout_owner_only.sql | surgery | _is_country_admin_uid | 1
 1022_admin_payout_owner_only.sql | surgery | admin_list_payout_requests | 1
 1022_admin_payout_owner_only.sql | surgery | admin_mark_payout_paid | 1
@@ -170,11 +170,8 @@
 1388_carried_shortfall_and_closure_attribution.sql | surgery | captain_confirm_remittance_qr | 1
 1388_carried_shortfall_and_closure_attribution.sql | surgery | captain_confirm_remittance_qr | 2
 1388_carried_shortfall_and_closure_attribution.sql | surgery | driver_confirm_settlement | 1
-1388_carried_shortfall_and_closure_attribution.sql | surgery | gen_random_uuid | 1
-1388_carried_shortfall_and_closure_attribution.sql | surgery | gen_random_uuid | 2
 1388_carried_shortfall_and_closure_attribution.sql | surgery | merchant_confirm_obligation_paid | 1
 1388_carried_shortfall_and_closure_attribution.sql | surgery | merchant_stop_remittance | 1
-1388_carried_shortfall_and_closure_attribution.sql | surgery | trim | 1
 1390_wallet_accounting.sql | surgery | _cashier_cancel_delivery_core | 1
 1393_delivery_recipient_contact_gate.sql | surgery | _cashier_order_dispatch_core | 1
 1393_delivery_recipient_contact_gate.sql | surgery | coalesce | 1
@@ -282,20 +279,16 @@
 623_wallet_order_payment.sql | surgery | wallet_pay | 1
 649_admin_create_requires_grant.sql | surgery | _admin_exec_create | 1
 649_admin_create_requires_grant.sql | surgery | _region_within | 1
-652_thread_region_into_permission_checks.sql | surgery | admin_has_permission | 1
 652_thread_region_into_permission_checks.sql | surgery | admin_update_delivery_status | 1
 652_thread_region_into_permission_checks.sql | surgery | admin_update_merchant_delivery_policy | 1
 652_thread_region_into_permission_checks.sql | surgery | cancel_order | 1
 652_thread_region_into_permission_checks.sql | surgery | get_order_invoice | 1
-652_thread_region_into_permission_checks.sql | surgery | has_permission | 1
 652_thread_region_into_permission_checks.sql | surgery | merchant_dispatch_order_driver | 1
 652_thread_region_into_permission_checks.sql | surgery | merchant_reject_order | 1
 652_thread_region_into_permission_checks.sql | surgery | merchant_statement | 1
 652_thread_region_into_permission_checks.sql | surgery | order_chat_join_admin | 1
 652_thread_region_into_permission_checks.sql | surgery | order_payment_summary | 1
 652_thread_region_into_permission_checks.sql | surgery | update_order_status | 1
-655_row_permission_requires_unscoped_grant.sql | surgery | admin_has_permission | 1
-655_row_permission_requires_unscoped_grant.sql | surgery | admin_has_row_permission | 1
 655_row_permission_requires_unscoped_grant.sql | surgery | admin_update_delivery_status | 1
 655_row_permission_requires_unscoped_grant.sql | surgery | admin_update_merchant_delivery_policy | 1
 655_row_permission_requires_unscoped_grant.sql | surgery | cancel_order | 1

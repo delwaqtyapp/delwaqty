@@ -1585,6 +1585,9 @@ _CREATE_FN_VERB = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\b", re.I)
 _CREATE_FN = re.compile(
     r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?([A-Za-z_][A-Za-z0-9_]*)(?![.\w%])",
     re.I)
+# A schema-qualified signature whose arguments are types only: no quotes, no calls.
+_SIGNATURE_ARG = re.compile(
+    r"^\s*public\.([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*(?:[A-Za-z_][A-Za-z0-9_\[\] ]*(?:,\s*)?)*\)\s*$")
 _SIGNATURE = re.compile(r"^\s*(?:public\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(", re.I)
 _PRONAME_EQ = re.compile(r"\bproname\s*=\s*'([A-Za-z_][A-Za-z0-9_]*)'", re.I)
 _PRONAME_VAR = re.compile(r"\bproname\s*=\s*([A-Za-z_][A-Za-z0-9_]*)", re.I)
@@ -1655,22 +1658,106 @@ def _no_comments(block: str) -> str:
     return "".join(out)
 
 
-def helper_installers(text: str) -> Tuple[str, ...]:
-    """Names of functions a file defines that install a body themselves.
+_BODY_INDEX: Dict[str, Tuple[Tuple[str, str], ...]] = {}
+
+
+def _body_index(text: str) -> Tuple[Tuple[str, str], ...]:
+    """(name, body) for every function this file installs, cached by the text's digest.
+
+    The fixed point below re-reads every file once per hop, and re-parsing 551 migrations for each
+    hop is most of a resolver run. The digest is over the same bytes the parser read, so a cache
+    hit cannot go stale within a run.
+    """
+    key = md5_of(text)
+    hit = _BODY_INDEX.get(key)
+    if hit is None:
+        hit = tuple((d.name, d.body.text) for d in _definitions(text)
+                    if d.kind == "create" and d.body is not None)
+        _BODY_INDEX[key] = hit
+    return hit
+
+
+def helper_installers(text: str, known: frozenset = frozenset()) -> Tuple[str, ...]:
+    """Names of functions in a file whose body installs a body itself, directly or by calling one
+    that does.
 
     652 defines pg_temp.p652_fn and then calls it ten times from one DO block: the block has no
     pg_get_functiondef and no EXECUTE of its own, so a classifier that reads only the block sees a
-    block that does nothing and reports the body from before 652. The helper is the installer, and
-    the call site names its targets in signature literals. 655, 665 and 1388 do the same.
+    block that does nothing and reports the body from before 652. 655, 665 and 1388 do the same.
+
+    A body installs when it EXECUTEs FUNCTION DDL - pg_get_functiondef output or a CREATE ...
+    FUNCTION statement - and NOT when it merely EXECUTEs a GRANT or a REVOKE, which is why the
+    verb is part of the test rather than EXECUTE alone. `known` carries the names already known to
+    install, so a helper reached through another helper is still followed: 652's shape one hop out
+    is a helper that only calls the helper.
     """
-    names = []
-    for definition in _definitions(text):
-        if definition.kind != "create" or definition.body is None:
+    direct = []
+    bodies = _body_index(text)
+    for name, body in bodies:
+        upper = body.upper()
+        if "EXECUTE" in upper and ("PG_GET_FUNCTIONDEF" in upper or _CREATE_FN_VERB.search(body)):
+            direct.append(name)
+    names = set(direct) | (set(known) & {name for name, _ in bodies})
+    reachable = set(known) | names
+    # Fixed point over calls: a function whose body calls an installer is an installer. The set
+    # only grows and is bounded by the functions in the file, so this terminates.
+    changed = True
+    while changed:
+        changed = False
+        for name, body in bodies:
+            if name in names:
+                continue
+            code = _no_comments(body)
+            for installer in reachable:
+                if re.search(r"\b(?:pg_temp\.)?%s\s*\(" % re.escape(installer), code, re.I):
+                    names.add(name)
+                    reachable.add(name)
+                    changed = True
+                    break
+    return tuple(sorted(names))
+
+
+def helper_call_targets(block: str, helpers: frozenset) -> Tuple[str, ...]:
+    """The functions a block patches by calling an installer helper, read from the call's arguments.
+
+    Only literals INSIDE the call's parentheses count. Reading every literal in the block instead
+    picks up the guard's own pre-check - `position('648: ...' in pg_get_functiondef('public.
+    has_permission(text,uuid,uuid)'::regprocedure))` - and reports has_permission as patched by a
+    block that only checks it, which is a false refusal on a function that is fine.
+    """
+    if not helpers:
+        return ()
+    toks = tokens(block)
+    names = set()
+    for index, token in enumerate(toks):
+        if token.kind != "word":
             continue
-        body = definition.body.text
-        if "pg_get_functiondef" in body and "EXECUTE" in body.upper():
-            names.append(definition.name)
-    return tuple(sorted(set(names)))
+        bare = token.value.split(".")[-1].lower()
+        if bare not in helpers:
+            continue
+        open_index = None
+        for j in range(index + 1, min(index + 3, len(toks))):
+            if toks[j].value == "(":
+                open_index = j
+                break
+        if open_index is None:
+            continue
+        close_index = _match_paren(toks, open_index)
+        if close_index is None:
+            continue
+        chunk = block[toks[open_index].end:toks[close_index].start]
+        for value in _literals(chunk):
+            # A SIGNATURE, not a call: 'public.f(uuid, text)' names a function; the replacement
+            # text 'public.admin_has_permission(''ORDER_VIEW'', v_region)' mentions one it
+            # merely calls, and taking that as a target refuses a function nobody patched.
+            match = _SIGNATURE_ARG.match(value)
+            if match:
+                names.add(match.group(1).lower())
+        for match in _CREATE_FN.finditer(chunk):
+            names.add(match.group(1).lower())
+        for match in _PRONAME_EQ.finditer(chunk):
+            names.add(match.group(1).lower())
+    return tuple(sorted(names))
 
 
 def _calls_helper(block: str, helpers: frozenset) -> bool:
@@ -1778,6 +1865,27 @@ def _is_execute_install(block: str, code: str) -> bool:
     return bool(_CREATE_FN_VERB.search("".join(literals)))
 
 
+def unclassified_blocks(text: str, helpers: frozenset = frozenset()) -> List[int]:
+    """Offsets of DO blocks that touch EXECUTE or pg_get_functiondef and are not install events.
+
+    This is the number that keeps an install count honest: it says how much of the tree the
+    classifier looked at and did not classify. Most of these are GRANT, REVOKE and checks, and
+    the point of printing the count is that "most" is not "all".
+    """
+    seen = {event.offset for event in installs(text, helpers=helpers)}
+    out: List[int] = []
+    toks = tokens(text)
+    for index, token in enumerate(toks):
+        if token.kind != LITERAL or index == 0:
+            continue
+        if not _is_word(toks[index - 1], "do"):
+            continue
+        upper = (token.value or "").upper()
+        if ("EXECUTE" in upper or "PG_GET_FUNCTIONDEF" in upper) and token.start not in seen:
+            out.append(token.start)
+    return out
+
+
 def installs(text: str, helpers: frozenset = frozenset()) -> List[Install]:
     """Every install or rewrite of a function body in a file, in the file's own order.
 
@@ -1801,7 +1909,7 @@ def installs(text: str, helpers: frozenset = frozenset()) -> List[Install]:
             out.append(Install(offset, "execute", do_block_targets(block),
                                "body built and EXECUTEd in a DO block"))
         elif _calls_helper(block, helpers):
-            out.append(Install(offset, "surgery", do_block_targets(block),
+            out.append(Install(offset, "surgery", helper_call_targets(block, helpers),
                                "calls a helper that rewrites pg_get_functiondef output"))
     return out
 
@@ -1878,21 +1986,24 @@ def sweep(directory: str) -> Sweep:
     paths = sorted(glob.glob("%s/*.sql" % directory.rstrip("/")))
     # A helper that installs bodies can be defined in one file and called from another, so the
     # set is read over the whole directory before any file is classified.
-    helpers = set()
-    for path in paths:
-        try:
-            helpers |= set(helper_installers(read_text(path)))
-        except SqlBodyError:
-            continue
-    helpers = frozenset(helpers)
+    helpers = frozenset()
+    for _ in range(8):
+        out = set()
+        for path in paths:
+            try:
+                out |= set(helper_installers(read_text(path), helpers))
+            except SqlBodyError:
+                continue
+        if frozenset(out) == helpers:
+            break
+        helpers = frozenset(out)
     for path in paths:
         result.files += 1
         try:
             text = read_text(path)
             result.bodies += sum(len(bodies) for bodies in function_bodies(text).values())
-            events = installs(text, helpers=helpers)
             result.blind.extend(blind_installs(path, text, helpers))
-            seen = {event.offset for event in events}
+            result.unclassified += len(unclassified_blocks(text, helpers))
             toks = tokens(text)
             for index, token in enumerate(toks):
                 if token.kind != LITERAL or index == 0:
@@ -1900,9 +2011,6 @@ def sweep(directory: str) -> Sweep:
                 if not _is_word(toks[index - 1], "do"):
                     continue
                 result.blocks += 1
-                upper = (token.value or "").upper()
-                if ("EXECUTE" in upper or "PG_GET_FUNCTIONDEF" in upper) and token.start not in seen:
-                    result.unclassified += 1
                 result.pairs += len(replace_pairs(token.value))
                 result.anchors += len(assert_anchors(token.value))
         except SqlBodyError as error:

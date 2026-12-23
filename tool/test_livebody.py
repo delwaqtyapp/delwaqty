@@ -341,5 +341,66 @@ class WidenedShapes(unittest.TestCase):
         self.assertFalse(r.resolved, 'regexp_replace rewrites the body too')
 
 
+class HelperShapes(unittest.TestCase):
+    """Two shapes the reviewer's third verdict named: a helper that executes FUNCTION DDL without
+    ever reading pg_get_functiondef, and a helper reached through another helper. Neither is in
+    the tree today; both are one commit away from being in it."""
+
+    LITERAL = ('CREATE OR REPLACE FUNCTION public.f()\n RETURNS integer\n LANGUAGE sql\n'
+               'AS $fn$\n SELECT 1\n$fn$;\n')
+
+    def tree(self, files):
+        directory = tempfile.mkdtemp()
+        for name, text in files.items():
+            with open(os.path.join(directory, name), 'w') as handle:
+                handle.write(text)
+        self.addCleanup(shutil.rmtree, directory)
+        return directory
+
+    def test_a_helper_that_executes_create_function_without_getfn(self):
+        directory = self.tree({
+            '1000_f.sql': self.LITERAL,
+            '1001_h.sql': (
+                'CREATE FUNCTION pg_temp.h() RETURNS void LANGUAGE plpgsql AS $h$\n'
+                'BEGIN\n'
+                "  EXECUTE 'CREATE OR REPLACE FUNCTION public.f() RETURNS integer LANGUAGE sql "
+                "AS $fn$ SELECT 2 $fn$';\n"
+                'END\n$h$;\n'
+                'DO $d$\nBEGIN\n  PERFORM pg_temp.h();\nEND\n$d$;\n'),
+        })
+        r = livebody.resolve('f', paths=livebody.chain_paths(directory))
+        self.assertFalse(r.resolved, 'a helper that executes CREATE FUNCTION installs a body')
+
+    def test_a_helper_reached_through_another_helper(self):
+        directory = self.tree({
+            '1000_f.sql': self.LITERAL,
+            '1001_h1.sql': (
+                'CREATE FUNCTION pg_temp.h1(p_sig text) RETURNS void LANGUAGE plpgsql AS $h$\n'
+                'DECLARE v_def text;\n'
+                'BEGIN\n'
+                '  SELECT pg_get_functiondef(p.oid) INTO v_def FROM pg_proc p '
+                'WHERE p.proname = p_sig;\n'
+                "  v_def := replace(v_def, 'SELECT 1', 'SELECT 2');\n"
+                '  EXECUTE v_def;\n'
+                'END\n$h$;\n'),
+            '1002_h2.sql': (
+                'CREATE FUNCTION pg_temp.h2(p_sig text) RETURNS void LANGUAGE plpgsql AS $h$\n'
+                'BEGIN\n  PERFORM pg_temp.h1(p_sig);\nEND\n$h$;\n'
+                'DO $d$\nBEGIN\n  PERFORM pg_temp.h2(\'f\');\nEND\n$d$;\n'),
+        })
+        r = livebody.resolve('f', paths=livebody.chain_paths(directory))
+        self.assertFalse(r.resolved, 'a helper two hops out is still the installer')
+
+    def test_the_resolve_line_names_its_population(self):
+        # The line a reviewer quotes must say what it counted, not just print a zero.
+        r = livebody.resolve('_insurance_enabled', directory=MIGRATIONS)
+        self.assertTrue(r.resolved, r.refusals)
+        text = livebody.report(r)
+        self.assertIn('0 of', text)
+        self.assertIn('install event(s)', text)
+        self.assertIn('not installs this module recognises', text)
+        self.assertGreater(r.installs_after, 0)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

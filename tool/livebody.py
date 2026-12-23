@@ -76,6 +76,26 @@ def chain_paths(directory):
 _SCAN_CACHE = {}
 
 
+_HELPERS_CACHE = {}
+
+
+_UNCLASSIFIED_CACHE = {}
+
+
+def unclassified_count(path, text, helpers):
+    """Blocks in a file that touch EXECUTE or pg_get_functiondef and are not installs.
+
+    Cached per (file, helper set): a run that resolves a thousand names must not re-lex the tree
+    a thousand times to print the same count.
+    """
+    key = (path, tuple(sorted(helpers)))
+    hit = _UNCLASSIFIED_CACHE.get(key)
+    if hit is None:
+        hit = len(sqlbody.unclassified_blocks(text, helpers))
+        _UNCLASSIFIED_CACHE[key] = hit
+    return hit
+
+
 def chain_helpers(paths):
     """Every function in the chain that installs a body itself, by name.
 
@@ -83,10 +103,20 @@ def chain_helpers(paths):
     block classifier looks for. The set is chain-wide because a helper can be defined in one file
     and called from a later one; 1388 defines and calls in the same file, 652 calls its own.
     """
-    out = set()
-    for path in paths:
-        out |= set(sqlbody.helper_installers(_text(path)))
-    return frozenset(out)
+    cache_key = tuple(paths)
+    hit = _HELPERS_CACHE.get(cache_key)
+    if hit is not None:
+        return hit
+    known = frozenset()
+    for _ in range(8):
+        out = set()
+        for path in paths:
+            out |= set(sqlbody.helper_installers(_text(path), known))
+        if frozenset(out) == known:
+            break
+        known = frozenset(out)
+    _HELPERS_CACHE[cache_key] = known
+    return known
 
 
 def _text(path):
@@ -157,6 +187,9 @@ class Resolution:
     provenance: Optional[Provenance] = None
     stages: int = 0
     installs_seen: int = 0
+    installs_after: int = 0
+    unclassified_after: int = 0
+    files_after: int = 0
     refusals: List[str] = field(default_factory=list)
 
     @property
@@ -250,6 +283,15 @@ def resolve(name, paths=None, directory='supabase/migrations'):
                                                  for b in unknown)))
         return result
 
+    # What the resolve line counts: every install event in the files at or after the winning
+    # definition, and every DO block in those files the classifier does not recognise. A zero
+    # without a population behind it is the claim this line used to make, and it was not one.
+    for path in paths[max(winner, 0):]:
+        text, events = scan(path, helpers)
+        result.files_after += 1
+        result.installs_after += len(events)
+        result.unclassified_after += unclassified_count(path, text, helpers)
+
     result.body = body
     result.md5 = sqlbody.md5_of(body)
     result.length = len(body)
@@ -267,7 +309,13 @@ def report(resolution):
     if resolution.resolved:
         lines.append('  live body: md5 %s, %d characters' % (resolution.md5, resolution.length))
         lines.append('  provenance: %s' % resolution.provenance)
-        lines.append('  installs with no file text at or after that definition: 0')
+        lines.append('  installs with no file text at or after that definition: 0 of %d install '
+                     'event(s) in the %d file(s) from %s onward'
+                     % (resolution.installs_after, resolution.files_after,
+                        resolution.provenance.file))
+        lines.append('  DO blocks in those files that touch EXECUTE or pg_get_functiondef and are '
+                     'not installs this module recognises: %d (unclassified, so not evidence '
+                     'either way)' % resolution.unclassified_after)
     else:
         for refusal in resolution.refusals:
             lines.append('  REFUSED: %s' % refusal)
@@ -299,6 +347,8 @@ def main(argv=None):
             'definitions': resolution.definitions,
             'stages': resolution.stages,
             'installs_seen': resolution.installs_seen,
+            'installs_after': resolution.installs_after,
+            'unclassified_after': resolution.unclassified_after,
             'md5': resolution.md5,
             'length': resolution.length,
             'provenance': (str(resolution.provenance) if resolution.provenance else None),

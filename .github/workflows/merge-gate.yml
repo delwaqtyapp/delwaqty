@@ -141,7 +141,7 @@ jobs:
   gate:
     # Not named verdict-lanes on purpose: see the header. This job's own conclusion is not a
     # required check, so cancelling or failing it leaves nothing that blocks a merge by accident.
-    name: merge gate
+    name: gate script
     # issue_comment is here so the run created at the push can be PATCHed to a conclusion when the
     # signature arrives; the pull_request-only trigger was one event behind, which is why every
     # merge needed the gate-rerun label to manufacture a pull_request event. This path may only
@@ -618,7 +618,7 @@ jobs:
   gate-dispatch:
     # Not named verdict-lanes for the same reason as the gate job: this job's own conclusion is not a
     # required check. The judgement goes into the same single check run per head, in place.
-    name: merge gate (dispatch)
+    name: gate script (dispatch)
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:

@@ -15,11 +15,12 @@
 # neither of them the producing lane. It does not mean two different lanes signed, and it must not
 # be read as one until a lane's identity is verifiable independently of the text it writes.
 #
-# THE CHECK NAMED "merge gate" IS THE JOB, NOT THE VERDICT. The verdict is `verdict-lanes`, written
-# by this script through the API. The workflow's own job is named "merge gate", and its conclusion
-# says that the job finished, not that the head passed: a green "merge gate" on an unsigned head
-# means the gate ran and found nothing to judge. The workflow header says this; nothing in a check
-# list does, and a reader of a check list believes the check's name.
+# THE CHECK NAMED "gate script" IS THE JOB, NOT THE VERDICT. The verdict is `verdict-lanes`, written
+# by this script through the API. The workflow's jobs are named "gate script" and "gate script
+# (dispatch)", and their conclusion says that the job finished, not that the head passed: a green
+# "gate script" on an unsigned head means the gate ran and found nothing to judge. The workflow
+# header says this; nothing in a check list does, and a reader of a check list believes the check's
+# name.
 #
 # THE GATE JUDGES AT THE MOMENT IT RUNS. It reads the required contexts once, and nothing re-runs it
 # when one of them changes afterwards: the workflow triggers on pull_request, issue_comment and
@@ -94,7 +95,17 @@ for _arg in "$@"; do
   esac
 done
 unset _arg
-if [ -n "${MUTANT:-}" ] && [ "${MUTANT}" != "none" ]; then
+# The one exception, and it takes BOTH: the name on the command line and the same name in
+# INSTINCT_MUTANT. The mutant that proves this refusal can fire has to reach the child that asserts
+# it, and mutate() runs children with `env -u MUTANT`, so the name travels in INSTINCT_MUTANT as
+# well as the flag. The environment alone must never open this: a shell that merely carried the
+# variable, plus any MUTANT, would run the whole suite with every rule rewritten and this refusal
+# silent - the defect this guard exists to catch, wearing the guard's own name.
+mutant_bypass=0
+if [ "$MUTANT_FLAG_SET" = 1 ] && [ "${MUTANT_FLAG}" = "no_inherited_mutant_guard" ] && [ "${INSTINCT_MUTANT:-none}" = "no_inherited_mutant_guard" ]; then
+  mutant_bypass=1
+fi
+if [ "$mutant_bypass" = 0 ] && [ -n "${MUTANT:-}" ] && [ "${MUTANT}" != "none" ]; then
   echo "REFUSED: MUTANT is set in the environment (MUTANT=${MUTANT}). A mutant is chosen on the command line (--mutant=<name>), never inherited: an inherited one rewrites every case in the suite, so a run in that state cannot be read as a self-test or as a gate result. Unset it and pass --mutant." >&2
   exit 2
 fi
@@ -105,7 +116,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -1959,6 +1970,39 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zm2 an empty --mutant= was accepted as the baseline (exit $zm2rc)"
   fi
+
+  # zm3: the inherited variable, which had no case at all. zm1 and zm2 cover the mutant NAME - a typo
+  # is refused - and this covers the environment, which is the quieter half: a MUTANT inherited from
+  # the shell rewrites every case in the suite, so a run in that state reads as a clean self-test
+  # while rules it never meant to disable are off. The refusal must name the value, because the
+  # person reading it needs to know which mutant their shell is carrying.
+  # The flag is passed on only when this process is itself under the mutant: the case has to reach
+  # its own child the way the driver reached this one, or the mutant cannot redden it and the case
+  # proves nothing. In a normal run the child gets no flag and the refusal must stand.
+  zm5arg=""; [ "${INSTINCT_MUTANT:-none}" = "no_inherited_mutant_guard" ] && zm5arg="--mutant=no_inherited_mutant_guard"
+  zm5=$(MUTANT=no_security bash "${BASH_SOURCE[0]}" $zm5arg --print-mutant 2>&1); zm5rc=$?
+  if [ "$zm5rc" = 2 ] && grep -qF 'MUTANT is set in the environment' <<<"$zm5" && grep -qF 'no_security' <<<"$zm5"; then
+    pass=$((pass+1)); echo "PASS  zm5 an inherited MUTANT is refused at --print-mutant, naming the value"
+  else
+    failn=$((failn+1)); echo "FAIL  zm5 an inherited MUTANT was not refused at --print-mutant (exit $zm5rc): $(printf '%s' "$zm5" | head -1)"
+  fi
+  # zm6 and zm7: the bypass is one name on two carriers, not a switch. zm6 carries the right flag
+  # with a different INSTINCT_MUTANT; zm7 carries the right INSTINCT_MUTANT with no flag - the shape
+  # that was open before this pair existed, where a shell holding the variable alone silenced the
+  # guard for any mutant at all. Both must be refused, and neither involves the mutant, so neither
+  # goes red under it.
+  zm6=$(INSTINCT_MUTANT=no_carry MUTANT=no_security bash "${BASH_SOURCE[0]}" --mutant=no_inherited_mutant_guard --print-mutant 2>&1); zm6rc=$?
+  if [ "$zm6rc" = 2 ] && grep -qF 'MUTANT is set in the environment (MUTANT=no_security)' <<<"$zm6"; then
+    pass=$((pass+1)); echo "PASS  zm6 the bypass stays shut when INSTINCT_MUTANT names a different mutant"
+  else
+    failn=$((failn+1)); echo "FAIL  zm6 a different INSTINCT_MUTANT opened the bypass (exit $zm6rc): $(printf '%s' "$zm6" | head -1)"
+  fi
+  zm7=$(INSTINCT_MUTANT=no_inherited_mutant_guard MUTANT=no_security bash "${BASH_SOURCE[0]}" --print-mutant 2>&1); zm7rc=$?
+  if [ "$zm7rc" = 2 ] && grep -qF 'MUTANT is set in the environment (MUTANT=no_security)' <<<"$zm7"; then
+    pass=$((pass+1)); echo "PASS  zm7 the bypass stays shut for an inherited INSTINCT_MUTANT with no flag on the command line"
+  else
+    failn=$((failn+1)); echo "FAIL  zm7 an inherited INSTINCT_MUTANT alone opened the bypass (exit $zm7rc): $(printf '%s' "$zm7" | head -1)"
+  fi
   # zm3-zm4: the other half of the mutant wiring. An inherited MUTANT is refused before any case
   # runs, and the flag the driver passes reaches the rule. Both behaviours were live and correct
   # before these cases existed - which is exactly why they are here: a rule nothing holds is true
@@ -2035,6 +2079,19 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
+
+  # zc8: the concurrency group must carry the event name. Measured 2026-12-10, run 48474726832: a
+  # verdict comment on a pull request cancelled its in-flight pull_request run 7s in, and the comment
+  # path may only UPDATE a run that already exists, so the head had nothing to complete and the gate
+  # had to be re-run by hand. The fix landed and nothing pinned the expression, so a later edit could
+  # remove github.event_name and no case would notice.
+  zc8=$(awk '/^  group: merge-gate-/{print; exit}' "$wf")
+  zc8c=$(awk '/^  group: merge-gate-/{getline; print; exit}' "$wf")
+  if printf '%s' "$zc8" | grep -q 'github.event_name' && printf '%s' "$zc8c" | grep -q 'cancel-in-progress: true'; then
+    pass=$((pass+1)); echo "PASS  zc8 the concurrency group carries the event name and still cancels within an event"
+  else
+    failn=$((failn+1)); echo "FAIL  zc8 the concurrency group can let a comment run cancel a push run (group: '${zc8:-not found}')"
+  fi
   # zpub1: the summary and the exit code must come from ONE gate run. The old code called
   # judge_head twice, so the two halves could describe different runs and each run paid the API cost
   # twice. The counter is a file the stub appends to, not a text comparison: asserting that the text
@@ -2110,7 +2167,7 @@ mutations() {
     # either way, and the rest are fixtures - but a case that spawns the gate expecting a mutant to
     # apply will get a clean child and pass for the wrong reason. If such a case is ever written, it
     # passes --mutant itself rather than relying on the environment.
-    out=$(env -u MUTANT "$0" --self-test --mutant="$m" 2>&1)
+    out=$(env -u MUTANT INSTINCT_MUTANT="$m" "$0" --self-test --mutant="$m" 2>&1)
     reds=$(printf '%s\n' "$out" | grep -c '^FAIL')
     # The red set as NAMES, from the child's own "FAIL  <name> <description>" lines. The count is kept
     # because a reader asks "how many" first, but every test below is on the names: a count can only
@@ -2150,6 +2207,7 @@ mutations() {
   mutate no_security h i l
   mutate no_carry carry1 carry2 carry3 carry4 carry5 carry6 carry7
   mutate carry_ancestor_always ce3 ce4 ce5
+  mutate no_inherited_mutant_guard zm5
   mutate cancelled_supersede_blind cr5
   mutate queued_reads_as_missing cq1
   mutate no_lane_registry z4 zpg4

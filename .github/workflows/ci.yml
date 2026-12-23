@@ -561,15 +561,18 @@ jobs:
         # when two of them were on master. Each was checkable with one command and nothing
         # ran it. This runs all of them and prints the command behind each figure.
         #
-        # The ledger ships as a patch, so on a tree that does not carry it there is nothing
-        # to check and this says so rather than passing. The self-test always runs.
+        # The ledger is on master, so a tree without it is a tree where this check cannot run -
+        # and a step that passes on absence is not a guard. The file went missing from a branch
+        # once already, in a bare diff that carried the deletion and not the sentence, and this
+        # step passed on that branch because it took the else arm. It fails now instead: the
+        # self-test always runs first, and the ledger check must then actually run.
         run: |
           python3 tool/check_ledger.py --self-test
-          if [ -f docs/MIGRATION_NUMBERS.md ]; then
-            python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md
-          else
-            echo "check_ledger: docs/MIGRATION_NUMBERS.md is not in this tree (it ships as a patch); the self-test above is all that can run here"
+          if [ ! -f docs/MIGRATION_NUMBERS.md ]; then
+            echo "::error::docs/MIGRATION_NUMBERS.md is missing from this tree, so the ledger-versus-tree check cannot run. A guard that passes on absence is not a guard."
+            exit 1
           fi
+          python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md
       - name: Every checker is named by a workflow
         # The checkers are not discovered by anything: a job runs each one by name, so
         # a checker that ships with a --self-test and refuses an empty input but is

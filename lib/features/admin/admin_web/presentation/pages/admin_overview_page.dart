@@ -7,6 +7,7 @@ import 'package:delwaqty/features/admin/presentation/providers/admin_overview_pr
 import 'package:delwaqty/features/admin/presentation/widgets/admin_kpi_card.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_page_header.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -81,31 +82,31 @@ class _StatsGrid extends StatelessWidget {
           ),
           children: [
             AdminKpiCard(
-              value: '${stats.users}',
+              value: groupThousands('${stats.users}'),
               label: l10n.adminTotalUsers,
               icon: Icons.people_rounded,
               color: AppColors.brandBlue,
             ),
             AdminKpiCard(
-              value: '${stats.merchants}',
+              value: groupThousands('${stats.merchants}'),
               label: l10n.adminTotalMerchants,
               icon: Icons.store_rounded,
               color: AppColors.brandViolet,
             ),
             AdminKpiCard(
-              value: '${stats.orders}',
+              value: groupThousands('${stats.orders}'),
               label: l10n.adminTotalOrders,
               icon: Icons.shopping_bag_rounded,
               color: AppColors.successLight,
             ),
             AdminKpiCard(
-              value: '${stats.drivers}',
+              value: groupThousands('${stats.drivers}'),
               label: l10n.adminActiveDrivers,
               icon: Icons.delivery_dining_rounded,
               color: AppColors.warningLight,
             ),
             AdminKpiCard(
-              value: '${stats.serviceBookings}',
+              value: groupThousands('${stats.serviceBookings}'),
               label: l10n.adminServiceBookings,
               icon: Icons.home_repair_service_rounded,
               color: AppColors.brandCyan,

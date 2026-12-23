@@ -7,6 +7,7 @@ import 'package:delwaqty/services/admin/admin_providers.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/intelligence_stat_grid.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 
@@ -52,6 +53,14 @@ class AdminReviewsModerationPage extends ConsumerWidget {
                   r['comment'] as String
                 else
                   l10n.noComment,
+                // The query already returns these three; without them an admin
+                // deletes a review without knowing whose it is or which shop.
+                // The three fields sit on one line under the review body,
+                // which is where the admin needs them before deleting a review
+                // they cannot otherwise identify.
+                '${l10n.merchant} ${_shortId(r['merchant_id'])} · '
+                    '${l10n.customerLabel} ${_shortId(r['user_id'])}',
+                _reviewDate(r['created_at']),
               ],
               l10n: l10n,
             ),
@@ -61,12 +70,14 @@ class AdminReviewsModerationPage extends ConsumerWidget {
                   ref.read(adminServiceProvider).deleteServiceReview(id),
               emptyIcon: Icons.rate_review_outlined,
               titleOf: (r) => [
-                '${(r['rating'] as num?)?.toInt() ?? 0} ★ — ${r['category_type']}',
+                '${(r['rating'] as num?)?.toInt() ?? 0} ★ — '
+                    '${localizedCategoryTypeLabel('${r['category_type']}', l10n)}',
                 r['user_name'] as String? ?? '',
                 if ((r['comment'] as String?)?.trim().isNotEmpty == true)
                   r['comment'] as String
                 else
                   l10n.noComment,
+                _reviewDate(r['created_at']),
               ],
               l10n: l10n,
             ),
@@ -222,4 +233,19 @@ class _ReviewsList extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// First eight characters of a uuid: enough to tell two rows apart in a list,
+/// short enough to read - the same shape the audit log uses for its resource.
+String _shortId(Object? id) {
+  final s = id?.toString() ?? '';
+  return s.length <= 8 ? s : s.substring(0, 8);
+}
+
+/// dd/MM/yyyy for a review row, or '-' when the server sent no timestamp.
+String _reviewDate(Object? raw) {
+  final parsed = DateTime.tryParse(raw?.toString() ?? '');
+  if (parsed == null) return '-';
+  final local = parsed.toLocal();
+  return '${local.day}/${local.month}/${local.year}';
 }

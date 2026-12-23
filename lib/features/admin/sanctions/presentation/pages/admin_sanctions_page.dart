@@ -103,6 +103,13 @@ class _AdminSanctionsPageState extends ConsumerState<AdminSanctionsPage> {
           icon: Icons.error_outline,
           title: l10n.error,
           message: appErrorText(context, e),
+          // "جرّب تاني" with nothing to press is a dead end: every other admin
+          // error state in the app offers the same retry here.
+          actionLabel: l10n.retry,
+          onAction: () {
+            ref.invalidate(sanctionsProvider);
+            ref.invalidate(activeSanctionsProvider);
+          },
         ),
         data: (sanctions) {
           if (sanctions.isEmpty) {

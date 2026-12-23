@@ -8,6 +8,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/intelligence_stat_grid.dart';
@@ -23,6 +24,13 @@ String _referenceTypeLabel(AppLocalizations l10n, String type) {
       return l10n.delivery;
     case 'service_booking':
       return l10n.serviceBookingType;
+    case 'pos_sale':
+      return l10n.ledgerRefPosSale;
+    // The captain's commission on an order's delivery fee: 000_baseline.sql:2838
+    // writes it at the driver's rate against the order id, alongside the
+    // merchant's own 'order' row for the goods.
+    case 'order_driver':
+      return l10n.ledgerRefOrderDriver;
     default:
       return localizedCategoryTypeLabel(type, l10n);
   }
@@ -39,6 +47,14 @@ String _ledgerStatusLabel(AppLocalizations l10n, String status) {
       return l10n.cancelled;
     case 'failed':
       return l10n.failed;
+    // The three states platform_commissions actually stores
+    // (platform_commissions_status_check, 000_baseline.sql:346).
+    case 'computed':
+      return l10n.ledgerStatusComputed;
+    case 'settled':
+      return l10n.settled;
+    case 'reversed':
+      return l10n.ledgerStatusReversed;
     default:
       return status;
   }
@@ -58,12 +74,16 @@ class _AdminTransactionLedgerPageState
   String _searchQuery = '';
   int _currentPage = 0;
 
+  // Exactly what platform_commissions_reference_type_check allows
+  // (000_baseline.sql:344). The old list offered 'delivery', which no row can
+  // carry, and hid 'order_driver' and 'pos_sale'.
   static const _types = <String?>[
     null,
     'order',
+    'order_driver',
     'ride',
     'service_booking',
-    'delivery',
+    'pos_sale',
   ];
 
   @override
@@ -119,7 +139,7 @@ class _AdminTransactionLedgerPageState
                     art: GenieKind.emptyWallet,
                     icon: Icons.receipt_long_rounded,
                     title: l10n.noTransactions,
-                    message: l10n.noTransactions,
+                    message: l10n.ledgerEmptyBody,
                   );
                 }
                 return Column(
@@ -261,7 +281,8 @@ class _AdminTransactionLedgerPageState
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                '${_currentPage + 1} / ${ledger.totalPages}',
+                // "1 / 3", not "3/1": the pair is a single LTR run.
+                '\u2066${_currentPage + 1} / ${ledger.totalPages}\u2069',
                 style: AppTextStyles.labelMedium.copyWith(
                   color: AppColors.brandPurple,
                   fontWeight: FontWeight.bold,
@@ -359,8 +380,12 @@ class _LedgerItemTile extends StatelessWidget {
             children: [
               _AmountColumn(
                 label: l10n.amount,
+                // Same money run as the rest of the admin money screens
+                // (0021): symbol, grouped thousands, two decimals. The raw
+                // currency code and an ungrouped amount made a ledger row
+                // read as "18945.00 EGP" next to cards that read "ج.م 18,945.00".
                 value:
-                    '${item.grossAmount.toStringAsFixed(2)} ${item.currency}',
+                    '${l10n.currencySymbol} ${groupThousands(formatMoney(item.grossAmount))}',
                 cs: cs,
               ),
               _AmountColumn(
@@ -372,12 +397,13 @@ class _LedgerItemTile extends StatelessWidget {
               _AmountColumn(
                 label: l10n.commissionLabel,
                 value:
-                    '${item.commissionAmount.toStringAsFixed(2)} ${item.currency}',
+                    '${l10n.currencySymbol} ${groupThousands(formatMoney(item.commissionAmount))}',
                 cs: cs,
               ),
               _AmountColumn(
                 label: l10n.netLabel,
-                value: '${item.netAmount.toStringAsFixed(2)} ${item.currency}',
+                value:
+                    '${l10n.currencySymbol} ${groupThousands(formatMoney(item.netAmount))}',
                 cs: cs,
               ),
             ],

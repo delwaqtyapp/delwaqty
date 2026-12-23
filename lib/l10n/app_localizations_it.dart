@@ -1618,6 +1618,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get days => 'giorni';
 
   @override
+  String get hours => 'hours';
+
+  @override
   String get analytics => 'Analisi';
 
   @override
@@ -2042,6 +2045,22 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get recentTransactions => 'Trattamenti recenti';
+
+  @override
+  String get ledgerStatusComputed => 'Computed';
+
+  @override
+  String get ledgerStatusReversed => 'Reversed';
+
+  @override
+  String get ledgerRefPosSale => 'POS sale';
+
+  @override
+  String get ledgerRefOrderDriver => 'Captain commission';
+
+  @override
+  String get ledgerEmptyBody =>
+      'Transactions will appear here after the first one.';
 
   @override
   String get noTransactions => 'Nessuna transazione ancora';
@@ -2782,6 +2801,22 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get bonus => 'Bonus';
+
+  @override
+  String get walletTxTypePayment => 'Pagamento';
+
+  @override
+  String get walletTxTypeRefund => 'Rimborso';
+
+  @override
+  String get walletTxTypeWithdrawal => 'Prelievo';
+
+  @override
+  String get walletTxTypeTransfer => 'Trasferimento';
+
+  @override
+  String get walletTransactionsEmptyHint =>
+      'I movimenti del portafoglio appariranno qui quando i clienti inizieranno a usarli.';
 
   @override
   String get withdrawalType => 'Prelievo';

@@ -53,7 +53,12 @@ class GlassCard extends StatelessWidget {
               border: Border.all(color: effectiveBorder, width: borderWidth),
             ),
             padding: padding,
-            child: child,
+            // A Material sits between the card's background and the child so a
+            // ListTile (or any ink-based child) can paint its splash: without
+            // it, Flutter asserts "ListTile background color or ink splashes may
+            // be invisible" and the row loses its tap feedback. Transparency
+            // keeps the card's own colour and blur visible underneath.
+            child: Material(type: MaterialType.transparency, child: child),
           ),
         ),
       ),

@@ -389,7 +389,11 @@ class _TransactionTile extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  '${isCredit ? '+' : '-'}${l10n.amountWithCurrency(transaction.amount.toStringAsFixed(2), l10n.currencySymbol)}',
+                  // The sign is a neutral character: in an RTL paragraph it
+                  // jumps to the far end of the number, so a debit reads as
+                  // "87.25-" and a person can mistake it for a credit. The
+                  // isolate pins the sign to the number it belongs to.
+                  '\u2066${isCredit ? '+' : '-'}${l10n.amountWithCurrency(transaction.amount.toStringAsFixed(2), l10n.currencySymbol)}\u2069',
                   style: AppTextStyles.price.copyWith(color: amountColor),
                   maxLines: 1,
                 ),

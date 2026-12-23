@@ -582,7 +582,7 @@ class AuthGradientButton extends StatelessWidget {
   }
 }
 
-/// Teal underlined link text used for "forgot password", "create account".
+/// Bold teal link text used for "forgot password" and "create account".
 class AuthLink extends StatelessWidget {
   const AuthLink(this.text, {super.key, required this.onTap, this.size = 16});
 

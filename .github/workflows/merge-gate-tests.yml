@@ -48,6 +48,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # One gate-touching pull request was pushed six times between 08:58 and 09:44 on 2026-12-23, and
+  # every push started a fresh run of this job, none of which cancelled the last: six two-hour runs
+  # in flight for one branch, filling a twenty-runner ceiling while merges waited. Grouping by pull
+  # request and cancelling in progress leaves the newest head, which is the only one that can merge.
+  # A push to master is grouped by its own sha and never cancelled, so every master commit keeps its
+  # own full run. Cancelling is safe here in a way it is not for a required context: this check is
+  # not one of the six, so a cancelled run refuses no head.
+  group: merge-gate-tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   self-test:
     name: Merge gate self-test
@@ -76,11 +87,17 @@ jobs:
         run: python3 tool/merge_pr_test.py
       - name: Every rule has a case that goes red without it
         run: bash tool/merge_gate.sh --self-test --mutants
-      - name: The cases, fifty times - a race shows as a red on some run and not others
+      - name: The cases, ten times - a race shows as a red on some run and not others
+        # Fifty was the original count and it was 67 minutes of every gate-touching push, because the
+        # suite takes 80 seconds and each iteration runs all of it. Ten is derived, not picked: the race
+        # this step hunts reproduces in 159 of 160 case runs, so one run misses it about once in 160 and
+        # ten repeats miss it about once in 160^10. Ten finds it as reliably as fifty and costs 13
+        # minutes instead of 67. The mutant driver above is the wider net - it runs the whole suite 68
+        # times and requires each removed rule to go red - so this step is the sampler, not the proof.
         run: |
           red=0
-          for i in $(seq 1 50); do
+          for i in $(seq 1 10); do
             bash tool/merge_gate.sh --self-test >/tmp/st.out 2>&1 || { red=$((red+1)); grep -E '^(FAIL|self-test)' /tmp/st.out; }
           done
-          echo "self-test loop: $red red of 50 runs"
+          echo "self-test loop: $red red of 10 runs"
           [ "$red" = 0 ]

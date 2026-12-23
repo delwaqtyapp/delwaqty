@@ -163,6 +163,21 @@ class AppLocalizationsDe extends AppLocalizations {
       'Kann die Lieferbedingungen nicht aktualisieren';
 
   @override
+  String merchantDeliveryPolicyOpenGroup(int otherStoreCount) {
+    return 'Dieser Laden gehört zu einer offenen Checkout-Gruppe. Weitere Läden darin: $otherStoreCount. Warte, bis der Checkout abgeschlossen ist, bevor du die Lieferart änderst, oder wende dich an den Support, falls er offen bleibt.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsWithOthers(int groupCount) {
+    return 'Dieser Laden ist Teil von $groupCount offenen Checkout-Gruppen, an denen auch andere Läden beteiligt sind. Warte, bis sie abgeschlossen sind, bevor du die Lieferart änderst, oder wende dich an den Support, falls sie offen bleiben.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsOwnStore(int groupCount) {
+    return 'Dieser Laden ist Teil von $groupCount offenen Checkout-Gruppen, die nur diesen Laden enthalten. Warte, bis sie abgeschlossen sind, bevor du die Lieferart änderst, oder wende dich an den Support, falls sie offen bleiben.';
+  }
+
+  @override
   String merchantDeliveryPolicyRange(String min, String max) {
     return '$min auf $max eingeben';
   }
@@ -3886,6 +3901,37 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get servicesSection => 'Dienstleistungen';
+
+  @override
+  String get servicesDirectorySubtitle => 'Services that make your day easier';
+
+  @override
+  String get servicesDirectorySearchHint => 'Search for a service...';
+
+  @override
+  String get servicesOpenNow => 'Open now';
+
+  @override
+  String get servicesClosedNow => 'Closed';
+
+  @override
+  String get servicesDirections => 'Directions';
+
+  @override
+  String get servicesCall => 'Call';
+
+  @override
+  String servicesCallWithNumber(String number) {
+    return 'Call · $number';
+  }
+
+  @override
+  String get servicesPharmacyPhoneNote =>
+      'Prices and ordering are with the pharmacy by phone';
+
+  @override
+  String get servicesMapNote =>
+      'The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.';
 
   @override
   String get allServices => 'Alle Dienstleistungen';

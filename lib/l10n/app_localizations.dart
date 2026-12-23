@@ -402,6 +402,24 @@ abstract class AppLocalizations {
   /// **'Could not update delivery terms'**
   String get merchantDeliveryPolicyFailed;
 
+  /// Reason and next step when one open checkout group blocks a fulfillment change.
+  ///
+  /// In en, this message translates to:
+  /// **'This store is in an open checkout group. Other stores in it: {otherStoreCount}. Wait for the group to finish before changing this store\'s fulfillment type, or contact support if it stays open.'**
+  String merchantDeliveryPolicyOpenGroup(int otherStoreCount);
+
+  /// States that other stores are involved in at least one open group; group count is not an other-store total.
+  ///
+  /// In en, this message translates to:
+  /// **'This store is in {groupCount} open checkout groups, and other stores are involved. Wait for them to finish before changing this store\'s fulfillment type, or contact support if they remain open.'**
+  String merchantDeliveryPolicyOpenGroupsWithOthers(int groupCount);
+
+  /// Used when all blocked groups contain only this store.
+  ///
+  /// In en, this message translates to:
+  /// **'This store is in {groupCount} open checkout groups, all containing only this store. Wait for them to finish before changing this store\'s fulfillment type, or contact support if they remain open.'**
+  String merchantDeliveryPolicyOpenGroupsOwnStore(int groupCount);
+
   /// No description provided for @merchantDeliveryPolicyRange.
   ///
   /// In en, this message translates to:
@@ -7385,6 +7403,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Services'**
   String get servicesSection;
+
+  /// No description provided for @servicesDirectorySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Services that make your day easier'**
+  String get servicesDirectorySubtitle;
+
+  /// No description provided for @servicesDirectorySearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search for a service...'**
+  String get servicesDirectorySearchHint;
+
+  /// No description provided for @servicesOpenNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Open now'**
+  String get servicesOpenNow;
+
+  /// No description provided for @servicesClosedNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed'**
+  String get servicesClosedNow;
+
+  /// No description provided for @servicesDirections.
+  ///
+  /// In en, this message translates to:
+  /// **'Directions'**
+  String get servicesDirections;
+
+  /// No description provided for @servicesCall.
+  ///
+  /// In en, this message translates to:
+  /// **'Call'**
+  String get servicesCall;
+
+  /// No description provided for @servicesCallWithNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Call · {number}'**
+  String servicesCallWithNumber(String number);
+
+  /// No description provided for @servicesPharmacyPhoneNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Prices and ordering are with the pharmacy by phone'**
+  String get servicesPharmacyPhoneNote;
+
+  /// No description provided for @servicesMapNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.'**
+  String get servicesMapNote;
 
   /// No description provided for @allServices.
   ///

@@ -163,6 +163,21 @@ class AppLocalizationsPl extends AppLocalizations {
       'Nie można zaktualizować warunków dostawy';
 
   @override
+  String merchantDeliveryPolicyOpenGroup(int otherStoreCount) {
+    return 'Ten sklep należy do otwartej grupy realizacji zamówienia. Inne sklepy w grupie: $otherStoreCount. Poczekaj na jej zakończenie przed zmianą typu dostawy albo skontaktuj się z pomocą, jeśli nadal jest otwarta.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsWithOthers(int groupCount) {
+    return 'Ten sklep jest w $groupCount otwartych grupach realizacji zamówienia i uczestniczą w nich inne sklepy. Poczekaj na ich zakończenie przed zmianą typu dostawy albo skontaktuj się z pomocą, jeśli nadal są otwarte.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsOwnStore(int groupCount) {
+    return 'Ten sklep jest w $groupCount otwartych grupach realizacji zamówienia, które obejmują tylko ten sklep. Poczekaj na ich zakończenie przed zmianą typu dostawy albo skontaktuj się z pomocą, jeśli nadal są otwarte.';
+  }
+
+  @override
   String merchantDeliveryPolicyRange(String min, String max) {
     return 'Wpisz $min do $max';
   }
@@ -3865,6 +3880,37 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get servicesSection => 'Usługi';
+
+  @override
+  String get servicesDirectorySubtitle => 'Services that make your day easier';
+
+  @override
+  String get servicesDirectorySearchHint => 'Search for a service...';
+
+  @override
+  String get servicesOpenNow => 'Open now';
+
+  @override
+  String get servicesClosedNow => 'Closed';
+
+  @override
+  String get servicesDirections => 'Directions';
+
+  @override
+  String get servicesCall => 'Call';
+
+  @override
+  String servicesCallWithNumber(String number) {
+    return 'Call · $number';
+  }
+
+  @override
+  String get servicesPharmacyPhoneNote =>
+      'Prices and ordering are with the pharmacy by phone';
+
+  @override
+  String get servicesMapNote =>
+      'The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.';
 
   @override
   String get allServices => 'Wszystkie usługi';

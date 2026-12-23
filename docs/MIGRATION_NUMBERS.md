@@ -1,11 +1,97 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
+Version v256. Cut 2026-12-23 04:52 EET by the keeper. Supersedes v255; **v255 is not to be shipped**.
+**The split is 118 numbers on master and 197 only on refs**, one more than v255, and the new one is 1418:
+`pr/2106` carries `1418_wallet_lock_takes_the_account_row.sql`. The PR was closed unmerged and the v6 patch is
+held rather than pushed, so the row says withdrawn - the number is spent all the same, and the ref is what makes
+it a claim the file has to record.
+**1176's row states what section 4 records.** It said "claim stands" at a number section 4 vacates, which is a
+row that states no resolution; it now says vacated on master and renumbered to 1190, and names the two scratch
+refs that still carry `1176_pos_stock_consume_named_batch.sql`.
+**Section 5's 1267 entry named a ref that does not carry the file.** It said the file holds on
+`pr/1424, fix/1267-insurance-switch-missing-row`; the file is on `pr/1424`, and
+`fix/1267-insurance-switch-missing-row` carries `1271_insurance_switch_missing_row.sql` instead. The entry names
+`pr/1424` now, and the drift is recorded here rather than repaired quietly: the two rows themselves are right,
+because the files are on the mirrors, and correcting them to what a runner without the mirrors can see would
+have written three false rows to make a checker happy.
+**The two findings this cut clears were found by the checker the cut was written to satisfy.** 1176's state and
+the missing 1418 row were reported by the checker arriving behind this file, not by anyone reading it. A ledger
+that goes red when its check arrives is the ordinary cost of building the check afterwards, and it is worth
+saying so: neither finding means the checker is wrong, and both were true of v255.
+**The checker is held outside this repository at this cut**, and it lands in the tree at `tool/check_ledger.py`
+with #2112. The sentence that used to carry only the first half now says both, so it is true before that merge
+and after it.
+Nothing else in this cut moves, and no figure below is restated here: the sections carry their own numbers and
+the checker derives them.
+
+Version v255. Cut 2026-12-23 03:40 EET by the keeper. Supersedes v254; **v254 is not to be shipped**.
+**The split is 118 numbers on master and 196 only on refs**, because 1419 landed. It came in with #2107 at `92b077b43`, after
+v254 was cut the previous afternoon, and the checker named the consequence in one pass: section 1 short by one,
+THE LINE's list short by one, the file count short by one - the same three lines the cut before it was made for.
+**Three rows are new claims, and two of them arrived within twenty minutes of each other.** 1416 on
+`db/1416-pharmacies-public-comment-attribution`, 1417 on `db/1417-orders-debt-block` and 1420 on
+`db/1420-merchants-read-closed`. 1419 was also claimed on a branch, `db/1419-money-truncate-and-pos-guard`, before
+it landed - which is the reason this file is read against the refs and not only against the tree: the collision
+checker's `--next-free` answers about the tree it is given and called 1420 free while a branch already carried it.
+**1421 was claimed later the same night and is burned, and it has no row here.** It was a re-sweep meant to
+close a gap in 1419's own sweep: 1419 revoked a PUBLIC grant without logging it, so its rollback had nothing to
+restore it from. The re-sweep could not close it, and that is structural rather than a defect in it: 1421
+refused to apply unless 1419's log table exists, so 1419 had already taken the grant unlogged before 1421 ran,
+and its own NOTICE on the run said "revoked TRUNCATE on 0 (table, grantee) pairs". A number after 1419 cannot
+fix what 1419 does; the fix is an in-place edit to 1419. A number no ref carries a file at any more is not a section 2 claim, so
+1421 is recorded here and not in the table - a burned number is prose, not a claim. It stays burned: a retired claim does not free a number, and the next free is 1422.
+**The command under THE LINE was corrected in its own commit, after the recount**: it compared the stem as text and printed 424a among the numbers above the mark. The count was right before the correction and is unchanged by it, which is why the two are separate commits.
+**Nothing unrelated is tidied in this cut.** The nineteen section 2 and section 5 shape lines - thirteen
+SECTION2_UNBACKED from 1193 to 1205, and the 1267/1271/1279 pairs in both directions - are recorded as found
+rather than repaired here. The thirteen pass over in this run because each names its own file under the
+successor number and the checker now requires exactly that; the six that remain are the 1267/1271/1279 pairs,
+which print as unverifiable from this tree rather than as findings. A cut that silently repairs nineteen unrelated lines is a cut nobody can review,
+and it would hide which of that night's findings were real. If any of them is a defect rather than a shape
+complaint, it is its own item and it is named separately.
+**The keeper's ledger checker was run at this cut, against `92b077b43` with `--version 255`, and said so**: every
+count it derives is ok - the landed table against its own rows and against the tree, the version block's
+split, the claimed table's heading, THE LINE, PARITY and the population pass - and the run exits zero. The exit
+code is zero for one reason worth stating: the six 1267/1271/1279 items print as unverifiable from this tree
+rather than as findings, because no checkout fetches the `refs/pull/` mirrors, so they are recorded above as
+found and not repaired, and nothing else in the file fails. A cut that reported a clean exit without saying
+which six it could not see would be reporting something untrue about the file. The checker is the keeper's and is held outside this repository:
+it is not a path in the tree, so a reader cannot run it, and it is not named as one. The two figures that
+carry the most weight are re-derived with the command under THE LINE and the one in section 10, both of
+which print what they counted.
+
+**A reader re-deriving the grant counts will get a different answer unless they read this line.** Six of the
+445 `GRANT TRUNCATE` statements in `000_baseline.sql` are not table grants at all: they sit inside `ALTER DEFAULT
+PRIVILEGES` (lines 25361-25362, and 25405-25408 inside `DO` blocks), and their subject is the word TABLES, not a
+table. A parse that treats every `GRANT ... TRUNCATE ... TO` as a table grant reads TABLES as a table name and
+reports 127 distinct tables where there are 126, and 96 client-granted where there are 95. Excluding default-ACL
+rows gives 126 tables, 95 of them granting TRUNCATE to anon or authenticated and the other 31 to postgres or
+service_role only.
+
+Version v254. Cut 2026-12-22 15:20 EET by the keeper. Supersedes v253; **v253 is not to be shipped**.
+Five rows change and no number is re-allocated. **One is a new claim**: 1415, on
+`db/1415-merchants-fulfillment-third-door`, which the checker named as SECTION2_MISSING against v253 - a migration
+on a pushed branch with no row, which is exactly the state this file exists to make impossible. It is the first
+row above the mark since 1414 and it moves the split to 117 on master and 193 on refs.
+
+**The other four are corrections, and the first three are this file contradicting itself on the page.** 1267, 1271
+and 1279 each had a section 2 row saying a file's "claim stands" while section 5 of the same document recorded the
+other file as HOLDS. Section 5 was right and section 2 was stale: the collisions are live, the files are in the
+tree, and section 2 now carries both sides and points at section 5's ruling. A checker reported them as "recorded
+but not present" because one side of each pair sits only on a `refs/remotes/origin/pr/` mirror, which its
+enumeration does not read - so it was wrong about the reason and right that something was wrong.
+
+**The fourth is a reason that was false, and it was written here.** 1312 was retired at v253 with "no cited ref
+carries the file, and none ever did; the claim was never backed". The second half is untrue: `011865774` added
+`1312_admin_promote_named_arguments.sql` on `security/1303-admin-region-scope-and-promotion`, and `6aa837ae3`
+withdrew it because its pre-image pinned a body that 534 renamed away. The row stays retired - no tip carries the
+file - and its reason now says what happened instead of what was assumed.
+
 Version v253. Cut 2026-12-22 14:00 EET by the keeper. Supersedes v252; **v252 is not to be shipped**.
 Two corrections, and the first is a defect in this file rather than in a number. **This block had gone stale**: it
 still read "Version v245" and "115 numbers on master and 179 only on refs" four cuts after v245, while the sections
 below had moved on and a paragraph eight lines under it named 1410 and 1414 above the mark. The block is the first
 thing a lane reads before it picks a number, so it is written at every cut from now on rather than at the cuts that
-remembered. **The split is 117 numbers on master and 192 only on refs**, and "191 of the 192" is the pair for the
+remembered. **The split is 117 numbers on master and 193 only on refs**, and "191 of the 193" is the pair for the
 claims at or below the high-water. Section 1 and section 2 both name the commands that derive their counts, because
 a split between "on master" and "only on refs" is a query about the tree at a moment, not a fact a document holds.
 
@@ -99,7 +185,7 @@ a patch sitting in a lane's /downloads is invisible to every scan of this reposi
 
 ## THE LINE, ON ONE LINE
 
-**6 migrations in the tree above production's high-water of 1406: 1407, 1408, 1410, 1411, 1412 and 1413.** Measured at `fb95088cac4cd1a4c0866e7d9d057b7d2dc06a72`; the tree's highest number is 1413. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]+' | awk -F_ '$1>1406 {print $1}' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]+' | awk -F_ '{print $1}' | sort -n | tail -1`` prints the top.
+**7 migrations in the tree above production's high-water of 1406: 1407, 1408, 1410, 1411, 1412, 1413 and 1419.** Measured at `92b077b43`; the tree's highest number is 1419. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); if (n + 0 > 1406) print n }' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); print n + 0 }' | sort -n | tail -1`` prints the top. Both commands compare the digits before the underscore as a number, not the stem as text: a stem that carries letters IS its digits, so `424a_hardening_acl_and_helpers.sql` is 424, which is below the mark and is excluded by its number rather than by sort order. The earlier form compared `$1` as a string and printed `424a` among the numbers above the mark, a figure the sentence never meant; corrected in its own commit, with the count unchanged.
 
 Both halves, with their sources. The 1406 is production's own registry high-water - 721 rows - read in the 09:00
 session of 2026-12-22 (config-h lease, `max(substring(version::text from '^[0-9]+')::bigint)`, never
@@ -109,22 +195,22 @@ measured at a named head rather than inherited, and the commands above are what 
 The production half - the high-water of 1406 over 721 rows - is a read, not a derivation, and it is dated where
 it is quoted: the 2026-12-22 09:53 EET session, read-only on `bttnlkmwhorjamzemwda`.
 
-The consequence belongs on this line rather than in a footnote. **191 of the 192 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **191 of the 197 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1406**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1406 or it
-never runs there. Only 1414 sits above the mark today as a claim, and 1409 is claimed by nobody.
+never runs there. 1414, 1415, 1416, 1417, 1418 and 1420 sit above the mark today as claims, and 1409 is claimed by nobody.
 
 ## Parity, second half
 
-**192** numbers at or above 1002 exist only on pushed refs and never on master. **1** of them is above
-production's high-water of 1406 - 1414 - and the remaining **191** are at or below it, which is the consequence
+**197** numbers at or above 1002 exist only on pushed refs and never on master. **6** of them are above
+production's high-water of 1406 - 1414, 1415, 1416, 1417, 1418 and 1420 - and the remaining **191** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
 pushed, is invisible here. So is a patch in a lane's /downloads.
 
-## 1. LANDED on master (117 numbers at or above 1002)
+## 1. LANDED on master (118 numbers at or above 1002)
 
 **The count is derived, not remembered.** The tree's distinct numbers at or above 1002 are printed by
 `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | awk '$1>=1002' | sort -n -u | wc -l`
@@ -251,8 +337,9 @@ them.
 | 1369 | 1369_label_ar_normalise_dedupe_constrain.sql | LANDED |
 | 1410 | 1410_revoke_postgres_sequence_defaults.sql | LANDED |
 | 1413 | 1413_finalize_driver_earnings_revoke.sql | LANDED |
+| 1419 | 1419_money_table_truncate_and_pos_ledger_client_writes.sql | LANDED |
 
-## 2. CLAIMED on pushed refs, not on master (192 numbers)
+## 2. CLAIMED on pushed refs, not on master (197 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
 master's tree: `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
@@ -365,7 +452,7 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1163 | 1163_refusal_compensation.sql | w912-refusal-debt-and-reversal | claim stands |
 | 1172 | 1172_merchant_refund_refusal_reports_failure.sql | fix/1172-merchant-refund-refusal | claim stands |
 | 1173 | 1173_merchant_receipts_waived_is_not_held.sql | fix/1173-merchant-receipts-waived | claim stands |
-| 1176 | 1176_cashier_refusal_clearing.sql<br>1176_pos_stock_consume_named_batch.sql | rules/section-0-thirteen-rows<br>scratch/red-1131-grants-in-place<br>scratch/red-1140-via-1179 | claim stands |
+| 1176 | 1176_cashier_refusal_clearing.sql<br>1176_pos_stock_consume_named_batch.sql | rules/section-0-thirteen-rows<br>scratch/red-1131-grants-in-place<br>scratch/red-1140-via-1179 | vacated on master, renumbered to 1190 (section 4); these two refs still carry 1176_pos_stock_consume_named_batch.sql |
 | 1177 | 1177_pos_stock_unbatched_sale.sql | scratch/red-1131-grants-in-place<br>scratch/red-1140-via-1179 | claim stands |
 | 1179 | 1179_pos_stock_dead_raise_scratch.sql | scratch/red-1140-via-1179 | claim stands |
 | 1181 | 1181_verification_reversal_reason.sql | admin/1233-admin-payout-usage | claim stands |
@@ -402,18 +489,18 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1259 | 1259_cashier_keys_default_qualified.sql | ci/1259-cashier-keys-default | claim stands |
 | 1261 | 1261_anon_admin_users_driver_obligations_shut.sql | ci/1261-anon-revoke | claim stands |
 | 1263 | 1263_default_acl_client_writes_postcheck.sql | ci/1263-default-acl-postcheck | claim stands |
-| 1267 | 1267_remittance_scan_lock_order.sql | wlock-remittance-scan-lock-order | claim stands |
+| 1267 | 1267_remittance_scan_lock_order.sql<br>1267_insurance_switch_missing_row.sql | wlock-remittance-scan-lock-order<br>pr/807<br>pr/1424<br>fix/1267-insurance-switch-missing-row | HOLDS - 1267_insurance_switch_missing_row.sql (section 5) |
 | 1268 | 1268_checkout_expected_total.sql | fix/1054-checkout-expected-total | claim stands |
 | 1269 | 1269_r2_image_gate_cdn_origin.sql | feature/r2-public-images<br>feature/r2-public-images-rebased | claim stands |
 | 1270 | 1270_default_privileges_stop_granting_client_writes.sql | ci/1270-default-privileges | claim stands |
-| 1271 | 1271_insurance_switch_missing_row.sql | fix/1267-insurance-switch-missing-row | claim stands |
+| 1271 | 1271_insurance_switch_missing_row.sql<br>1271_zero_amount_hold_release.sql | fix/1267-insurance-switch-missing-row<br>pr/1423<br>pr/1424 | HOLDS - 1271_zero_amount_hold_release.sql (section 5) |
 | 1272 | 1272_obligation_cause_and_refund_outcome.sql | fix/1272-obligation-cause | claim stands |
 | 1274 | 1274_arrival_penalty_and_door_refusal.sql | cashier/returns-window-till<br>fix/1274-arrival-penalty-and-door-refusal | claim stands |
 | 1275 | 1275_admin_upsert_product_nullable_stock.sql<br>1275_merchant_penalty_collection_and_refusal_earning_type.sql | cashier/returns-window-till<br>feature/admin-upsert-nullable-stock-1275 | HOLDS - 1275_admin_upsert_product_nullable_stock.sql |
 | 1276 | 1276_default_acl_anon_write_assert.sql | fix/1276-default-acl-assert | claim stands |
 | 1277 | 1277_drop_msr_4arg_wrapper.sql | fix/1277-drop-msr-4arg-wrapper | claim stands |
 | 1278 | 1278_pos_stock_admin_region_scope.sql | fix/1278-pos-stock-admin-region-scope<br>fix/1279-pos-stock-remaining-admin-doors<br>fix/1281-pos-customer-set-active<br>fix/1282-customer-inactive-sale-refusal | claim stands |
-| 1279 | 1279_pos_stock_remaining_admin_doors.sql | fix/1279-pos-stock-remaining-admin-doors<br>fix/1281-pos-customer-set-active<br>fix/1282-customer-inactive-sale-refusal | claim stands |
+| 1279 | 1279_pos_stock_remaining_admin_doors.sql<br>1279_refusal_reason_code_and_merchant_charge.sql | fix/1279-pos-stock-remaining-admin-doors<br>fix/1281-pos-customer-set-active<br>fix/1282-customer-inactive-sale-refusal<br>pr/1462<br>pr/1469<br>pr/1472<br>pr/1464 | FLAGGED - exact tie, ruled 2026-12-22 09:26, neither side renumbers (section 5) |
 | 1280 | 1280_refusal_reason_code_and_merchant_charge.sql | check/substitution-patches-carried | claim stands |
 | 1281 | 1281_pos_customer_set_active.sql | fix/1281-pos-customer-set-active<br>fix/1282-customer-inactive-sale-refusal | claim stands |
 | 1283 | 1283_pos_purge_clears_pos_sale_commissions.sql | fix/1283-pos-purge-clears-pos-sale-commissions | claim stands |
@@ -456,6 +543,11 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1362 | 1362_new_product_starts_untracked.sql | 1362-new-product-untracked | claim stands |
 | 1370 | 1370_order_refund_credited_counts_remainders.sql | lane/1345-pay-delivery-debt-recut<br>money/1351-chain-proof-r2<br>money/1370-refund-credited-remainder | claim stands |
 | 1414 | 1414_admin_region_scope_and_promotion.sql | pr/1655<br>security/1303-admin-region-scope-and-promotion | claim stands |
+| 1415 | 1415_merchants_fulfillment_change_cannot_strand.sql | db/1415-merchants-fulfillment-third-door | claim stands |
+| 1416 | 1416_pharmacies_public_comment_attribution.sql | db/1416-pharmacies-public-comment-attribution | claim stands |
+| 1417 | 1417_orders_debt_block_takes_the_users_row.sql | db/1417-orders-debt-block | claim stands |
+| 1418 | 1418_wallet_lock_takes_the_account_row.sql | pr/2106 | withdrawn - the PR was closed unmerged; the v6 patch is held, not pushed |
+| 1420 | 1420_merchants_table_read_closed_and_three_helper_revokes.sql | db/1420-merchants-read-closed | claim stands |
 
 ## 3. ALLOCATED, no file on any ref (1)
 
@@ -472,6 +564,11 @@ derivable from the tree, and this section is the record that it was asked for.**
 
 | # | lane | allocated | subject | state |
 |---|---|---|---|---|
+| 1422 | DB keeper | 2026-12-23 10:05 EET | `1422_is_admin_execute_revoked_again.sql` - restores 880's revoke of authenticated EXECUTE on `public.is_admin(uuid)`, plus `supabase/tests/1422_acl_drift_880.sql` as the drift detector | held patch, commit `52c8669d3`, not pushed |
+
+**1422 is the next free number as of this amendment, and 1423 is the one after it.** Nothing on any ref
+carries either; the row above is the claim, and it was taken from this section rather than from the tree,
+which is the rule this section exists to enforce.
 
 **1408 graduated at 2026-12-19 22:12** - the money chain lane pushed
 `1408_fulfillment_change_cannot_strand_a_basket.sql` on `db/fulfillment-change-guard` - and **1369 graduated at
@@ -564,7 +661,7 @@ new number from the keeper above 1411 when its lane asks - no number is handed o
   - **RULED BY MAIN 21:52: the tie rule stands where it landed.** He is not reopening a number on a
     coin-flip, and each of these has a file behind it on the ref it was given to.
 
-**1267** - HOLDS: `1267_insurance_switch_missing_row.sql` on `pr/1424, fix/1267-insurance-switch-missing-row` (4 commits ahead of master, the closest of the two refs carrying it).
+**1267** - HOLDS: `1267_insurance_switch_missing_row.sql` on `pr/1424`. The entry used to name `fix/1267-insurance-switch-missing-row` as a second carrier; that branch carries `1271_insurance_switch_missing_row.sql`, a different file at a different number, and the name is dropped rather than left to mislead.
   - RENUMBERS or dies: `1267_remittance_scan_lock_order.sql` on `pr/807, wlock-remittance-scan-lock-order` - 37 commits ahead, and pushed an hour before the other file.
 
 **1271** - HOLDS: `1271_zero_amount_hold_release.sql` on `pr/1424` (4 commits ahead of master).
@@ -720,7 +817,7 @@ not carried from the cut that first printed it.
 
 | lane family | numbers at or below 1406 | highest it holds |
 |---|---|---|
-| `fix` | 58 | 1349 |
+| `fix` | 59 | 1349 |
 | `lane` | 27 | 1370 |
 | `chore` | 18 | 1075 |
 | `scratch` | 12 | 1179 |
@@ -753,10 +850,10 @@ not carried from the cut that first printed it.
 | `w886-obligation-cash-base` | 1 | 1088 |
 | `wlock-remittance-scan-lock-order` | 1 | 1267 |
 
-**Total: 191 distinct numbers across 32 lane families - 204 lane-number pairs**, because a number claimed by more
+**Total: 191 distinct numbers across 32 lane families - 205 lane-number pairs**, because a number claimed by more
 than one family is counted once under each - every one of them at or below 1406. **A further 13 numbers are
 claimed only on `pr/` refs** (1193, 1194, 1195, 1196, 1197, 1198, 1199, 1200, 1201, 1202, 1203, 1204, 1205): they are real claims and they are in the total, but no lane is behind them, so
-they appear here rather than in a family. The claim above the mark is 1414. v239 printed a distinct total and left
+they appear here rather than in a family. The claims above the mark are 1414 and 1415. v239 printed a distinct total and left
 the family column to be added up; they are two different questions and both are printed here. This table said 180
 across 32 families and 206 pairs for several cuts after section 2 had moved past it, and named 1410 as the only
 claim above the mark when there were two - the checker found all three on its first run, which is the argument for
@@ -773,7 +870,7 @@ deleted silently.
 
 | # | file | ref it was claimed on | retired | why | returns if |
 |---|---|---|---|---|---|
-| 1312 | 1312_admin_promote_named_arguments.sql | security/1303-admin-region-scope-and-promotion | 2026-12-22 | no cited ref carries the file, and none ever did; the claim was never backed | whoever produces the file puts the row back in section 2 with the ref that carries it |
+| 1312 | 1312_admin_promote_named_arguments.sql | security/1303-admin-region-scope-and-promotion | 2026-12-22 | added in 011865774 on this ref, withdrawn in 6aa837ae3 because its pre-image pinned a body 534 renamed away; no tip carries it | whoever produces the file puts the row back in section 2 with the ref that carries it |
 | 55 | the below-mark unrecorded count, no file | none - a figure, not a claim on a number | 2026-12-22 | measured at high-water 877 against the 2026-12-07 tree; that tree is gone and the figure is not adjudicable retroactively | a future measurement of the same quantity, stated with its date, high-water and ref. Section 10 carries today's: 37 tree files at or below 1406 with no registry row |
 | 56 | the below-mark unrecorded count, no file | none - a figure, not a claim on a number | 2026-12-22 | the second of the two remembered figures, retired for the same reason as 55 | as above |
 
@@ -784,10 +881,10 @@ numbered 1312 without main's word.
 ## 10. BELOW-MARK NUMBERS WITH NO REGISTRY ROW - the object-presence pass (40 numbers)
 
 The question 55 and 56 argued about, answered by measurement rather than by choosing between two remembered
-figures. Measured on 2026-12-22 against origin/master `fb95088cac4cd1a4c0866e7d9d057b7d2dc06a72` (tree top 1412, production high-water 1406).
+figures. Measured on 2026-12-23 against origin/master `92b077b43` (tree top 1419, production high-water 1406); the counts at or below the mark are unchanged by 1419 landing above it.
 
 **THE POPULATION, STATED, because v242 stated it twice and called both of them 542.** At that head
-`supabase/migrations` holds **550** `.sql` files. **544** of them carry a number at or below 1406 across **543**
+`supabase/migrations` holds **551** `.sql` files. **544** of them carry a number at or below 1406 across **543**
 distinct numbers - the extra file is 424, which has two, `424a_hardening_acl_and_helpers.sql` and
 `424b_prod_backports.sql`. Excluding `000_baseline.sql`, which carries number 000 and is the baseline rather than a
 migration, that is **543 files over 542 distinct numbers**, and that is the population every count below uses.
@@ -797,9 +894,21 @@ these figures needs the sentence that says which set it is over.
 
 **THE POPULATION.** The 43 numbers a 2026-12-06 production read found as repo files in 700-917 with no registry
 row: 721, 788, 790, 791, 794, 796, 797, 798, 803, 830, 835, 837, 840, 851, 854, 855, 856, 858, 860, 861, 863,
-864, 865, 872, 873, 874, 875, 876, 879, 880, 885, 887, 892, 894, 896, 898, 900, 903, 905, 907, 909, 910, 917.
+864, 865, 872, 873, 874, 875, 876, 879, 880 (applied 2026-12-07 15:55Z - see below), 885, 887, 892, 894, 896, 898, 900, 903, 905, 907, 909, 910, 917.
 Three of them are already accounted for by content and are not in this table: 875 is an explicit renumber to 878,
 and 837 and 856 are carry-forwards to 881 and 984. That leaves the 40 below.
+
+**A ROW THAT CITES THE DATABASE CARRIES THE DATE IT WAS READ, AND 880 IS THE REASON.** The list above is a
+snapshot of 2026-12-06, not a statement about today, and 880 is the row that proves the difference: it appears
+there as a repo file with no registry row, and it applied to production on **2026-12-07 at 15:55Z, once**, which
+its own prestate table's `captured_at` carries - `apply_id` is a uuid identifying the apply cycle, not a
+time. On 2026-12-23 a reader took the line at face value,
+concluded 880 was not in effect on that database, and built a correct-looking explanation on top of it before
+the row was checked against the registry. The line is dated, not wrong, and it stays in the list - deleting it
+from a dated snapshot would make the snapshot lie about itself. What changes is the rule: a row here that states
+something read from the database says **when** it was read, and a row whose subject has since changed says so
+inline as 880 now does. No other row in this file was re-read to write this note, and this note is an amendment
+to v256 rather than a re-cut: it adds a date and a marker, and it re-derives nothing.
 
 **THE METHOD.** pglast over every migration file at or below the high-water, extracting created objects as keys -
 function with its input argument types, table, view, policy, trigger, index, constraint, type, sequence - plus a

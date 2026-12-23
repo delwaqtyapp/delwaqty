@@ -163,6 +163,21 @@ class AppLocalizationsIt extends AppLocalizations {
       'Non è possibile aggiornare i termini di consegna';
 
   @override
+  String merchantDeliveryPolicyOpenGroup(int otherStoreCount) {
+    return 'Questo negozio fa parte di un gruppo di checkout aperto. Altri negozi nel gruppo: $otherStoreCount. Attendi che il checkout termini prima di cambiare il tipo di evasione, oppure contatta l\'assistenza se resta aperto.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsWithOthers(int groupCount) {
+    return 'Questo negozio fa parte di $groupCount gruppi di checkout aperti, con altri negozi coinvolti. Attendi che terminino prima di cambiare il tipo di evasione, oppure contatta l\'assistenza se restano aperti.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsOwnStore(int groupCount) {
+    return 'Questo negozio fa parte di $groupCount gruppi di checkout aperti, tutti relativi solo a questo negozio. Attendi che terminino prima di cambiare il tipo di evasione, oppure contatta l\'assistenza se restano aperti.';
+  }
+
+  @override
   String merchantDeliveryPolicyRange(String min, String max) {
     return 'Inserisci $min a $max';
   }
@@ -3877,6 +3892,37 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get servicesSection => 'Servizi';
+
+  @override
+  String get servicesDirectorySubtitle => 'Services that make your day easier';
+
+  @override
+  String get servicesDirectorySearchHint => 'Search for a service...';
+
+  @override
+  String get servicesOpenNow => 'Open now';
+
+  @override
+  String get servicesClosedNow => 'Closed';
+
+  @override
+  String get servicesDirections => 'Directions';
+
+  @override
+  String get servicesCall => 'Call';
+
+  @override
+  String servicesCallWithNumber(String number) {
+    return 'Call · $number';
+  }
+
+  @override
+  String get servicesPharmacyPhoneNote =>
+      'Prices and ordering are with the pharmacy by phone';
+
+  @override
+  String get servicesMapNote =>
+      'The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.';
 
   @override
   String get allServices => 'Tutti i servizi';

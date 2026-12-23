@@ -582,7 +582,7 @@ class AuthGradientButton extends StatelessWidget {
   }
 }
 
-/// Teal underlined link text used for "forgot password", "create account".
+/// Bold teal link text used for "forgot password" and "create account".
 class AuthLink extends StatelessWidget {
   const AuthLink(this.text, {super.key, required this.onTap, this.size = 16});
 
@@ -603,8 +603,12 @@ class AuthLink extends StatelessWidget {
             fontSize: size,
             fontWeight: FontWeight.w800,
             color: AuthTone.of(context).link,
-            decoration: TextDecoration.underline,
-            decorationColor: AuthTone.of(context).link,
+            // No underline. Flutter draws it from the font metrics and has
+            // no offset, so on wrapped Arabic at 2x the rule crosses the
+            // glyphs and reads as a strikethrough - worse than no line at all.
+            // The link is distinguished by weight and colour instead; a drawn
+            // rule that clears the descenders is a widget change, tracked
+            // separately.
           ),
         ),
       ),

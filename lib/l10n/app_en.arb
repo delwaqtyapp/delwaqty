@@ -56,6 +56,12 @@
   "merchantDeliveryPolicyTitle": "Delivery terms",
   "merchantDeliveryPolicySaved": "Delivery terms updated",
   "merchantDeliveryPolicyFailed": "Could not update delivery terms",
+  "merchantDeliveryPolicyOpenGroup": "This store is in an open checkout group. Other stores in it: {otherStoreCount}. Wait for the group to finish before changing this store's fulfillment type, or contact support if it stays open.",
+  "@merchantDeliveryPolicyOpenGroup": {"description": "Reason and next step when one open checkout group blocks a fulfillment change.", "placeholders": {"otherStoreCount": {"type": "int"}}},
+  "merchantDeliveryPolicyOpenGroupsWithOthers": "This store is in {groupCount} open checkout groups, and other stores are involved. Wait for them to finish before changing this store's fulfillment type, or contact support if they remain open.",
+  "@merchantDeliveryPolicyOpenGroupsWithOthers": {"description": "States that other stores are involved in at least one open group; group count is not an other-store total.", "placeholders": {"groupCount": {"type": "int"}}},
+  "merchantDeliveryPolicyOpenGroupsOwnStore": "This store is in {groupCount} open checkout groups, all containing only this store. Wait for them to finish before changing this store's fulfillment type, or contact support if they remain open.",
+  "@merchantDeliveryPolicyOpenGroupsOwnStore": {"description": "Used when all blocked groups contain only this store.", "placeholders": {"groupCount": {"type": "int"}}},
   "merchantDeliveryPolicyRange": "Enter {min} to {max}",
   "@merchantDeliveryPolicyRange": {"placeholders": {"min": {"type": "String"}, "max": {"type": "String"}}},
   "merchantDeliveryPolicyMinutes": "min",
@@ -1259,6 +1265,22 @@
   "trustedDevices": "Trusted Devices",
   "mainSection": "Main",
   "servicesSection": "Services",
+  "servicesDirectorySubtitle": "Services that make your day easier",
+  "servicesDirectorySearchHint": "Search for a service...",
+  "servicesOpenNow": "Open now",
+  "servicesClosedNow": "Closed",
+  "servicesDirections": "Directions",
+  "servicesCall": "Call",
+  "servicesCallWithNumber": "Call · {number}",
+  "@servicesCallWithNumber": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "servicesPharmacyPhoneNote": "Prices and ordering are with the pharmacy by phone",
+  "servicesMapNote": "The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.",
   "allServices": "All Services",
   "providerServices": "Services you provide",
   "providerServicesHint": "Select one or more — your services will be shown to customers",

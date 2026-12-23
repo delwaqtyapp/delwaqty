@@ -5,6 +5,7 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/features/admin/data/admin_role_assignment.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -502,28 +503,16 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
 
       try {
         final client = Supabase.instance.client;
-        await client.rpc(
-          'assign_admin_role',
-          params: {'p_email': identifier, 'p_role': result['role']},
+        // 1414: the region is part of the promotion, not a second call after
+        // it. The dialog already collected it, and the create branch now
+        // refuses without one - so assigning it afterwards left an admin who
+        // was never created and a region call with nothing to attach to.
+        await assignAdminRole(
+          client,
+          email: identifier,
+          role: result['role'] as String,
+          regionId: result['region_id'] as String?,
         );
-
-        final regionId = result['region_id'] as String?;
-        final regionName = result['region_name'] as String?;
-        if (regionId != null && regionId.isNotEmpty) {
-          try {
-            await client.rpc(
-              'admin_assign_region_by_id',
-              params: {'p_email': identifier, 'p_region_id': regionId},
-            );
-          } on PostgrestException {
-            if (regionName != null && regionName.isNotEmpty) {
-              await client.rpc(
-                'assign_admin_region',
-                params: {'p_email': identifier, 'p_region': regionName},
-              );
-            }
-          }
-        }
 
         if (mounted) {
           ScaffoldMessenger.of(context)
@@ -592,9 +581,11 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
       if (newRole == null) return;
       try {
         final client = Supabase.instance.client;
-        await client.rpc(
-          'assign_admin_role',
-          params: {'p_email': email, 'p_role': newRole},
+        await assignAdminRole(
+          client,
+          email: email,
+          role: newRole,
+          regionId: admin['region_id'] as String?,
         );
         if (mounted) {
           ScaffoldMessenger.of(context)

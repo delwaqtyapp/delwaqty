@@ -161,6 +161,21 @@ class AppLocalizationsAr extends AppLocalizations {
   String get merchantDeliveryPolicyFailed => 'معرفناش نحدّث شروط التوصيل';
 
   @override
+  String merchantDeliveryPolicyOpenGroup(int otherStoreCount) {
+    return 'المتجر ده عنده عربة مفتوحة وقت تأكيد الطلب. عدد المتاجر الأخرى فيها: $otherStoreCount. استنى لما الطلب يخلص قبل ما تغيّر نوع التوصيل، أو تواصل مع الدعم لو العربة فضلت مفتوحة.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsWithOthers(int groupCount) {
+    return 'عدد العربات المفتوحة للمتجر ده وقت تأكيد الطلب هو $groupCount. متاجر أخرى مشاركة فيها. استنى لما الطلبات تخلص قبل ما تغيّر نوع التوصيل، أو تواصل مع الدعم لو فضلت مفتوحة.';
+  }
+
+  @override
+  String merchantDeliveryPolicyOpenGroupsOwnStore(int groupCount) {
+    return 'عدد العربات المفتوحة للمتجر ده وقت تأكيد الطلب هو $groupCount. كلها خاصة بالمتجر ده بس. استنى لما الطلبات تخلص قبل ما تغيّر نوع التوصيل، أو تواصل مع الدعم لو فضلت مفتوحة.';
+  }
+
+  @override
   String merchantDeliveryPolicyRange(String min, String max) {
     return 'من $min لـ $max';
   }
@@ -3824,6 +3839,37 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get servicesSection => 'الخدمات';
+
+  @override
+  String get servicesDirectorySubtitle => 'خدمات متنوعة لتسهيل يومك';
+
+  @override
+  String get servicesDirectorySearchHint => 'ابحث عن خدمة...';
+
+  @override
+  String get servicesOpenNow => 'مفتوح الآن';
+
+  @override
+  String get servicesClosedNow => 'مغلق الآن';
+
+  @override
+  String get servicesDirections => 'اتجاهات';
+
+  @override
+  String get servicesCall => 'اتصال';
+
+  @override
+  String servicesCallWithNumber(String number) {
+    return 'اتصال · $number';
+  }
+
+  @override
+  String get servicesPharmacyPhoneNote =>
+      'الأسعار والطلب مع الصيدلية بالتليفون';
+
+  @override
+  String get servicesMapNote =>
+      'الخريطة في كارت الصيدلية بس. الباقي دبوس وعنوان – أقل بيانات على تليفون ضعيف.';
 
   @override
   String get allServices => 'كل الخدمات';

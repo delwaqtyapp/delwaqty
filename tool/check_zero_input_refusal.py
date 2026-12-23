@@ -79,6 +79,7 @@ TABLE = {
     # copy that agrees with nothing: "no supabase/migrations/1412_..., so this check cannot
     # answer", exit 2.
     'tool/check_default_acl_query_copy.py': ['--root', '{root}'],
+    'tool/check_ledger.py': ['--root', '{root}'],
     'tool/check_test_source_assertions.py': ['--root', '{root}'],
     # This file is a checker too, and it gets the same question: pointed at a
     # tree with no checkers in it, it must refuse rather than report a clean run

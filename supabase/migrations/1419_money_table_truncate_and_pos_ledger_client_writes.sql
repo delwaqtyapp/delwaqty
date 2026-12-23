@@ -142,6 +142,8 @@ BEGIN
     LEFT JOIN pg_catalog.pg_namespace n ON n.oid = d.defaclnamespace
     CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a
    WHERE pg_catalog.pg_has_role(current_user, d.defaclrole, 'USAGE')
+     AND d.defaclobjtype = 'r'
+     AND a.privilege_type = 'TRUNCATE'
      AND (n.nspname = 'public' OR d.defaclnamespace = 0)
      AND (CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee) END)
          IN ('anon', 'authenticated', 'PUBLIC');
@@ -161,7 +163,6 @@ BEGIN
     INTO v_admin
     FROM public.client_granting_default_privileges() c
    WHERE c.object_type = 'table'
-     AND NOT c.is_global
      AND c.acl_owner = 'supabase_admin';
 
   IF v_admin IS NOT NULL THEN

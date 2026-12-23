@@ -5,7 +5,7 @@
 -- pg_get_functiondef would pass if the same string moved into a comment, which is the failure mode the
 -- 1418 fix already produced once tonight.
 
-SELECT plan(8);
+SELECT plan(9);
 
 SELECT is(
   (SELECT count(*)::int
@@ -55,7 +55,16 @@ UPDATE public.zz_1419_probe SET amount = 11 WHERE id = 1;
 SELECT is((SELECT amount FROM public.zz_1419_probe WHERE id = 1), 11::numeric,
   'the owner can still update a guarded row, so DEFINER RPCs and the backend are not refused');
 
+INSERT INTO public.users (id, email, role)
+VALUES ('14190000-0000-4000-8000-000000000001', 'zz1419@example.invalid', 'owner');
+
 SET ROLE authenticated;
+SELECT set_config('request.jwt.claims',
+                  json_build_object('sub', '14190000-0000-4000-8000-000000000001')::text, false);
+UPDATE public.zz_1419_probe SET amount = 13 WHERE id = 1;
+SELECT is((SELECT amount FROM public.zz_1419_probe WHERE id = 1), 13::numeric,
+  'an active admin can update a guarded row');
+SELECT set_config('request.jwt.claims', '', false);
 SELECT throws_ok('UPDATE public.zz_1419_probe SET amount = 12 WHERE id = 1', '42501', NULL,
   'a client session cannot update a guarded row');
 SELECT throws_ok('DELETE FROM public.zz_1419_probe WHERE id = 1', '42501', NULL,
@@ -63,5 +72,6 @@ SELECT throws_ok('DELETE FROM public.zz_1419_probe WHERE id = 1', '42501', NULL,
 RESET ROLE;
 
 DROP TABLE public.zz_1419_probe;
+DELETE FROM public.users WHERE id = '14190000-0000-4000-8000-000000000001';
 
 SELECT * FROM finish();

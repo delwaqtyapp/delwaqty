@@ -15,11 +15,12 @@
 # neither of them the producing lane. It does not mean two different lanes signed, and it must not
 # be read as one until a lane's identity is verifiable independently of the text it writes.
 #
-# THE CHECK NAMED "merge gate" IS THE JOB, NOT THE VERDICT. The verdict is `verdict-lanes`, written
-# by this script through the API. The workflow's own job is named "merge gate", and its conclusion
-# says that the job finished, not that the head passed: a green "merge gate" on an unsigned head
-# means the gate ran and found nothing to judge. The workflow header says this; nothing in a check
-# list does, and a reader of a check list believes the check's name.
+# THE CHECK NAMED "gate script" IS THE JOB, NOT THE VERDICT. The verdict is `verdict-lanes`, written
+# by this script through the API. The workflow's jobs are named "gate script" and "gate script
+# (dispatch)", and their conclusion says that the job finished, not that the head passed: a green
+# "gate script" on an unsigned head means the gate ran and found nothing to judge. The workflow
+# header says this; nothing in a check list does, and a reader of a check list believes the check's
+# name.
 #
 # THE GATE JUDGES AT THE MOMENT IT RUNS. It reads the required contexts once, and nothing re-runs it
 # when one of them changes afterwards: the workflow triggers on pull_request, issue_comment and

@@ -11,9 +11,21 @@
 -- It repairs nothing on purpose. A job that fixed drift would be the same out-of-registry change
 -- that caused this, with a cron on it.
 --
--- The cells are the same ones supabase/tests/1422_acl_drift_880.sql asserts, plus service_role on
--- is_admin(uuid) and the _is_country_admin_uid grant, so the two instruments check one list rather
--- than two lists that agree by accident.
+-- THE TWO LISTS ARE THE SAME SET, EXPRESSED TWO WAYS, AND NOTHING COMPARES THEM. This file names
+-- thirteen (function, role) cells. supabase/tests/1422_acl_drift_880.sql asserts the same thirteen
+-- through twelve assertions, eight of which name a cell and four of which are set-level: A9 and A11
+-- cover the PUBLIC and anon cells of is_supervisor_of and _is_global_admin_uid without naming them,
+-- A10 covers the holder set of is_admin(uuid), and A7 and A8 name _is_country_admin_uid and
+-- service_role-on-is_admin directly. So there is no delta - an earlier version of this comment
+-- claimed the read added cells the test did not assert, and that was wrong. What is true is the
+-- risk that follows: two hand-maintained lists describing one set drift silently, because nothing
+-- reads both. Until a comparison between them exists, a change to one has to change the other in
+-- the same commit, and that is the only thing holding them together.
+--
+-- WHAT IT CANNOT SEE: it reads four grantees - PUBLIC, anon, authenticated and service_role. A
+-- grant to any other role is invisible here, and so is a grant with a GRANT OPTION, which
+-- aclexplode reports as its own row with is_grantable true and which this query does not
+-- distinguish. The chain test's A12 does distinguish it.
 WITH pinned(fn, role_name, should_execute) AS (VALUES
   ('public.is_admin(uuid)',                        'PUBLIC',        false),
   ('public.is_admin(uuid)',                        'anon',          false),
@@ -37,12 +49,19 @@ SELECT p.fn,
   LEFT JOIN LATERAL (
     SELECT true AS holds
       FROM pg_proc pr
-      CROSS JOIN LATERAL aclexplode(COALESCE(pr.proacl, acldefault('f', pr.proowner))) a
+      CROSS JOIN LATERAL pg_catalog.aclexplode(
+           COALESCE(pr.proacl, pg_catalog.acldefault('f', pr.proowner))) a
      WHERE pr.oid = to_regprocedure(p.fn)
        AND a.privilege_type = 'EXECUTE'
        AND a.grantee = CASE WHEN p.role_name = 'PUBLIC' THEN 0
                             ELSE p.role_name::regrole::oid END
      LIMIT 1
   ) g ON true
- WHERE COALESCE(g.holds, false) <> p.should_execute
+ -- The first clause is the one that matters, and its absence was this check failing open for two of
+ -- the five functions: to_regprocedure returns NULL when a function is gone, the lateral matches
+ -- nothing, COALESCE(g.holds,false) is false, and a cell that expects NO grant then reads as fine.
+ -- is_supervisor_of and _is_global_admin_uid have only cells that expect false, so dropping either
+ -- in production returned zero rows and printed the all-clear.
+ WHERE pg_catalog.to_regprocedure(p.fn) IS NULL
+    OR COALESCE(g.holds, false) <> p.should_execute
  ORDER BY p.fn, p.role_name;

@@ -40,7 +40,10 @@ jobs:
     # surface than it needs. The least-privilege shape is an `acl-drift` environment holding only
     # PGUSER and PGPASSWORD; that needs someone who holds the production values, because a secret
     # can only be set by writing it and nothing here can read one out of `backup`. It is owed, and
-    # it is not this change.
+    # it is not this change. The condition on the trade: the environment must be narrowed to
+    # PGUSER and PGPASSWORD before any step that runs code this repository does not own joins this
+    # job. While every step here is a pinned action and a file in this tree, seven secrets are
+    # latent; the moment that changes, they are reachable, and that is when the debt comes due.
     environment: backup
     env:
       PGHOST: aws-0-eu-north-1.pooler.supabase.com
@@ -76,9 +79,10 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-17
 
-      # A cell that cannot be read is not a cell that is fine: an absent function makes
-      # to_regprocedure return NULL and the row then reads as "should hold EXECUTE and does not",
-      # which fails here rather than passing quietly.
+      # A cell that cannot be read is not a cell that is fine. An absent function makes
+      # to_regprocedure return NULL, so the query says so explicitly rather than relying on the
+      # comparison: without that clause a function whose cells all expect NO grant - is_supervisor_of
+      # and _is_global_admin_uid - read as green when it was gone.
       - name: Read the pinned ACL cells
         env:
           PGUSER: ${{ secrets.PGUSER }}

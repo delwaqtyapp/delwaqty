@@ -16,6 +16,7 @@ refused to apply unless 1419's log table exists, so 1419 had already taken the g
 and its own NOTICE on the run said "revoked TRUNCATE on 0 (table, grantee) pairs". A number after 1419 cannot
 fix what 1419 does; the fix is an in-place edit to 1419. A number no ref carries a file at any more is not a section 2 claim, so
 1421 is recorded here and not in the table - a burned number is prose, not a claim. It stays burned: a retired claim does not free a number, and the next free is 1422.
+**The command under THE LINE was corrected in its own commit, after the recount**: it compared the stem as text and printed 424a among the numbers above the mark. The count was right before the correction and is unchanged by it, which is why the two are separate commits.
 **Nothing unrelated is tidied in this cut.** The nineteen section 2 and section 5 shape lines - thirteen
 SECTION2_UNBACKED from 1193 to 1205, and the 1267/1271/1279 pairs in both directions - are recorded as found
 rather than repaired here. The thirteen pass over in this run because each names its own file under the
@@ -160,7 +161,7 @@ a patch sitting in a lane's /downloads is invisible to every scan of this reposi
 
 ## THE LINE, ON ONE LINE
 
-**7 migrations in the tree above production's high-water of 1406: 1407, 1408, 1410, 1411, 1412, 1413 and 1419.** Measured at `92b077b43`; the tree's highest number is 1419. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]+' | awk -F_ '$1>1406 {print $1}' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]+' | awk -F_ '{print $1}' | sort -n | tail -1`` prints the top.
+**7 migrations in the tree above production's high-water of 1406: 1407, 1408, 1410, 1411, 1412, 1413 and 1419.** Measured at `92b077b43`; the tree's highest number is 1419. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); if (n + 0 > 1406) print n }' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); print n + 0 }' | sort -n | tail -1`` prints the top. Both commands compare the digits before the underscore as a number, not the stem as text: a stem that carries letters IS its digits, so `424a_hardening_acl_and_helpers.sql` is 424, which is below the mark and is excluded by its number rather than by sort order. The earlier form compared `$1` as a string and printed `424a` among the numbers above the mark, a figure the sentence never meant; corrected in its own commit, with the count unchanged.
 
 Both halves, with their sources. The 1406 is production's own registry high-water - 721 rows - read in the 09:00
 session of 2026-12-22 (config-h lease, `max(substring(version::text from '^[0-9]+')::bigint)`, never

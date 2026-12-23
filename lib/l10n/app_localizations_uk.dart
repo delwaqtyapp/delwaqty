@@ -1605,6 +1605,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get directions => 'Маршрут';
 
   @override
+  String get directionsUnavailableReason =>
+      'Виберіть філію з позначкою на мапі або адресою, щоб прокласти маршрут.';
+
+  @override
   String get shareRestaurant => 'Поділитися рестораном';
 
   @override

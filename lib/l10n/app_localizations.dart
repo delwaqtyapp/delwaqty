@@ -3102,6 +3102,12 @@ abstract class AppLocalizations {
   /// **'Directions'**
   String get directions;
 
+  /// No description provided for @directionsUnavailableReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a branch with a map pin or address to get directions.'**
+  String get directionsUnavailableReason;
+
   /// No description provided for @shareRestaurant.
   ///
   /// In en, this message translates to:

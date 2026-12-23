@@ -1606,6 +1606,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get directions => 'Richtungen';
 
   @override
+  String get directionsUnavailableReason =>
+      'Wähle eine Filiale mit Kartenmarkierung oder Adresse für die Wegbeschreibung aus.';
+
+  @override
   String get shareRestaurant => 'Aktienrestaurant';
 
   @override

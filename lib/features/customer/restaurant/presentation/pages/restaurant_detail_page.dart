@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/rating_stars.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/delivery_info.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cart_badge.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_share_sheet.dart'
+    show storeShareLink;
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/share_merchant_button.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/restaurant/restaurant_module.dart';
@@ -317,7 +321,12 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                   const SizedBox(height: AppSpacing.d20),
                   AnimatedFadeIn(
                     delay: const Duration(milliseconds: 550),
-                    child: _buildContactSection(context, l10n, theme, merchant),
+                    child: _buildContactSection(
+                      l10n,
+                      theme,
+                      merchant,
+                      _selectedBranch,
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.xxl),
                 ],
@@ -496,6 +505,9 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                   children: [
                     Text(
                       merchant.name,
+                      key: const ValueKey('restaurant-hero-title'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.headlineSmall.copyWith(
                         color: theme.colorScheme.onPrimary,
                         fontWeight: FontWeight.bold,
@@ -578,8 +590,6 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                   style: AppTextStyles.bodySmall.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
@@ -628,14 +638,12 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      if (_selectedBranch?.address != null)
+                      if (_selectedBranch?.address?.trim().isNotEmpty ?? false)
                         Text(
                           _selectedBranch!.address!,
                           style: AppTextStyles.bodySmall.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
                     ],
                   ),
@@ -706,6 +714,7 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
       ),
     ];
 
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -717,43 +726,55 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
           ),
         ),
         const SizedBox(height: AppSpacing.d12),
-        Row(
-          children: actions.map((action) {
-            final (icon, label, route) = action;
-            return Expanded(
-              child: GestureDetector(
-                onTap: () => context.push(route),
-                child: Column(
-                  children: [
-                    Container(
-                      width: 52,
-                      height: 52,
-                      decoration: _glassRowDecoration(theme).copyWith(
-                        borderRadius: BorderRadius.circular(
-                          AppSpacing.radiusServiceCard,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = (constraints.maxWidth / (56 * textScale))
+                .floor()
+                .clamp(1, actions.length)
+                .toInt();
+            final itemWidth = constraints.maxWidth / columns;
+            return Wrap(
+              runSpacing: AppSpacing.d12,
+              children: actions.map((action) {
+                final (icon, label, route) = action;
+                return SizedBox(
+                  width: itemWidth,
+                  child: GestureDetector(
+                    onTap: () => context.push(route),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 52,
+                          height: 52,
+                          decoration: _glassRowDecoration(theme).copyWith(
+                            borderRadius: BorderRadius.circular(
+                              AppSpacing.radiusServiceCard,
+                            ),
+                          ),
+                          child: Icon(
+                            icon,
+                            color: AppColors.brandPurple,
+                            size: AppSpacing.d24,
+                          ),
                         ),
-                      ),
-                      child: Icon(
-                        icon,
-                        color: AppColors.brandPurple,
-                        size: AppSpacing.d24,
-                      ),
+                        const SizedBox(height: AppSpacing.d8),
+                        Text(
+                          label,
+                          style: AppTextStyles.labelSmall.copyWith(
+                            color: theme.colorScheme.onSurface,
+                          ),
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: AppSpacing.d8),
-                    Text(
-                      label,
-                      style: AppTextStyles.labelSmall.copyWith(
-                        color: theme.colorScheme.onSurface,
-                      ),
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
+                  ),
+                );
+              }).toList(),
             );
-          }).toList(),
+          },
         ),
       ],
     );
@@ -790,11 +811,21 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
   }
 
   Widget _buildContactSection(
-    BuildContext context,
     AppLocalizations l10n,
     ThemeData theme,
     Merchant merchant,
+    Branch? selectedBranch,
   ) {
+    final branchAddress = selectedBranch?.address?.trim();
+    final hasCoordinates =
+        selectedBranch?.latitude != null && selectedBranch?.longitude != null;
+    final hasAddress = branchAddress != null && branchAddress.isNotEmpty;
+    final directionsAvailable =
+        selectedBranch != null && (hasCoordinates || hasAddress);
+    final directionsValue = hasAddress
+        ? branchAddress
+        : selectedBranch?.name ?? l10n.selectBranch;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -806,79 +837,129 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
           ),
         ),
         const SizedBox(height: AppSpacing.d12),
-        if (merchant.address != null)
-          _buildContactRow(
-            context,
-            theme,
-            Icons.location_on_outlined,
-            l10n.directions,
-            merchant.address!,
-          ),
-        if (merchant.address != null) const SizedBox(height: AppSpacing.d8),
-        Container(
-          padding: const EdgeInsets.all(AppSpacing.d12),
-          decoration: _glassRowDecoration(theme),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.share_outlined,
-                size: AppSpacing.d20,
-                color: AppColors.brandPurple,
-              ),
-              const SizedBox(width: AppSpacing.d12),
-              Flexible(
-                child: Text(
-                  l10n.shareRestaurant,
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: theme.colorScheme.onSurface,
-                  ),
+        _buildContactRow(
+          theme,
+          Icons.location_on_outlined,
+          l10n.directions,
+          directionsValue,
+          enabled: directionsAvailable,
+          semanticHint: directionsAvailable
+              ? null
+              : l10n.directionsUnavailableReason,
+          onTap: directionsAvailable
+              ? () => _openDirections(selectedBranch)
+              : null,
+        ),
+        const SizedBox(height: AppSpacing.d8),
+        Semantics(
+          button: true,
+          label: l10n.shareRestaurant,
+          child: ExcludeSemantics(
+            child: InkWell(
+              borderRadius: AppSpacing.borderRadiusLg,
+              onTap: () async {
+                final text = [
+                  merchant.name,
+                  if (selectedBranch != null) selectedBranch.name,
+                  storeShareLink(merchant.id),
+                ].join('\n');
+                await SharePlus.instance.share(ShareParams(text: text));
+              },
+              child: Container(
+                padding: const EdgeInsets.all(AppSpacing.d12),
+                decoration: _glassRowDecoration(theme),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.share_outlined,
+                      size: AppSpacing.d20,
+                      color: AppColors.brandPurple,
+                    ),
+                    const SizedBox(width: AppSpacing.d12),
+                    Flexible(
+                      child: Text(
+                        l10n.shareRestaurant,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ],
     );
   }
 
+  Future<void> _openDirections(Branch branch) async {
+    final latitude = branch.latitude;
+    final longitude = branch.longitude;
+    final address = branch.address?.trim();
+    final query = latitude != null && longitude != null
+        ? '$latitude,$longitude'
+        : address;
+    if (query == null || query.isEmpty) return;
+
+    final uri = Uri.https('www.google.com', '/maps/search/', {
+      'api': '1',
+      'query': query,
+    });
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
   Widget _buildContactRow(
-    BuildContext context,
     ThemeData theme,
     IconData icon,
     String label,
-    String value,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.d12),
-      decoration: _glassRowDecoration(theme),
-      child: Row(
-        children: [
-          Icon(icon, size: AppSpacing.d20, color: AppColors.brandPurple),
-          const SizedBox(width: AppSpacing.d12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    String value, {
+    required bool enabled,
+    required String? semanticHint,
+    required VoidCallback? onTap,
+  }) {
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: '$label, $value',
+      hint: semanticHint,
+      child: ExcludeSemantics(
+        child: InkWell(
+          borderRadius: AppSpacing.borderRadiusLg,
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.all(AppSpacing.d12),
+            decoration: _glassRowDecoration(theme),
+            child: Row(
               children: [
-                Text(
-                  label,
-                  style: AppTextStyles.labelMedium.copyWith(
-                    color: theme.colorScheme.onSurface,
-                    fontWeight: FontWeight.w600,
+                Icon(icon, size: AppSpacing.d20, color: AppColors.brandPurple),
+                const SizedBox(width: AppSpacing.d12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: AppTextStyles.labelMedium.copyWith(
+                          color: theme.colorScheme.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.d4),
+                      Text(
+                        value,
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: AppSpacing.d4),
-                Text(
-                  value,
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }

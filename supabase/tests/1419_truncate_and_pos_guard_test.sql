@@ -5,7 +5,7 @@
 -- pg_get_functiondef would pass if the same string moved into a comment, which is the failure mode the
 -- 1418 fix already produced once tonight.
 
-SELECT plan(10);
+SELECT plan(17);
 
 SELECT is(
   (SELECT COALESCE(pg_catalog.string_agg(c.relname, ', ' ORDER BY c.relname), '')
@@ -44,7 +44,7 @@ SELECT is(
      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public'
       AND c.relname IN ('pos_debt_ledger', 'pos_price_history')
-      AND tg.tgname = 'zz_1419_client_write_guard'
+      AND tg.tgname = 'pos_money_row_client_write_guard'
       AND NOT tg.tgisinternal),
   2,
   'the two money-record tables carry the client write guard');
@@ -56,7 +56,7 @@ SELECT is(
      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public'
       AND c.relname IN ('pos_insurance_sales', 'pos_insurance_companies')
-      AND tg.tgname = 'zz_1419_client_write_guard'
+      AND tg.tgname = 'pos_money_row_client_write_guard'
       AND NOT tg.tgisinternal),
   0,
   'the two merchant-writable insurance tables are not guarded, deliberately');
@@ -73,7 +73,7 @@ ALTER TABLE public.zz_1419_probe ENABLE ROW LEVEL SECURITY;
 CREATE POLICY zz_1419_probe_all ON public.zz_1419_probe
   FOR ALL TO authenticated USING (true) WITH CHECK (true);
 GRANT SELECT, UPDATE, DELETE ON public.zz_1419_probe TO authenticated;
-CREATE TRIGGER zz_1419_client_write_guard BEFORE UPDATE OR DELETE ON public.zz_1419_probe
+CREATE TRIGGER pos_money_row_client_write_guard BEFORE UPDATE OR DELETE ON public.zz_1419_probe
   FOR EACH ROW EXECUTE FUNCTION public.pos_money_row_client_guard();
 INSERT INTO public.zz_1419_probe (id, amount) VALUES (1, 10);
 
@@ -96,6 +96,60 @@ SELECT throws_ok('UPDATE public.zz_1419_probe SET amount = 12 WHERE id = 1', '42
 SELECT throws_ok('DELETE FROM public.zz_1419_probe WHERE id = 1', '42501', NULL,
   'a client session cannot delete a guarded row');
 RESET ROLE;
+
+-- ─── the PUBLIC half, driven directly ────────────────────────────────────────────────────────
+-- The sweep runs once, at apply time, against whatever the schema holds then. On every database in this
+-- tree that is no table with a PUBLIC-derived TRUNCATE, so the branch that records one is never taken by
+-- the sweep itself, and a test that only created such a table afterwards would certify the text rather
+-- than the code. The two helpers the sweep and the rollback call are therefore called here directly.
+-- Dropped first, so a run that died before its cleanup does not make the next run fail on
+-- "relation already exists" - a re-run-until-green test is worse than no test.
+DROP TABLE IF EXISTS public.zz_1419_pub_probe;
+CREATE TABLE public.zz_1419_pub_probe (id integer PRIMARY KEY);
+ALTER TABLE public.zz_1419_pub_probe ENABLE ROW LEVEL SECURITY;
+GRANT TRUNCATE ON public.zz_1419_pub_probe TO PUBLIC;
+
+SELECT ok(pg_catalog.has_table_privilege('anon', 'public.zz_1419_pub_probe', 'TRUNCATE'),
+  'the probe starts with a PUBLIC-derived TRUNCATE - the case this fix is about, and one no table in the tree carries');
+
+SELECT ok(public._acl_truncate_revoke('public', 'zz_1419_pub_probe', 'PUBLIC'),
+  'the sweep reports a PUBLIC revoke it actually made');
+
+SELECT is(
+  (SELECT count(*)::int FROM public.acl_truncate_revocations
+    WHERE table_name = 'zz_1419_pub_probe' AND grantee = 'PUBLIC'),
+  1,
+  'a PUBLIC-derived revoke is logged under the grantee name PUBLIC, so the rollback can find it');
+
+SELECT ok(NOT EXISTS (
+         SELECT 1
+           FROM pg_catalog.aclexplode(
+                  (SELECT relacl FROM pg_catalog.pg_class WHERE oid = 'public.zz_1419_pub_probe'::regclass)) a
+          WHERE a.grantee = 0 AND a.privilege_type = 'TRUNCATE'),
+  'the PUBLIC grant is gone from the catalogue, not merely revoked from the two named roles');
+
+SELECT lives_ok(
+  $$SELECT public._acl_truncate_restore('public', 'zz_1419_pub_probe', 'PUBLIC')$$,
+  'the rollback restores the row the sweep wrote, including a PUBLIC one');
+
+SELECT ok(EXISTS (
+         SELECT 1
+           FROM pg_catalog.aclexplode(
+                  (SELECT relacl FROM pg_catalog.pg_class WHERE oid = 'public.zz_1419_pub_probe'::regclass)) a
+          WHERE a.grantee = 0 AND a.privilege_type = 'TRUNCATE'),
+  'the grant comes back as PUBLIC, which is where it came from - a GRANT to a role named PUBLIC would not');
+
+SELECT is(
+  (SELECT count(*)::int
+     FROM (VALUES ('public._acl_truncate_revoke(text,text,text)'),
+                  ('public._acl_truncate_restore(text,text,text)')) v(f)
+    WHERE pg_catalog.has_function_privilege('authenticated', v.f, 'EXECUTE')),
+  0,
+  'neither helper is callable by a client: they run DDL, and a client that could call them could revoke or re-grant TRUNCATE');
+
+REVOKE ALL ON public.zz_1419_pub_probe FROM PUBLIC;
+DROP TABLE IF EXISTS public.zz_1419_pub_probe;
+DELETE FROM public.acl_truncate_revocations WHERE table_name = 'zz_1419_pub_probe';
 
 -- The probe is dropped even if an earlier assertion raised, so a failing run does not leave a public
 -- table behind for redteam_pgtap_negative_rls.sql's "RLS enabled on every public table" to find.

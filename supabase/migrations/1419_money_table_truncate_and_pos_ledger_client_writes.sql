@@ -14,6 +14,43 @@
 -- or authenticated actually holds TRUNCATE, found in the catalog at apply time. The log table below
 -- records exactly what was taken, so the rollback restores those grants and only those.
 --
+-- WHY THIS FILE IS AMENDED RATHER THAN SUPERSEDED, AND WHAT THAT RESTS ON. The rule is that a migration
+-- which has been applied is never edited, because the applier records a version and its statements with no
+-- checksum and refuses an already-recorded version without comparing the file to what ran - so an edit in
+-- place is invisible to any database that already ran the old text. The rule's precondition is that such a
+-- database exists. It does not, and it cannot, as of 2026-12-23 03:48 EET, and each fact below carries
+-- how it was measured, when, and where the measurement is recorded, because a claim about the world ages
+-- and a reader a month out has to re-check it rather than trust it:
+--   * production's registry high-water is 1406. That is a read of supabase_migrations.schema_migrations -
+--     721 rows - taken in the 09:00 EET session of 2026-12-22 and anchored to a2ea6f919; it is recorded at
+--     docs/MIGRATION_NUMBERS.md under THE LINE, which also prints the query. This file is 1419, so
+--     production cannot have applied it.
+--   * this file reached master at 03:29 EET on 2026-12-23. Nothing in this repository applies migrations to
+--     any environment: every file under .github/workflows/ was read on 2026-12-23 and none invokes
+--     tool/apply_migration.py against a real environment, and harness-suites.yml runs the chain against a
+--     template URL rather than a deployment.
+--   * staging has a 434 row - verified read-only on 2026-11-25 and recorded at docs/migration-deployment.md
+--     under "Before applying anything" and "Staging" - so 442 and 443 abort there by design and it cannot
+--     take this file at all until it is rebuilt from 000_baseline.sql plus the full chain. A rebuild runs
+--     the text this file carries now.
+-- So the set of databases carrying the earlier text is empty rather than unproven, and with that
+-- precondition absent the edit is the only shape that makes a fresh apply correct. A rule that exists to
+-- prevent silent divergence should not force a knowingly wrong fresh apply when the divergence it guards
+-- against cannot exist.
+--
+-- **THE SIGNAL, BECAUSE THIS IS THE ONE PLACE WHERE AN OPERATOR'S READING OF A REFUSAL DECIDES WHETHER THIS
+-- IS SAFE.** An apply refused because the version is already recorded, on a version at or above the 1406
+-- high-water, means that database applied a text this file no longer describes: it carries the unlogged
+-- PUBLIC revoke and the applier will keep refusing it. Find out what that database holds and reset it -
+-- rebuild it from 000_baseline.sql plus the full chain - rather than retrying, and rather than applying
+-- anything else on top of it. A refusal is the only message that database will ever give.
+--
+-- WHY NOT A LATER MIGRATION. A migration numbered after this one can never close a gap this one creates:
+-- the number is the order, so 1419 applies first, its sweep revokes the PUBLIC grant and records nothing,
+-- and a later file that refuses to run without 1419's log table finds the grant already gone. That shape
+-- was built and run - 1421 re-swept and reported "revoked TRUNCATE on 0 (table, grantee) pairs" - and it
+-- is correct code with nothing left to act on. The correction has to be here or it cannot be anywhere.
+--
 -- P1, TWO OF THE FOUR POS TABLES. pos_debt_ledger, pos_price_history, pos_insurance_sales and
 -- pos_insurance_companies all carry a policy FOR ALL TO authenticated for the merchant owner, and FOR ALL
 -- includes UPDATE and DELETE. The guard below covers pos_debt_ledger and pos_price_history ONLY. The
@@ -47,6 +84,12 @@
 -- WHAT THIS DOES NOT DO. It does not revoke UPDATE or DELETE on any of the four tables - the merchant
 -- owner policy still allows them through the RPCs, and a revoke would break the RPCs' own path. It does not
 -- touch any row-level policy. It does not change what a client can read.
+--
+-- It does not guard INSERT, only UPDATE and DELETE. That is inert today because authenticated holds no
+-- INSERT on either table, so there is no client insert for a guard to refuse. Whoever adds INSERT should
+-- read this first: check the security mode of every writer before adding it. If any writer runs as
+-- authenticated rather than as the table owner, the guard would refuse the RPC's own insert - the same
+-- shape v5 corrected, where a guard refused a client path the product grants on purpose.
 
 -- WHY THE PREDICATE IS NARROW. The refusal below refuses TRUNCATE on tables and nothing else, because
 -- the other privileges are granted to authenticated by the baseline on purpose: new tables get SELECT for
@@ -74,7 +117,9 @@
 --
 -- The log records an outcome, not an intention. The sweep revokes from PUBLIC first, then from each named
 -- role, and writes a row only after re-reading the catalogue and finding the privilege actually gone; a
--- privilege that survives is warned about and not logged. That ordering is the fix for an earlier version
+-- privilege that survives is warned about and not logged. A grant taken from PUBLIC is logged under the
+-- grantee name PUBLIC, and the rollback restores it with GRANT ... TO PUBLIC, so the two halves agree on
+-- every class of grant the sweep can take. That ordering is the fix for an earlier version
 -- of this file that logged what the REVOKE statement asked for, which would have let the rollback GRANT to
 -- a named role a privilege the platform had only ever given through PUBLIC. No table in the tree holds
 -- TRUNCATE through PUBLIC today, and the code no longer depends on that being true.
@@ -96,11 +141,93 @@ REVOKE ALL ON TABLE public.acl_truncate_revocations FROM PUBLIC;
 REVOKE ALL ON TABLE public.acl_truncate_revocations FROM anon;
 REVOKE ALL ON TABLE public.acl_truncate_revocations FROM authenticated;
 
+-- The two operations the sweep and the rollback share, as functions rather than as inline blocks, so a
+-- test can drive them directly. The sweep runs once, at apply time, against whatever the schema happens
+-- to contain: a path it takes only for a table that carries a PUBLIC-derived grant cannot be exercised
+-- by creating such a table afterwards, because by then the sweep has already run. A test that cannot
+-- reach the code is a test that certifies the shape of the text, so the code is callable here.
+CREATE OR REPLACE FUNCTION public._acl_truncate_revoke(p_schema text, p_table text, p_grantee text)
+RETURNS boolean
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $revoke$
+DECLARE
+  v_rel oid;
+BEGIN
+  v_rel := format('%I.%I', p_schema, p_table)::regclass;
+
+  IF p_grantee = 'PUBLIC' THEN
+    -- grantee 0 is PUBLIC in an aclitem, and a NULL relacl is a table with no explicit grants at all,
+    -- which aclexplode turns into no rows rather than into an error.
+    IF NOT EXISTS (SELECT 1
+                     FROM pg_catalog.aclexplode(
+                            (SELECT relacl FROM pg_catalog.pg_class WHERE oid = v_rel)) a
+                    WHERE a.grantee = 0 AND a.privilege_type = 'TRUNCATE') THEN
+      RETURN false;                    -- never held it through PUBLIC; nothing to take, nothing to log
+    END IF;
+    EXECUTE format('REVOKE TRUNCATE ON TABLE %I.%I FROM PUBLIC', p_schema, p_table);
+    IF EXISTS (SELECT 1
+                 FROM pg_catalog.aclexplode(
+                        (SELECT relacl FROM pg_catalog.pg_class WHERE oid = v_rel)) a
+                WHERE a.grantee = 0 AND a.privilege_type = 'TRUNCATE') THEN
+      RAISE WARNING '1419: PUBLIC still holds TRUNCATE on %.% after the REVOKE and is not logged', p_schema, p_table;
+      RETURN false;
+    END IF;
+  ELSE
+    IF NOT pg_catalog.has_table_privilege(p_grantee, v_rel, 'TRUNCATE') THEN
+      RETURN false;                    -- never held it; nothing to take and nothing to log
+    END IF;
+    EXECUTE format('REVOKE TRUNCATE ON TABLE %I.%I FROM %I', p_schema, p_table, p_grantee);
+    IF pg_catalog.has_table_privilege(p_grantee, v_rel, 'TRUNCATE') THEN
+      RAISE WARNING '1419: % still holds TRUNCATE on %.% after the REVOKE and is not logged', p_grantee, p_schema, p_table;
+      RETURN false;
+    END IF;
+  END IF;
+
+  -- Log the outcome, not the intention: this line is reached only when the catalogue above says the
+  -- privilege is gone.
+  INSERT INTO public.acl_truncate_revocations (schema_name, table_name, grantee)
+       VALUES (p_schema, p_table, p_grantee)
+  ON CONFLICT (schema_name, table_name, grantee) DO NOTHING;
+  RETURN true;
+END
+$revoke$;
+
+COMMENT ON FUNCTION public._acl_truncate_revoke(text, text, text) IS
+  '1419: revoke TRUNCATE from one grantee and record it, or record nothing and warn if the catalogue says the privilege survived. Returns true only when a row was written.';
+
+-- The other half, and the reason the log has to carry PUBLIC as a grantee name: this is what the
+-- rollback calls per row. `TO PUBLIC` is a keyword form, not a role, so it cannot go through %I.
+CREATE OR REPLACE FUNCTION public._acl_truncate_restore(p_schema text, p_table text, p_grantee text)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $restore$
+BEGIN
+  IF p_grantee = 'PUBLIC' THEN
+    EXECUTE format('GRANT TRUNCATE ON TABLE %I.%I TO PUBLIC', p_schema, p_table);
+  ELSE
+    EXECUTE format('GRANT TRUNCATE ON TABLE %I.%I TO %I', p_schema, p_table, p_grantee);
+  END IF;
+END
+$restore$;
+
+COMMENT ON FUNCTION public._acl_truncate_restore(text, text, text) IS
+  '1419: put back one TRUNCATE grant the sweep took, including a PUBLIC-derived one. The rollback calls this per row of acl_truncate_revocations.';
+
+-- Neither function is for clients: they run DDL. The sweep runs as the migration's owner and the
+-- rollback as the applier, and nothing else should be able to call either.
+REVOKE ALL ON FUNCTION public._acl_truncate_revoke(text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public._acl_truncate_revoke(text, text, text) FROM anon;
+REVOKE ALL ON FUNCTION public._acl_truncate_revoke(text, text, text) FROM authenticated;
+REVOKE ALL ON FUNCTION public._acl_truncate_restore(text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public._acl_truncate_restore(text, text, text) FROM anon;
+REVOKE ALL ON FUNCTION public._acl_truncate_restore(text, text, text) FROM authenticated;
+
 DO $sweep$
 DECLARE
   r         record;
   v_n       integer := 0;
-  v_was     boolean;
   v_grantee text;
 BEGIN
   FOR r IN
@@ -125,21 +252,22 @@ BEGIN
     -- PUBLIC first: a grant that arrives that way is not removed by revoking the named roles, and those
     -- roles keep holding it through PUBLIC until it goes. That is the case that left a table still
     -- granting TRUNCATE after the first version of this sweep ran.
-    EXECUTE format('REVOKE TRUNCATE ON TABLE %I.%I FROM PUBLIC', r.sch, r.tbl);
+    --
+    -- The PUBLIC revoke is recorded like any other, under the grantee name PUBLIC, and only when the
+    -- catalogue confirms it is gone. Without that row the rollback cannot restore it: the rollback
+    -- re-grants from this table, so a class of grant this sweep took and did not record is a class the
+    -- rollback silently cannot put back - and the promise "restore exactly what was taken" would be true
+    -- only for the named roles. No table in the tree holds TRUNCATE through PUBLIC today, which is
+    -- exactly why an unrecorded path would stay unfound until a restore needed it.
+    IF public._acl_truncate_revoke(r.sch, r.tbl, 'PUBLIC') THEN
+      v_n := v_n + 1;
+    END IF;
 
     FOREACH v_grantee IN ARRAY ARRAY['anon', 'authenticated']
     LOOP
-      v_was := pg_catalog.has_table_privilege(v_grantee, r.rel, 'TRUNCATE');
-      CONTINUE WHEN NOT v_was;         -- never held it; nothing to take and nothing to log
-      EXECUTE format('REVOKE TRUNCATE ON TABLE %I.%I FROM %I', r.sch, r.tbl, v_grantee);
-      -- Log the outcome, not the intention: only a privilege the catalogue now reports as gone.
-      IF NOT pg_catalog.has_table_privilege(v_grantee, r.rel, 'TRUNCATE') THEN
-        INSERT INTO public.acl_truncate_revocations (schema_name, table_name, grantee)
-             VALUES (r.sch, r.tbl, v_grantee)
-        ON CONFLICT (schema_name, table_name, grantee) DO NOTHING;
+      CONTINUE WHEN NOT pg_catalog.has_table_privilege(v_grantee, r.rel, 'TRUNCATE');
+      IF public._acl_truncate_revoke(r.sch, r.tbl, v_grantee) THEN
         v_n := v_n + 1;
-      ELSE
-        RAISE WARNING '1419: % still holds TRUNCATE on %.% after the REVOKE and is not logged', v_grantee, r.sch, r.tbl;
       END IF;
     END LOOP;
   END LOOP;
@@ -168,6 +296,14 @@ $fn$;
 COMMENT ON FUNCTION public.pos_money_row_client_guard() IS
   '1419: BEFORE UPDATE OR DELETE on the POS money tables. A client session cannot rewrite or delete a row that records what a merchant owes; the table owner (DEFINER RPCs) and an active admin can.';
 
+-- The admin branch calls public._is_active_admin_uid as the INVOKING role, not as the definer, so a
+-- client session reaching this guard must hold EXECUTE on that function or the refusal becomes a
+-- permission error about a different function than the one being refused. It does hold it - the chain is
+-- green with this file applied - but 1420 revokes EXECUTE on three helpers of that same class. This
+-- function is deliberately not one of them: revoking it would turn the admin branch of this guard into a
+-- 42501 for the admin it exists to allow. Anyone reading the two files together should see a choice
+-- rather than an omission.
+
 DO $guards$
 DECLARE
   t text;
@@ -180,9 +316,9 @@ BEGIN
       RAISE EXCEPTION '1419: expected public.% to exist; the guard is scoped to tables this migration names', t
         USING ERRCODE = '42P01';
     END IF;
-    EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I', 'zz_1419_client_write_guard', t);
+    EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I', 'pos_money_row_client_write_guard', t);
     EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION public.pos_money_row_client_guard()',
-                   'zz_1419_client_write_guard', t);
+                   'pos_money_row_client_write_guard', t);
   END LOOP;
 END
 $guards$;

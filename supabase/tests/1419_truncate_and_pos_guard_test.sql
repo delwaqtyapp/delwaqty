@@ -63,6 +63,7 @@ SELECT is(
 
 -- ─── behaviour, on a scratch table carrying the same trigger ────────────────────────────────
 CREATE TABLE public.zz_1419_probe (id integer PRIMARY KEY, amount numeric);
+ALTER TABLE public.zz_1419_probe ENABLE ROW LEVEL SECURITY;
 GRANT SELECT, UPDATE, DELETE ON public.zz_1419_probe TO authenticated;
 CREATE TRIGGER zz_1419_client_write_guard BEFORE UPDATE OR DELETE ON public.zz_1419_probe
   FOR EACH ROW EXECUTE FUNCTION public.pos_money_row_client_guard();
@@ -88,7 +89,9 @@ SELECT throws_ok('DELETE FROM public.zz_1419_probe WHERE id = 1', '42501', NULL,
   'a client session cannot delete a guarded row');
 RESET ROLE;
 
-DROP TABLE public.zz_1419_probe;
+-- The probe is dropped even if an earlier assertion raised, so a failing run does not leave a public
+-- table behind for redteam_pgtap_negative_rls.sql's "RLS enabled on every public table" to find.
+DROP TABLE IF EXISTS public.zz_1419_probe;
 DELETE FROM public.users WHERE id = '14190000-0000-4000-8000-000000000001';
 
 SELECT * FROM finish();

@@ -44,8 +44,8 @@
 -- file takes instead is the one 1412 already uses: refuse a default this session can change, print the
 -- one it cannot, and say what would have to change for it to be reachable.
 --
--- WHAT THIS DOES NOT DO. It does not revoke UPDATE or DELETE on the four tables - the merchant owner
--- policy still allows them through the RPCs, and a revoke would break the RPCs' own path. It does not
+-- WHAT THIS DOES NOT DO. It does not revoke UPDATE or DELETE on any of the four tables - the merchant
+-- owner policy still allows them through the RPCs, and a revoke would break the RPCs' own path. It does not
 -- touch any row-level policy. It does not change what a client can read.
 
 -- WHY THE PREDICATE IS NARROW. The refusal below refuses TRUNCATE on tables and nothing else, because
@@ -66,14 +66,16 @@
 -- supabase_admin inherits client TRUNCATE, and no credential this repository holds can revoke that
 -- default - so the WARNING below is the only thing that will ever notice, and it has to keep noticing.
 --
--- TWO THINGS ABOUT THE WARNING AND THE LOG. The WARNING prints on every apply in production by design:
--- it reports a default this repository cannot change, so it keeps reporting it for as long as that is
--- true, and a warning that repeats is the intended behaviour rather than a defect to silence. And a
--- TRUNCATE privilege that arrives through PUBLIC is logged as revoked even when the REVOKE was a no-op,
--- because the sweep records what it intended to take rather than what the catalogue reported - so the
--- rollback would GRANT to a named role a privilege the platform had only ever given to PUBLIC. No table
--- in the tree holds TRUNCATE through PUBLIC today; if one ever does, that log row is the thing to check
--- before trusting the rollback.
+-- THE WARNING, AND WHAT THE LOG RECORDS. The WARNING prints on every apply in production by design: it
+-- reports a default this repository cannot change, so it keeps reporting it for as long as that is true,
+-- and a warning that repeats is the intended behaviour rather than a defect to silence.
+--
+-- The log records an outcome, not an intention. The sweep revokes from PUBLIC first, then from each named
+-- role, and writes a row only after re-reading the catalogue and finding the privilege actually gone; a
+-- privilege that survives is warned about and not logged. That ordering is the fix for an earlier version
+-- of this file that logged what the REVOKE statement asked for, which would have let the rollback GRANT to
+-- a named role a privilege the platform had only ever given through PUBLIC. No table in the tree holds
+-- TRUNCATE through PUBLIC today, and the code no longer depends on that being true.
 
 CREATE TABLE IF NOT EXISTS public.acl_truncate_revocations (
   schema_name text        NOT NULL,

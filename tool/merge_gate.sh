@@ -2079,18 +2079,33 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
-
-  # zc8: the concurrency group must carry the event name. Measured 2026-12-10, run 48474726832: a
-  # verdict comment on a pull request cancelled its in-flight pull_request run 7s in, and the comment
-  # path may only UPDATE a run that already exists, so the head had nothing to complete and the gate
-  # had to be re-run by hand. The fix landed and nothing pinned the expression, so a later edit could
-  # remove github.event_name and no case would notice.
-  zc8=$(awk '/^  group: merge-gate-/{print; exit}' "$wf")
-  zc8c=$(awk '/^  group: merge-gate-/{getline; print; exit}' "$wf")
-  if printf '%s' "$zc8" | grep -q 'github.event_name' && printf '%s' "$zc8c" | grep -q 'cancel-in-progress: true'; then
-    pass=$((pass+1)); echo "PASS  zc8 the concurrency group carries the event name and still cancels within an event"
+  # zc10: merge-gate must NOT cancel its own superseded runs. A cancelled run leaves a cancelled
+  # check suite, and a verdict published later joins that suite instead of a live one; GitHub does
+  # not count a check inside a cancelled suite when it evaluates a required context. Measured
+  # 2026-12-22 at c253af49 (#2089): merge-gate run cancelled 12:52:43, verdict-lanes POSTed at
+  # 13:16:48 into that suite, merge refused three times with "Required status check verdict-lanes is
+  # expected" while the check was green at the right head. At 64f7bbe8 (#2088) the same POST landed
+  # in a suite that concluded success, and that pull request merged first time. ci.yml keeps
+  # cancelling on purpose: its runs are the expensive ones and its contexts were green in a
+  # successful suite at both heads examined. The asymmetry is the rule, not an oversight.
+  zc10=$(awk '/^concurrency:/{f=1} f{print} /^jobs:/{exit}' "$wf")
+  # Anchored to the LINE SHAPE, not to the string. A bare grep for `cancel-in-progress: false` is
+  # satisfied by any comment that quotes it, and this block now carries prose about exactly that
+  # literal - measured: strip the real configuration lines out of the block and the bare greps still
+  # found both strings in the commentary. `-x` matches a whole line and the leading two spaces
+  # exclude a `#` comment, so the assertion can only be met by the configuration itself. The group
+  # line is anchored the same way, at the start of the line and ending in the event-name expression.
+  if printf '%s' "$zc10" | grep -qxE '  cancel-in-progress: false' && printf '%s' "$zc10" | grep -qE '^  group: merge-gate-.*\{\{ github\.event_name \}\}$'; then
+    pass=$((pass+1)); echo "PASS  zc10 merge-gate does not cancel its own superseded runs, so a verdict keeps a live suite to land in"
   else
-    failn=$((failn+1)); echo "FAIL  zc8 the concurrency group can let a comment run cancel a push run (group: '${zc8:-not found}')"
+    failn=$((failn+1)); echo "FAIL  zc10 merge-gate cancels its own runs, which leaves the verdict a cancelled suite to attach to (block: '$(printf '%s' "$zc10" | tr '\n' ' ')')"
+  # zc8 used to live here: it asserted `cancel-in-progress: true` with the event name in the
+  # group, from the 2026-12-10 measurement of run 48474726832, where a verdict comment cancelled
+  # the in-flight pull_request run 7s in. That measurement's actual failure - a comment run
+  # cancelling a push run - is closed by the event name being in the group, which is still there.
+  # What it did not foresee is 2026-12-22 at c253af49: a cancelled suite that a verdict later
+  # joins leaves a required context that never resolves. zc10 below pins the policy that
+  # supersedes it. Do not re-add a `true` assertion here without re-reading both.
   fi
   # zpub1: the summary and the exit code must come from ONE gate run. The old code called
   # judge_head twice, so the two halves could describe different runs and each run paid the API cost

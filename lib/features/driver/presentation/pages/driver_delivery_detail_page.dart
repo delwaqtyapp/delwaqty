@@ -462,6 +462,28 @@ class _DriverDeliveryDetailPageState
               final fare = order.fare;
               final canCancel = driverCanCancelDelivery(status);
               final customerPhone = _resolveCustomerPhone(order);
+              final contactPhone = customerPhone ?? '';
+              final stackContactActions =
+                  MediaQuery.textScalerOf(context).scale(1.0) >= 1.5;
+              final callCustomerButton = OutlinedButton.icon(
+                onPressed: () => _callPhone(contactPhone),
+                icon: const Icon(Icons.call_rounded, size: 18),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(l10n.callCustomer),
+                ),
+              );
+              final whatsappCustomerButton = OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.successLight,
+                ),
+                onPressed: () => _openWhatsApp(contactPhone),
+                icon: const Icon(Icons.chat_rounded, size: 18),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(l10n.whatsappCustomer),
+                ),
+              );
               final pickupLatLng = LatLng(
                 order.pickupLatitude,
                 order.pickupLongitude,
@@ -556,34 +578,24 @@ class _DriverDeliveryDetailPageState
                   ),
                   if (customerPhone != null && customerPhone.isNotEmpty) ...[
                     const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _callPhone(customerPhone),
-                            icon: const Icon(Icons.call_rounded, size: 18),
-                            label: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(l10n.callCustomer),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.successLight,
-                            ),
-                            onPressed: () => _openWhatsApp(customerPhone),
-                            icon: const Icon(Icons.chat_rounded, size: 18),
-                            label: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(l10n.whatsappCustomer),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    if (stackContactActions) ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: callCustomerButton,
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: whatsappCustomerButton,
+                      ),
+                    ] else
+                      Row(
+                        children: [
+                          Expanded(child: callCustomerButton),
+                          const SizedBox(width: 10),
+                          Expanded(child: whatsappCustomerButton),
+                        ],
+                      ),
                   ],
                   const SizedBox(height: 16),
                   // Order Details Card

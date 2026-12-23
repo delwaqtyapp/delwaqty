@@ -29,6 +29,19 @@ jobs:
     name: The ACL cells 880 and 1422 pin, read from production
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # PGUSER and PGPASSWORD are environment secrets on `backup`, not repository secrets: without
+    # this line `secrets.PGUSER` resolves at repository scope, finds nothing, and the Require
+    # secrets step fails every night with a message that looks exactly like the alarm this job
+    # exists to raise. The nightly dump declares the same environment on its jobs for the same two.
+    #
+    # THE COST, said rather than left to be discovered: that environment holds seven secrets and
+    # this job uses two. AGE_RESTORE_IDENTITY, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET and
+    # R2_ENDPOINT come with it, and a read-only ACL check holding R2 write credentials is a wider
+    # surface than it needs. The least-privilege shape is an `acl-drift` environment holding only
+    # PGUSER and PGPASSWORD; that needs someone who holds the production values, because a secret
+    # can only be set by writing it and nothing here can read one out of `backup`. It is owed, and
+    # it is not this change.
+    environment: backup
     env:
       PGHOST: aws-0-eu-north-1.pooler.supabase.com
       PGPORT: "5432"

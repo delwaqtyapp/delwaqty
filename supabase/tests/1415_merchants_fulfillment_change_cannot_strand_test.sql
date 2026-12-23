@@ -14,6 +14,9 @@
 --   8. a no-op update on the same value is allowed
 --   9. the boundary pair: the guard reads >= now() - 30 minutes and create_order still reads <
 --  10. the payload carries no store identity, only a count
+--  11. THE DOOR AS THE CALLER IT IS ABOUT: the same direct UPDATE refused while running as an
+--      authenticated COUNTRY ADMIN, with the harness asserted first so a refusal for the wrong
+--      reason reds - and C5 beside it as a cheap tripwire on the three spellings of a role test
 -- Fixture assumptions, all four of them explicit: the multi_store_cart flag is on (a group is refused without
 -- it), every create_order call names a product that belongs to the merchant named in the same call, the basket
 -- is opened on the merchant the refusal assertions act on, and the order is inside the thirty-minute window -
@@ -30,7 +33,7 @@
 -- helper sees that basket immediately before the refused update.
 BEGIN;
 
-SELECT plan(15);
+SELECT plan(17);
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -173,6 +176,79 @@ SELECT lives_ok(
 SELECT lives_ok(
   $$UPDATE public.merchants SET fulfillment_type = 'delivery' WHERE id = (SELECT ma FROM t1415)$$,
   'B5: an update that leaves fulfillment_type alone is allowed');
+
+-- 7b. THE DOOR, RUN BY THE CALLER THE DOOR IS ABOUT. B1 proves a direct UPDATE is refused, but it
+-- runs as postgres, so a body that returned early for an authenticated caller would keep every
+-- assertion above green and reopen the third door - the mutation is one line, and it is the one the
+-- security lane named. This assertion is the behavioural counterpart: the same direct UPDATE, made
+-- by an authenticated ADMIN through the table.
+--
+-- WHY THE FIXTURE IS SHAPED THIS WAY, since it is the reason this is not a one-liner: "merchants
+-- admin update" needs admin_has_permission('MERCHANT_EDIT') AND _admin_write_scope(_merchant_region_id(id)).
+-- _merchant_region_id is _point_region_id(latitude, longitude) and these merchants sit at 0,0, so the
+-- region is NULL, and _admin_write_scope(NULL) returns false for everyone but the owner or a COUNTRY
+-- admin. The owner is not is_admin(), so the only caller that both passes the policy and is exempted
+-- by 673's guard is a country admin: an active admin with a 'descendants' assignment on a region
+-- whose parent_region_id IS NULL (356:33-48). That admin is built here rather than assumed, and the
+-- three harness assumptions are asserted before the door is tested, so a fixture that fails to build
+-- one reds with a message naming the harness instead of passing quietly.
+CREATE TEMP TABLE tadmin AS SELECT gen_random_uuid() AS admin_id;
+GRANT SELECT ON tadmin TO PUBLIC;
+
+DO $admin$
+DECLARE
+  v_root  uuid;
+  v_admin uuid := (SELECT admin_id FROM tadmin);
+BEGIN
+  SELECT id INTO v_root FROM public.regions
+   WHERE parent_region_id IS NULL ORDER BY created_at LIMIT 1;
+  ASSERT v_root IS NOT NULL, 'D0: harness assumption broken - no root region, so no country admin can be built and B7 would test nothing';
+
+  INSERT INTO auth.users(id, email, raw_user_meta_data)
+  VALUES (v_admin, 'zz1415-admin@example.invalid', '{"user_type":"admin"}'::jsonb);
+  UPDATE public.users SET role = 'admin', user_type = 'admin', account_status = 'active',
+         verification_status = 'approved'
+   WHERE id = v_admin;
+
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
+  VALUES (v_admin, v_admin, true, v_admin);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
+  VALUES (v_admin, v_root, 'descendants', v_admin);
+  INSERT INTO public.admin_permission_grants(admin_id, permission, granted_by)
+  VALUES (v_admin, 'MERCHANT_EDIT', v_admin);
+END
+$admin$;
+
+-- D1-D3: the harness, asserted. If the admin is not an admin, not country-scoped, or lacks the
+-- permission, the refusal below could come from the policy rather than from the guard, and the
+-- assertion would pass while proving nothing - which is the failure mode this file was rebuilt for.
+DO $harness$
+BEGIN
+  PERFORM pg_temp.as_user((SELECT admin_id FROM tadmin));
+  PERFORM set_config('role', 'authenticated', true);
+  ASSERT public.is_admin(), 'D1: harness assumption broken - the fixture caller is not an admin, so 673 would refuse it and B7 proves nothing about the new guard';
+  ASSERT public._is_country_admin_uid(auth.uid()), 'D2: harness assumption broken - the fixture caller is not country-scoped, so _admin_write_scope refuses the row and B7 would pass for the wrong reason';
+  ASSERT public.admin_has_permission('MERCHANT_EDIT'), 'D3: harness assumption broken - the fixture caller lacks MERCHANT_EDIT, so the policy refuses before the trigger runs';
+END
+$harness$;
+
+SELECT throws_ok(
+  $$UPDATE public.merchants SET fulfillment_type = 'shipping' WHERE id = (SELECT ma FROM t1415)$$,
+  '23514',
+  NULL,
+  'B7: a direct UPDATE from an authenticated ADMIN - the caller the third door is about - is refused by the guard, not by the policy and not by 673''s admin exemption');
+
+DO $restore$
+BEGIN
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM pg_temp.no_user();
+END
+$restore$;
+
+SELECT is(
+  (SELECT fulfillment_type FROM public.merchants WHERE id = (SELECT ma FROM t1415)) = 'delivery',
+  true,
+  'B7b: the refused admin update left the row as it was, so the refusal above was not a partial write');
 
 -- 9. the helper this file replaced: the boundary pair, and the payload that carries no names
 -- C1-C4 read the definitions through to_regprocedure and coalesce, not through a regprocedure cast.

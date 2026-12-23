@@ -112,6 +112,7 @@ REVOKE ALL ON TABLE public.acl_truncate_revocations FROM authenticated;
 CREATE OR REPLACE FUNCTION public._acl_truncate_revoke(p_schema text, p_table text, p_grantee text)
 RETURNS boolean
 LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
 AS $revoke$
 DECLARE
   v_rel oid;
@@ -163,6 +164,7 @@ COMMENT ON FUNCTION public._acl_truncate_revoke(text, text, text) IS
 CREATE OR REPLACE FUNCTION public._acl_truncate_restore(p_schema text, p_table text, p_grantee text)
 RETURNS void
 LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
 AS $restore$
 BEGIN
   IF p_grantee = 'PUBLIC' THEN

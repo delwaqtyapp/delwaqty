@@ -102,6 +102,9 @@ RESET ROLE;
 -- tree that is no table with a PUBLIC-derived TRUNCATE, so the branch that records one is never taken by
 -- the sweep itself, and a test that only created such a table afterwards would certify the text rather
 -- than the code. The two helpers the sweep and the rollback call are therefore called here directly.
+-- Dropped first, so a run that died before its cleanup does not make the next run fail on
+-- "relation already exists" - a re-run-until-green test is worse than no test.
+DROP TABLE IF EXISTS public.zz_1419_pub_probe;
 CREATE TABLE public.zz_1419_pub_probe (id integer PRIMARY KEY);
 ALTER TABLE public.zz_1419_pub_probe ENABLE ROW LEVEL SECURITY;
 GRANT TRUNCATE ON public.zz_1419_pub_probe TO PUBLIC;

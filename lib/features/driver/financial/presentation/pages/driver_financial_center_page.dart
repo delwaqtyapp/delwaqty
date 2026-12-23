@@ -85,6 +85,15 @@ class DriverFinancialCenterPage extends ConsumerWidget {
         appBar: AppBar(title: Text(l10n.financialCenter)),
         body: profileAsync.isLoading
             ? const Center(child: CircularProgressIndicator())
+            : profileAsync.hasError
+            ? AppEmptyState(
+                art: GenieKind.error,
+                icon: Icons.error_outline_rounded,
+                title: l10n.error,
+                message: appErrorText(context, profileAsync.error!),
+                actionLabel: l10n.retry,
+                onAction: () => ref.invalidate(driverProfileProvider(userId)),
+              )
             : _SignedOutGate(l10n: l10n),
       );
     }

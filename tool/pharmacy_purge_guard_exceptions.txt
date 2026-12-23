@@ -157,7 +157,6 @@ line lib/features/admin/admin_shell.dart :: label: (l) => l.pharmacyLicenseAdmin
 
 # Pharmacy as a shop type: its label and icon, and the fact that a merchant can
 # request the type. The type does not sell medicine; the licence decides that.
-line lib/features/admin/presentation/widgets/shop_type_label.dart :: /// merchant sees on the customer side); pharmacy, juice shop,
 line lib/features/admin/presentation/widgets/shop_type_label.dart :: 'pharmacy' => l10n.typePharmacy,
 line lib/features/admin/presentation/widgets/shop_type_label.dart :: 'pharmacy' => Icons.local_pharmacy_rounded,
 line lib/features/admin/shop_type_requests/domain/shop_type_request.dart :: 'pharmacy',

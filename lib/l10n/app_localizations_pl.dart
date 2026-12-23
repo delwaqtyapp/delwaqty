@@ -13606,6 +13606,9 @@ class AppLocalizationsPl extends AppLocalizations {
       'Ostatnie odświeżenie zawiodło. To, co widzisz, to ostatni udany odczyt.';
 
   @override
+  String get supplyReceiptsAmountUnspecified => 'Nie podano';
+
+  @override
   String get supplyReceiptsPayerCounter => 'Kasjer';
 
   @override

@@ -13627,6 +13627,9 @@ class AppLocalizationsRu extends AppLocalizations {
       'Последнее обновление провалилось. То, что вы видите, является последним успешным чтением.';
 
   @override
+  String get supplyReceiptsAmountUnspecified => 'Не указано';
+
+  @override
   String get supplyReceiptsPayerCounter => 'Кассир';
 
   @override

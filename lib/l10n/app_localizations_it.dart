@@ -13652,6 +13652,9 @@ class AppLocalizationsIt extends AppLocalizations {
       'L\'ultimo aggiornamento è fallito. Quello che vedi è l\'ultima lettura di successo.';
 
   @override
+  String get supplyReceiptsAmountUnspecified => 'Non specificato';
+
+  @override
   String get supplyReceiptsPayerCounter => 'Cassa';
 
   @override

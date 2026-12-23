@@ -488,6 +488,12 @@ class _WorkRequestCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final r = request;
     final status = r['status']?.toString() ?? 'pending';
+    // The cancelled outline on its 12% light tint misses AA body-text contrast.
+    // Keep the tint, and use the existing strong muted text token for the ink.
+    final statusTextColor =
+        status == 'cancelled' && cs.brightness == Brightness.light
+        ? AppColors.textMutedStrong
+        : workRequestStatusColor(cs, status);
     return PremiumCard(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.lg),
@@ -523,7 +529,7 @@ class _WorkRequestCard extends StatelessWidget {
                   child: Text(
                     workRequestStatusLabel(l10n, status),
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: workRequestStatusColor(cs, status),
+                      color: statusTextColor,
                       fontWeight: FontWeight.w700,
                     ),
                   ),

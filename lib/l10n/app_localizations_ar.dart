@@ -13314,6 +13314,9 @@ class AppLocalizationsAr extends AppLocalizations {
       'آخر تحديث فشل. اللي ظاهر هو آخر قراءة ناجحة.';
 
   @override
+  String get supplyReceiptsAmountUnspecified => 'غير محدد';
+
+  @override
   String get supplyReceiptsPayerCounter => 'كاشير';
 
   @override

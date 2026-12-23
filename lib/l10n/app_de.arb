@@ -5958,6 +5958,8 @@
   "@supplyReceiptsRefreshFailed": {
     "description": "A refresh of the range already on screen failed; the rows shown are the previous successful read."
   },
+  "supplyReceiptsAmountUnspecified": "Nicht angegeben",
+  "@supplyReceiptsAmountUnspecified": {"description": "Shown when a receipt amount or a non-empty receipt total is not available from the server."},
   "supplyReceiptsPayerCounter": "Kassierer",
   "supplyReceiptsCaptainName": "Hauptmann {name}",
   "@supplyReceiptsCaptainName": {

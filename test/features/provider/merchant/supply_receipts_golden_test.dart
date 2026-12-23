@@ -229,13 +229,33 @@ void main() {
     );
   });
 
-  testWidgets('receipts: a withheld figure is a dash, never a zero', (
+  testWidgets('receipts: a withheld amount is explicit, never a dash or zero', (
     tester,
   ) async {
     await loadGoldenFonts(cairoWeights: const [400, 600, 700]);
     setGoldenViewport(tester);
     await tester.pumpWidget(_wrap(_card(_nulls)));
     await tester.pumpAndSettle();
+
+    final unspecified = tester
+        .widgetList<Text>(find.text('غير محدد'))
+        .toList(growable: false);
+    expect(
+      unspecified,
+      hasLength(2),
+    ); // null row amount and null non-empty total
+    expect(
+      unspecified.every((text) => !RegExp(r'\d').hasMatch(text.data ?? '')),
+      isTrue,
+    );
+    expect(find.text('—'), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is Text && (widget.data ?? '').contains('90.00'),
+      ),
+      findsOneWidget,
+    );
+
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/supply_receipts_nulls_ar.png'),
@@ -249,6 +269,8 @@ void main() {
     setGoldenViewport(tester);
     await tester.pumpWidget(_wrap(_card(_empty)));
     await tester.pumpAndSettle();
+    expect(find.text('—'), findsOneWidget);
+    expect(find.text('غير محدد'), findsNothing);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/supply_receipts_empty_ar.png'),

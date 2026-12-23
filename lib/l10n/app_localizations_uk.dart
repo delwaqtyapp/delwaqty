@@ -13591,6 +13591,9 @@ class AppLocalizationsUk extends AppLocalizations {
       'Останнє оновлення не вдалося. Що ви бачите, це останнє успішне читання.';
 
   @override
+  String get supplyReceiptsAmountUnspecified => 'Не визначено';
+
+  @override
   String get supplyReceiptsPayerCounter => 'Касира';
 
   @override

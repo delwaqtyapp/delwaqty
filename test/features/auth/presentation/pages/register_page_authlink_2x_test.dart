@@ -1,11 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delwaqty/core/theme/app_theme.dart';
-import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
-import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/pages/register_page.dart';
@@ -27,11 +23,6 @@ void main() {
     );
   });
 
-  setUp(() {
-    FlutterSecureStorage.setMockInitialValues(<String, String>{});
-    SharedPreferences.setMockInitialValues(<String, Object>{});
-  });
-
   testWidgets('Arabic registration consent link remains a link at 2x', (
     tester,
   ) async {
@@ -48,12 +39,6 @@ void main() {
           authStateProvider.overrideWith(_FakeAuthNotifier.new),
           authMethodsProvider.overrideWith(
             (ref) async => const AuthMethods(email: true),
-          ),
-          biometricAuthStoreProvider.overrideWithValue(
-            BiometricAuthStore(const FlutterSecureStorage()),
-          ),
-          sharedPreferencesProvider.overrideWithValue(
-            SharedPreferencesService(await SharedPreferences.getInstance()),
           ),
         ],
         child: MaterialApp(

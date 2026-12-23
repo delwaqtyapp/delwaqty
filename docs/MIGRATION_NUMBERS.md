@@ -1,5 +1,29 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
+Version v256. Cut 2026-12-23 04:52 EET by the keeper. Supersedes v255; **v255 is not to be shipped**.
+**The split is 118 numbers on master and 197 only on refs**, one more than v255, and the new one is 1418:
+`pr/2106` carries `1418_wallet_lock_takes_the_account_row.sql`. The PR was closed unmerged and the v6 patch is
+held rather than pushed, so the row says withdrawn - the number is spent all the same, and the ref is what makes
+it a claim the file has to record.
+**1176's row states what section 4 records.** It said "claim stands" at a number section 4 vacates, which is a
+row that states no resolution; it now says vacated on master and renumbered to 1190, and names the two scratch
+refs that still carry `1176_pos_stock_consume_named_batch.sql`.
+**Section 5's 1267 entry named a ref that does not carry the file.** It said the file holds on
+`pr/1424, fix/1267-insurance-switch-missing-row`; the file is on `pr/1424`, and
+`fix/1267-insurance-switch-missing-row` carries `1271_insurance_switch_missing_row.sql` instead. The entry names
+`pr/1424` now, and the drift is recorded here rather than repaired quietly: the two rows themselves are right,
+because the files are on the mirrors, and correcting them to what a runner without the mirrors can see would
+have written three false rows to make a checker happy.
+**The two findings this cut clears were found by the checker the cut was written to satisfy.** 1176's state and
+the missing 1418 row were reported by the checker arriving behind this file, not by anyone reading it. A ledger
+that goes red when its check arrives is the ordinary cost of building the check afterwards, and it is worth
+saying so: neither finding means the checker is wrong, and both were true of v255.
+**The checker is held outside this repository at this cut**, and it lands in the tree at `tool/check_ledger.py`
+with #2112. The sentence that used to carry only the first half now says both, so it is true before that merge
+and after it.
+Nothing else in this cut moves, and no figure below is restated here: the sections carry their own numbers and
+the checker derives them.
+
 Version v255. Cut 2026-12-23 03:40 EET by the keeper. Supersedes v254; **v254 is not to be shipped**.
 **The split is 118 numbers on master and 196 only on refs**, because 1419 landed. It came in with #2107 at `92b077b43`, after
 v254 was cut the previous afternoon, and the checker named the consequence in one pass: section 1 short by one,
@@ -171,16 +195,16 @@ measured at a named head rather than inherited, and the commands above are what 
 The production half - the high-water of 1406 over 721 rows - is a read, not a derivation, and it is dated where
 it is quoted: the 2026-12-22 09:53 EET session, read-only on `bttnlkmwhorjamzemwda`.
 
-The consequence belongs on this line rather than in a footnote. **191 of the 196 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **191 of the 197 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1406**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1406 or it
-never runs there. 1414, 1415, 1416, 1417 and 1420 sit above the mark today as claims, and 1409 is claimed by nobody.
+never runs there. 1414, 1415, 1416, 1417, 1418 and 1420 sit above the mark today as claims, and 1409 is claimed by nobody.
 
 ## Parity, second half
 
-**196** numbers at or above 1002 exist only on pushed refs and never on master. **5** of them are above
-production's high-water of 1406 - 1414, 1415, 1416, 1417 and 1420 - and the remaining **191** are at or below it, which is the consequence
+**197** numbers at or above 1002 exist only on pushed refs and never on master. **6** of them are above
+production's high-water of 1406 - 1414, 1415, 1416, 1417, 1418 and 1420 - and the remaining **191** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
@@ -315,7 +339,7 @@ them.
 | 1413 | 1413_finalize_driver_earnings_revoke.sql | LANDED |
 | 1419 | 1419_money_table_truncate_and_pos_ledger_client_writes.sql | LANDED |
 
-## 2. CLAIMED on pushed refs, not on master (196 numbers)
+## 2. CLAIMED on pushed refs, not on master (197 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
 master's tree: `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
@@ -428,7 +452,7 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1163 | 1163_refusal_compensation.sql | w912-refusal-debt-and-reversal | claim stands |
 | 1172 | 1172_merchant_refund_refusal_reports_failure.sql | fix/1172-merchant-refund-refusal | claim stands |
 | 1173 | 1173_merchant_receipts_waived_is_not_held.sql | fix/1173-merchant-receipts-waived | claim stands |
-| 1176 | 1176_cashier_refusal_clearing.sql<br>1176_pos_stock_consume_named_batch.sql | rules/section-0-thirteen-rows<br>scratch/red-1131-grants-in-place<br>scratch/red-1140-via-1179 | claim stands |
+| 1176 | 1176_cashier_refusal_clearing.sql<br>1176_pos_stock_consume_named_batch.sql | rules/section-0-thirteen-rows<br>scratch/red-1131-grants-in-place<br>scratch/red-1140-via-1179 | vacated on master, renumbered to 1190 (section 4); these two refs still carry 1176_pos_stock_consume_named_batch.sql |
 | 1177 | 1177_pos_stock_unbatched_sale.sql | scratch/red-1131-grants-in-place<br>scratch/red-1140-via-1179 | claim stands |
 | 1179 | 1179_pos_stock_dead_raise_scratch.sql | scratch/red-1140-via-1179 | claim stands |
 | 1181 | 1181_verification_reversal_reason.sql | admin/1233-admin-payout-usage | claim stands |
@@ -522,6 +546,7 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1415 | 1415_merchants_fulfillment_change_cannot_strand.sql | db/1415-merchants-fulfillment-third-door | claim stands |
 | 1416 | 1416_pharmacies_public_comment_attribution.sql | db/1416-pharmacies-public-comment-attribution | claim stands |
 | 1417 | 1417_orders_debt_block_takes_the_users_row.sql | db/1417-orders-debt-block | claim stands |
+| 1418 | 1418_wallet_lock_takes_the_account_row.sql | pr/2106 | withdrawn - the PR was closed unmerged; the v6 patch is held, not pushed |
 | 1420 | 1420_merchants_table_read_closed_and_three_helper_revokes.sql | db/1420-merchants-read-closed | claim stands |
 
 ## 3. ALLOCATED, no file on any ref (1)
@@ -631,7 +656,7 @@ new number from the keeper above 1411 when its lane asks - no number is handed o
   - **RULED BY MAIN 21:52: the tie rule stands where it landed.** He is not reopening a number on a
     coin-flip, and each of these has a file behind it on the ref it was given to.
 
-**1267** - HOLDS: `1267_insurance_switch_missing_row.sql` on `pr/1424, fix/1267-insurance-switch-missing-row` (4 commits ahead of master, the closest of the two refs carrying it).
+**1267** - HOLDS: `1267_insurance_switch_missing_row.sql` on `pr/1424`. The entry used to name `fix/1267-insurance-switch-missing-row` as a second carrier; that branch carries `1271_insurance_switch_missing_row.sql`, a different file at a different number, and the name is dropped rather than left to mislead.
   - RENUMBERS or dies: `1267_remittance_scan_lock_order.sql` on `pr/807, wlock-remittance-scan-lock-order` - 37 commits ahead, and pushed an hour before the other file.
 
 **1271** - HOLDS: `1271_zero_amount_hold_release.sql` on `pr/1424` (4 commits ahead of master).

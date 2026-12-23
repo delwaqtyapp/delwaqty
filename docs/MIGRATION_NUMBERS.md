@@ -722,10 +722,13 @@ same afternoon) and 1407 as `4fce174ae` (2026-12-20 16:39). The collision is clo
 literal in this file: v242 wrote "1412" one merge before 1412 landed, and a lane that reads a stale literal
 writes a number that already exists and is refused only after doing the work. A document cannot hold a number
 that changes on every merge. The rule the command serves, stated once: the next free number is the highest of
-the tree's top, production's high-water and every pushed claim, plus one - and `--next-free` scans
-`origin/master` alone, so it cannot see a number claimed on an unmerged branch. On 2026-12-22 it printed 1413
+the tree's top, production's high-water and every pushed claim, plus one. Until 2026-12-23 `--next-free` read
+`origin/master` alone and could not see a number claimed on an unmerged branch - on 2026-12-22 it printed 1413
 while `origin/pr/915` carried `1413_finalize_driver_earnings_revoke.sql` and `origin/pr/1655` carried
-`1414_admin_region_scope_and_promotion.sql`, which is the difference between a command and the rule it stands for.
+`1414_admin_region_scope_and_promotion.sql`, which is the difference between a command and the rule it stands
+for. It now reads every ref in the clone and names which of the rule's three inputs decided the answer.
+Production's high-water it can only take when it is passed with `--production-high-water`, because that figure
+is a read of the registry rather than anything git holds, and its output says when it was not counted.
 1409 is claimed by nobody and stays clear; 1410 is claimed on `db/1410-sequence-defaults`
 and open as PR #2064; 1411 landed as `3b8c45ecc` on 2026-12-22. Main's holding order of 21:57 ("keep 1409 and up
 clear until I say otherwise") was spent by the allocations that followed it - 1410 and 1411 - so this ledger

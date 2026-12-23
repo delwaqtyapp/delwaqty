@@ -161,12 +161,36 @@ def main(argv):
                         help="print the order and apply nothing")
     parser.add_argument("--check", action="store_true",
                         help="build the script and report it, connecting to nothing")
+    parser.add_argument("--tree-total", type=int, default=None,
+                        help="how many .sql files the migrations directory held before anything was "
+                             "moved out of it; this tool cannot see a file that is not there")
+    parser.add_argument("--excluded", default=None,
+                        help="what was moved out before this run and why, e.g. '856 hidden (production "
+                             "never ran it); 30 held out for the returns chain'")
     args = parser.parse_args(argv)
     make_stdout_blocking()
 
     applied, skipped = chain_files(args.dir)
-    print("chain: %d migration(s) in numeric order, %s .. %s"
-          % (len(applied), applied[0][1], applied[-1][1]))
+    visible = len(applied) + len(skipped)
+    if args.tree_total is not None and args.tree_total < visible:
+        # A denominator smaller than the files in front of it is a caller error, not a
+        # number to print: it would make the sentence quieter than the truth.
+        print("chain: --tree-total %d is smaller than the %d file(s) present in %s; "
+              "refusing to print a total that contradicts the tree"
+              % (args.tree_total, visible, args.dir), file=sys.stderr)
+        return 2
+    tree_total = args.tree_total if args.tree_total is not None else visible
+    print("chain: %d of %d migration(s) applied in numeric order, %s .. %s"
+          % (len(applied), tree_total, applied[0][1], applied[-1][1]))
+    if args.tree_total is None:
+        # The count is of the files present, which is not the same as the files the
+        # repository holds: anything moved out before this run is invisible to it.
+        print("chain: the total is the %d file(s) present in %s; a file moved out before "
+              "this run is not in it (pass --tree-total to state the tree's real size)"
+              % (visible, args.dir))
+    elif tree_total > visible:
+        print("chain: %d file(s) of the %d are not in the tree this run sees: %s"
+              % (tree_total - visible, tree_total, args.excluded or "no reason given"))
     if skipped:
         print("chain: %d file(s) the CLI pattern does not apply, left unapplied: %s"
               % (len(skipped), ", ".join(skipped)))

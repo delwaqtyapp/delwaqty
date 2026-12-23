@@ -1,6 +1,7 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/money_text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -555,7 +556,7 @@ class _AdminCommissionTopupsPageState
                                       ),
                                     ],
                                   ),
-                                  Text(
+                                  MoneyText(
                                     l10n.amountWithCurrency(
                                       item.amount.toStringAsFixed(2),
                                       symbol,

@@ -1,5 +1,6 @@
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/money_text.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
@@ -282,9 +283,15 @@ class _ReconcileRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final display = value < 0
-        ? '- ${l10n.currencySymbol} ${value.abs().toStringAsFixed(2)}'
-        : '${l10n.currencySymbol} ${value.toStringAsFixed(2)}';
+    // The sign belongs to the digits, not to the currency: a leading "-" with a
+    // space after it is a separate token in an RTL line, so it detaches and
+    // lands at the far end of the row where it reads as a stray dash rather
+    // than as a subtraction.
+    final amount = value.abs().toStringAsFixed(2);
+    final display = l10n.amountWithCurrency(
+      value < 0 ? '-$amount' : amount,
+      l10n.currencySymbol,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -295,7 +302,7 @@ class _ReconcileRow extends StatelessWidget {
               style: bold ? const TextStyle(fontWeight: FontWeight.bold) : null,
             ),
           ),
-          Text(
+          MoneyText(
             display,
             style: TextStyle(
               fontWeight: bold ? FontWeight.bold : FontWeight.normal,

@@ -289,7 +289,7 @@ class _AdminTopupRequestsPageState
                             ),
                             if (item.transferReference != null)
                               Text(
-                                '${l10n.transferReference}: ${item.transferReference}',
+                                '${l10n.transferReferenceLabel}: ${item.transferReference}',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             if (item.message != null)

@@ -2,6 +2,7 @@ import 'package:delwaqty/features/insurance/presentation/widgets/insurance_entry
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/driver/driver_module.dart';
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -39,6 +40,30 @@ String _localizedMethod(AppLocalizations l10n, String method) =>
 String _localizedCurrency(AppLocalizations l10n, String currency) =>
     currency == 'EGP' ? l10n.egp : currency;
 
+/// The signed-out state of a money screen: the sentence alone was a dead end -
+/// a captain whose session expired mid-shift was told to sign in and given no
+/// way to do it. Same shape as WalletTransactionsPage, and push (not go) so
+/// back returns to where they were.
+class _SignedOutGate extends StatelessWidget {
+  const _SignedOutGate({required this.l10n});
+
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: AppEmptyState(
+        art: GenieKind.loginRequired,
+        icon: Icons.lock_outline_rounded,
+        title: l10n.loginRequired,
+        message: l10n.pleaseLogInFinances,
+        actionLabel: l10n.login,
+        onAction: () => context.push('/login'),
+      ),
+    );
+  }
+}
+
 class DriverFinancialCenterPage extends ConsumerWidget {
   const DriverFinancialCenterPage({super.key});
 
@@ -50,7 +75,7 @@ class DriverFinancialCenterPage extends ConsumerWidget {
     if (userId == null) {
       return Scaffold(
         appBar: AppBar(title: Text(l10n.financialCenter)),
-        body: Center(child: Text(l10n.pleaseLogInFinances)),
+        body: _SignedOutGate(l10n: l10n),
       );
     }
     final profileAsync = ref.watch(driverProfileProvider(userId));
@@ -60,7 +85,7 @@ class DriverFinancialCenterPage extends ConsumerWidget {
         appBar: AppBar(title: Text(l10n.financialCenter)),
         body: profileAsync.isLoading
             ? const Center(child: CircularProgressIndicator())
-            : Center(child: Text(l10n.pleaseLogInFinances)),
+            : _SignedOutGate(l10n: l10n),
       );
     }
 

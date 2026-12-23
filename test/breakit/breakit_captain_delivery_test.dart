@@ -72,6 +72,32 @@ class _TestMapsPlatform extends MethodChannelGoogleMapsFlutter {
   }) async {}
 }
 
+class _ThresholdTextScaler extends TextScaler {
+  const _ThresholdTextScaler();
+
+  /// Linear below 12sp, 1.6x at and above it.
+  ///
+  /// The three answers that matter are all far from the 1.5 breakpoint, so the
+  /// case cannot pass or fail on a rounding edge: `scale(1.0)` is 1.0,
+  /// `scale(11)/11` is 1.0, and `scale(14)/14` is 1.6. A probe that asks about
+  /// an 11sp font therefore sees no scaling at all while the 14sp button label
+  /// is drawn at 1.6x, which is exactly the disagreement this case is for.
+  @override
+  double scale(double fontSize) => fontSize < 12 ? fontSize : fontSize * 1.6;
+
+  // Keep the legacy estimate at 1.0, as a scaler that ignores it would be
+  // allowed to, so nothing here passes merely by the old probe reading 1.0.
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => 1.0;
+
+  @override
+  bool operator ==(Object other) => other is _ThresholdTextScaler;
+
+  @override
+  int get hashCode => runtimeType.hashCode;
+}
+
 class _DriverAuth extends AuthStateNotifier {
   @override
   AuthState build() => AuthState.authenticated(
@@ -173,7 +199,7 @@ List<Override> _overrides({
   ),
 ];
 
-({bool found, bool clipped, Rect? rect}) _label(
+({bool found, bool clipped, Rect? rect, double? fontSize}) _label(
   WidgetTester tester,
   String text,
 ) {
@@ -184,10 +210,11 @@ List<Override> _overrides({
         found: true,
         clipped: p.didExceedMaxLines,
         rect: box.localToGlobal(Offset.zero) & box.size,
+        fontSize: p.text.style?.fontSize,
       );
     }
   }
-  return (found: false, clipped: false, rect: null);
+  return (found: false, clipped: false, rect: null, fontSize: null);
 }
 
 Future<void> _case(
@@ -199,6 +226,9 @@ Future<void> _case(
   bool cash = false,
   bool scrollToEnd = false,
   bool checkMoneyPair = false,
+  bool? expectStack,
+  TextScaler? textScaler,
+  double? expectLabelFontSize,
   double fare = 87.5,
   double cashAmount = 187.5,
 }) async {
@@ -231,7 +261,7 @@ Future<void> _case(
         home: Builder(
           builder: (ctx) => MediaQuery(
             data: MediaQuery.of(ctx)
-                .copyWith(textScaler: TextScaler.linear(scale)),
+                .copyWith(textScaler: textScaler ?? TextScaler.linear(scale)),
             child: const RepaintBoundary(
               key: ValueKey('shot'),
               child: DriverDeliveryDetailPage(id: _rideId),
@@ -315,6 +345,25 @@ Future<void> _case(
       isTrue,
       reason: 'WhatsApp label not rendered at $size @${scale}x',
     );
+    if (expectLabelFontSize != null) {
+      // The size the label is actually drawn at, read from the rendered
+      // paragraph rather than from a constant the page also reads. A probe that
+      // asks the scaler about a different size is the defect this pins.
+      expect(
+        call.fontSize,
+        expectLabelFontSize,
+        reason:
+            'call label renders at ${call.fontSize}sp, expected '
+            '$expectLabelFontSize at $size @${scale}x',
+      );
+      expect(
+        whats.fontSize,
+        expectLabelFontSize,
+        reason:
+            'WhatsApp label renders at ${whats.fontSize}sp, expected '
+            '$expectLabelFontSize at $size @${scale}x',
+      );
+    }
     expect(
       call.clipped,
       isFalse,
@@ -341,7 +390,8 @@ Future<void> _case(
           'WhatsApp label right edge ${whats.rect!.right} exceeds the '
           '$viewportWidth dp viewport at $size @${scale}x',
     );
-    if (scale >= 1.5) {
+    final shouldStack = expectStack ?? scale >= 1.5;
+    if (shouldStack) {
       expect(
         whats.rect!.top,
         greaterThan(call.rect!.bottom),
@@ -480,6 +530,34 @@ void main() {
       'captain_delivery_320_ar_1_49x_viewport',
       size: const Size(320, 800),
       scale: 1.49,
+    );
+  });
+
+  testWidgets('nonlinear scaling asks about the font the action renders at', (
+    tester,
+  ) async {
+    const scaler = _ThresholdTextScaler();
+    // The three answers the probe has to tell apart, stated against the scaler
+    // rather than against the page's source: 1sp and 11sp give one answer at the
+    // 1.5 breakpoint, 14sp gives the other. A probe that asks about 11sp sees no
+    // scaling and keeps the row; the row does not fit.
+    expect(scaler.scale(1.0), lessThan(1.5));
+    expect(scaler.scale(11) / 11, lessThan(1.5));
+    expect(scaler.scale(14) / 14, greaterThanOrEqualTo(1.5));
+
+    // Pinned here and independently of the page: the contact buttons' label
+    // style is labelLarge, 14sp. If the button style or the page's probe moves,
+    // this case and the layout below disagree instead of moving together.
+    const renderedLabelFontSize = 14.0;
+
+    await _case(
+      tester,
+      'captain_delivery_nonlinear_scale_probe',
+      size: const Size(320, 800),
+      scale: 1.0,
+      textScaler: scaler,
+      expectLabelFontSize: renderedLabelFontSize,
+      expectStack: true,
     );
   });
 

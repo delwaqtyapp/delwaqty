@@ -123,7 +123,7 @@ class _AdminSupportChatPageState extends ConsumerState<AdminSupportChatPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${room.roomType} · ${room.participantIds.length} ${l10n.participants}',
+                            '${room.roomType}\u00A0· ${room.participantIds.length} ${l10n.participants}',
                           ),
                           const SizedBox(height: 4),
                           _originBadge(room, l10n),

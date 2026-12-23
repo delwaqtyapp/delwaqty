@@ -473,7 +473,7 @@ String workRequestSubtitle(AppLocalizations l10n, Map<String, dynamic> r) {
   final type = workRequestTypeLabel(l10n, r['account_type']?.toString() ?? '');
   final service = r['service']?.toString() ?? '';
   if (service.isEmpty) return type;
-  return '$type · ${workServiceLabel(l10n, service)}';
+  return '$type\u00A0· ${workServiceLabel(l10n, service)}';
 }
 
 class _WorkRequestCard extends StatelessWidget {
@@ -856,7 +856,7 @@ class _WorkRequestDetailSheetState
             const SizedBox(height: AppSpacing.xs),
             Text(
               '${workRequestTypeLabel(l10n, r['account_type']?.toString() ?? '')}'
-              ' · ${workRequestStatusLabel(l10n, status)}',
+              '\u00A0· ${workRequestStatusLabel(l10n, status)}',
               style: TextStyle(
                 color: workRequestStatusColor(cs, status),
                 fontWeight: FontWeight.w700,

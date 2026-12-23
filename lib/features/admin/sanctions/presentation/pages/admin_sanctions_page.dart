@@ -142,7 +142,7 @@ class _AdminSanctionsPageState extends ConsumerState<AdminSanctionsPage> {
                         ),
                       ),
                       title: Text(
-                        '${_sanctionTypeLabel(l10n, s.sanctionType)} · ${_targetRoleLabel(l10n, s.targetRole)}',
+                        '${_sanctionTypeLabel(l10n, s.sanctionType)}\u00A0· ${_targetRoleLabel(l10n, s.targetRole)}',
                         maxLines: 2,
                       ),
                       subtitle: Text(
@@ -322,7 +322,7 @@ class _SanctionDetailSheetState extends ConsumerState<_SanctionDetailSheet> {
               ),
               const SizedBox(height: 16),
               Text(
-                '${_sanctionTypeLabel(l10n, sanction.sanctionType)} · ${_targetRoleLabel(l10n, sanction.targetRole)}',
+                '${_sanctionTypeLabel(l10n, sanction.sanctionType)}\u00A0· ${_targetRoleLabel(l10n, sanction.targetRole)}',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 8),

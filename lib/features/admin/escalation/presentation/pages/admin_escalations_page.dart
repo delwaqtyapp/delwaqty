@@ -106,7 +106,7 @@ class _EscalationTile extends StatelessWidget {
               child: Icon(Icons.swap_vert_circle_rounded, color: cs.primary),
             ),
             title: Text(
-              '${_entityTypeLabel(event.entityType, l10n)} · ${event.createdAt.toLocal()}',
+              '${_entityTypeLabel(event.entityType, l10n)}\u00A0· ${event.createdAt.toLocal()}',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
             subtitle: Text(

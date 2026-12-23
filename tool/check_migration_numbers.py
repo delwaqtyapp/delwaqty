@@ -43,6 +43,7 @@ itself, or a start script that stopped calling the chain tool, fails here.
 
 import argparse
 import re
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -179,6 +180,8 @@ def check(directory, out=sys.stdout, root=None):
             file=out,
         )
     findings = build_path_findings(root) if root is not None else []
+    if root is not None:
+        findings = findings + doc_high_water_findings(root)
     if not duplicates and not findings:
         print(
             "migration number guard: ok, no two migrations share a number, and the "
@@ -201,6 +204,68 @@ def check(directory, out=sys.stdout, root=None):
     if findings:
         print(BUILD_PATH_NOTE, file=out)
     return 1
+
+
+HIGH_WATER_DOCS = (
+    # (file, pattern that must state the number, in the doc that states it)
+    ("docs/migration-deployment.md", r"Production's registry\s+high-water is\s+(\d+)"),
+    ("supabase/migrations/DEPENDENCIES.txt",
+     r"production's registry\s+high-water is\s*(?:\n#\s*)?now\s+(\d+)"),
+)
+LEDGER = "docs/MIGRATION_NUMBERS.md"
+LEDGER_PATTERNS = (
+    r"The (\d+) is production's own registry high-water",
+    r"production's high-water of (\d+)",
+    r"production's registry high-water is (\d+)",
+)
+
+
+def doc_high_water_findings(root=Path(".")):
+    """Findings where a document states a production high-water the ledger does not.
+
+    docs/migration-deployment.md said production was at 877 and master at 945 while
+    production was at 1406 and the tree top was 1419, and nothing read it, so it stayed wrong
+    for weeks. The number is a copy of a figure the ledger states with its source; a copy
+    nothing compares is a copy that drifts. This compares it, and it refuses rather than
+    passes when the ledger states no figure it can read - an unreadable source is not
+    agreement.
+    """
+    root = Path(root)
+    ledger = root / LEDGER
+    if not ledger.exists():
+        return ["the ledger %s is not here, so no document's production high-water can be "
+                "checked against it" % LEDGER]
+    text = ledger.read_text(encoding="utf-8")
+    stated = set()
+    for pattern in LEDGER_PATTERNS:
+        stated.update(re.findall(pattern, text))
+    if not stated:
+        return ["%s states no production high-water this check can read; the documents below "
+                "copy that figure and cannot be checked against nothing" % LEDGER]
+    if len(stated) > 1:
+        return ["%s states more than one production high-water (%s); a document cannot be "
+                "checked against a figure the source disagrees with itself about"
+                % (LEDGER, ", ".join(sorted(stated)))]
+    figure = stated.pop()
+    findings = []
+    for name, pattern in HIGH_WATER_DOCS:
+        path = root / name
+        if not path.exists():
+            findings.append("%s is not here, and it is one of the two documents that states "
+                            "production's high-water" % name)
+            continue
+        body = path.read_text(encoding="utf-8")
+        found = re.findall(pattern, body)
+        if not found:
+            findings.append("%s no longer states production's registry high-water in a form "
+                            "this check can read (expected the ledger's %s); restore the "
+                            "sentence or teach this check the new one" % (name, figure))
+            continue
+        for value in found:
+            if value != figure:
+                findings.append("%s says production's registry high-water is %s; %s says %s"
+                                % (name, value, LEDGER, figure))
+    return findings
 
 
 def self_test():

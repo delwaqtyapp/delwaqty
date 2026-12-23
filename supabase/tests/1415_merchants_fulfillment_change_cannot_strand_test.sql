@@ -30,7 +30,7 @@
 -- helper sees that basket immediately before the refused update.
 BEGIN;
 
-SELECT plan(14);
+SELECT plan(15);
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -200,6 +200,28 @@ SELECT ok(
   coalesce(pg_get_functiondef(to_regprocedure('public._fulfillment_open_baskets(uuid)')), '')
     LIKE '%other_stores%',
   'C4: the payload carries a count of the other stores, which is what a caller can act on without learning who they are');
+
+-- C5. THE DOOR IS NOT ROLE-CONDITIONED, and this assertion exists because B1 cannot say so: B1 runs
+-- as postgres, so a body that returned early for an authenticated caller would keep every assertion
+-- above green and reopen the third door. The mutation this must catch is exactly
+-- `IF current_user = 'authenticated' THEN RETURN NEW; END IF;` added to the trigger body.
+--
+-- It is a TEXT assertion, and that limit is stated rather than hidden: it catches the shapes it
+-- names and not a role test spelled another way - `current_setting('role')`, a `session_user`
+-- comparison, a helper that reads the JWT. The behavioural counterpart (the same direct UPDATE
+-- refused while running as an authenticated admin with MERCHANT_EDIT and a write scope that reaches
+-- this row) needs a fixture that can pass "merchants admin update" - _admin_write_scope refuses a
+-- NULL region, and the merchants here sit at 0,0, so that fixture is a country admin and is not in
+-- this file yet. Until it is, this assertion is the one that would have caught the edit, and the
+-- file says so instead of implying the door is proved.
+SELECT ok(
+  coalesce(pg_get_functiondef(to_regprocedure('public.merchants_fulfillment_change_cannot_strand()')), '')
+    NOT LIKE '%current_user%'
+  AND coalesce(pg_get_functiondef(to_regprocedure('public.merchants_fulfillment_change_cannot_strand()')), '')
+    NOT LIKE '%session_user%'
+  AND coalesce(pg_get_functiondef(to_regprocedure('public.merchants_fulfillment_change_cannot_strand()')), '')
+    NOT LIKE '%current_setting%',
+  'C5: the trigger body carries no role test at all, so no caller is exempt from the guard - the one mutation that would keep B1 green while reopening the door');
 
 SELECT * FROM finish(true);
 

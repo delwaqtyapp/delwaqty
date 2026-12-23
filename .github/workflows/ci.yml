@@ -577,6 +577,8 @@ jobs:
         run: |
           python3 tool/check_test_clock_pins.py --self-test
           python3 tool/check_test_clock_pins.py
+          python3 tool/check_default_acl_query_copy.py --self-test
+          python3 tool/check_default_acl_query_copy.py
       - name: The migration ledger agrees with the tree
         # Three holds in a row on 2026-12-22, and every one was a count in a heading or a
         # sentence that the tree no longer agreed with: "3 migrations above the high-water"

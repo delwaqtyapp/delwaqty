@@ -1770,6 +1770,124 @@ def _calls_helper(block: str, helpers: frozenset) -> bool:
     return False
 
 
+def _balanced_end(masked: str, opener: int) -> Optional[int]:
+    """Index just past the bracket that closes the one at `opener`, or None."""
+    closer = {"(": ")", "[": "]"}.get(masked[opener])
+    if closer is None:
+        return None
+    depth = 0
+    for i in range(opener, len(masked)):
+        if masked[i] == masked[opener]:
+            depth += 1
+        elif masked[i] == closer:
+            depth -= 1
+            if depth == 0:
+                return i + 1
+    return None
+
+
+def _values_span(masked: str, opener: int) -> Optional[Tuple[int, int]]:
+    """A VALUES list has no bracket of its own: `VALUES (a), (b), (c)`.
+
+    Its rows are siblings, so a span built from the first row's brackets covers one row and
+    silently drops the rest - which is how five of 687's seven rewrite targets stopped being
+    credited while the sweep went green. The span runs to the last row, following commas.
+    """
+    start = opener
+    while True:
+        end = _balanced_end(masked, opener)
+        if end is None:
+            return None
+        k = end
+        while k < len(masked) and masked[k] in " \t\r\n":
+            k += 1
+        if k < len(masked) and masked[k] == ",":
+            k += 1
+            while k < len(masked) and masked[k] in " \t\r\n":
+                k += 1
+            if k < len(masked) and masked[k] == "(":
+                opener = k
+                continue
+        return (start, end)
+
+
+def _signature_spans(block: str) -> List[Tuple[int, int]]:
+    """Spans in which a signature-shaped string is a NAME rather than a mention.
+
+    The constructs that qualify are the ones where the code asks for a function rather than
+    talks about one:
+      to_regprocedure('public.f(uuid)')          the catalog is asked to resolve it
+      'public.f(uuid)'::regprocedure             the same, by cast
+      VALUES ('public.f(uuid)', ...), (...)      a list of names a loop walks
+      (SELECT 'public.f(uuid)' UNION ALL ...)    the same, as a derived table
+      a signature held in a variable or row field and resolved later
+
+    Nothing else. A signature-shaped string is also how a position() needle, an error message
+    and a replace() argument are written - 1414 has all three in one block - so the question is
+    where the string sits, never what it says.
+
+    Brackets are matched on `_code_only`, where comments and literals are blanked to the same
+    width: a list holds dollar-quoted bodies full of parentheses, and counting on the raw text
+    ends the span inside one of them.
+    """
+    masked = _code_only(block)
+    spans: List[Tuple[int, int]] = []
+
+    for match in re.finditer(r"to_regprocedure\s*\(", masked, re.I):
+        end = _balanced_end(masked, match.end() - 1)
+        if end:
+            spans.append((match.end() - 1, end))
+
+    for match in re.finditer(r"\bVALUES\s*\(", masked, re.I):
+        span = _values_span(masked, match.end() - 1)
+        if span:
+            spans.append(span)
+
+    for match in re.finditer(r"\bARRAY\s*\[", masked, re.I):
+        end = _balanced_end(masked, match.end() - 1)
+        if end:
+            spans.append((match.end() - 1, end))
+
+    # A derived table of signatures, resolved later by the catalog: 687 and 1175 both build the
+    # loop body this way, and its rows are sibling SELECTs rather than one bracketed list.
+    if re.search(r"::\s*regprocedure|pg_get_functiondef\s*\(", masked, re.I):
+        for match in re.finditer(r"\(\s*SELECT\b", masked, re.I):
+            end = _balanced_end(masked, match.start())
+            if end and re.search(r"\bUNION\s+ALL\b", masked[match.start():end], re.I):
+                spans.append((match.start(), end))
+
+    strings = [(region.start, region.end) for region in lex(block) if region.kind == STRING]
+
+    # A signature held in a variable and handed to the catalog later. The assignment must be a
+    # direct one: `v_sig constant text := '...'` or `v_sig := '...'`. An earlier version matched
+    # `\bsig\b[^;]*?:=` and ran from a row-type declaration (`AS t(sig, anchor, ins)`) to the
+    # next assignment anywhere below it, crediting whatever string happened to follow - a false
+    # credit of exactly the kind the fix exists to remove.
+    for match in re.finditer(
+            r"(?:to_regprocedure|pg_get_functiondef)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)"
+            r"|([A-Za-z_][A-Za-z0-9_]*)\s*::\s*regprocedure\b", masked, re.I):
+        variable = match.group(1) or match.group(2)
+        # The variable, then its declaration or its assignment - not "the variable, then the
+        # next := anywhere below it", which ran from a row-type declaration to an unrelated
+        # assignment and credited whatever string happened to follow.
+        assignment = re.search(
+            r"\b%s\s+(?:constant\s+)?(?:text\s+)?:=|\b%s\s*:="
+            % (re.escape(variable), re.escape(variable)), masked, re.I)
+        if assignment:
+            held = [span for span in strings if span[0] >= assignment.end()]
+            if held and held[0][0] - assignment.end() < 200:
+                spans.append(held[0])
+
+    # `'public.f(uuid)'::regprocedure`: the literal is blanked in `masked`, so the cast is found
+    # there and the string it applies to is taken from the original text just before it.
+    for match in re.finditer(r"::\s*regprocedure\b", masked, re.I):
+        before = [span for span in strings if span[1] <= match.start()]
+        if before:
+            start, end = before[-1]
+            spans.append((start, match.end()))
+    return spans
+
+
 def do_block_targets(block: str) -> Tuple[str, ...]:
     """The bare names a DO block installs or rewrites, or () when it cannot be told.
 
@@ -1784,11 +1902,34 @@ def do_block_targets(block: str) -> Tuple[str, ...]:
     Anything else - a name built with format(), a variable filled by a SELECT, a name read
     from a table - comes back empty, which the callers treat as "this may be anything".
     """
+    # The payload, not the wrapper. A block passed as `DO $m$ ... $m$;` is one dollar-quoted
+    # string to the literal reader, so every shape below sees the wrapper's text and answers
+    # whatever it happens to contain - and a case built from a regex-sliced block passes
+    # whatever the parser does. Refusing says so instead of answering.
+    stripped = block.strip()
+    if re.match(r"^DO\s+\$[A-Za-z0-9_]*\$", stripped, re.I) and re.search(
+            r"\$[A-Za-z0-9_]*\$\s*;?\s*$", stripped):
+        raise SqlBodyError("do_block_targets takes the payload content of a DO block, not a "
+                           "wrapped `DO $tag$ ... $tag$;`: a wrapped block is a single "
+                           "dollar-quoted string here, so any target list it produced would be "
+                           "an artefact of the wrapper")
+
     code = _no_comments(block)
     literals = _literals(block)
     names = set()
 
-    for value in literals:
+    # A signature is credited where the code asks for a function, not where the text happens
+    # to spell one. The reader sees the literal's region, so the test is positional.
+    spans = _signature_spans(block)
+    for region in lex(block):
+        if region.kind != STRING:
+            continue
+        if not any(start <= region.start and region.end <= end for start, end in spans):
+            continue
+        try:
+            value = unquote_string(region.text)
+        except Exception:
+            continue
         match = _SIGNATURE.match(value)
         if match:
             names.add(match.group(1).lower())

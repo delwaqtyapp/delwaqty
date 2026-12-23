@@ -7,9 +7,12 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 ///
 /// The page around it loaded, so a full-page [ErrorState] would overstate the
 /// failure. But a section that disappears with no word leaves the customer
-/// unable to tell a slow store from a broken one and with nothing to press,
-/// which is the defect the founder reported on 19 Dec: a store page whose
-/// branches, hours and offers failed simply showed a shorter page.
+/// unable to tell a slow store from a broken one and with nothing to press:
+/// the page simply gets shorter, and a shorter page looks like a smaller
+/// store rather than a broken one. That is the rule this widget exists to
+/// keep, and it stands on its own - it is not attributed to a dated decision,
+/// because a fix justified by a decision nobody can produce is a fix that
+/// cannot be defended later.
 ///
 /// One line, the app's own retry verb, and no colour of its own: the text
 /// reads from the shared theme like every other secondary line, so this adds

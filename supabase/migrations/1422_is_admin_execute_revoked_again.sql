@@ -42,7 +42,12 @@ DECLARE
   v_client_exec boolean;
   v_service_exec boolean;
 BEGIN
-  SELECT bool_or(a.grantee IN (0, 'authenticated'::regrole::oid) AND a.privilege_type = 'EXECUTE')
+  -- The same grantee set the drift test asserts on: PUBLIC, anon and authenticated. Asking this
+  -- read-back only about PUBLIC and authenticated would let an explicit grant to anon pass the
+  -- migration and fail the test that is supposed to be checking the migration - the migration
+  -- narrower than its own test is the asymmetry this whole family of findings is about.
+  SELECT bool_or(a.grantee IN (0, 'anon'::regrole::oid, 'authenticated'::regrole::oid)
+                 AND a.privilege_type = 'EXECUTE')
     INTO v_client_exec
     FROM pg_proc p
     CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a

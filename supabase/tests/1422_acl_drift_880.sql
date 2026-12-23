@@ -21,7 +21,7 @@
 --   _is_global_admin_uid(uuid)           PUBLIC NO, authenticated NO
 --   _is_country_admin_uid(uuid)          authenticated YES (48 policies need it)
 
-SELECT plan(11);
+SELECT plan(12);
 
 -- 1-4: the four revokes, asserted per role rather than through one "any client" boolean, so a
 -- failure names the function and the role that moved.
@@ -84,5 +84,22 @@ SELECT is(
       AND a.grantee IN (0, 'anon'::regrole::oid, 'authenticated'::regrole::oid)),
   0,
   'A11: none of the three admin predicates 880 closed to clients has a client grantee for EXECUTE - one assertion over the set, so a future re-grant to any of them reds here');
+
+-- A12. THE SAME CELL AS A6, READ WITH THE STRONGER INSTRUMENT. A6 uses has_function_privilege,
+-- which answers "can this role call it" and is satisfied by a PUBLIC grant: in a database whose
+-- default privileges granted PUBLIC EXECUTE, the explicit authenticated entry could be gone and A6
+-- would still pass. In this chain it does go red on that - a recreated function takes the default
+-- ACL, 000_baseline:14-15 revokes ALL from authenticated and PUBLIC for postgres and :25341-25342
+-- grant only postgres and service_role - but the instrument is what makes A6 the weakest of the
+-- twelve, so the strongest statement in this file is made with the same instrument as A9-A11: the
+-- ACL itself, naming the grantee.
+SELECT is(
+  (SELECT count(*)::int
+     FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+    WHERE p.oid = 'public._storage_doc_admin_scope(uuid,text)'::regprocedure
+      AND a.privilege_type = 'EXECUTE'
+      AND a.grantee = 'authenticated'::regrole::oid),
+  1,
+  'A12: authenticated holds EXECUTE on public._storage_doc_admin_scope as an explicit ACL entry, which a PUBLIC grant cannot satisfy');
 
 SELECT * FROM finish(true);

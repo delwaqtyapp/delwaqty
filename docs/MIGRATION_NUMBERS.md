@@ -901,7 +901,8 @@ and 837 and 856 are carry-forwards to 881 and 984. That leaves the 40 below.
 **A ROW THAT CITES THE DATABASE CARRIES THE DATE IT WAS READ, AND 880 IS THE REASON.** The list above is a
 snapshot of 2026-12-06, not a statement about today, and 880 is the row that proves the difference: it appears
 there as a repo file with no registry row, and it applied to production on **2026-12-07 at 15:55Z, once**, which
-its own prestate table's `apply_id` timestamp carries. On 2026-12-23 a reader took the line at face value,
+its own prestate table's `captured_at` carries - `apply_id` is a uuid identifying the apply cycle, not a
+time. On 2026-12-23 a reader took the line at face value,
 concluded 880 was not in effect on that database, and built a correct-looking explanation on top of it before
 the row was checked against the registry. The line is dated, not wrong, and it stays in the list - deleting it
 from a dated snapshot would make the snapshot lie about itself. What changes is the rule: a row here that states

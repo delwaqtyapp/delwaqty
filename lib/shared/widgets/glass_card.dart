@@ -53,7 +53,15 @@ class GlassCard extends StatelessWidget {
               border: Border.all(color: effectiveBorder, width: borderWidth),
             ),
             padding: padding,
-            child: child,
+            // Ink paints on the nearest Material ancestor, and that ancestor
+            // was the Scaffold's - which sits behind this decoration, so every
+            // ListTile splash was painted underneath the glass and never seen.
+            // A transparent Material here is inside the ClipRRect (so the
+            // splash keeps the card's radius) and paints above the decoration.
+            child: Material(
+              type: MaterialType.transparency,
+              child: child,
+            ),
           ),
         ),
       ),

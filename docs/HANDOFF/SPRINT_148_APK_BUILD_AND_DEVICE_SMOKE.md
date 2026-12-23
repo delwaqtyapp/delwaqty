@@ -39,7 +39,7 @@ Closed out the two backlog items left from SPRINT 147: (1) reduced the 216 info-
 - One full `flutter test` run was killed externally mid-run at +753 (same external interference seen in earlier sprints); re-run passed **918/918**.
 
 ### Release signing (new — resolves the deferred item)
-- App has **never been published to Google Play** (verified across all docs) → the old `release.jks` (2026-07-22, **password lost**, `Ed@20266` was tried and rejected by `keytool`) was replaced with a brand-new keystore — a fresh signing identity is safe pre-publication.
+- App has **never been published to Google Play** (verified across all docs) → the old `release.jks` (2026-07-22, **password lost**, one guess was tried and rejected by `keytool`) was replaced with a brand-new keystore — a fresh signing identity is safe pre-publication.
 - **New keystore generated** with `keytool` (RSA 2048 / SHA256withRSA / validity 10,000 days → **2054**):
   - Alias `delwaqty`, DN `CN=Delwaqty, OU=Delwaqty, O=Delwaqty, L=Cairo, ST=Cairo, C=EG`
   - SHA-256 fingerprint `13:02:52:B0:CE:31:36:19:5D:1C:10:0C:72:9C:69:34:F1:FF:AF:8B:9F:04:DB:EF:05:97:DA:E6:8F:D2:64:ED`

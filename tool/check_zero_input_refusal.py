@@ -74,6 +74,11 @@ TABLE = {
     'tool/check_self_test_coverage.py': ['--root', '{root}'],
     'tool/check_sql_parse.py': ['{root}/none.sql'],
     'tool/check_test_clock_pins.py': ['--root', '{root}'],
+    # Compares the default-ACL query in 1412's DO block with the copy its test carries.
+    # Pointed at a tree with no migration and no test it refuses rather than reporting a
+    # copy that agrees with nothing: "no supabase/migrations/1412_..., so this check cannot
+    # answer", exit 2.
+    'tool/check_default_acl_query_copy.py': ['--root', '{root}'],
     'tool/check_ledger.py': ['--root', '{root}'],
     'tool/check_test_source_assertions.py': ['--root', '{root}'],
     # This file is a checker too, and it gets the same question: pointed at a

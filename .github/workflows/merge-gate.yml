@@ -150,10 +150,21 @@ concurrency:
   # superseded run that finishes costs a few minutes of a runner rather than the queue.
   #
   # ci.yml keeps cancelling, and that asymmetry is deliberate: its runs are the expensive ones and
-  # cancelling superseded heads is what has kept the queue survivable. A ci.yml run cancelled
-  # mid-flight can still leave the same shape behind, which is why the status publisher is the
-  # backstop for this rather than a replacement for it - and for the cases nobody here controls: a
-  # manual cancel, the six-hour limit, a runner lost mid-run.
+  # cancelling superseded heads is what has kept the queue survivable.
+  #
+  # THREE RISKS THIS DOES NOT CLOSE, stated as risks rather than as covers, because there is no
+  # backstop in this repository to name. Searched: no workflow, shell script or Python file calls
+  # the commit-status endpoint, so the only publisher is the check-run POST/PATCH inside this
+  # workflow - and a check run created at head_sha joins the app's suite at that head, which is the
+  # suite that gets cancelled. It is not a backstop for this failure; it is the thing that fails.
+  #   1. A ci.yml run cancelled mid-flight can leave the same shape behind, on a context that
+  #      required check lists do require. This change does nothing about ci.yml.
+  #   2. A timed-out run is a cancelled run, and this workflow now sets timeout-minutes on all three
+  #      jobs. The bound stops a stall becoming a six-hour hole; it also creates a cancelled suite
+  #      on the way out.
+  #   3. The cases nobody here controls: a manual cancel, the six-hour default, a runner lost
+  #      mid-run.
+  # If a publisher outside this repository exists, name it here and in the change that adds it.
   cancel-in-progress: false
 
 jobs:

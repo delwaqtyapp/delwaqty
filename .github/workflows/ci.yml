@@ -1099,6 +1099,16 @@ jobs:
         # 5c8c1310d the pgTAP job failed three times on a fresh runner with nothing
         # listening on 54322, and each attempt was colliding with the one before it.
         run: tool/start_local_db.sh --debug
+      - name: The ACL drift read is proven, in both directions
+        if: ${{ needs.changes.outputs.db != 'false' }}
+        # tool/check_acl_drift.sql is what the nightly job runs against production, and its first
+        # version failed open: with a function absent, a cell that expects NO grant read as fine,
+        # so the two functions whose cells all expect false would have been reported clean had
+        # either been dropped. The fix is one clause, and a clause nobody has seen fire is a claim.
+        # This step is the firing, on the same chain database the pgTAP suite uses: clean run must
+        # be empty, then a function is dropped inside a transaction that is rolled back and the
+        # run must name it once per pinned cell. It never holds a production credential.
+        run: tool/prove_acl_drift_read.sh
       - name: The already-applied refusal fires on a second apply
         if: ${{ needs.changes.outputs.db != 'false' }}
         # The proof, not a nicety. The chain applies each migration once, so a second

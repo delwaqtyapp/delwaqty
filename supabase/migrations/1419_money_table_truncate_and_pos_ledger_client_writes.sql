@@ -25,9 +25,14 @@
 -- grant in place for the next policy someone writes; the trigger refuses the verb whatever the policy says.
 --
 -- P2, THE CLASS. 1294 measured that supabase_admin grants anon and authenticated eight privileges on
--- every table it creates in public, and built public.assert_table_default_clean to refuse it. Nothing in
--- the tree calls that function. This migration calls it, so a database whose defaults have drifted back
--- refuses here instead of being discovered later by an audit.
+-- every table it creates in public, and built public.assert_table_default_clean to refuse it. That
+-- refusal cannot be this file's, because the owner whose defaults are dirty is one this session cannot
+-- act as: 1410 measured on production that the editor runs as postgres, SET ROLE supabase_admin returns
+-- 42501, and postgres is not a member. An unconditional assert here raises on the only database where
+-- the defect is live, rolls back the sweep and the guard above with it, and aborts every later migration
+-- in the same run - a migration that closes a hole would block the chain that closes it. The shape this
+-- file takes instead is the one 1412 already uses: refuse a default this session can change, print the
+-- one it cannot, and say what would have to change for it to be reachable.
 --
 -- WHAT THIS DOES NOT DO. It does not revoke UPDATE or DELETE on the four tables - the merchant owner
 -- policy still allows them through the RPCs, and a revoke would break the RPCs' own path. It does not
@@ -119,11 +124,49 @@ END
 $guards$;
 
 DO $defaults$
+DECLARE
+  v_mine  text;
+  v_admin text;
 BEGIN
-  PERFORM public.assert_table_default_clean('public', 'supabase_admin');
-EXCEPTION WHEN OTHERS THEN
-  RAISE EXCEPTION '1419: the default ACLs for supabase_admin in public are not clean: %', SQLERRM
-    USING ERRCODE = '42501',
-          HINT = 'Run 1294 client_granting_table_defaults() to list them, drop the default with ALTER DEFAULT PRIVILEGES, then re-apply this migration.';
+  -- Refuse only what this session can actually change. 1412 gates the same judgement on pg_has_role,
+  -- because a guard that refuses a default its caller cannot alter blocks the very chain that would
+  -- close the hole.
+  SELECT pg_catalog.string_agg(DISTINCT
+           format('%s owned by %s grants %s %s',
+                  COALESCE(n.nspname, '<global>'),
+                  pg_catalog.pg_get_userbyid(d.defaclrole),
+                  CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee) END,
+                  a.privilege_type), '; ')
+    INTO v_mine
+    FROM pg_catalog.pg_default_acl d
+    LEFT JOIN pg_catalog.pg_namespace n ON n.oid = d.defaclnamespace
+    CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a
+   WHERE pg_catalog.pg_has_role(current_user, d.defaclrole, 'USAGE')
+     AND (n.nspname = 'public' OR d.defaclnamespace = 0)
+     AND (CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee) END)
+         IN ('anon', 'authenticated', 'PUBLIC');
+
+  IF v_mine IS NOT NULL THEN
+    RAISE EXCEPTION '1419: a table default ACL this session can change grants a client role, so every table created from now on inherits it: %', v_mine
+      USING ERRCODE = '42501',
+            HINT = 'ALTER DEFAULT PRIVILEGES FOR ROLE <owner> IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated; then re-apply this migration.';
+  END IF;
+
+  -- supabase_admin's defaults are measured here and printed, never refused: 1410 measured on production
+  -- that the editor runs as postgres, SET ROLE supabase_admin returns 42501, and postgres is not a
+  -- member. A refusal would roll back the sweep above and abort every later migration in the same run,
+  -- leaving the grants this file exists to remove exactly where they were.
+  SELECT pg_catalog.string_agg(DISTINCT
+           format('%s grants %s %s', c.acl_owner, c.grantee, c.privilege_type), '; ')
+    INTO v_admin
+    FROM public.client_granting_default_privileges() c
+   WHERE c.object_type = 'table'
+     AND NOT c.is_global
+     AND c.acl_owner = 'supabase_admin';
+
+  IF v_admin IS NOT NULL THEN
+    RAISE WARNING '1419: table defaults owned by supabase_admin still grant a client role and this file cannot reach them: %', v_admin
+      USING HINT = 'ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin needs a session that is supabase_admin. 1410 measured on production 2026-12-21: the dashboard editor runs as postgres, SET ROLE supabase_admin returns 42501, and postgres is not a member. Until a credential that can act as supabase_admin exists, these defaults stay, and the census in client_granting_default_privileges() is the only thing that will notice a table created under them.';
+  END IF;
 END
 $defaults$;

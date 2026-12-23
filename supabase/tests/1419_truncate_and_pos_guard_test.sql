@@ -1,15 +1,11 @@
 -- 1419_truncate_and_pos_guard_test.sql
 --
--- Three questions, in the order the migration answers them:
---   1. does any table in public still let anon or authenticated TRUNCATE it;
---   2. is the record of what was taken complete, and closed to clients;
---   3. do the four POS money tables carry the guard, and does it key off current_user.
---
--- The catalog answers all three without a client session: the guard's behaviour under SET ROLE depends on
--- rows in those tables that this file does not own, so what is asserted here is that the guard exists on
--- each table and that its body refuses the two client roles - not a live UPDATE that would need fixtures.
+-- The catalog answers the sweep. The guard is answered by behaviour, on a scratch table the test owns:
+-- the same trigger function, a row, and SET ROLE authenticated to watch the refusal happen. A LIKE over
+-- pg_get_functiondef would pass if the same string moved into a comment, which is the failure mode the
+-- 1418 fix already produced once tonight.
 
-SELECT plan(7);
+SELECT plan(8);
 
 SELECT is(
   (SELECT count(*)::int
@@ -49,16 +45,23 @@ SELECT is(
   4,
   'all four POS money tables carry the client write guard');
 
-SELECT is(
-  (SELECT count(*)::int
-     FROM pg_catalog.pg_proc p
-     JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public' AND p.proname = 'pos_money_row_client_guard'),
-  1,
-  'the guard function exists once');
+-- ─── behaviour, on a scratch table carrying the same trigger ────────────────────────────────
+CREATE TABLE public.zz_1419_probe (id integer PRIMARY KEY, amount numeric);
+CREATE TRIGGER zz_1419_client_write_guard BEFORE UPDATE OR DELETE ON public.zz_1419_probe
+  FOR EACH ROW EXECUTE FUNCTION public.pos_money_row_client_guard();
+INSERT INTO public.zz_1419_probe (id, amount) VALUES (1, 10);
 
-SELECT ok(
-  (SELECT pg_catalog.pg_get_functiondef('public.pos_money_row_client_guard()'::regprocedure) LIKE '%current_user NOT IN (%authenticated%, %anon%)%'),
-  'the guard keys off current_user, so a DEFINER RPC and the backend are not refused');
+UPDATE public.zz_1419_probe SET amount = 11 WHERE id = 1;
+SELECT is((SELECT amount FROM public.zz_1419_probe WHERE id = 1), 11::numeric,
+  'the owner can still update a guarded row, so DEFINER RPCs and the backend are not refused');
+
+SET ROLE authenticated;
+SELECT throws_ok('UPDATE public.zz_1419_probe SET amount = 12 WHERE id = 1', '42501', NULL,
+  'a client session cannot update a guarded row');
+SELECT throws_ok('DELETE FROM public.zz_1419_probe WHERE id = 1', '42501', NULL,
+  'a client session cannot delete a guarded row');
+RESET ROLE;
+
+DROP TABLE public.zz_1419_probe;
 
 SELECT * FROM finish();

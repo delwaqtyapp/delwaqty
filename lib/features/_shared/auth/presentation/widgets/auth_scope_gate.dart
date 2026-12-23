@@ -82,6 +82,13 @@ class _AuthScopeGateState extends State<AuthScopeGate> {
   Widget build(BuildContext context) {
     return ProviderScope(
       key: ValueKey<String?>(_userId),
+      // Riverpod 3 retries a failed provider on its own, and while it retries
+      // the state is loading-with-error, so `.when(loading:, error:)` shows the
+      // spinner and the page's error branch - written, translated, with a
+      // working retry button - is never reached. On a dead connection that is a
+      // spinner that never resolves. One failed load, one honest error, and the
+      // user's own retry button does the retrying.
+      retry: (_, __) => null,
       overrides: widget.overrides,
       child: widget.child,
     );

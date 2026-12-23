@@ -335,6 +335,12 @@ BEGIN
   -- stripper. Three assertions, because a stripper that removed everything would
   -- pass a "comment is gone" case while destroying the check it exists to serve:
   -- a line comment goes, a block comment goes, and code survives.
+  --
+  -- These run as the session's own role, not as a client: 1414 revokes
+  -- _strip_sql_comments from PUBLIC, anon and authenticated on purpose (it is an
+  -- internal helper, and the revoke is asserted by the migration's own comment),
+  -- so calling it as authenticated would test the revoke, not the stripper.
+  RESET ROLE;
   IF position('gone' in public._strip_sql_comments(E'SELECT 1; -- gone\n')) > 0 THEN
     v_fail := v_fail || '1414: the stripper left a line comment in place';
   END IF;
@@ -346,6 +352,7 @@ BEGIN
   IF position('SELECT 1' in public._strip_sql_comments(E'SELECT 1; -- gone\n')) = 0 THEN
     v_fail := v_fail || '1414: the stripper removed code as well as comments';
   END IF;
+  PERFORM set_config('role', 'authenticated', true);
   -- The control, asserted rather than described: the line-only substitution this
   -- file used before the function IS satisfied by a block comment. If that ever
   -- stops being true, the case justifying the function has changed and section 5

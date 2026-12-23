@@ -196,7 +196,7 @@ BEGIN
     RAISE EXCEPTION 'Cannot change your own scope';
   END IF;
   IF NOT (public._is_owner_uid(p_actor) OR public.is_supervisor_of(p_actor, p_admin_id)) THEN
-    RAISE EXCEPTION 'Not authorized for this admin';
+    RAISE EXCEPTION 'Not authorized for this admin' USING ERRCODE = '42501';
   END IF;
   IF p_scope NOT IN ('self','descendants') THEN
     RAISE EXCEPTION 'Invalid scope';
@@ -260,7 +260,7 @@ BEGIN
     RAISE EXCEPTION 'Cannot change your own scope';
   END IF;
   IF NOT (public._is_owner_uid(p_actor) OR public.is_supervisor_of(p_actor, p_admin_id)) THEN
-    RAISE EXCEPTION 'Not authorized for this admin';
+    RAISE EXCEPTION 'Not authorized for this admin' USING ERRCODE = '42501';
   END IF;
   IF p_scope NOT IN ('self','descendants') THEN
     RAISE EXCEPTION 'Invalid scope';
@@ -298,7 +298,11 @@ DECLARE
   v_in_tree boolean;
 BEGIN
   IF NOT public._is_country_admin_uid(auth.uid()) THEN
-    RAISE EXCEPTION 'Not authorized';
+    -- 42501, like every other ACL refusal on this surface: 534's regression test
+    -- catches the denial by SQLSTATE before it reads the wording, so a refusal
+    -- that arrives as P0001 escapes the handler and aborts the run instead of
+    -- being asserted. A client that branches on SQLSTATE mis-files it the same way.
+    RAISE EXCEPTION 'Not authorized' USING ERRCODE = '42501';
   END IF;
   IF p_role NOT IN (
     'admin', 'super_admin',

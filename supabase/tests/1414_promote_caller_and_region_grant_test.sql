@@ -98,7 +98,10 @@ SELECT lives_ok(
 
 -- the assertion reads the tree as the fixture session: RLS hides these rows
 -- from the authenticated admin that ran the promote.
-SELECT set_config('role', 'none', true);
+-- Back to the session's own role to read the fixture. 'none' is not a role, and
+-- as any client role the temp table created at the top of this file is not ours
+-- to read; the point of dropping to a privileged role is only to read past RLS.
+RESET ROLE;
 SELECT ok(
   EXISTS (SELECT 1 FROM public.admin_region_assignments a
            WHERE a.admin_id = (SELECT member FROM zz1414p)::uuid

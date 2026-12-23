@@ -104,8 +104,12 @@ SELECT ok(NOT public.has_permission('MEMBER_SUSPEND', NULL, NULL),
 -- review is the one the pin below was written to force. Creation stays
 -- owner-only: 885's first draft gated it on ADMIN_CREATE, and this test's
 -- refusal to move is what narrowed it back.
+-- The target must be an admin the caller supervises, and one that exists: 1414
+-- resolves the target before 885's code gate runs, so an address that is nobody
+-- answers ADMIN_NOT_FOUND and never reaches the gate this case measures. The
+-- center admin is supervised by the governorate admin running this section.
 SELECT throws_ok(
-  $q$SELECT public.admin_assign_region_by_id('nobody@example.invalid',
+  $q$SELECT public.admin_assign_region_by_id('875-center@example.invalid',
         '00000000-0000-4000-8000-0000000000e2'::uuid, 'self')$q$,
   '42501', 'APPOINT_NO_PERMISSION',
   '875 governorate: a Giza admin does not hold the region-assign code, so the 885 gate refuses the call');

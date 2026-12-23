@@ -30,6 +30,12 @@ SELECT gen_random_uuid() AS owner, gen_random_uuid() AS admin_c,
        gen_random_uuid() AS region_c, gen_random_uuid() AS region_d,
        gen_random_uuid() AS region_e;
 
+-- The assertions below switch to `authenticated` and then read this table. A temp table
+-- belongs to the session's own role, so a client role cannot read it without a grant - and
+-- the earlier version of this file read it after the switch, which is why the error moved
+-- from one line to the next when the read was moved instead of the cause being found.
+GRANT SELECT ON zz1414p TO authenticated;
+
 -- Fixture. handle_new_user writes the public.users rows on the auth.users insert, so
 -- the roles are set with UPDATE; no authenticated role is assumed until the calls.
 INSERT INTO auth.users(id, email)
@@ -96,12 +102,11 @@ SELECT lives_ok(
          (SELECT member FROM zz1414p)::uuid, 'admin', (SELECT region_d FROM zz1414p)::uuid),
   'the same RPC promotes the member when the caller supplies a branch inside their scope');
 
--- the assertion reads the tree as the fixture session: RLS hides these rows
--- from the authenticated admin that ran the promote.
--- Back to the session's own role to read the fixture. 'none' is not a role, and
--- as any client role the temp table created at the top of this file is not ours
--- to read; the point of dropping to a privileged role is only to read past RLS.
-RESET ROLE;
+-- the assertion reads the tree as the session's own role, before the switch below: RLS
+-- hides these rows from the authenticated admin that ran the promote, and a superuser
+-- reads past it. No role switch has happened yet in this file, so there is nothing to
+-- reset from - the previous version's RESET ROLE was a no-op above a comment describing a
+-- transition the file never made.
 SELECT ok(
   EXISTS (SELECT 1 FROM public.admin_region_assignments a
            WHERE a.admin_id = (SELECT member FROM zz1414p)::uuid

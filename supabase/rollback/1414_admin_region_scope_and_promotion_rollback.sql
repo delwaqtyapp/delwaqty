@@ -182,6 +182,18 @@ BEGIN
 END
 $drop_new$;
 
+-- 1414 creates public._strip_sql_comments(text) as an internal helper and revokes it from
+-- every client role. The rollback has to take it away again: an object that outlives the
+-- migration that introduced it is the gap the rollback-coverage check reports, and it is the
+-- same omission as a test that calls a function nobody accounts for on the way out.
+DO $drop_strip$
+BEGIN
+  IF to_regprocedure('public._strip_sql_comments(text)') IS NOT NULL THEN
+    EXECUTE 'DROP FUNCTION public._strip_sql_comments(text)';
+  END IF;
+END
+$drop_strip$;
+
 CREATE OR REPLACE FUNCTION public.assign_admin_role(p_email text, p_role text, p_reason text DEFAULT NULL::text)
  RETURNS void
  LANGUAGE plpgsql

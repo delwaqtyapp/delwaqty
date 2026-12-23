@@ -403,7 +403,11 @@ BEGIN
   -- audit row this function never wrote.
   IF NOT (public._is_owner_uid(auth.uid())
           OR (public.is_admin() AND public._region_in_scope(auth.uid(), p_region_id))) THEN
-    RAISE EXCEPTION 'Not authorized' USING ERRCODE = '42501';
+    -- 885's contract, not this file's invention: "One code per refusal", and the code it
+    -- gave this one is APPOINT_NO_PERMISSION with 42501. 534's regression test has expected
+    -- that message since 885 landed, so a second wording here would be a regression the
+    -- test is right to catch - the SQLSTATE alone cannot tell the two apart.
+    RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
 
   IF p_scope NOT IN ('self', 'descendants') THEN

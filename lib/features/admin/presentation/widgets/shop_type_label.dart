@@ -2,16 +2,18 @@ import 'package:flutter/material.dart';
 
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-/// Localized name for a shop-type code. The 29 cashier types reuse
-/// the customer type keys where they exist (the same words the
-/// merchant sees on the customer side); pharmacy, juice shop,
-/// prepared food and general store carry their own keys. Codes
-/// outside the cashier list (a merchant's current type can be
-/// `other`, `appliances`, `fitness`, `gas` or `carwash`) reuse
-/// their customer keys too. A code with no known name falls back to
-/// the code itself — a retired server value must still render as
-/// something truthful instead of crashing the queue.
+/// Localized name for a shop-type code. Unknown codes are humanized instead of
+/// showing the raw database key.
 String shopTypeLabel(AppLocalizations l10n, String code) {
+  return registeredShopTypeLabel(l10n, code) ??
+      humanizeShopTypeCode(l10n, code);
+}
+
+/// The current `shop_types` seed has 46 keys, all covered below. The switch has
+/// 48 arms because `market` and `appliances` remain pending a separate decision
+/// recorded in the handoff document. A seed-derived test requires every newly
+/// seeded key to gain an explicit arm before it can reach the humanizing fallback.
+String? registeredShopTypeLabel(AppLocalizations l10n, String code) {
   return switch (code) {
     'grocery' => l10n.typeGrocery,
     'supermarket' => l10n.typeSupermarket,
@@ -42,13 +44,45 @@ String shopTypeLabel(AppLocalizations l10n, String code) {
     'home' => l10n.typeHome,
     'advertising' => l10n.typeAdvertising,
     'general' => l10n.typeGeneral,
+    'market' => l10n.market,
     'appliances' => l10n.typeAppliances,
     'fitness' => l10n.typeFitness,
     'gas' => l10n.typeGas,
     'carwash' => l10n.typeCarwash,
+    'service' => l10n.servicesSection,
+    'home_services' => l10n.workSvcHomeServices,
+    'plumbing' => l10n.workSvcPlumbing,
+    'electrical' => l10n.workSvcElectrical,
+    'cleaning' => l10n.workSvcCleaning,
+    'handyman' => l10n.workSvcHandyman,
+    'carpentry' => l10n.workSvcCarpentry,
+    'ac_maintenance' => l10n.workSvcAcMaintenance,
+    'painting' => l10n.workSvcPainting,
+    'pest_control' => l10n.workSvcPestControl,
+    'appliance_repair' => l10n.workSvcApplianceRepair,
+    'doctor' => l10n.workSvcDoctor,
+    'clinic' => l10n.workSvcClinic,
     'other' => l10n.typeOther,
-    _ => code,
+    _ => null,
   };
+}
+
+/// Turns an unregistered or future code into visible words rather than the raw
+/// key. Known 1387 registry values use localized labels in [shopTypeLabel].
+String humanizeShopTypeCode(AppLocalizations l10n, String code) {
+  final trimmed = code.trim();
+  if (trimmed.isEmpty) return l10n.unknown;
+  final words = trimmed
+      .replaceAllMapped(
+        RegExp(r'([a-z0-9])([A-Z])'),
+        (match) => '${match[1]} ${match[2]}',
+      )
+      .replaceAll(RegExp(r'[_-]+'), ' ')
+      .split(RegExp(r'\s+'))
+      .where((word) => word.isNotEmpty);
+  return words
+      .map((word) => '${word[0].toUpperCase()}${word.substring(1)}')
+      .join(' ');
 }
 
 /// Picker icon for a shop-type code, matching the customer type

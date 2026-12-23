@@ -46,6 +46,13 @@ Two rows have ids now, both found on 2026-12-23 in the app chat: **DL-20261212-0
 place - these messages are in the conversation transcript, not in the phone store, and a
 query for the founder's own turns in a date window finds them.
 
+**This correction does not shrink the debt, and the number belongs here rather than in a
+report:** `tool/check_founder_claims_baseline.txt` still carries **70 founder claims and 29
+production claims**, unchanged by this commit. The checker sources a claim by the id on the
+**code line**, so an id in this file is not an id on the line, and the 70 stay baselined until
+someone writes one there. A register that reads as fixed while the code is unchanged is the
+same shape as the header it was built to catch.
+
 What the two ids change, and what they do not: the pharmacy decision **is his**, and the
 sentence the code quotes for it is **not what he said**. The other verbatim quotes still
 do not resolve, so their rows still say `UNSOURCED` and the sentence stays quoted in `his

@@ -26,7 +26,6 @@
 1022_admin_payout_owner_only.sql | surgery | admin_review_payout | 1
 1023_admin_payout_caps.sql | surgery | admin_review_payout | 1
 1160_locked_wallet_can_still_sell.sql | surgery | _trg_wallet_lock_merchant_write | 1
-1161_pull_tombstone_strictly_after_cursor.sql | surgery | and | 1
 1161_pull_tombstone_strictly_after_cursor.sql | surgery | cashier_sync_pull | 1
 1168_coupon_remittance_bases.sql | surgery | _749_post_remittance_commissions | 1
 1168_coupon_remittance_bases.sql | surgery | _record_delivery_earnings | 1
@@ -103,7 +102,6 @@
 1339_merchant_penalty_collection_and_refusal_earning_type.sql | surgery | captain_report_customer_refused | 1
 1339_merchant_penalty_collection_and_refusal_earning_type.sql | surgery | driver_dashboard_stats | 1
 1339_merchant_penalty_collection_and_refusal_earning_type.sql | surgery | get_driver_earnings_summary | 1
-1339_merchant_penalty_collection_and_refusal_earning_type.sql | surgery | in | 1
 1353_insurance_fail_closed_and_owner_only_grants.sql | surgery | _admin_level_rank | 1
 1353_insurance_fail_closed_and_owner_only_grants.sql | surgery | _admin_level_uid | 1
 1353_insurance_fail_closed_and_owner_only_grants.sql | surgery | cashier_license_issue | 1
@@ -117,7 +115,6 @@
 1355_pharmacy_license_gate.sql | surgery | cashier_license_issue | 1
 1355_pharmacy_license_gate.sql | surgery | cashier_sync_pull | 1
 1355_pharmacy_license_gate.sql | surgery | cashier_sync_push | 1
-1355_pharmacy_license_gate.sql | surgery | coalesce | 1
 1355_pharmacy_license_gate.sql | surgery | nearby_merchants | 1
 1355_pharmacy_license_gate.sql | surgery | pos_create_sale | 1
 1361_notification_audience_role_map.sql | execute | _notification_audience_for | 1
@@ -128,8 +125,6 @@
 1364_auth_methods_default_to_false.sql | surgery | before_user_created_phone_guard | 1
 1364_auth_methods_default_to_false.sql | surgery | if | 1
 1364_auth_methods_default_to_false.sql | surgery | jsonb_typeof | 1
-1366_pharmacy_license_gaps.sql | surgery | and | 1
-1366_pharmacy_license_gaps.sql | surgery | and | 2
 1366_pharmacy_license_gaps.sql | surgery | cashier_sync_pull | 1
 1366_pharmacy_license_gaps.sql | surgery | cashier_sync_push | 1
 1366_pharmacy_license_gaps.sql | surgery | get_admin_permissions | 1
@@ -148,12 +143,9 @@
 1383_platform_delivery_fee_single_source.sql | surgery | admin_set_delivery_pricing | 1
 1383_platform_delivery_fee_single_source.sql | surgery | admin_update_merchant_delivery_policy | 1
 1383_platform_delivery_fee_single_source.sql | surgery | coalesce | 1
-1383_platform_delivery_fee_single_source.sql | surgery | coalesce | 2
-1383_platform_delivery_fee_single_source.sql | surgery | coalesce | 3
 1383_platform_delivery_fee_single_source.sql | surgery | create_order | 1
 1383_platform_delivery_fee_single_source.sql | surgery | delivery_price_accept | 1
 1383_platform_delivery_fee_single_source.sql | surgery | direct_payment_context | 1
-1383_platform_delivery_fee_single_source.sql | surgery | greatest | 1
 1383_platform_delivery_fee_single_source.sql | surgery | least | 1
 1383_platform_delivery_fee_single_source.sql | surgery | merchant_propose_delivery_fee | 1
 1383_platform_delivery_fee_single_source.sql | surgery | owner_set_direct_payment_limits | 1
@@ -224,7 +216,6 @@
 589_cashier_money_owner_only_and_rides_admin_select.sql | surgery | cashier_shortage_list | 1
 589_cashier_money_owner_only_and_rides_admin_select.sql | surgery | cashier_sync_pull | 1
 589_cashier_money_owner_only_and_rides_admin_select.sql | surgery | cashier_sync_push | 1
-589_cashier_money_owner_only_and_rides_admin_select.sql | surgery | is_merchant_owner | 1
 589_cashier_money_owner_only_and_rides_admin_select.sql | surgery | pos_create_sale | 1
 589_cashier_money_owner_only_and_rides_admin_select.sql | surgery | pos_insurance_statement | 1
 603_admin_permissions_hardening.sql | surgery | _admin_exec_deactivate | 1
@@ -233,10 +224,8 @@
 603_admin_permissions_hardening.sql | surgery | _legacy_admin_promote_and_configure_member | 1
 603_admin_permissions_hardening.sql | surgery | write_audit | 1
 607_commission_residuals.sql | surgery | _is_merchant_owner_only | 1
-607_commission_residuals.sql | surgery | get_commission_rate | 1
 607_commission_residuals.sql | surgery | get_member_ops_profile | 1
 607_commission_residuals.sql | surgery | get_my_financial_summary | 1
-607_commission_residuals.sql | surgery | is_merchant_owner | 1
 607_commission_residuals.sql | surgery | merchant_complete_order | 1
 609_platform_review_residuals.sql | surgery | _record_delivery_earnings | 1
 609_platform_review_residuals.sql | surgery | _record_order_settlement | 1
@@ -247,7 +236,6 @@
 610_admin_sweep_leftovers.sql | surgery | owner_grant_user_role | 1
 610_admin_sweep_leftovers.sql | surgery | set_active_app_role | 1
 617_platform_discovery_8_25.sql | surgery | _cashier_has_pro | 1
-617_platform_discovery_8_25.sql | surgery | _merchant_owner_or_scoped_admin | 1
 617_platform_discovery_8_25.sql | surgery | _resolve_owned_merchant | 1
 617_platform_discovery_8_25.sql | surgery | cashier_license_check | 1
 617_platform_discovery_8_25.sql | surgery | cashier_license_issue | 1
@@ -256,7 +244,6 @@
 617_platform_discovery_8_25.sql | surgery | delivery_handoff_code | 1
 617_platform_discovery_8_25.sql | surgery | dispatch_delivery | 1
 617_platform_discovery_8_25.sql | surgery | get_merchant_deliveries | 1
-617_platform_discovery_8_25.sql | surgery | is_merchant_owner | 1
 617_platform_discovery_8_25.sql | surgery | merchant_dispatch_order_driver | 1
 617_platform_discovery_8_25.sql | surgery | merchant_order_contacts | 1
 617_platform_discovery_8_25.sql | surgery | merchant_ready_for_dispatch | 1
@@ -363,7 +350,6 @@
 749_settlement_fix.sql | surgery | driver_dashboard_stats | 1
 749_settlement_fix.sql | surgery | get_driver_performance | 1
 749_settlement_fix.sql | surgery | get_driver_wallet_detail | 1
-749_settlement_fix.sql | surgery | jsonb_build_object | 1
 749_settlement_fix.sql | surgery | request_withdrawal | 1
 749_settlement_fix.sql | surgery | start_trip | 1
 788_delivery_recipient_contact.sql | surgery | _cashier_order_dispatch_core | 1
@@ -432,3 +418,13 @@
 971_user_region_write_path.sql | surgery | admin_review_payout | 1
 971_user_region_write_path.sql | surgery | admin_set_grace | 1
 971_user_region_write_path.sql | surgery | set_my_region | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | _pos_stock_write_totals | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | _pos_void_core | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | cashier_add_product | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | cashier_return_sale | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | cashier_return_undo | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | cashier_stock_reconcile_resolve | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | cashier_sync_push | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | pos_create_sale | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | products_stock_accounting | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | staff_create_walk_in_sale | 1

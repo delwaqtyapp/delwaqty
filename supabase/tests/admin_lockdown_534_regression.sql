@@ -15,6 +15,7 @@ DECLARE
   a uuid := gen_random_uuid();
   t uuid := gen_random_uuid();
   o uuid := gen_random_uuid();
+  rg uuid := gen_random_uuid();
   r text := '';
   n int;
   f text;
@@ -44,6 +45,12 @@ BEGIN
     ON CONFLICT(id) DO NOTHING;
   UPDATE public.users SET role = 'owner' WHERE id = o;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES (a,o,true,o);
+
+  -- 1414: a promotion carries the branch the admin will run. The region is created here so the
+  -- promotion below can name it; the tree row is still created by the promotion and not by an
+  -- insert, which is what the case at the top of this file asserts is refused.
+  INSERT INTO public.regions(id, code, type, name_ar, name_en, parent_region_id)
+  VALUES (rg, 'zz534-r', 'country', 'zz534 R', 'zz534 R', NULL);
 
   PERFORM set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', a::text, true);
@@ -142,7 +149,11 @@ BEGIN
     RAISE EXCEPTION 'owner grant did not land';
   END IF;
 
-  -- the owner promotes a member through assign_admin_role and the tree row lands
+  -- the owner promotes a member, and the tree row lands. After 1414 the promotion route is
+  -- admin_promote_and_configure_member with the branch the admin will run: the three-argument
+  -- assign_admin_role cannot carry a region, so it no longer creates an admin that is not one.
+  PERFORM public.admin_promote_and_configure_member(t, 'admin', rg, NULL);
+  -- and the three-argument wrapper still reaches the tree for a member who is already an admin
   PERFORM public.assign_admin_role(t, 'admin', 'regression');
   IF NOT EXISTS (SELECT 1 FROM public.admin_management WHERE admin_id = t) THEN
     RAISE EXCEPTION 'owner promote did not land';

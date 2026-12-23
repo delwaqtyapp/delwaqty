@@ -500,6 +500,8 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                         color: theme.colorScheme.onPrimary,
                         fontWeight: FontWeight.bold,
                       ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     if (merchant.isVerified) ...[
                       const SizedBox(height: AppSpacing.d4),

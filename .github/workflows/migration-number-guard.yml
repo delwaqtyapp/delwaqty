@@ -13,8 +13,8 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/**'
-      # The guard reads migrations only. Test filenames are descriptive and are
-      # not policed here: see the note in tool/test_number_collisions.txt.
+      # Test filenames are descriptive and are not policed here: see the note in
+      # tool/test_number_collisions.txt. The number lives in supabase/migrations/.
       - 'tool/check_migration_numbers.py'
       # The guard also reads two documents: DEPENDENCIES.txt is under supabase/migrations/
       # and is covered above, but the deployment guide is not, and a check a change can

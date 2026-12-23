@@ -263,5 +263,83 @@ class RatchetOnInstalls(unittest.TestCase):
         self.assertEqual(self.gate(), 2)
 
 
+class HelperCallInstalls(unittest.TestCase):
+    """The shape the first fix still missed: a DO block with no EXECUTE of its own.
+
+    652 defines pg_temp.p652_fn, which reads pg_get_functiondef and EXECUTEs the result, and then
+    calls it from one DO block for ten functions. The block contains neither keyword, so the block
+    classifier saw a block that did nothing and reported the body from before 652 - which for
+    these five functions is the body before the region check was added to the authorization
+    predicate. That is the question a security reviewer asks this tool, so the superseded digest
+    is asserted NOT returned, not merely counted as a refusal.
+    """
+
+    STALE = {
+        # function: (file, digest of the last literal body before 652's helper patched it)
+        'get_order_invoice': ('519', '14180fb4e56a76e237c454e52fa70434'),
+        'merchant_statement': ('519', 'da443b92e9476d68189fc0ce5c44de44'),
+        'order_chat_join_admin': ('521', '67be154e5849ca2b48471093a262f113'),
+        'order_payment_summary': ('486', '0a510d8d52734835e5be3532eec0af6f'),
+        'update_order_status': ('503', 'a7456aff0b84326f1129eea2acc2c0ad'),
+    }
+
+    def test_each_refuses_and_does_not_return_the_body_before_652(self):
+        paths = livebody.chain_paths(MIGRATIONS)
+        for name, (file, stale) in self.STALE.items():
+            with self.subTest(name=name):
+                r = livebody.resolve(name, paths=paths)
+                self.assertFalse(r.resolved, '%s resolves to a body 652 rewrote' % name)
+                self.assertNotEqual(r.md5, stale)
+                self.assertIn('652_', ' '.join(r.refusals))
+
+    def test_a_block_that_calls_an_installer_helper_is_an_install(self):
+        # The mechanism, asserted on its own: 652's block produces an install event.
+        path = [p for p in livebody.chain_paths(MIGRATIONS) if os.path.basename(p).startswith('652_')][0]
+        text = sqlbody.read_text(path)
+        helpers = frozenset(sqlbody.helper_installers(text))
+        self.assertIn('p652_fn', helpers)
+        kinds = [e.kind for e in sqlbody.installs(text, helpers=helpers)]
+        self.assertIn('surgery', kinds)
+
+
+class WidenedShapes(unittest.TestCase):
+    """Two shapes that still exited 0 with a resolved body before this change."""
+
+    LITERAL = ('CREATE OR REPLACE FUNCTION public.f()\n RETURNS integer\n LANGUAGE sql\n'
+               'AS $fn$\n SELECT 1\n$fn$;\n')
+
+    def tree(self, files):
+        directory = tempfile.mkdtemp()
+        for name, text in files.items():
+            with open(os.path.join(directory, name), 'w') as handle:
+                handle.write(text)
+        self.addCleanup(shutil.rmtree, directory)
+        return directory
+
+    def test_a_create_split_across_concatenated_literals_is_an_install(self):
+        directory = self.tree({
+            '1000_f.sql': self.LITERAL,
+            '1001_concat.sql': (
+                'DO $c$\nBEGIN\n'
+                "  EXECUTE 'CREATE ' || 'OR REPLACE FUNCTION public.f() RETURNS integer "
+                "LANGUAGE sql AS $fn$ SELECT 2 $fn$';\n"
+                'END\n$c$;\n'),
+        })
+        r = livebody.resolve('f', paths=livebody.chain_paths(directory))
+        self.assertFalse(r.resolved, 'one statement split into two literals is still an install')
+
+    def test_a_regexp_replace_surgery_is_an_install(self):
+        directory = self.tree({
+            '1000_f.sql': self.LITERAL,
+            '1001_rx.sql': (
+                'DO $rx$\nDECLARE\n  v_def text;\nBEGIN\n'
+                "  SELECT pg_get_functiondef(p.oid) INTO v_def FROM pg_proc p WHERE p.proname = 'f';\n"
+                "  v_def := regexp_replace(v_def, 'SELECT 1', 'SELECT 2');\n"
+                '  EXECUTE v_def;\nEND\n$rx$;\n'),
+        })
+        r = livebody.resolve('f', paths=livebody.chain_paths(directory))
+        self.assertFalse(r.resolved, 'regexp_replace rewrites the body too')
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -1655,6 +1655,34 @@ def _no_comments(block: str) -> str:
     return "".join(out)
 
 
+def helper_installers(text: str) -> Tuple[str, ...]:
+    """Names of functions a file defines that install a body themselves.
+
+    652 defines pg_temp.p652_fn and then calls it ten times from one DO block: the block has no
+    pg_get_functiondef and no EXECUTE of its own, so a classifier that reads only the block sees a
+    block that does nothing and reports the body from before 652. The helper is the installer, and
+    the call site names its targets in signature literals. 655, 665 and 1388 do the same.
+    """
+    names = []
+    for definition in _definitions(text):
+        if definition.kind != "create" or definition.body is None:
+            continue
+        body = definition.body.text
+        if "pg_get_functiondef" in body and "EXECUTE" in body.upper():
+            names.append(definition.name)
+    return tuple(sorted(set(names)))
+
+
+def _calls_helper(block: str, helpers: frozenset) -> bool:
+    if not helpers:
+        return False
+    code = _no_comments(block)
+    for name in helpers:
+        if re.search(r"\b(?:pg_temp\.)?%s\s*\(" % re.escape(name), code, re.I):
+            return True
+    return False
+
+
 def do_block_targets(block: str) -> Tuple[str, ...]:
     """The bare names a DO block installs or rewrites, or () when it cannot be told.
 
@@ -1721,6 +1749,8 @@ def _is_surgery(block: str, code: str) -> bool:
         return False
     if re.search(r"EXECUTE\s+REPLACE\s*\(", block, re.I):
         return True
+    if "REGEXP_REPLACE(" in upper:
+        return True
     try:
         if replace_pairs(block):
             return True
@@ -1741,10 +1771,14 @@ def _is_execute_install(block: str, code: str) -> bool:
     """
     if "EXECUTE" not in code.upper():
         return False
-    return any(_CREATE_FN_VERB.search(value) for value in _literals(block))
+    literals = _literals(block)
+    if any(_CREATE_FN_VERB.search(value) for value in literals):
+        return True
+    # 'CREATE ' || 'OR REPLACE FUNCTION public.f ...' is one statement and two literals.
+    return bool(_CREATE_FN_VERB.search("".join(literals)))
 
 
-def installs(text: str) -> List[Install]:
+def installs(text: str, helpers: frozenset = frozenset()) -> List[Install]:
     """Every install or rewrite of a function body in a file, in the file's own order.
 
     Order is the file's, not the chain's: a file that installs a body and then rewrites it in
@@ -1766,6 +1800,9 @@ def installs(text: str) -> List[Install]:
         elif _is_execute_install(block, code):
             out.append(Install(offset, "execute", do_block_targets(block),
                                "body built and EXECUTEd in a DO block"))
+        elif _calls_helper(block, helpers):
+            out.append(Install(offset, "surgery", do_block_targets(block),
+                               "calls a helper that rewrites pg_get_functiondef output"))
     return out
 
 
@@ -1790,20 +1827,23 @@ class Sweep:
     anchors: int = 0
     refusals: List[Tuple[str, str]] = field(default_factory=list)
     blind: List[Tuple[str, str, str]] = field(default_factory=list)
+    unclassified: int = 0
 
     def report(self) -> str:
         files = len({key.split(" | ")[0] for key, _, _ in self.blind})
         lines = ["sqlbody sweep: %d file(s) read, %d body/bodies, %d DO block(s), "
                  "%d replace pair(s), %d assert anchor(s), %d refusal(s), "
-                 "%d install(s) with no file text in %d file(s)"
+                 "%d install(s) with no file text in %d file(s), %d block(s) that touch EXECUTE "
+                 "or pg_get_functiondef and are not installs this module recognises"
                  % (self.files, self.bodies, self.blocks, self.pairs, self.anchors,
-                    len(self.refusals), len(self.blind), files)]
+                    len(self.refusals), len(self.blind), files, self.unclassified)]
         for key, where, why in self.blind:
             lines.append("  unseen: %s - %s, %s" % (key, where, why))
         return "\n".join(lines)
 
 
-def blind_installs(path: str, text: str) -> List[Tuple[str, str, str]]:
+def blind_installs(path: str, text: str,
+                   helpers: frozenset = frozenset()) -> List[Tuple[str, str, str]]:
     """[(key, where, why)] for every install in a file whose body no file text contains.
 
     The key is `file | kind | function | ordinal`, with `?` where the function cannot be named.
@@ -1814,7 +1854,7 @@ def blind_installs(path: str, text: str) -> List[Tuple[str, str, str]]:
     """
     out: List[Tuple[str, str, str]] = []
     seen = {}
-    for event in installs(text):
+    for event in installs(text, helpers=helpers):
         if event.visible:
             continue
         for target in (event.targets or ("?",)):
@@ -1835,12 +1875,24 @@ def sweep(directory: str) -> Sweep:
     one outcome that must never be quiet. An empty directory is a failure, not a pass.
     """
     result = Sweep()
-    for path in sorted(glob.glob("%s/*.sql" % directory.rstrip("/"))):
+    paths = sorted(glob.glob("%s/*.sql" % directory.rstrip("/")))
+    # A helper that installs bodies can be defined in one file and called from another, so the
+    # set is read over the whole directory before any file is classified.
+    helpers = set()
+    for path in paths:
+        try:
+            helpers |= set(helper_installers(read_text(path)))
+        except SqlBodyError:
+            continue
+    helpers = frozenset(helpers)
+    for path in paths:
         result.files += 1
         try:
             text = read_text(path)
             result.bodies += sum(len(bodies) for bodies in function_bodies(text).values())
-            result.blind.extend(blind_installs(path, text))
+            events = installs(text, helpers=helpers)
+            result.blind.extend(blind_installs(path, text, helpers))
+            seen = {event.offset for event in events}
             toks = tokens(text)
             for index, token in enumerate(toks):
                 if token.kind != LITERAL or index == 0:
@@ -1848,6 +1900,9 @@ def sweep(directory: str) -> Sweep:
                 if not _is_word(toks[index - 1], "do"):
                     continue
                 result.blocks += 1
+                upper = (token.value or "").upper()
+                if ("EXECUTE" in upper or "PG_GET_FUNCTIONDEF" in upper) and token.start not in seen:
+                    result.unclassified += 1
                 result.pairs += len(replace_pairs(token.value))
                 result.anchors += len(assert_anchors(token.value))
         except SqlBodyError as error:

@@ -76,19 +76,40 @@ def chain_paths(directory):
 _SCAN_CACHE = {}
 
 
-def scan(path):
-    """(text, installs) for a migration, cached: a resolver run touches every file once per name,
-    and a test that resolves four names should not read the tree four times."""
-    try:
-        stamp = os.path.getmtime(path)
-    except OSError:
-        stamp = None
-    hit = _SCAN_CACHE.get(path)
-    if hit is not None and hit[0] == stamp:
-        return hit[1], hit[2]
-    text = sqlbody.read_text(path)
-    events = sqlbody.installs(text)
-    _SCAN_CACHE[path] = (stamp, text, events)
+def chain_helpers(paths):
+    """Every function in the chain that installs a body itself, by name.
+
+    A DO block that calls such a helper installs a body without containing a single keyword the
+    block classifier looks for. The set is chain-wide because a helper can be defined in one file
+    and called from a later one; 1388 defines and calls in the same file, 652 calls its own.
+    """
+    out = set()
+    for path in paths:
+        out |= set(sqlbody.helper_installers(_text(path)))
+    return frozenset(out)
+
+
+def _text(path):
+    text = _TEXT_CACHE.get(path)
+    if text is None:
+        text = sqlbody.read_text(path)
+        _TEXT_CACHE[path] = text
+    return text
+
+
+_TEXT_CACHE = {}
+
+
+def scan(path, helpers=frozenset()):
+    """(text, installs) for a migration, cached per helper set: a resolver run touches every file
+    once, and a test that resolves four names should not read the tree four times."""
+    text = _text(path)
+    key = (path, tuple(sorted(helpers)))
+    hit = _SCAN_CACHE.get(key)
+    if hit is not None:
+        return text, hit
+    events = sqlbody.installs(text, helpers=helpers)
+    _SCAN_CACHE[key] = events
     return text, events
 
 
@@ -143,7 +164,7 @@ class Resolution:
         return self.body is not None and not self.refusals
 
 
-def _walk(paths, bare):
+def _walk(paths, bare, helpers=frozenset()):
     """Carry the body through the chain in order, and say where each step came from.
 
     Returns (body, provenance, stages, winner, blind) where winner is the index of the file that
@@ -158,7 +179,7 @@ def _walk(paths, bare):
     stages = 0
     blind: List[Blind] = []
     for index, path in enumerate(paths):
-        text, events = scan(path)
+        text, events = scan(path, helpers)
         base = os.path.basename(path)
         for event in events:
             line = _line_of(text, event.offset)
@@ -186,8 +207,9 @@ def resolve(name, paths=None, directory='supabase/migrations'):
     paths = list(paths) if paths is not None else chain_paths(directory)
     result = Resolution(bare)
 
+    helpers = chain_helpers(paths)
     try:
-        body, provenance, stages, winner, blind = _walk(paths, bare)
+        body, provenance, stages, winner, blind = _walk(paths, bare, helpers)
     except Refused as refusal:
         result.refusals.append(str(refusal))
         return result
@@ -195,7 +217,7 @@ def resolve(name, paths=None, directory='supabase/migrations'):
     # Every install in the chain is counted on every run, refusal included: a walk that stopped
     # early must not be able to look complete.
     for path in paths:
-        text, events = scan(path)
+        text, events = scan(path, helpers)
         result.installs_seen += len(events)
         for event in events:
             if event.visible and bare in event.targets:

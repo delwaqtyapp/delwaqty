@@ -1,9 +1,9 @@
 # Installs whose body no file text contains: the pinned count the sweep ratchets against.
 #
 # One line per install: file | kind | function | ordinal
-#   kind    surgery (pg_get_functiondef rewritten in a DO block) or execute (body built and
-#           EXECUTEd in a DO block). A body installed either way is not in any file, so no
-#           reader can cite it and no digest can be checked against it.
+#   kind    surgery (a DO block that rewrites pg_get_functiondef output, directly or by calling a
+#           helper that does) or execute (a body built and EXECUTEd in a DO block). A body
+#           installed either way is not in any file, so no reader can cite it.
 #   function  the bare name the block installs or rewrites, or ? when it cannot be named.
 #   ordinal   distinguishes repeated installs of one function in one file; it is not a line
 #           number, because a line number moves when a comment is inserted above it.
@@ -13,7 +13,12 @@
 # work; a file dropping off it because it gained one readable body while keeping an unreadable
 # install is not a reduction, and it does not happen here because the unit is the install.
 #
-# Counted on master 256382f06: 381 installs in 97 files.
+# What this list is NOT: it is the installs the classifier recognised. 437 DO blocks in this tree
+# touch EXECUTE or pg_get_functiondef without becoming an install event - most are GRANT, REVOKE
+# and checks, and the sweep prints that count beside this one so a zero cannot be mistaken for
+# coverage.
+#
+# Counted on master 256382f06: 420 installs in 103 files.
 1022_admin_payout_owner_only.sql | surgery | _is_country_admin_uid | 1
 1022_admin_payout_owner_only.sql | surgery | admin_list_payout_requests | 1
 1022_admin_payout_owner_only.sql | surgery | admin_mark_payout_paid | 1
@@ -66,6 +71,8 @@
 1245_pos_void_core_stock_and_deferred.sql | surgery | _pos_void_core | 1
 1246_pos_void_restore_ledger.sql | surgery | _pos_void_core | 1
 1248_pos_stock_consume_named_batch.sql | surgery | _pos_stock_apply_internal | 1
+1249_pos_stock_unbatched_sale.sql | surgery | _pos_stock_is_unbatched | 1
+1249_pos_stock_unbatched_sale.sql | surgery | _price_order_line | 1
 1250_pos_stock_records_incomplete_refusal.sql | surgery | _price_order_line | 1
 1251_pos_stock_till_records_incomplete.sql | surgery | _pos_stock_consume | 1
 1252_pos_sync_payment_sum.sql | surgery | cashier_sync_push | 1
@@ -130,6 +137,7 @@
 1366_pharmacy_license_gaps.sql | surgery | pos_create_sale | 1
 1366_pharmacy_license_gaps.sql | surgery | staff_create_walk_in_sale | 1
 1374_create_order_merchant_location_refusal.sql | surgery | create_order | 1
+1375_cashier_order_status_authority.sql | surgery | start_trip | 1
 1379_merchant_app_pickup_scan.sql | surgery | start_trip | 1
 1382_pharmacy_license_remaining_deltas.sql | surgery | search_merchants_ar | 1
 1382_pharmacy_license_remaining_deltas.sql | surgery | search_products_ar | 1
@@ -156,6 +164,17 @@
 1384_merchant_penalty_ack_timeout_escalation.sql | surgery | merchant_cancel_order_after_arrival | 1
 1386_captain_fee_server_flags.sql | surgery | captain_report_customer_refused | 1
 1386_captain_fee_server_flags.sql | surgery | captain_report_customer_refused | 2
+1388_carried_shortfall_and_closure_attribution.sql | surgery | admin_resolve_cash_dispute | 1
+1388_carried_shortfall_and_closure_attribution.sql | surgery | admin_settle_from_insurance | 1
+1388_carried_shortfall_and_closure_attribution.sql | surgery | captain_confirm_delivery_code | 1
+1388_carried_shortfall_and_closure_attribution.sql | surgery | captain_confirm_remittance_qr | 1
+1388_carried_shortfall_and_closure_attribution.sql | surgery | captain_confirm_remittance_qr | 2
+1388_carried_shortfall_and_closure_attribution.sql | surgery | driver_confirm_settlement | 1
+1388_carried_shortfall_and_closure_attribution.sql | surgery | gen_random_uuid | 1
+1388_carried_shortfall_and_closure_attribution.sql | surgery | gen_random_uuid | 2
+1388_carried_shortfall_and_closure_attribution.sql | surgery | merchant_confirm_obligation_paid | 1
+1388_carried_shortfall_and_closure_attribution.sql | surgery | merchant_stop_remittance | 1
+1388_carried_shortfall_and_closure_attribution.sql | surgery | trim | 1
 1390_wallet_accounting.sql | surgery | _cashier_cancel_delivery_core | 1
 1393_delivery_recipient_contact_gate.sql | surgery | _cashier_order_dispatch_core | 1
 1393_delivery_recipient_contact_gate.sql | surgery | coalesce | 1
@@ -263,6 +282,30 @@
 623_wallet_order_payment.sql | surgery | wallet_pay | 1
 649_admin_create_requires_grant.sql | surgery | _admin_exec_create | 1
 649_admin_create_requires_grant.sql | surgery | _region_within | 1
+652_thread_region_into_permission_checks.sql | surgery | admin_has_permission | 1
+652_thread_region_into_permission_checks.sql | surgery | admin_update_delivery_status | 1
+652_thread_region_into_permission_checks.sql | surgery | admin_update_merchant_delivery_policy | 1
+652_thread_region_into_permission_checks.sql | surgery | cancel_order | 1
+652_thread_region_into_permission_checks.sql | surgery | get_order_invoice | 1
+652_thread_region_into_permission_checks.sql | surgery | has_permission | 1
+652_thread_region_into_permission_checks.sql | surgery | merchant_dispatch_order_driver | 1
+652_thread_region_into_permission_checks.sql | surgery | merchant_reject_order | 1
+652_thread_region_into_permission_checks.sql | surgery | merchant_statement | 1
+652_thread_region_into_permission_checks.sql | surgery | order_chat_join_admin | 1
+652_thread_region_into_permission_checks.sql | surgery | order_payment_summary | 1
+652_thread_region_into_permission_checks.sql | surgery | update_order_status | 1
+655_row_permission_requires_unscoped_grant.sql | surgery | admin_has_permission | 1
+655_row_permission_requires_unscoped_grant.sql | surgery | admin_has_row_permission | 1
+655_row_permission_requires_unscoped_grant.sql | surgery | admin_update_delivery_status | 1
+655_row_permission_requires_unscoped_grant.sql | surgery | admin_update_merchant_delivery_policy | 1
+655_row_permission_requires_unscoped_grant.sql | surgery | cancel_order | 1
+655_row_permission_requires_unscoped_grant.sql | surgery | get_order_invoice | 1
+655_row_permission_requires_unscoped_grant.sql | surgery | merchant_dispatch_order_driver | 1
+655_row_permission_requires_unscoped_grant.sql | surgery | merchant_reject_order | 1
+655_row_permission_requires_unscoped_grant.sql | surgery | merchant_statement | 1
+655_row_permission_requires_unscoped_grant.sql | surgery | order_chat_join_admin | 1
+655_row_permission_requires_unscoped_grant.sql | surgery | order_payment_summary | 1
+655_row_permission_requires_unscoped_grant.sql | surgery | update_order_status | 1
 658_approval_exec_requires_grant.sql | surgery | _admin_exec_create | 1
 658_approval_exec_requires_grant.sql | surgery | _admin_exec_deactivate | 1
 658_approval_exec_requires_grant.sql | surgery | _admin_exec_reactivate | 1
@@ -273,6 +316,7 @@
 658_approval_exec_requires_grant.sql | surgery | _member_exec_sanction | 1
 658_approval_exec_requires_grant.sql | surgery | _reward_config_exec | 1
 661_sanction_revoke_requires_grant.sql | surgery | _member_exec_revoke_sanction | 1
+665_delivery_status_scopes_ride_region.sql | surgery | admin_update_delivery_status | 1
 672_platform_default_delivery_radius.sql | surgery | create_order | 1
 673_multi_store_cart.sql | surgery | create_order | 1
 674_campaign_feed_optional_region.sql | execute | _campaign_region_visible | 1

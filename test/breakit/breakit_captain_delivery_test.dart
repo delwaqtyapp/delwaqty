@@ -38,6 +38,7 @@ import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platf
 import 'package:riverpod/misc.dart' show Override;
 
 import 'package:delwaqty/core/theme/app_theme.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -70,6 +71,26 @@ class _TestMapsPlatform extends MethodChannelGoogleMapsFlutter {
     GroundOverlayUpdates groundOverlayUpdates, {
     required int mapId,
   }) async {}
+}
+
+class _NonlinearTextScaler extends TextScaler {
+  const _NonlinearTextScaler();
+
+  @override
+  double scale(double fontSize) =>
+      fontSize <= 1 ? fontSize : fontSize + (fontSize - 1) * 0.6;
+
+  // Keep the legacy estimate at 1.0 so the former scale(1.0) probe would
+  // choose the row, while the 11sp action label is actually scaled by 1.54x.
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => 1.0;
+
+  @override
+  bool operator ==(Object other) => other is _NonlinearTextScaler;
+
+  @override
+  int get hashCode => runtimeType.hashCode;
 }
 
 class _DriverAuth extends AuthStateNotifier {
@@ -199,6 +220,8 @@ Future<void> _case(
   bool cash = false,
   bool scrollToEnd = false,
   bool checkMoneyPair = false,
+  bool? expectStack,
+  TextScaler? textScaler,
   double fare = 87.5,
   double cashAmount = 187.5,
 }) async {
@@ -231,7 +254,7 @@ Future<void> _case(
         home: Builder(
           builder: (ctx) => MediaQuery(
             data: MediaQuery.of(ctx)
-                .copyWith(textScaler: TextScaler.linear(scale)),
+                .copyWith(textScaler: textScaler ?? TextScaler.linear(scale)),
             child: const RepaintBoundary(
               key: ValueKey('shot'),
               child: DriverDeliveryDetailPage(id: _rideId),
@@ -341,7 +364,8 @@ Future<void> _case(
           'WhatsApp label right edge ${whats.rect!.right} exceeds the '
           '$viewportWidth dp viewport at $size @${scale}x',
     );
-    if (scale >= 1.5) {
+    final shouldStack = expectStack ?? scale >= 1.5;
+    if (shouldStack) {
       expect(
         whats.rect!.top,
         greaterThan(call.rect!.bottom),
@@ -480,6 +504,27 @@ void main() {
       'captain_delivery_320_ar_1_49x_viewport',
       size: const Size(320, 800),
       scale: 1.49,
+    );
+  });
+
+  testWidgets('nonlinear text scaling uses the action font for stacking', (
+    tester,
+  ) async {
+    const scaler = _NonlinearTextScaler();
+    final labelSmallFontSize = AppTextStyles.labelSmall.fontSize!;
+    expect(scaler.scale(1.0), lessThan(1.5));
+    expect(
+      scaler.scale(labelSmallFontSize) / labelSmallFontSize,
+      greaterThanOrEqualTo(1.5),
+    );
+
+    await _case(
+      tester,
+      'captain_delivery_nonlinear_scale_probe',
+      size: const Size(320, 800),
+      scale: 1.0,
+      textScaler: scaler,
+      expectStack: true,
     );
   });
 

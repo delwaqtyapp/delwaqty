@@ -19,6 +19,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/geo_location.dart';
@@ -463,8 +464,11 @@ class _DriverDeliveryDetailPageState
               final canCancel = driverCanCancelDelivery(status);
               final customerPhone = _resolveCustomerPhone(order);
               final contactPhone = customerPhone ?? '';
+              final labelSmallFontSize = AppTextStyles.labelSmall.fontSize!;
               final stackContactActions =
-                  MediaQuery.textScalerOf(context).scale(1.0) >= 1.5;
+                  MediaQuery.textScalerOf(context).scale(labelSmallFontSize) /
+                      labelSmallFontSize >=
+                  1.5;
               final callCustomerButton = OutlinedButton.icon(
                 onPressed: () => _callPhone(contactPhone),
                 icon: const Icon(Icons.call_rounded, size: 18),

@@ -75,6 +75,26 @@ security reviewer
 production restore lane
 glass-home lane
 
+# `break-it lane` signs verdicts by attacking the change rather than reading it. It is on this list
+# because its verdicts were being refused as unregistered, and a lane whose GO is refused cannot be
+# one of the two approvals a money-path change needs. It is a producer for some changes and an
+# approver for others, like every other lane: the gate subtracts the producing lane by name, so it
+# can never be one of the two approvals on a change it produced.
+#
+# What it has found, all of it on heads it did not write. On #2113 it opened three doors in
+# tool/check_pr_migration_deadness.py - the above-the-mark exemption is decided by a file inside
+# the pull request, so the pull request can move the mark; an applied file can be edited and the
+# mark moved under the edit; and a read date in the future was accepted as fresh rather than
+# refused. It re-tested the fixes at the next head by running them, and closed all three, with the
+# legitimate exemption still working. Those were HOLDs that a GO-only review had already passed,
+# which is the reason the lane exists.
+#
+# Adding this line is a change to a file under tool/, so it is a money path: it needs two lanes'
+# GOs and the security lane like any other tool/ change. It also cannot be produced by the lane it
+# registers - the gate reads this file from the base commit's tree, so the PR that adds the line
+# must be produced by a lane the base tree already knows.
+break-it lane
+
 # The strings verdicts and commits on this repository have actually used, kept as they were used.
 # A name that is a lane under one spelling and a different string under another is one lane: see
 # SPELLING above.

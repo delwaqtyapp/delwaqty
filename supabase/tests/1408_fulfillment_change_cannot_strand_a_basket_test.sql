@@ -109,9 +109,14 @@ BEGIN
   ASSERT jsonb_typeof(r->'blocked') = 'array', '2: blocked is not an array on refusal';
   ASSERT jsonb_array_length(r->'blocked') = 1, '2: expected exactly one blocked basket, got ' || r::text;
   ASSERT (r->'blocked'->0->>'checkout_group_id')::uuid = t.g, '2: the blocked basket is not the open group';
-  ASSERT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'blocked'->0->'stores') s
-                  WHERE s->>'merchant_name' = 'zz1408-store-a'),
-    '2: the blocked basket does not name the store by name: ' || r::text;
+  -- 1415 redacted this payload: it used to name every store in the basket, which told an admin scoped to
+  -- one store which other merchants shared it. The assertion is now the opposite one, plus the count that
+  -- replaced the names - a pin on the disclosure, not on the absence of a field.
+  ASSERT NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'blocked') b,
+                            jsonb_array_elements(b->'stores') s),
+    '2: the blocked payload still names stores by identity - 1415 replaced that with a count: ' || r::text;
+  ASSERT (r->'blocked'->0->>'other_stores')::int = 0,
+    '2: the count of other stores in the blocked basket is wrong (expected 0 for a one-store basket): ' || r::text;
   ASSERT (SELECT fulfillment_type FROM public.merchants WHERE id = t.ma) = 'delivery',
     '2: a refused flip changed the merchant';
   ASSERT (SELECT to_jsonb(o) FROM public.orders o WHERE o.id = v_order) = v_before,
@@ -219,8 +224,11 @@ BEGIN
   SELECT regexp_replace(p.prosrc, '\s+', ' ', 'g') INTO v_norm
     FROM pg_proc p
    WHERE p.oid = 'public._fulfillment_open_baskets(uuid)'::regprocedure;
-  ASSERT position($c$min(o.created_at) > now() - interval '30 minutes'$c$ in v_norm) > 0,
-    '5c: the helper no longer uses the 30-minute freshness window the guard copies from create_order';
+  -- 1415 moved this boundary from > to >= so the guard's open set equals create_order's not-expired set.
+  -- The window is pinned twice - here and in 1415's own C1/C2 - so both pins move together: a boundary that
+  -- drifts in one place and not the other is a lie in one of the two files.
+  ASSERT position($c$min(o.created_at) >= now() - interval '30 minutes'$c$ in v_norm) > 0,
+    '5c: the helper no longer uses the 30-minute freshness window the guard copies from create_order, at the boundary 1415 set';
 END $t$;
 
 -- 6. the payload shape is the contract, pinned here rather than inferred from the code

@@ -48,6 +48,14 @@ permissions:
 jobs:
   fixtures:
     name: Every body the migrations install, and every rewrite of one
+    # A dependency bump cannot change a SQL body, so this job does not run for one.
+    # Dependabot pushes start every workflow whose paths they touch: two open bumps were occupying
+    # 30 of the 104 queued runs on 2026-12-23 while merges waited. What still runs for a bump is
+    # everything that could catch it - CI/CD's Test, Analyze & Format, Build web, Build APK,
+    # Harness suites. What is skipped is this job, which tests our data rather than the dependency.
+    # If a bump ever does break one of these, the fix is a paths filter for the paths it changed,
+    # not a silent re-enable.
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

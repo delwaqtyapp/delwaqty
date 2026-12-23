@@ -24,7 +24,7 @@ shape the checker does not recognise is unchecked even when it is correct - the 
 the checker reads, not merely say the right number. That is why some sentences here are phrased stiffly, and why
 an editor who rewords one should run the checker rather than read the result.
 **The checker is held outside this repository at this cut**, and it lands in the tree at `tool/check_ledger.py`
-with #2112. The sentence that used to carry only the first half now says both, so it is true before that merge
+with #2077. The sentence that used to carry only the first half now says both, so it is true before that merge
 and after it.
 Nothing else in this cut moves, and no figure below is restated here: the sections carry their own numbers and
 the checker derives them.
@@ -573,9 +573,11 @@ derivable from the tree, and this section is the record that it was asked for.**
 |---|---|---|---|---|
 | 1422 | DB keeper | 2026-12-23 10:05 EET | `1422_is_admin_execute_revoked_again.sql` - restores 880's revoke of authenticated EXECUTE on `public.is_admin(uuid)`, plus `supabase/tests/1422_acl_drift_880.sql` as the drift detector | LANDED on master at `885c6d80` (`1422_is_admin_execute_revoked_again.sql`), commit `52c8669d3` before the merge |
 
-**1422 is the next free number as of this amendment, and 1423 is the one after it.** Nothing on any ref
-carries either; the row above is the claim, and it was taken from this section rather than from the tree,
-which is the rule this section exists to enforce.
+1422 is no longer a claim: it landed on master at `885c6d80`, and the row above is kept here as its record
+rather than as an allocation. The next free number is 1423, and it is not free: `db/1423-stock-numeric`
+carries `1423_pos_stock_numeric_stock_quantity.sql`, and section 2 holds its row. 1424 is the number after
+it, and nothing on any ref carries 1424. That is the rule this section exists to enforce: a number is spent
+by the ref that carries the file, not by the paragraph that allocates it.
 
 **1408 graduated at 2026-12-19 22:12** - the money chain lane pushed
 `1408_fulfillment_change_cannot_strand_a_basket.sql` on `db/fulfillment-change-guard` - and **1369 graduated at

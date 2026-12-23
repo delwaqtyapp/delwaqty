@@ -1265,6 +1265,22 @@
   "trustedDevices": "Trusted Devices",
   "mainSection": "Main",
   "servicesSection": "Services",
+  "servicesDirectorySubtitle": "Services that make your day easier",
+  "servicesDirectorySearchHint": "Search for a service...",
+  "servicesOpenNow": "Open now",
+  "servicesClosedNow": "Closed",
+  "servicesDirections": "Directions",
+  "servicesCall": "Call",
+  "servicesCallWithNumber": "Call · {number}",
+  "@servicesCallWithNumber": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "servicesPharmacyPhoneNote": "Prices and ordering are with the pharmacy by phone",
+  "servicesMapNote": "The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.",
   "allServices": "All Services",
   "providerServices": "Services you provide",
   "providerServicesHint": "Select one or more — your services will be shown to customers",

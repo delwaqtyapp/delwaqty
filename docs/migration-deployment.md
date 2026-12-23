@@ -414,3 +414,22 @@ builds, with the newer migration's objects missing behind it.
 Restoring the CLI walk would require either renumbering every four-digit migration or
 replacing the walk, and neither is worth doing while the chain applier is the only path
 that writes a database.
+
+## Where a migration header has been overtaken
+
+A header is text inside an applied file, so it cannot be corrected in place. When a later
+migration completes or corrects what an earlier header claims, the correction is recorded here
+as well, because a reader looking for the rule opens the file that states it and has no reason
+to know a later file exists.
+
+- `1408_fulfillment_change_cannot_strand_a_basket.sql` says "WHERE THE DOORS ARE, measured
+  rather than assumed" and enumerates two: the combined merchant save and the type setter.
+  There is a third - a direct admin PATCH through the table - because 673's
+  `merchants_guard_sensitive_fields` refuses a `fulfillment_type` change only for a caller
+  that is not an admin (`673_multi_store_cart.sql:116` opens that test, `:162` is the refusal
+  inside it). 1408 guards the two RPCs and keeps that trap deliberately, at `1408:49-52`. The
+  third door is closed by `1415_merchants_fulfillment_change_cannot_strand.sql`, which puts
+  the check in a `BEFORE UPDATE OF fulfillment_type` trigger on `public.merchants` with no
+  role test at all, so every path passes through it. That file is not on master yet: it is
+  carried by PR #2082, and this line is here so that the day it lands the reader of 1408 can
+  find it, and so that the reader of 1408 today knows the enumeration is short by one.

@@ -585,12 +585,19 @@ jobs:
           # passed as an http header on that command - never written to .git/config, never in a URL. The
           # checkout keeps persist-credentials: false; this does not change it.
           #
-          # The residual is the token in that command's argv: any process on this runner that can
-          # read another process's /proc/<pid>/cmdline can read it, for the life of that one fetch.
-          # That is acceptable on an ephemeral GitHub-hosted runner, where the only processes are
-          # the job's own, and it has to be re-taken before this step runs on a self-hosted or
-          # shared runner. The trade changes with the infrastructure, not with this file, so the
-          # condition is written here rather than in a verdict that nobody will read again.
+          # The residual, when the ledger is present and a row names a ref: the token sits in one
+          # command's argv for the life of one shallow fetch, so any process on this runner that
+          # reads /proc/<pid>/cmdline can take it. It is the same GITHUB_TOKEN this job POSTs and
+          # PATCHes check runs with, so what is exposed is a check-run writer and not a reader: a
+          # process that took it could satisfy a required context.
+          #
+          # What makes that acceptable is the runner, not the fetch. Every process that could read
+          # it - this job's earlier steps included, third-party actions among them - dies with the
+          # runner. Two adjacent exposures of the same value, so this is not taken for the only
+          # one: base64 is encoding and not protection, and the step-level env puts the token in
+          # /proc/<pid>/environ for every process in the step. Re-take all of it before the step
+          # runs on a self-hosted or shared runner; the trade changes with the infrastructure, not
+          # with the file.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 tool/check_ledger.py --self-test

@@ -341,6 +341,19 @@ BEGIN
   -- internal helper, and the revoke is asserted by the migration's own comment),
   -- so calling it as authenticated would test the revoke, not the stripper.
   RESET ROLE;
+  -- The revoke is the point of the function, and until now nothing held it: the
+  -- assertions below prove what the stripper does to a comment, not who may call
+  -- it. Both directions, so a revoke that went too far fails this file as well as
+  -- one that did nothing (the shape 1304 uses for the dead admin RPCs).
+  IF has_function_privilege('authenticated', 'public._strip_sql_comments(text)', 'EXECUTE') THEN
+    v_fail := v_fail || '1414: authenticated still holds EXECUTE on _strip_sql_comments';
+  END IF;
+  IF has_function_privilege('anon', 'public._strip_sql_comments(text)', 'EXECUTE') THEN
+    v_fail := v_fail || '1414: anon still holds EXECUTE on _strip_sql_comments';
+  END IF;
+  IF NOT has_function_privilege(current_user, 'public._strip_sql_comments(text)', 'EXECUTE') THEN
+    v_fail := v_fail || '1414: the revoke went too far - the session role lost _strip_sql_comments';
+  END IF;
   IF position('gone' in public._strip_sql_comments(E'SELECT 1; -- gone\n')) > 0 THEN
     v_fail := v_fail || '1414: the stripper left a line comment in place';
   END IF;

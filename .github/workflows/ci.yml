@@ -584,6 +584,13 @@ jobs:
           # the checkout above cannot see. The token is used by exactly one shallow fetch per named ref,
           # passed as an http header on that command - never written to .git/config, never in a URL. The
           # checkout keeps persist-credentials: false; this does not change it.
+          #
+          # The residual is the token in that command's argv: any process on this runner that can
+          # read another process's /proc/<pid>/cmdline can read it, for the life of that one fetch.
+          # That is acceptable on an ephemeral GitHub-hosted runner, where the only processes are
+          # the job's own, and it has to be re-taken before this step runs on a self-hosted or
+          # shared runner. The trade changes with the infrastructure, not with this file, so the
+          # condition is written here rather than in a verdict that nobody will read again.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 tool/check_ledger.py --self-test

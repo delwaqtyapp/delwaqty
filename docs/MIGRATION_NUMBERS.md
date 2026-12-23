@@ -564,6 +564,11 @@ derivable from the tree, and this section is the record that it was asked for.**
 
 | # | lane | allocated | subject | state |
 |---|---|---|---|---|
+| 1422 | DB keeper | 2026-12-23 10:05 EET | `1422_is_admin_execute_revoked_again.sql` - restores 880's revoke of authenticated EXECUTE on `public.is_admin(uuid)`, plus `supabase/tests/1422_acl_drift_880.sql` as the drift detector | held patch, commit `52c8669d3`, not pushed |
+
+**1422 is the next free number as of this amendment, and 1423 is the one after it.** Nothing on any ref
+carries either; the row above is the claim, and it was taken from this section rather than from the tree,
+which is the rule this section exists to enforce.
 
 **1408 graduated at 2026-12-19 22:12** - the money chain lane pushed
 `1408_fulfillment_change_cannot_strand_a_basket.sql` on `db/fulfillment-change-guard` - and **1369 graduated at
@@ -889,9 +894,20 @@ these figures needs the sentence that says which set it is over.
 
 **THE POPULATION.** The 43 numbers a 2026-12-06 production read found as repo files in 700-917 with no registry
 row: 721, 788, 790, 791, 794, 796, 797, 798, 803, 830, 835, 837, 840, 851, 854, 855, 856, 858, 860, 861, 863,
-864, 865, 872, 873, 874, 875, 876, 879, 880, 885, 887, 892, 894, 896, 898, 900, 903, 905, 907, 909, 910, 917.
+864, 865, 872, 873, 874, 875, 876, 879, 880 (applied 2026-12-07 15:55Z - see below), 885, 887, 892, 894, 896, 898, 900, 903, 905, 907, 909, 910, 917.
 Three of them are already accounted for by content and are not in this table: 875 is an explicit renumber to 878,
 and 837 and 856 are carry-forwards to 881 and 984. That leaves the 40 below.
+
+**A ROW THAT CITES THE DATABASE CARRIES THE DATE IT WAS READ, AND 880 IS THE REASON.** The list above is a
+snapshot of 2026-12-06, not a statement about today, and 880 is the row that proves the difference: it appears
+there as a repo file with no registry row, and it applied to production on **2026-12-07 at 15:55Z, once**, which
+its own prestate table's `apply_id` timestamp carries. On 2026-12-23 a reader took the line at face value,
+concluded 880 was not in effect on that database, and built a correct-looking explanation on top of it before
+the row was checked against the registry. The line is dated, not wrong, and it stays in the list - deleting it
+from a dated snapshot would make the snapshot lie about itself. What changes is the rule: a row here that states
+something read from the database says **when** it was read, and a row whose subject has since changed says so
+inline as 880 now does. No other row in this file was re-read to write this note, and this note is an amendment
+to v256 rather than a re-cut: it adds a date and a marker, and it re-derives nothing.
 
 **THE METHOD.** pglast over every migration file at or below the high-water, extracting created objects as keys -
 function with its input argument types, table, view, policy, trigger, index, constraint, type, sequence - plus a

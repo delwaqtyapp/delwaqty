@@ -31,7 +31,9 @@ literal and a prose $n$ in a header is not one either.
 
 Two things this module deliberately does not do. It does not execute SQL, so a file that
 installs a body with EXECUTE inside a DO block has no CREATE FUNCTION for it here - 1242
-rewrites bodies that way, and replay() says so instead of pretending the file defines them.
+rewrites bodies that way. replay() says so instead of pretending the file defines them, and
+sweep() counts such a file as UNSEEN, prints it by name, and fails the run when a new one
+appears: a file that could not be read is not a file that passed.
 And it does not know which body a database holds: every entry point takes the text it
 works on, so the starting point of a replay is a body you pass in, not one it guesses.
 
@@ -60,7 +62,9 @@ on any pull request that touches supabase/migrations or this module.
 from __future__ import annotations
 
 import argparse
+import glob
 import hashlib
+import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -350,6 +354,12 @@ def _fold_string_prefixes(toks: List[Token]) -> List[Token]:
                 and toks[i + 1].kind == STRING_TOKEN
                 and token.end == toks[i + 1].start
                 and token.value.lower() in _STRING_PREFIXES):
+            # E'' decodes its backslash escapes; B'', X'' and N'' do not, and a plain '...'
+            # never does. The prefix is dropped here, so this is the last place that knows.
+            if token.value.lower() == "e":
+                literal = toks[i + 1]
+                toks[i + 1] = Token(literal.kind, decode_escapes(literal.value),
+                                    literal.start, literal.end, literal.region)
             i += 1
             continue
         if (token.kind == WORD and token.value.lower() == "u" and i + 2 < len(toks)
@@ -377,6 +387,55 @@ def unquote_string(literal: str) -> str:
     """The value of a single-quoted literal, '' collapsed to '."""
     body = literal[1:-1]
     return body.replace("''", "'")
+
+
+_ESCAPE_SEQUENCES = {'n': '\n', 't': '\t', 'r': '\r', 'b': '\b', 'f': '\f',
+                     '\\': '\\', "'": "'", '"': '"'}
+
+
+def decode_escapes(value: str) -> str:
+    """The value of an E'...' literal, whose backslash escapes Postgres decodes.
+
+    A plain '...' literal does NOT decode: with standard_conforming_strings on, which is the
+    default and this repository's setting, 'a\nb' is the four characters a, backslash, n, b.
+    E'a\nb' is three, with a newline. Anchors in this chain are written with E'' whenever they
+    span lines - 610's _wallet_credit rewrite is the one that found this - so a reader that
+    keeps the backslash looks for a string the database never had, and every replay over that
+    file refuses with "anchor is not in the body" while the anchor is there.
+    """
+    out: List[str] = []
+    i = 0
+    while i < len(value):
+        c = value[i]
+        if c != "\\" or i + 1 >= len(value):
+            out.append(c)
+            i += 1
+            continue
+        nxt = value[i + 1]
+        if nxt in _ESCAPE_SEQUENCES:
+            out.append(_ESCAPE_SEQUENCES[nxt])
+            i += 2
+            continue
+        if nxt == "x":
+            m = re.match(r"[0-9A-Fa-f]{1,2}", value[i + 2:])
+            if m:
+                out.append(chr(int(m.group(0), 16)))
+                i += 2 + len(m.group(0))
+                continue
+        if nxt in "01234567":
+            m = re.match(r"[0-7]{1,3}", value[i + 1:])
+            out.append(chr(int(m.group(0), 8)))
+            i += 1 + len(m.group(0))
+            continue
+        if nxt in "uU":
+            m = re.match(r"[0-9A-Fa-f]{4,8}", value[i + 2:])
+            if m:
+                out.append(chr(int(m.group(0), 16)))
+                i += 2 + len(m.group(0))
+                continue
+        out.append(nxt)
+        i += 2
+    return "".join(out)
 
 
 def _is_word(token: Token, word: str) -> bool:
@@ -1500,7 +1559,16 @@ def replay_chain(paths: Sequence[str], name: str) -> Replay:
 
 @dataclass
 class Sweep:
-    """What a directory of migrations turned out to contain, and what was refused."""
+    """What a directory of migrations turned out to contain, what was refused, and what it could
+    not read.
+
+    `unseen` is the denominator's other half. A file that installs its bodies with EXECUTE inside
+    a DO block has no CREATE FUNCTION for this module to find, so it contributes zero bodies and
+    used to contribute zero to every number in this report while the run exited 0 - a fifth of the
+    tree, counted as read and counted as nothing. Naming them is the only honest form of that
+    number: a count of unseen files says how much the count of bodies is missing, and the names
+    say which.
+    """
 
     files: int = 0
     bodies: int = 0
@@ -1508,12 +1576,30 @@ class Sweep:
     pairs: int = 0
     anchors: int = 0
     refusals: List[Tuple[str, str]] = field(default_factory=list)
+    unseen: List[str] = field(default_factory=list)
 
     def report(self) -> str:
-        return ("sqlbody sweep: %d file(s) read, %d body/bodies, %d DO block(s), "
-                "%d replace pair(s), %d assert anchor(s), %d refusal(s)"
-                % (self.files, self.bodies, self.blocks, self.pairs, self.anchors,
-                   len(self.refusals)))
+        lines = ["sqlbody sweep: %d file(s) read, %d body/bodies, %d DO block(s), "
+                 "%d replace pair(s), %d assert anchor(s), %d refusal(s), %d UNSEEN file(s)"
+                 % (self.files, self.bodies, self.blocks, self.pairs, self.anchors,
+                    len(self.refusals), len(self.unseen))]
+        for path in self.unseen:
+            lines.append("  unseen: %s - a DO block and no parseable body; a body it installs "
+                         "with EXECUTE is not in any text this module reads" % path)
+        return "\n".join(lines)
+
+
+def _is_unseen_candidate(text: str) -> bool:
+    """A file with a DO block and no body this module can see. The block count is per-file, so
+    this asks the text directly rather than the running total."""
+    try:
+        toks = tokens(text)
+    except SqlBodyError:
+        return False
+    for index, token in enumerate(toks):
+        if token.kind == LITERAL and index and _is_word(toks[index - 1], "do"):
+            return True
+    return False
 
 
 def sweep(directory: str) -> Sweep:
@@ -1523,14 +1609,13 @@ def sweep(directory: str) -> Sweep:
     nothing about the files this module refused, and a refusal is the one outcome that
     must never be quiet. An empty directory is a failure, not a pass.
     """
-    import glob
-
     result = Sweep()
     for path in sorted(glob.glob("%s/*.sql" % directory.rstrip("/"))):
         result.files += 1
         try:
             text = read_text(path)
-            result.bodies += sum(len(bodies) for bodies in function_bodies(text).values())
+            found = sum(len(bodies) for bodies in function_bodies(text).values())
+            result.bodies += found
             toks = tokens(text)
             for index, token in enumerate(toks):
                 if token.kind != LITERAL or index == 0:
@@ -1540,6 +1625,8 @@ def sweep(directory: str) -> Sweep:
                 result.blocks += 1
                 result.pairs += len(replace_pairs(token.value))
                 result.anchors += len(assert_anchors(token.value))
+            if found == 0 and result.blocks and _is_unseen_candidate(text):
+                result.unseen.append(path)
         except SqlBodyError as error:
             result.refusals.append((path, str(error)))
     return result
@@ -1576,6 +1663,9 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
 
     sweep_cmd = sub.add_parser("sweep", help="read every migration in a directory")
     sweep_cmd.add_argument("directory")
+    sweep_cmd.add_argument("--baseline", default=os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "sqlbody_unseen_baseline.txt"),
+        help="pinned list of files that cannot be parsed; the run fails when a new name appears")
 
     chain_cmd = sub.add_parser("chain", help="replay several files in order")
     chain_cmd.add_argument("files", nargs="+")
@@ -1620,7 +1710,32 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
         print(result.report())
         for path, message in result.refusals:
             print("refused: %s: %s" % (path, message))
-        return 0 if result.files and not result.refusals else 1
+        if not result.files:
+            return 1
+        # THE RATCHET. Exit 0 at the pinned list, non-zero when a new file cannot be read. A name
+        # that disappears is progress and does not fail the run, but the count is printed so the
+        # improvement is visible rather than silent.
+        baseline = set()
+        try:
+            with open(args.baseline) as handle:
+                baseline = {line.strip() for line in handle
+                            if line.strip() and not line.startswith("#")}
+        except OSError as error:
+            print("sqlbody sweep: no baseline at %s (%s) - refusing to call an unbounded count a "
+                  "pass" % (args.baseline, error))
+            return 2
+        unseen = {os.path.basename(p) for p in result.unseen}
+        grown = sorted(unseen - baseline)
+        gone = sorted(baseline - unseen)
+        print("sqlbody sweep: unseen %d, baseline %d, new %d, cleared %d"
+              % (len(unseen), len(baseline), len(grown), len(gone)))
+        for name in grown:
+            print("  NEW UNSEEN: %s - a file that could not be read is not a file that passed" % name)
+        for name in gone:
+            print("  cleared: %s - no longer unseen; tighten the baseline" % name)
+        if result.refusals or grown:
+            return 1
+        return 0
 
     if args.command == "chain":
         print(replay_chain(args.files, args.function).report())

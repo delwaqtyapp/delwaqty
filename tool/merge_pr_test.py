@@ -51,6 +51,7 @@ PARTS = [
     "tool/check_required_contexts.py",
     "tool/required_contexts_baseline.txt",
     "tool/lanes.txt",
+    "tool/net_call.sh",
 ]
 
 # A curl that answers the five endpoints merge_pr.sh and check_required_contexts.py call, and
@@ -232,6 +233,24 @@ def main():
 
         proc = run(work, repo, MERGE_PR, contexts)
         failures += not report("protection matches the baseline", proc, merge_sent(work), True, 0)
+        # THE CAPTURE PATH. merge_pr.sh reads the head and base with `read -r head base < <(get ...)`
+        # and the readback with `merged=$(get ...)`. A wrapper that hands those back asynchronously
+        # empties the fields, and the script then reports a correct API answer as unreadable - a
+        # refusal about the API when the API was fine. These assert the values themselves, because
+        # the exit code alone cannot tell a captured answer from a lost one.
+        if HEAD in (proc.stdout or ""):
+            print("PASS  the API answer survives the capture: the full head %s reached stdout through "
+                  "read -r a b < <(...)" % HEAD)
+        else:
+            print("FAIL  the API answer did not survive the capture: head %s is not in the output, "
+                  "which is what a caller reads when the value arrives after it reads" % HEAD)
+            failures += 1
+        if "PR merged: True" in (proc.stdout or ""):
+            print("PASS  the readback survives the capture: merged=True arrived through $(get ...)")
+        else:
+            print("FAIL  the readback did not survive the capture: 'PR merged: True' is not in the "
+                  "output")
+            failures += 1
         sequence = calls(work)
         gate = [i for i, l in enumerate(sequence) if l.startswith("GATE ")]
         if gate:
@@ -424,8 +443,8 @@ def main():
     if failures:
         print("merge_pr_test: %d case(s) wrong" % failures)
         return 1
-    print("merge_pr_test: %d cases, the merge POST is sent only when the protection matches"
-          % 6)
+    print("merge_pr_test: %d cases and the two capture assertions, the merge POST is sent only "
+          "when the protection matches" % 6)
     return 0
 
 

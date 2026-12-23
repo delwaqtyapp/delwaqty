@@ -306,14 +306,22 @@ SELECT ok(
 -- above green and reopen the third door. The mutation this must catch is exactly
 -- `IF current_user = 'authenticated' THEN RETURN NEW; END IF;` added to the trigger body.
 --
--- It is a TEXT assertion, and that limit is stated rather than hidden: it catches the shapes it
--- names and not a role test spelled another way - `current_setting('role')`, a `session_user`
--- comparison, a helper that reads the JWT. The behavioural counterpart (the same direct UPDATE
--- refused while running as an authenticated admin with MERCHANT_EDIT and a write scope that reaches
--- this row) needs a fixture that can pass "merchants admin update" - _admin_write_scope refuses a
--- NULL region, and the merchants here sit at 0,0, so that fixture is a country admin and is not in
--- this file yet. Until it is, this assertion is the one that would have caught the edit, and the
--- file says so instead of implying the door is proved.
+-- WHAT THIS IS, AND WHAT IT IS NOT. This paragraph used to end by saying the behavioural half "is
+-- not in this file yet", and that sentence is stale rather than wrong: it was written before B7
+-- landed (25e7afb70, then 994020256) and was never updated when it did. The behavioural counterpart
+-- is B7 above - the same direct UPDATE, run as an authenticated COUNTRY ADMIN with MERCHANT_EDIT -
+-- and D1-D3 assert that harness first, so B7 cannot pass because the caller was the wrong caller.
+--
+-- C5 is the text half, and it refuses all three literal spellings, one NOT LIKE each below:
+-- current_user, session_user and current_setting('role').
+--
+-- WHAT NEITHER HALF CATCHES, stated so the next reader knows what this pair is worth. A role test
+-- that names no literal and exempts a caller B7 does not run as. B7 runs as an authenticated country
+-- admin, so a body whose early return is `IF <some helper>() THEN RETURN NEW` and which exempts
+-- service_role passes B7 and passes C5, because no literal spelling appears. A service_role arm was
+-- not added here: it would be the first execution of a SET ROLE path nobody has run, and a raise
+-- there aborts the file before any assertion runs, which is the failure this file's own header
+-- records from v1. The gap is named rather than closed by an assertion that has never executed.
 SELECT ok(
   coalesce(pg_get_functiondef(to_regprocedure('public.merchants_fulfillment_change_cannot_strand()')), '')
     NOT LIKE '%current_user%'

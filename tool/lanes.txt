@@ -72,6 +72,13 @@ delwaqty fix lane
 muse lane
 code reviewer
 security reviewer
+# The break-it lane reads a head adversarially - it found the high-water mark living inside the pull
+# request that benefits from it, and the state column that a record could silence - and it posts
+# `APPROVED BY: break-it lane`. Until this line it could hold a head and not clear one: its HOLD
+# blocked, its GO was refused as an approval by nobody, so every head it read was refused with two
+# registered GOs beside it. Named in this file's shape (`<thing> lane`), which canonicalises to
+# `break it`, the key the gate already prints for it.
+break-it lane
 production restore lane
 glass-home lane
 

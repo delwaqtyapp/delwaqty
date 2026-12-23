@@ -24,6 +24,10 @@ words.
 - `message id` is the message that carries the decision, in the channel named beside
   it. `UNSOURCED` means no message has been found; the row then says what would end
   that state, and the claim is debt, not authority.
+- **`SOURCED, CORRECTED`** means the decision is his, dated, and carried by a message
+  here - but the sentence the code quotes is not that message. A decision that is his
+  with the wrong words is a different failure from a decision that is not his, and a
+  register that cannot tell those apart is not much of a register.
 - **The checker proves an id exists in this file. Nothing in a file can prove a message
   id is real**, so the id is the reviewer's to check, and the register says so rather
   than implying a check that is not there.
@@ -32,25 +36,34 @@ words.
 
 ## The backfill, and what it found
 
-Every row below was backfilled from code on 2026-12-22, and **not one of them has a
-message id**. That is the finding, not an omission: ten decisions in the tree attribute
-themselves to him, three of them quoting a verbatim sentence with a timestamp, and none
-of the three sentences is in the message record we can see. The record covers the phone,
+Every row below was backfilled from code on 2026-12-22, and at that point **not one of
+them had a message id**. That is the finding, not an omission: ten decisions in the tree
+attribute themselves to him, three of them quoting a verbatim sentence with a timestamp,
+and none of the three sentences is in the message record we can see.
+
+Two rows have ids now, both found on 2026-12-23 in the app chat: **DL-20261212-01** and
+**DL-20261222-01**. The record was there all along and was being searched in the wrong
+place - these messages are in the conversation transcript, not in the phone store, and a
+query for the founder's own turns in a date window finds them.
+
+What the two ids change, and what they do not: the pharmacy decision **is his**, and the
+sentence the code quotes for it is **not what he said**. The other verbatim quotes still
+do not resolve, so their rows still say `UNSOURCED` and the sentence stays quoted in `his
+words`, which is the honest state: cited, and unverified. The record covers the phone,
 WhatsApp and the app chat; it does not cover calls, or anything said to another person.
-So the rows say `UNSOURCED` and the sentence stays quoted in `his words`, which is the
-honest state: cited, and unverified.
 
 <!-- REGISTER:BEGIN -->
 | id | date | channel | message id | his words | what the code does | cited at |
 | --- | --- | --- | --- | --- | --- | --- |
 | DL-20261209-01 | 2026-12-09 | not found | UNSOURCED | - | A captain's driving licence and vehicle registration are optional behind a platform switch that ships OFF, so an admin can approve a captain holding only a national ID, and the nightly expiry sweep stops holding offers while it is off. The header says "in the register"; the register has no entry after 2026-12-05. | 1317:4, 1317:56, 1317:121, 1317:761 |
 | DL-20261211-01 | 2026-12-11 | not found | UNSOURCED | - | Appearance only: glass blur 18, the feathered hero, the black founder bottom bar, the removed «جميع الخدمات» page, the premium merchant card. Cited as approvals of named images and mockups, not of messages. | home_glass.dart:6,16,29,220,232; app_shell.dart:415; founder_bottom_nav.dart:11; genie_art.dart:4; home_module.dart:38; home_domain.dart:52; home_page.dart:307,617; home_top_area.dart:63,66,240,479,526; premium_merchant_card.dart:10,141; document_management_page.dart:307,383; driver_onboarding_page.dart:714; test/checkout_no_tip_widget_test.dart:14 (appearance rows are grouped here) |
-| DL-20261212-01 | 2026-12-12 | not found | UNSOURCED | «أيوه — صيدلية مرخصة بس وبإثبات ترخيص» - quoted in code as verbatim, Elsayed, 11:27 EET. The sentence is not in the message record for that day. | A licensed pharmacy only, and with licence proof: the gate, its six server closures (1366 R1-R6) and the remaining deltas. | 1355:11, 1355:785; 1366:3; 1382:4; rollback/1355:47; tests/1355:3, 1366:3, 1382:3; merchant_pharmacy_license_page.dart:252 |
+| DL-20261212-01 | 2026-12-12 | app chat | 01MA7R09NNWXGPB9THRN4X5K63 | **Corrected on 2026-12-23.** The sentence this row used to carry - «أيوه — صيدلية مرخصة بس وبإثبات ترخيص», attributed to him at 11:27 EET on 12 December - **is not in the message record, and it is not what he said.** What he said, on 19 December at 20:11:10 EET: «شايف ان ده مخالف اننا نخلى الصيدليه تاجر بكل امتيازات التطبيق داخل التطبيق وده هيأثر علينا فى جوجل بلاى ولا الافضل يفضل زى مانا اقترحت ؟» - a question about the Play risk of a full pharmacy merchant, and a reminder that the narrower shape was **his own proposal**. | A licensed pharmacy only, and with licence proof: the gate, its six server closures (1366 R1-R6) and the remaining deltas. The decision is his and dated; **the sentence in the code is not**, and the difference is the point of this correction. | 1355:11, 1355:785; 1366:3; 1382:4; rollback/1355:47; tests/1355:3, 1366:3, 1382:3; merchant_pharmacy_license_page.dart:252 |
 | DL-20261212-02 | 2026-12-12 | not found | UNSOURCED | «الكاشير بيغير حاله الاوردر من تم استلام الطلب الى جارى التجهيز...» - quoted as 21:46 EET. Not in the message record. | The cashier moves an order from received to preparing, and the captain's QR scan starts the delivery. | 1375:3; tests/1375:2; tool/lanes.txt:209; 1384:14 (the same timestamp, cited as approving the CEO proposal); 1398:9 |
 | DL-20261212-03 | 2026-12-12 | not found | UNSOURCED | Tip sentence quoted in 1372:11 as verbatim, Elsayed, 16:38 EET. Not in the message record. | Tips are off-platform: no tip is recorded anywhere, the API refuses a non-zero tip, and the wallet has no tip earning. | 1372:11,104,114,151,168; rollback/1372:10; tests/1372:4; tests/749:3108,4990; tests/sql_test_gaps_cash_window:189; wallet_transaction.dart:7; supabase_wallet_data_source.dart:54; wallet_page.dart:148; wallet_transactions_page.dart:205; daily_target_card.dart:14; test/features/driver/daily_target_card_test.dart:31; test/features/wallet/domain/entities_test.dart:11; test/features/customer/clean_tester_customer_defects_test.dart:61; test/no_tip_recording_guard_test.dart:5; tool/lanes.txt:196 |
 | DL-20261213-01 | 2026-12-13 | not found | UNSOURCED | «اى محل مفيش فيه برنامج كاشير يبدء مسح ال qr من برنامج التاجر...» - quoted. Not in the message record; he sent no messages at all on 13 December. | At a shop with no cashier program, the pickup QR is scanned from the merchant app under the merchant's own account. | 1379:3; tests/1379:2 |
 | DL-20261213-02 | 2026-12-13 | not found | UNSOURCED | - | Launch is cash on delivery only: InstaPay, Vodafone Cash, the wallet and cards ship switched off. | 1377:3 |
-| DL-20261219-01 | 2026-12-19 | not found | UNSOURCED | - | The customer Services directory shows a pharmacy as an address, a map pin and a phone to call, with no prices and no ordering. Written by a lane of this team (39246ddb56), not by him. | 1407:3, 1407:72 |
+| DL-20261219-01 | 2026-12-19 | not found | UNSOURCED | - | The customer Services directory shows a pharmacy as an address, a map pin and a phone to call, with no prices and no ordering. Written by a lane of this team (39246ddb56), not by him. | 1407:3, 1407:72 **Superseded in reading, not in fact:** the directory is a lane's narrowing, and the flow he asked for is DL-20261222-01. |
+| DL-20261222-01 | 2026-12-22 | app chat | 01MAFKS6HAS9Y641T18BS5NHK7 | «انا الى قلت وقلت ان ارسال الروشته يكون داخل الشات بين العميل وشات الصيدليه فى التطبيق» - 21:31:18 EET, said as a requirement he believes he has already given. | A prescription is sent inside a chat between the customer and that pharmacy, in the app; the pharmacy prices it and the invoice carries delivery. **Not built.** No prescription upload, no quote, no merchant-side request list and no delivery route for it exists in `lib/`; the pharmacy is a directory (DL-20261219-01). This row is the decision; the code does not carry it yet. | none - the feature is unbuilt, tracked as todo-01MAFKSCCSHFF15QFP156V5KDB |
 <!-- REGISTER:END -->
 
 ## What would end each UNSOURCED row
@@ -59,10 +72,13 @@ honest state: cited, and unverified.
   and the new row carries the id.
 - **DL-20261211-01** - the same, per image: the entries name images and mockups, so an
   approval can be sourced by the message that carried the image.
-- **DL-20261212-01, DL-20261212-02, DL-20261212-03, DL-20261213-01** - a verbatim quote
+- **DL-20261212-02, DL-20261212-03, DL-20261213-01** - a verbatim quote
   is the strongest citation the tree has and these four do not resolve. They end when
   the sentence is found in a channel we can see, or when he is asked and confirms or
   denies it, and the row then says which.
+- **DL-20261212-01** is no longer in this list: it is `SOURCED, CORRECTED`. The quoted
+  sentence still does not resolve and the code still quotes it; what changed is that
+  the decision behind it is now carried by a message we can read, and the row says so.
 - **DL-20261219-01** - the same, and the database comment now says "scope decision"
   rather than claiming his authority (#2102), so what remains is the file's header,
   which R17 keeps.

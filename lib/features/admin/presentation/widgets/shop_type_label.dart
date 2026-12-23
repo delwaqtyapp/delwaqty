@@ -9,9 +9,10 @@ String shopTypeLabel(AppLocalizations l10n, String code) {
       humanizeShopTypeCode(l10n, code);
 }
 
-/// Localized name for a registered shop-type code. The 46 keys seeded by
-/// migration 1387 are covered below. If a newer server adds a key before this
-/// client is updated, [shopTypeLabel] uses its readable fallback instead.
+/// The current `shop_types` seed has 46 keys, all covered below. The switch has
+/// 48 arms because `market` and `appliances` remain pending a separate decision
+/// recorded in the handoff document. A seed-derived test requires every newly
+/// seeded key to gain an explicit arm before it can reach the humanizing fallback.
 String? registeredShopTypeLabel(AppLocalizations l10n, String code) {
   return switch (code) {
     'grocery' => l10n.typeGrocery,

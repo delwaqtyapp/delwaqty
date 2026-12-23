@@ -588,8 +588,8 @@ jobs:
           # The residual, when the ledger is present and a row names a ref: the token sits in one
           # command's argv for the life of one shallow fetch, so any process on this runner that
           # reads /proc/<pid>/cmdline can take it. It is the same GITHUB_TOKEN this job POSTs and
-          # PATCHes check runs with, so what is exposed is a check-run writer and not a reader: a
-          # process that took it could satisfy a required context.
+          # PATCHes check runs with, so what is exposed is a check-run writer: a process that took
+          # it could satisfy a required context.
           #
           # What makes that acceptable is the runner, not the fetch. Every process that could read
           # it - this job's earlier steps included, third-party actions among them - dies with the

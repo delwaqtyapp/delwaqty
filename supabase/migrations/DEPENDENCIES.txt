@@ -24,9 +24,14 @@
 # _cashier_cancel_delivery_core to call that writer, so the failing path is
 # reached from the ordinary cancellation flow.
 #
-# On prod this cannot happen today: prod's registry high-water is 877, 849 is
-# recorded there and 851 is not applied at all (measured 2026-12-06). The hole is
-# a rebuild path, not a live exposure.
+# On prod this cannot happen today: prod's registry high-water was 877 when this
+# note was written (measured 2026-12-06) and 851 was not applied at all. That
+# figure is history, not the current one: production's registry high-water is
+# now 1406 (docs/MIGRATION_NUMBERS.md, THE LINE). A high-water does not say that
+# 851 itself is applied - a number can be skipped - so read the registry row for
+# 851 before relying on the paragraph above. This file is not updated per
+# release; the ledger carries the current number, and
+# tool/check_migration_numbers.py fails when the two disagree.
 #
 # Why 910 requires 471: 910's section H re-pins `products` in 471's policy-pin
 # table and then asserts that nothing drifts anywhere. It calls three objects 471

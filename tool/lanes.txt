@@ -3,11 +3,15 @@
 # The gate subtracts the producing lane from the approving set by name. A producer it has never
 # heard of therefore subtracts nothing, and two other lane names satisfy the two-lane rule on a
 # change whose producer nobody can name. This file is that name space: one lane per line, matched
-# after the canonicalisation described below, `#` starts a comment. A PRODUCED BY or APPROVED BY
-# value that is not on this list is a refusal in the gate, not a pass - on both fields. Until
-# 2026-12-10 the gate checked only PRODUCED BY, so the sentence above was true of half its inputs:
-# a money-path change was carried by one real lane and any string, measured as GATE PASS with
-# `APPROVED BY: ghost lane` beside the security GO.
+# after the canonicalisation described below, `#` starts a comment. A PRODUCED BY value that is not
+# on this list is a refusal in the gate. An APPROVED BY value that is not on this list is IGNORED -
+# it neither approves nor vetoes, so a head still needs its two registered approvers and an
+# unregistered HOLD does not block one. Until 2026-12-10 the gate checked only PRODUCED BY, so a
+# money-path change was carried by one real lane and any string, measured as GATE PASS with
+# `APPROVED BY: ghost lane` beside the security GO. Until 2026-12-23 an unregistered APPROVED BY was
+# refused instead, which was the same mistake in the other direction: a lane whose name this file
+# does not carry could veto a head for ever - its HOLD blocked, and the GO that would have cleared it
+# was refused as an approval by nobody - so two registered GOs beside it could not merge the head.
 #
 # A name on this list is a string a verdict asserts, not an identity the gate verifies. Every lane
 # posts from the same GitHub account, so this file decides which names the gate will accept; it

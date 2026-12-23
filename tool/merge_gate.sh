@@ -15,6 +15,14 @@
 # neither of them the producing lane. It does not mean two different lanes signed, and it must not
 # be read as one until a lane's identity is verifiable independently of the text it writes.
 #
+# A NAME OFF THE REGISTRY NEITHER APPROVES NOR VETOES. An APPROVED BY whose lane tool/lanes.txt does
+# not carry is ignored: it does not count toward the two, and a HOLD from it does not block. The
+# other rule - refusing the name outright - made an unregistered lane a permanent veto on any head it
+# had touched, because the only thing that could clear its HOLD was a GO from the same lane and that
+# GO was refused as an approval by nobody. An unregistered PRODUCED BY is still a refusal: nothing
+# subtracts a producer nobody can name, and the two-lane rule would then be satisfied by lanes
+# approving work nobody can attribute.
+#
 # THE CHECK NAMED "merge gate" IS THE JOB, NOT THE VERDICT. The verdict is `verdict-lanes`, written
 # by this script through the API. The workflow's own job is named "merge gate", and its conclusion
 # says that the job finished, not that the head passed: a green "merge gate" on an unsigned head
@@ -105,7 +113,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+MUTANT_NAMES="baseline_ignored baseline_missing_ok carry_ancestor_always composite_approver count_unregistered double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -812,21 +820,30 @@ gate() {
           elif [ "$MUTANT" != "composite_approver" ] && [ "${#apart[@]}" -gt 1 ]; then
             echo "REFUSED: GO comment $cid at this head names APPROVED BY '$lane', which is ${#apart[@]} lanes (${apart[*]}). A GO names one approving lane. A composite satisfied the registry check because one part registers, and it was never subtracted because the composite is not a producer key, so a single comment could supply the second signature for the lane that produced the change."
             fails=$((fails+1))
-          # An approver is a lane the registry lists, or it is not an approval. The header of
-          # tool/lanes.txt has always said so - "a PRODUCED BY or APPROVED BY value that is not on
-          # this list is a refusal in the gate" - and the gate checked only the producer, which is
-          # worse than not saying it: a money path was carried by one real lane and any string.
-          # Measured on 2026-12-10 at 7dcf2d14, APPROVED BY `ghost lane` beside the security GO was
-          # GATE PASS. A producers-only appendix entry is refused here too: it can produce, it
-          # cannot approve.
-          elif [ "$MUTANT" != "no_approver_registry" ] && ! lane_registered_any "$lane" approver; then
-            echo "REFUSED: a GO at this head names APPROVED BY '$lane', which is not a registered approving lane (tool/lanes.txt). An approval by a name the registry does not list is an approval by nobody, and the two-lane rule would count it."
-            fails=$((fails+1))
+          # A name the registry does not carry is IGNORED, in both directions. The old rule refused
+          # it, which made an unregistered lane a permanent veto on any head it had touched: its
+          # HOLD blocked, its GO was refused as an approval by nobody, and two registered GOs beside
+          # it could not clear the head. Measured 2026-12-23 on #2113 at f1fe13cdb (code reviewer and
+          # security reviewer GO) and #2112 at d4a92399 (ci, code reviewer and security reviewer GO):
+          # both refused, both solely on the unregistered name. The coherent rule is the other one -
+          # a lane is either registered and counts both ways, or unregistered and counts neither. A
+          # producers-only appendix entry is ignored here for the same reason it always was: it can
+          # produce, it cannot approve, and it cannot veto either.
+          elif [ "$MUTANT" != "count_unregistered" ] && ! lane_registered_any "$lane" approver; then
+            echo "IGNORED: GO comment $cid at this head names APPROVED BY '$lane', which is not a registered approving lane (tool/lanes.txt). It is not counted as an approval, and it is not a refusal either: a name the registry does not carry neither approves nor vetoes, so this head still needs two distinct registered approvers and this comment supplies none of them."
           else
             go_lanes+=("$lane_key")
           fi
         fi ;;
-      HOLD) hold_lanes+=("$lane|$cid|$vseq") ;;
+      HOLD)
+        # The same rule on the veto: a name that cannot approve cannot block. An unregistered HOLD
+        # used to block for ever - it could only be cleared by a GO from the same lane, and that GO
+        # was refused as an approval by nobody, so the two halves together were a permanent veto.
+        if [ -z "$lane" ] || [ "$MUTANT" = "count_unregistered" ] || lane_registered_any "$lane" approver; then
+          hold_lanes+=("$lane|$cid|$vseq")
+        else
+          echo "IGNORED: HOLD comment $cid at this head names APPROVED BY '$lane', which is not a registered approving lane (tool/lanes.txt). It does not block this head: a name the registry does not carry cannot approve and cannot veto."
+        fi ;;
       NOGO)
         # A NO-GO that names no head cannot be superseded and cannot be ignored. The reduction is
         # built from verdicts that name this head, so a headless NO-GO never enters it: the lane's
@@ -1559,8 +1576,27 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   # --- the registry, on both fields --------------------------------------------
   # Every case below was GATE PASS before this change, measured against the shipped gate() at
   # 7dcf2d14 with a money-path fixture and all six required contexts green.
+  # The registry, on both fields. Since 2026-12-23 a name the registry does not carry is IGNORED
+  # rather than refused: it neither approves nor vetoes. The refusal that used to be here made an
+  # unregistered lane a permanent veto on every head it touched, which is how #2113 and #2112 were
+  # both refused with two and three registered GOs at their heads.
   w "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 2)" "$(cmt "$(body "$head" GO 'ghost lane' 'ci lane')" 3)" > "$tmp/zp.json"
-  run_case "zp an APPROVED BY that is not a registered lane is a refusal" 2 "$tmp/money.json" "ci lane" "" "$tmp/zp.json" "" "is not a registered approving lane"
+  run_case "zp an unregistered APPROVED BY is ignored, and one registered GO is still one" 2 "$tmp/money.json" "ci lane" "" "$tmp/zp.json" "" "needs two distinct APPROVED BY values"
+
+  # The case the rule exists for: two registered GOs and an unregistered one beside them is a head
+  # that passes, because the unregistered name neither adds nor subtracts.
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 2)" "$(cmt "$(body "$head" GO 'ghost lane' 'ci lane')" 3)" "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 4)" > "$tmp/zpu.json"
+  run_case "zpu two registered GOs and an unregistered one beside them is a pass" 0 "$tmp/money.json" "ci lane" "" "$tmp/zpu.json" "" "GATE PASS"
+
+  # And the other half: unregistered approvals alone are worth nothing, so the head is refused for
+  # want of two registered ones rather than passing on names nobody carries.
+  w "$(cmt "$(body "$head" GO 'ghost lane' 'ci lane')" 2)" "$(cmt "$(body "$head" GO 'phantom lane' 'ci lane')" 3)" > "$tmp/zpv.json"
+  run_case "zpv only unregistered approvals is a refusal for want of two registered" 2 "$tmp/money.json" "ci lane" "" "$tmp/zpv.json" "" "needs two distinct APPROVED BY values"
+
+  # The veto half: an unregistered HOLD does not block either. It used to block for ever, because the
+  # only thing that could clear it was a GO from the same lane and that GO was refused.
+  w "$(cmt "$(body "$head" HOLD 'ghost lane' 'ci lane')" 1)" "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 2)" "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 3)" > "$tmp/zpw.json"
+  run_case "zpw an unregistered HOLD does not block a head with two registered GOs" 0 "$tmp/money.json" "ci lane" "" "$tmp/zpw.json" "" "GATE PASS"
 
   w "$(cmt "$(body "$head" GO 'Delwaqty CI' 'Delwaqty CI')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'Delwaqty CI')" 3)" > "$tmp/zq.json"
   run_case "zq the producing lane's own GO, the same prefixed spelling on both sides" 2 "$tmp/money.json" "Delwaqty CI" "" "$tmp/zq.json" "" "needs two distinct APPROVED BY values"
@@ -1569,7 +1605,7 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   run_case "zr a hyphen and a space are one lane, producing and approving" 2 "$tmp/money.json" "Delwaqty Bot" "" "$tmp/zr.json" "" "needs two distinct APPROVED BY values"
 
   w "$(cmt "$(body "$head" GO 'delwaqtyapp' 'ci lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 3)" > "$tmp/zs.json"
-  run_case "zs a producers-only appendix entry cannot approve" 2 "$tmp/money.json" "ci lane" "" "$tmp/zs.json" "" "is not a registered approving lane"
+  run_case "zs a producers-only appendix entry cannot approve" 2 "$tmp/money.json" "ci lane" "" "$tmp/zs.json" "" "needs two distinct APPROVED BY values"
 
   w "$(cmt "$(body "$head" GO 'code reviewer' 'instinct')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'instinct')" 3)" > "$tmp/zt.json"
   run_case "zt a producers-only appendix entry is still a producer" 0 "$tmp/money.json" "instinct" "" "$tmp/zt.json" "" "GATE PASS"
@@ -2111,7 +2147,7 @@ mutations() {
   # The rules the registry work added on 2026-12-10: an approver must be a registered lane, the
   # producer and the approver are keyed the same way, and the workflow that runs the gate is
   # anchored to the base commit.
-  mutate no_approver_registry zp zs
+  mutate count_unregistered zp zs zpv
   mutate no_lane_canon_fold zal zal2 zal3 zal4 zal5 zp7 zp9 zr
   mutate no_lane_alias zal zal2 zal3 zal4 zal5
   mutate no_producer_canon zh zp1 zp2 zp9 zpa zq zr

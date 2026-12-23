@@ -1222,6 +1222,127 @@ class GroupK(unittest.TestCase):
         self.assertEqual(("a", "b"), (pairs[0].anchor, pairs[0].replacement))
 
 
+class DoBlockTargets(unittest.TestCase):
+    """What a DO block is allowed to credit as an install.
+
+    A signature is a signature only where the code asks for a function. A string spelled like
+    one is also how a position() needle, an error message and a replace() argument are written,
+    and 1414 has all three in a single block.
+    """
+
+    def test_replace_arguments_are_not_installs(self):
+        block = ("BEGIN\n"
+                 "  v_old := 'public.assign_admin_role(p_member_id::text, p_role)';\n"
+                 "  v_new := 'public.assign_admin_role(p_email => p_member_id::text)';\n"
+                 "  EXECUTE replace(v_def, v_old, v_new);\n"
+                 "END;")
+        self.assertEqual((), sb.do_block_targets(block))
+
+    def test_a_needle_and_a_message_are_not_installs(self):
+        block = ("BEGIN\n"
+                 "  IF position('public.assign_admin_role(p_member_id::text' in v_clean) > 0 THEN\n"
+                 "    RAISE EXCEPTION 'still calls assign_admin_role positionally';\n"
+                 "  END IF;\n"
+                 "END;")
+        self.assertEqual((), sb.do_block_targets(block))
+
+    def test_a_to_regprocedure_argument_is_an_install(self):
+        block = "BEGIN PERFORM to_regprocedure('public.assign_admin_role(uuid, text)'); END;"
+        self.assertEqual(('assign_admin_role',), sb.do_block_targets(block))
+
+    def test_a_regprocedure_cast_is_an_install(self):
+        block = "BEGIN PERFORM 'public.assign_admin_role(uuid)'::regprocedure; END;"
+        self.assertEqual(('assign_admin_role',), sb.do_block_targets(block))
+
+    def test_a_values_list_of_signatures_is_an_install(self):
+        block = ("DECLARE r record; BEGIN\n"
+                 "  FOR r IN SELECT * FROM (VALUES ('public.f(uuid)', $a$ SELECT 1; $a$),\n"
+                 "                          ('public.g(uuid)', $b$ SELECT 2; $b$)) v(sig, body) LOOP\n"
+                 "    PERFORM pg_get_functiondef(r.sig::regprocedure);\n"
+                 "  END LOOP;\n"
+                 "END;")
+        self.assertEqual(('f', 'g'), sb.do_block_targets(block))
+
+    def test_a_signature_held_in_a_variable_is_an_install(self):
+        block = ("DECLARE v_sig constant text := 'public.f(uuid)'; v_def text; BEGIN\n"
+                 "  v_def := pg_get_functiondef(v_sig::regprocedure);\n"
+                 "END;")
+        self.assertEqual(('f',), sb.do_block_targets(block))
+
+    def test_a_wrapped_block_is_refused_rather_than_answered(self):
+        block = "DO $m$ BEGIN PERFORM to_regprocedure('public.f(uuid)'); END $m$;"
+        with self.assertRaises(sb.SqlBodyError):
+            sb.do_block_targets(block)
+
+
+
+    def test_a_fifteen_row_three_column_values_list_credits_every_row(self):
+        # 687's shape: 15 rows, three columns, the two body columns dollar-quoted and full of
+        # commas, parentheses and newlines, consumed as r.sig::regprocedure inside a loop. The
+        # first version of this rule credited only the first row and the sweep went green while
+        # five money bodies stopped being seen.
+        rows = []
+        names = ["approve_topup_request", "reject_topup_request", "approve_settlement_request",
+                 "wallet_adjust", "admin_direct_topup", "admin_lookup_wallet_holder",
+                 "owner_list_commission_topups"]
+        for index, name in enumerate(names):
+            rows.append("('public.%s(uuid)', $a$ SELECT 1, (2); -- row %d $a$, "
+                        "$i$ SELECT 3, (4); $i$)" % (name, index))
+        for index in range(len(names), 15):
+            rows.append("('public.filler%d(uuid)', $a$ x, (y); $a$, $i$ z, (w); $i$)" % index)
+        block = ("DECLARE r record; v_def text; BEGIN\n"
+                 "  FOR r IN SELECT * FROM (VALUES\n      " + ",\n      ".join(rows) + "\n"
+                 "  ) AS t(sig, anchor, ins) LOOP\n"
+                 "    v_def := pg_get_functiondef(r.sig::regprocedure);\n"
+                 "    IF position('public.needle_only(uuid)' in v_def) = 0 THEN\n"
+                 "      RAISE EXCEPTION 'missing';\n"
+                 "    END IF;\n"
+                 "    EXECUTE replace(v_def, r.anchor, r.ins);\n"
+                 "  END LOOP;\n"
+                 "END;")
+        targets = sb.do_block_targets(block)
+        for name in names:
+            self.assertIn(name, targets)
+        self.assertEqual(15, len(targets))
+
+    def test_a_two_row_values_list_credits_both_rows(self):
+        block = ("BEGIN\n"
+                 "  FOR r IN SELECT * FROM (VALUES ('public.f(uuid)', $a$ 1 $a$), "
+                 "('public.g(uuid)', $b$ 2 $b$)) AS t(sig, body) LOOP\n"
+                 "    PERFORM pg_get_functiondef(r.sig::regprocedure);\n"
+                 "    IF position('public.needle_only(uuid)' in v_def) = 0 THEN\n"
+                 "      RAISE EXCEPTION 'missing';\n"
+                 "    END IF;\n"
+                 "  END LOOP;\n"
+                 "END;")
+        self.assertEqual(("f", "g"), sb.do_block_targets(block))
+
+    def test_a_two_row_select_union_all_credits_both_rows(self):
+        block = ("BEGIN\n"
+                 "  FOR r IN (SELECT 'public.f(uuid)'::text AS sig, $a$ 1 $a$::text AS body\n"
+                 "            UNION ALL SELECT 'public.g(uuid)', $b$ 2 $b$) LOOP\n"
+                 "    PERFORM pg_get_functiondef(r.sig::regprocedure);\n"
+                 "    IF position('public.needle_only(uuid)' in v_def) = 0 THEN\n"
+                 "      RAISE EXCEPTION 'missing';\n"
+                 "    END IF;\n"
+                 "  END LOOP;\n"
+                 "END;")
+        self.assertEqual(("f", "g"), sb.do_block_targets(block))
+
+    def test_the_variable_rule_does_not_credit_a_string_it_merely_follows(self):
+        # The false credit the first version produced: `\bsig\b[^;]*?:=` ran from the row-type
+        # declaration to the next assignment anywhere below it, so a string that had nothing to
+        # do with the loop was credited as an install.
+        block = ("DECLARE r record; v_def text; v_other text; BEGIN\n"
+                 "  FOR r IN SELECT * FROM (VALUES ('public.f(uuid)', $a$ 1 $a$)) AS t(sig, body) LOOP\n"
+                 "    v_def := pg_get_functiondef(r.sig::regprocedure);\n"
+                 "  END LOOP;\n"
+                 "  v_other := 'public.not_an_install(uuid)';\n"
+                 "END;")
+        targets = sb.do_block_targets(block)
+        self.assertIn("f", targets)
+        self.assertNotIn("not_an_install", targets)
+
 def main():
     loader = unittest.TestLoader()
     suite = loader.loadTestsFromModule(sys.modules[__name__])

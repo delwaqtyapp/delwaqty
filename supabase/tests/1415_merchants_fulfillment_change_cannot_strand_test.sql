@@ -197,8 +197,9 @@ GRANT SELECT ON tadmin TO PUBLIC;
 
 DO $admin$
 DECLARE
-  v_root  uuid;
-  v_admin uuid := (SELECT admin_id FROM tadmin);
+  v_root       uuid;
+  v_admin      uuid := (SELECT admin_id FROM tadmin);
+  v_supervisor uuid := gen_random_uuid();
 BEGIN
   SELECT id INTO v_root FROM public.regions
    WHERE parent_region_id IS NULL ORDER BY created_at LIMIT 1;
@@ -210,8 +211,21 @@ BEGIN
          verification_status = 'approved'
    WHERE id = v_admin;
 
+  -- Two admin rows, not one: admin_management carries CHECK (admin_id <> supervisor_id) at
+  -- 000_baseline.sql:173, so an admin cannot be their own supervisor, and the first version of this
+  -- fixture aborted the file on that constraint before a single assertion ran. The supervisor is a
+  -- second plain admin created here rather than an existing row, so the fixture depends on nothing
+  -- the seed happens to contain; the two rows supervise each other, which the CHECK permits and
+  -- which keeps both of them active admins without a chain that has to start somewhere.
+  INSERT INTO auth.users(id, email, raw_user_meta_data)
+  VALUES (v_supervisor, 'zz1415-supervisor@example.invalid', '{"user_type":"admin"}'::jsonb);
+  UPDATE public.users SET role = 'admin', user_type = 'admin', account_status = 'active',
+         verification_status = 'approved'
+   WHERE id = v_supervisor;
+
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
-  VALUES (v_admin, v_admin, true, v_admin);
+  VALUES (v_admin, v_supervisor, true, v_admin),
+         (v_supervisor, v_admin, true, v_admin);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by)
   VALUES (v_admin, v_root, 'descendants', v_admin);
   INSERT INTO public.admin_permission_grants(admin_id, permission, granted_by)
@@ -232,6 +246,16 @@ BEGIN
 END
 $harness$;
 
+-- WHY 23514 MEANS THE GUARD AND NOTHING ELSE, which is what makes a green here worth having:
+--   * 1415's guard raises USING ERRCODE = '23514' (1415:167);
+--   * 673's refusal is a bare `raise exception`, so it arrives as P0001, not 23514;
+--   * a policy refusal raises nothing at all - RLS on UPDATE filters the row, the statement affects
+--     zero rows, and throws_ok sees "no exception", which fails rather than passes;
+--   * merchants_fulfillment_type_check allows 'shipping', and the only other 23514 in the tree is
+--     641's product-images limit, on a different table.
+-- And the country admin does reach the row: _admin_write_scope returns true for a country admin at
+-- 356:72-74, before the p_region_id IS NULL refusal at :81, so the NULL region these 0,0 merchants
+-- produce does not stop it.
 SELECT throws_ok(
   $$UPDATE public.merchants SET fulfillment_type = 'shipping' WHERE id = (SELECT ma FROM t1415)$$,
   '23514',

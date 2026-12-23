@@ -38,7 +38,6 @@ import 'package:google_maps_flutter_platform_interface/google_maps_flutter_platf
 import 'package:riverpod/misc.dart' show Override;
 
 import 'package:delwaqty/core/theme/app_theme.dart';
-import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -73,21 +72,27 @@ class _TestMapsPlatform extends MethodChannelGoogleMapsFlutter {
   }) async {}
 }
 
-class _NonlinearTextScaler extends TextScaler {
-  const _NonlinearTextScaler();
+class _ThresholdTextScaler extends TextScaler {
+  const _ThresholdTextScaler();
 
+  /// Linear below 12sp, 1.6x at and above it.
+  ///
+  /// The three answers that matter are all far from the 1.5 breakpoint, so the
+  /// case cannot pass or fail on a rounding edge: `scale(1.0)` is 1.0,
+  /// `scale(11)/11` is 1.0, and `scale(14)/14` is 1.6. A probe that asks about
+  /// an 11sp font therefore sees no scaling at all while the 14sp button label
+  /// is drawn at 1.6x, which is exactly the disagreement this case is for.
   @override
-  double scale(double fontSize) =>
-      fontSize <= 1 ? fontSize : fontSize + (fontSize - 1) * 0.6;
+  double scale(double fontSize) => fontSize < 12 ? fontSize : fontSize * 1.6;
 
-  // Keep the legacy estimate at 1.0 so the former scale(1.0) probe would
-  // choose the row, while the 11sp action label is actually scaled by 1.54x.
+  // Keep the legacy estimate at 1.0, as a scaler that ignores it would be
+  // allowed to, so nothing here passes merely by the old probe reading 1.0.
   @override
   // ignore: deprecated_member_use
   double get textScaleFactor => 1.0;
 
   @override
-  bool operator ==(Object other) => other is _NonlinearTextScaler;
+  bool operator ==(Object other) => other is _ThresholdTextScaler;
 
   @override
   int get hashCode => runtimeType.hashCode;
@@ -194,7 +199,7 @@ List<Override> _overrides({
   ),
 ];
 
-({bool found, bool clipped, Rect? rect}) _label(
+({bool found, bool clipped, Rect? rect, double? fontSize}) _label(
   WidgetTester tester,
   String text,
 ) {
@@ -205,10 +210,11 @@ List<Override> _overrides({
         found: true,
         clipped: p.didExceedMaxLines,
         rect: box.localToGlobal(Offset.zero) & box.size,
+        fontSize: p.text.style?.fontSize,
       );
     }
   }
-  return (found: false, clipped: false, rect: null);
+  return (found: false, clipped: false, rect: null, fontSize: null);
 }
 
 Future<void> _case(
@@ -222,6 +228,7 @@ Future<void> _case(
   bool checkMoneyPair = false,
   bool? expectStack,
   TextScaler? textScaler,
+  double? expectLabelFontSize,
   double fare = 87.5,
   double cashAmount = 187.5,
 }) async {
@@ -338,6 +345,25 @@ Future<void> _case(
       isTrue,
       reason: 'WhatsApp label not rendered at $size @${scale}x',
     );
+    if (expectLabelFontSize != null) {
+      // The size the label is actually drawn at, read from the rendered
+      // paragraph rather than from a constant the page also reads. A probe that
+      // asks the scaler about a different size is the defect this pins.
+      expect(
+        call.fontSize,
+        expectLabelFontSize,
+        reason:
+            'call label renders at ${call.fontSize}sp, expected '
+            '$expectLabelFontSize at $size @${scale}x',
+      );
+      expect(
+        whats.fontSize,
+        expectLabelFontSize,
+        reason:
+            'WhatsApp label renders at ${whats.fontSize}sp, expected '
+            '$expectLabelFontSize at $size @${scale}x',
+      );
+    }
     expect(
       call.clipped,
       isFalse,
@@ -507,16 +533,22 @@ void main() {
     );
   });
 
-  testWidgets('nonlinear text scaling uses the action font for stacking', (
+  testWidgets('nonlinear scaling asks about the font the action renders at', (
     tester,
   ) async {
-    const scaler = _NonlinearTextScaler();
-    final labelSmallFontSize = AppTextStyles.labelSmall.fontSize!;
+    const scaler = _ThresholdTextScaler();
+    // The three answers the probe has to tell apart, stated against the scaler
+    // rather than against the page's source: 1sp and 11sp give one answer at the
+    // 1.5 breakpoint, 14sp gives the other. A probe that asks about 11sp sees no
+    // scaling and keeps the row; the row does not fit.
     expect(scaler.scale(1.0), lessThan(1.5));
-    expect(
-      scaler.scale(labelSmallFontSize) / labelSmallFontSize,
-      greaterThanOrEqualTo(1.5),
-    );
+    expect(scaler.scale(11) / 11, lessThan(1.5));
+    expect(scaler.scale(14) / 14, greaterThanOrEqualTo(1.5));
+
+    // Pinned here and independently of the page: the contact buttons' label
+    // style is labelLarge, 14sp. If the button style or the page's probe moves,
+    // this case and the layout below disagree instead of moving together.
+    const renderedLabelFontSize = 14.0;
 
     await _case(
       tester,
@@ -524,6 +556,7 @@ void main() {
       size: const Size(320, 800),
       scale: 1.0,
       textScaler: scaler,
+      expectLabelFontSize: renderedLabelFontSize,
       expectStack: true,
     );
   });

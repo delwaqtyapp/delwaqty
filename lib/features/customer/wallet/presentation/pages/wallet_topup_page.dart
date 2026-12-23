@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -67,7 +68,13 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
     final async = ref.watch(topupReceiversProvider);
     return async.when(
       loading: () => const SizedBox.shrink(),
-      error: (_, _) => const SizedBox.shrink(),
+      // No receiver accounts means nowhere to send the money; an empty card
+      // leaves the customer staring at a top-up screen with no destination
+      // and no word about why.
+      error: (error, _) => InlineRetryNotice(
+        message: appErrorMessage(l10n, error),
+        onRetry: () => ref.invalidate(topupReceiversProvider),
+      ),
       data: (all) {
         final list = all
             .where((r) => r['method_type'] == _selectedMethod)

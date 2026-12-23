@@ -1,5 +1,6 @@
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -237,7 +238,10 @@ class FinancialCenterPage extends ConsumerWidget {
                       );
                     },
                     loading: () => const SizedBox.shrink(),
-                    error: (_, _) => const SizedBox.shrink(),
+                    error: (error, _) => InlineRetryNotice(
+                      message: appErrorMessage(l10n, error),
+                      onRetry: () => ref.invalidate(graceProvider),
+                    ),
                   ),
                   const SizedBox(height: 18),
                   Text(

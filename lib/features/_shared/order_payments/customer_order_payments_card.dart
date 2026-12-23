@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:flutter/services.dart';
@@ -57,7 +58,16 @@ class CustomerOrderPaymentsCard extends ConsumerWidget {
     final payments = ref.watch(orderPaymentsListProvider(orderId));
     return summary.when(
       loading: () => const SizedBox.shrink(),
-      error: (_, _) => const SizedBox.shrink(),
+      // A payments section that vanishes says nothing at all: the customer
+      // cannot tell a slow load from a broken one, and on this card silence
+      // can hide a deposit he still owes.
+      error: (error, _) => InlineRetryNotice(
+        message: appErrorMessage(l10n, error),
+        onRetry: () {
+          ref.invalidate(orderPaymentSummaryProvider(orderId));
+          ref.invalidate(orderPaymentsListProvider(orderId));
+        },
+      ),
       data: (s) {
         final dep = (s['deposit_required'] as num?)?.toDouble();
         final pending = (s['pending'] as num?)?.toDouble() ?? 0;

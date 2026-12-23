@@ -59,8 +59,10 @@
 --
 -- WHAT THE SWEEP COVERS. Every table in public, including the log table this file creates - the log is
 -- a table like any other and skipping it in the loop while the test counted it is how a skip that lived
--- only in a loop condition would have hidden itself. It cannot reach spatial_ref_sys, which is PostGIS's
--- table owned by the extension's role; the test names that exclusion and says why.
+-- only in a loop condition would have hidden itself. It excludes spatial_ref_sys by name - PostGIS's
+-- table, owned by the extension's role and not this migration's to change - which is the same table and
+-- the same reason redteam_pgtap_negative_rls.sql excludes. The exclusion is in the loop's WHERE, so the
+-- sweep never visits it and the apply does not warn about a table it cannot alter.
 --
 -- WHAT THE SWEEP CANNOT DO. It protects the tables that exist when it runs. A table created afterwards by
 -- supabase_admin inherits client TRUNCATE, and no credential this repository holds can revoke that
@@ -109,6 +111,13 @@ BEGIN
       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
      WHERE c.relkind IN ('r', 'p')
        AND n.nspname = 'public'
+       -- spatial_ref_sys is PostGIS's table, owned by the extension's role and not this migration's to
+       -- change, and redteam_pgtap_negative_rls.sql excludes it for the same reason. A REVOKE on a
+       -- table this session does not own is a WARNING ("no privileges could be revoked") rather than an
+       -- error, so the loop would not fail on it - it would warn three times on every apply, once for
+       -- PUBLIC and once per named role, and leave the privilege exactly where it found it. Excluded
+       -- here so the migration and its test agree on the same table for the same stated reason.
+       AND c.relname <> 'spatial_ref_sys'
        AND (pg_catalog.has_table_privilege('anon', c.oid, 'TRUNCATE')
          OR pg_catalog.has_table_privilege('authenticated', c.oid, 'TRUNCATE'))
      ORDER BY c.relname

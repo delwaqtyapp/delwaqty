@@ -64,6 +64,14 @@ SELECT is(
 -- ─── behaviour, on a scratch table carrying the same trigger ────────────────────────────────
 CREATE TABLE public.zz_1419_probe (id integer PRIMARY KEY, amount numeric);
 ALTER TABLE public.zz_1419_probe ENABLE ROW LEVEL SECURITY;
+-- RLS is on so a probe that survives a failed run does not trip redteam_pgtap_negative_rls.sql's "RLS
+-- enabled on every public table". But RLS with no policy hides every row from a non-owner, and a guard
+-- tested through a session that cannot see the row is not a guard being tested: the UPDATE matches
+-- nothing, the BEFORE UPDATE trigger never fires, and the test passes for the wrong reason. The
+-- permissive policy below is what keeps the probe able to exercise the trigger. Learned the hard way -
+-- v7 shipped the ENABLE without it and three behaviour assertions came back NULL and "no exception".
+CREATE POLICY zz_1419_probe_all ON public.zz_1419_probe
+  FOR ALL TO authenticated USING (true) WITH CHECK (true);
 GRANT SELECT, UPDATE, DELETE ON public.zz_1419_probe TO authenticated;
 CREATE TRIGGER zz_1419_client_write_guard BEFORE UPDATE OR DELETE ON public.zz_1419_probe
   FOR EACH ROW EXECUTE FUNCTION public.pos_money_row_client_guard();

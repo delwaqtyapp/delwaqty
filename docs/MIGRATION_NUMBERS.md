@@ -26,6 +26,12 @@ an editor who rewords one should run the checker rather than read the result.
 **The checker is held outside this repository at this cut**, and it lands in the tree at `tool/check_ledger.py`
 with #2077. The sentence that used to carry only the first half now says both, so it is true before that merge
 and after it.
+**A shallow or partial clone shows red that is not this file's.** The checker resolves every ref a row names,
+and a clone that has master and nothing else cannot resolve them: the first run in such a clone reported eight
+findings, all of them missing refs (`pr/1423`, `pr/1424`, `db/1416`, `db/1417`, `db/1420`, `db/1423`), and
+fetching those six took it to zero. An unfetchable ref is worded differently from an absent file for this
+reason. Red from a shallow clone is a fact about the clone, not about the ledger, and the first thing to check
+before concluding this file is stale.
 Nothing else in this cut moves, and no figure below is restated here: the sections carry their own numbers and
 the checker derives them.
 
@@ -571,9 +577,9 @@ derivable from the tree, and this section is the record that it was asked for.**
 
 | # | lane | allocated | subject | state |
 |---|---|---|---|---|
-| 1422 | DB keeper | 2026-12-23 10:05 EET | `1422_is_admin_execute_revoked_again.sql` - restores 880's revoke of authenticated EXECUTE on `public.is_admin(uuid)`, plus `supabase/tests/1422_acl_drift_880.sql` as the drift detector | LANDED on master at `885c6d80` (`1422_is_admin_execute_revoked_again.sql`), commit `52c8669d3` before the merge |
+| 1422 | DB keeper | 2026-12-23 10:05 EET | `1422_is_admin_execute_revoked_again.sql` - restores 880's revoke of authenticated EXECUTE on `public.is_admin(uuid)`, plus `supabase/tests/1422_acl_drift_880.sql` as the drift detector | LANDED on master with #2118 at `2dfef7f90` (`1422_is_admin_execute_revoked_again.sql`) |
 
-1422 is no longer a claim: it landed on master at `885c6d80`, and the row above is kept here as its record
+1422 is no longer a claim: it landed with #2118 at `2dfef7f90`, and the row above is kept here as its record
 rather than as an allocation. The next free number is 1423, and it is not free: `db/1423-stock-numeric`
 carries `1423_pos_stock_numeric_stock_quantity.sql`, and section 2 holds its row. 1424 is the number after
 it, and nothing on any ref carries 1424. That is the rule this section exists to enforce: a number is spent

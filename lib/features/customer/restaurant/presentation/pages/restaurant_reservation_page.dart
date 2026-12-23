@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -97,7 +99,11 @@ class _RestaurantReservationPageState
                 );
               },
               loading: () => const SizedBox.shrink(),
-              error: (_, _) => const SizedBox.shrink(),
+              error: (error, _) => InlineRetryNotice(
+                message: appErrorMessage(AppLocalizations.of(context), error),
+                onRetry: () =>
+                    ref.invalidate(_branchesProvider(widget.merchantId)),
+              ),
             ),
             const SizedBox(height: 20),
             AnimatedFadeIn(
@@ -183,7 +189,11 @@ class _RestaurantReservationPageState
                   );
                 },
                 loading: () => const Center(child: AppLoaderCircular()),
-                error: (_, _) => const SizedBox.shrink(),
+                error: (error, _) => InlineRetryNotice(
+                message: appErrorMessage(AppLocalizations.of(context), error),
+                onRetry: () =>
+                    ref.invalidate(_branchesProvider(widget.merchantId)),
+              ),
               ),
             ),
             const SizedBox(height: 32),

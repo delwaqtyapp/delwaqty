@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/restaurant/restaurant_module.dart';
@@ -144,7 +146,12 @@ class DeliveryZoneCard extends ConsumerWidget {
         );
       },
       loading: () => const SizedBox(height: 60),
-      error: (_, _) => const SizedBox.shrink(),
+      // Whether an address is inside a delivery zone is the answer to "can I
+      // order at all"; hiding the failure behind an empty box answers nothing.
+      error: (error, _) => InlineRetryNotice(
+        message: appErrorMessage(AppLocalizations.of(context), error),
+        onRetry: () => ref.invalidate(deliveryZonesProvider(merchantId)),
+      ),
     );
   }
 }

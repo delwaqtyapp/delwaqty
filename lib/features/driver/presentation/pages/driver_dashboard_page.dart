@@ -2,6 +2,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:geolocator/geolocator.dart' as geolocator;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +19,7 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/money_text.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
@@ -232,7 +234,10 @@ class DriverDashboardPage extends ConsumerWidget {
       children: [
         performanceAsync.when(
           loading: () => const SizedBox.shrink(),
-          error: (e, _) => const SizedBox.shrink(),
+          error: (error, _) => InlineRetryNotice(
+            message: appErrorMessage(AppLocalizations.of(context), error),
+            onRetry: () => ref.invalidate(_performanceProvider(profile.id)),
+          ),
           data: (perf) => Column(
             children: [
               AnimatedFadeIn(child: _TodayEarningsHero(performance: perf)),
@@ -247,7 +252,10 @@ class DriverDashboardPage extends ConsumerWidget {
         const SizedBox(height: 16),
         performanceAsync.when(
           loading: () => const SizedBox.shrink(),
-          error: (e, _) => const SizedBox.shrink(),
+          error: (error, _) => InlineRetryNotice(
+            message: appErrorMessage(AppLocalizations.of(context), error),
+            onRetry: () => ref.invalidate(_performanceProvider(profile.id)),
+          ),
           data: (perf) => Column(
             children: [
               AnimatedFadeIn(
@@ -606,38 +614,51 @@ class DriverWalletCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _MiniStat(
-                  label: l10n.todayEarnings,
-                  value: l10n.amountWithCurrency(
-                    formatMoney(performance.todayEarnings),
-                    l10n.currencySymbol,
+          // Three money figures side by side at 320dp leave each one about
+          // 90dp: enough for the digits only if the type shrinks until it
+          // cannot be read, and with no gap the row reads as one long number.
+          // Two columns with real spacing, wrapping to a second line, keeps
+          // each figure intact and each label over its own amount.
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final column = (constraints.maxWidth - 16) / 2;
+              return Wrap(
+                spacing: 16,
+                runSpacing: 12,
+                children: [
+                  SizedBox(
+                    width: column,
+                    child: _MiniStat(
+                      label: l10n.todayEarnings,
+                      value: l10n.amountWithCurrency(
+                        formatMoney(performance.todayEarnings),
+                        l10n.currencySymbol,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _MiniStat(
-                  label: l10n.weeklyEarnings,
-                  value: l10n.amountWithCurrency(
-                    formatMoney(performance.weekEarnings),
-                    l10n.currencySymbol,
+                  SizedBox(
+                    width: column,
+                    child: _MiniStat(
+                      label: l10n.weeklyEarnings,
+                      value: l10n.amountWithCurrency(
+                        formatMoney(performance.weekEarnings),
+                        l10n.currencySymbol,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _MiniStat(
-                  label: l10n.monthlyEarnings,
-                  value: l10n.amountWithCurrency(
-                    formatMoney(performance.monthEarnings),
-                    l10n.currencySymbol,
+                  SizedBox(
+                    width: column,
+                    child: _MiniStat(
+                      label: l10n.monthlyEarnings,
+                      value: l10n.amountWithCurrency(
+                        formatMoney(performance.monthEarnings),
+                        l10n.currencySymbol,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ],
+                ],
+              );
+            },
           ),
           if (performance.bonusBalance > 0 ||
               performance.incentiveBalance > 0) ...[
@@ -967,7 +988,7 @@ class _MiniStat extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        MoneyText(
           value,
           style: Theme.of(context).textTheme.titleSmall
               ?.copyWith(fontWeight: FontWeight.bold),

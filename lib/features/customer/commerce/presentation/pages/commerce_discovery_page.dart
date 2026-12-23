@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -364,7 +366,10 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
                   height: 250,
                   child: Center(child: CircularProgressIndicator()),
                 ),
-                error: (_, _) => const SizedBox(),
+                error: (error, _) => InlineRetryNotice(
+                  message: appErrorMessage(AppLocalizations.of(context), error),
+                  onRetry: () => ref.invalidate(_featuredFutureProvider),
+                ),
               ),
 
               merchantsAsync.when(
@@ -425,7 +430,10 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
                   height: 180,
                   child: Center(child: CircularProgressIndicator()),
                 ),
-                error: (_, _) => const SizedBox(),
+                error: (error, _) => InlineRetryNotice(
+                  message: appErrorMessage(AppLocalizations.of(context), error),
+                  onRetry: () => ref.invalidate(_featuredFutureProvider),
+                ),
               ),
 
               AnimatedFadeIn(

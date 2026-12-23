@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
-import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/review.dart';
@@ -182,7 +182,11 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
           summaryAsync.when(
             data: (summary) => _RatingSummary(summary: summary),
             loading: () => const SkeletonListTile(),
-            error: (_, _) => const SizedBox.shrink(),
+            error: (error, _) => InlineRetryNotice(
+              message: appErrorMessage(AppLocalizations.of(context), error),
+              onRetry: () =>
+                  ref.invalidate(_summaryProvider(widget.merchantId)),
+            ),
           ),
           const Divider(),
           Expanded(

@@ -1,6 +1,7 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -163,7 +164,12 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
     final receiverAsync = ref.watch(receiverProvider);
     return receiverAsync.when(
       loading: () => const SizedBox.shrink(),
-      error: (_, _) => const SizedBox.shrink(),
+      // The receiver account is where the merchant sends the money. Blank
+      // space here leaves him with a top-up page and no destination.
+      error: (error, _) => InlineRetryNotice(
+        message: appErrorMessage(AppLocalizations.of(context), error),
+        onRetry: () => ref.invalidate(receiverProvider),
+      ),
       data: (data) {
         final accountNumber =
             (data['wallet_number'] ?? data['account_number'] ?? '')

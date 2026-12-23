@@ -1,5 +1,6 @@
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
+import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -660,7 +661,13 @@ class _VerificationDocsSection extends ConsumerWidget {
           ),
         ),
       ),
-      error: (_, _) => const SizedBox.shrink(),
+      // An empty verification list reads as "nothing to review" when the
+      // truth is "the request failed", which is the difference between a
+      // queue that is clear and a queue that is invisible.
+      error: (error, _) => InlineRetryNotice(
+        message: appErrorMessage(AppLocalizations.of(context), error),
+        onRetry: () => ref.invalidate(verificationDocumentsProvider(userId)),
+      ),
       data: (docs) {
         if (docs.isEmpty) {
           return Container(

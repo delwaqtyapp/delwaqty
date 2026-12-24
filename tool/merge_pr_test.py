@@ -447,7 +447,43 @@ def main():
             print("PASS  a refused merge: exit 3, no POST, and the state is named "
                   "(BEHIND - the head is behind the base branch)")
 
+        # UNKNOWN is a real value, not a fallback: GitHub computes mergeStateStatus lazily and a
+        # head that was just pushed reads UNKNOWN. It has its own arm, so a refusal that is only
+        # "GitHub has not computed this yet" does not read as an unrecognised state.
+        proc = run(work, repo, MERGE_PR, contexts, merge_refused=True, state="UNKNOWN")
+        text = (proc.stdout or "") + (proc.stderr or "")
+        if proc.returncode != 3 or merge_sent(work):
+            print("FAIL  an UNKNOWN state: exit %d and the POST %s, and the case is written for "
+                  "exit 3 and no POST"
+                  % (proc.returncode, "was sent" if merge_sent(work) else "was not sent"))
+            failures += 1
+        elif "GitHub has not finished computing the state" not in text:
+            print("FAIL  an UNKNOWN state: the refusal does not say GitHub has not finished "
+                  "computing it, so the value is falling through to a catch-all")
+            failures += 1
+        else:
+            print("PASS  an UNKNOWN state: exit 3, no POST, and the refusal says GitHub has not "
+                  "finished computing the state")
+
         src = open(MERGE_PR).read()
+        arm = '    UNKNOWN) meaning="GitHub has not finished computing the state, so this refusal is not yet attributable to the head" ;;\n'
+        if arm not in src:
+            print("FAIL  mutant: the UNKNOWN arm is not in merge_pr.sh, so the case above cannot be "
+                  "shown to be attached to it")
+            failures += 1
+        else:
+            muted2 = os.path.join(work, "merge_pr_no_unknown.sh")
+            with open(muted2, "w") as fh:
+                fh.write(src.replace(arm, ""))
+            proc = run(work, repo, muted2, contexts, merge_refused=True, state="UNKNOWN")
+            text = (proc.stdout or "") + (proc.stderr or "")
+            if "GitHub has not finished computing the state" in text:
+                print("FAIL  mutant: with the UNKNOWN arm deleted the refusal still explains the "
+                      "state, so the case above proves nothing")
+                failures += 1
+            else:
+                print("MUTANT with the UNKNOWN arm deleted the refusal falls to the catch-all, "
+                      "which is what the case above catches")
         line = '  echo "   mergeStateStatus: ${state:-unreadable} - $meaning"\n'
         if line not in src:
             print("FAIL  mutant: the state line is not in merge_pr.sh, so the case above cannot be "
@@ -471,7 +507,7 @@ def main():
         print("merge_pr_test: %d case(s) wrong" % failures)
         return 1
     print("merge_pr_test: %d cases, the merge POST is sent only when the protection matches, and "
-          "a refusal names the head's state" % 7)
+          "a refusal names the head's state" % 9)
     return 0
 
 

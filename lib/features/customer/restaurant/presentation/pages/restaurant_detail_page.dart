@@ -723,26 +723,35 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
       ),
     ];
     Widget buildAction(IconData icon, String label, String route) {
-      return GestureDetector(
-        onTap: () => context.push(route),
-        child: Column(
-          children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: _glassRowDecoration(theme).copyWith(
-                borderRadius: BorderRadius.circular(
-                  AppSpacing.radiusServiceCard,
+      final onTap = () => context.push(route);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            button: true,
+            label: label,
+            onTap: onTap,
+            child: GestureDetector(
+              onTap: onTap,
+              child: Container(
+                width: 52,
+                height: 52,
+                decoration: _glassRowDecoration(theme).copyWith(
+                  borderRadius: BorderRadius.circular(
+                    AppSpacing.radiusServiceCard,
+                  ),
+                ),
+                child: Icon(
+                  icon,
+                  color: AppColors.brandPurple,
+                  size: AppSpacing.d24,
                 ),
               ),
-              child: Icon(
-                icon,
-                color: AppColors.brandPurple,
-                size: AppSpacing.d24,
-              ),
             ),
-            const SizedBox(height: AppSpacing.d8),
-            Text(
+          ),
+          const SizedBox(height: AppSpacing.d8),
+          ExcludeSemantics(
+            child: Text(
               label,
               style: AppTextStyles.labelSmall.copyWith(
                 color: theme.colorScheme.onSurface,
@@ -751,7 +760,44 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-          ],
+          ),
+        ],
+      );
+    }
+
+    Widget buildSingleLastAction(IconData icon, String label, String route) {
+      final onTap = () => context.push(route);
+      return Semantics(
+        button: true,
+        label: label,
+        onTap: onTap,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppSpacing.d12),
+            decoration: _glassRowDecoration(theme).copyWith(
+              borderRadius: BorderRadius.circular(AppSpacing.radiusServiceCard),
+            ),
+            child: Row(
+              children: [
+                Icon(icon, color: AppColors.brandPurple, size: AppSpacing.d24),
+                const SizedBox(width: AppSpacing.d12),
+                Expanded(
+                  child: ExcludeSemantics(
+                    child: Text(
+                      label,
+                      style: AppTextStyles.labelSmall.copyWith(
+                        color: theme.colorScheme.onSurface,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       );
     }
@@ -775,6 +821,10 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
           maxColumns: actions.length,
           minTileWidth: 45,
           gap: AppSpacing.d8,
+          singleItemLastRowBuilder: (context) {
+            final (icon, label, route) = actions.last;
+            return buildSingleLastAction(icon, label, route);
+          },
           children: actions.map((action) {
             final (icon, label, route) = action;
             return buildAction(icon, label, route);

@@ -15,6 +15,7 @@ class AdaptiveTileWrap extends StatelessWidget {
     this.gap = 10,
     this.minTileWidth = 100,
     this.maxColumns = 3,
+    this.singleItemLastRowBuilder,
   });
 
   final List<Widget> children;
@@ -23,6 +24,9 @@ class AdaptiveTileWrap extends StatelessWidget {
   /// Tiles narrower than this become unreadable; drop a column instead.
   final double minTileWidth;
   final int maxColumns;
+
+  /// Optional layout for a last row that contains exactly one item.
+  final WidgetBuilder? singleItemLastRowBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +59,15 @@ class AdaptiveTileWrap extends StatelessWidget {
               children: [
                 for (var j = 0; j < rowChildren.length; j++) ...[
                   if (j > 0) SizedBox(width: gap),
-                  SizedBox(width: tileWidth, child: rowChildren[j]),
+                  SizedBox(
+                    width: tileWidth,
+                    child:
+                        rowChildren.length == 1 &&
+                            i + rowChildren.length == children.length &&
+                            singleItemLastRowBuilder != null
+                        ? singleItemLastRowBuilder!(context)
+                        : rowChildren[j],
+                  ),
                 ],
               ],
             ),

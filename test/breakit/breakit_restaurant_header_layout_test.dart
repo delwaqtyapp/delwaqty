@@ -160,6 +160,47 @@ void main() {
     );
   }
 
+  testWidgets('360dp at 3x rejects taps 40dp outside an action chip', (
+    tester,
+  ) async {
+    await _pumpPage(
+      tester,
+      width: 360,
+      locale: const Locale('ar'),
+      textScale: 3,
+      showBranchHeader: true,
+      merchant: _merchantAtThreeX,
+    );
+    expect(tester.takeException(), isNull);
+    final section = find.byKey(
+      const ValueKey('restaurant-quick-actions-layout'),
+    );
+    final chipFinder = find.descendant(
+      of: section,
+      matching: find.byIcon(Icons.local_offer_outlined),
+    );
+    expect(chipFinder, findsOneWidget);
+    final chipRect = tester.getRect(chipFinder);
+    final gestureFinder = find
+        .ancestor(of: chipFinder, matching: find.byType(GestureDetector))
+        .first;
+    final gestureRect = tester.getRect(gestureFinder);
+    final outsidePoint = Offset(chipRect.left - 40, chipRect.center.dy);
+    expect(
+      gestureRect.contains(outsidePoint),
+      isFalse,
+      reason: 'blank space 40dp beyond the visible chip is not a tap target',
+    );
+
+    await tester.tapAt(outsidePoint);
+    await tester.pump();
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: 'blank space 40dp beyond the visible chip must not activate it',
+    );
+  });
+
   testWidgets('360dp quick actions follow the 5/3/2 column rule', (
     tester,
   ) async {
@@ -263,9 +304,39 @@ void main() {
     rowCounts.add(currentCount);
     expect(rowCounts, [4, 1]);
 
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(RestaurantDetailPage)),
+    );
+    final galleryIcon = find.descendant(
+      of: section,
+      matching: find.byIcon(Icons.photo_library_outlined),
+    );
+    final galleryRect = tester.getRect(galleryIcon);
+    final galleryHitFinder = find
+        .ancestor(of: galleryIcon, matching: find.byType(GestureDetector))
+        .first;
+    final galleryHitRect = tester.getRect(galleryHitFinder);
+    expect(galleryHitRect.width, closeTo(tester.getRect(section).width, 1));
+    expect(galleryRect.right, closeTo(galleryHitRect.right - 12, 1));
+    final galleryLabelFinder = find.descendant(
+      of: section,
+      matching: find.text(l10n.gallery),
+    );
+    final galleryLabel = tester.renderObject<RenderParagraph>(
+      galleryLabelFinder,
+    );
+    expect(galleryLabel.didExceedMaxLines, isFalse);
+    final galleryTextPainter = TextPainter(
+      text: galleryLabel.text,
+      textDirection: TextDirection.rtl,
+      textScaler: TextScaler.linear(1.2),
+    )..layout(maxWidth: galleryLabel.size.width);
+    expect(galleryTextPainter.computeLineMetrics(), hasLength(1));
+    galleryTextPainter.dispose();
+
     await expectLater(
       find.byKey(const ValueKey('restaurant-page-capture')),
-      matchesGoldenFile('goldens/restaurant_header_320_12x_ar.png'),
+      matchesGoldenFile('goldens/restaurant_header_320_1_2x_ar.png'),
     );
   });
 
@@ -346,7 +417,8 @@ void main() {
     }
 
     final actionIconRects = <String, Rect>{};
-    final actionTileRects = <String, Rect>{};
+    final actionHitRects = <String, Rect>{};
+    final actionCellRects = <String, Rect>{};
     for (final entry in actions.entries) {
       final iconFinder = find.descendant(
         of: section,
@@ -354,10 +426,14 @@ void main() {
       );
       expect(iconFinder, findsOneWidget);
       actionIconRects[entry.key] = tester.getRect(iconFinder);
-      final tileFinder = find
+      final hitFinder = find
           .ancestor(of: iconFinder, matching: find.byType(GestureDetector))
           .first;
-      actionTileRects[entry.key] = tester.getRect(tileFinder);
+      actionHitRects[entry.key] = tester.getRect(hitFinder);
+      final cellFinder = find
+          .ancestor(of: iconFinder, matching: find.byType(SizedBox))
+          .first;
+      actionCellRects[entry.key] = tester.getRect(cellFinder);
     }
     final fullMenuIcon = actionIconRects[l10n.fullMenu]!;
     final offersIcon = actionIconRects[l10n.offers]!;
@@ -368,16 +444,26 @@ void main() {
     expect(ratingIcon.center.dy, closeTo(reserveIcon.center.dy, 1));
     expect(ratingIcon.center.dy, greaterThan(fullMenuIcon.center.dy));
     expect(galleryIcon.center.dy, greaterThan(ratingIcon.center.dy));
-    expect(galleryIcon.center.dx, closeTo(180, 2));
-    final wrapWidth = tester.getRect(section).width;
-    expect(actionTileRects[l10n.gallery]!.width, closeTo(wrapWidth, 1));
+    final wrapRect = tester.getRect(section);
+    final wrapWidth = wrapRect.width;
+    expect(
+      galleryIcon.right,
+      closeTo(actionCellRects[l10n.gallery]!.right - 12, 1),
+    );
+    expect(actionHitRects[l10n.gallery]!.width, closeTo(wrapWidth, 1));
+    expect(
+      labelRects[l10n.gallery]!.center.dy,
+      closeTo(galleryIcon.center.dy, 2),
+      reason: 'the solo-row label sits beside its icon',
+    );
     for (final label in [
       l10n.fullMenu,
       l10n.offers,
       l10n.rateUs,
       l10n.reserveATable,
     ]) {
-      expect(actionTileRects[label]!.width, closeTo((wrapWidth - 8) / 2, 1));
+      expect(actionCellRects[label]!.width, closeTo((wrapWidth - 8) / 2, 1));
+      expect(actionHitRects[label]!.width, closeTo(52, 1));
     }
     for (final label in [l10n.fullMenu, l10n.reserveATable]) {
       expect(

@@ -96,7 +96,9 @@ name: Merge gate
 #
 # The comment job below is a report: it prints what the verdicts were and posts nothing under the
 # required name.
-
+#
+# A merge the API refuses is reported by tool/merge_pr.sh with the head's mergeStateStatus
+# beside the status code, so BEHIND is not read as a gate refusal.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]

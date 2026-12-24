@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Lays out tile widgets in rows of [columnsFor] and stretches the tiles of
+/// Lays out tile widgets in rows of up to [maxColumns] and stretches the tiles of
 /// a short last row evenly across the full width, so an odd item never
 /// dangles as a small orphan under a full row (owner feedback: at large
 /// system font sizes the three profile tiles wrapped 2-on-top + 1-below and

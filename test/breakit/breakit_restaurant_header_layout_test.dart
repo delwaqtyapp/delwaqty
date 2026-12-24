@@ -15,6 +15,7 @@ import 'package:delwaqty/features/customer/restaurant/presentation/pages/restaur
 import 'package:delwaqty/features/customer/restaurant/presentation/widgets/delivery_zone_card.dart';
 import 'package:delwaqty/features/customer/restaurant/restaurant_module.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/l10n/app_localizations_ar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -484,6 +485,38 @@ void main() {
     );
   });
 
+  testWidgets('360dp at 3x keeps a long solo-row label whole', (tester) async {
+    const longGalleryLabel = 'معرض الصور والفيديوهات';
+    await _pumpPage(
+      tester,
+      width: 360,
+      locale: const Locale('ar'),
+      textScale: 3,
+      showBranchHeader: true,
+      merchant: _merchantAtThreeX,
+      longGalleryLabel: true,
+    );
+    expect(tester.takeException(), isNull);
+    final section = find.byKey(
+      const ValueKey('restaurant-quick-actions-layout'),
+    );
+    final labelFinder = find.descendant(
+      of: section,
+      matching: find.text(longGalleryLabel),
+    );
+    expect(labelFinder, findsOneWidget);
+    final paragraph = tester.renderObject<RenderParagraph>(labelFinder);
+    expect(paragraph.maxLines, 2);
+    expect(paragraph.didExceedMaxLines, isFalse);
+    final textPainter = TextPainter(
+      text: paragraph.text,
+      textDirection: TextDirection.rtl,
+      textScaler: TextScaler.linear(3),
+    )..layout(maxWidth: paragraph.size.width);
+    expect(textPainter.computeLineMetrics(), hasLength(2));
+    textPainter.dispose();
+  });
+
   testWidgets('360dp at 1x keeps all quick actions in one row', (tester) async {
     await _pumpPage(
       tester,
@@ -626,6 +659,7 @@ Future<void> _pumpPage(
   required double textScale,
   bool showBranchHeader = false,
   Merchant? merchant,
+  bool longGalleryLabel = false,
 }) async {
   tester.view.physicalSize = Size(width, 1600);
   tester.view.devicePixelRatio = 1;
@@ -656,7 +690,12 @@ Future<void> _pumpPage(
         debugShowCheckedModeBanner: false,
         locale: locale,
         supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: longGalleryLabel
+            ? [
+                const _LongGalleryLocalizationsDelegate(),
+                ...AppLocalizations.localizationsDelegates,
+              ]
+            : AppLocalizations.localizationsDelegates,
         theme: theme,
         home: Builder(
           builder: (context) => MediaQuery(
@@ -738,4 +777,24 @@ class _NoOffersRepository implements OfferRepository {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName} is not used here');
+}
+
+class _LongGalleryLocalizations extends AppLocalizationsAr {
+  @override
+  String get gallery => 'معرض الصور والفيديوهات';
+}
+
+class _LongGalleryLocalizationsDelegate
+    extends LocalizationsDelegate<AppLocalizations> {
+  const _LongGalleryLocalizationsDelegate();
+
+  @override
+  bool isSupported(Locale locale) => locale.languageCode == 'ar';
+
+  @override
+  Future<AppLocalizations> load(Locale locale) async =>
+      _LongGalleryLocalizations();
+
+  @override
+  bool shouldReload(_LongGalleryLocalizationsDelegate old) => false;
 }

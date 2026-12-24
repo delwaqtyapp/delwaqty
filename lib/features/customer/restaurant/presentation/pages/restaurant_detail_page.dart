@@ -790,7 +790,7 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                       style: AppTextStyles.labelSmall.copyWith(
                         color: theme.colorScheme.onSurface,
                       ),
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),

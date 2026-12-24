@@ -158,6 +158,13 @@ SELF_WRITTEN_CONTEXTS=("verdict-lanes")
 # case is tracked as issue #1770: make harness-suites.yml report on every pull request and conclude
 # success when not applicable, after which it can go into the baseline and into protection like the
 # rest and this exception, its branch, and the path predicate that copies that workflow all go.
+# READING A RUN IN THE CHECKS API, because a person reading it and this gate see different things
+# there. A required context that shows as pending with zero jobs may be a run its successor
+# cancelled: the concurrency group is cancel-in-progress, so a push supersedes the run queued for the
+# previous head and the cancelled run keeps a record with no jobs in it, which is indistinguishable
+# in the checks API from a workflow that never started. This gate's CONTEXTS line names the case - it
+# prints how many runs it read, what each concluded, and when a run was superseded - so before
+# reporting a broken workflow, run this script at the head and read that line.
 EXTRA_REQUIRED_CONTEXTS=("Harness suites")
 BASELINE_CONTEXTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/required_contexts_baseline.txt"
 
@@ -1165,6 +1172,23 @@ red_for() { awk -v n="$2" '$1=="FAIL" && $2 "" == n "" {f=1} END{exit !f}' <<<"$
 self_test() {
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
+  # --- znet: the suite must make no network call, and this is the only way to know ------------------
+  # Every case that needs an answer from the API shadows api() in a subshell - api() { stub_api "$@"; }
+  # at the detect_reverts cases and api() { carry_stub "$@"; } at the carry one - and that holds exactly
+  # as long as every future case remembers. Nothing checks that they do, so the first case that reaches
+  # live() or rapi() without shadowing makes real API calls, the suite goes flaky, and then it is trusted
+  # anyway. Per-case discipline is not a property anyone can assert, so the network path itself is
+  # replaced here: NET_CALL and curl both point at a shim that writes a marker and exits 99, and the
+  # marker is read at the end of the run. A real call is caught by whatever route it takes - through
+  # api(), through rapi(), or a bare curl a future case adds - and it does not depend on the case.
+  # znet2 fires the shim on purpose below, because a marker that can never appear would pass for safety.
+  local netdir netmark
+  netdir=$(mktemp -d); netmark="$netdir/marker"
+  local NET_CALL_REAL="$NET_CALL" PATH_REAL="$PATH"
+  printf '#!/usr/bin/env bash\nprintf "net_call\\n" >> "%s"\nexit 99\n' "$netmark" > "$netdir/net_call"
+  printf '#!/usr/bin/env bash\nprintf "curl\\n" >> "%s"\nexit 99\n' "$netmark" > "$netdir/curl"
+  chmod +x "$netdir/net_call" "$netdir/curl"
+  NET_CALL="$netdir/net_call"; PATH="$netdir:$PATH"
   local head="1111111111111111111111111111111111111111" other="2222222222222222222222222222222222222222"
   local CH=( "${REQUIRED_CONTEXTS[@]}" )
   printf '%s' "{\"head\":\"$head\",\"files\":[\"supabase/migrations/1256_qr_shortfall_insurance_closed.sql\",\"supabase/rollback/1256_qr_shortfall_insurance_closed_rollback.sql\",\"supabase/tests/1256_qr_shortfall_insurance_closed_test.sql\",\"supabase/migrations/DEPENDENCIES.txt\"]}" > "$tmp/money.json"
@@ -2125,6 +2149,26 @@ PRODUCED BY: |" 2)" \
     failn=$((failn+1)); echo "FAIL  zpub1 judge_head ran $pn time(s) with status $prc; the summary must come from the run that set the status"
   fi
   rm -rf "$pubdir"
+  # znet1 and znet2. The marker is read BEFORE znet2 fires the shim, or the control's own write would
+  # answer for the suite. The count is printed with the routes that wrote it, so a run that did reach the
+  # network says which way it went rather than only that something happened.
+  local netcalls netrc
+  netcalls=$(sort "$netmark" 2>/dev/null | uniq -c | tr -s ' ' | tr '\n' ' ')
+  : > "$netmark"
+  netrc=0
+  "$netdir/net_call" >/dev/null 2>&1 || netrc=$?
+  if [ "$netrc" = 99 ] && [ -s "$netmark" ]; then
+    pass=$((pass+1)); echo "PASS  znet2 the network shim fires when it is called, so znet1 cannot pass by being inert"
+  else
+    failn=$((failn+1)); echo "FAIL  znet2 the network shim did not fire (exit $netrc), so a silent marker proves nothing about znet1"
+  fi
+  NET_CALL="$NET_CALL_REAL"; PATH="$PATH_REAL"
+  rm -rf "$netdir"
+  if [ -z "$netcalls" ]; then
+    pass=$((pass+1)); echo "PASS  znet1 no case reached the network: NET_CALL and curl were shims for the whole run and neither was called"
+  else
+    failn=$((failn+1)); echo "FAIL  znet1 the self-test reached the network ($netcalls): a case is not stubbing api(), and a suite that makes live calls is one that gets read as green when it is only flaky"
+  fi
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }

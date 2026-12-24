@@ -359,3 +359,19 @@ BEGIN
   END IF;
 END
 $drop$;
+
+-- THE RECORD. 1038's table is the only place that can say this fix is gone: the
+-- registry row stays on purpose, so it cannot. Guarded by to_regclass() because a
+-- database that predates 1038 has no table and this rollback must still run there,
+-- and an upsert because this file is written to survive a second run - a bare
+-- INSERT would be the one statement in it that cannot.
+DO $record$
+BEGIN
+  IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN
+    INSERT INTO supabase_migrations.rollback_records (version, reason)
+    VALUES ('892', 'rolled back 892: the anon and authenticated grants 892 removed are restored on public.service_reviews_public')
+    ON CONFLICT (version) DO UPDATE
+      SET rolled_back_at = now(), reason = excluded.reason, operator = current_user;
+  END IF;
+END
+$record$;

@@ -233,7 +233,8 @@ void main() {
       expect(
         layout,
         expected,
-        reason: 'tiles per row at $width dp / ${textScale}x: expected $expected, got $layout',
+        reason:
+            'tiles per row at $width dp / ${textScale}x: expected $expected, got $layout',
       );
     } else if (textScale >= 1.5) {
       expect(

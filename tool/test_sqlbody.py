@@ -423,6 +423,41 @@ class GroupJ(unittest.TestCase):
         self.assertEqual("8372914b34208fbcc32b4b741a5214a7", replay.stages[2].md5)
         self.assertEqual("28f41f42c63c7c30f8d10c24d4d5bf97", replay.final.md5)
 
+    def test_a_composed_install_refuses_instead_of_replaying_a_stale_body(self):
+        # 1363 composes a CREATE ... FUNCTION and EXECUTEs it, so it offers no replace pair. Before this
+        # refusal the replay carried 1115's body straight through 1363, and 1366's three pairs for
+        # cashier_sync_push then rewrote a body that was one migration stale - silently, because a file
+        # with no pair was treated as a file with nothing to say. A pair that does not fit raises; a
+        # file that offers no pair must refuse too, and the refusal has to name the file and the form.
+        p1363 = sorted(MIGRATIONS.glob("1363_*.sql"))[0]
+        paths = [str(MIGRATIONS / FILES["1115"]), str(p1363)]
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replay_chain(paths, "cashier_sync_push")
+        message = str(caught.exception)
+        self.assertIn("1363_", message)
+        self.assertIn("EXECUTEd in a DO block", message)
+        self.assertIn("cashier_sync_push", message)
+
+    def test_an_install_whose_target_cannot_be_named_refuses(self):
+        # THE UNREADABLE-TARGET SHAPE, and the reason this case is this shape: a to_regprocedure or a
+        # literal EXECUTE 'CREATE ... public.f' names its target, so it refuses under the first cut and
+        # under the fixed one and proves nothing about the hole. Here the name is built with format(),
+        # do_block_targets answers (), and the first cut read that empty tuple as "not this function"
+        # and continued - leaving the previous body in place. The block installs; the module cannot say
+        # what it installs; the only honest answer is a refusal.
+        payload = ("v_sql := format('CREATE OR REPLACE FUNCTION public.%I() RETURNS void "
+                   "AS $f$ BEGIN END $f$ LANGUAGE sql', 'cashier_sync_push');\n"
+                   "EXECUTE v_sql;")
+        self.assertEqual(('execute', (), 'body built and EXECUTEd in a DO block'),
+                         sb._block_install(payload))
+        text = "DO $g$\n" + payload + "\n$g$;\n"
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replay(text, "cashier_sync_push", label="9999_synthetic.sql")
+        message = str(caught.exception)
+        self.assertIn("9999_synthetic.sql", message)
+        self.assertIn("cannot even name", message)
+        self.assertIn("cashier_sync_push", message)
+
     def test_length_counts_characters_and_md5_counts_bytes(self):
         # 985's _pos_void_core carries Arabic in its messages: 4959 characters, 4982 bytes.
         # A pin that printed one number for both would be wrong for exactly these bodies,

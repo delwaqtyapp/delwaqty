@@ -15,16 +15,13 @@ name: CI list guard
 # base-versus-head comparison to compare. The property it protected is now
 # guaranteed by construction.
 
+# NO PATH FILTER, ON PURPOSE - do not add one back.
+# A guard that does not run is silent forever: nothing is late, nothing is missing, the pull request
+# just merges without the check. Removing the filter removed that failure mode, and adding one back
+# brings it back with nothing in this tree to catch it. Build and deploy workflows keep their filters
+# because their absence is loud - someone is waiting for the artefact. This one's absence is quiet.
 on:
   pull_request:
-    paths:
-      - '.github/workflows/**'
-      - 'tool/check_ci_lists.py'
-      - 'tool/check_rollback_coverage.py'
-      # The rollback directory still triggers this job because deleting a
-      # rollback file is how a migration stops being checked.
-      - 'supabase/rollback/**'
-      - 'supabase/migrations/**'
 
 concurrency:
   # Safe to cancel here specifically: this workflow publishes no required context. The six required

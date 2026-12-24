@@ -1498,6 +1498,14 @@ namespace Delwaqty.Pos.Wpf
                               _localDb.Outbox.Rejected(1)[0].Type, _localDb.Outbox.Rejected(1)[0].Reason)
                         : "");
             }
+            catch (PullApplier.PullFigureUnreadable ex)
+            {
+                // The server sent a figure this till cannot read. It refused the whole pull
+                // rather than write a guess: a price written as 0.00 is a product the shop
+                // gives away. The sentence names the row and the column, because a till that
+                // stops syncing with no name in it is a dead end for the merchant.
+                SyncDetailText.Text = ex.Message;
+            }
             catch (Exception)
             {
                 SyncDetailText.Text = "تعذرت المزامنة — سيُعاد تلقائياً. البيع يستمر بدون اتصال.";

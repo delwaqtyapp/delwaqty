@@ -221,6 +221,54 @@ void main() {
     }
   });
 
+  testWidgets('320dp at 1.2x quick actions use four columns', (tester) async {
+    await _pumpPage(
+      tester,
+      width: 320,
+      locale: const Locale('ar'),
+      textScale: 1.2,
+      showBranchHeader: true,
+      merchant: _merchantAtThreeX,
+    );
+    expect(tester.takeException(), isNull);
+    final section = find.byKey(
+      const ValueKey('restaurant-quick-actions-layout'),
+    );
+    final icons = [
+      Icons.restaurant_menu_rounded,
+      Icons.local_offer_outlined,
+      Icons.star_rounded,
+      Icons.calendar_today_outlined,
+      Icons.photo_library_outlined,
+    ];
+    final rowCenters = <double>[];
+    for (final icon in icons) {
+      final finder = find.descendant(of: section, matching: find.byIcon(icon));
+      expect(finder, findsOneWidget);
+      rowCenters.add(tester.getRect(finder).center.dy);
+    }
+    rowCenters.sort();
+    final rowCounts = <int>[];
+    var rowCenter = rowCenters.first;
+    var currentCount = 1;
+    for (final center in rowCenters.skip(1)) {
+      if ((center - rowCenter).abs() <= 1) {
+        currentCount++;
+      } else {
+        rowCounts.add(currentCount);
+        rowCenter = center;
+        currentCount = 1;
+      }
+    }
+    rowCounts.add(currentCount);
+    expect(rowCounts, [4, 1]);
+
+    await expectLater(
+      find.byKey(const ValueKey('restaurant-page-capture')),
+      matchesGoldenFile('goldens/restaurant_header_320_12x_ar.png'),
+    );
+  });
+
   testWidgets('360dp at 3x keeps every quick-action label whole', (
     tester,
   ) async {

@@ -266,6 +266,16 @@ jobs:
       - name: Design token guard
         run: bash tool/design_guard.sh
 
+      - name: Design token guard - the baseline still bites
+        # The step above is the per-change question and it fails on GROWTH only. A baseline that has
+        # drifted ABOVE what the tree measures passes it silently, so this run asks the other question,
+        # on the master build only: is the ratchet still tight? It fails when a count has fallen below
+        # the baseline without --update, which is a fact about master and not about a pull request -
+        # tokenizing a colour or deleting a page is the migration path, and a UI cleanup should not have
+        # to edit a baseline, a money path, to go green. Not a required context on pull requests.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: bash tool/design_guard.sh --slack
+
       - name: The network wrapper's two halves
         # A heartbeat that only fires on a fast call proves nothing, and an exit code for
         # "killed with no output" that is never produced is a code nobody has seen. The

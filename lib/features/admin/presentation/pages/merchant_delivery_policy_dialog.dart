@@ -153,11 +153,15 @@ DeliveryPolicySaveOutcome deliveryPolicySaveOutcome(
 /// THE FALLBACK IS NOT DEAD CODE, and this note is here so nobody deletes it as a
 /// tidy-up. Both halves of 1415 are on master - this client at e7f66417c (#2087)
 /// and 1415_merchants_fulfillment_change_cannot_strand.sql at 702d033c4 (#2082) -
-/// but production has not applied the migration yet. Until it has, the server
-/// answering an admin's delivery-policy save is still the 1408 one, which carries
-/// `stores` and no count, so a client that read only `other_stores` would show no
-/// count where there is one. Remove this branch once 1415 is applied to
-/// production, or keep it deliberately and say why here.
+/// but production has applied neither. Measured 2026-12-24: production's
+/// high-water is 1406 (721 registry rows, top row
+/// 1406_revoke_anon_execute_on_request_whatsapp_otp, nothing above 1406), so
+/// neither 1408 nor 1415 is applied there. The server answering an admin's
+/// delivery-policy save is therefore the pre-1408 body, which builds neither
+/// `stores` nor `other_stores`: the fallback is a guard for a shape production
+/// does not serve yet, and it becomes the 1408-to-1415 window only once 1408 is
+/// applied. Remove this branch when 1415 is applied to production, or keep it
+/// deliberately and say why here.
 List<int> blockedOtherStoreCountsFrom(
   Object? payload, {
   required String refusedMerchantId,

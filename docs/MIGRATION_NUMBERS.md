@@ -27,11 +27,15 @@ an editor who rewords one should run the checker rather than read the result.
 with #2077. The sentence that used to carry only the first half now says both, so it is true before that merge
 and after it.
 **A shallow or partial clone shows red that is not this file's.** The checker resolves every ref a row names,
-and a clone that has master and nothing else cannot resolve them: the first run in such a clone reported eight
-findings, all of them missing refs (`pr/1423`, `pr/1424`, `db/1416`, `db/1417`, `db/1420`, `db/1423`), and
-fetching those six took it to zero. An unfetchable ref is worded differently from an absent file for this
-reason. Red from a shallow clone is a fact about the clone, not about the ledger, and the first thing to check
-before concluding this file is stale.
+and a clone that has master and nothing else cannot resolve them. Measured on 2026-12-24 against this cut, in a
+depth-1 clone whose root is `92b077b` (2026-12-23 03:29), the ref set was two refs (origin one, heads one),
+nine `pr/` refs named by the rows could not be fetched, and the run returned 213 findings: 179
+SECTION2_UNBACKED, 13 SECTION5_UNBACKED, 13 RECORDED_NOT_PRESENT, 4 SECTION2_UNVERIFIABLE, 3
+COLLISION_UNVERIFIABLE, and one THE LINE mismatch that comes from the clone's older tree. Every one of those
+is a fact about the clone and not about this file - with the branch refs present the same file returns rc 0.
+An unfetchable ref is worded differently from an absent file for this reason, and the first thing to check
+before concluding this file is stale is the ref set line the checker prints: how many refs it scanned, split
+into origin and heads, and how many of the `pr/` refs the rows name it could fetch.
 Nothing else in this cut moves, and no figure below is restated here: the sections carry their own numbers and
 the checker derives them.
 
@@ -514,7 +518,7 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1276 | 1276_default_acl_anon_write_assert.sql | fix/1276-default-acl-assert | claim stands |
 | 1277 | 1277_drop_msr_4arg_wrapper.sql | fix/1277-drop-msr-4arg-wrapper | claim stands |
 | 1278 | 1278_pos_stock_admin_region_scope.sql | fix/1278-pos-stock-admin-region-scope<br>fix/1279-pos-stock-remaining-admin-doors<br>fix/1281-pos-customer-set-active<br>fix/1282-customer-inactive-sale-refusal | claim stands |
-| 1279 | 1279_pos_stock_remaining_admin_doors.sql<br>1279_refusal_reason_code_and_merchant_charge.sql | fix/1279-pos-stock-remaining-admin-doors<br>fix/1281-pos-customer-set-active<br>fix/1282-customer-inactive-sale-refusal<br>pr/1462<br>pr/1469<br>pr/1472<br>pr/1464 | FLAGGED - exact tie, ruled 2026-12-22 09:26, neither side renumbers (section 5) |
+| 1279 | 1279_pos_stock_remaining_admin_doors.sql<br>1279_refusal_reason_code_and_merchant_charge.sql | fix/1281-pos-customer-set-active<br>fix/1282-customer-inactive-sale-refusal<br>pr/1462<br>pr/1469<br>pr/1472<br>pr/1464 | FLAGGED - exact tie, ruled 2026-12-22 09:26, neither side renumbers (section 5) |
 | 1280 | 1280_refusal_reason_code_and_merchant_charge.sql | check/substitution-patches-carried | claim stands |
 | 1281 | 1281_pos_customer_set_active.sql | fix/1281-pos-customer-set-active<br>fix/1282-customer-inactive-sale-refusal | claim stands |
 | 1283 | 1283_pos_purge_clears_pos_sale_commissions.sql | fix/1283-pos-purge-clears-pos-sale-commissions | claim stands |

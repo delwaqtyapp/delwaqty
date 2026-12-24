@@ -158,6 +158,13 @@ SELF_WRITTEN_CONTEXTS=("verdict-lanes")
 # case is tracked as issue #1770: make harness-suites.yml report on every pull request and conclude
 # success when not applicable, after which it can go into the baseline and into protection like the
 # rest and this exception, its branch, and the path predicate that copies that workflow all go.
+# READING A RUN IN THE CHECKS API, because a person reading it and this gate see different things
+# there. A required context that shows as pending with zero jobs may be a run its successor
+# cancelled: the concurrency group is cancel-in-progress, so a push supersedes the run queued for the
+# previous head and the cancelled run keeps a record with no jobs in it, which is indistinguishable
+# in the checks API from a workflow that never started. This gate's CONTEXTS line names the case - it
+# prints how many runs it read, what each concluded, and when a run was superseded - so before
+# reporting a broken workflow, run this script at the head and read that line.
 EXTRA_REQUIRED_CONTEXTS=("Harness suites")
 BASELINE_CONTEXTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/required_contexts_baseline.txt"
 

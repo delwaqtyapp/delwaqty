@@ -199,6 +199,9 @@ def merge_sent(work):
     return "MERGED" in open(path).read()
 
 
+PASSED = [0]
+
+
 def report(name, proc, sent, want_sent, want_rc):
     """Both facts, separately: the POST and the exit code are different claims."""
     ok = True
@@ -211,6 +214,7 @@ def report(name, proc, sent, want_sent, want_rc):
         print("FAIL  %s: exit %d, and the case is written for %d"
               % (name, proc.returncode, want_rc))
     if ok:
+        PASSED[0] += 1
         print("PASS  %s: the merge POST %s and exit %d"
               % (name, "was sent" if sent else "was not sent", proc.returncode))
     else:
@@ -444,6 +448,7 @@ def main():
                   "'mergeStateStatus: BEHIND' and say the head is behind the base branch")
             failures += 1
         else:
+            PASSED[0] += 1
             print("PASS  a refused merge: exit 3, no POST, and the state is named "
                   "(BEHIND - the head is behind the base branch)")
 
@@ -462,6 +467,7 @@ def main():
                   "computing it, so the value is falling through to a catch-all")
             failures += 1
         else:
+            PASSED[0] += 1
             print("PASS  an UNKNOWN state: exit 3, no POST, and the refusal says GitHub has not "
                   "finished computing the state")
 
@@ -507,7 +513,7 @@ def main():
         print("merge_pr_test: %d case(s) wrong" % failures)
         return 1
     print("merge_pr_test: %d cases, the merge POST is sent only when the protection matches, and "
-          "a refusal names the head's state" % 9)
+          "a refusal names the head's state" % PASSED[0])
     return 0
 
 

@@ -957,6 +957,16 @@ jobs:
   gitleaks:
     name: Secret scan
     runs-on: ubuntu-latest
+    # NOT ON A DISPATCH, and this is not an optimisation. A workflow_dispatch checks out full history
+    # (fetch-depth: 0 below), so gitleaks scans every commit the repository has ever had and reports
+    # the historical leaks that the pull-request range scan never sees. That failed Secret scan is
+    # recorded AT THE HEAD the dispatch ran on, and the merge gate reads every run carrying a
+    # context's name - a later run supersedes only a cancelled one - so one dispatch at a pull
+    # request head makes that head unmergeable for good, with nothing in the diff to explain it.
+    # The dispatch has to stay possible: it is the only way to exercise the design-guard slack step
+    # above, which is why this is an event gate rather than a removed trigger. The class is general:
+    # any dispatch for any purpose leaves a red beside every required context it publishes.
+    if: github.event_name != 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
         with:

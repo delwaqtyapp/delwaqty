@@ -33,7 +33,7 @@
 # script is the documented route for that call, not something that enforces its own use. The
 # tools are covered; a lane's shell is not.
 #
-# Usage: net_call.sh [--label TEXT] [--timeout SECONDS] [--retry-safe] -- command [args...]
+# Usage: net_call.sh [--label TEXT] [--timeout SECONDS] [--retry-safe] [--live] -- command [args...]
 #
 # Exit codes:
 #   175  killed by the timeout, no output, and the call was declared retry-safe: retry once
@@ -41,8 +41,11 @@
 #   2    usage
 #   otherwise the child's own exit code, unchanged
 #
-# The child's stdout stays on stdout and its stderr stays on stderr; both are echoed live and
-# kept in a log so "wrote nothing" can be answered after the fact.
+# The child's stdout stays on stdout and its stderr stays on stderr, and both are kept in a log so
+# "wrote nothing" can be answered after the fact. Whether they are also streamed live while the
+# call runs is what --live asks for; by default they are handed back complete when it ends, because
+# a caller that captures the answer cannot survive the streaming version. See the block above the
+# exec below.
 
 set -uo pipefail
 
@@ -145,12 +148,47 @@ self_test() {
     failures=$((failures+1)); echo "self-test FAIL: TERM-trapping child rc=$rc err=$(cat "$err")"
   fi
 
+  # 9. THE CAPTURE PATH. A caller that captures stdout with $(...) must receive the whole value.
+  #    200000 bytes on one line with no trailing newline: a capture that loses the tail, or races
+  #    the tee, shows up as a length. It pins the property, not one implementation - measured today,
+  #    both the redirect default and the tee path pass it.
+  local bigf captured
+  bigf="$dir/big"; head -c 200000 /dev/zero | tr '\0' 'x' > "$bigf"
+  captured=$("$0" --label "self-test capture" --timeout 20 -- sh -c 'cat "$1"' _ "$bigf")
+  if [ "${#captured}" = 200000 ] && [ "$captured" = "$(cat "$bigf")" ]; then
+    echo "self-test ok: a captured stdout is complete - 200000 bytes on one line, no trailing newline"
+  else
+    failures=$((failures+1)); echo "self-test FAIL: capture lost bytes: ${#captured} of 200000"
+  fi
+
+  # 10. THE SHAPE THAT BROKE THE CALL SITE, in the caller's own words. merge_pr.sh reads two fields
+  #     with `read -r head base < <(get ...)`. A value that arrives after the read leaves both fields
+  #     empty, and the caller refuses with "could not read the head and base" about an API call that
+  #     answered correctly - which is exactly what a missing tool/net_call.sh in the test fixture
+  #     produced. This is the regression case for that shape.
+  local h b
+  read -r h b < <("$0" --label "self-test read" --timeout 20 -- sh -c 'printf "aaaa bbbb\n"')
+  if [ "$h" = "aaaa" ] && [ "$b" = "bbbb" ]; then
+    echo "self-test ok: read -r a b < <(...) receives both fields before the caller reads them"
+  else
+    failures=$((failures+1)); echo "self-test FAIL: read -r a b < <(...) got h='$h' b='$b'"
+  fi
+
+  # 11. --live is the streaming mode and must not change what a caller sees: the same bytes and the
+  #     same exit code. It is a mode a person asks for, never one a script gets by accident.
+  run live --label "self-test live" --timeout 5 --live -- sh -c 'printf "live data\n"'
+  if [ "$rc" = 0 ] && [ "$(cat "$out")" = "live data" ]; then
+    echo "self-test ok: --live returns the same bytes and the same exit code"
+  else
+    failures=$((failures+1)); echo "self-test FAIL: --live rc=$rc out=$(cat "$out") err=$(cat "$err")"
+  fi
+
   rm -rf "$dir"
   if [ "$failures" != 0 ]; then
     echo "net_call --self-test: $failures case(s) wrong"
     return 1
   fi
-  echo "net_call --self-test: 8 cases, both halves of the contract - the heartbeat fires before a block, and a silent kill is distinguishable from a working call"
+  echo "net_call --self-test: 11 cases, both halves of the contract - the heartbeat fires before a block, a silent kill is distinguishable from a working call, and a captured answer is complete before the caller reads it"
   return 0
 }
 
@@ -162,12 +200,14 @@ fi
 LABEL=""
 LIMIT=90
 SAFE=0
+LIVE=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --label) LABEL="${2:-}"; shift 2 ;;
     --timeout) LIMIT="${2:-}"; shift 2 ;;
     --retry-safe) SAFE=1; shift ;;
+    --live) LIVE=1; shift ;;
     --) shift; break ;;
     -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
     *) break ;;
@@ -196,12 +236,43 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/net_call.XXXXXX") || exit 2
 trap 'rm -rf "$work"' EXIT
 out_log="$work/out"; err_log="$work/err"
 
-# Both streams are kept separate: a caller parsing stdout as JSON must not receive the child's
-# warnings, and a caller reading stderr must not receive its data. tee keeps them live.
+# HOW THE CHILD'S OUTPUT REACHES THE CALLER, and why the default does not stream.
+# The obvious version is `> >(tee "$log")`, and it was the first version. tee inside a process
+# substitution is ASYNCHRONOUS: this wrapper can exit while the tee is still writing to the
+# descriptor the caller is reading, so a caller that captures the answer - `out=$(...)`, or
+# `read -r a b < <(...)` as merge_pr.sh reads a head and a base - can receive a partial value, or
+# nothing. That is a worse defect than the silence this file exists for, because it turns a correct
+# API answer into a wrong one silently, and the caller then reports the wrong thing ("could not read
+# the API") about a call that worked.
+#
+# MEASURED, so the claim is not larger than the evidence: on this machine both shapes pass the two
+# capture cases below, so tee's timing has not been shown to lose a value here. The mode split is a
+# hardening, not a demonstrated fix - it makes the ordering true by construction instead of true by
+# scheduling. What DID break merge_pr.sh's wiring was a fixture that did not copy this script into
+# its test repository, and that is what the capture assertions in merge_pr_test.py catch.
+#
+# So the default writes both streams to the log files with plain redirection and hands them back
+# with cat once the child has exited: complete before the caller reads, by construction. --live is
+# the streaming mode for a person watching a terminal, and it is opt-in, because streaming is a
+# convenience and correctness must not depend on whether stdout happens to be a terminal. (The
+# branch is on the flag and not on isatty for that reason: the same command is run by a lane and by
+# a script, and its output must not change shape because of which one it is.)
+#
+# Both streams are kept separate in both modes: a caller parsing stdout as JSON must not receive the
+# child's warnings, and a caller reading stderr must not receive its data.
 exec 3>&1 4>&2
-timeout --signal=TERM --kill-after=5 "$LIMIT" "$@" > >(tee "$out_log" >&3) 2> >(tee "$err_log" >&4)
-rc=$?
-wait
+if [ "$LIVE" = 1 ]; then
+  timeout --signal=TERM --kill-after=5 "$LIMIT" "$@" > >(tee "$out_log" >&3) 2> >(tee "$err_log" >&4)
+  rc=$?
+  wait
+else
+  timeout --signal=TERM --kill-after=5 "$LIMIT" "$@" >"$out_log" 2>"$err_log"
+  rc=$?
+  # Whatever the child wrote before it finished or was killed, handed over before the codes below
+  # are decided: a killed call's partial output is evidence and must not be swallowed.
+  cat "$out_log" >&3 2>/dev/null || true
+  cat "$err_log" >&4 2>/dev/null || true
+fi
 exec 3>&- 4>&-
 
 if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then

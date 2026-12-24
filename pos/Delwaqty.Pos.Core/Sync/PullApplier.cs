@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Core.Licensing;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Core.Sync
 {
@@ -91,6 +92,14 @@ namespace Delwaqty.Pos.Core.Sync
         {
             var summary = new Summary();
             var keptIds = new HashSet<string>();
+            // PHASE 1 - read the whole window and decide every write, and write nothing.
+            // A figure this till cannot read stops the pull here, before a row has moved.
+            // The old loop wrote as it read, so a refusal part-way through left half the
+            // catalogue at the new prices and half at the old: neither stale nor right, and
+            // no screen said which rows moved. Everything down to PHASE 2 reads the cache
+            // and fills these three lists.
+            var upserts = new List<RetailProduct>();
+            var deletes = new List<string>();
             using (var doc = JsonDocument.Parse(pullJson))
             {
                 var root = doc.RootElement;
@@ -148,18 +157,23 @@ namespace Delwaqty.Pos.Core.Sync
                         // and unavailable rather than sellable.
                         var isMedicine = el.TryGetProperty("is_medicine", out var medEl) &&
                                          medEl.ValueKind == JsonValueKind.True;
+                        var productId = Str(el, "id");
+                        var who = "الصنف " + (string.IsNullOrEmpty(productId) ? "(بدون رقم)" : productId);
                         var product = new RetailProduct
                         {
-                            Id = Str(el, "id"),
+                            Id = productId,
                             Name = Str(el, "name"),
                             NameAr = Str(el, "name_ar"),
-                            Price = Dec(el, "price") ?? 0m,
-                            Stock = Dec(el, "stock"),
+                            // price is money, and products.price is NOT NULL on the server:
+                            // a row without a readable one is a malformed response, not a
+                            // product the shop gives away at 0.00.
+                            Price = Money(el, "price", who),
+                            Stock = Dec(el, "stock", who),
                             Barcode = Str(el, "barcode"),
                             UpdatedAt = Str(el, "updated_at"),
                             Category = Str(el, "category"),
                             Unit = unit,
-                            CompareAtPrice = Dec(el, "compare_at_price"),
+                            CompareAtPrice = Dec(el, "compare_at_price", who),
                             ImageUrl = Str(el, "image_url"),
                             Sku = Str(el, "sku"),
                             Available = available,
@@ -184,7 +198,7 @@ namespace Delwaqty.Pos.Core.Sync
                         // flagged and unavailable, whatever the import said.
                         if (product.IsMedicine && !pharmacyLicensed)
                             product.Available = false;
-                        cache.Upsert(product);
+                        upserts.Add(product);
                         summary.Products++;
                     }
                 }
@@ -227,11 +241,11 @@ namespace Delwaqty.Pos.Core.Sync
                         if (goneRow != null && goneRow.IsMedicine && !pharmacyLicensed)
                         {
                             goneRow.Available = false;
-                            cache.Upsert(goneRow);
+                            upserts.Add(goneRow);
                             summary.Removed.Add(goneId + " " + (goneRow.NameAr ?? goneRow.Name ?? ""));
                             continue;
                         }
-                        cache.Delete(goneId);
+                        deletes.Add(goneId);
                         summary.Tombstoned.Add(goneId);
                     }
                 }
@@ -275,11 +289,11 @@ namespace Delwaqty.Pos.Core.Sync
                             if (c.IsMedicine && !pharmacyLicensed)
                             {
                                 c.Available = false;
-                                cache.Upsert(c);
+                                upserts.Add(c);
                                 summary.Removed.Add(c.Id + " " + (c.NameAr ?? c.Name ?? ""));
                                 continue;
                             }
-                            cache.Delete(c.Id);
+                            deletes.Add(c.Id);
                             summary.Removed.Add(c.Id + " " + (c.NameAr ?? c.Name ?? ""));
                         }
                     }
@@ -295,12 +309,18 @@ namespace Delwaqty.Pos.Core.Sync
                         // a sale or a payment, so they never reach the picker at all.
                         if (el.TryGetProperty("is_active", out var activeEl) && activeEl.ValueKind == JsonValueKind.False)
                             continue;
+                        var customerId = Str(el, "id");
                         summary.CustomerList.Add(new PosCustomer
                         {
-                            Id = Str(el, "id"),
+                            Id = customerId,
                             Name = Str(el, "name"),
                             Phone = Str(el, "phone"),
-                            Balance = Dec(el, "balance") ?? 0m,
+                            // A balance that cannot be read refuses (see Dec). An ABSENT one
+                            // stays 0: 929 is the migration that added the debt ledger, so a
+                            // pull from an older server says nothing about a balance, and
+                            // nothing is the true reading rather than a guess at zero.
+                            Balance = Dec(el, "balance",
+                                "العميل " + (string.IsNullOrEmpty(customerId) ? "(بدون رقم)" : customerId)) ?? 0m,
                         });
                         summary.Customers++;
                     }
@@ -310,8 +330,35 @@ namespace Delwaqty.Pos.Core.Sync
                     shift.ValueKind == JsonValueKind.Object)
                 {
                     summary.OpenShiftId = Str(shift, "id");
-                    summary.OpenShiftFloat = Dec(shift, "opening_float");
+                    summary.OpenShiftFloat = Dec(shift, "opening_float", "الوردية المفتوحة");
                 }
+            }
+
+            // PHASE 2 - write. One transaction, unless the caller already opened one (an
+            // import, whose boundary is the pull's too): the catalogue is either the whole
+            // window or exactly what it was. A failure in the write itself (a full disk, a
+            // locked file) is what this half covers; the figures were already validated.
+            var ownTransaction = false;
+            try
+            {
+                cache.Begin();
+                ownTransaction = true;
+            }
+            catch (InvalidOperationException)
+            {
+                // The cache already has an open transaction: the caller's boundary is the
+                // pull's, and committing it here would commit their half-finished work.
+            }
+            try
+            {
+                foreach (var p in upserts) cache.Upsert(p);
+                foreach (var id in deletes) cache.Delete(id);
+                if (ownTransaction) cache.Commit();
+            }
+            catch
+            {
+                if (ownTransaction) cache.Rollback();
+                throw;
             }
             return summary;
         }
@@ -335,12 +382,97 @@ namespace Delwaqty.Pos.Core.Sync
                 : null;
         }
 
-        private static decimal? Dec(JsonElement el, string name)
+        /// <summary>
+        /// A figure the server sent, read the way the server wrote it.
+        ///
+        /// Invariant, through MoneyText.TryParse, and the group separator is not allowed:
+        /// "12.50" is 12.50 on every machine and "1,250.00" is refused rather than read as
+        /// 1.2500. The old reader was decimal.TryParse(text, out v) with no culture, so it
+        /// used the device's: on a Windows whose decimal separator is a comma (de, fr, ru,
+        /// tr) "." is that culture's GROUP separator, and a server-sent "1.234" became 1234
+        /// - a ten-for-one price rise nobody typed, on every product in the pull.
+        ///
+        /// A figure that is PRESENT and cannot be read stops the pull, naming the row and the
+        /// column. It does not become null and it never becomes zero: a price written as 0.00
+        /// is a product the shop gives away, and it looks to the merchant exactly like the
+        /// platform setting the price. An ABSENT figure stays absent (and a JSON null, and a
+        /// blank string) - that is the server saying nothing, a different fact from saying
+        /// something unreadable.
+        /// </summary>
+        private static decimal? Dec(JsonElement el, string name, string who)
         {
             if (!el.TryGetProperty(name, out var v)) return null;
-            if (v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var d)) return d;
-            if (v.ValueKind == JsonValueKind.String && decimal.TryParse(v.GetString(), out var s)) return s;
-            return null;
+            if (v.ValueKind == JsonValueKind.Null) return null;
+            if (v.ValueKind == JsonValueKind.Number)
+            {
+                // A JSON number carries its own value, so no culture reaches it. One too
+                // large for a decimal is still a figure this till cannot hold.
+                decimal d;
+                if (v.TryGetDecimal(out d)) return d;
+                throw new PullFigureUnreadable(who, name, v.GetRawText());
+            }
+            if (v.ValueKind == JsonValueKind.String)
+            {
+                var text = (v.GetString() ?? "").Trim();
+                if (text.Length == 0) return null;
+                decimal s;
+                if (MoneyText.TryParse(text, out s)) return s;
+                throw new PullFigureUnreadable(who, name, text);
+            }
+            throw new PullFigureUnreadable(who, name, v.GetRawText());
+        }
+
+        /// <summary>
+        /// A figure that has to be there. products.price is numeric NOT NULL on the server, so
+        /// a product row with no readable price is a malformed response, not a cheap product.
+        /// </summary>
+        private static decimal Money(JsonElement el, string name, string who)
+        {
+            var value = Dec(el, name, who);
+            if (!value.HasValue) throw new PullFigureUnreadable(who, name, "(missing)");
+            return value.Value;
+        }
+
+        /// <summary>
+        /// A figure the server sent that this till cannot read, named so the merchant knows
+        /// which row and which column. It stops the pull rather than writing a guess: a stale
+        /// catalogue is visible to the shop, a wrong price is not. The caller catches this and
+        /// shows the sentence; without a catch it is the generic sync failure, which is the
+        /// state this type exists to end.
+        /// </summary>
+        public sealed class PullFigureUnreadable : Exception
+        {
+            public PullFigureUnreadable(string who, string field, string value)
+                : base(Describe(who, field, value))
+            {
+                Who = who;
+                Field = field;
+                Value = value;
+            }
+
+            /// <summary>The row the figure belongs to, in the shop's words: "الصنف p-12".</summary>
+            public string Who { get; private set; }
+            /// <summary>The column, as the server names it: price, stock, balance, opening_float.</summary>
+            public string Field { get; private set; }
+            /// <summary>What the server actually sent, as text, for the merchant to quote back.</summary>
+            public string Value { get; private set; }
+
+            private static string Describe(string who, string field, string value)
+            {
+                return "المزامنة وقفت: " + who + "، " + FieldArabic(field)
+                    + " مش رقم مقروء (" + (value ?? "") + "). البيع شغال بالبيانات القديمة، "
+                    + "ومحصلش أي تغيير في الأصناف.";
+            }
+
+            private static string FieldArabic(string field)
+            {
+                if (field == "price") return "السعر";
+                if (field == "compare_at_price") return "سعر المقارنة";
+                if (field == "stock") return "المخزون";
+                if (field == "balance") return "الرصيد";
+                if (field == "opening_float") return "عهدة أول الشيفت";
+                return field;
+            }
         }
     }
 }

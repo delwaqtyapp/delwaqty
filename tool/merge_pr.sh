@@ -212,6 +212,7 @@ print(d.get("mergeStateStatus") or "")' 2>/dev/null) || state=""
     DRAFT) meaning="the pull request is a draft" ;;
     UNSTABLE) meaning="a non-required context is red or still running" ;;
     CLEAN|HAS_HOOKS) meaning="nothing in the state explains the refusal; read the response body above" ;;
+    UNKNOWN) meaning="GitHub has not finished computing the state, so this refusal is not yet attributable to the head" ;;
     "") meaning="could not be read from the API, so this run cannot say why" ;;
     *) meaning="unrecognised state" ;;
   esac

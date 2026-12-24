@@ -7,8 +7,6 @@ name: Merge gate
 # edit the script that judges it is not gated, and that is the whole reason for the ref below.
 #
 # The required check is `verdict-lanes`, and exactly one thing writes it: the gate itself, through
-# A merge that the API refuses is reported by tool/merge_pr.sh with the head's mergeStateStatus
-# beside the status code, so BEHIND is not read as a gate refusal.
 # the API. No job in this workflow is named
 # verdict-lanes, because a job's conclusion is written by Actions and cannot be revised: a job that
 # fails on a head leaves a failure there that a later successful run on the same head does not
@@ -98,7 +96,9 @@ name: Merge gate
 #
 # The comment job below is a report: it prints what the verdicts were and posts nothing under the
 # required name.
-
+#
+# A merge the API refuses is reported by tool/merge_pr.sh with the head's mergeStateStatus
+# beside the status code, so BEHIND is not read as a gate refusal.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]

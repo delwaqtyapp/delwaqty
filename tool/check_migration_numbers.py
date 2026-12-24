@@ -42,7 +42,12 @@ itself, or a start script that stopped calling the chain tool, fails here.
 """
 
 import argparse
+import contextlib
+import io
+import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -365,6 +370,64 @@ def self_test():
               % ("ok" if ok else "FAIL", label, expected,
                  ", naming %r" % needle if needle else "", len(got), "; ".join(got) or "none"))
 
+    # next_free COUNTS THE REFS, not one ref. The way it went wrong on 2026-12-22: it printed 1413
+    # while a pushed branch already carried 1413, so a lane following it would have collided with work
+    # that was visible in the same clone. The case is a real repository because the function's whole
+    # subject is what git holds.
+    repo = tempfile.mkdtemp(prefix="next-free-")
+    cwd = os.getcwd()
+    try:
+        def git(*argv):
+            subprocess.run(["git", "-C", repo] + list(argv), check=True,
+                           capture_output=True, text=True)
+
+        git("init", "-q", "-b", "master")
+        git("config", "user.email", "self-test@example.invalid")
+        git("config", "user.name", "self-test")
+        os.makedirs(os.path.join(repo, "supabase", "migrations"))
+        with open(os.path.join(repo, "supabase", "migrations", "1000_a.sql"), "w") as fh:
+            fh.write("-- a\n")
+        git("add", "-A")
+        git("commit", "-qm", "one")
+        git("checkout", "-q", "-b", "lane/takes-1005")
+        with open(os.path.join(repo, "supabase", "migrations", "1005_b.sql"), "w") as fh:
+            fh.write("-- b\n")
+        git("add", "-A")
+        git("commit", "-qm", "two")
+        git("checkout", "-q", "master")
+        os.chdir(repo)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = next_free("master")
+        said = buf.getvalue()
+        ok = rc == 0 and "next free: 1006" in said and "lane/takes-1005" in said
+        if not ok:
+            failures += 1
+        print("self-test %s: next_free counts a pushed branch's number, not only the tree's "
+              "(expected 1006 from lane/takes-1005, got %r)" % ("ok" if ok else "FAIL", said.strip()))
+        # and it says which of the rule's three inputs it could not read
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            next_free("master")
+        said = buf.getvalue()
+        ok = "NOT COUNTED" in said and "production" in said
+        if not ok:
+            failures += 1
+        print("self-test %s: next_free says production's high-water was not counted "
+              "(%r)" % ("ok" if ok else "FAIL", said.strip()[:120]))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            next_free("master", 1007)
+        said = buf.getvalue()
+        ok = "next free: 1008" in said and "NOT COUNTED" not in said
+        if not ok:
+            failures += 1
+        print("self-test %s: next_free takes production's high-water when it is given "
+              "(%r)" % ("ok" if ok else "FAIL", said.strip()[:120]))
+    finally:
+        os.chdir(cwd)
+        shutil.rmtree(repo, ignore_errors=True)
+
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1
@@ -372,36 +435,87 @@ def self_test():
     return 0
 
 
-def next_free(ref="origin/master"):
-    """Print master's highest migration number and the next free one, from git alone.
+def refs_in_clone():
+    """Every ref this clone can read, or an empty list when git cannot enumerate them."""
+    import subprocess
 
-    No token and no network: it reads the ref that is already in the clone. It cannot
-    see a migration that an open PR has not pushed, so the number it prints is free as
-    of that ref and nothing more - which is why the merge assigns the number for real.
-    """
+    try:
+        out = subprocess.run(["git", "for-each-ref", "--format=%(refname)"],
+                             check=True, capture_output=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    return [r for r in out.splitlines() if r.strip()]
+
+
+def highest_on(ref):
+    """(major, suffix, file) for the highest migration number on one ref, or None."""
     import subprocess
 
     try:
         out = subprocess.run(
             ["git", "ls-tree", "-r", "--name-only", ref, "--", "supabase/migrations"],
-            check=True, capture_output=True, text=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError) as exc:
-        print(f"next free: cannot read {ref} with git ({exc}); "
-              f"fetch it first, e.g. git fetch origin master", file=sys.stderr)
-        return 2
-    numbers = []
+            check=True, capture_output=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    best = None
     for line in out.splitlines():
-        m = NUMBER_RE.match(Path(line).name)
+        name = Path(line).name
+        m = NUMBER_RE.match(name)
         if m:
-            numbers.append((int(m.group(1)), m.group(2).lower()))
-    if not numbers:
-        print(f"next free: no numbered migration under supabase/migrations on {ref}", file=sys.stderr)
+            candidate = (int(m.group(1)), m.group(2).lower(), name)
+            if best is None or candidate[:2] > best[:2]:
+                best = candidate
+    return best
+
+
+def next_free(ref="origin/master", production_high_water=None):
+    """The next free number, by the rule this repository actually uses.
+
+    THE RULE: the highest of the tree top, production's high-water and every pushed claim, plus one.
+    This command used to print the highest number on ONE ref plus one, and its caveat named the wrong
+    gap - it warned about an open PR's file that is not pushed yet, while the way it went wrong on
+    2026-12-22 was the opposite: it printed 1413 while two pushed branches carried a 1413 and two
+    others a 1414, so a lane following it would have collided with work already visible in the same
+    clone. A number it cannot see is a number it has to say it cannot see.
+
+    So it reads every ref. Production's high-water is the one input git does not hold: it is a read
+    of supabase_migrations.schema_migrations, so it comes in on the command line and the output says
+    when it did not.
+    """
+    refs = refs_in_clone()
+    if not refs:
+        print("next free: cannot enumerate the refs in this clone, so this cannot answer",
+              file=sys.stderr)
         return 2
-    highest = max(numbers)[0]
-    print(f"next free: {highest + 1} (highest on {ref} is {highest})")
-    print("next free: this is free as of that ref only - an open PR's file that is not "
-          "pushed yet cannot be seen here, and the merge assigns the number for real")
+    tree = highest_on(ref)
+    if tree is None:
+        print(f"next free: cannot read {ref} with git; fetch it first, e.g. git fetch origin master",
+              file=sys.stderr)
+        return 2
+    best, where = None, None
+    for r in refs:
+        got = highest_on(r)
+        if got is None:
+            continue
+        if best is None or got[:2] > best[:2]:
+            best, where = got, r
+    if best is None:
+        print("next free: no numbered migration under supabase/migrations on any ref", file=sys.stderr)
+        return 2
+    candidates = [("every pushed claim", best[0], where), ("the tree", tree[0], ref)]
+    if production_high_water is not None:
+        candidates.append(("production's high-water", int(production_high_water),
+                           "given on the command line"))
+    governing, governing_n, governing_where = max(candidates, key=lambda c: c[1])
+    print(f"next free: {governing_n + 1}")
+    print(f"next free: the highest of the tree top, production's high-water and every pushed claim, "
+          f"plus one - {governing_n} from {governing} ({governing_where})")
+    print(f"next free: {len(refs)} refs read; highest on {ref} is {tree[0]} ({tree[2]})")
+    if production_high_water is None:
+        print("next free: NOT COUNTED: production's high-water. It is a read of "
+              "supabase_migrations.schema_migrations, which git does not hold, so this answer is the "
+              "highest of the tree and the pushed refs only. Pass --production-high-water N to "
+              "include it; without it the answer can sit below a number production has applied.")
     return 0
 
 
@@ -411,13 +525,18 @@ def main():
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--next-free", nargs="?", const="origin/master", default=None,
                         metavar="REF",
-                        help="print master's highest migration number and the next free one, "
-                             "reading REF (default origin/master) from git; needs no token")
+                        help="print the next free migration number by the repository's rule: the "
+                             "highest of the tree top, production's high-water and every pushed "
+                             "claim, plus one. Reads every ref in the clone; REF (default "
+                             "origin/master) is the tree the 'tree' line quotes")
+    parser.add_argument("--production-high-water", metavar="N", default=None,
+                        help="production's registry high-water, from a production read; without it "
+                             "the answer covers the tree and the pushed refs only, and says so")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
     if args.next_free is not None:
-        return next_free(args.next_free)
+        return next_free(args.next_free, args.production_high_water)
     return check(args.dir, root=Path("."))
 
 

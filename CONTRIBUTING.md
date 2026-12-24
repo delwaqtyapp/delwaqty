@@ -582,11 +582,17 @@ So the whole procedure is the one above - master's highest number plus one, skip
 Without a token you can still get the number itself, from git alone:
 
 ```bash
-python3 tool/check_migration_numbers.py --next-free          # reads origin/master
-python3 tool/check_migration_numbers.py --next-free HEAD     # or any ref you have fetched
+python3 tool/check_migration_numbers.py --next-free        # every ref in the clone
+python3 tool/check_migration_numbers.py --next-free HEAD   # same scan, tree top read from HEAD
+python3 tool/check_migration_numbers.py --next-free --production-high-water 1406
 ```
 
-It prints the highest number on that ref and the next free one. It cannot see a file an open PR has not pushed, so treat what it prints as free as of that ref and nothing more.
+It prints the next free number by the rule this repository uses - the highest of the tree top,
+production's high-water and every pushed claim, plus one - and names which of the three decided it. It
+reads every ref, so a number a branch has already pushed is counted. Production's high-water is a read of
+`supabase_migrations.schema_migrations` and git does not hold it, so it counts only when you pass it, and
+the output says plainly when it was not counted. A file an open PR has not pushed yet is still invisible,
+which is why the merge assigns the number for real.
 
 If you cannot run the listing, do not guess and do not wait for a promise: take master's highest plus one, and say in the PR body which number you took and that it is provisional, because the merge is where it becomes real. A number below master's high-water is not a reservation, it is a file that will never run.
 

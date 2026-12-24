@@ -168,6 +168,207 @@ def render(key):
     return f"{number}{letters}" if letters else str(number)
 
 
+CHAIN_TOOL_PATH = Path("tool") / "apply_migration_chain.py"
+# A sort call whose key reads ONE WHOLE FIELD of the row, and no more. The index is captured so it
+# can be compared with the field the parsed number is actually built into, and the lookahead refuses
+# `row[0].lower()` - the earlier pattern matched `row[0]` as a prefix and accepted it.
+_SORT_KEY_RE = re.compile(r"key\s*=\s*lambda\s+(\w+)\s*:\s*\(?\s*\1\[\s*(\d+)\s*\]"
+                          r"(?!\s*[.\[])")
+
+
+def _enclosing_paren(code, at):
+    """The nearest '(' that is still open at `at`, or None."""
+    depth = 0
+    i = at - 1
+    while i >= 0:
+        ch = code[i]
+        if ch == ")":
+            depth += 1
+        elif ch == "(":
+            if depth == 0:
+                return i
+            depth -= 1
+        i -= 1
+    return None
+
+
+def _field_index(inner, offset):
+    """Which comma-separated field of `inner` the character at `offset` sits in."""
+    depth = 0
+    index = 0
+    for i, ch in enumerate(inner):
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            if i >= offset:
+                return index
+            index += 1
+    return index
+
+
+def _number_positions(code):
+    """Every field index the parsed number is built into, across every row construction.
+
+    THE SORT KEY MUST READ THE FIELD THE NUMBER IS IN. A row built as
+    `(path.name, int(match.group(1)), path)` and sorted with the same key orders the chain by
+    filename: `100_a.sql` goes before `99_b.sql`, and the tool's own `numbers != sorted(numbers)`
+    guard does not catch it either, because `numbers` is then a list of names. The first version of
+    this check asserted only that some sort key read field 0, so that row came back clean.
+
+    EVERY CONSTRUCTION IS READ, not the first. A file that builds a correct row in one place and a
+    name-first row in another reads clean if the first one is found first, and reports if the order
+    is reversed - an answer that depends on line order is not an answer about the tool. So the
+    positions are collected across the whole file and the caller refuses when they disagree.
+
+    Returns (positions, unreadable): `positions` is the sorted distinct field indices that could be
+    read, and `unreadable` is True when at least one construction could not be read at all - a call
+    with one argument, a row assembled where this reader cannot see it, or unbalanced parentheses.
+    An unreadable construction is refused rather than skipped, because skipping it is the same
+    defect as picking the first: the check would be reporting on part of the file.
+    """
+    positions = set()
+    unreadable = False
+    for match in re.finditer(r"int\(\s*\w+\.group\(\s*1\s*\)\s*\)", code):
+        open_paren = _enclosing_paren(code, match.start())
+        if open_paren is None:
+            unreadable = True
+            continue
+        inner = _call_args(code, open_paren)
+        if inner is None:
+            unreadable = True
+            continue
+        if not _has_top_level_comma(inner):
+            # A call with one argument is not a row: `numbers.append(int(match.group(1)))` builds
+            # no field, and reading its only argument as "field 0" would pass a row this check
+            # cannot see.
+            unreadable = True
+            continue
+        positions.add(_field_index(inner, match.start() - open_paren - 1))
+    return sorted(positions), unreadable
+
+
+def _has_top_level_comma(inner):
+    """True when `inner` holds a comma outside any nested bracket, i.e. it is a tuple or a list."""
+    depth = 0
+    for ch in inner:
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            return True
+    return False
+
+
+def _code_only(text):
+    """The file with its comments stripped, so a check cannot be satisfied by prose.
+
+    This guard's own history is the reason: `start_local_db.sh` explains in its header that it
+    applies migrations through the chain tool, and a substring test over the whole file was
+    satisfied by that sentence. The ordering check below reads code only.
+    """
+    return "\n".join(re.sub(r"#.*$", "", line) for line in text.splitlines())
+
+
+def _call_args(code, open_paren):
+    """The text between a call's parentheses, balanced, with string literals skipped.
+
+    A lambda in an argument list carries its own parentheses, so a regex cannot find the end of the
+    call. Returns None if the parentheses never balance; the caller reports that rather than
+    reading it as clean.
+    """
+    depth = 0
+    quote = None
+    i = open_paren
+    while i < len(code):
+        ch = code[i]
+        if quote:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return code[open_paren + 1:i]
+        i += 1
+    return None
+
+
+def chain_order_findings(root=Path(".")):
+    """The chain tool must order by the number it parses, ascending, not by the filename walk.
+
+    THE SENTENCE THIS GUARD PRINTS: "the database is built by tool/apply_migration_chain.py, which
+    orders migrations by number". Until this check existed the guard proved the callers call the
+    tool and never read the tool, so its own central claim rested on pgTAP alone. Four things are
+    checked here, and each is not the same as the one before it: the number is parsed out of the
+    filename, the order comes from a sort key, that key reads the field the parsed number was built
+    into, and that sort is ascending. A key that reads field 0 while the number sits in field 1
+    sorts the filenames, and a key with no direction sorts them backwards; either way the sentence
+    above would be printed over a chain applied in the wrong order, which is the worst failure it
+    exists to prevent.
+    The absence of the anti-pattern is NOT the check, so the positive is asserted too, and comments
+    are stripped first so a sentence about ordering cannot satisfy it.
+    """
+    path = root / CHAIN_TOOL_PATH
+    if not path.exists():
+        return ["the chain tool %s is missing, so the ordering this guard states cannot be checked"
+                % CHAIN_TOOL_PATH]
+    code = _code_only(path.read_text(encoding="utf-8"))
+    findings = []
+    if not re.search(r"int\(\s*\w+\.group\(\s*1\s*\)\s*\)", code):
+        findings.append("%s does not parse the number out of the filename (no int(<match>.group(1))), "
+                        "so nothing can be ordered by it" % CHAIN_TOOL_PATH)
+    positions, unreadable = _number_positions(code)
+    ordering = []
+    for match in re.finditer(r"(?:\.sort|sorted)\s*\(", code):
+        args = _call_args(code, code.index("(", match.start()))
+        if args is None:
+            continue
+        key = _SORT_KEY_RE.search(args)
+        if key:
+            ordering.append((args, int(key.group(2))))
+    if not ordering:
+        findings.append("%s orders by something other than the parsed number: no sort key that "
+                        "reads one whole field of the row, so the chain is applied in whatever "
+                        "order the glob returned" % CHAIN_TOOL_PATH)
+    elif unreadable:
+        findings.append("%s builds a row holding the parsed number, but which field of it cannot be "
+                        "read in at least one construction, so whether the sort key reads that field "
+                        "cannot be checked" % CHAIN_TOOL_PATH)
+    elif not positions:
+        findings.append("%s builds a row holding the parsed number, but which field of it cannot be "
+                        "read, so whether the sort key reads that field cannot be checked"
+                        % CHAIN_TOOL_PATH)
+    elif len(positions) > 1:
+        findings.append("%s builds the parsed number into more than one field (%s) across its row "
+                        "constructions, so which field the sort key must read cannot be settled - a "
+                        "file that builds a correct row somewhere and a name-first row where it "
+                        "counts would pass whichever construction this check happened to read first"
+                        % (CHAIN_TOOL_PATH, ", ".join(str(p) for p in positions)))
+    for args, index in ordering:
+        if len(positions) == 1 and index != positions[0]:
+            findings.append("%s sorts on field %d of the row while the parsed number is built into "
+                            "field %d, so the chain is ordered by whatever field %d holds - the "
+                            "filename, when the row is built (name, number, path)"
+                            % (CHAIN_TOOL_PATH, index, positions[0], index))
+        if re.search(r"reverse\s*=\s*True\b", args):
+            findings.append("%s sorts the parsed number in descending order (reverse=True), so the "
+                            "chain is applied highest number first - the reverse of the order this "
+                            "guard states" % CHAIN_TOOL_PATH)
+        elif re.search(r"reverse\s*=", args) and not re.search(r"reverse\s*=\s*False\b", args):
+            findings.append("%s passes a reverse= argument this check cannot read, so the direction "
+                            "of the order cannot be checked" % CHAIN_TOOL_PATH)
+    return findings
+
+
 def check(directory, out=sys.stdout, root=None):
     if not sorted(Path(directory).glob("*.sql")):
         print(
@@ -185,12 +386,21 @@ def check(directory, out=sys.stdout, root=None):
         )
     findings = build_path_findings(root) if root is not None else []
     if root is not None:
-        findings = findings + doc_high_water_findings(root)
+        findings = findings + doc_high_water_findings(root) + chain_order_findings(root)
     if not duplicates and not findings:
         print(
             "migration number guard: ok, no two migrations share a number, and the "
             "database is built by tool/apply_migration_chain.py, which orders "
             "migrations by number",
+            file=out,
+        )
+        # The claim above is now checked rather than assumed, and the line says so: a reader of this
+        # step should see the evidence beside the claim instead of having to find the code that
+        # proves it. The order is named as ascending because that is what the check asserts.
+        print(
+            "migration number guard: checked in the tool itself: %s parses the number out of each "
+            "filename and sorts on the field that number is built into, in ascending order"
+            % CHAIN_TOOL_PATH,
             file=out,
         )
         return 0
@@ -273,6 +483,18 @@ def doc_high_water_findings(root=Path(".")):
 
 
 def self_test():
+    # A COUNT NAMES WHAT IT COUNTS, AND IS COUNTED WHERE THE CASE RUNS. The closing line said
+    # "11 migration cases ok" while the run had exercised build-path, chain-order, document and
+    # next-free cases too, so a green read as the whole suite when it was one group of five. Every
+    # case line goes through say(), so the total cannot drift from the cases that printed.
+    GROUPS = ("migration", "build-path", "chain-order", "document", "next-free")
+    ran = {group: 0 for group in GROUPS}
+    this_file = str(Path(__file__).resolve())
+
+    def say(group, ok, message):
+        ran[group] += 1
+        print("self-test %s: %s" % ("ok" if ok else "FAIL", message))
+
     cases = [
         ("two files, one number", ["100_a.sql", "100_b.sql"], 1),
         ("leading zeros are the same number", ["0100_a.sql", "100_b.sql"], 1),
@@ -292,10 +514,10 @@ def self_test():
             for name in names:
                 (Path(tmp) / name).write_text("-- test\n", encoding="utf-8")
             got = check(tmp, out=open("/dev/null", "w"))
-            status = "ok" if got == expected else "FAIL"
-            if got != expected:
+            ok = got == expected
+            if not ok:
                 failures += 1
-            print("self-test %s: %s (expected %d, got %d)" % (status, label, expected, got))
+            say("migration", ok, "%s (expected %d, got %d)" % (label, expected, got))
     # The build path the second rule depends on. A workflow that runs the CLI's walk
     # itself, or a start script that stopped calling the chain tool, is how this guard
     # would quietly stop protecting anything - so both are planted here, and the
@@ -310,24 +532,137 @@ def self_test():
         workflow.write_text(
             "# `supabase db start` used to apply migrations here\n"
             "run: tool/start_local_db.sh --debug\n", encoding="utf-8")
-        if build_path_findings(root):
+        ok = not build_path_findings(root)
+        if not ok:
             failures += 1
-            print("self-test FAIL: a comment mentioning the CLI's walk was reported")
-        else:
-            print("self-test ok: a build path that applies through the chain tool is clean")
+        say("build-path", ok, "a build path that applies through the chain tool is clean"
+            if ok else "a comment mentioning the CLI's walk was reported")
         workflow.write_text("run: supabase db start --debug\n", encoding="utf-8")
-        if not build_path_findings(root):
+        ok = bool(build_path_findings(root))
+        if not ok:
             failures += 1
-            print("self-test FAIL: a workflow running `supabase db start` was not reported")
-        else:
-            print("self-test ok: a workflow running the CLI's walk is reported")
+        say("build-path", ok, "a workflow running the CLI's walk is reported"
+            if ok else "a workflow running `supabase db start` was not reported")
         workflow.write_text("run: tool/start_local_db.sh\n", encoding="utf-8")
         (root / "tool" / "start_local_db.sh").write_text("supabase db start\n", encoding="utf-8")
-        if not build_path_findings(root):
+        ok = bool(build_path_findings(root))
+        if not ok:
             failures += 1
-            print("self-test FAIL: a start script that stopped calling the chain tool was not reported")
-        else:
-            print("self-test ok: a start script without the chain tool is reported")
+        say("build-path", ok, "a start script without the chain tool is reported"
+            if ok else "a start script that stopped calling the chain tool was not reported")
+    # THE CHAIN TOOL ITSELF. The guard prints "which orders migrations by number" and, until this
+    # case existed, nothing read the tool to see that it does. A fixture that walks sorted(glob) and
+    # applies in that order is the shape the sentence forbids, and it has to go red: a case that
+    # passes with its fixture unchanged is not a case. The descending fixture is the half the first
+    # cut of this check missed - it asserted a sort key and not which way the key sorts.
+    chain_cases = [
+        # (label, fixture, must this be reported, a phrase the finding must contain)
+        ("a chain tool that walks sorted(glob) is reported",
+         "import pathlib\n"
+         "for path in sorted(pathlib.Path('supabase/migrations').glob('*.sql')):\n"
+         "    apply(path)\n",
+         True),
+        ("a chain tool that sorts on the parsed number is clean",
+         "import re\n"
+         "rows = []\n"
+         "for path in sorted(d.glob('*.sql')):\n"
+         "    match = re.match(r'^(\\d+)_', path.name)\n"
+         "    rows.append((int(match.group(1)), path.name, path))\n"
+         "rows.sort(key=lambda row: (row[0], row[1]))\n",
+         False),
+        ("a chain tool that sorts the parsed number DESCENDING is reported",
+         "import re\n"
+         "rows = []\n"
+         "for path in sorted(d.glob('*.sql')):\n"
+         "    match = re.match(r'^(\\d+)_', path.name)\n"
+         "    rows.append((int(match.group(1)), path.name, path))\n"
+         "rows.sort(key=lambda row: (row[0], row[1]), reverse=True)\n",
+         True),
+        ("a row built into a name, number in field 1, is reported",
+         "import re\n"
+         "row = (path.name, int(match.group(1)), path)\n"
+         "applied.append(row)\n"
+         "applied.sort(key=lambda row: (row[0], row[1]))\n",
+         True,
+         "sorts on field 0 of the row while the parsed number is built into field 1"),
+        ("a row built into a name, number in field 0, is clean",
+         "import re\n"
+         "row = (int(match.group(1)), path.name, path)\n"
+         "applied.append(row)\n"
+         "applied.sort(key=lambda row: (row[0], row[1]))\n",
+         False,
+         ""),
+        ("a number appended to a list rather than built into a row is reported",
+         "import re\n"
+         "numbers = []\n"
+         "for path in sorted(d.glob('*.sql')):\n"
+         "    match = re.match(r'^(\\d+)_', path.name)\n"
+         "    numbers.append(int(match.group(1)))\n"
+         "rows = []\n"
+         "rows.sort(key=lambda row: (row[0], row[1]))\n",
+         True,
+         "which field of it cannot be read"),
+        ("a row with the name in field 0 and a sort on that field is reported",
+         "import re\n"
+         "rows = []\n"
+         "for path in sorted(d.glob('*.sql')):\n"
+         "    match = re.match(r'^(\\d+)_', path.name)\n"
+         "    rows.append((path.name, int(match.group(1)), path))\n"
+         "rows.sort(key=lambda row: (row[0], row[1]))\n",
+         True,
+         "sorts on field 0 of the row while the parsed number is built into field 1"),
+        ("a sort key that reads field 0 and then a method of it is reported",
+         "import re\n"
+         "rows = []\n"
+         "for path in sorted(d.glob('*.sql')):\n"
+         "    match = re.match(r'^(\\d+)_', path.name)\n"
+         "    rows.append((int(match.group(1)), path.name, path))\n"
+         "rows.sort(key=lambda row: (row[0].lower(), row[1]))\n",
+         True,
+         "no sort key that reads one whole field"),
+        ("a chain tool whose sort direction this check cannot read is reported",
+         "import re\n"
+         "rows = []\n"
+         "for path in sorted(d.glob('*.sql')):\n"
+         "    match = re.match(r'^(\\d+)_', path.name)\n"
+         "    rows.append((int(match.group(1)), path.name, path))\n"
+         "rows.sort(key=lambda row: (row[0], row[1]), reverse=flip)\n",
+         True),
+        ("a comment claiming the ordering does not satisfy the check",
+         "# it sorts on int(match.group(1))\nfor p in sorted(g.glob('*.sql')):\n    apply(p)\n",
+         True),
+        # THE DECOY. A correct row somewhere and a name-first row where it counts: the first
+        # version of the position reader returned on the first construction it found, so this file
+        # read clean when the correct row came first and reported when the order was reversed. An
+        # answer that depends on line order is not an answer about the tool.
+        ("a correct row and a name-first row in the same file is reported",
+         "import re\n"
+         "rows = []\n"
+         "decoys = []\n"
+         "for path in sorted(d.glob('*.sql')):\n"
+         "    match = re.match(r'^(\\d+)_', path.name)\n"
+         "    rows.append((int(match.group(1)), path.name, path))\n"
+         "    decoys.append((path.name, int(match.group(1)), path))\n"
+         "rows.sort(key=lambda row: (row[0], row[1]))\n",
+         True,
+         "more than one field"),
+    ]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "tool").mkdir()
+        tool = root / "tool" / "apply_migration_chain.py"
+        for label, fixture, should_report, *needle in chain_cases:
+            tool.write_text(fixture, encoding="utf-8")
+            got = chain_order_findings(root)
+            ok = bool(got) == should_report
+            if ok and needle and needle[0]:
+                ok = any(needle[0] in finding for finding in got)
+            if not ok:
+                failures += 1
+            say("chain-order", ok, "%s (expected %s%s, got %s)"
+                % (label, "a finding" if should_report else "none",
+                   ", naming %r" % needle[0] if needle else "", "; ".join(got) or "none"))
+
     # The document check. The reviewer of this change proved all four refusal paths by hand; the
     # convention here is that a refusal path gets a case, and this change argues for exactly that
     # convention elsewhere, so the cases are planted rather than described.
@@ -366,9 +701,9 @@ def self_test():
         ok = len(got) == expected and (not needle or any(needle in f for f in got))
         if not ok:
             failures += 1
-        print("self-test %s: %s (expected %d finding(s)%s, got %d: %s)"
-              % ("ok" if ok else "FAIL", label, expected,
-                 ", naming %r" % needle if needle else "", len(got), "; ".join(got) or "none"))
+        say("document", ok, "%s (expected %d finding(s)%s, got %d: %s)"
+            % (label, expected, ", naming %r" % needle if needle else "", len(got),
+               "; ".join(got) or "none"))
 
     # next_free COUNTS THE REFS, not one ref. The way it went wrong on 2026-12-22: it printed 1413
     # while a pushed branch already carried 1413, so a lane following it would have collided with work
@@ -403,8 +738,8 @@ def self_test():
         ok = rc == 0 and "next free: 1006" in said and "lane/takes-1005" in said
         if not ok:
             failures += 1
-        print("self-test %s: next_free counts a pushed branch's number, not only the tree's "
-              "(expected 1006 from lane/takes-1005, got %r)" % ("ok" if ok else "FAIL", said.strip()))
+        say("next-free", ok, "next_free counts a pushed branch's number, not only the tree's "
+            "(expected 1006 from lane/takes-1005, got %r)" % said.strip())
         # and it says which of the rule's three inputs it could not read
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -413,8 +748,8 @@ def self_test():
         ok = "NOT COUNTED" in said and "production" in said
         if not ok:
             failures += 1
-        print("self-test %s: next_free says production's high-water was not counted "
-              "(%r)" % ("ok" if ok else "FAIL", said.strip()[:120]))
+        say("next-free", ok, "next_free says production's high-water was not counted (%r)"
+            % said.strip()[:120])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             next_free("master", 1007)
@@ -422,8 +757,40 @@ def self_test():
         ok = "next free: 1008" in said and "NOT COUNTED" not in said
         if not ok:
             failures += 1
-        print("self-test %s: next_free takes production's high-water when it is given "
-              "(%r)" % ("ok" if ok else "FAIL", said.strip()[:120]))
+        say("next-free", ok, "next_free takes production's high-water when it is given (%r)"
+            % said.strip()[:120])
+        # A LANE MISTYPING THE FLAG GETS A MESSAGE AND EXIT 2, not a stack trace. `--production-high-
+        # water abc` and `14.5` used to raise ValueError out of next_free and exit 1, which is this
+        # tool's opposite convention for "cannot answer". The word is refused before git is read, so
+        # the case cannot pass by failing to find a repository.
+        for label, given, want in (("a whole number is read", "1406", 1406),
+                                   ("a word is refused", "abc", None),
+                                   ("a float is refused", "14.5", None),
+                                   ("a negative number is refused", "-3", None)):
+            value, complaint = _high_water_value(given)
+            ok = value == want and (complaint is None) == (want is not None)
+            if not ok:
+                failures += 1
+            say("next-free", ok, "production's high-water %r: %s (value %r, complaint %r)"
+                % (given, label, value, complaint))
+        buf, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+            rc = next_free("master", "abc")
+        ok = rc == 2 and "not a whole number" in err.getvalue() and not buf.getvalue()
+        if not ok:
+            failures += 1
+        say("next-free", ok, "next_free refuses a non-numeric high-water with rc 2 and no stdout "
+            "(rc %d, stderr %r)" % (rc, err.getvalue().strip()[:120]))
+        done = subprocess.run([sys.executable, this_file, "--next-free",
+                               "--production-high-water", "abc"],
+                              capture_output=True, text=True)
+        ok = (done.returncode == 2 and "not a whole number" in done.stderr
+              and "Traceback" not in done.stderr and not done.stdout)
+        if not ok:
+            failures += 1
+        say("next-free", ok, "the command line exits 2 without a traceback on "
+            "'--production-high-water abc' (rc %d, stderr %r)"
+            % (done.returncode, done.stderr.strip()[:160]))
     finally:
         os.chdir(cwd)
         shutil.rmtree(repo, ignore_errors=True)
@@ -431,7 +798,8 @@ def self_test():
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1
-    print("self-test: %d migration cases ok" % len(cases))
+    print("self-test: %d cases ok (%s)"
+          % (sum(ran.values()), ", ".join("%d %s" % (ran[g], g) for g in GROUPS)))
     return 0
 
 
@@ -468,6 +836,26 @@ def highest_on(ref):
     return best
 
 
+def _high_water_value(text):
+    """(number, None) for a readable registry high-water, or (None, why it cannot answer).
+
+    A lane mistyping the flag used to get a ValueError traceback and rc 1, which is the opposite of
+    this tool's convention: a check that cannot answer says so and exits 2. A float and a negative
+    number are refused for the same reason a word is - neither is a registry high-water.
+    """
+    if text is None:
+        return None, None
+    try:
+        value = int(text)
+    except (TypeError, ValueError):
+        return None, ("--production-high-water %r is not a whole number, so this cannot answer"
+                      % (text,))
+    if value < 0:
+        return None, ("--production-high-water %d is negative, and a registry high-water cannot "
+                      "be, so this cannot answer" % value)
+    return value, None
+
+
 def next_free(ref="origin/master", production_high_water=None):
     """The next free number, by the rule this repository actually uses.
 
@@ -482,6 +870,10 @@ def next_free(ref="origin/master", production_high_water=None):
     of supabase_migrations.schema_migrations, so it comes in on the command line and the output says
     when it did not.
     """
+    production_high_water, complaint = _high_water_value(production_high_water)
+    if complaint is not None:
+        print("next free: " + complaint, file=sys.stderr)
+        return 2
     refs = refs_in_clone()
     if not refs:
         print("next free: cannot enumerate the refs in this clone, so this cannot answer",
@@ -504,7 +896,7 @@ def next_free(ref="origin/master", production_high_water=None):
         return 2
     candidates = [("every pushed claim", best[0], where), ("the tree", tree[0], ref)]
     if production_high_water is not None:
-        candidates.append(("production's high-water", int(production_high_water),
+        candidates.append(("production's high-water", production_high_water,
                            "given on the command line"))
     governing, governing_n, governing_where = max(candidates, key=lambda c: c[1])
     print(f"next free: {governing_n + 1}")

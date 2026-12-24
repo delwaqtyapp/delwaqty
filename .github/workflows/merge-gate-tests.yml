@@ -5,45 +5,15 @@ name: Merge gate tests
 # no pull request. The second step removes one rule at a time and requires the cases that
 # depend on it to go red, because a test that has never been red is a test of nothing.
 
+# NO PATH FILTER, ON PURPOSE - do not add one back.
+# A guard that does not run is silent forever: nothing is late, nothing is missing, the pull request
+# just merges without the check. Removing the filter removed that failure mode, and adding one back
+# brings it back with nothing in this tree to catch it. Build and deploy workflows keep their filters
+# because their absence is loud - someone is waiting for the artefact. This one's absence is quiet.
 on:
   pull_request:
-    paths:
-      - 'tool/merge_gate.sh'
-      # The registry decides whose PRODUCED BY the gate accepts, and lane_registered is the
-      # rule the z4 case pins. Without this line a change to the list - the one change that
-      # can make the gate accept a name nobody vetted - would land with no test running.
-      - 'tool/lanes.txt'
-      # The dispatch entry point's guard. It refuses a dispatch that names a head the pull request
-      # has moved past, and that refusal is the only thing between the entry point and a verdict
-      # about a commit nobody is on.
-      - 'tool/gate_dispatch_guard.sh'
-      # The step that turns a decision into the required check run is shell inside the workflow,
-      # so a change to it needs a test that runs it. Without this line a rewrite of the publication
-      # logic would land with the self-test still green, which is what happened three times tonight.
-      - 'tool/merge_gate_publish_test.py'
-      # The protection read at the merge call site. merge_pr.sh is where protection is read
-      # before a merge, and check_required_contexts.py plus its baseline are the comparison it
-      # runs; a change to any of the three has to run the test that pins the call site, or the
-      # guard can be deleted quietly and every run stays green.
-      - 'tool/merge_pr.sh'
-      - 'tool/merge_pr_test.py'
-      - 'tool/check_required_contexts.py'
-      - 'tool/required_contexts_baseline.txt'
-      - '.github/workflows/merge-gate-tests.yml'
-      - '.github/workflows/merge-gate.yml'
   push:
     branches: [master]
-    paths:
-      - 'tool/merge_gate.sh'
-      - 'tool/lanes.txt'
-      - 'tool/merge_pr.sh'
-      - 'tool/check_required_contexts.py'
-      - 'tool/required_contexts_baseline.txt'
-      # The three test files themselves. Without them a master push that touches only a test
-      # runs nothing on this side, which is how a test stops being run without anyone noticing.
-      - 'tool/merge_pr_test.py'
-      - 'tool/merge_gate_publish_test.py'
-      - 'tool/gate_dispatch_guard.sh'
 
 permissions:
   contents: read
@@ -58,6 +28,29 @@ jobs:
           persist-credentials: false
       - name: The cases
         run: bash tool/merge_gate.sh --self-test
+      - name: Does this change touch the gate's own files?
+        # The scope for the two expensive steps below, and ONLY for them: the cases above always run.
+        # The mutant sweep took 1h 10m 43s at run 51421201099 and the loop runs the suite fifty times,
+        # so on a docs-only pull request they cannot change their own answer and buy nothing. This is
+        # the opposite of the path filter that was removed from this workflow: that one skipped the
+        # guard on the changes it was built to check; this one runs the guard on everything and
+        # reserves the expensive half for changes that can move it.
+        # The list is the gate's own inputs, not every file the sweep reads - a change to a case's
+        # fixture that is not listed costs a slow sweep on the next push, which is the cheap failure.
+        id: scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          changed=$(git diff --name-only "$BASE_SHA" HEAD)
+          printf '%s\n' "$changed"
+          if printf '%s\n' "$changed" | grep -qE '^(tool/merge_gate\.sh|tool/lanes\.txt|tool/gate_dispatch_guard\.sh|tool/merge_gate_publish_test\.py|tool/merge_pr\.sh|tool/merge_pr_test\.py|tool/check_required_contexts\.py|tool/required_contexts_baseline\.txt|tool/mutant_red_baseline\.txt|\.github/workflows/merge-gate-tests\.yml|\.github/workflows/merge-gate\.yml)$'; then
+            echo "gate_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "gate_changed=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: A dispatch naming a moved head is refused
         run: bash tool/gate_dispatch_guard.sh --self-test
       - name: The publication step, case by case
@@ -75,8 +68,10 @@ jobs:
         # red both times.
         run: python3 tool/merge_pr_test.py
       - name: Every rule has a case that goes red without it
+        if: github.event_name == 'push' || steps.scope.outputs.gate_changed == 'true'
         run: bash tool/merge_gate.sh --self-test --mutants
       - name: The cases, fifty times - a race shows as a red on some run and not others
+        if: github.event_name == 'push' || steps.scope.outputs.gate_changed == 'true'
         run: |
           red=0
           for i in $(seq 1 50); do

@@ -18,6 +18,7 @@ import 'package:delwaqty/features/customer/restaurant/presentation/pages/restaur
 import 'package:delwaqty/features/customer/restaurant/presentation/widgets/delivery_zone_card.dart';
 import 'package:delwaqty/features/customer/restaurant/restaurant_module.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/adaptive_tile_wrap.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,6 +43,22 @@ final _merchant = Merchant(
   minimumOrder: 50,
   createdAt: DateTime.utc(2026, 1, 1),
 );
+
+/// Tiles per row, by viewport and text scale. These are MEASURED at the head
+/// that introduced AdaptiveTileWrap, not derived on paper: the widget decides
+/// from its own constraints, which are the section's inner width (about 320dp
+/// on a 360dp screen and 280dp on a 320dp one), not the screen width - the
+/// first version of this table used the screen width and predicted one column
+/// too many at 320dp. Asserted here rather than recomputed, so a change to the
+/// rule shows up as a failed case.
+const expectedTileLayouts = <String, List<int>>{
+  '360x1.0': [5],
+  '320x1.49': [3, 2],
+  '320x1.5': [3, 2],
+  '320x2.0': [2, 2, 1],
+  '360x2.0': [3, 2],
+  '360x3.0': [2, 2, 1],
+};
 
 final _actionSectionKey = const ValueKey('restaurant-quick-actions-layout');
 
@@ -191,17 +208,44 @@ void main() {
       );
     }
 
-    if (textScale >= 1.5) {
+    // The row is AdaptiveTileWrap now: a Column of Rows whose column count
+    // adapts to width and text scale, with a short last row stretched to fill.
+    // The property these cases exist for is that it REFLOWS BEFORE THE LABELS
+    // SPLIT, so the assertion is on the rendered layout, not on the widget type
+    // that draws it: grouping the five label rects by their top gives the tiles
+    // per row, which is the thing the old Wrap/Row check was standing in for.
+    // The key sits ON the AdaptiveTileWrap, so a descendant finder cannot see
+    // it (descendants are strictly below the root) - the widget at the key is
+    // the thing to check.
+    expect(
+      tester.widget(row),
+      isA<AdaptiveTileWrap>(),
+      reason: 'the quick actions should render through AdaptiveTileWrap',
+    );
+    final byRow = <int, int>{};
+    for (final r in rects.values) {
+      final top = r.top.round();
+      byRow[top] = (byRow[top] ?? 0) + 1;
+    }
+    final layout = (byRow.keys.toList()..sort()).map((k) => byRow[k]!).toList();
+    final expected = expectedTileLayouts['${width.toInt()}x$textScale'];
+    if (expected != null) {
       expect(
-        find.descendant(of: row, matching: find.byType(Wrap)),
-        findsOneWidget,
+        layout,
+        expected,
+        reason: 'tiles per row at $width dp / ${textScale}x: expected $expected, got $layout',
+      );
+    } else if (textScale >= 1.5) {
+      expect(
+        layout.length,
+        greaterThan(1),
         reason: 'quick actions should reflow at large text',
       );
     } else {
       expect(
-        find.descendant(of: row, matching: find.byType(Row)),
-        findsOneWidget,
-        reason: 'the existing row should stay unchanged below 1.5x',
+        layout.length,
+        1,
+        reason: 'the existing row should stay one row below 1.5x',
       );
     }
 
@@ -223,7 +267,10 @@ void main() {
     await expectQuickActions(tester, width: 360, textScale: 1);
   });
 
-  testWidgets('320dp at 1.49x keeps the current row and whole words', (
+  // With AdaptiveTileWrap the row reflows below 1.5x too, so this case no
+  // longer asserts a single row - it asserts what it was always for: every
+  // label whole, and the reflow happens rather than a word splitting.
+  testWidgets('320dp at 1.49x keeps every word whole (reflows to 3+2)', (
     tester,
   ) async {
     await expectQuickActions(tester, width: 320, textScale: 1.49);
@@ -243,6 +290,12 @@ void main() {
     tester,
   ) async {
     await expectQuickActions(tester, width: 360, textScale: 2);
+  });
+
+  testWidgets('360dp at 3x reflows to 2+2+1 with the last tile stretched', (
+    tester,
+  ) async {
+    await expectQuickActions(tester, width: 360, textScale: 3);
   });
 }
 

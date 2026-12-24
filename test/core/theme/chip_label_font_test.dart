@@ -14,6 +14,13 @@ void main() {
     expect(theme.chipTheme.secondaryLabelStyle?.fontFamily, 'Cairo');
   });
 
+  test('the tooltip names it as well - the only other style built from scratch', () {
+    // A bare TextStyle() anywhere in the theme drops the family; the tooltip's
+    // was the last one in app_theme.dart.
+    final theme = AppTheme.lightTheme(fontFamily: 'Cairo');
+    expect(theme.tooltipTheme.textStyle?.fontFamily, 'Cairo');
+  });
+
   test('the dark theme carries it too', () {
     final theme = AppTheme.darkTheme(fontFamily: 'Cairo');
     expect(theme.chipTheme.labelStyle?.fontFamily, 'Cairo');

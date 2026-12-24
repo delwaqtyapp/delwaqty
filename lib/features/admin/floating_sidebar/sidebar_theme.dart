@@ -9,7 +9,8 @@ class SidebarTheme extends ThemeExtension<SidebarTheme> {
     required this.cardGradientTop,
     required this.cardGradientBottom,
     required this.cardOpacity,
-
+    required this.cardBorderColor,
+    required this.selectedGradientStart,
     required this.selectedGradientEnd,
     required this.selectedIndicatorColor,
     required this.iconColor,

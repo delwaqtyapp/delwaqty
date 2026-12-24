@@ -423,6 +423,41 @@ class GroupJ(unittest.TestCase):
         self.assertEqual("8372914b34208fbcc32b4b741a5214a7", replay.stages[2].md5)
         self.assertEqual("28f41f42c63c7c30f8d10c24d4d5bf97", replay.final.md5)
 
+    def test_a_composed_install_refuses_instead_of_replaying_a_stale_body(self):
+        # 1363 composes a CREATE ... FUNCTION and EXECUTEs it, so it offers no replace pair. Before this
+        # refusal the replay carried 1115's body straight through 1363, and 1366's three pairs for
+        # cashier_sync_push then rewrote a body that was one migration stale - silently, because a file
+        # with no pair was treated as a file with nothing to say. A pair that does not fit raises; a
+        # file that offers no pair must refuse too, and the refusal has to name the file and the form.
+        p1363 = sorted(MIGRATIONS.glob("1363_*.sql"))[0]
+        paths = [str(MIGRATIONS / FILES["1115"]), str(p1363)]
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replay_chain(paths, "cashier_sync_push")
+        message = str(caught.exception)
+        self.assertIn("1363_", message)
+        self.assertIn("EXECUTEd in a DO block", message)
+        self.assertIn("cashier_sync_push", message)
+
+    def test_an_install_whose_target_cannot_be_named_refuses(self):
+        # THE UNREADABLE-TARGET SHAPE, and the reason this case is this shape: a to_regprocedure or a
+        # literal EXECUTE 'CREATE ... public.f' names its target, so it refuses under the first cut and
+        # under the fixed one and proves nothing about the hole. Here the name is built with format(),
+        # do_block_targets answers (), and the first cut read that empty tuple as "not this function"
+        # and continued - leaving the previous body in place. The block installs; the module cannot say
+        # what it installs; the only honest answer is a refusal.
+        payload = ("v_sql := format('CREATE OR REPLACE FUNCTION public.%I() RETURNS void "
+                   "AS $f$ BEGIN END $f$ LANGUAGE sql', 'cashier_sync_push');\n"
+                   "EXECUTE v_sql;")
+        self.assertEqual(('execute', (), 'body built and EXECUTEd in a DO block'),
+                         sb._block_install(payload))
+        text = "DO $g$\n" + payload + "\n$g$;\n"
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replay(text, "cashier_sync_push", label="9999_synthetic.sql")
+        message = str(caught.exception)
+        self.assertIn("9999_synthetic.sql", message)
+        self.assertIn("cannot even name", message)
+        self.assertIn("cashier_sync_push", message)
+
     def test_length_counts_characters_and_md5_counts_bytes(self):
         # 985's _pos_void_core carries Arabic in its messages: 4959 characters, 4982 bytes.
         # A pin that printed one number for both would be wrong for exactly these bodies,
@@ -1221,6 +1256,127 @@ class GroupK(unittest.TestCase):
         self.assertEqual(1, len(pairs))
         self.assertEqual(("a", "b"), (pairs[0].anchor, pairs[0].replacement))
 
+
+class DoBlockTargets(unittest.TestCase):
+    """What a DO block is allowed to credit as an install.
+
+    A signature is a signature only where the code asks for a function. A string spelled like
+    one is also how a position() needle, an error message and a replace() argument are written,
+    and 1414 has all three in a single block.
+    """
+
+    def test_replace_arguments_are_not_installs(self):
+        block = ("BEGIN\n"
+                 "  v_old := 'public.assign_admin_role(p_member_id::text, p_role)';\n"
+                 "  v_new := 'public.assign_admin_role(p_email => p_member_id::text)';\n"
+                 "  EXECUTE replace(v_def, v_old, v_new);\n"
+                 "END;")
+        self.assertEqual((), sb.do_block_targets(block))
+
+    def test_a_needle_and_a_message_are_not_installs(self):
+        block = ("BEGIN\n"
+                 "  IF position('public.assign_admin_role(p_member_id::text' in v_clean) > 0 THEN\n"
+                 "    RAISE EXCEPTION 'still calls assign_admin_role positionally';\n"
+                 "  END IF;\n"
+                 "END;")
+        self.assertEqual((), sb.do_block_targets(block))
+
+    def test_a_to_regprocedure_argument_is_an_install(self):
+        block = "BEGIN PERFORM to_regprocedure('public.assign_admin_role(uuid, text)'); END;"
+        self.assertEqual(('assign_admin_role',), sb.do_block_targets(block))
+
+    def test_a_regprocedure_cast_is_an_install(self):
+        block = "BEGIN PERFORM 'public.assign_admin_role(uuid)'::regprocedure; END;"
+        self.assertEqual(('assign_admin_role',), sb.do_block_targets(block))
+
+    def test_a_values_list_of_signatures_is_an_install(self):
+        block = ("DECLARE r record; BEGIN\n"
+                 "  FOR r IN SELECT * FROM (VALUES ('public.f(uuid)', $a$ SELECT 1; $a$),\n"
+                 "                          ('public.g(uuid)', $b$ SELECT 2; $b$)) v(sig, body) LOOP\n"
+                 "    PERFORM pg_get_functiondef(r.sig::regprocedure);\n"
+                 "  END LOOP;\n"
+                 "END;")
+        self.assertEqual(('f', 'g'), sb.do_block_targets(block))
+
+    def test_a_signature_held_in_a_variable_is_an_install(self):
+        block = ("DECLARE v_sig constant text := 'public.f(uuid)'; v_def text; BEGIN\n"
+                 "  v_def := pg_get_functiondef(v_sig::regprocedure);\n"
+                 "END;")
+        self.assertEqual(('f',), sb.do_block_targets(block))
+
+    def test_a_wrapped_block_is_refused_rather_than_answered(self):
+        block = "DO $m$ BEGIN PERFORM to_regprocedure('public.f(uuid)'); END $m$;"
+        with self.assertRaises(sb.SqlBodyError):
+            sb.do_block_targets(block)
+
+
+
+    def test_a_fifteen_row_three_column_values_list_credits_every_row(self):
+        # 687's shape: 15 rows, three columns, the two body columns dollar-quoted and full of
+        # commas, parentheses and newlines, consumed as r.sig::regprocedure inside a loop. The
+        # first version of this rule credited only the first row and the sweep went green while
+        # five money bodies stopped being seen.
+        rows = []
+        names = ["approve_topup_request", "reject_topup_request", "approve_settlement_request",
+                 "wallet_adjust", "admin_direct_topup", "admin_lookup_wallet_holder",
+                 "owner_list_commission_topups"]
+        for index, name in enumerate(names):
+            rows.append("('public.%s(uuid)', $a$ SELECT 1, (2); -- row %d $a$, "
+                        "$i$ SELECT 3, (4); $i$)" % (name, index))
+        for index in range(len(names), 15):
+            rows.append("('public.filler%d(uuid)', $a$ x, (y); $a$, $i$ z, (w); $i$)" % index)
+        block = ("DECLARE r record; v_def text; BEGIN\n"
+                 "  FOR r IN SELECT * FROM (VALUES\n      " + ",\n      ".join(rows) + "\n"
+                 "  ) AS t(sig, anchor, ins) LOOP\n"
+                 "    v_def := pg_get_functiondef(r.sig::regprocedure);\n"
+                 "    IF position('public.needle_only(uuid)' in v_def) = 0 THEN\n"
+                 "      RAISE EXCEPTION 'missing';\n"
+                 "    END IF;\n"
+                 "    EXECUTE replace(v_def, r.anchor, r.ins);\n"
+                 "  END LOOP;\n"
+                 "END;")
+        targets = sb.do_block_targets(block)
+        for name in names:
+            self.assertIn(name, targets)
+        self.assertEqual(15, len(targets))
+
+    def test_a_two_row_values_list_credits_both_rows(self):
+        block = ("BEGIN\n"
+                 "  FOR r IN SELECT * FROM (VALUES ('public.f(uuid)', $a$ 1 $a$), "
+                 "('public.g(uuid)', $b$ 2 $b$)) AS t(sig, body) LOOP\n"
+                 "    PERFORM pg_get_functiondef(r.sig::regprocedure);\n"
+                 "    IF position('public.needle_only(uuid)' in v_def) = 0 THEN\n"
+                 "      RAISE EXCEPTION 'missing';\n"
+                 "    END IF;\n"
+                 "  END LOOP;\n"
+                 "END;")
+        self.assertEqual(("f", "g"), sb.do_block_targets(block))
+
+    def test_a_two_row_select_union_all_credits_both_rows(self):
+        block = ("BEGIN\n"
+                 "  FOR r IN (SELECT 'public.f(uuid)'::text AS sig, $a$ 1 $a$::text AS body\n"
+                 "            UNION ALL SELECT 'public.g(uuid)', $b$ 2 $b$) LOOP\n"
+                 "    PERFORM pg_get_functiondef(r.sig::regprocedure);\n"
+                 "    IF position('public.needle_only(uuid)' in v_def) = 0 THEN\n"
+                 "      RAISE EXCEPTION 'missing';\n"
+                 "    END IF;\n"
+                 "  END LOOP;\n"
+                 "END;")
+        self.assertEqual(("f", "g"), sb.do_block_targets(block))
+
+    def test_the_variable_rule_does_not_credit_a_string_it_merely_follows(self):
+        # The false credit the first version produced: `\bsig\b[^;]*?:=` ran from the row-type
+        # declaration to the next assignment anywhere below it, so a string that had nothing to
+        # do with the loop was credited as an install.
+        block = ("DECLARE r record; v_def text; v_other text; BEGIN\n"
+                 "  FOR r IN SELECT * FROM (VALUES ('public.f(uuid)', $a$ 1 $a$)) AS t(sig, body) LOOP\n"
+                 "    v_def := pg_get_functiondef(r.sig::regprocedure);\n"
+                 "  END LOOP;\n"
+                 "  v_other := 'public.not_an_install(uuid)';\n"
+                 "END;")
+        targets = sb.do_block_targets(block)
+        self.assertIn("f", targets)
+        self.assertNotIn("not_an_install", targets)
 
 def main():
     loader = unittest.TestLoader()

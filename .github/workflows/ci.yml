@@ -141,58 +141,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # The no-op step writes the check run by name through the API, and the
-      # default workflow permissions are read: without this the API refuses.
-      checks: write
     steps:
-      - name: No Dart changes, and this still reports
-        # The no-op half of a required check. It writes a check run by the
-        # required name through the API and concludes success, so a PR that
-        # touches no Dart still satisfies branch protection - and the output
-        # title says plainly that no Dart work was done, so a green here
-        # cannot be mistaken for a suite green at a glance. The name is a
-        # required context and cannot change; the distinction lives in the
-        # check run's title, not in a summary nobody opens at merge time.
-        #
-        # The lookup matches on the output title, not just the name: the job
-        # itself also produces a check run named "Analyze & Format", and
-        # patching that one would rewrite the job's own conclusion. Only a
-        # check run this step wrote before - same name, same title - is ever
-        # updated in place.
-        #
-        # It fails closed: if the API refuses, the step fails, so a no-op
-        # that could not write its marker is red, not a silent pass.
-        if: ${{ needs.changes.outputs.dart == 'false' }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          set -euo pipefail
-          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
-          title="no Dart changes, nothing ran"
-          summary="This diff changes no Dart work, so no Dart analyze/format step ran. The non-Dart guards below still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart was analyzed."
-          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$HEAD_SHA/check-runs?check_name=Analyze%20%26%20Format&filter=all&per_page=100" \
-            | jq -r --arg t "$title" '[.check_runs[]? | select(.name=="Analyze & Format" and .app.slug=="github-actions" and (.output.title // "")==$t)] | sort_by(.started_at) | last | .id // empty')
-          if [ -n "$existing" ]; then
-            jq -n --arg t "$title" --arg s "$summary" '{conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
-            curl -sS -f -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs/$existing" -d @/tmp/dart-noop-check.json > /dev/null
-            echo "Analyze & Format check run $existing updated to success at $HEAD_SHA"
-          else
-            jq -n --arg t "$title" --arg s "$summary" --arg h "$HEAD_SHA" \
-              '{name:"Analyze & Format", head_sha:$h, status:"completed", conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
-            curl -sS -f -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs" -d @/tmp/dart-noop-check.json > /dev/null
-            echo "Analyze & Format check run posted as success at $HEAD_SHA"
-          fi
-          echo "::notice title=Analyze & Format::No Dart changes in this diff, so no Dart analyze/format step ran. The non-Dart guards below still ran, and this check still reports, because a required context that a path filter can skip is one a pull request can make vanish."
-          {
-            echo "## Analyze & Format - no Dart changes"
-            echo
-            echo "This diff changes no Dart work, so no Dart analyze/format step ran. The non-Dart guards below still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart was analyzed."
-          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
         with:
           # The migration deadness check diffs `origin/<base>...HEAD`, which is a three-dot
@@ -577,6 +526,44 @@ jobs:
         run: |
           python3 tool/check_test_clock_pins.py --self-test
           python3 tool/check_test_clock_pins.py
+          python3 tool/check_default_acl_query_copy.py --self-test
+          python3 tool/check_default_acl_query_copy.py
+      - name: The migration ledger agrees with the tree
+        # Three holds in a row on 2026-12-22, and every one was a count in a heading or a
+        # sentence that the tree no longer agreed with: "3 migrations above the high-water"
+        # when there were four, a next-free number one merge stale, and 181 claimed numbers
+        # when two of them were on master. Each was checkable with one command and nothing
+        # ran it. This runs all of them and prints the command behind each figure.
+        #
+        # The ledger ships as a patch, so on a tree that does not carry it there is nothing
+        # to check and this says so rather than passing. The self-test always runs.
+        env:
+          # The cross-check reads the refs the ledger's own rows name, and some of them are pr/ refs that
+          # the checkout above cannot see. The token is used by exactly one shallow fetch per named ref,
+          # passed as an http header on that command - never written to .git/config, never in a URL. The
+          # checkout keeps persist-credentials: false; this does not change it.
+          #
+          # The residual, when the ledger is present and a row names a ref: the token sits in one
+          # command's argv for the life of one shallow fetch, so any process on this runner that
+          # reads /proc/<pid>/cmdline can take it. It is the same GITHUB_TOKEN this job POSTs and
+          # PATCHes check runs with, so what is exposed is a check-run writer: a process that took
+          # it could satisfy a required context.
+          #
+          # What makes that acceptable is the runner, not the fetch. Every process that could read
+          # it - this job's earlier steps included, third-party actions among them - dies with the
+          # runner. Two adjacent exposures of the same value, so this is not taken for the only
+          # one: base64 is encoding and not protection, and the step-level env puts the token in
+          # /proc/<pid>/environ for every process in the step. Re-take all of it before the step
+          # runs on a self-hosted or shared runner; the trade changes with the infrastructure, not
+          # with the file.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 tool/check_ledger.py --self-test
+          if [ -f docs/MIGRATION_NUMBERS.md ]; then
+            python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md
+          else
+            echo "check_ledger: docs/MIGRATION_NUMBERS.md is not in this tree (it ships as a patch); the self-test above is all that can run here"
+          fi
       - name: Every checker is named by a workflow
         # The checkers are not discovered by anything: a job runs each one by name, so
         # a checker that ships with a --self-test and refuses an empty input but is
@@ -651,9 +638,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # The no-op step writes the check run by name through the API, and the
-      # default workflow permissions are read: without this the API refuses.
-      checks: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -667,53 +651,6 @@ jobs:
       # itself and proved by copies of that file with each property removed.
       - name: The merge gate's own rules, and the anchoring of the workflow that runs it
         run: bash tool/merge_gate.sh --self-test
-      - name: No Dart changes, and this still reports
-        # The no-op half of a required check. It writes a check run by the
-        # required name through the API and concludes success, so a PR that
-        # touches no Dart still satisfies branch protection - and the output
-        # title says plainly that no Dart work was done, so a green here
-        # cannot be mistaken for a suite green at a glance. The name is a
-        # required context and cannot change; the distinction lives in the
-        # check run's title, not in a summary nobody opens at merge time.
-        #
-        # The lookup matches on the output title, not just the name: the job
-        # itself also produces a check run named "Test", and patching that one
-        # would rewrite the job's own conclusion. Only a check run this step
-        # wrote before - same name, same title - is ever updated in place.
-        #
-        # It fails closed: if the API refuses, the step fails, so a no-op
-        # that could not write its marker is red, not a silent pass.
-        if: ${{ needs.changes.outputs.dart == 'false' }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          set -euo pipefail
-          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
-          title="no Dart changes, nothing ran"
-          summary="This diff changes no Dart work, so no Dart test step ran. The merge-gate self-test and the non-Dart edge/python suites still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart suite was tested."
-          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$HEAD_SHA/check-runs?check_name=Test&filter=all&per_page=100" \
-            | jq -r --arg t "$title" '[.check_runs[]? | select(.name=="Test" and .app.slug=="github-actions" and (.output.title // "")==$t)] | sort_by(.started_at) | last | .id // empty')
-          if [ -n "$existing" ]; then
-            jq -n --arg t "$title" --arg s "$summary" '{conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
-            curl -sS -f -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs/$existing" -d @/tmp/dart-noop-check.json > /dev/null
-            echo "Test check run $existing updated to success at $HEAD_SHA"
-          else
-            jq -n --arg t "$title" --arg s "$summary" --arg h "$HEAD_SHA" \
-              '{name:"Test", head_sha:$h, status:"completed", conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
-            curl -sS -f -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs" -d @/tmp/dart-noop-check.json > /dev/null
-            echo "Test check run posted as success at $HEAD_SHA"
-          fi
-          echo "::notice title=Test::No Dart changes in this diff, so no Dart test step ran. The merge-gate self-test and the non-Dart edge/python suites still ran, and this check still reports, because a required context that a path filter can skip is one a pull request can make vanish."
-          {
-            echo "## Test - no Dart changes"
-            echo
-            echo "This diff changes no Dart work, so no Dart test step ran. The merge-gate self-test and the non-Dart edge/python suites still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart suite was tested."
-          } >> "$GITHUB_STEP_SUMMARY"
       - name: Read the pinned Flutter version
         id: pin
         run: echo "version=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
@@ -1184,9 +1121,15 @@ jobs:
           set -uo pipefail
           # Assertions must be forced on, not inherited. plpgsql.check_asserts is a
           # session setting, so an ASSERT in a file that does not set it is a comment
-          # whenever the setting is off - and 210 of the 215 test files that assert
-          # do not set it. 984, 985, 999, 1000 and 1001 set it themselves; every other
-          # file inherits whatever the session happened to have. PGOPTIONS is passed by
+          # whenever the setting is off. Most files inherit it from this line rather than
+          # setting it themselves; which ones, and how many, is a question about the tree
+          # of the moment, so it is answered by running:
+          #   grep -rl 'ASSERT' supabase/tests | wc -l
+          #   grep -rl 'check_asserts' supabase/tests | wc -l
+          # and the second is the number that do not depend on this line. No count is
+          # written here because a comment cannot be re-run: a number in one is true on
+          # the day it is written and drifts with the next file added beside it.
+          # PGOPTIONS is passed by
           # libpq to every connection this shell opens, so the setting is on before the
           # first file runs and cannot be inherited as off from a runner default.
           # The control in supabase/tests/000_check_asserts_control_test.sql fails if

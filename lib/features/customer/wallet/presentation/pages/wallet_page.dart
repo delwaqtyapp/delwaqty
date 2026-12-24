@@ -123,7 +123,7 @@ class WalletPage extends ConsumerWidget {
                       const SizedBox(height: AppSpacing.d8),
                       Text(
                         l10n.amountWithCurrency(
-                          balance.balance.toStringAsFixed(2),
+                          formatMoney(balance.balance),
                           l10n.currencySymbol,
                         ),
                         style: AppTextStyles.priceHero.copyWith(

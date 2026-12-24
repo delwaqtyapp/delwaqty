@@ -3,6 +3,8 @@ import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/wallet/domain/entities/wallet_transaction.dart';
+import 'package:delwaqty/features/customer/wallet/domain/entities/wallet_balance.dart';
+import 'package:delwaqty/features/customer/wallet/presentation/pages/wallet_page.dart';
 import 'package:delwaqty/features/customer/wallet/presentation/pages/wallet_transactions_page.dart';
 import 'package:delwaqty/features/customer/wallet/wallet_module.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -79,6 +81,45 @@ void main() {
       expect(find.textContaining('50.00'), findsNothing);
     },
   );
+
+  testWidgets('the balance hero prints the same way the rows do', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (count, error) => null,
+        overrides: [
+          authStateProvider.overrideWith(_SignedIn.new),
+          walletBalanceProvider(userId).overrideWith(
+            (ref) async => WalletBalance(
+              id: 'b1',
+              userId: userId,
+              balance: 50,
+              updatedAt: DateTime(2026, 12, 20),
+            ),
+          ),
+          walletTransactionsProvider(userId).overrideWith((ref) async => []),
+        ],
+        child: const MaterialApp(
+          locale: Locale('ar'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: WalletPage(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final l10n = AppLocalizations.of(tester.element(find.byType(WalletPage)));
+    // The hero is the biggest figure on the screen. It used to print 50.00
+    // while every row under it printed 50.
+    expect(
+      find.text(l10n.amountWithCurrency(formatMoney(50), l10n.currencySymbol)),
+      findsOneWidget,
+    );
+    expect(find.textContaining('50.00'), findsNothing);
+  });
 }
 
 class _SignedIn extends AuthStateNotifier {

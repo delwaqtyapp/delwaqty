@@ -345,7 +345,7 @@ them.
 | 1405 | 1405_lock_order_obligation_before_queue.sql | LANDED |
 | 1406 | 1406_revoke_anon_execute_on_request_whatsapp_otp.sql | LANDED |
 | 1407 | 1407_pharmacies_public_directory.sql | LANDED |
-| 1408 | 1408_fulfillment_change_cannot_strand_a_basket.sql | LANDED |
+| 1408 | 1408_fulfillment_change_cannot_strand_a_basket.sql | LANDED - and the header's own enumeration of the doors is short by one: there is a third, a direct admin PATCH through `public.merchants`, because 673's `merchants_guard_sensitive_fields` refuses a `fulfillment_type` change only for a caller that is not an admin (`673_multi_store_cart.sql:116` opens that test, `:162` is the refusal inside it), and 1408 guards the two RPCs and keeps that trap deliberately at `1408:49-52`. 1415 closes it with a `BEFORE UPDATE OF fulfillment_type` trigger on `public.merchants` with no role test at all, so every path passes through it. |
 | 1411 | 1411_admin_scope_guard_region_arm.sql | LANDED |
 | 1412 | 1412_client_grant_residue_tripwire.sql | LANDED |
 | 1262 | 1262_insurance_zero_hold_release.sql | LANDED |

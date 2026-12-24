@@ -195,7 +195,30 @@ out=$(curl -sS -w '\n%{http_code}' -X PUT -H "Authorization: Bearer $token" -H "
   -d "$(python3 -c 'import json,sys; print(json.dumps({"sha": sys.argv[1], "merge_method": sys.argv[2]}))' "$head" "$METHOD")")
 body="${out%$'\n'*}"; code="${out##*$'\n'}"
 echo "   HTTP $code $body"
-[ "$code" = 200 ] || { echo "REFUSED: the merge endpoint did not accept the merge. Nothing to verify." >&2; exit 3; }
+if [ "$code" != 200 ]; then
+  # Name the state, not only the status code. A 405 from this endpoint is "the head is behind the
+  # base", and a 405 that says only "not accepted" sends a reader to the gate, the verdicts and the
+  # checks when the answer is one merge-up away. mergeStateStatus is the field that distinguishes
+  # the cases the status code collapses: BEHIND is a stale head, BLOCKED is a required context that
+  # is red or missing, DIRTY is a conflict, DRAFT is a draft. A could-not-read is said out loud
+  # rather than printed as a state, because "unknown" and "behind" send a reader two different ways.
+  state=$(get "$api/pulls/$PR" 2>/dev/null | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+print(d.get("mergeStateStatus") or "")' 2>/dev/null) || state=""
+  case "$state" in
+    BEHIND) meaning="the head is behind the base branch: merge the base in, or rebase, then gate the new head" ;;
+    BLOCKED) meaning="a required context is red or missing at this head" ;;
+    DIRTY) meaning="the head conflicts with the base branch" ;;
+    DRAFT) meaning="the pull request is a draft" ;;
+    UNSTABLE) meaning="a non-required context is red or still running" ;;
+    CLEAN|HAS_HOOKS) meaning="nothing in the state explains the refusal; read the response body above" ;;
+    "") meaning="could not be read from the API, so this run cannot say why" ;;
+    *) meaning="unrecognised state" ;;
+  esac
+  echo "   mergeStateStatus: ${state:-unreadable} - $meaning"
+  echo "REFUSED: the merge endpoint did not accept the merge. Nothing to verify." >&2
+  exit 3
+fi
 
 echo "== 4. read it back"
 merged=$(get "$api/pulls/$PR" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("merged"))')

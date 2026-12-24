@@ -73,6 +73,10 @@ emit() { # status body - curl appends -w output to the body with no trailing new
 }
 case "$method $url" in
   "PUT "*"/merge")
+    if [ "${SIM_MERGE:-accept}" = "refuse" ]; then
+      echo "REFUSED-MERGE $url" >> "$SIM_DIR/merge.log"
+      emit 405 '{"message":"Head branch is not up to date with base branch"}'; exit 0
+    fi
     echo "MERGED $url" >> "$SIM_DIR/merge.log"
     emit 200 '{"merged":true}'; exit 0 ;;
   "GET "*"/branches/$SIM_BRANCH/protection")
@@ -81,7 +85,7 @@ case "$method $url" in
     fi
     emit 200 "$(cat "$SIM_DIR/protection.json")"; exit 0 ;;
   "GET "*"/pulls/"*)
-    emit 200 "{\"head\":{\"sha\":\"$SIM_HEAD\"},\"base\":{\"ref\":\"$SIM_BRANCH\"},\"merged\":true}"; exit 0 ;;
+    emit 200 "{\"head\":{\"sha\":\"$SIM_HEAD\"},\"base\":{\"ref\":\"$SIM_BRANCH\"},\"merged\":true,\"mergeStateStatus\":\"${SIM_STATE:-CLEAN}\"}"; exit 0 ;;
   "GET "*"/git/ref/heads/"*)
     emit 200 "{\"object\":{\"sha\":\"$SIM_HEAD\"}}"; exit 0 ;;
 esac
@@ -148,7 +152,8 @@ def write_stub(work):
     return bin_dir
 
 
-def run(work, repo, script, contexts, hold=False, unreadable=False, extra=()):
+def run(work, repo, script, contexts, hold=False, unreadable=False, extra=(),
+        merge_refused=False, state="CLEAN"):
     for name in ("calls.log", "merge.log"):
         with open(os.path.join(work, name), "w"):
             pass
@@ -161,6 +166,8 @@ def run(work, repo, script, contexts, hold=False, unreadable=False, extra=()):
         "SIM_HEAD": HEAD,
         "SIM_BRANCH": BASE,
         "SIM_PROTECTION": "unreadable" if unreadable else "match",
+        "SIM_MERGE": "refuse" if merge_refused else "accept",
+        "SIM_STATE": state,
         "GITHUB_TOKEN": "test-token",
         "GITHUB_REPOSITORY": "delwaqtyapp/delwaqty",
         "BASE_BRANCH": BASE,
@@ -421,11 +428,50 @@ def main():
                       "gate run or no POST, so the gate assertion proves nothing")
                 failures += 1
 
+        # The refusal path. The merge endpoint answers 405 when the head is behind the base, and a
+        # refusal that says only "not accepted" sends a reader to the gate, the verdicts and the
+        # checks when the answer is one merge-up away. The state has to be named, and named in
+        # words: BEHIND and BLOCKED are the same status code and different next steps.
+        proc = run(work, repo, MERGE_PR, contexts, merge_refused=True, state="BEHIND")
+        text = (proc.stdout or "") + (proc.stderr or "")
+        if proc.returncode != 3 or merge_sent(work):
+            print("FAIL  a refused merge: exit %d and the POST %s, and the case is written for "
+                  "exit 3 and no POST"
+                  % (proc.returncode, "was sent" if merge_sent(work) else "was not sent"))
+            failures += 1
+        elif "mergeStateStatus: BEHIND" not in text or "behind the base branch" not in text:
+            print("FAIL  a refused merge: the run does not name the head's state - it has to print "
+                  "'mergeStateStatus: BEHIND' and say the head is behind the base branch")
+            failures += 1
+        else:
+            print("PASS  a refused merge: exit 3, no POST, and the state is named "
+                  "(BEHIND - the head is behind the base branch)")
+
+        src = open(MERGE_PR).read()
+        line = '  echo "   mergeStateStatus: ${state:-unreadable} - $meaning"\n'
+        if line not in src:
+            print("FAIL  mutant: the state line is not in merge_pr.sh, so the case above cannot be "
+                  "shown to catch its removal")
+            failures += 1
+        else:
+            muted = os.path.join(work, "merge_pr_no_state.sh")
+            with open(muted, "w") as fh:
+                fh.write(src.replace(line, ""))
+            proc = run(work, repo, muted, contexts, merge_refused=True, state="BEHIND")
+            text = (proc.stdout or "") + (proc.stderr or "")
+            if "mergeStateStatus" in text:
+                print("FAIL  mutant: with the state line deleted the refusal still names a state, "
+                      "so the assertion above proves nothing")
+                failures += 1
+            else:
+                print("MUTANT with the state line deleted the refusal no longer says why, which "
+                      "is what the case above catches")
+
     if failures:
         print("merge_pr_test: %d case(s) wrong" % failures)
         return 1
-    print("merge_pr_test: %d cases, the merge POST is sent only when the protection matches"
-          % 6)
+    print("merge_pr_test: %d cases, the merge POST is sent only when the protection matches, and "
+          "a refusal names the head's state" % 7)
     return 0
 
 

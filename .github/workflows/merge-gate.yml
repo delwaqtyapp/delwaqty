@@ -96,7 +96,9 @@ name: Merge gate
 #
 # The comment job below is a report: it prints what the verdicts were and posts nothing under the
 # required name.
-
+#
+# A merge the API refuses is reported by tool/merge_pr.sh with the head's mergeStateStatus
+# beside the status code, so BEHIND is not read as a gate refusal.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
@@ -135,13 +137,43 @@ concurrency:
   # mid-flight has nothing to complete. Two runs of the same event still cancel each other, which is
   # what cancel-in-progress is for.
   group: merge-gate-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}
-  cancel-in-progress: true
+  # FALSE HERE AND TRUE EVERYWHERE ELSE, ON PURPOSE - do not extend this to ci.yml by symmetry.
+  #
+  # A cancelled run leaves a cancelled check suite, and a verdict published later attaches to that
+  # suite rather than to a live one: a check run created with head_sha joins the app's existing suite
+  # at that sha, and GitHub does not count a check inside a cancelled suite when it evaluates a
+  # required context. Measured 2026-12-22 at c253af49 (#2089): the merge-gate run at 12:52:27 was
+  # cancelled at 12:52:43, the verdict-lanes POST at 13:16:48 joined that suite, and the merge
+  # endpoint refused three times with "Required status check verdict-lanes is expected" while the
+  # check was at the right head, from github-actions, completed and successful. At 64f7bbe8 (#2088)
+  # the same POST landed in a suite whose conclusion was success, and that pull request merged first
+  # time. So this workflow's own cancelled suite is the thing that swallows a verdict, and it is the
+  # only workflow where cancelling buys nothing: it evaluates, it does not build or test, and a
+  # superseded run that finishes costs a few minutes of a runner rather than the queue.
+  #
+  # ci.yml keeps cancelling, and that asymmetry is deliberate: its runs are the expensive ones and
+  # cancelling superseded heads is what has kept the queue survivable.
+  #
+  # THREE RISKS THIS DOES NOT CLOSE, stated as risks rather than as covers, because there is no
+  # backstop in this repository to name. Searched: no workflow, shell script or Python file calls
+  # the commit-status endpoint, so the only publisher is the check-run POST/PATCH inside this
+  # workflow - and a check run created at head_sha joins the app's suite at that head, which is the
+  # suite that gets cancelled. It is not a backstop for this failure; it is the thing that fails.
+  #   1. A ci.yml run cancelled mid-flight can leave the same shape behind, on a context that
+  #      required check lists do require. This change does nothing about ci.yml.
+  #   2. A timed-out run is a cancelled run, and this workflow now sets timeout-minutes on all three
+  #      jobs. The bound stops a stall becoming a six-hour hole; it also creates a cancelled suite
+  #      on the way out.
+  #   3. The cases nobody here controls: a manual cancel, the six-hour default, a runner lost
+  #      mid-run.
+  # If a publisher outside this repository exists, name it here and in the change that adds it.
+  cancel-in-progress: false
 
 jobs:
   gate:
     # Not named verdict-lanes on purpose: see the header. This job's own conclusion is not a
     # required check, so cancelling or failing it leaves nothing that blocks a merge by accident.
-    name: merge gate
+    name: gate script
     # issue_comment is here so the run created at the push can be PATCHed to a conclusion when the
     # signature arrives; the pull_request-only trigger was one event behind, which is why every
     # merge needed the gate-rerun label to manufacture a pull_request event. This path may only
@@ -149,6 +181,7 @@ jobs:
     # refused below when there is nothing to patch.
     if: github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.event.issue.pull_request)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: read
@@ -205,6 +238,14 @@ jobs:
           # The body of the comment that triggered this run, so a comment that does not name the head
           # can be told apart from a verdict without reading anything else.
           COMMENT_BODY: ${{ github.event.comment.body }}
+          # Whether the pull request this comment is on is still open, and whether it was merged.
+          # Measured on 2026-12-21: four runs at a merged head read as failures, and that head is
+          # what the default branch pointed at, so an auditor reading the default branch's health
+          # there saw four red runs and had to work out that they were comment noise. Both come
+          # from the event payload rather than a read, because the payload is what the run was
+          # created for and cannot drift under it.
+          ISSUE_STATE: ${{ github.event.issue.state }}
+          MERGED_AT: ${{ github.event.issue.pull_request.merged_at }}
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
@@ -258,6 +299,21 @@ jobs:
           case "${PR_NUMBER:-}" in
             ''|*[!0-9]*) echo "::error::no pull request number in the event payload"; exit 1 ;;
           esac
+          # A comment on a pull request that is no longer open has nothing to gate. Before this,
+          # the comment path ran the whole gate against a merged head and the run read as a
+          # failure at a commit the default branch was pointing at. This is not a skip: a skipped
+          # run is another absence to interpret, and this week was spent reading absences as
+          # facts. It is a green run that says what it found.
+          if [ "$EVENT_NAME" = "issue_comment" ]; then
+            if [ -n "${MERGED_AT:-}" ]; then
+              echo "this pull request was merged at $MERGED_AT; there is nothing to gate, and this run publishes no verdict-lanes conclusion"
+              exit 0
+            fi
+            if [ "${ISSUE_STATE:-}" = "closed" ]; then
+              echo "this pull request is closed; there is nothing to gate, and this run publishes no verdict-lanes conclusion"
+              exit 0
+            fi
+          fi
           # The newest verdict comment before the gate reads anything. A verdict that lands while
           # the script runs is invisible to the script's exit code, and a decision made on a fetch
           # taken afterwards is then one comment apart from the answer it is publishing. This id is
@@ -595,9 +651,10 @@ jobs:
   gate-dispatch:
     # Not named verdict-lanes for the same reason as the gate job: this job's own conclusion is not a
     # required check. The judgement goes into the same single check run per head, in place.
-    name: merge gate (dispatch)
+    name: gate script (dispatch)
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: read
@@ -885,6 +942,7 @@ jobs:
     name: verdict-report on comment
     if: github.event_name == 'issue_comment' && github.event.issue.pull_request
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: read
@@ -899,10 +957,23 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.issue.number }}
+          # Same two facts as the gate job, for the same reason: a report on a merged pull request
+          # has no head left to report on, and the gate's exit code there (nothing to judge) made
+          # this job fail at a commit the default branch was pointing at.
+          ISSUE_STATE: ${{ github.event.issue.state }}
+          MERGED_AT: ${{ github.event.issue.pull_request.merged_at }}
         run: |
           if [ ! -f tool/merge_gate.sh ]; then
             echo "tool/merge_gate.sh is not on the default branch; nothing to report."
             exit 1
+          fi
+          if [ -n "${MERGED_AT:-}" ]; then
+            echo "this pull request was merged at $MERGED_AT; there is nothing to report and nothing to gate"
+            exit 0
+          fi
+          if [ "${ISSUE_STATE:-}" = "closed" ]; then
+            echo "this pull request is closed; there is nothing to report and nothing to gate"
+            exit 0
           fi
           set +e
           bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > /tmp/gate.txt 2>&1
@@ -917,4 +988,16 @@ jobs:
             echo
             echo 'This job posts nothing. The required check `verdict-lanes` is written by the gate job on the pull_request event, which updates one check run per head in place.'
           } >> "$GITHUB_STEP_SUMMARY"
+          # Exit 4 is the gate's "nothing to judge": no verdict names this head yet. This job posts
+          # nothing, publishes no required context, and is a report - so a red here says only that
+          # a comment arrived on a head nobody has reviewed yet. It is worse than noise: an
+          # issue_comment run is attached to the DEFAULT BRANCH's head, so the red lands on
+          # whatever commit master points at and reads as master being unhealthy. Measured on
+          # 2026-12-21 at aee87854 (master after #2060 merged): three runs of this job at that sha,
+          # every one of them exit 4, triggered by comments on #2065 and #73 - two pull requests
+          # that were open at the time and had no verdict yet.
+          if [ "$rc" = 4 ]; then
+            echo "nothing to report at this head: no verdict names it yet. This job posts nothing, and a report of nothing is not a failure."
+            exit 0
+          fi
           exit $rc

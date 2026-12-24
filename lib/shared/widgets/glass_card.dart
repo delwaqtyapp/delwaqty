@@ -58,10 +58,7 @@ class GlassCard extends StatelessWidget {
             // ListTile splash was painted underneath the glass and never seen.
             // A transparent Material here is inside the ClipRRect (so the
             // splash keeps the card's radius) and paints above the decoration.
-            child: Material(
-              type: MaterialType.transparency,
-              child: child,
-            ),
+            child: Material(type: MaterialType.transparency, child: child),
           ),
         ),
       ),

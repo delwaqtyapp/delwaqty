@@ -237,6 +237,31 @@ def without_comments(text):
     return "".join(out)
 
 
+_POSITIVE_GUARD = r"to_regclass\(\s*'%s'\s*\)\s+is\s+not\s+null"
+_NEGATIVE_GUARD = r"to_regclass\(\s*'%s'\s*\)\s+is\s+null"
+
+
+def _guard_condition(body, at):
+    """The IF condition that wraps the INSERT at `at`, or "" when no IF does.
+
+    The guard is the nearest `if ... then` above the INSERT, not a fixed window and not everything
+    since the last semicolon: a record can sit after other statements inside the same THEN branch -
+    a RAISE NOTICE, a check - and it is still guarded by that IF. Reading back to the previous
+    semicolon refused those, which is a false refusal in a shape a careful author writes.
+
+    A to_regclass() in an earlier statement guards nothing, because the nearest IF is then some
+    other test, and that is what makes this the right question to ask.
+    """
+    lowered = body[:at].lower()
+    then_at = lowered.rfind("then")
+    if then_at < 0:
+        return ""
+    if_at = lowered.rfind("if", 0, then_at)
+    if if_at < 0:
+        return ""
+    return lowered[if_at:then_at]
+
+
 def record_problems(name, text):
     """What a rollback file must carry so that it records that it ran.
 
@@ -248,11 +273,17 @@ def record_problems(name, text):
 
     Required, and each requirement is here because of a way it can be wrong:
       * an INSERT into the table, or the rollback is invisible;
-      * guarded by to_regclass(), or the rollback fails on a database that
-        predates the table, which is every database until 1038 is applied;
+      * guarded by to_regclass() IS NOT NULL, or the rollback fails on a database
+        that predates the table, which is every database until 1038 is applied -
+        and the guard has to be the positive test, because `IS NULL` inverts it:
+        the record then runs only where the table is absent and never runs on the
+        database that has it, which is every database after 1038;
       * naming this file's own version, or a copy from another rollback records
         the wrong migration as rolled back;
       * surviving a second run, or the record is what makes a re-run fail.
+
+    EVERY record INSERT is read, not the first. A guarded upsert followed by a bare
+    INSERT used to pass, and the bare one is the statement that breaks a re-run.
     """
     body = without_comments(text)
     lowered = body.lower()
@@ -261,35 +292,49 @@ def record_problems(name, text):
         return ["the file name carries no version, so a rollback record cannot "
                 "name it"]
     version = match.group(1)
-    at = lowered.find("insert into %s" % RECORD_TABLE)
-    if at < 0:
+    table = re.escape(RECORD_TABLE)
+    starts = [m.start() for m in
+              re.finditer(r"insert\s+into\s+" + table, lowered)]
+    if not starts:
         return ["no rollback record: there is no INSERT INTO %s. The registry row "
                 "stays after a rollback, so this table is the only place that says "
                 "the fix is gone" % RECORD_TABLE]
-    # Both checks are scoped to the INSERT and to the guard around it, not to the
+    # Both checks are scoped to each INSERT and to the guard around it, not to the
     # file. A file that records the wrong version but mentions the right one
     # somewhere else - in a notice, in a string, in another statement - passed a
     # file-wide check, and the version is the one thing the record exists to carry.
-    end = lowered.find(";", at)
-    statement = body[at:] if end < 0 else body[at:end + 1]
-    # The guard has to be the IF that wraps this INSERT, so it must be in the same
-    # statement block: everything after the last semicolon before the INSERT. A
-    # to_regclass() in an earlier statement guards nothing.
-    before = body[max(0, at - 400):at]
-    guard = before[before.rfind(";") + 1:].lower()
     problems = []
-    if ("to_regclass('%s')" % RECORD_TABLE not in guard or "then" not in guard):
-        problems.append("the INSERT INTO %s is not guarded by to_regclass('%s'), so "
-                        "the rollback fails on a database that predates the table"
-                        % (RECORD_TABLE, RECORD_TABLE))
-    if "'%s'" % version not in statement:
-        problems.append("the record does not name this file's version '%s', so it "
-                        "would record a different migration as rolled back" % version)
-    if "on conflict" not in statement.lower():
-        problems.append("the record is a bare INSERT, so a second run of this rollback fails on the "
-                        "primary key and the rollback is refused by its own record - a rollback that "
-                        "cannot be re-run during an incident is worse than an unrecorded one. Make it "
-                        "ON CONFLICT (version) DO UPDATE")
+    for at in starts:
+        end = lowered.find(";", at)
+        statement = body[at:] if end < 0 else body[at:end + 1]
+        guard = _guard_condition(body, at)
+        positive = re.search(_POSITIVE_GUARD % table, guard)
+        if positive is None:
+            if re.search(_NEGATIVE_GUARD % table, guard):
+                problems.append(
+                    "the INSERT INTO %s is guarded by to_regclass('%s') IS NULL, so the "
+                    "record runs only on a database that has no table - on every database "
+                    "after 1038 it never runs, and this check would report the rollback as "
+                    "recorded. Make the guard IS NOT NULL"
+                    % (RECORD_TABLE, RECORD_TABLE))
+            elif "to_regclass" in guard:
+                problems.append(
+                    "the guard around the INSERT INTO %s tests to_regclass('%s') in a form "
+                    "this check cannot read, so whether the record runs on a database that "
+                    "has the table cannot be checked" % (RECORD_TABLE, RECORD_TABLE))
+            else:
+                problems.append(
+                    "the INSERT INTO %s is not guarded by to_regclass('%s') IS NOT NULL, so "
+                    "the rollback fails on a database that predates the table"
+                    % (RECORD_TABLE, RECORD_TABLE))
+        if "'%s'" % version not in statement:
+            problems.append("the record does not name this file's version '%s', so it "
+                            "would record a different migration as rolled back" % version)
+        if "on conflict" not in statement.lower():
+            problems.append("the record is a bare INSERT, so a second run of this rollback fails on the "
+                            "primary key and the rollback is refused by its own record - a rollback that "
+                            "cannot be re-run during an incident is worse than an unrecorded one. Make it "
+                            "ON CONFLICT (version) DO UPDATE")
     return problems
 
 
@@ -822,6 +867,33 @@ def self_test():
         ("the file that drops the record table is its own exception",
          "1038_x_rollback.sql",
          "DO $r$ BEGIN DROP TABLE supabase_migrations.rollback_records; END $r$;\n", 0),
+        # THE POLARITY. `IS NULL` inverts the guard: the record runs only where the table is
+        # absent and never on the database that has it, and the check used to ask only that
+        # to_regclass() appeared. One token, and the gate that exists to require the record
+        # reported the rollback as recorded.
+        ("a guard that tests to_regclass IS NULL is reported", "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') IS NULL THEN "
+         "INSERT INTO supabase_migrations.rollback_records (version) VALUES ('892') "
+         "ON CONFLICT (version) DO UPDATE SET rolled_back_at = now(); END IF; END $r$;\n", 1),
+        # EVERY record, not the first. The bare INSERT after a guarded upsert is the statement
+        # that breaks a re-run, and the check stopped at the first one it found.
+        ("a guarded upsert followed by a bare INSERT is reported", "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN "
+         "INSERT INTO supabase_migrations.rollback_records (version) VALUES ('892') "
+         "ON CONFLICT (version) DO UPDATE SET rolled_back_at = now(); END IF; "
+         "INSERT INTO supabase_migrations.rollback_records (version) VALUES ('892'); END $r$;\n", 1),
+        # A guard the parser cannot read is refused rather than counted as satisfied.
+        ("a guard the parser cannot read is reported", "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') <> 'x' THEN "
+         "INSERT INTO supabase_migrations.rollback_records (version) VALUES ('892') "
+         "ON CONFLICT (version) DO UPDATE SET rolled_back_at = now(); END IF; END $r$;\n", 1),
+        # And the other direction: a record after another statement inside the same THEN branch is
+        # still guarded by that IF, which a check reading back to the previous semicolon refused.
+        ("a record after a notice inside the same IF is clean", "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN "
+         "RAISE NOTICE 'recording'; "
+         "INSERT INTO supabase_migrations.rollback_records (version) VALUES ('892') "
+         "ON CONFLICT (version) DO UPDATE SET rolled_back_at = now(); END IF; END $r$;\n", 0),
         ("mentioning the table and dropping another one is not the exception",
          "892_x_rollback.sql",
          "DO $r$ BEGIN DROP TABLE public._892_revoked; END $r$;\n"

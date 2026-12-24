@@ -232,6 +232,16 @@ pharmacy-1903-rebuild lane
 # refused here, and moving it into [section: lanes] is a separate decision.
 cashier order-status lane
 
+# `page sweep` produces the page-by-page review workstream: the fixes and the
+# tests that come out of reading a screen and asserting what it should do
+# (0039-0047 - the signed-out money screens and the profile-read error, the
+# Supabase data stub, the remittance refusal sentences, the financial-centre
+# and direct-offer state tests, the wallet amounts, the chip and tooltip font
+# family). It writes changes and does not sign them. Producer-only, not a
+# signer: a GO naming it as APPROVED BY is refused here, and moving it into
+# [section: lanes] is a separate decision.
+page sweep
+
 # Deleted, not moved, and refused if a verdict uses it again:
 #
 #   749 attribution fix          a commit subject, never an identity. A commit subject in a

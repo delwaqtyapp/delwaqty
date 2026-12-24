@@ -16,20 +16,15 @@ name: SQL body fixtures
 # The expected digests in the fixtures are the ones the apply chain already confirmed
 # live, not values this module produced. The fixtures say where each one is written down.
 
+# NO PATH FILTER, ON PURPOSE - do not add one back.
+# A guard that does not run is silent forever: nothing is late, nothing is missing, the pull request
+# just merges without the check. Removing the filter removed that failure mode, and adding one back
+# brings it back with nothing in this tree to catch it. Build and deploy workflows keep their filters
+# because their absence is loud - someone is waiting for the artefact. This one's absence is quiet.
 on:
   pull_request:
-    paths:
-      - 'supabase/migrations/**'
-      - 'tool/sqlbody.py'
-      - 'tool/test_sqlbody.py'
-      - '.github/workflows/sqlbody-fixtures.yml'
   push:
     branches: [master]
-    paths:
-      - 'supabase/migrations/**'
-      - 'tool/sqlbody.py'
-      - 'tool/test_sqlbody.py'
-      - '.github/workflows/sqlbody-fixtures.yml'
 
 concurrency:
   # Safe to cancel here specifically: this workflow publishes no required context. The six required

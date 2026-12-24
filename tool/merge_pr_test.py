@@ -51,6 +51,7 @@ PARTS = [
     "tool/check_required_contexts.py",
     "tool/required_contexts_baseline.txt",
     "tool/lanes.txt",
+    "tool/net_call.sh",
 ]
 
 # A curl that answers the five endpoints merge_pr.sh and check_required_contexts.py call, and
@@ -73,6 +74,13 @@ emit() { # status body - curl appends -w output to the body with no trailing new
 }
 case "$method $url" in
   "PUT "*"/merge")
+    # SIM_MERGE_SLEEP makes the merge POST hang so the wrapper's bound kills it: the case that
+    # proves a killed POST is refused as UNKNOWN rather than parsed as a refusal by the endpoint.
+    if [ -n "${SIM_MERGE_SLEEP:-}" ]; then sleep "$SIM_MERGE_SLEEP"; fi
+    if [ "${SIM_MERGE:-accept}" = "refuse" ]; then
+      echo "REFUSED-MERGE $url" >> "$SIM_DIR/merge.log"
+      emit 405 '{"message":"Head branch is not up to date with base branch"}'; exit 0
+    fi
     echo "MERGED $url" >> "$SIM_DIR/merge.log"
     emit 200 '{"merged":true}'; exit 0 ;;
   "GET "*"/branches/$SIM_BRANCH/protection")
@@ -81,7 +89,15 @@ case "$method $url" in
     fi
     emit 200 "$(cat "$SIM_DIR/protection.json")"; exit 0 ;;
   "GET "*"/pulls/"*)
-    emit 200 "{\"head\":{\"sha\":\"$SIM_HEAD\"},\"base\":{\"ref\":\"$SIM_BRANCH\"},\"merged\":true}"; exit 0 ;;
+    # SIM_GET_HANG makes the FIRST n answers to this endpoint hang past the wrapper's bound, so the
+    # 175 retry in get() can be driven: once with a first attempt that dies and a second that
+    # answers, once with both attempts dying.
+    if [ -n "${SIM_GET_HANG:-}" ]; then
+      n=$(cat "$SIM_DIR/getcount" 2>/dev/null || echo 0)
+      n=$((n+1)); printf '%s' "$n" > "$SIM_DIR/getcount"
+      if [ "$n" -le "$SIM_GET_HANG" ]; then sleep "${SIM_GET_SLEEP:-3}"; fi
+    fi
+    emit 200 "{\"head\":{\"sha\":\"$SIM_HEAD\"},\"base\":{\"ref\":\"$SIM_BRANCH\"},\"merged\":true,\"mergeStateStatus\":\"${SIM_STATE:-CLEAN}\"}"; exit 0 ;;
   "GET "*"/git/ref/heads/"*)
     emit 200 "{\"object\":{\"sha\":\"$SIM_HEAD\"}}"; exit 0 ;;
 esac
@@ -148,8 +164,9 @@ def write_stub(work):
     return bin_dir
 
 
-def run(work, repo, script, contexts, hold=False, unreadable=False, extra=()):
-    for name in ("calls.log", "merge.log"):
+def run(work, repo, script, contexts, hold=False, unreadable=False, extra=(),
+        merge_sleep=None, api_timeout=None, get_hang=None, merge_refused=False, state="CLEAN"):
+    for name in ("calls.log", "merge.log", "getcount"):
         with open(os.path.join(work, name), "w"):
             pass
     with open(os.path.join(work, "protection.json"), "w") as fh:
@@ -161,10 +178,18 @@ def run(work, repo, script, contexts, hold=False, unreadable=False, extra=()):
         "SIM_HEAD": HEAD,
         "SIM_BRANCH": BASE,
         "SIM_PROTECTION": "unreadable" if unreadable else "match",
+        "SIM_MERGE": "refuse" if merge_refused else "accept",
+        "SIM_STATE": state,
         "GITHUB_TOKEN": "test-token",
         "GITHUB_REPOSITORY": "delwaqtyapp/delwaqty",
         "BASE_BRANCH": BASE,
     })
+    if merge_sleep:
+        env["SIM_MERGE_SLEEP"] = str(merge_sleep)
+    if get_hang:
+        env["SIM_GET_HANG"] = str(get_hang)
+    if api_timeout:
+        env["MERGE_API_TIMEOUT"] = str(api_timeout)
     env.pop("TOKEN", None)
     return subprocess.run(["bash", script, "--pr", "1600"] + list(extra), cwd=repo, env=env,
                           capture_output=True, text=True)
@@ -192,6 +217,9 @@ def merge_sent(work):
     return "MERGED" in open(path).read()
 
 
+PASSED = [0]
+
+
 def report(name, proc, sent, want_sent, want_rc):
     """Both facts, separately: the POST and the exit code are different claims."""
     ok = True
@@ -204,6 +232,7 @@ def report(name, proc, sent, want_sent, want_rc):
         print("FAIL  %s: exit %d, and the case is written for %d"
               % (name, proc.returncode, want_rc))
     if ok:
+        PASSED[0] += 1
         print("PASS  %s: the merge POST %s and exit %d"
               % (name, "was sent" if sent else "was not sent", proc.returncode))
     else:
@@ -232,6 +261,24 @@ def main():
 
         proc = run(work, repo, MERGE_PR, contexts)
         failures += not report("protection matches the baseline", proc, merge_sent(work), True, 0)
+        # THE CAPTURE PATH. merge_pr.sh reads the head and base with `read -r head base < <(get ...)`
+        # and the readback with `merged=$(get ...)`. A wrapper that hands those back asynchronously
+        # empties the fields, and the script then reports a correct API answer as unreadable - a
+        # refusal about the API when the API was fine. These assert the values themselves, because
+        # the exit code alone cannot tell a captured answer from a lost one.
+        if HEAD in (proc.stdout or ""):
+            print("PASS  the API answer survives the capture: the full head %s reached stdout through "
+                  "read -r a b < <(...)" % HEAD)
+        else:
+            print("FAIL  the API answer did not survive the capture: head %s is not in the output, "
+                  "which is what a caller reads when the value arrives after it reads" % HEAD)
+            failures += 1
+        if "PR merged: True" in (proc.stdout or ""):
+            print("PASS  the readback survives the capture: merged=True arrived through $(get ...)")
+        else:
+            print("FAIL  the readback did not survive the capture: 'PR merged: True' is not in the "
+                  "output")
+            failures += 1
         sequence = calls(work)
         gate = [i for i, l in enumerate(sequence) if l.startswith("GATE ")]
         if gate:
@@ -394,6 +441,56 @@ def main():
                       "assertion still passed, so it is decoration")
                 failures += 1
 
+        # THE LINE THIS PR EXISTS FOR, and until this case existed nothing would have noticed its
+        # removal: a merge POST killed at its limit must be refused as UNKNOWN with exit 3, and must
+        # never reach the %{http_code} parse, where a partial body reads as "the endpoint refused" -
+        # a different and much more comfortable claim than "whether it landed is not known".
+        proc = run(work, repo, MERGE_PR, contexts, merge_sleep=3, api_timeout=1)
+        failures += not report("the merge POST is killed at its limit", proc, merge_sent(work),
+                               False, 3)
+        if "UNKNOWN" in (proc.stderr or "") and "not known" in (proc.stderr or ""):
+            print("PASS  the merge POST is killed at its limit: the refusal says UNKNOWN and exits 3")
+        else:
+            print("FAIL  the merge POST is killed at its limit: the refusal does not say UNKNOWN, so "
+                  "a killed POST would be reported as a refusal by the endpoint")
+            failures += 1
+        if "did not accept the merge" in (proc.stderr or ""):
+            print("FAIL  the merge POST is killed at its limit: it reached the http_code parse, which "
+                  "is the fall-through this case exists to prevent")
+            failures += 1
+        else:
+            print("PASS  the merge POST is killed at its limit: it never reaches the http_code parse")
+
+        # THE 175 RETRY, which the wrapper's header promises and get() performs. A GET killed with
+        # no output is retried once; the retry's answer is what comes back; and a stub that hangs
+        # twice stops at two attempts, because "a second 175 is a finding, not a reason for a third
+        # attempt" is a promise in the wrapper's own words and nothing else holds it.
+        proc = run(work, repo, MERGE_PR, contexts, get_hang=1, api_timeout=1)
+        pulls = [l for l in calls(work) if "/pulls/" in l]
+        if proc.returncode == 0 and merge_sent(work) and "retrying it once" in (proc.stderr or ""):
+            print("PASS  a GET killed with no output is retried once and the second answer is used: "
+                  "exit 0, %d /pulls/ call(s) in all, merge sent" % len(pulls))
+        else:
+            print("FAIL  a GET killed with no output is not retried once: exit %d, %d attempt(s), "
+                  "merge sent=%s" % (proc.returncode, len(pulls), merge_sent(work)))
+            failures += 1
+        if "retry after 175" in (proc.stderr or ""):
+            print("PASS  the retry announces itself as one, so a stall reads as a retry rather than "
+                  "as a second unexplained call")
+        else:
+            print("FAIL  the retry does not announce itself: a lane reading the output cannot tell a "
+                  "retry from a second call")
+            failures += 1
+        proc = run(work, repo, MERGE_PR, contexts, get_hang=2, api_timeout=1)
+        pulls = [l for l in calls(work) if "/pulls/" in l]
+        if proc.returncode == 2 and len(pulls) == 2 and "a second 175 is a finding" in (proc.stderr or ""):
+            print("PASS  a GET killed twice stops at two attempts, says so, and lands in the "
+                  "could-not-run path (exit 2)")
+        else:
+            print("FAIL  a GET killed twice: exit %d, %d attempt(s) - the retry must be one attempt "
+                  "and the second 175 a finding" % (proc.returncode, len(pulls)))
+            failures += 1
+
         # THE FOURTH MUTANT, and the one the security reviewer found missing: the gate
         # invocation deleted while the banner above it stays, so the output still reads as if the
         # step happened. Until the gate stub recorded that it ran, this was green on every case -
@@ -421,11 +518,89 @@ def main():
                       "gate run or no POST, so the gate assertion proves nothing")
                 failures += 1
 
+        # The refusal path. The merge endpoint answers 405 when the head is behind the base, and a
+        # refusal that says only "not accepted" sends a reader to the gate, the verdicts and the
+        # checks when the answer is one merge-up away. The state has to be named, and named in
+        # words: BEHIND and BLOCKED are the same status code and different next steps.
+        proc = run(work, repo, MERGE_PR, contexts, merge_refused=True, state="BEHIND")
+        text = (proc.stdout or "") + (proc.stderr or "")
+        if proc.returncode != 3 or merge_sent(work):
+            print("FAIL  a refused merge: exit %d and the POST %s, and the case is written for "
+                  "exit 3 and no POST"
+                  % (proc.returncode, "was sent" if merge_sent(work) else "was not sent"))
+            failures += 1
+        elif "mergeStateStatus: BEHIND" not in text or "behind the base branch" not in text:
+            print("FAIL  a refused merge: the run does not name the head's state - it has to print "
+                  "'mergeStateStatus: BEHIND' and say the head is behind the base branch")
+            failures += 1
+        else:
+            PASSED[0] += 1
+            print("PASS  a refused merge: exit 3, no POST, and the state is named "
+                  "(BEHIND - the head is behind the base branch)")
+
+        # UNKNOWN is a real value, not a fallback: GitHub computes mergeStateStatus lazily and a
+        # head that was just pushed reads UNKNOWN. It has its own arm, so a refusal that is only
+        # "GitHub has not computed this yet" does not read as an unrecognised state.
+        proc = run(work, repo, MERGE_PR, contexts, merge_refused=True, state="UNKNOWN")
+        text = (proc.stdout or "") + (proc.stderr or "")
+        if proc.returncode != 3 or merge_sent(work):
+            print("FAIL  an UNKNOWN state: exit %d and the POST %s, and the case is written for "
+                  "exit 3 and no POST"
+                  % (proc.returncode, "was sent" if merge_sent(work) else "was not sent"))
+            failures += 1
+        elif "GitHub has not finished computing the state" not in text:
+            print("FAIL  an UNKNOWN state: the refusal does not say GitHub has not finished "
+                  "computing it, so the value is falling through to a catch-all")
+            failures += 1
+        else:
+            PASSED[0] += 1
+            print("PASS  an UNKNOWN state: exit 3, no POST, and the refusal says GitHub has not "
+                  "finished computing the state")
+
+        src = open(MERGE_PR).read()
+        arm = '    UNKNOWN) meaning="GitHub has not finished computing the state, so this refusal is not yet attributable to the head" ;;\n'
+        if arm not in src:
+            print("FAIL  mutant: the UNKNOWN arm is not in merge_pr.sh, so the case above cannot be "
+                  "shown to be attached to it")
+            failures += 1
+        else:
+            muted2 = os.path.join(work, "merge_pr_no_unknown.sh")
+            with open(muted2, "w") as fh:
+                fh.write(src.replace(arm, ""))
+            proc = run(work, repo, muted2, contexts, merge_refused=True, state="UNKNOWN")
+            text = (proc.stdout or "") + (proc.stderr or "")
+            if "GitHub has not finished computing the state" in text:
+                print("FAIL  mutant: with the UNKNOWN arm deleted the refusal still explains the "
+                      "state, so the case above proves nothing")
+                failures += 1
+            else:
+                print("MUTANT with the UNKNOWN arm deleted the refusal falls to the catch-all, "
+                      "which is what the case above catches")
+        line = '  echo "   mergeStateStatus: ${state:-unreadable} - $meaning"\n'
+        if line not in src:
+            print("FAIL  mutant: the state line is not in merge_pr.sh, so the case above cannot be "
+                  "shown to catch its removal")
+            failures += 1
+        else:
+            muted = os.path.join(work, "merge_pr_no_state.sh")
+            with open(muted, "w") as fh:
+                fh.write(src.replace(line, ""))
+            proc = run(work, repo, muted, contexts, merge_refused=True, state="BEHIND")
+            text = (proc.stdout or "") + (proc.stderr or "")
+            if "mergeStateStatus" in text:
+                print("FAIL  mutant: with the state line deleted the refusal still names a state, "
+                      "so the assertion above proves nothing")
+                failures += 1
+            else:
+                print("MUTANT with the state line deleted the refusal no longer says why, which "
+                      "is what the case above catches")
+
     if failures:
         print("merge_pr_test: %d case(s) wrong" % failures)
         return 1
-    print("merge_pr_test: %d cases, the merge POST is sent only when the protection matches"
-          % 6)
+    print("merge_pr_test: %d cases passed, the two capture assertions, the killed-POST case and "
+          "the 175-retry cases, the merge POST is sent only when the protection matches, and a "
+          "refusal names the head's state" % PASSED[0])
     return 0
 
 

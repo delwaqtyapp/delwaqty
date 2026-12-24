@@ -1472,6 +1472,21 @@ def _events(text: str) -> List[Tuple[int, str, object]]:
     return events
 
 
+def _block_install(block: str):
+    """(kind, targets, mechanism) for one DO block, by the same tests installs() uses.
+
+    A block reaches this module as text; whether it INSTALLS a body is a separate question from
+    whether it carries a pair this module can apply, and conflating the two is how a composed
+    install went missing.
+    """
+    code = _code_only(block)
+    if _is_surgery(block, code):
+        return 'surgery', do_block_targets(block), 'pg_get_functiondef rewritten in a DO block'
+    if _is_execute_install(block, code):
+        return 'execute', do_block_targets(block), 'body built and EXECUTEd in a DO block'
+    return None, (), ''
+
+
 def _replay_into(result: "Replay", text: str, bare: str, current: Optional[str],
                  label: str) -> Optional[str]:
     """Apply one file's operations to `current`, appending stages to `result`."""
@@ -1495,6 +1510,38 @@ def _replay_into(result: "Replay", text: str, bare: str, current: Optional[str],
         block = payload.content or ""
         pairs = replace_pairs(block)
         if not pairs:
+            # A BLOCK THAT INSTALLS THE BODY WITH NO PAIR IS NOT A NO-OP. 1363 composes a
+            # CREATE ... FUNCTION and EXECUTEs it, so replace_pairs finds nothing; the old
+            # `continue` left `current` at the body from before 1363 and every later file
+            # replayed against it - 1366's three pairs for cashier_sync_push then rewrote a body
+            # that was one migration stale, and nothing said so. A pair that does not fit is
+            # loud (_apply_stages raises); a file that offers no pair must not be silent.
+            _kind, _targets, _mechanism = _block_install(block)
+            # NAMING A FUNCTION IS NOT INSTALLING IT. 1246's block at 6821 reads
+            # to_regprocedure('public._pos_void_core(...)') to ASSERT a digest and installs nothing,
+            # so the test is the classifier's own - a surgery or an EXECUTE install - and not
+            # whether the function's name appears in the block.
+            #
+            # AND AN EMPTY TARGET LIST IS NOT "NOT THIS FUNCTION". do_block_targets returns () when it
+            # cannot read the name - a format()-built one, a variable filled by a SELECT - and its own
+            # docstring says the callers treat that as "this may be anything". Reading () as "not this
+            # function" resolved that contradiction in the silent direction: a block the classifier
+            # called an install, with no name to point at, fell through to the continue below and left
+            # the previous body in place. That is 1363's defect one shape over, inside the guard written
+            # to remove it. So an unattributable install refuses too, and says which of the two it is.
+            if _kind and (not _targets or bare in _targets):
+                if _targets:
+                    detail = "%sblock at offset %d (%s) installs %s by %s" % (
+                        prefix, payload.start, payload.tag, bare,
+                        _mechanism or "a form this module cannot name")
+                else:
+                    detail = ("%sblock at offset %d (%s) is an install by %s and I cannot even name "
+                              "the function it installs, so whether it touches %s is unknown" % (
+                                  prefix, payload.start, payload.tag,
+                                  _mechanism or "a form this module cannot name", bare))
+                raise SqlBodyError(
+                    "%s, and it offers no replace pair this module can read, so the body after this "
+                    "file is not known and no later file may be replayed against it" % detail)
             continue
         owner = _function_named_by(block)
         if owner != bare:
@@ -1514,7 +1561,7 @@ def _replay_into(result: "Replay", text: str, bare: str, current: Optional[str],
     return current
 
 
-def replay(text: str, name: str, start: Optional[str] = None) -> Replay:
+def replay(text: str, name: str, start: Optional[str] = None, label: str = "") -> Replay:
     """Replay one file's operations on `name`'s body and report the digest at each stage.
 
     The starting body is either this file's own CREATE FUNCTION for the name, or `start`
@@ -1526,7 +1573,7 @@ def replay(text: str, name: str, start: Optional[str] = None) -> Replay:
     result = Replay(bare)
     if start is not None:
         result.stages.append(Stage(0, "start", "body passed in", md5_of(start), len(start)))
-    _replay_into(result, text, bare, start, label="")
+    _replay_into(result, text, bare, start, label=label)
     if not result.stages:
         raise SqlBodyError("nothing in this file creates, drops or rewrites %s" % bare)
     return result
@@ -1996,6 +2043,16 @@ def _is_execute_install(block: str, code: str) -> bool:
     FUNCTION public.%I() ...', 'f')` installs a body and the name arrives as a format argument.
     Reading only literals that already contain a name missed it and reported the previous body -
     which is the defect, one shape over from the pg_get_functiondef one.
+
+    KNOWN LIMITATION, stated rather than papered over. The test is "the block EXECUTEs, and some
+    literal in it carries the create verb", and that cannot tell an EXECUTEd create statement from
+    a literal that is merely compared against a body's text - one predicate over from the 1246 near
+    miss, where a block names a function to ASSERT a digest and installs nothing. Measured on
+    2026-12-24: 21 blocks in the tree classify as EXECUTE installs, and no block is known to be a
+    false positive, but nothing here proves there is none. Linking a literal to the EXECUTE that
+    runs it needs the statement walk (as _values_span does), not a grep, so narrowing this is its
+    own change. Until then the guard in _replay_into refuses an install it cannot name, which is
+    the safe direction at the cost of refusing a chain a block could not affect.
     """
     if "EXECUTE" not in code.upper():
         return False
@@ -2280,7 +2337,8 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
             print("%s: no installed body for %s" % (args.start, args.function))
             return 1
         start = body.text
-    print(replay(read_text(args.file), args.function, start=start).report())
+    print(replay(read_text(args.file), args.function, start=start,
+                 label=os.path.basename(args.file)).report())
     return 0
 
 

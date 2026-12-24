@@ -22,6 +22,9 @@
 #
 # Usage: tool/merge_pr.sh --pr N [--method merge|squash|rebase] [--carry-from SHA] [--dry-run]
 #
+# Every API call it makes goes through tool/net_call.sh, which announces the call before it blocks
+# and bounds it. MERGE_API_TIMEOUT (default 90) is the bound for each one.
+#
 # Requires GITHUB_TOKEN or TOKEN in the environment, with admin read on the repository: the
 # protection endpoint returns 403 to a token that cannot see it, and that is a refusal here.
 #
@@ -71,7 +74,31 @@ token="${GITHUB_TOKEN:-${TOKEN:-}}"
 export GITHUB_TOKEN="$token"
 
 api="https://api.github.com/repos/$REPO"
-get() { curl -sS -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" "$1"; }
+# EVERY API CALL GOES THROUGH tool/net_call.sh. It prints what it is about to do before it blocks
+# and bounds the call, so a stall leaves evidence and a kill is reported instead of looking like
+# work. The gate's api() has done this since 2026-12-22; the merge path did not, and the 100-second
+# silence that cost a merge slot was one of these calls. A GET writes nothing, so it is declared
+# retry-safe; the merge POST below is not, because a POST that printed nothing may already have
+# been received.
+API_TIMEOUT="${MERGE_API_TIMEOUT:-90}"
+# THE 175 RETRY, which the wrapper's header promises and this caller has to perform: 175 means the
+# child was killed and wrote nothing at all, and the rule is to retry the same call ONCE, at once,
+# before deferring. A second 175 is a finding, not a reason for a third attempt. It is here rather
+# than left to the operator because a GET that wrote nothing has no state to be confused about, and
+# because a reader of the comment above would otherwise assume the retry already happened.
+get() {
+  local out rc
+  out=$(bash tool/net_call.sh --label "api $1" --timeout "$API_TIMEOUT" --retry-safe -- curl -sS -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" "$1")
+  rc=$?
+  if [ "$rc" = 175 ]; then
+    echo "   net: the call wrote nothing before it was killed; retrying it once, as the wrapper's contract says" >&2
+    out=$(bash tool/net_call.sh --label "api $1 (retry after 175)" --timeout "$API_TIMEOUT" --retry-safe -- curl -sS -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" "$1")
+    rc=$?
+    [ "$rc" = 175 ] && echo "   net: the retry also wrote nothing before it was killed; a second 175 is a finding, not a reason for a third attempt" >&2
+  fi
+  printf '%s' "$out"
+  return "$rc"
+}
 
 # Everything below is read from origin/$BRANCH, not from this working tree. A hold committed on
 # the branch an hour ago is invisible to a clone that is behind, and a gate run from a stale
@@ -106,7 +133,7 @@ fi
 # because merge_gate.sh reads it from its own directory: a fresh script beside a stale registry
 # decides who may approve by a list the branch does not have, and a lane removed from the branch
 # would still be honoured here. That is the accept direction, which is the one that costs.
-for part in tool/check_required_contexts.py tool/required_contexts_baseline.txt tool/merge_gate.sh tool/lanes.txt; do
+for part in tool/check_required_contexts.py tool/required_contexts_baseline.txt tool/merge_gate.sh tool/net_call.sh tool/lanes.txt; do
   [ -f "$part" ] || {
     echo "REFUSED: $part is missing from this working tree, so the merge cannot be checked. Nothing merged." >&2
     exit 1
@@ -190,12 +217,45 @@ if git cat-file -e "origin/$BRANCH:tool/MERGE_HOLD" 2>/dev/null; then
   exit 1
 fi
 echo "== 3. merge #$PR ($METHOD), pinned to $head"
-out=$(curl -sS -w '\n%{http_code}' -X PUT -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" \
+out=$(bash tool/net_call.sh --label "merge POST #$PR" --timeout "$API_TIMEOUT" -- curl -sS -w '\n%{http_code}' -X PUT -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" \
   "$api/pulls/$PR/merge" \
   -d "$(python3 -c 'import json,sys; print(json.dumps({"sha": sys.argv[1], "merge_method": sys.argv[2]}))' "$head" "$METHOD")")
+post_rc=$?
+# 174 means the wrapper killed the POST at its limit and will not claim it was retry-safe: the
+# request may have been received. A partial body here would read as "the endpoint refused", which
+# is a different and much more comfortable story than "unknown", so it is refused by name.
+if [ "$post_rc" = 174 ]; then
+  echo "UNKNOWN: the merge POST was killed at its ${API_TIMEOUT}s limit, so whether it landed is not known." >&2
+  echo "Read #$PR and origin/$BRANCH before repeating it, and do not re-run this script blind." >&2
+  exit 3
+fi
 body="${out%$'\n'*}"; code="${out##*$'\n'}"
 echo "   HTTP $code $body"
-[ "$code" = 200 ] || { echo "REFUSED: the merge endpoint did not accept the merge. Nothing to verify." >&2; exit 3; }
+if [ "$code" != 200 ]; then
+  # Name the state, not only the status code. A 405 from this endpoint is "the head is behind the
+  # base", and a 405 that says only "not accepted" sends a reader to the gate, the verdicts and the
+  # checks when the answer is one merge-up away. mergeStateStatus is the field that distinguishes
+  # the cases the status code collapses: BEHIND is a stale head, BLOCKED is a required context that
+  # is red or missing, DIRTY is a conflict, DRAFT is a draft. A could-not-read is said out loud
+  # rather than printed as a state, because "unknown" and "behind" send a reader two different ways.
+  state=$(get "$api/pulls/$PR" 2>/dev/null | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+print(d.get("mergeStateStatus") or "")' 2>/dev/null) || state=""
+  case "$state" in
+    BEHIND) meaning="the head is behind the base branch: merge the base in, or rebase, then gate the new head" ;;
+    BLOCKED) meaning="a required context is red or missing at this head" ;;
+    DIRTY) meaning="the head conflicts with the base branch" ;;
+    DRAFT) meaning="the pull request is a draft" ;;
+    UNSTABLE) meaning="a non-required context is red or still running" ;;
+    CLEAN|HAS_HOOKS) meaning="nothing in the state explains the refusal; read the response body above" ;;
+    UNKNOWN) meaning="GitHub has not finished computing the state, so this refusal is not yet attributable to the head" ;;
+    "") meaning="could not be read from the API, so this run cannot say why" ;;
+    *) meaning="unrecognised state" ;;
+  esac
+  echo "   mergeStateStatus: ${state:-unreadable} - $meaning"
+  echo "REFUSED: the merge endpoint did not accept the merge. Nothing to verify." >&2
+  exit 3
+fi
 
 echo "== 4. read it back"
 merged=$(get "$api/pulls/$PR" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("merged"))')

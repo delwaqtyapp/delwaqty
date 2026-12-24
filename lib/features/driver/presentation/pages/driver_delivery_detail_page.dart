@@ -462,6 +462,32 @@ class _DriverDeliveryDetailPageState
               final fare = order.fare;
               final canCancel = driverCanCancelDelivery(status);
               final customerPhone = _resolveCustomerPhone(order);
+              final contactPhone = customerPhone ?? '';
+              final contactActionFontSize = _contactActionFontSize(context);
+              final stackContactActions =
+                  MediaQuery.textScalerOf(context)
+                          .scale(contactActionFontSize) /
+                      contactActionFontSize >=
+                  1.5;
+              final callCustomerButton = OutlinedButton.icon(
+                onPressed: () => _callPhone(contactPhone),
+                icon: const Icon(Icons.call_rounded, size: 18),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(l10n.callCustomer),
+                ),
+              );
+              final whatsappCustomerButton = OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.successLight,
+                ),
+                onPressed: () => _openWhatsApp(contactPhone),
+                icon: const Icon(Icons.chat_rounded, size: 18),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(l10n.whatsappCustomer),
+                ),
+              );
               final pickupLatLng = LatLng(
                 order.pickupLatitude,
                 order.pickupLongitude,
@@ -556,34 +582,24 @@ class _DriverDeliveryDetailPageState
                   ),
                   if (customerPhone != null && customerPhone.isNotEmpty) ...[
                     const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _callPhone(customerPhone),
-                            icon: const Icon(Icons.call_rounded, size: 18),
-                            label: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(l10n.callCustomer),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.successLight,
-                            ),
-                            onPressed: () => _openWhatsApp(customerPhone),
-                            icon: const Icon(Icons.chat_rounded, size: 18),
-                            label: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(l10n.whatsappCustomer),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    if (stackContactActions) ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: callCustomerButton,
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: whatsappCustomerButton,
+                      ),
+                    ] else
+                      Row(
+                        children: [
+                          Expanded(child: callCustomerButton),
+                          const SizedBox(width: 10),
+                          Expanded(child: whatsappCustomerButton),
+                        ],
+                      ),
                   ],
                   const SizedBox(height: 16),
                   // Order Details Card
@@ -782,4 +798,25 @@ class _DriverDeliveryDetailPageState
       },
     );
   }
+}
+
+/// The font size the contact-action buttons actually draw their labels at.
+///
+/// A breakpoint about a button label has to ask the [TextScaler] about that
+/// label's size. A scaler is not required to be linear, so `scale(1.0)` - or
+/// any other size the row does not use - can report a factor the label never
+/// sees; asking about the wrong size is what let the row be chosen while the
+/// labels were drawn at 1.5x and ran out of the viewport (#2151).
+///
+/// The size is read from the OutlinedButton theme, which is where both contact
+/// buttons get their text style: the WhatsApp button's local style only
+/// overrides the foreground colour. Reading the style rather than a font-size
+/// constant means this follows the theme if the button text style changes.
+double _contactActionFontSize(BuildContext context) {
+  final theme = Theme.of(context);
+  return theme.outlinedButtonTheme.style?.textStyle
+          ?.resolve(<WidgetState>{})
+          ?.fontSize ??
+      theme.textTheme.labelLarge?.fontSize ??
+      14;
 }

@@ -55,6 +55,10 @@ namespace Delwaqty.Pos.Core.Tests
             var s = new SaleBuilder();
             s.AddLine(new SaleLine { Name = "زيت", Qty = 1, UnitPrice = 100 });
             s.AddPayment("cash", 40);
+            // Debt exists only where the cashier declared it (8 Dec ruling): the 60 is entered
+            // as آجل rather than arising from the customer being set. What this test pins - the
+            // receipt naming the customer and the deferred remainder - is unchanged.
+            s.AddPayment("deferred", 60);
             s.CustomerId = Guid.NewGuid().ToString();
             var ctx = Ctx();
             ctx.CustomerName = "الحاج محمود";

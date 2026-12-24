@@ -15,11 +15,12 @@
 # neither of them the producing lane. It does not mean two different lanes signed, and it must not
 # be read as one until a lane's identity is verifiable independently of the text it writes.
 #
-# THE CHECK NAMED "merge gate" IS THE JOB, NOT THE VERDICT. The verdict is `verdict-lanes`, written
-# by this script through the API. The workflow's own job is named "merge gate", and its conclusion
-# says that the job finished, not that the head passed: a green "merge gate" on an unsigned head
-# means the gate ran and found nothing to judge. The workflow header says this; nothing in a check
-# list does, and a reader of a check list believes the check's name.
+# THE CHECK NAMED "gate script" IS THE JOB, NOT THE VERDICT. The verdict is `verdict-lanes`, written
+# by this script through the API. The workflow's jobs are named "gate script" and "gate script
+# (dispatch)", and their conclusion says that the job finished, not that the head passed: a green
+# "gate script" on an unsigned head means the gate ran and found nothing to judge. The workflow
+# header says this; nothing in a check list does, and a reader of a check list believes the check's
+# name.
 #
 # THE GATE JUDGES AT THE MOMENT IT RUNS. It reads the required contexts once, and nothing re-runs it
 # when one of them changes afterwards: the workflow triggers on pull_request, issue_comment and
@@ -94,7 +95,17 @@ for _arg in "$@"; do
   esac
 done
 unset _arg
-if [ -n "${MUTANT:-}" ] && [ "${MUTANT}" != "none" ]; then
+# The one exception, and it takes BOTH: the name on the command line and the same name in
+# INSTINCT_MUTANT. The mutant that proves this refusal can fire has to reach the child that asserts
+# it, and mutate() runs children with `env -u MUTANT`, so the name travels in INSTINCT_MUTANT as
+# well as the flag. The environment alone must never open this: a shell that merely carried the
+# variable, plus any MUTANT, would run the whole suite with every rule rewritten and this refusal
+# silent - the defect this guard exists to catch, wearing the guard's own name.
+mutant_bypass=0
+if [ "$MUTANT_FLAG_SET" = 1 ] && [ "${MUTANT_FLAG}" = "no_inherited_mutant_guard" ] && [ "${INSTINCT_MUTANT:-none}" = "no_inherited_mutant_guard" ]; then
+  mutant_bypass=1
+fi
+if [ "$mutant_bypass" = 0 ] && [ -n "${MUTANT:-}" ] && [ "${MUTANT}" != "none" ]; then
   echo "REFUSED: MUTANT is set in the environment (MUTANT=${MUTANT}). A mutant is chosen on the command line (--mutant=<name>), never inherited: an inherited one rewrites every case in the suite, so a run in that state cannot be read as a self-test or as a gate result. Unset it and pass --mutant." >&2
   exit 2
 fi
@@ -105,7 +116,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -147,6 +158,13 @@ SELF_WRITTEN_CONTEXTS=("verdict-lanes")
 # case is tracked as issue #1770: make harness-suites.yml report on every pull request and conclude
 # success when not applicable, after which it can go into the baseline and into protection like the
 # rest and this exception, its branch, and the path predicate that copies that workflow all go.
+# READING A RUN IN THE CHECKS API, because a person reading it and this gate see different things
+# there. A required context that shows as pending with zero jobs may be a run its successor
+# cancelled: the concurrency group is cancel-in-progress, so a push supersedes the run queued for the
+# previous head and the cancelled run keeps a record with no jobs in it, which is indistinguishable
+# in the checks API from a workflow that never started. This gate's CONTEXTS line names the case - it
+# prints how many runs it read, what each concluded, and when a run was superseded - so before
+# reporting a broken workflow, run this script at the head and read that line.
 EXTRA_REQUIRED_CONTEXTS=("Harness suites")
 BASELINE_CONTEXTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/required_contexts_baseline.txt"
 
@@ -648,6 +666,20 @@ gate() {
     # never judges it, and no run count here can decide it. The incident this change closes is the
     # Analyze & Format one above.
     runs=$(jq -c --arg n "$ctx" '[.[]|select(.name==$n or (.name|startswith($n+" ")))]' "$dir/checks.json")
+    # A cancelled run is history once a later run of the same context exists at this head. Our own
+    # concurrency group is cancel-in-progress, so every re-trigger cancels the previous run of that
+    # context and GitHub keeps the cancelled run stored against the head. Read as the head's result,
+    # the act of re-running a check would make the head unmergeable: the gate punishing the thing it
+    # asks lanes to do. Measured shape: a verdict comment cancelled its pull_request run 7s in
+    # (2026-12-10, run 48474726832). The latest run for a context at a head is that context's result;
+    # an older cancelled one is not. A cancelled run that IS the latest is still read and still
+    # refuses - nothing green came after it.
+    if [ "$MUTANT" != "cancelled_supersede_blind" ]; then
+      runs=$(printf '%s' "$runs" | jq -c '
+        sort_by(.created_at // .completed_at // "") as $s
+        | (($s[-1] // {}).id // "") as $last
+        | [$s[] | select((.conclusion // "") != "cancelled" or ((.id // "")|tostring) == ($last|tostring))]')
+    fi
     if [ "$MUTANT" = "one_run_per_context" ]; then
       # The reader this replaces: one run, the newest completed_at, and no count.
       runs=$(printf '%s' "$runs" | jq -c 'sort_by(.completed_at//"")|last|if .==null then [] else [.] end')
@@ -683,7 +715,30 @@ gate() {
           continue
         fi
       fi
-      echo "PENDING: $ctx (MISSING)"; missing=1
+      # A context with no check run is either absent or not created yet. A queued workflow has no
+      # check runs, so a head whose CI has not been picked up by a runner printed the same MISSING as
+      # a head where nothing fired. The gate still refuses - a queued context is not a green one -
+      # but it names the run it is waiting on and how long it has been waiting, because a lane that
+      # reads MISSING goes looking for a defect in the pull request and there is none.
+      qrun=""; qid=""
+      if [ -f "$dir/runs.json" ] && [ "$MUTANT" != "queued_reads_as_missing" ]; then
+        qline=$(jq -r '[.[]|select(.status=="queued" or .status=="pending" or .status=="waiting")]|sort_by(.created_at)|.[0] // empty | "\(.name)|\(.id)|\(.status)|\(.created_at)"' "$dir/runs.json" 2>/dev/null)
+        if [ -n "$qline" ]; then
+          qname=${qline%%|*}; rest=${qline#*|}; qid=${rest%%|*}; rest=${rest#*|}; qst=${rest%%|*}; qsince=${rest#*|}
+          qage=""
+          if qepoch=$(date -u -d "$qsince" +%s 2>/dev/null); then
+            qmins=$(( ( $(date -u +%s) - qepoch ) / 60 ))
+            [ "$qmins" -ge 0 ] && qage=" for ${qmins}m"
+          fi
+          qrun="$qname run $qid has been $qst since $qsince$qage"
+        fi
+      fi
+      if [ -n "$qrun" ]; then
+        echo "QUEUED: $ctx has no check run yet, and $qrun"
+        echo "PENDING: $ctx (QUEUED)"; missing=1
+      else
+        echo "PENDING: $ctx (MISSING)"; missing=1
+      fi
       continue
     fi
     listing=$(printf '%s' "$runs" | jq -r '[.[]|"\(.id // "no-id")@\(.completed_at // "-") \(.status // "MISSING")|\(.conclusion // "-")"]|join(", ")')
@@ -1117,6 +1172,23 @@ red_for() { awk -v n="$2" '$1=="FAIL" && $2 "" == n "" {f=1} END{exit !f}' <<<"$
 self_test() {
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
+  # --- znet: the suite must make no network call, and this is the only way to know ------------------
+  # Every case that needs an answer from the API shadows api() in a subshell - api() { stub_api "$@"; }
+  # at the detect_reverts cases and api() { carry_stub "$@"; } at the carry one - and that holds exactly
+  # as long as every future case remembers. Nothing checks that they do, so the first case that reaches
+  # live() or rapi() without shadowing makes real API calls, the suite goes flaky, and then it is trusted
+  # anyway. Per-case discipline is not a property anyone can assert, so the network path itself is
+  # replaced here: NET_CALL and curl both point at a shim that writes a marker and exits 99, and the
+  # marker is read at the end of the run. A real call is caught by whatever route it takes - through
+  # api(), through rapi(), or a bare curl a future case adds - and it does not depend on the case.
+  # znet2 fires the shim on purpose below, because a marker that can never appear would pass for safety.
+  local netdir netmark
+  netdir=$(mktemp -d); netmark="$netdir/marker"
+  local NET_CALL_REAL="$NET_CALL" PATH_REAL="$PATH"
+  printf '#!/usr/bin/env bash\nprintf "net_call\\n" >> "%s"\nexit 99\n' "$netmark" > "$netdir/net_call"
+  printf '#!/usr/bin/env bash\nprintf "curl\\n" >> "%s"\nexit 99\n' "$netmark" > "$netdir/curl"
+  chmod +x "$netdir/net_call" "$netdir/curl"
+  NET_CALL="$netdir/net_call"; PATH="$netdir:$PATH"
   local head="1111111111111111111111111111111111111111" other="2222222222222222222222222222222222222222"
   local CH=( "${REQUIRED_CONTEXTS[@]}" )
   printf '%s' "{\"head\":\"$head\",\"files\":[\"supabase/migrations/1256_qr_shortfall_insurance_closed.sql\",\"supabase/rollback/1256_qr_shortfall_insurance_closed_rollback.sql\",\"supabase/tests/1256_qr_shortfall_insurance_closed_test.sql\",\"supabase/migrations/DEPENDENCIES.txt\"]}" > "$tmp/money.json"
@@ -1162,6 +1234,12 @@ self_test() {
   mkruns "$tmp/cr_4.json" Test \
     '{"id":531,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:00:00Z"}' \
     '{"id":532,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:10:00Z"}'
+  mkruns "$tmp/cr_5.json" Test \
+    '{"id":541,"name":"Test","status":"completed","conclusion":"cancelled","app":"github-actions","created_at":"2026-12-20T02:00:00Z","completed_at":"2026-12-20T02:01:00Z"}' \
+    '{"id":542,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","created_at":"2026-12-20T02:10:00Z","completed_at":"2026-12-20T02:11:00Z"}'
+  mkruns "$tmp/cr_6.json" Test \
+    '{"id":551,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","created_at":"2026-12-20T02:00:00Z","completed_at":"2026-12-20T02:01:00Z"}' \
+    '{"id":552,"name":"Test","status":"completed","conclusion":"cancelled","app":"github-actions","created_at":"2026-12-20T02:10:00Z","completed_at":"2026-12-20T02:11:00Z"}'
 
   # id is the comment id the refusal messages name, so a lane can find the verdict it has to re-post.
   cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at, id:$at}'; }
@@ -1264,6 +1342,13 @@ APPROVED BY: security reviewer
   run_case "cr2 the same two runs in the other order are refused too" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_2.json" "PENDING: Test (completed|failure)"
   run_case "cr3 three runs, the newest green and one still in progress" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_3.json" "CONTEXTS: Test (3 run(s) read: 521@2026-12-20T01:50:00Z in_progress|-, 522@2026-12-20T02:00:00Z completed|failure, 523@2026-12-20T02:10:00Z completed|success)"
   run_case "cr4 two green runs of one context still pass" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_4.json" "GATE PASS"
+  # cr5-cr6: the cancelled-supersede rule, both directions. cr5 is the head that was unmergeable
+  # before it: a context whose older run was cancelled by a re-trigger and whose newest run is green.
+  # cr6 is the other half - a cancelled run that is the LATEST for its context is not history,
+  # nothing green came after it, and the head is refused. A fix that only proves cr5 becomes a rule
+  # that a cancelled run is never read, which is the defect in the opposite direction.
+  run_case "cr5 a cancelled run superseded by a green one passes" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_5.json" "GATE PASS"
+  run_case "cr6 a cancelled run that is the latest for its context is refused" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_6.json" "PENDING: Test (completed|cancelled)"
   run_case "n client change naming a money RPC, one lane" 2 "$tmp/client.json" "CI lane" "" "$tmp/a.json" "" "names wallet_topup"
   run_case "o client change with no money RPC, one lane" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "p client change naming a money RPC, both lanes" 0 "$tmp/client.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
@@ -1812,6 +1897,47 @@ PRODUCED BY: |" 2)" \
   # must not be blocked by its absence. One direction without the other is how a conditional control
   # becomes a permanent block, and a case for one direction only is how it becomes nothing.
   run_case "zctx7 a diff that cannot start Harness suites passes without it, and the line says what matched" 0 "$tmp/code.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_noharness.json" "no file in the diff is under supabase/"
+  # zctx7b: the count line is a different promise from the reason. "0 run(s) read" says what the gate
+  # actually looked at; the reason says why looking at nothing was enough. A refactor that keeps the
+  # sentence and drops the count leaves a lane unable to tell "no run of this context exists" from
+  # "the reader never reached it", and zctx7 stays green through that because it asserts the sentence.
+  local z7d z7o
+  z7d=$(mktemp -d); cp "$tmp/code.json" "$z7d/pr.json"; cp "$tmp/b.json" "$z7d/comments.json"; cp "$tmp/checks_noharness.json" "$z7d/checks.json"
+  z7o=$(judge_head "$z7d" "" 2>&1)
+  if grep -qF 'CONTEXTS: Harness suites (0 run(s) read)' <<<"$z7o"; then
+    pass=$((pass+1)); echo "PASS  zctx7b the excused context still reports how many runs were read"
+  else
+    failn=$((failn+1)); echo "FAIL  zctx7b the excused context did not report its run count"
+  fi
+  rm -rf "$z7d"
+
+  # cq1-cq2: a context with no check run at this head. The two states are different facts and used to
+  # print the same line. cq1 is the head that cost a lane a morning: a workflow is queued, nothing is
+  # wrong with the pull request, and the gate says so and names the run. cq2 is the case the fix must
+  # not swallow - no run of that context and no queued workflow, so the context really is absent and
+  # the line still says MISSING. A fixture with runs at the head that are NOT queued is what makes cq2
+  # prove the branch rather than the absence of runs.json.
+  jq -nc '[{id:51047412434,name:"CI/CD",status:"queued",conclusion:null,created_at:"2026-12-22T11:36:09Z",path:".github/workflows/ci.yml"}]' > "$tmp/runs_queued.json"
+  jq -nc '[{id:51047499999,name:"CI/CD",status:"completed",conclusion:"success",created_at:"2026-12-22T11:30:00Z",path:".github/workflows/ci.yml"}]' > "$tmp/runs_done.json"
+  local cqd cqo cqrc
+  cqd=$(mktemp -d)
+  cp "$tmp/money.json" "$cqd/pr.json"; cp "$tmp/b.json" "$cqd/comments.json"; cp "$tmp/checks_short.json" "$cqd/checks.json"; cp "$tmp/runs_queued.json" "$cqd/runs.json"
+  cqo=$(judge_head "$cqd" "" 2>&1); cqrc=$?
+  if [ "$cqrc" = 2 ] && grep -qF "PENDING: $first_ctx (QUEUED)" <<<"$cqo" && grep -qF 'CI/CD run 51047412434' <<<"$cqo"; then
+    pass=$((pass+1)); echo "PASS  cq1 a context with no run while a workflow is queued says QUEUED and names the run"
+  else
+    failn=$((failn+1)); echo "FAIL  cq1 a queued workflow read as exit $cqrc and did not name both the QUEUED state and the run"
+  fi
+  rm -rf "$cqd"
+  cqd=$(mktemp -d)
+  cp "$tmp/money.json" "$cqd/pr.json"; cp "$tmp/b.json" "$cqd/comments.json"; cp "$tmp/checks_short.json" "$cqd/checks.json"; cp "$tmp/runs_done.json" "$cqd/runs.json"
+  cqo=$(judge_head "$cqd" "" 2>&1); cqrc=$?
+  if [ "$cqrc" = 2 ] && grep -qF "PENDING: $first_ctx (MISSING)" <<<"$cqo" && ! grep -qF '(QUEUED)' <<<"$cqo"; then
+    pass=$((pass+1)); echo "PASS  cq2 a context with no run and no queued workflow still says MISSING"
+  else
+    failn=$((failn+1)); echo "FAIL  cq2 an absent context read as exit $cqrc without saying MISSING"
+  fi
+  rm -rf "$cqd"
 
   # Carry. Four refusals and two passes, each fixture breaking exactly one thing so a case that goes
   # green cannot be green for the wrong rule. A carry that is allowed prints the CARRY line, which is
@@ -1867,6 +1993,39 @@ PRODUCED BY: |" 2)" \
     pass=$((pass+1)); echo "PASS  zm2 an empty --mutant= is refused rather than read as none"
   else
     failn=$((failn+1)); echo "FAIL  zm2 an empty --mutant= was accepted as the baseline (exit $zm2rc)"
+  fi
+
+  # zm3: the inherited variable, which had no case at all. zm1 and zm2 cover the mutant NAME - a typo
+  # is refused - and this covers the environment, which is the quieter half: a MUTANT inherited from
+  # the shell rewrites every case in the suite, so a run in that state reads as a clean self-test
+  # while rules it never meant to disable are off. The refusal must name the value, because the
+  # person reading it needs to know which mutant their shell is carrying.
+  # The flag is passed on only when this process is itself under the mutant: the case has to reach
+  # its own child the way the driver reached this one, or the mutant cannot redden it and the case
+  # proves nothing. In a normal run the child gets no flag and the refusal must stand.
+  zm5arg=""; [ "${INSTINCT_MUTANT:-none}" = "no_inherited_mutant_guard" ] && zm5arg="--mutant=no_inherited_mutant_guard"
+  zm5=$(MUTANT=no_security bash "${BASH_SOURCE[0]}" $zm5arg --print-mutant 2>&1); zm5rc=$?
+  if [ "$zm5rc" = 2 ] && grep -qF 'MUTANT is set in the environment' <<<"$zm5" && grep -qF 'no_security' <<<"$zm5"; then
+    pass=$((pass+1)); echo "PASS  zm5 an inherited MUTANT is refused at --print-mutant, naming the value"
+  else
+    failn=$((failn+1)); echo "FAIL  zm5 an inherited MUTANT was not refused at --print-mutant (exit $zm5rc): $(printf '%s' "$zm5" | head -1)"
+  fi
+  # zm6 and zm7: the bypass is one name on two carriers, not a switch. zm6 carries the right flag
+  # with a different INSTINCT_MUTANT; zm7 carries the right INSTINCT_MUTANT with no flag - the shape
+  # that was open before this pair existed, where a shell holding the variable alone silenced the
+  # guard for any mutant at all. Both must be refused, and neither involves the mutant, so neither
+  # goes red under it.
+  zm6=$(INSTINCT_MUTANT=no_carry MUTANT=no_security bash "${BASH_SOURCE[0]}" --mutant=no_inherited_mutant_guard --print-mutant 2>&1); zm6rc=$?
+  if [ "$zm6rc" = 2 ] && grep -qF 'MUTANT is set in the environment (MUTANT=no_security)' <<<"$zm6"; then
+    pass=$((pass+1)); echo "PASS  zm6 the bypass stays shut when INSTINCT_MUTANT names a different mutant"
+  else
+    failn=$((failn+1)); echo "FAIL  zm6 a different INSTINCT_MUTANT opened the bypass (exit $zm6rc): $(printf '%s' "$zm6" | head -1)"
+  fi
+  zm7=$(INSTINCT_MUTANT=no_inherited_mutant_guard MUTANT=no_security bash "${BASH_SOURCE[0]}" --print-mutant 2>&1); zm7rc=$?
+  if [ "$zm7rc" = 2 ] && grep -qF 'MUTANT is set in the environment (MUTANT=no_security)' <<<"$zm7"; then
+    pass=$((pass+1)); echo "PASS  zm7 the bypass stays shut for an inherited INSTINCT_MUTANT with no flag on the command line"
+  else
+    failn=$((failn+1)); echo "FAIL  zm7 an inherited INSTINCT_MUTANT alone opened the bypass (exit $zm7rc): $(printf '%s' "$zm7" | head -1)"
   fi
   # zm3-zm4: the other half of the mutant wiring. An inherited MUTANT is refused before any case
   # runs, and the flag the driver passes reaches the rule. Both behaviours were live and correct
@@ -1944,6 +2103,34 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
+  # zc10: merge-gate must NOT cancel its own superseded runs. A cancelled run leaves a cancelled
+  # check suite, and a verdict published later joins that suite instead of a live one; GitHub does
+  # not count a check inside a cancelled suite when it evaluates a required context. Measured
+  # 2026-12-22 at c253af49 (#2089): merge-gate run cancelled 12:52:43, verdict-lanes POSTed at
+  # 13:16:48 into that suite, merge refused three times with "Required status check verdict-lanes is
+  # expected" while the check was green at the right head. At 64f7bbe8 (#2088) the same POST landed
+  # in a suite that concluded success, and that pull request merged first time. ci.yml keeps
+  # cancelling on purpose: its runs are the expensive ones and its contexts were green in a
+  # successful suite at both heads examined. The asymmetry is the rule, not an oversight.
+  zc10=$(awk '/^concurrency:/{f=1} f{print} /^jobs:/{exit}' "$wf")
+  # Anchored to the LINE SHAPE, not to the string. A bare grep for `cancel-in-progress: false` is
+  # satisfied by any comment that quotes it, and this block now carries prose about exactly that
+  # literal - measured: strip the real configuration lines out of the block and the bare greps still
+  # found both strings in the commentary. `-x` matches a whole line and the leading two spaces
+  # exclude a `#` comment, so the assertion can only be met by the configuration itself. The group
+  # line is anchored the same way, at the start of the line and ending in the event-name expression.
+  if printf '%s' "$zc10" | grep -qxE '  cancel-in-progress: false' && printf '%s' "$zc10" | grep -qE '^  group: merge-gate-.*\{\{ github\.event_name \}\}$'; then
+    pass=$((pass+1)); echo "PASS  zc10 merge-gate does not cancel its own superseded runs, so a verdict keeps a live suite to land in"
+  else
+    failn=$((failn+1)); echo "FAIL  zc10 merge-gate cancels its own runs, which leaves the verdict a cancelled suite to attach to (block: '$(printf '%s' "$zc10" | tr '\n' ' ')')"
+  # zc8 used to live here: it asserted `cancel-in-progress: true` with the event name in the
+  # group, from the 2026-12-10 measurement of run 48474726832, where a verdict comment cancelled
+  # the in-flight pull_request run 7s in. That measurement's actual failure - a comment run
+  # cancelling a push run - is closed by the event name being in the group, which is still there.
+  # What it did not foresee is 2026-12-22 at c253af49: a cancelled suite that a verdict later
+  # joins leaves a required context that never resolves. zc10 below pins the policy that
+  # supersedes it. Do not re-add a `true` assertion here without re-reading both.
+  fi
   # zpub1: the summary and the exit code must come from ONE gate run. The old code called
   # judge_head twice, so the two halves could describe different runs and each run paid the API cost
   # twice. The counter is a file the stub appends to, not a text comparison: asserting that the text
@@ -1962,6 +2149,26 @@ PRODUCED BY: |" 2)" \
     failn=$((failn+1)); echo "FAIL  zpub1 judge_head ran $pn time(s) with status $prc; the summary must come from the run that set the status"
   fi
   rm -rf "$pubdir"
+  # znet1 and znet2. The marker is read BEFORE znet2 fires the shim, or the control's own write would
+  # answer for the suite. The count is printed with the routes that wrote it, so a run that did reach the
+  # network says which way it went rather than only that something happened.
+  local netcalls netrc
+  netcalls=$(sort "$netmark" 2>/dev/null | uniq -c | tr -s ' ' | tr '\n' ' ')
+  : > "$netmark"
+  netrc=0
+  "$netdir/net_call" >/dev/null 2>&1 || netrc=$?
+  if [ "$netrc" = 99 ] && [ -s "$netmark" ]; then
+    pass=$((pass+1)); echo "PASS  znet2 the network shim fires when it is called, so znet1 cannot pass by being inert"
+  else
+    failn=$((failn+1)); echo "FAIL  znet2 the network shim did not fire (exit $netrc), so a silent marker proves nothing about znet1"
+  fi
+  NET_CALL="$NET_CALL_REAL"; PATH="$PATH_REAL"
+  rm -rf "$netdir"
+  if [ -z "$netcalls" ]; then
+    pass=$((pass+1)); echo "PASS  znet1 no case reached the network: NET_CALL and curl were shims for the whole run and neither was called"
+  else
+    failn=$((failn+1)); echo "FAIL  znet1 the self-test reached the network ($netcalls): a case is not stubbing api(), and a suite that makes live calls is one that gets read as green when it is only flaky"
+  fi
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -2019,7 +2226,7 @@ mutations() {
     # either way, and the rest are fixtures - but a case that spawns the gate expecting a mutant to
     # apply will get a clean child and pass for the wrong reason. If such a case is ever written, it
     # passes --mutant itself rather than relying on the environment.
-    out=$(env -u MUTANT "$0" --self-test --mutant="$m" 2>&1)
+    out=$(env -u MUTANT INSTINCT_MUTANT="$m" "$0" --self-test --mutant="$m" 2>&1)
     reds=$(printf '%s\n' "$out" | grep -c '^FAIL')
     # The red set as NAMES, from the child's own "FAIL  <name> <description>" lines. The count is kept
     # because a reader asks "how many" first, but every test below is on the names: a count can only
@@ -2059,6 +2266,9 @@ mutations() {
   mutate no_security h i l
   mutate no_carry carry1 carry2 carry3 carry4 carry5 carry6 carry7
   mutate carry_ancestor_always ce3 ce4 ce5
+  mutate no_inherited_mutant_guard zm5
+  mutate cancelled_supersede_blind cr5
+  mutate queued_reads_as_missing cq1
   mutate no_lane_registry z4 zpg4
   mutate naive_lane_registry zal2 zal4 zdb
   mutate no_sticky_hold d g t v w zal6 zpb zpe zpf zpf2
@@ -2128,7 +2338,7 @@ mutations() {
   mutate hold_raw_reader zpf2 zpf3
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
-  mutate no_harness_required zctx2 zctx6 zctx7
+  mutate no_harness_required zctx2 zctx6 zctx7 zctx7b
   mutate harness_always_required zctx7
   mutate baseline_ignored zctx2
   mutate baseline_missing_ok zctx4
@@ -2562,8 +2772,20 @@ live() {
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), up:((.updated_at // .created_at)|fromdateiso8601), id:(.id // 0)} ]' \
     > "$dir/comments.json"
 
+  # created_at is carried because "which run of this context is the latest" is a question the reader
+  # asks: a cancelled run is history once a later run of the same context exists at this head, and
+  # completed_at alone cannot order a cancelled run against the one that replaced it (a cancelled run
+  # has a completed_at, but a run that never started has none).
+  # The runs at this head, not the check runs: a workflow that is queued has no check runs yet -
+  # GitHub creates them when a job starts - so check-runs alone cannot tell "queued" from "never
+  # fired". Measured 2026-12-22 on #2076: CI/CD run 51047412434 was created at 11:36:09Z beside nine
+  # guard runs, sat queued with zero jobs for 9m49s, and the head read as nine green workflows with
+  # no CI at all. That is a head a lane cannot tell from a broken one.
+  api "$api/actions/runs?head_sha=$head&per_page=100" |
+    jq '[.workflow_runs[] | {id, name, status, conclusion, created_at, path}]' > "$dir/runs.json" || : > "$dir/runs.json"
+
   api "$api/commits/$head/check-runs?per_page=100" |
-    jq '[.check_runs[] | {id, name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
+    jq '[.check_runs[] | {id, name, status, conclusion, completed_at, created_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
 
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 

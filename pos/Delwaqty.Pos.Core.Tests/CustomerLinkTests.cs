@@ -31,8 +31,11 @@ namespace Delwaqty.Pos.Core.Tests
             sale.AddLine(new SaleLine { Name = "كونتافيفير", Qty = 2, UnitPrice = 33 });
             sale.AddPayment("cash", 16);
             sale.Close(); // must NOT throw anymore: CustomerId is set
-            Assert.Equal(50m, sale.DeferredAmount);
-            Assert.Contains(sale.Payments, p => p.Method == "deferred" && p.Amount == 50m);
+            // A customer is not a payment method (8 Dec ruling): the uncovered 50 is cash, and
+            // the sale still carries the new customer's id, which is what this test is for.
+            Assert.Equal(0m, sale.DeferredAmount);
+            Assert.Empty(sale.Payments.Where(p => p.Method == "deferred"));
+            Assert.Contains(sale.Payments, p => p.Method == "cash" && p.Amount == 50m);
 
             var saleOp = OutboxPayloads.Sale(sale);
             using (var doc = System.Text.Json.JsonDocument.Parse(saleOp.PayloadJson))

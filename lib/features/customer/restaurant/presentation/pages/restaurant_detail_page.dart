@@ -26,6 +26,7 @@ import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/shared/widgets/section_header.dart';
+import 'package:delwaqty/shared/widgets/adaptive_tile_wrap.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/skeleton_loader.dart';
@@ -399,8 +400,15 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
     ThemeData theme,
     Merchant merchant,
   ) {
+    final titleFontSize = AppTextStyles.headlineSmall.fontSize!;
+    final titleScale =
+        MediaQuery.textScalerOf(context).scale(titleFontSize) / titleFontSize;
+    final expandedHeight = titleScale <= 2.0
+        ? 240.0
+        : 240.0 + (titleScale - 2.0) * 80.0;
+
     return SliverAppBar(
-      expandedHeight: 240,
+      expandedHeight: expandedHeight,
       pinned: true,
       leading: _heroGlassButton(
         theme,
@@ -500,6 +508,8 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                         color: theme.colorScheme.onPrimary,
                         fontWeight: FontWeight.bold,
                       ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     if (merchant.isVerified) ...[
                       const SizedBox(height: AppSpacing.d4),
@@ -541,16 +551,22 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            RatingStars(
-              rating: merchant.rating,
-              showCount: true,
-              count: merchant.ratingCount,
-            ),
-            const Spacer(),
-            OpenStatusBadge(manualOpen: merchant.isOpenNow, hours: hours),
-          ],
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.d8,
+            runSpacing: AppSpacing.d8,
+            children: [
+              RatingStars(
+                rating: merchant.rating,
+                showCount: true,
+                count: merchant.ratingCount,
+              ),
+              OpenStatusBadge(manualOpen: merchant.isOpenNow, hours: hours),
+            ],
+          ),
         ),
         if (merchant.description != null &&
             merchant.description!.isNotEmpty) ...[
@@ -602,6 +618,7 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
           title: l10n.branches,
           actionLabel: l10n.viewAll,
           onAction: () => _showBranchSelector(context, branches),
+          wrapIfNeeded: true,
         ),
         const SizedBox(height: AppSpacing.d8),
         GestureDetector(
@@ -705,6 +722,85 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
         '/restaurant/${widget.merchantId}/gallery',
       ),
     ];
+    Widget buildAction(IconData icon, String label, String route) {
+      final onTap = () => context.push(route);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            button: true,
+            label: label,
+            onTap: onTap,
+            child: GestureDetector(
+              onTap: onTap,
+              child: Container(
+                width: 52,
+                height: 52,
+                decoration: _glassRowDecoration(theme).copyWith(
+                  borderRadius: BorderRadius.circular(
+                    AppSpacing.radiusServiceCard,
+                  ),
+                ),
+                child: Icon(
+                  icon,
+                  color: AppColors.brandPurple,
+                  size: AppSpacing.d24,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.d8),
+          ExcludeSemantics(
+            child: Text(
+              label,
+              style: AppTextStyles.labelSmall.copyWith(
+                color: theme.colorScheme.onSurface,
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      );
+    }
+
+    Widget buildSingleLastAction(IconData icon, String label, String route) {
+      final onTap = () => context.push(route);
+      return Semantics(
+        button: true,
+        label: label,
+        onTap: onTap,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppSpacing.d12),
+            decoration: _glassRowDecoration(theme).copyWith(
+              borderRadius: BorderRadius.circular(AppSpacing.radiusServiceCard),
+            ),
+            child: Row(
+              children: [
+                Icon(icon, color: AppColors.brandPurple, size: AppSpacing.d24),
+                const SizedBox(width: AppSpacing.d12),
+                Expanded(
+                  child: ExcludeSemantics(
+                    child: Text(
+                      label,
+                      style: AppTextStyles.labelSmall.copyWith(
+                        color: theme.colorScheme.onSurface,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -717,42 +813,21 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
           ),
         ),
         const SizedBox(height: AppSpacing.d12),
-        Row(
+        // This row is 320dp at 360dp screen width. With 8dp gaps, the
+        // per-column widths are 57.6dp for 5, 101.3dp for 3 and 156dp for 2.
+        // A 45dp minimum gives 5/3/2 columns at 1x/2x/3x with margin on each.
+        AdaptiveTileWrap(
+          key: const ValueKey('restaurant-quick-actions-layout'),
+          maxColumns: actions.length,
+          minTileWidth: 45,
+          gap: AppSpacing.d8,
+          singleItemLastRowBuilder: (context) {
+            final (icon, label, route) = actions.last;
+            return buildSingleLastAction(icon, label, route);
+          },
           children: actions.map((action) {
             final (icon, label, route) = action;
-            return Expanded(
-              child: GestureDetector(
-                onTap: () => context.push(route),
-                child: Column(
-                  children: [
-                    Container(
-                      width: 52,
-                      height: 52,
-                      decoration: _glassRowDecoration(theme).copyWith(
-                        borderRadius: BorderRadius.circular(
-                          AppSpacing.radiusServiceCard,
-                        ),
-                      ),
-                      child: Icon(
-                        icon,
-                        color: AppColors.brandPurple,
-                        size: AppSpacing.d24,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.d8),
-                    Text(
-                      label,
-                      style: AppTextStyles.labelSmall.copyWith(
-                        color: theme.colorScheme.onSurface,
-                      ),
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-            );
+            return buildAction(icon, label, route);
           }).toList(),
         ),
       ],

@@ -372,6 +372,36 @@ def section2_findings(rows2, row_lines, facts, ref_numbers, claims=None, fetched
     return findings, retired, unverifiable
 
 
+COLLISION_TOTAL = re.compile(r'\*\*(\d+) collisions\*\*,\s*in three\s+parts\s*-\s*(.*?)\n\s*\n', re.S)
+
+
+def collision_total(text):
+    """(total, [(label, stated, names)], section 5 text) from the one printed collision total.
+
+    The total is printed once so that a reader does not have to add three sections, and nothing compared
+    it with the sections it summarises: 15 was printed where the rows made 18, and a person reading
+    carefully found it - the mechanism that fails when the person is busy. This reads what the sentence
+    says so compare() can derive the same figures from the lists it names and from the entries below.
+    """
+    i = text.find('## 5.')
+    if i < 0:
+        raise Refused('section 5 is gone, so the collision total cannot be checked')
+    j = text.find('## 6.', i)
+    sec5 = text[i:j if j > 0 else len(text)]
+    m = COLLISION_TOTAL.search(sec5)
+    if not m:
+        raise Refused('the printed collision total is gone, so this check cannot answer')
+    total = int(m.group(1))
+    tail = re.sub(r'\s+', ' ', m.group(2))
+    parts = []
+    for part in re.finditer(r'\*\*(\d+)\*\*\s*([^(*]*?)\(([^)]*)\)', tail):
+        names = re.findall(r'\b(\d{3,4}[a-z]?)\b', part.group(3))
+        parts.append((part.group(2).strip()[:44], int(part.group(1)), names))
+    if len(parts) != 3:
+        raise Refused('the collision total no longer names three parts, so this check cannot answer')
+    return total, parts, sec5
+
+
 def compare(text, stated, facts):
     """Every comparison, with the command that derives it. Returns (checks, findings)."""
     checks, findings = [], []
@@ -403,6 +433,25 @@ def compare(text, stated, facts):
     if on_master:
         findings.append('section 2 lists %s, which IS on the tree - those rows belong in section 1'
                         % on_master)
+
+    # THE TOTAL AGAINST ITS OWN PARTS AND ITS OWN ROWS. Three comparisons, all derivable from the document:
+    # each part's bold figure against the numbers named in its own list, the total against the sum of the
+    # three, and every collision entry below against the numbers the total counted.
+    coll_total, coll_parts, sec5 = collision_total(text)
+    for label, stated_part, names in coll_parts:
+        check('COLLISION_PART: %s' % label, stated_part, len(names),
+              "the numbers named in that part's own list")
+    check('COLLISION_TOTAL: the printed total', coll_total,
+          sum(p for _, p, _ in coll_parts), 'the sum of the three parts it names')
+    named = [n for _, _, names in coll_parts for n in names]
+    if len(named) != len(set(named)):
+        findings.append('COLLISION_TOTAL: %s is counted in more than one part'
+                        % sorted({n for n in named if named.count(n) > 1}))
+    entries = re.findall(r'^(?:- )?\*\*(\d+[a-z]?)\*\*', sec5, re.M)
+    uncounted = sorted({n for n in entries} - set(named))
+    if uncounted:
+        findings.append('COLLISION_TOTAL: section 5 lists %s as a collision and the printed total does '
+                        'not count them' % uncounted)
     check('section 9 heading vs its rows', stated['sec9'], len(rows9), 'rows in section 9')
     check('THE LINE: migrations above the high-water',
           stated['above_n'], len(stated['above_list']), 'the numbers listed in that sentence')
@@ -795,6 +844,15 @@ stated under THE LINE.
 and **7 - 2 = 5 = 7 - 2** identity, and it holds **10** `.sql` files. **8** of them carry a number at or below 1406 across **8**
 distinct numbers, and it is **7 files over 7 distinct numbers**, and the object-presence scan read **7** files.
 
+## 5. Collisions, resolved by main's rule of 2026-12-19 21:39
+
+The total, printed once so that a reader does not have to add three sections: **2 collisions**, in three
+parts - **1** resolved by the rule in this section (1500), **1** that master already holds under a different
+name in 5b (1600), and **0** in 5c (none).
+
+**1500** - HOLDS: `1500_a.sql` on `lane/x`.
+- **1600** - master `1600_b.sql`; another file on `lane/y`.
+
 ## 9. RETIRED ROWS - asserted, then withdrawn (1)
 
 | # | file |
@@ -929,11 +987,30 @@ distinct numbers, and it is **7 files over 7 distinct numbers**, and the object-
     if not any('SECTION2_ROW_SHAPE' in f for f in got):
         failures.append('a section 2 row that does not carry four columns should be a finding, got %s' % (got,))
 
+    # THE COLLISION TOTAL against its parts and its rows. The total is printed so a reader does not have to
+    # add three sections, and nothing compared it with them: 15 stood where the rows made 18.
+    bad_total = good.replace('**2 collisions**, in three', '**3 collisions**, in three')
+    _, findings = compare(bad_total, parse_counts(bad_total), facts)
+    if not any('COLLISION_TOTAL' in f for f in findings):
+        failures.append('a total that disagrees with its three parts should be a finding, got: %s' % findings)
+
+    bad_part = good.replace('**1** resolved by the rule in this section (1500)',
+                            '**2** resolved by the rule in this section (1500)')
+    _, findings = compare(bad_part, parse_counts(bad_part), facts)
+    if not any('COLLISION_PART' in f for f in findings):
+        failures.append('a part count that disagrees with its own list should be a finding, got: %s' % findings)
+
+    extra_entry = good.replace('- **1600** - master `1600_b.sql`; another file on `lane/y`.',
+                               '- **1600** - master `1600_b.sql`; another file on `lane/y`.\n- **1700** - a collision nobody counted.')
+    _, findings = compare(extra_entry, parse_counts(extra_entry), facts)
+    if not any('COLLISION_TOTAL' in f for f in findings):
+        failures.append('a collision entry the total does not count should be a finding, got: %s' % findings)
+
     if failures:
         for f in failures:
             sys.stderr.write('check_ledger --self-test: %s\n' % f)
         return 1
-    print('check_ledger --self-test: 17 cases, all as expected')
+    print('check_ledger --self-test: 20 cases, all as expected')
     return 0
 
 

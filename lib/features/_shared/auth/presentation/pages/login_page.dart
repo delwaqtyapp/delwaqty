@@ -951,8 +951,11 @@ class _BiometricIconButton extends StatelessWidget {
               end: Alignment.bottomLeft,
               colors: [AppColors.brandViolet, AppColors.brandPurpleDeep],
             ),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.35),
+            border: Border(
+              top: BorderSide(color: Color(0x59FFFFFF)),
+              right: BorderSide(color: Color(0x59FFFFFF)),
+              bottom: BorderSide(color: Color(0x59FFFFFF)),
+              left: BorderSide(color: Color(0x59FFFFFF)),
             ),
           ),
           child: const Icon(

@@ -3,6 +3,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
 import 'package:file_picker/file_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/material.dart';
+import 'package:delwaqty/features/driver/presentation/widgets/captain_signed_out_gate.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -101,7 +102,7 @@ class DocumentManagementPage extends ConsumerWidget {
               style: TextStyle(color: tone.title),
             ),
           ),
-          body: Center(child: Text(l10n.pleaseLogIn)),
+          body: CaptainSignedOutGate(l10n: l10n),
         ),
       );
     }

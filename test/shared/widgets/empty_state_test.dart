@@ -33,6 +33,34 @@ void main() {
       expect(find.byIcon(Icons.receipt_long), findsNothing);
     });
 
+    testWidgets('no-art state uses the icon-disc size', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: AppEmptyState(
+              title: 'No expenses',
+              message: 'Start tracking your spending',
+              icon: Icons.receipt_long,
+            ),
+          ),
+        ),
+      );
+
+      final icon = find.byIcon(Icons.receipt_long);
+      final disc = find.ancestor(
+        of: icon,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Container &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration! as BoxDecoration).shape == BoxShape.circle,
+        ),
+      );
+      expect(disc, findsOneWidget);
+      expect(tester.getSize(disc), const Size(64, 64));
+      expect(tester.widget<Icon>(icon).size, 32);
+    });
+
     testWidgets('displays title and message', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(

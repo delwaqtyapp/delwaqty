@@ -26,6 +26,7 @@ import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/shared/widgets/section_header.dart';
+import 'package:delwaqty/shared/widgets/adaptive_tile_wrap.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/skeleton_loader.dart';
@@ -399,8 +400,15 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
     ThemeData theme,
     Merchant merchant,
   ) {
+    final titleFontSize = AppTextStyles.headlineSmall.fontSize!;
+    final titleScale =
+        MediaQuery.textScalerOf(context).scale(titleFontSize) / titleFontSize;
+    final expandedHeight = titleScale <= 2.0
+        ? 240.0
+        : 240.0 + (titleScale - 2.0) * 80.0;
+
     return SliverAppBar(
-      expandedHeight: 240,
+      expandedHeight: expandedHeight,
       pinned: true,
       leading: _heroGlassButton(
         theme,
@@ -543,16 +551,22 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            RatingStars(
-              rating: merchant.rating,
-              showCount: true,
-              count: merchant.ratingCount,
-            ),
-            const Spacer(),
-            OpenStatusBadge(manualOpen: merchant.isOpenNow, hours: hours),
-          ],
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.d8,
+            runSpacing: AppSpacing.d8,
+            children: [
+              RatingStars(
+                rating: merchant.rating,
+                showCount: true,
+                count: merchant.ratingCount,
+              ),
+              OpenStatusBadge(manualOpen: merchant.isOpenNow, hours: hours),
+            ],
+          ),
         ),
         if (merchant.description != null &&
             merchant.description!.isNotEmpty) ...[
@@ -604,6 +618,7 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
           title: l10n.branches,
           actionLabel: l10n.viewAll,
           onAction: () => _showBranchSelector(context, branches),
+          wrapIfNeeded: true,
         ),
         const SizedBox(height: AppSpacing.d8),
         GestureDetector(
@@ -707,13 +722,6 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
         '/restaurant/${widget.merchantId}/gallery',
       ),
     ];
-    // Keep the five actions in one row at normal text. At 1.5x and above,
-    // three wider columns keep Arabic words whole and leave the 1x layout alone.
-    final labelFontSize = AppTextStyles.labelSmall.fontSize ?? 11.0;
-    final scaledLabelSize = MediaQuery.textScalerOf(context)
-        .scale(labelFontSize);
-    final reflowForLargeText = scaledLabelSize / labelFontSize >= 1.5;
-
     Widget buildAction(IconData icon, String label, String route) {
       return GestureDetector(
         onTap: () => context.push(route),
@@ -759,33 +767,18 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
           ),
         ),
         const SizedBox(height: AppSpacing.d12),
-        LayoutBuilder(
+        // This row is 320dp at 360dp screen width. With 8dp gaps, the
+        // per-column widths are 57.6dp for 5, 101.3dp for 3 and 156dp for 2.
+        // A 45dp minimum gives 5/3/2 columns at 1x/2x/3x with margin on each.
+        AdaptiveTileWrap(
           key: const ValueKey('restaurant-quick-actions-layout'),
-          builder: (context, constraints) {
-            if (reflowForLargeText) {
-              const columns = 3;
-              final spacing = AppSpacing.d8;
-              final itemWidth =
-                  (constraints.maxWidth - spacing * (columns - 1)) / columns;
-              return Wrap(
-                spacing: spacing,
-                runSpacing: AppSpacing.d12,
-                children: actions.map((action) {
-                  final (icon, label, route) = action;
-                  return SizedBox(
-                    width: itemWidth,
-                    child: buildAction(icon, label, route),
-                  );
-                }).toList(),
-              );
-            }
-            return Row(
-              children: actions.map((action) {
-                final (icon, label, route) = action;
-                return Expanded(child: buildAction(icon, label, route));
-              }).toList(),
-            );
-          },
+          maxColumns: actions.length,
+          minTileWidth: 45,
+          gap: AppSpacing.d8,
+          children: actions.map((action) {
+            final (icon, label, route) = action;
+            return buildAction(icon, label, route);
+          }).toList(),
         ),
       ],
     );

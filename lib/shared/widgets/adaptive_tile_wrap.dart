@@ -30,10 +30,9 @@ class AdaptiveTileWrap extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final textScale = MediaQuery.textScalerOf(context).scale(1);
-        // Large text needs wider tiles: scale the minimum tile width with
-        // the text scale (clamped so extreme scales stay sane).
-        final effectiveMin =
-            minTileWidth * textScale.clamp(1.0, 1.6).toDouble();
+        // Large text needs proportionally wider tiles, so keep dropping
+        // columns until each tile meets the scaled minimum width.
+        final effectiveMin = minTileWidth * textScale;
         var columns = maxColumns;
         while (columns > 1 &&
             (constraints.maxWidth - gap * (columns - 1)) / columns <

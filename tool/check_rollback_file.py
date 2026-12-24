@@ -52,6 +52,36 @@ With no argument it checks every file under `supabase/rollback`, which is how CI
 runs it. Until that was added, CI only ever ran `--self-test`: the scanner was
 proven and no file in this repository was ever read by it, so a rollback with a
 top-level BEGIN went green and the runner refused it at apply time instead.
+
+--require-record is a second mode with a different policy. The default check is
+the run-time one and must pass for every rollback in the tree, because a rollback
+refused during an incident is worse than an unrecorded one, and the 205 rollbacks
+written before `supabase_migrations.rollback_records` existed carry no record.
+--require-record is the CI mode: it is what a new or changed rollback file has to
+satisfy, so the requirement adopts without breaking the files already there. The
+sweep that brings the older files up to it is a separate change, and it runs after
+the CI step so the two cannot disagree.
+
+THE RECORD ITSELF, and the two things about it that a first version got wrong:
+
+    DO $record$
+    BEGIN
+      IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN
+        INSERT INTO supabase_migrations.rollback_records (version, reason)
+        VALUES ('984', 'what this rollback undoes, in its own words')
+        ON CONFLICT (version) DO UPDATE
+          SET rolled_back_at = now(), reason = excluded.reason, operator = current_user;
+      END IF;
+    END
+    $record$;
+
+  * Guarded by to_regclass(), because a database that predates 1038 has no table
+    and a rollback must still run there.
+  * An UPSERT, because these rollback files are written to survive a second run
+    and a bare INSERT is the one statement in them that cannot: the second run
+    hits the primary key and aborts the rollback. A rollback refused during an
+    incident is worse than an unrecorded one, which is the sentence this whole
+    mode exists to serve, so the record must not be the thing that breaks it.
 """
 
 import argparse
@@ -171,6 +201,155 @@ def strip_sql(text):
         out.append(ch)
         i += 1
     return "".join(out)
+
+
+RECORD_TABLE = "supabase_migrations.rollback_records"
+
+
+def without_comments(text):
+    """The file with comments blanked and strings kept.
+
+    strip_sql() blanks strings too, which is right for a keyword scan and wrong
+    here: the version a rollback records is a string literal, and the whole point
+    of checking it is that it is the file's own version.
+    """
+    out, i, n = [], 0, len(text)
+    while i < n:
+        if text.startswith("--", i):
+            j = text.find("\n", i)
+            i = n if j == -1 else j
+            out.append("\n")
+            continue
+        if text.startswith("/*", i):
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if text.startswith("/*", j):
+                    depth, j = depth + 1, j + 2
+                elif text.startswith("*/", j):
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            out.append(_blanked(text[i:j]))
+            i = j
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
+_POSITIVE_GUARD = r"to_regclass\(\s*'%s'\s*\)\s+is\s+not\s+null"
+_NEGATIVE_GUARD = r"to_regclass\(\s*'%s'\s*\)\s+is\s+null"
+
+
+def _guard_condition(body, at):
+    """The IF condition that wraps the INSERT at `at`, or "" when no IF does.
+
+    The guard is the nearest `if ... then` above the INSERT, not a fixed window and not everything
+    since the last semicolon: a record can sit after other statements inside the same THEN branch -
+    a RAISE NOTICE, a check - and it is still guarded by that IF. Reading back to the previous
+    semicolon refused those, which is a false refusal in a shape a careful author writes.
+
+    A to_regclass() in an earlier statement guards nothing, because the nearest IF is then some
+    other test, and that is what makes this the right question to ask.
+    """
+    lowered = body[:at].lower()
+    then_at = lowered.rfind("then")
+    if then_at < 0:
+        return ""
+    if_at = lowered.rfind("if", 0, then_at)
+    if if_at < 0:
+        return ""
+    return lowered[if_at:then_at]
+
+
+def record_problems(name, text):
+    """What a rollback file must carry so that it records that it ran.
+
+    A rollback keeps its migration's registry row, because deleting the row would
+    not make the file applicable again and would discard the record that it ran.
+    So the registry cannot say a fix is gone, and supabase_migrations.rollback_records
+    is the only place that can. The record has to be written by the rollback
+    itself: an operator step is the advice this replaces.
+
+    Required, and each requirement is here because of a way it can be wrong:
+      * an INSERT into the table, or the rollback is invisible;
+      * guarded by to_regclass() IS NOT NULL, or the rollback fails on a database
+        that predates the table, which is every database until 1038 is applied -
+        and the guard has to be the positive test, because `IS NULL` inverts it:
+        the record then runs only where the table is absent and never runs on the
+        database that has it, which is every database after 1038;
+      * naming this file's own version, or a copy from another rollback records
+        the wrong migration as rolled back;
+      * surviving a second run, or the record is what makes a re-run fail.
+
+    EVERY record INSERT is read, not the first. A guarded upsert followed by a bare
+    INSERT used to pass, and the bare one is the statement that breaks a re-run.
+    """
+    body = without_comments(text)
+    lowered = body.lower()
+    match = re.match(r"^(\d+[A-Za-z]*)", name)
+    if not match:
+        return ["the file name carries no version, so a rollback record cannot "
+                "name it"]
+    version = match.group(1)
+    table = re.escape(RECORD_TABLE)
+    starts = [m.start() for m in
+              re.finditer(r"insert\s+into\s+" + table, lowered)]
+    if not starts:
+        return ["no rollback record: there is no INSERT INTO %s. The registry row "
+                "stays after a rollback, so this table is the only place that says "
+                "the fix is gone" % RECORD_TABLE]
+    # Both checks are scoped to each INSERT and to the guard around it, not to the
+    # file. A file that records the wrong version but mentions the right one
+    # somewhere else - in a notice, in a string, in another statement - passed a
+    # file-wide check, and the version is the one thing the record exists to carry.
+    problems = []
+    for at in starts:
+        end = lowered.find(";", at)
+        statement = body[at:] if end < 0 else body[at:end + 1]
+        guard = _guard_condition(body, at)
+        positive = re.search(_POSITIVE_GUARD % table, guard)
+        if positive is None:
+            if re.search(_NEGATIVE_GUARD % table, guard):
+                problems.append(
+                    "the INSERT INTO %s is guarded by to_regclass('%s') IS NULL, so the "
+                    "record runs only on a database that has no table - on every database "
+                    "after 1038 it never runs, and this check would report the rollback as "
+                    "recorded. Make the guard IS NOT NULL"
+                    % (RECORD_TABLE, RECORD_TABLE))
+            elif "to_regclass" in guard:
+                problems.append(
+                    "the guard around the INSERT INTO %s tests to_regclass('%s') in a form "
+                    "this check cannot read, so whether the record runs on a database that "
+                    "has the table cannot be checked" % (RECORD_TABLE, RECORD_TABLE))
+            else:
+                problems.append(
+                    "the INSERT INTO %s is not guarded by to_regclass('%s') IS NOT NULL, so "
+                    "the rollback fails on a database that predates the table"
+                    % (RECORD_TABLE, RECORD_TABLE))
+        if "'%s'" % version not in statement:
+            problems.append("the record does not name this file's version '%s', so it "
+                            "would record a different migration as rolled back" % version)
+        if "on conflict" not in statement.lower():
+            problems.append("the record is a bare INSERT, so a second run of this rollback fails on the "
+                            "primary key and the rollback is refused by its own record - a rollback that "
+                            "cannot be re-run during an incident is worse than an unrecorded one. Make it "
+                            "ON CONFLICT (version) DO UPDATE")
+    return problems
+
+
+def drops_record_table(text):
+    """Whether this rollback DROPs the record table, which is its own exception.
+
+    The table has to be the OBJECT of the DROP. The first version tested "drop table" and the table
+    name separately, anywhere in the file, so a rollback that recorded itself in that table and
+    dropped something else was excused from recording itself - 984 and 892 are exactly that file,
+    and they were passing --require-record on the strength of the record they had just written.
+    A check excused by the thing it is checking is the defect this mode exists to catch.
+    """
+    body = without_comments(text).lower()
+    return re.search(r"drop\s+table\s+(?:if\s+exists\s+)?%s\b" % re.escape(RECORD_TABLE),
+                     body) is not None
 
 
 def meta_commands(text):
@@ -485,7 +664,7 @@ def problems_for(name, text):
     return problems
 
 
-def check(path, out=sys.stdout):
+def check(path, out=sys.stdout, require_record=False):
     p = Path(path)
     try:
         text = p.read_text(encoding="utf-8")
@@ -494,6 +673,19 @@ def check(path, out=sys.stdout):
               % (p.name, exc.strerror or exc), file=out)
         return 2
     problems = problems_for(p.name, text)
+    if require_record:
+        # THE SECOND MODE. The default check is the run-time one and must pass for every rollback in the
+        # tree, because a rollback refused during an incident is worse than an unrecorded one and the
+        # rollbacks written before the table existed carry no record. --require-record is the CI mode: what
+        # a new or changed rollback file has to satisfy, so the requirement adopts without breaking the
+        # files already there. A file that DROPs the record table is its own exception, and the exception
+        # has to be the table as the object of the DROP - a check excused by the thing it is checking is
+        # the defect this mode exists to catch.
+        if drops_record_table(text):
+            print("%s: named exception, it drops the record table and so cannot "
+                  "write a record into it" % p.name, file=out)
+        else:
+            problems = problems + record_problems(p.name, text)
     stem = p.name[: -len("_rollback.sql")] if p.name.endswith("_rollback.sql") else p.name
     if stem in BEGIN_EXCEPTIONS and not problems:
         print("%s: named exception, runs as its own transaction: %s"
@@ -638,33 +830,124 @@ def self_test():
             failures += 1
         print("self-test %s: %s (expected %d, got %d)"
               % ("ok" if got == expected else "FAIL", label, expected, got))
+    record_cases = [
+        ("a rollback with a guarded upsert naming its own version is fine",
+         "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') IS NOT "
+         "NULL THEN INSERT INTO supabase_migrations.rollback_records (version, reason) "
+         "VALUES ('892', 'why') ON CONFLICT (version) DO UPDATE "
+         "SET rolled_back_at = now(); END IF; END $r$;\n", 0),
+        ("a guarded but bare INSERT is a problem: a second run is refused by its own record",
+         "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') IS NOT "
+         "NULL THEN INSERT INTO supabase_migrations.rollback_records (version, reason) "
+         "VALUES ('892', 'why'); END IF; END $r$;\n", 1),
+        ("no record at all is a problem", "892_x_rollback.sql", "DROP TABLE u;\n", 1),
+        ("an unguarded record is a problem", "892_x_rollback.sql",
+         "INSERT INTO supabase_migrations.rollback_records (version) VALUES ('892') ON CONFLICT (version) DO UPDATE SET rolled_back_at = now();\n", 1),
+        ("a record naming another version is a problem", "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') IS NOT "
+         "NULL THEN INSERT INTO supabase_migrations.rollback_records (version) VALUES "
+         "('984') ON CONFLICT (version) DO UPDATE SET rolled_back_at = now(); END IF; END $r$;\n", 1),
+        ("a right version mentioned elsewhere does not cover a wrong one",
+         "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') IS NOT "
+         "NULL THEN INSERT INTO supabase_migrations.rollback_records (version) VALUES "
+         "('984') ON CONFLICT (version) DO UPDATE SET rolled_back_at = now(); END IF; END $r$;\n"
+         "-- 892 was rolled back here\n"
+         "RAISE NOTICE '892 rolled back';\n", 1),
+        ("a guard elsewhere in the file does not guard the INSERT",
+         "892_x_rollback.sql",
+         "SELECT to_regclass('supabase_migrations.rollback_records');\n"
+         "DO $r$ BEGIN INSERT INTO supabase_migrations.rollback_records (version) "
+         "VALUES ('892') ON CONFLICT (version) DO UPDATE SET rolled_back_at = now(); END $r$;\n", 1),
+        ("a record mentioned only in a comment does not count", "892_x_rollback.sql",
+         "-- INSERT INTO supabase_migrations.rollback_records VALUES ('892');\n"
+         "DROP TABLE u;\n", 1),
+        ("the file that drops the record table is its own exception",
+         "1038_x_rollback.sql",
+         "DO $r$ BEGIN DROP TABLE supabase_migrations.rollback_records; END $r$;\n", 0),
+        # THE POLARITY. `IS NULL` inverts the guard: the record runs only where the table is
+        # absent and never on the database that has it, and the check used to ask only that
+        # to_regclass() appeared. One token, and the gate that exists to require the record
+        # reported the rollback as recorded.
+        ("a guard that tests to_regclass IS NULL is reported", "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') IS NULL THEN "
+         "INSERT INTO supabase_migrations.rollback_records (version) VALUES ('892') "
+         "ON CONFLICT (version) DO UPDATE SET rolled_back_at = now(); END IF; END $r$;\n", 1),
+        # EVERY record, not the first. The bare INSERT after a guarded upsert is the statement
+        # that breaks a re-run, and the check stopped at the first one it found.
+        ("a guarded upsert followed by a bare INSERT is reported", "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN "
+         "INSERT INTO supabase_migrations.rollback_records (version) VALUES ('892') "
+         "ON CONFLICT (version) DO UPDATE SET rolled_back_at = now(); END IF; "
+         "INSERT INTO supabase_migrations.rollback_records (version) VALUES ('892'); END $r$;\n", 1),
+        # A guard the parser cannot read is refused rather than counted as satisfied.
+        ("a guard the parser cannot read is reported", "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') <> 'x' THEN "
+         "INSERT INTO supabase_migrations.rollback_records (version) VALUES ('892') "
+         "ON CONFLICT (version) DO UPDATE SET rolled_back_at = now(); END IF; END $r$;\n", 1),
+        # And the other direction: a record after another statement inside the same THEN branch is
+        # still guarded by that IF, which a check reading back to the previous semicolon refused.
+        ("a record after a notice inside the same IF is clean", "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN "
+         "RAISE NOTICE 'recording'; "
+         "INSERT INTO supabase_migrations.rollback_records (version) VALUES ('892') "
+         "ON CONFLICT (version) DO UPDATE SET rolled_back_at = now(); END IF; END $r$;\n", 0),
+        ("mentioning the table and dropping another one is not the exception",
+         "892_x_rollback.sql",
+         "DO $r$ BEGIN DROP TABLE public._892_revoked; END $r$;\n"
+         "-- this rollback does not drop supabase_migrations.rollback_records\n", 1),
+    ]
+    for label, name, text, expected in record_cases:
+        got = len(record_problems(name, text))
+        if expected == 0 and drops_record_table(text):
+            got = 0
+        ok = (got == expected)
+        if not ok:
+            failures += 1
+        print("self-test %s: %s (expected %d problem(s), got %d)"
+              % ("ok" if ok else "FAIL", label, expected, got))
     if failures:
         print("self-test: %d of %d cases wrong" % (failures, len(cases)))
         return 1
-    print("self-test: %d cases ok" % len(cases))
+    print("self-test: %d cases ok" % (len(cases) + len(record_cases)))
     return 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", nargs="?")
+    parser.add_argument("--require-record", action="store_true",
+                        help="also require the rollback to write its own record into "
+                             "supabase_migrations.rollback_records. This is the CI mode; it is not the "
+                             "run-time check, because the rollbacks written before the table existed would "
+                             "all be refused, and a refused rollback during an incident is worse than an "
+                             "unrecorded one")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
     if args.file:
-        return check(args.file)
+        return check(args.file, require_record=args.require_record)
     paths = sorted(ROLLBACK_DIR.glob("*.sql"))
     if not paths:
         print("::error::no rollback files found under %s" % ROLLBACK_DIR)
         return 1
     failed = 0
     for path in paths:
-        if check(path):
+        if check(path, require_record=args.require_record):
             failed += 1
     if failed:
-        print("::error::%d of %d rollback files would defeat the runner's transaction "
-              "or state a ledger fact they never read" % (failed, len(paths)))
+        # A COUNT NAMES WHAT IT COUNTS. The mode changes what is being counted, so the summary line has to
+        # say which mode ran: --require-record counts files that carry no record (or defeat the runner),
+        # the default counts files that would defeat the runner.
+        if args.require_record:
+            print("::error::%d of %d rollback files carry no rollback record or would defeat the "
+                  "runner's transaction (--require-record)" % (failed, len(paths)))
+        else:
+            print("::error::%d of %d rollback files would defeat the runner's transaction "
+                  "or state a ledger fact they never read" % (failed, len(paths)))
         return 1
     print("%d rollback files checked, none would defeat the runner's transaction and "
           "none states a ledger fact it never read" % len(paths))

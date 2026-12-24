@@ -40,6 +40,38 @@ print_counts() {
   printf 'raw_fontsize=%s\n' "$current_raw_fontsize"
 }
 
+read_baseline() {
+  # THE BASELINE IS DATA, NOT SHELL. It used to be sourced, so a future diff that is not only numbers
+  # would execute in the runner. Every non-comment line must be one of the three expected assignments,
+  # each exactly once, and anything else refuses the run rather than being ignored or evaluated.
+  local bad line n=0
+  if [ ! -f "$BASELINE_FILE" ]; then
+    echo "design_guard: no baseline at $BASELINE_FILE" >&2
+    exit 2
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    case "$line" in
+      ''|'#'*) continue ;;
+    esac
+    if ! printf '%s' "$line" | grep -qE '^(raw_colors|raw_radius|raw_fontsize)=[0-9]+$'; then
+      echo "design_guard: $BASELINE_FILE line $n is not one of the three expected key=number assignments," >&2
+      echo "design_guard: and this file is read as data rather than sourced: refusing to read it" >&2
+      exit 2
+    fi
+  done < "$BASELINE_FILE"
+  for k in raw_colors raw_radius raw_fontsize; do
+    bad=$(grep -cE "^$k=[0-9]+$" "$BASELINE_FILE" || true)
+    if [ "$bad" != "1" ]; then
+      echo "design_guard: $BASELINE_FILE must carry $k exactly once and carries it $bad time(s): refusing" >&2
+      exit 2
+    fi
+  done
+  raw_colors=$(sed -n 's/^raw_colors=//p' "$BASELINE_FILE")
+  raw_radius=$(sed -n 's/^raw_radius=//p' "$BASELINE_FILE")
+  raw_fontsize=$(sed -n 's/^raw_fontsize=//p' "$BASELINE_FILE")
+}
+
 top_files() {
   # $1 = ERE pattern
   grep -rEc --include='*.dart' "$1" lib 2>/dev/null \
@@ -52,11 +84,11 @@ top_files() {
 case "${1:-}" in
   --update|--force)
     if [ -f "$BASELINE_FILE" ] && [ "${1:-}" != "--force" ]; then
-      . "$BASELINE_FILE"
+      read_baseline
       failed=0
-      [ "$current_raw_colors" -gt "$raw_colors" ] && failed=1
-      [ "$current_raw_radius" -gt "$raw_radius" ] && failed=1
-      [ "$current_raw_fontsize" -gt "$raw_fontsize" ] && failed=1
+      if [ "$current_raw_colors" -gt "$raw_colors" ]; then failed=1; fi
+      if [ "$current_raw_radius" -gt "$raw_radius" ]; then failed=1; fi
+      if [ "$current_raw_fontsize" -gt "$raw_fontsize" ]; then failed=1; fi
       if [ "$failed" -eq 1 ]; then
         echo "design_guard: refusing --update, counts went UP. Use --force to override." >&2
         print_counts >&2
@@ -126,16 +158,26 @@ if [ ! -f "$BASELINE_FILE" ]; then
   echo "design_guard: no baseline at $BASELINE_FILE; run: bash tool/design_guard.sh --force" >&2
   exit 1
 fi
-. "$BASELINE_FILE"
+read_baseline
 
 fail=0
+grew=0
+fell=0
 check() {
   # $1 label, $2 current, $3 baseline
+  #
+  # ANY DRIFT FAILS, in both directions. Failing only on growth let a baseline sit ABOVE the
+  # measurement, print "improved ... run --update" and exit 0, so slack accumulated silently and the
+  # ratchet tightened only when someone chose to run --update - a guard that passes by not firing.
+  # Moving the baseline is now an explicit act in either direction.
   if [ "$2" -gt "$3" ]; then
     echo "design_guard FAIL: $1 grew $3 -> $2 (+$(( $2 - $3 )))" >&2
     fail=1
+    grew=1
   elif [ "$2" -lt "$3" ]; then
-    echo "design_guard: $1 improved $3 -> $2 (run --update to ratchet down)"
+    echo "design_guard FAIL: $1 fell $3 -> $2, and the baseline is above what the tree measures" >&2
+    fail=1
+    fell=1
   else
     echo "design_guard: $1 unchanged at $2"
   fi
@@ -148,10 +190,17 @@ check_atomic_money_sites
 
 if [ "$fail" -eq 1 ]; then
   echo >&2
-  echo "New raw style values were added outside lib/core/theme and lib/shared/widgets," >&2
-  echo "or a money call site stopped rendering its figure as atomic text." >&2
-  echo "Use the design tokens instead: AppColors / colorScheme, AppSpacing, AppTextStyles." >&2
-  echo "Run 'bash tool/design_guard.sh --report' to see the top offending files." >&2
+  if [ "$grew" -eq 1 ]; then
+    echo "New raw style values were added outside lib/core/theme and lib/shared/widgets," >&2
+    echo "or a money call site stopped rendering its figure as atomic text." >&2
+    echo "Use the design tokens instead: AppColors / colorScheme, AppSpacing, AppTextStyles." >&2
+    echo "Run 'bash tool/design_guard.sh --report' to see the top offending files." >&2
+  fi
+  if [ "$fell" -eq 1 ]; then
+    echo "The recorded baseline is above what the tree measures now, so this guard would pass" >&2
+    echo "without checking anything. Ratchet it down in the same change that earned it:" >&2
+    echo "  bash tool/design_guard.sh --update" >&2
+  fi
   exit 1
 fi
 

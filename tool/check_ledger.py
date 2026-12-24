@@ -22,6 +22,10 @@ Two halves, and both print their working:
     unmerged duplicate (two files at one number on refs, neither on the tree). Section 5 is
     read back against what is found, so a collision the ledger does not record and a
     collision it records that the tree no longer shows are both findings.
+  * THE BOLD FIGURES. Bold is how this document marks a figure it wants read, so every bold
+    figure must be one this checker derives; one it cannot derive is UNCHECKED_BOLD. The figures
+    it cannot derive are reads, not derivations, and every one of them is printed with its reason
+    on every run, so an exemption is never invisible.
 
 A NOTE ON THE VERSION LABEL. The document's own version number cannot be derived from its content: a file
 saying "Version v245" is internally consistent with itself, and only the counts around it can show that it is
@@ -112,6 +116,46 @@ def section_rows(text, start, end):
     return rows
 
 
+def section_row_lines(text, start, end):
+    """[(number, whole row line)] for a section, so a rule can read the reason a row gives."""
+    rows, inside = [], False
+    for line in text.splitlines():
+        if re.match(start, line):
+            inside = True
+            continue
+        if inside and re.match(end, line):
+            break
+        if inside:
+            m = re.match(r'^\| (\d+[a-z]?) ', line)
+            if m:
+                rows.append((m.group(1), line))
+    return rows
+
+
+RETIRED = re.compile(r'superseded by the .{0,40}renumber', re.I)
+RETIRED_TARGET = re.compile(r'master carries (\d+[a-z]?)_')
+
+
+RETIRED_ROW_FILE = re.compile(r'^\|\s*\d+[a-z]?\s*\|\s*([^|]*?)\s*\|')
+
+
+def successor_name(row_line, target):
+    """The file name this row's own file becomes when its number is replaced by `target`.
+
+    A pass-over says "this number is not a claim, the tree carries that one instead". That is only
+    checkable if the successor is THIS row's file under a new number. "The number it names exists on
+    master" is satisfied by any migration at all, so a row that retired 1193 by naming 1406 - a real
+    migration with nothing to do with it - passed the weaker rule while proving nothing.
+    """
+    m = RETIRED_ROW_FILE.match(row_line)
+    if not m:
+        return None
+    own = m.group(1).strip()
+    if not re.match(r'^\d+[a-z]?_', own):
+        return None
+    return '%s_%s' % (target, re.sub(r'^\d+[a-z]?_', '', own))
+
+
 def parse_counts(text):
     """Every stated count this checker can compare. A missing sentence is a refusal."""
     def one(pattern, what, group=1):
@@ -193,6 +237,139 @@ def parse_counts(text):
         raise Refused('section 10 no longer states the scan population')
     stated['scan_files'] = int(m.group(1))
     return stated
+
+
+def row_cells(line):
+    """The cells of a markdown table row, without the empty strings the pipes leave at each end."""
+    return [c.strip() for c in line.strip().split('|')][1:-1]
+
+
+def split_multi(cell):
+    """A cell that lists more than one thing, as section 2's file and refs columns do."""
+    return [x.strip() for x in re.split(r'<br\s*/?>', cell) if x.strip()]
+
+
+def section2_row_checks(n, line, claims, fetched, recorded, record_lines):
+    """(findings, unverifiable) for one section 2 row, beyond the number itself.
+
+    THE ROW IS A CLAIM ABOUT A FILE ON A REF, and until now only its number was compared with anything.
+    A row could name a file that exists nowhere and a ref that does not exist, and the checker called it
+    fine, because some file at that number existed somewhere: it verified that the number was taken, not
+    that the row was true. Two comparisons close it, and both read data the scan already holds.
+
+    The third column's state is the other half. A row that says the claim stands at a number the ledger
+    itself records as a collision or a vacation states no resolution, and nothing compared the two.
+    """
+    cells = row_cells(line)
+    if len(cells) < 4:
+        return (['SECTION2_ROW_SHAPE: the row for %s does not carry the four columns (number, file, refs, '
+                 'state): %s' % (n, line[:110])], [])
+    files = split_multi(cells[1])
+    refs = [x.strip() for x in re.split(r'<br\s*/?>|,', cells[2]) if x.strip()]
+    state = cells[3]
+    findings, unverifiable = [], []
+    if not files:
+        findings.append('SECTION2_ROW_SHAPE: the row for %s names no file' % n)
+    present = claims.get(n, {})
+    visible = set(refs) & set(fetched)
+    for f in files:
+        if set(present.get(f, ())) & set(refs):
+            continue
+        # A claim is refuted only by the refs it names, and only when this tree can see all of them. One
+        # unfetched mirror is enough to leave the row unanswered rather than wrong: 1267's row names three
+        # pr/ mirrors and one branch, and the branch carries a DIFFERENT file at that number - a finding
+        # here would be the checker inventing a fact about refs it cannot read.
+        if visible != set(refs):
+            unverifiable.append('SECTION2_ROW_REF: the row for %s names %s on %s, and this tree fetches %s'
+                                % (n, f, ', '.join(refs),
+                                   ('only ' + ', '.join(sorted(visible))) if visible else 'none of those refs'))
+            continue
+        findings.append('SECTION2_ROW_REF: the row for %s names %s on %s, and those refs do not carry that '
+                        'file' % (n, f, ', '.join(refs)))
+    if state.lower().startswith('claim stands') and n in recorded:
+        # The record for the number can BE the resolution - section 4 explains 1176 and names the two scratch
+        # refs the section 2 row lists. What is missing is a row that says the claim stands at a number the
+        # ledger records as a collision, where the record says nothing about this row's file or refs.
+        rec = record_lines.get(n, '')
+        if not (any(f in rec for f in files) or any(r in rec for r in refs)):
+            findings.append('SECTION2_RESOLUTION: the row for %s says the claim stands, the ledger records a '
+                            'collision or a vacation at that number, and the record names none of this row\'s '
+                            'files or refs' % n)
+    return findings, unverifiable
+
+
+def section2_findings(rows2, row_lines, facts, ref_numbers, claims=None, fetched=None,
+                      recorded=None, record_lines=None, unreachable=None):
+    """(findings, retired, unverifiable) for section 2 against every ref and against the tree.
+
+    Lifted out of main() because the retired-row rule lived there and no self-test case could reach it:
+    a rule nothing exercises is a rule that gets edited blind, and this one had already been widened once
+    by accident.
+    """
+    findings, retired, unverifiable = [], [], []
+    claims = claims or {}
+    fetched = fetched or set()
+    recorded = recorded or set()
+    record_lines = record_lines or {}
+    unreachable = unreachable or {}
+    for n in rows2:
+        # A row whose number the tree now carries is already reported by the "IS on the tree" finding above.
+        # Reporting it a second time as unbacked is one defect counted twice, and a checker that does that
+        # trains the reader to skim - which is the opposite of what this one is for.
+        if int(re.match(r'\d+', n).group(0)) in facts['numbers']:
+            continue
+        line = row_lines.get(n, '')
+        # A RETIRED NUMBER IS NOT AN UNBACKED CLAIM. Thirteen rows say "file superseded by the +46
+        # renumber - master carries 1239_..." and the checker called each of them unbacked on every cut,
+        # because it looks for a file at the old number and a retired number correctly has none. Thirteen
+        # false findings per run is how a real one gets missed.
+        #
+        # What makes the row good is not that the number it names exists - 1406 exists, and a row naming it
+        # proves nothing - but that the successor is this row's own file under a new number, which is what
+        # all thirteen actually say. A row that retires without naming its own successor is still a claim
+        # nothing backs.
+        m_ret = RETIRED.search(line)
+        if m_ret:
+            m_tgt = RETIRED_TARGET.search(line)
+            want = successor_name(line, m_tgt.group(1)) if m_tgt else None
+            if want and want in facts['basenames']:
+                retired.append(n)
+                continue
+            if not m_tgt:
+                findings.append('SECTION2_RETIRED_UNBACKED: section 2 retires %s by a renumber and names no '
+                                'successor: %s' % (n, line[:120]))
+            elif want is None:
+                findings.append('SECTION2_RETIRED_UNBACKED: section 2 retires %s by a renumber and the row '
+                                'names no file, so the successor cannot be tied to it: %s' % (n, line[:120]))
+            else:
+                findings.append('SECTION2_RETIRED_UNBACKED: section 2 retires %s by a renumber and names %s, '
+                                'but the tree does not carry %s - the row\'s own file under that number: %s'
+                                % (n, m_tgt.group(1), want, line[:120]))
+            continue
+        if n not in ref_numbers:
+            if int(re.match(r'\d+', n).group(0)) >= FLOOR:
+                # A ref this tree could not fetch is not absence - it is unverifiable, and the two are
+                # reported with different words, because "the ledger invented this row" and "this run
+                # could not look" are different claims.
+                needed = [r for r in re.findall(r'pr/\d+', line) if r in unreachable]
+                if needed:
+                    unverifiable.append('SECTION2_UNVERIFIABLE: section 2 lists %s, and the ref it names (%s) '
+                                        'could not be fetched in this run - this row was not checked, and it '
+                                        'is not reported as absent' % (n, ', '.join(sorted(set(needed)))))
+                else:
+                    findings.append('SECTION2_UNBACKED: section 2 lists %s, and no fetchable ref carries a file '
+                                    'at that number' % n)
+            continue
+        # The number is taken; the row still has to be true about the file and the ref it names.
+        row_findings, row_unverifiable = section2_row_checks(n, line, claims, fetched, recorded,
+                                                              record_lines)
+        findings.extend(row_findings)
+        unverifiable.extend(row_unverifiable)
+    for n in sorted(set(ref_numbers) - set(rows2), key=lambda x: int(re.match(r'\d+', x).group(0))):
+        f, r = ref_numbers[n]
+        findings.append('SECTION2_MISSING: %s carries %s at %s and section 2 has no row for it'
+                        % (r, f, n))
+    return findings, retired, unverifiable
 
 
 def compare(text, stated, facts):
@@ -310,7 +487,8 @@ def collisions(root, ref, ledger_text):
     # cannot be fetched is not absence - it is unverifiable, and the two are reported with different words,
     # because "the ledger invented thirteen rows" and "this run could not look" are different claims.
     unreachable = {}
-    for num in sorted({int(m) for _, cell in row_refs(ledger_text) for m in re.findall(r'pr/(\d+)', cell)}):
+    pr_named = sorted({int(m) for _, cell in row_refs(ledger_text) for m in re.findall(r'pr/(\d+)', cell)})
+    for num in pr_named:
         name = 'pr/%d' % num
         local = 'refs/remotes/origin/%s' % name
         if local in refs or ('refs/heads/%s' % name) in refs:
@@ -322,6 +500,12 @@ def collisions(root, ref, ledger_text):
             refs.append(local)
         else:
             unreachable[name] = num
+    # The ref set this run actually read, split the way the enumeration builds it, so the count printed at
+    # the end can say WHAT it counted: a bare "refs scanned 2109" is satisfied by any population, and two
+    # checkouts of the same repo printed 2109 and 4149.
+    origin_count = len([r for r in refs if r.startswith('refs/remotes/origin/')])
+    head_count = len([r for r in refs if r.startswith('refs/heads/')])
+    pr_fetched = len([num for num in pr_named if ('refs/remotes/origin/pr/%d' % num) in refs])
     rc, out = git(root, 'ls-tree', '-r', '--name-only', ref, 'supabase/migrations/')
     if rc != 0:
         raise Refused('cannot read %s' % ref)
@@ -362,6 +546,7 @@ def collisions(root, ref, ledger_text):
             (unmerged if int(re.match(r'\d+', n).group(0)) >= FLOOR else below).append(
                 (n, None, sorted(distinct)))
     recorded = set()
+    record_lines = {}
     asserted = set()
     section = None
     for line in ledger_text.splitlines():
@@ -372,11 +557,13 @@ def collisions(root, ref, ledger_text):
             m = re.match(r'^\*\*(\d+[a-z]?)\*\*', line) or re.match(r'^-\s+\*\*(\d+[a-z]?)\*\*', line)
             if m:
                 recorded.add(m.group(1))
+                record_lines.setdefault(m.group(1), line)
                 asserted.add(m.group(1))
         elif section == '4':
             m = re.match(r'^\|\s*(\d+[a-z]?)\s*\|', line)
             if m:
                 recorded.add(m.group(1))
+                record_lines.setdefault(m.group(1), line)
     found = {n for n, _, _ in reclaimed} | {n for n, _, _ in unmerged}
     # Every number at or above the floor that ANY fetchable ref carries, with one ref to point at. This is
     # the population section 2 claims to describe, and until now the checker compared section 2 against
@@ -388,8 +575,12 @@ def collisions(root, ref, ledger_text):
         for f, rs in files.items():
             ref_numbers.setdefault(n, (f, rs[0]))
     return {'refs': len(refs), 'unreachable': unreachable,
+            'origin_count': origin_count, 'head_count': head_count,
+            'pr_named': len(pr_named), 'pr_fetched': pr_fetched,
             'reclaimed': reclaimed, 'unmerged': unmerged, 'below': below,
-            'recorded': recorded, 'found': found, 'ref_numbers': ref_numbers,
+            'recorded': recorded, 'record_lines': record_lines, 'found': found,
+            'ref_numbers': ref_numbers, 'claims': claims,
+            'ref_names': [r.replace('refs/remotes/origin/', '').replace('refs/heads/', '') for r in refs],
             'unrecorded': sorted(found - recorded), 'absent': sorted(asserted - found)}
 
 
@@ -672,11 +863,77 @@ distinct numbers, and it is **7 files over 7 distinct numbers**, and the object-
     except Refused:
         pass
 
+    # THE RETIRED-ROW RULE. It lived in main(), where no case could reach it, so the self-test proved
+    # everything about this checker except the rule the port adds.
+    s2_row = {'1193': '| 1193 | 1193_pos_stock_batches.sql | pr/1339 | file superseded by the +46 '
+                      'renumber - master carries 1239_pos_stock_batches.sql |'}
+    s2_facts = dict(facts, basenames={'1239_pos_stock_batches.sql'},
+                    numbers={1002, 1003, 1004, 1239, 1407})
+    got, retired, _ = section2_findings(['1193'], s2_row, s2_facts, {})
+    if retired != ['1193'] or got:
+        failures.append('a retired row whose successor is its own file under a new number should pass '
+                        'over with no finding, got retired=%s findings=%s' % (retired, got))
+
+    # A REAL MIGRATION THAT IS NOT THIS ROW'S FILE. 1406 exists on master, so the weaker rule passed this
+    # row over while it named a migration with nothing to do with it.
+    s2_row2 = {'1193': s2_row['1193'].replace('1239_pos_stock_batches.sql', '1406_something_else.sql')}
+    s2_facts2 = dict(s2_facts, basenames={'1406_something_else.sql'},
+                     numbers={1002, 1003, 1004, 1406, 1407})
+    got, retired, _ = section2_findings(['1193'], s2_row2, s2_facts2, {})
+    if retired or not any('SECTION2_RETIRED_UNBACKED' in f for f in got):
+        failures.append('a successor that is a real migration but not this row\'s file should be a '
+                        'finding, got retired=%s findings=%s' % (retired, got))
+
+    # AND A SUCCESSOR THE TREE DOES NOT CARRY AT ALL.
+    s2_facts3 = dict(s2_facts, basenames=set(), numbers={1002, 1003, 1004, 1407})
+    got, retired, _ = section2_findings(['1193'], s2_row, s2_facts3, {})
+    if retired or not any('SECTION2_RETIRED_UNBACKED' in f for f in got):
+        failures.append('a successor the tree does not carry should be a finding, got retired=%s '
+                        'findings=%s' % (retired, got))
+
+    # THE ROW'S FILE AND ITS REF. A row was compared by its number and nothing else: it could name a file
+    # that exists nowhere and a ref that does not exist and stay green, because some file at that number
+    # existed somewhere. These four cases are the two comparisons and the two ways a row can be honest.
+    s2_claims = {'1300': {'1300_other.sql': ['lane/x']}}
+    s2_backed = {'1300': ('1300_other.sql', 'lane/x')}
+    s2_line_true = {'1300': '| 1300 | 1300_other.sql | lane/x | claim stands |'}
+    got, retired, unv = section2_findings(['1300'], s2_line_true, s2_facts, s2_backed,
+                                          claims=s2_claims, fetched={'lane/x'}, recorded=set())
+    if got or unv:
+        failures.append('a row naming a file the ref carries should be clean, got %s / %s' % (got, unv))
+
+    s2_line_wrong_file = {'1300': '| 1300 | 1300_wanted.sql | lane/x | claim stands |'}
+    got, retired, unv = section2_findings(['1300'], s2_line_wrong_file, s2_facts, s2_backed,
+                                          claims=s2_claims, fetched={'lane/x'}, recorded=set())
+    if not any('SECTION2_ROW_REF' in f for f in got):
+        failures.append('a row naming a file the named ref does not carry should be a finding, got %s' % (got,))
+
+    s2_line_unfetched = {'1300': '| 1300 | 1300_wanted.sql | pr/1424 | claim stands |'}
+    got, retired, unv = section2_findings(['1300'], s2_line_unfetched, s2_facts, s2_backed,
+                                          claims=s2_claims, fetched={'lane/x'}, recorded=set())
+    if got or not any('SECTION2_ROW_REF' in u for u in unv):
+        failures.append('a row whose only named refs this tree does not fetch should be unverifiable and '
+                        'not a finding, got %s / %s' % (got, unv))
+
+    got, retired, unv = section2_findings(['1300'], s2_line_true, s2_facts, s2_backed,
+                                          claims=s2_claims, fetched={'lane/x'}, recorded={'1300'})
+    if not any('SECTION2_RESOLUTION' in f for f in got):
+        failures.append('a row that says the claim stands at a number the ledger records as a collision '
+                        'should be a finding, got %s' % (got,))
+
+    # THE ROW SHAPE. A row with its ref column dropped parsed as a row and was checked as one; the four
+    # columns are what every rule below reads, so a row that does not carry them is a finding, not a row.
+    s2_line_short = {'1300': '| 1300 | 1300_other.sql | claim stands |'}
+    got, retired, unv = section2_findings(['1300'], s2_line_short, s2_facts, s2_backed,
+                                          claims=s2_claims, fetched={'lane/x'}, recorded=set())
+    if not any('SECTION2_ROW_SHAPE' in f for f in got):
+        failures.append('a section 2 row that does not carry four columns should be a finding, got %s' % (got,))
+
     if failures:
         for f in failures:
             sys.stderr.write('check_ledger --self-test: %s\n' % f)
         return 1
-    print('check_ledger --self-test: 9 cases, all as expected')
+    print('check_ledger --self-test: 17 cases, all as expected')
     return 0
 
 
@@ -867,26 +1124,19 @@ def main():
     ref_numbers = {n: v for n, v in (coll.get('ref_numbers') or {}).items()
                    if int(re.match(r'\d+', n).group(0)) not in facts['numbers']}
     rows2 = section_rows(text, r'^## 2\.', r'^## ')
-    for n in rows2:
-        # A row whose number the tree now carries is already reported by the "IS on the tree" finding above.
-        # Reporting it a second time as unbacked is one defect counted twice, and a checker that does that
-        # trains the reader to skim - which is the opposite of what this one is for.
-        if int(re.match(r'\d+', n).group(0)) in facts['numbers']:
-            continue
-        if n not in ref_numbers and int(re.match(r'\d+', n).group(0)) >= FLOOR:
-            needed = [r for r in re.findall(r'pr/\d+', dict(row_refs(text)).get(n, ''))
-                      if r in (coll.get('unreachable') or {})]
-            if needed:
-                findings.append('SECTION2_UNVERIFIABLE: section 2 lists %s, and the ref it names (%s) could '
-                                'not be fetched in this run - this row was not checked, and it is not '
-                                'reported as absent' % (n, ', '.join(sorted(set(needed)))))
-            else:
-                findings.append('SECTION2_UNBACKED: section 2 lists %s, and no fetchable ref carries a file '
-                                'at that number' % n)
-    for n in sorted(set(ref_numbers) - set(rows2), key=lambda x: int(re.match(r'\d+', x).group(0))):
-        f, r = ref_numbers[n]
-        findings.append('SECTION2_MISSING: %s carries %s at %s and section 2 has no row for it'
-                        % (r, f, n))
+    # NOT FINDINGS: a row this run could not look at. An unfetchable ref and an absent file are different
+    # claims, and only one of them is about the ledger, so they print apart and only one fails the step.
+    unverifiable = []
+    row_lines = dict(section_row_lines(text, r'^## 2\.', r'^## '))
+    s2_findings, retired, s2_unverifiable = section2_findings(
+        rows2, row_lines, facts, ref_numbers, claims=coll.get('claims') or {},
+        fetched=set(coll.get('ref_names') or []), recorded=coll.get('recorded') or set(),
+        record_lines=coll.get('record_lines') or {}, unreachable=coll.get('unreachable') or {})
+    findings.extend(s2_findings)
+    unverifiable.extend(s2_unverifiable)
+    print('check_ledger: retired rows passed over: %d%s'
+          % (len(retired), (' - ' + ', '.join(retired)) if retired else
+             ' (none: no section 2 row states a renumber with its successor on master)'))
     for n in coll['absent']:
         needed = [r for r in re.findall(r'pr/\d+', dict(row_refs(text)).get(n, ''))
                   if r in (coll.get('unreachable') or {})]
@@ -901,6 +1151,10 @@ def main():
         print('check_ledger: cross-check - %d pr/ ref(s) named by the ledger could not be fetched here '
               '(%s); rows on them are reported as unverifiable, never as absent'
               % (len(coll['unreachable']), ', '.join(sorted(coll['unreachable']))))
+    print('check_ledger: ref set: refs scanned %d (origin %d, heads %d), pr refs fetched %d of %d named, '
+          '%d unreachable'
+          % (coll['refs'], coll['origin_count'], coll['head_count'], coll['pr_fetched'],
+             coll['pr_named'], len(coll['unreachable'])))
     print('check_ledger: collisions - refs scanned %d, re-claimed %d, unmerged duplicates %d, '
           'below the floor %d, recorded in the ledger %d'
           % (coll['refs'], len(coll['reclaimed']), len(coll['unmerged']), len(coll['below']),
@@ -909,6 +1163,13 @@ def main():
         print('check_ledger: below the ledger floor %d, information only: %s'
               % (FLOOR, ', '.join(sorted((n for n, _, _ in coll['below']),
                                          key=lambda x: int(re.match(r'\d+', x).group(0))))))
+    if unverifiable:
+        print('check_ledger: UNVERIFIABLE FROM THIS TREE: %d, against the ref set above - a row whose refs '
+              'this run could not read is not reported as wrong. How many there are is a function of the '
+              "runner's ref set, not a property of the ledger. To make them checkable, fetch the mirrors: "
+              "git fetch origin '+refs/pull/*/head:refs/remotes/pull/*'" % len(unverifiable))
+        for u in unverifiable:
+            print('check_ledger:   %s' % u)
     if findings:
         print('check_ledger: FINDINGS: %d' % len(findings))
         for f in findings:

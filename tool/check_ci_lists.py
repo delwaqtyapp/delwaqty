@@ -38,6 +38,7 @@ import ast
 import shlex
 import subprocess
 import re
+import io
 import sys
 import tempfile
 from pathlib import Path
@@ -208,6 +209,53 @@ def check_workflow(path, out=sys.stdout):
     return problems
 
 
+# THE REQUIRED CONTEXTS THAT MUST ALWAYS REPORT. `Analyze & Format` and `Test` are required status
+# checks, so a job-level condition that can skip them makes the context vanish and branch protection
+# waits for ever - which happened on #1527. The jobs therefore carry `if: ${{ always() }}` and their
+# Dart steps are conditional instead.
+#
+# This exists because of what the always() guard replaced: ci.yml used to publish a SECOND check run
+# under each of those names - conclusion success, zero steps, title "no Dart changes, nothing ran" -
+# so that a path filter could not make the context vanish. When the job itself became always(), that
+# publisher was left in place, and it could only do one thing: add a newer green under a name whose
+# real job might be red. On #1655 at 5c88d286 it did exactly that. The steps are deleted; this rule
+# keeps the reason they were safe to delete, so a future path filter on those jobs fails here
+# instead of quietly taking a required context out of every non-Dart pull request.
+REQUIRED_ALWAYS_JOBS = ("Analyze & Format", "Test")
+
+
+def check_required_context_jobs(path, out=sys.stdout):
+    path = Path(path)
+    if not path.exists():
+        return 0
+    lines = path.read_text(encoding="utf-8").splitlines()
+    starts = [i for i, line in enumerate(lines) if line[:2] == "  " and line.strip().endswith(":") and line[2] != " "]
+    problems = 0
+    for index, start in enumerate(starts):
+        end = starts[index + 1] if index + 1 < len(starts) else len(lines)
+        block = lines[start:end]
+        name = None
+        for line in block:
+            stripped = line.strip()
+            if stripped.startswith("name: "):
+                name = stripped[len("name: "):].strip()
+                break
+        if name not in REQUIRED_ALWAYS_JOBS:
+            continue
+        guard = [line.strip() for line in block if line.startswith("    if:")]
+        if not guard or "always()" not in guard[0]:
+            print(
+                "%s:%d: the job publishing the required context %r does not carry "
+                "`if: ${{ always() }}` (its condition is %s), so a job-level skip can "
+                "take a required check off every head it filters. The Dart steps are "
+                "the ones that should be conditional, not the job."
+                % (str(path), start + 1, name, guard[0] if guard else "absent"),
+                file=out,
+            )
+            problems += 1
+    return problems
+
+
 def run(workflow_dir=".github/workflows", out=sys.stdout):
     problems = 0
     files = sorted(Path(workflow_dir).glob("*.yml")) + sorted(
@@ -222,6 +270,8 @@ def run(workflow_dir=".github/workflows", out=sys.stdout):
         return 1
     for path in files:
         problems += check_workflow(path, out=out)
+        if path.name == "ci.yml":
+            problems += check_required_context_jobs(path, out=out)
     if problems:
         print(
             "\nA list several people fold into by hand drifts: the same line gets "
@@ -282,6 +332,41 @@ def self_test():
     if failures:
         print("self-test: %d of %d cases wrong" % (failures, total))
         return 1
+    # The required-context guard, in both directions: a job named for a required context must carry
+    # always(), and one that carries a condition instead must be reported. Without the second case
+    # this would be a rule that cannot fail on the tree it was written for.
+    with tempfile.TemporaryDirectory() as td:
+        good = Path(td) / "ci.yml"
+        good.write_text(
+            "jobs:\n"
+            "  analyze:\n"
+            "    name: Analyze & Format\n"
+            "    if: ${{ always() }}\n"
+            "    steps:\n"
+            "      - run: true\n",
+            encoding="utf-8",
+        )
+        if check_required_context_jobs(good, out=io.StringIO()) == 0:
+            total += 1
+            print("self-test ok: a required-context job with always() passes")
+        else:
+            print("self-test FAIL: a required-context job with always() was reported")
+            return 1
+        for condition in (None, "if: github.event_name == 'pull_request'"):
+            bad = Path(td) / "ci.yml"
+            body = "jobs:\n  analyze:\n    name: Analyze & Format\n"
+            if condition:
+                body += "    " + condition + "\n"
+            body += "    steps:\n      - run: true\n"
+            bad.write_text(body, encoding="utf-8")
+            if check_required_context_jobs(bad, out=io.StringIO()) == 1:
+                total += 1
+                print("self-test ok: a required-context job without always() is reported (%s)"
+                      % (condition or "no if at all"))
+            else:
+                print("self-test FAIL: a required-context job without always() passed (%s)"
+                      % (condition or "no if at all"))
+                return 1
     print("self-test: %d cases ok" % total)
     return 0
 

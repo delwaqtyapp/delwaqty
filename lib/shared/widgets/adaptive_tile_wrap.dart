@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Lays out tile widgets in rows of [columnsFor] and stretches the tiles of
+/// Lays out tile widgets in rows of up to [maxColumns] and stretches the tiles of
 /// a short last row evenly across the full width, so an odd item never
 /// dangles as a small orphan under a full row (owner feedback: at large
 /// system font sizes the three profile tiles wrapped 2-on-top + 1-below and
@@ -15,6 +15,7 @@ class AdaptiveTileWrap extends StatelessWidget {
     this.gap = 10,
     this.minTileWidth = 100,
     this.maxColumns = 3,
+    this.singleItemLastRowBuilder,
   });
 
   final List<Widget> children;
@@ -24,16 +25,18 @@ class AdaptiveTileWrap extends StatelessWidget {
   final double minTileWidth;
   final int maxColumns;
 
+  /// Optional layout for a last row that contains exactly one item.
+  final WidgetBuilder? singleItemLastRowBuilder;
+
   @override
   Widget build(BuildContext context) {
     if (children.isEmpty) return const SizedBox.shrink();
     return LayoutBuilder(
       builder: (context, constraints) {
         final textScale = MediaQuery.textScalerOf(context).scale(1);
-        // Large text needs wider tiles: scale the minimum tile width with
-        // the text scale (clamped so extreme scales stay sane).
-        final effectiveMin =
-            minTileWidth * textScale.clamp(1.0, 1.6).toDouble();
+        // Large text needs proportionally wider tiles, so keep dropping
+        // columns until each tile meets the scaled minimum width.
+        final effectiveMin = minTileWidth * textScale;
         var columns = maxColumns;
         while (columns > 1 &&
             (constraints.maxWidth - gap * (columns - 1)) / columns <
@@ -56,7 +59,15 @@ class AdaptiveTileWrap extends StatelessWidget {
               children: [
                 for (var j = 0; j < rowChildren.length; j++) ...[
                   if (j > 0) SizedBox(width: gap),
-                  SizedBox(width: tileWidth, child: rowChildren[j]),
+                  SizedBox(
+                    width: tileWidth,
+                    child:
+                        rowChildren.length == 1 &&
+                            i + rowChildren.length == children.length &&
+                            singleItemLastRowBuilder != null
+                        ? singleItemLastRowBuilder!(context)
+                        : rowChildren[j],
+                  ),
                 ],
               ],
             ),

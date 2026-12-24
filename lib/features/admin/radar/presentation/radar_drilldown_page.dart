@@ -91,7 +91,9 @@ class _RowCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            l10n.problemRadarRef('\u2066${row.ref}\u2069'),
+            // The '#' belongs to the reference: outside the isolate the RTL
+            // paragraph puts it on the trailing side ("6C5B4A#").
+            l10n.problemRadarRef('\u2066#${row.ref}\u2069'),
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w700,
             ),

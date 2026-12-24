@@ -128,31 +128,58 @@ class AdminPenaltiesPolicyPage extends ConsumerWidget {
     required VoidCallback onSaved,
   }) {
     final l10n = AppLocalizations.of(context);
+    // Not a ListTile: its leading/trailing columns leave a paragraph about
+    // 130dp of width on a phone, so a two-sentence rule wrapped one short word
+    // per line. A Row gives the text everything the icon and the edit button
+    // do not need.
     return GlassCard(
-      child: ListTile(
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: AppColors.warningLight.withValues(alpha: 0.15),
-            borderRadius: BorderRadius.circular(10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppColors.warningLight.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: AppColors.warningLight),
           ),
-          child: Icon(icon, color: AppColors.warningLight),
-        ),
-        title: Text(title, maxLines: 1),
-        subtitle: Text('$description\n${l10n.duration}: $days ${l10n.days}'),
-        isThreeLine: true,
-        trailing: IconButton(
-          tooltip: l10n.editPenalty,
-          icon: const Icon(Icons.edit_rounded),
-          onPressed: () => _showEditDialog(
-            context,
-            ref,
-            title: title,
-            currentDays: days,
-            onSave: onSave,
-            onSaved: onSaved,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  description,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${l10n.duration}: $days ${l10n.days}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
           ),
-        ),
+          IconButton(
+            tooltip: l10n.editPenalty,
+            icon: const Icon(Icons.edit_rounded),
+            onPressed: () => _showEditDialog(
+              context,
+              ref,
+              title: title,
+              currentDays: days,
+              onSave: onSave,
+              onSaved: onSaved,
+            ),
+          ),
+        ],
       ),
     );
   }

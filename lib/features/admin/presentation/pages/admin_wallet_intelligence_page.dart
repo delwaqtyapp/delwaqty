@@ -13,6 +13,20 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
 
+/// The wire value the server sends is not a label. An Arabic admin screen that
+/// prints "topup" is the same defect as a captain card printing "delivery": the
+/// word exists in the app's own language and the row simply never asked for it.
+String walletTransactionTypeLabel(AppLocalizations l10n, String type) =>
+    switch (type) {
+      'topup' || 'top_up' => l10n.topUp,
+      'bonus' => l10n.bonus,
+      'payment' => l10n.walletTxTypePayment,
+      'refund' => l10n.walletTxTypeRefund,
+      'withdrawal' => l10n.walletTxTypeWithdrawal,
+      'transfer' => l10n.walletTxTypeTransfer,
+      _ => type,
+    };
+
 class AdminWalletIntelligencePage extends ConsumerWidget {
   const AdminWalletIntelligencePage({super.key});
 
@@ -99,25 +113,27 @@ class AdminWalletIntelligencePage extends ConsumerWidget {
       stats: [
         IntelligenceStat(
           title: l10n.wallet,
-          value: data.walletCount.toString(),
+          value: groupThousands(data.walletCount.toString()),
           icon: Icons.account_balance_wallet_outlined,
           color: const Color(0xFFAF52DE),
         ),
         IntelligenceStat(
           title: l10n.transactions,
-          value: data.totalTransactions.toString(),
+          value: groupThousands(data.totalTransactions.toString()),
           icon: Icons.receipt_long_rounded,
           color: const Color(0xFF4A90D9),
         ),
         IntelligenceStat(
           title: l10n.totalLiability,
-          value: '${l10n.currencySymbol} ${formatMoney(data.totalLiability)}',
+          value:
+              '${l10n.currencySymbol} ${groupThousands(formatMoney(data.totalLiability))}',
           icon: Icons.account_balance_outlined,
           color: const Color(0xFFFF3B30),
         ),
         IntelligenceStat(
           title: l10n.availableBalance,
-          value: '${l10n.currencySymbol} ${formatMoney(data.avgBalance)}',
+          value:
+              '${l10n.currencySymbol} ${groupThousands(formatMoney(data.avgBalance))}',
           icon: Icons.savings_outlined,
           color: const Color(0xFF34C759),
         ),
@@ -138,7 +154,10 @@ class AdminWalletIntelligencePage extends ConsumerWidget {
             art: GenieKind.emptyWallet,
             icon: Icons.receipt_long_rounded,
             title: l10n.noDataAvailable,
-            message: l10n.noDataAvailable,
+            // The title and the body printed the same four words, which is a
+            // screen that says "no data" twice instead of saying what will be
+            // here when there is some.
+            message: l10n.walletTransactionsEmptyHint,
           ),
         ),
       );
@@ -197,7 +216,7 @@ class _TransactionTypeTile extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              type,
+              walletTransactionTypeLabel(l10n, type),
               style: AppTextStyles.bodyMedium.copyWith(
                 fontWeight: FontWeight.w600,
               ),
@@ -212,7 +231,7 @@ class _TransactionTypeTile extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
-              count.toString(),
+              groupThousands(count.toString()),
               style: AppTextStyles.labelMedium.copyWith(
                 color: AppColors.brandPurple,
                 fontWeight: FontWeight.bold,

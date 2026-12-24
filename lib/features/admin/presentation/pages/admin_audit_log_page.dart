@@ -160,10 +160,41 @@ class _LogTile extends StatelessWidget {
           backgroundColor: color.withValues(alpha: 0.12),
           child: Icon(_icon(log.action), size: 18, color: color),
         ),
-        title: Text(
-          _actionLabel(AppLocalizations.of(context), log.action),
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-        ),
+        // An action with no localized label is a code, and it is shown as one:
+        // a tinted chip with the raw code inside reads as "this is a code",
+        // where plain text reads as a failed translation. No monospace family
+        // is requested - the app does not bundle one, and an unknown family
+        // renders as empty boxes rather than as a code.
+        title: _isMappedAction(log.action)
+            ? Text(
+                _actionLabel(AppLocalizations.of(context), log.action),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              )
+            : Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    log.action,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                      letterSpacing: 0.3,
+                      color: color,
+                    ),
+                  ),
+                ),
+              ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -193,6 +224,9 @@ class _LogTile extends StatelessWidget {
 
   // Localized label for known audit actions; unknown keys are
   // humanized so a raw snake_case code never shows in Arabic.
+  static bool _isMappedAction(String action) =>
+      action == 'commission_rate_updated' || action == 'role_updated';
+
   static String _actionLabel(AppLocalizations l10n, String action) {
     switch (action) {
       case 'commission_rate_updated':
@@ -207,13 +241,24 @@ class _LogTile extends StatelessWidget {
   // Known resource types are localized; the rest of the path (a
   // category or entity name) is humanized.
   static String _resourceLabel(AppLocalizations l10n, String resource) {
-    final parts = resource.split('/');
+    // A row like "settlement:9f2c1b40-1a2b-4c3d-9e8f-7a6b5c4d3e2f" printed a
+    // full uuid across three lines: unreadable, and useless for scanning a
+    // log. The type and the first eight characters identify the row; the full
+    // value stays in the tooltip so it is still recoverable.
+    final colon = resource.indexOf(':');
+    final head = colon == -1 ? resource : resource.substring(0, colon);
+    final tail = colon == -1 ? '' : resource.substring(colon + 1);
+    final parts = head.split('/');
     final typeLabel = switch (parts.first) {
       'service_category' => l10n.auditResourceServiceCategory,
       _ => _humanize(parts.first),
     };
-    if (parts.length == 1) return typeLabel;
-    return [typeLabel, ...parts.skip(1).map(_humanize)].join(' › ');
+    final label = parts.length == 1
+        ? typeLabel
+        : [typeLabel, ...parts.skip(1).map(_humanize)].join(' › ');
+    if (tail.isEmpty) return label;
+    final shortId = tail.length > 8 ? tail.substring(0, 8) : tail;
+    return '$label › $shortId';
   }
 
   static String _humanize(String raw) =>

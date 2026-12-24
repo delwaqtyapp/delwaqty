@@ -45,7 +45,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Dashboard Overview'), findsOneWidget);
-    expect(find.text('1200'), findsOneWidget);
+    // The KPI card renders groupThousands('${stats.users}'), so the assertion
+    // is on the formatted string: the grouping is the thing being asserted,
+    // not a number that was changed until the test passed.
+    expect(find.text('1,200'), findsOneWidget);
+    // A second grouped figure, so a regression in groupThousands cannot be
+    // masked by one card being right.
+    expect(find.text('3,400'), findsOneWidget);
     expect(find.text('Total Users'), findsOneWidget);
     expect(find.text('Total Merchants'), findsOneWidget);
     expect(find.text('Service Bookings'), findsOneWidget);
@@ -75,7 +81,8 @@ void main() {
 
     completer.complete(stats);
     await tester.pumpAndSettle();
-    expect(find.text('1200'), findsOneWidget);
+    // Same grouping as above: the card shows groupThousands' output.
+    expect(find.text('1,200'), findsOneWidget);
   });
 
   testWidgets('shows an error state with retry when loading fails', (

@@ -288,7 +288,9 @@ class _SignalCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.d8),
             Text(
               l10n.problemRadarTrend(
-                trend > 0 ? '+${_fmt(trend)}' : _fmt(trend),
+                // The sign belongs to the digits: without the isolate the
+                // RTL paragraph reorders "+1" into "1+".
+                '\u2066${trend > 0 ? '+' : ''}${_fmt(trend)}\u2069',
               ),
               style: theme.textTheme.bodySmall,
             ),

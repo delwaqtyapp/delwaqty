@@ -3132,6 +3132,12 @@ abstract class AppLocalizations {
   /// **'days'**
   String get days;
 
+  /// No description provided for @hours.
+  ///
+  /// In en, this message translates to:
+  /// **'hours'**
+  String get hours;
+
   /// No description provided for @analytics.
   ///
   /// In en, this message translates to:
@@ -3935,6 +3941,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Recent transactions'**
   String get recentTransactions;
+
+  /// No description provided for @ledgerStatusComputed.
+  ///
+  /// In en, this message translates to:
+  /// **'Computed'**
+  String get ledgerStatusComputed;
+
+  /// No description provided for @ledgerStatusReversed.
+  ///
+  /// In en, this message translates to:
+  /// **'Reversed'**
+  String get ledgerStatusReversed;
+
+  /// No description provided for @ledgerRefPosSale.
+  ///
+  /// In en, this message translates to:
+  /// **'POS sale'**
+  String get ledgerRefPosSale;
+
+  /// The captain's commission on an order's delivery fee; the row is written at supabase/migrations/000_baseline.sql:2838 against the order id.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain commission'**
+  String get ledgerRefOrderDriver;
+
+  /// No description provided for @ledgerEmptyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Transactions will appear here after the first one.'**
+  String get ledgerEmptyBody;
 
   /// No description provided for @noTransactions.
   ///
@@ -5309,6 +5345,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Bonus'**
   String get bonus;
+
+  /// No description provided for @walletTxTypePayment.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment'**
+  String get walletTxTypePayment;
+
+  /// No description provided for @walletTxTypeRefund.
+  ///
+  /// In en, this message translates to:
+  /// **'Refund'**
+  String get walletTxTypeRefund;
+
+  /// No description provided for @walletTxTypeWithdrawal.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawal'**
+  String get walletTxTypeWithdrawal;
+
+  /// No description provided for @walletTxTypeTransfer.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer'**
+  String get walletTxTypeTransfer;
+
+  /// No description provided for @walletTransactionsEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Wallet transactions will appear here once customers start using them.'**
+  String get walletTransactionsEmptyHint;
 
   /// No description provided for @withdrawalType.
   ///

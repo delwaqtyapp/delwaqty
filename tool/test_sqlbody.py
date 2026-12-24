@@ -423,6 +423,21 @@ class GroupJ(unittest.TestCase):
         self.assertEqual("8372914b34208fbcc32b4b741a5214a7", replay.stages[2].md5)
         self.assertEqual("28f41f42c63c7c30f8d10c24d4d5bf97", replay.final.md5)
 
+    def test_a_composed_install_refuses_instead_of_replaying_a_stale_body(self):
+        # 1363 composes a CREATE ... FUNCTION and EXECUTEs it, so it offers no replace pair. Before this
+        # refusal the replay carried 1115's body straight through 1363, and 1366's three pairs for
+        # cashier_sync_push then rewrote a body that was one migration stale - silently, because a file
+        # with no pair was treated as a file with nothing to say. A pair that does not fit raises; a
+        # file that offers no pair must refuse too, and the refusal has to name the file and the form.
+        p1363 = sorted(MIGRATIONS.glob("1363_*.sql"))[0]
+        paths = [str(MIGRATIONS / FILES["1115"]), str(p1363)]
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replay_chain(paths, "cashier_sync_push")
+        message = str(caught.exception)
+        self.assertIn("1363_", message)
+        self.assertIn("EXECUTEd in a DO block", message)
+        self.assertIn("cashier_sync_push", message)
+
     def test_length_counts_characters_and_md5_counts_bytes(self):
         # 985's _pos_void_core carries Arabic in its messages: 4959 characters, 4982 bytes.
         # A pin that printed one number for both would be wrong for exactly these bodies,

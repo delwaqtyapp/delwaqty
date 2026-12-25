@@ -116,9 +116,7 @@ class LoginActivityPage extends ConsumerWidget {
                 end: AlignmentDirectional.bottomEnd,
               ),
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.3),
-              ),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
             ),
             child: Row(
               children: [
@@ -167,7 +165,7 @@ class LoginActivityPage extends ConsumerWidget {
                       color: AppColors.successLight.withValues(alpha: 0.22),
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.3),
+                        color: Colors.white.withValues(alpha: 0.35),
                       ),
                     ),
                     child: Text(

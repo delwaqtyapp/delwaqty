@@ -95,9 +95,7 @@ class _AboutPageState extends ConsumerState<AboutPage> {
                 end: AlignmentDirectional.bottomEnd,
               ),
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.3),
-              ),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
             ),
             child: Column(
               children: [

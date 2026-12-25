@@ -93,7 +93,7 @@ class _NotificationPreferencesPageState
                     ),
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.3),
+                      color: Colors.white.withValues(alpha: 0.35),
                     ),
                   ),
                   child: Row(

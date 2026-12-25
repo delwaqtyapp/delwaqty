@@ -378,9 +378,7 @@ class AuthTitle extends StatelessWidget {
             gradient: const LinearGradient(
               colors: [AuthKit.gradientEnd, AppColors.brandPurple],
             ),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.3),
-            ),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
           ),
         ),
       ],

@@ -55,6 +55,13 @@ class _MerchantProductsPageState extends ConsumerState<MerchantProductsPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final productsAsync = ref.watch(merchantProductsProvider);
+    final noProductsWithAddAction =
+        productsAsync.hasValue &&
+        productsAsync.value?.isEmpty == true &&
+        _searchQuery.isEmpty;
+    final hideAddFabForLargeTextError =
+        productsAsync.hasError &&
+        MediaQuery.textScalerOf(context).scale(1) >= 3;
 
     return Scaffold(
       appBar: AppBar(
@@ -89,41 +96,46 @@ class _MerchantProductsPageState extends ConsumerState<MerchantProductsPage> {
           ),
         ],
       ),
-      floatingActionButton: Padding(
-        // Keep the FAB above the shell's floating bottom navigation bar.
-        padding: const EdgeInsets.only(bottom: 96),
-        child: FloatingActionButton.extended(
-          onPressed: () => context.push('/merchant-dashboard/products/new'),
-          icon: const Icon(Icons.add),
-          label: Text(l10n.addProduct),
-        ),
-      ),
+      floatingActionButton:
+          noProductsWithAddAction || hideAddFabForLargeTextError
+          ? null
+          : Padding(
+              // Keep the FAB above the shell's floating bottom navigation bar.
+              padding: const EdgeInsets.only(bottom: 96),
+              child: FloatingActionButton.extended(
+                onPressed: () =>
+                    context.push('/merchant-dashboard/products/new'),
+                icon: const Icon(Icons.add),
+                label: Text(l10n.addProduct),
+              ),
+            ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-              controller: _searchController,
-              decoration: InputDecoration(
-                hintText: l10n.searchProducts,
-                prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+          if (!productsAsync.hasError)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: TextField(
+                controller: _searchController,
+                decoration: InputDecoration(
+                  hintText: l10n.searchProducts,
+                  prefixIcon: const Icon(Icons.search),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          tooltip: l10n.clear,
+                          icon: const Icon(Icons.clear),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        )
+                      : null,
                 ),
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
-                        tooltip: l10n.clear,
-                        icon: const Icon(Icons.clear),
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() => _searchQuery = '');
-                        },
-                      )
-                    : null,
+                onChanged: (value) => setState(() => _searchQuery = value),
               ),
-              onChanged: (value) => setState(() => _searchQuery = value),
             ),
-          ),
           Expanded(
             child: productsAsync.when(
               loading: () => ListView.builder(
@@ -134,14 +146,18 @@ class _MerchantProductsPageState extends ConsumerState<MerchantProductsPage> {
                   child: ShimmerCard(height: 80),
                 ),
               ),
-              error: (e, _) => Center(
-                child: PremiumEmptyState(
-                  art: GenieKind.error,
-                  icon: Icons.error_outline_rounded,
-                  title: l10n.error,
-                  message: l10n.errorLoading,
-                  actionLabel: l10n.retry,
-                  onAction: () => ref.invalidate(merchantProductsProvider),
+              error: (e, _) => Padding(
+                padding: EdgeInsets.only(
+                  bottom: hideAddFabForLargeTextError ? 0 : 168,
+                ),
+                child: Center(
+                  child: PremiumEmptyState(
+                    icon: Icons.error_outline_rounded,
+                    title: l10n.error,
+                    message: l10n.errorLoading,
+                    actionLabel: l10n.retry,
+                    onAction: () => ref.invalidate(merchantProductsProvider),
+                  ),
                 ),
               ),
               data: (products) {
@@ -155,7 +171,6 @@ class _MerchantProductsPageState extends ConsumerState<MerchantProductsPage> {
                 if (filtered.isEmpty) {
                   return Center(
                     child: PremiumEmptyState(
-                      art: GenieKind.merchantInventory,
                       icon: Icons.inventory_2_outlined,
                       title: l10n.noProductsFound,
                       message: _searchQuery.isNotEmpty

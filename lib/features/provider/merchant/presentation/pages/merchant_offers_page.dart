@@ -43,6 +43,10 @@ class _MerchantOffersPageState extends ConsumerState<MerchantOffersPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final offersAsync = ref.watch(_offersProvider);
+    final noOffersWithAddAction =
+        offersAsync.hasValue &&
+        offersAsync.value?.isEmpty == true &&
+        _searchQuery.isEmpty;
 
     return Scaffold(
       appBar: AppBar(
@@ -55,37 +59,40 @@ class _MerchantOffersPageState extends ConsumerState<MerchantOffersPage> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showOfferForm(context, ref),
-        icon: const Icon(Icons.add),
-        label: Text(l10n.addOffer),
-      ),
+      floatingActionButton: noOffersWithAddAction
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _showOfferForm(context, ref),
+              icon: const Icon(Icons.add),
+              label: Text(l10n.addOffer),
+            ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-              controller: _searchController,
-              decoration: InputDecoration(
-                hintText: l10n.searchOffers,
-                prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+          if (!offersAsync.hasError)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: TextField(
+                controller: _searchController,
+                decoration: InputDecoration(
+                  hintText: l10n.searchOffers,
+                  prefixIcon: const Icon(Icons.search),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          tooltip: l10n.clear,
+                          icon: const Icon(Icons.clear),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        )
+                      : null,
                 ),
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
-                        tooltip: l10n.clear,
-                        icon: const Icon(Icons.clear),
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() => _searchQuery = '');
-                        },
-                      )
-                    : null,
+                onChanged: (value) => setState(() => _searchQuery = value),
               ),
-              onChanged: (value) => setState(() => _searchQuery = value),
             ),
-          ),
           Expanded(
             child: offersAsync.when(
               loading: () => ListView.builder(
@@ -96,14 +103,16 @@ class _MerchantOffersPageState extends ConsumerState<MerchantOffersPage> {
                   child: ShimmerCard(),
                 ),
               ),
-              error: (e, _) => Center(
-                child: PremiumEmptyState(
-                  art: GenieKind.error,
-                  icon: Icons.error_outline_rounded,
-                  title: l10n.error,
-                  message: l10n.errorLoading,
-                  actionLabel: l10n.retry,
-                  onAction: () => ref.invalidate(_offersProvider),
+              error: (e, _) => Padding(
+                padding: const EdgeInsets.only(bottom: 72),
+                child: Center(
+                  child: PremiumEmptyState(
+                    icon: Icons.error_outline_rounded,
+                    title: l10n.error,
+                    message: l10n.errorLoading,
+                    actionLabel: l10n.retry,
+                    onAction: () => ref.invalidate(_offersProvider),
+                  ),
                 ),
               ),
               data: (offers) {
@@ -117,7 +126,6 @@ class _MerchantOffersPageState extends ConsumerState<MerchantOffersPage> {
                 if (filtered.isEmpty) {
                   return Center(
                     child: PremiumEmptyState(
-                      art: GenieKind.offers,
                       icon: Icons.local_offer_outlined,
                       title: l10n.noOffersYet,
                       message: _searchQuery.isNotEmpty

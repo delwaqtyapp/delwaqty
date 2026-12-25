@@ -953,6 +953,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Report the verdicts at this head
+        id: report
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -1001,3 +1002,35 @@ jobs:
             exit 0
           fi
           exit $rc
+
+      - name: Say what this report did, and that it publishes nothing
+        # THIS JOB HAS NO CHECK RUN TO CONCLUDE. It runs with contents: read and pull-requests: read, so it
+        # cannot create or patch a check - the required context verdict-lanes is written only by the gate
+        # job, which owns one run per head in place. So a failure here cannot leave verdict-lanes
+        # in_progress; what it can do is attach a red to the DEFAULT BRANCH's head, because an
+        # issue_comment run is attached there and not to the pull request. That is why exit 4 ("nothing to
+        # judge") is already reported as success above, and why this step exists: when the report itself
+        # could not run, the reason is written where a lane looks first instead of being left in a log.
+        if: always()
+        env:
+          REPORT_OUTCOME: ${{ steps.report.outcome }}
+        run: |
+          {
+            echo "### verdict-report on comment"
+            echo
+            echo "Report step outcome: **${REPORT_OUTCOME:-none}**"
+            echo
+            if [ -f /tmp/gate.txt ]; then
+              echo 'The gate said:'
+              echo
+              echo '```'
+              tail -20 /tmp/gate.txt
+              echo '```'
+            else
+              echo "The gate produced no output, so it did not run: the report is missing, not refused."
+            fi
+            echo
+            echo "This job publishes no check run and holds no required context. \`verdict-lanes\` is written"
+            echo "only by the gate job, which updates one run per head in place. A failure here is a report"
+            echo "that could not run, not a lane refusing this head."
+          } >> "$GITHUB_STEP_SUMMARY"

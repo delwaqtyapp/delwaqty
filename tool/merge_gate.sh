@@ -116,7 +116,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_restore_route no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head producer_is_approver raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_path_quote no_money_paths no_producer_canon no_restore_route no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head producer_is_approver raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order workflow_path_substring"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -1538,6 +1538,8 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   rp_pr "$tmp/rp14.json" "$rp_good"
   rp_pr "$tmp/rp15.json" "$rp_good"
   rp_pr "$tmp/rp16.json" "$rp_good"
+  rp_pr "$tmp/rp17.json" "$rp_good"
+  rp_pr "$tmp/rp18.json" "$(rp_mk '.run_path = ".github/workflows/golden-regenerate-lookalike.yml"')"
   w "$(cmt "$(body "$head" GO 'a reader' 'a writer')" 2)" > "$tmp/rp_nolane.json"
   # The clearing GO has to quote the run and every refused path: the block sits in a body that can be
   # edited after the approval, so a GO written before the block existed clears nothing.
@@ -1546,6 +1548,13 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/rp_noquote.json"
   run_case "rp1 a block with all three elements clears the revert refusal" 0 "$tmp/rp1.json" "CI lane" "" "$tmp/rp_quote.json" "" "GATE PASS"
   run_case "rp16 the same block with a GO that does not quote the run clears nothing" 2 "$tmp/rp16.json" "CI lane" "" "$tmp/rp_noquote.json" "" "no lane GO names"
+  # rp17 and rp18 bind the two halves nothing bound: the GO's quote of every refused path, and exact
+  # equality on the workflow path. Before them, deleting the per-path loop left the suite green and
+  # *golden-regenerate* satisfied the workflow test as well as the real path.
+  bodyr() { printf '%s\n\nClears the revert refusal for run %s on:\n  %s\n' "$(body "$1" "$2" "$3" "$4")" "$rp_run" "$rp_a"; }
+  w "$(cmt "$(bodyr "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/rp_runonly.json"
+  run_case "rp17 a GO that quotes the run but omits a refused path clears nothing" 2 "$tmp/rp17.json" "CI lane" "" "$tmp/rp_runonly.json" "" "no lane GO names"
+  run_case "rp18 a lookalike workflow path is not a golden regeneration" 2 "$tmp/rp18.json" "CI lane" "" "$tmp/rp_quote.json" "" "not a golden regeneration run"
   run_case "rp2 with no block the refusal is the one it always printed" 2 "$tmp/rp2.json" "CI lane" "" "$tmp/a.json" "" "restores the previous version"
   run_case "rp3 a block that names no paths clears nothing" 2 "$tmp/rp3.json" "CI lane" "" "$tmp/a.json" "" "names no paths"
   run_case "rp4 a block naming a path the refusal did not name clears nothing" 2 "$tmp/rp4.json" "CI lane" "" "$tmp/a.json" "" "lists a path the refusal did not name"
@@ -2399,17 +2408,19 @@ mutations() {
   mutate double_judge_run zpub1
   mutate no_rpc_rule n
   mutate no_staleness u
-  mutate no_master_revert u2 u3 u4 u5 rp2 rp3 rp4 rp5 rp6 rp7 rp8 rp9 rp10 rp11 rp12 rp13 rp14 rp15 rp16
+  mutate no_master_revert u2 u3 u4 u5 rp2 rp3 rp4 rp5 rp6 rp7 rp8 rp9 rp10 rp11 rp12 rp13 rp14 rp15 rp16 rp17 rp18
   # no_restore_route switches the route off at its last step, so the reasons rp3-rp13 assert are
   # still printed and only rp1 - the case that clears - goes red. A mutant that also silenced the
   # reasons would redden thirteen cases for one rule and prove nothing about the route.
+  mutate no_path_quote rp17
+  mutate workflow_path_substring rp18
   mutate no_restore_route rp1
   # producer_is_approver re-adds the rule the CI team's read caught: a GO whose PRODUCED BY is a real
   # lane clearing the refusal. rp14 is the case that rule breaks. rp15 reddens with it and is named
   # here rather than left to the baseline: with the producer branch back, its PRODUCED BY (ci lane)
   # clears the route, the head walks on to gate(), and it is refused there for the approver instead -
   # exit 2 with the wrong sentence, which is a red. Two cases, one rule.
-  mutate producer_is_approver rp14 rp15 rp16
+  mutate producer_is_approver rp14 rp15 rp16 rp17
   mutate swallow_revert_read_failure ucap4 v10 v11 v12 v16 v17 v3 v4 v6
   mutate first_parent_blind v13 v14 v16 v17
   mutate no_revert_retry v9
@@ -2765,9 +2776,11 @@ lane_go_at_head() { # <comments.json> <head> <run id> <refused paths file>
       # this a block added after the GO would clear the refusal with no lane ever having seen it.
       # Requiring the quote puts a named lane on the record asserting the link between this run and
       # these paths, which is the human judgement the route exists to route to a human.
-      if [ -n "$run" ] && ! printf '%s' "$b" | grep -qF -- "$run"; then continue; fi
+      # Word boundary, not a substring: a block citing run 5173422846 must not be satisfied by a GO
+      # quoting 51734228465.
+      if [ -n "$run" ] && ! printf '%s' "$b" | grep -qE "(^|[^0-9])$run([^0-9]|$)"; then continue; fi
       miss=0
-      if [ -n "$pfile" ] && [ -f "$pfile" ]; then
+      if [ "$MUTANT" != "no_path_quote" ] && [ -n "$pfile" ] && [ -f "$pfile" ]; then
         while IFS= read -r p; do
           [ -z "$p" ] && continue
           printf '%s' "$b" | grep -qF -- "$p" || miss=1
@@ -2825,7 +2838,12 @@ restore_refusal() {
     echo "run $run did not conclude successfully"; return 0
   fi
   # Exact equality, not a substring: a lookalike workflow path must not clear a refusal.
-  if [ "$(jq -r '.restores.run_path // ""' "$c")" != ".github/workflows/golden-regenerate.yml" ]; then
+  if [ "$MUTANT" = "workflow_path_substring" ]; then
+    case "$(jq -r '.restores.run_path // ""' "$c")" in
+      *golden-regenerate*) ;;
+      *) echo "run $run is not a golden regeneration run"; return 0 ;;
+    esac
+  elif [ "$(jq -r '.restores.run_path // ""' "$c")" != ".github/workflows/golden-regenerate.yml" ]; then
     echo "run $run is not a golden regeneration run"; return 0
   fi
   if ! lane_go_at_head "$dir/comments.json" "$head" "$run" "$dir/refused_paths.txt"; then

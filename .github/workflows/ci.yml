@@ -70,7 +70,7 @@ jobs:
       db: ${{ steps.d.outputs.db }}
       dart: ${{ steps.d.outputs.dart }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -150,7 +150,7 @@ jobs:
       # fetch-depth: 0 because the rollback-record gate below diffs against the base branch, and a
       # shallow clone has no merge base. Without it the diff would fail, and a failing diff that is
       # allowed to pass is how this step would have gone green while checking nothing.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The migration deadness check diffs `origin/<base>...HEAD`, which is a three-dot
           # diff and therefore needs the merge base. A depth-1 checkout shares no ancestor
@@ -725,7 +725,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       # The merge gate's own rules, in a REQUIRED context. merge-gate-tests.yml already runs this
@@ -987,7 +987,7 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.update_goldens == 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Read the pinned Flutter version
         id: pin
         run: echo "version=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
@@ -1025,7 +1025,7 @@ jobs:
     name: Secret scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: gitleaks/gitleaks-action@v2
@@ -1095,7 +1095,7 @@ jobs:
             echo "This diff changes no SQL, so no database work was done. The check still ran and still reports: a required context that a path filter can skip is one a pull request can make vanish."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: ${{ needs.changes.outputs.db != 'false' }}
       - uses: supabase/setup-cli@v1
         if: ${{ needs.changes.outputs.db != 'false' }}

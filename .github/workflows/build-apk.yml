@@ -85,7 +85,7 @@ jobs:
         flavor: [customer, admin, driver, provider]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Read the pinned Flutter version
         id: pin
         run: echo "version=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
@@ -242,7 +242,7 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Report the result
         env:
           GITHUB_TOKEN: ${{ github.token }}

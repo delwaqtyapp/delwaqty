@@ -309,13 +309,19 @@ abstract final class AppTheme {
           side: BorderSide(color: colorScheme.outlineVariant),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        // The family has to be named here: AppTextStyles.labelLarge is a const
+        // style with no family, so without this every chip label in the app
+        // falls back to the platform font while the rest of the screen is
+        // Cairo. Same pattern as the button and input themes above.
         labelStyle: AppTextStyles.labelLarge.copyWith(
           fontWeight: FontWeight.w600,
+          fontFamily: resolvedFamily,
           color: colorScheme.onSurface,
           fontFamily: resolvedFamily,
         ),
         secondaryLabelStyle: AppTextStyles.labelLarge.copyWith(
           fontWeight: FontWeight.w700,
+          fontFamily: resolvedFamily,
           color: colorScheme.onPrimary,
           fontFamily: resolvedFamily,
         ),

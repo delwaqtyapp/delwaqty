@@ -28,8 +28,15 @@ on:
     types: [completed]
 
 permissions:
-  contents: read
+  # actions: write is what a dispatch needs and cannot be narrowed further - the permission model is
+  # repo-wide with no per-workflow scope. What contains it is the job: a literal dispatch target, a
+  # body built from two event fields, and no pull request code checked out or executed.
   actions: write
+  # The read at "repos/$REPO/pulls/$pr" needs this. Once a workflow declares permissions, anything
+  # unlisted is none, so without it the token carries no pull-requests scope: the read would succeed
+  # today only because the repository is public, and would start failing silently the day it is not.
+  pull-requests: read
+  # contents: read is deliberately absent: this job never checks anything out.
 
 concurrency:
   # Per pull request, and never cancelling: the point is that the last completion in a burst leaves a

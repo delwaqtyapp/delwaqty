@@ -1354,6 +1354,17 @@ def main():
         for f in findings:
             print('check_ledger:   %s' % f)
         return 1
+    if unverifiable:
+        # THE CLOSING SENTENCE IS A CLAIM ABOUT WHAT WAS CHECKED, so it cannot be printed over rows this run
+        # could not look at. Measured 2026-12-25: a clone with three refs produced 202 unverifiable lines,
+        # no findings, exit 0, and then "every count agrees with origin/master and every collision is
+        # recorded" - a green step whose own last line asserted a check it had not performed. The 202 were
+        # only lines; nothing in the closing position counted them. Exit 0 stays right for a failed fetch,
+        # because a network problem is not a finding about the ledger - but the last line has to say so.
+        print('check_ledger: NOT FULLY CHECKED: %d row(s) could not be looked at in this tree, so this run '
+              'does not cover them - the UNVERIFIABLE lines above name each one and the ref set they are '
+              'measured against' % len(unverifiable))
+        return 0
     print('check_ledger: every count agrees with %s and every collision is recorded' % args.tree_ref)
     print('check_ledger: this proves the numbers in the file match the tree at that ref. It does not '
           'prove the sentences around them mean what they say, and it cannot re-derive the '

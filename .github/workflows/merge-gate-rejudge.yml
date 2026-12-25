@@ -1,0 +1,87 @@
+name: Merge gate re-judge
+# The gate judges a head once, when the head appears. A required context that was still running at
+# that moment is read as "not yet", and the gate has no way to notice when it settles - so the head
+# keeps whatever the gate said while the context was pending. This workflow is the missing trigger:
+# when a workflow that carries a required context finishes, it dispatches the gate again for the same
+# head, and the gate reads the settled result.
+#
+# WHY A DISPATCH AND NOT A CHECK RUN. It must not publish anything itself. The judgement belongs to
+# one writer (merge_gate.sh), the one that already owns the check run per head, and a second writer
+# would be a second opinion on the same context - the thing `verdict-lanes` exists to prevent. So this
+# job does one thing: name the pull request and the head, then ask the gate to look again.
+#
+# WHY THIS IS SAFE TO DISPATCH BLIND. The dispatch names the head the finished run judged
+# (workflow_run.head_sha), not the head the pull request is on now. If the pull request has moved, the
+# gate's own "Refuse a dispatch that names a head the pull request has moved past" step refuses, and a
+# refusal there publishes nothing. So a stale dispatch costs one run and cannot sign a stale head.
+#
+# IT HOLDS NOTHING UP. cancel-in-progress is false: a re-judge must never cancel another, and its own
+# job is not a required context. A dispatch that cannot be made is a red mark on this workflow only.
+#
+# THE WATCHED NAMES ARE WORKFLOW NAMES, NOT CONTEXT NAMES. The required contexts are Analyze & Format,
+# Test, Secret scan and pgTAP RLS negative tests, and all four are jobs inside "CI/CD" - a workflow_run
+# trigger matches the workflow's `name:`, so watching the context names would have watched nothing.
+# adr-convention is "ADR convention" and Harness suites carries its own context.
+on:
+  workflow_run:
+    workflows: ["CI/CD", "ADR convention", "Harness suites"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  # Per pull request, and never cancelling: the point is that the last completion in a burst leaves a
+  # judge looking at the settled state. The event name is in the group for the same reason it is in
+  # merge-gate.yml's - two different events must never cancel each other.
+  group: merge-gate-rejudge-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  rejudge:
+    name: Re-judge the head this run judged
+    # Only pull-request runs. A push to master also completes these workflows, and those runs name no
+    # pull request - dispatching for them would ask the gate to judge a head that has no review.
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Resolve the pull request and dispatch the gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -eu
+          # A fork, or a branch with no open pull request, arrives with an empty pull_requests array.
+          # That is not "nothing to do": it is the one input this job cannot guess, and guessing it -
+          # by searching for a pull request by head sha - would judge a different pull request than
+          # the run that just finished. Refuse, loudly, and dispatch nothing.
+          pr=$(printf '%s' "$PRS" | jq -r 'if type == "array" and length > 0 then (.[0].number // "" | tostring) else "" end')
+          if [ -z "$pr" ]; then
+            echo "::error::${RUN_NAME} run ${RUN_ID} completed '${RUN_CONCLUSION}' at ${HEAD_SHA} and names no pull request. workflow_run.pull_requests is empty, which is how a fork run or a branch with no open pull request arrives. There is no pull request to re-judge, so nothing was dispatched."
+            exit 1
+          fi
+          # A merged or closed pull request is finished with. The gate would refuse the dispatch (or
+          # judge a head nobody is waiting on), so the state is read first and the dispatch is skipped
+          # rather than made and refused - a refusal would read as a fault in the gate.
+          state=$(gh api "repos/$REPO/pulls/$pr" --jq '.state' 2>/dev/null) || {
+            echo "::error::the pull request $pr could not be read, so it is not known whether it is still open; nothing was dispatched"
+            exit 1
+          }
+          if [ "$state" != "open" ]; then
+            echo "pull request $pr is $state, so ${RUN_NAME} run ${RUN_ID} completing at ${HEAD_SHA} needs no re-judge"
+            exit 0
+          fi
+          # The head is the sha the finished run judged, never a fresh read of the pull request's head:
+          # a fresh read would dispatch the newer head and sign it on a run that tested the older one.
+          # If the pull request has moved, the gate's own refusal step says so.
+          printf '{"ref":"%s","inputs":{"pr":"%s","head":"%s"}}\n' "$DEFAULT_BRANCH" "$pr" "$HEAD_SHA" \
+            | gh api --method POST "repos/$REPO/actions/workflows/merge-gate.yml/dispatches" --input -
+          echo "dispatched merge-gate for pull request $pr at $HEAD_SHA after ${RUN_NAME} completed '${RUN_CONCLUSION}' (run ${RUN_ID})"

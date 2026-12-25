@@ -839,9 +839,7 @@ class _AdminMasthead extends StatelessWidget {
           ],
         ),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.32),
-        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.32)),
       ),
       child: Row(
         children: [

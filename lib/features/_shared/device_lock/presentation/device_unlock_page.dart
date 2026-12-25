@@ -231,7 +231,11 @@ class _DeviceUnlockPageState extends ConsumerState<DeviceUnlockPage> {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         shape: BoxShape.circle,
-                      border: Border.all(color: const Color(0xFFC4B5FD), width: 1.5),),
+                        border: Border.all(
+                          color: const Color(0xFFC4B5FD),
+                          width: 1.5,
+                        ),
+                      ),
                       child: _isAuthenticating
                           ? const CircularProgressIndicator(
                               strokeWidth: 2,

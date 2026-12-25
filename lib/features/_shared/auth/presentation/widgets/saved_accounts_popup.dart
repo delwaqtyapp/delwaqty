@@ -78,9 +78,7 @@ class _Popup extends StatelessWidget {
                 dense: true,
                 leading: CircleAvatar(
                   radius: 16,
-                  backgroundColor: AppColors.brandPurple.withValues(
-                    alpha: 0.2,
-                  ),
+                  backgroundColor: AppColors.brandPurple.withValues(alpha: 0.2),
                   child: const Icon(
                     Icons.person_rounded,
                     size: 18,

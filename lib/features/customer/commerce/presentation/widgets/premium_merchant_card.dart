@@ -186,9 +186,7 @@ class PremiumMerchantCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: HomeGlass.premiumCardSurface(dark),
           borderRadius: AppSpacing.borderRadiusXxl,
-          border: Border.all(
-            color: HomeGlass.premiumCardBorder(dark),
-          ) ,
+          border: Border.all(color: HomeGlass.premiumCardBorder(dark)),
         ),
         child: ClipRRect(
           borderRadius: AppSpacing.borderRadiusXxl,

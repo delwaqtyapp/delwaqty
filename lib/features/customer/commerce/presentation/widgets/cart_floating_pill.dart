@@ -45,9 +45,7 @@ class CartFloatingPill extends ConsumerWidget {
                 color: cs.primary,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
-                  side: BorderSide(
-                    color: Colors.white.withValues(alpha: 0.32),
-                  ),
+                  side: BorderSide(color: Colors.white.withValues(alpha: 0.32)),
                 ),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(AppSpacing.radiusPill),

@@ -330,10 +330,10 @@ class CartPage extends ConsumerWidget {
                                 horizontal: AppSpacing.xl,
                                 vertical: AppSpacing.md,
                               ),
-                            shape: const RoundedRectangleBorder(
-                              borderRadius: AppSpacing.borderRadiusButton,
-                              side: BorderSide(color: Colors.white24),
-                            ),
+                              shape: const RoundedRectangleBorder(
+                                borderRadius: AppSpacing.borderRadiusButton,
+                                side: BorderSide(color: Colors.white24),
+                              ),
                             ),
                             child: Text(
                               l10n.proceedToCheckout,

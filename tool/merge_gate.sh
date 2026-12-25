@@ -2408,7 +2408,7 @@ mutations() {
   mutate double_judge_run zpub1
   mutate no_rpc_rule n
   mutate no_staleness u
-  mutate no_master_revert u2 u3 u4 u5 rp2 rp3 rp4 rp5 rp6 rp7 rp8 rp9 rp10 rp11 rp12 rp13 rp14 rp15 rp16 rp17 rp18
+  mutate no_master_revert u2 u3 u4 u5 rp2 rp2c rp3 rp4 rp5 rp6 rp7 rp8 rp9 rp10 rp11 rp12 rp13 rp14 rp15 rp16 rp17 rp18
   # no_restore_route switches the route off at its last step, so the reasons rp3-rp13 assert are
   # still printed and only rp1 - the case that clears - goes red. A mutant that also silenced the
   # reasons would redden thirteen cases for one rule and prove nothing about the route.
@@ -2420,7 +2420,7 @@ mutations() {
   # here rather than left to the baseline: with the producer branch back, its PRODUCED BY (ci lane)
   # clears the route, the head walks on to gate(), and it is refused there for the approver instead -
   # exit 2 with the wrong sentence, which is a red. Two cases, one rule.
-  mutate producer_is_approver rp14 rp15 rp16 rp17
+  mutate producer_is_approver rp14 rp15 rp17
   mutate swallow_revert_read_failure ucap4 v10 v11 v12 v16 v17 v3 v4 v6
   mutate first_parent_blind v13 v14 v16 v17
   mutate no_revert_retry v9

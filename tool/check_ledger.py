@@ -101,6 +101,50 @@ def tree_facts(root, ref):
     }
 
 
+def section1_files(rows1, row_lines, facts):
+    """Findings for the FILE each section 1 row names.
+
+    Section 1's column header is `| # | file on origin/master | state |`, so every row asserts two things:
+    this number is on master, and this is the file carrying it there. Only the first was checked - a row
+    could name a file that exists nowhere and stay green. Measured 2026-12-25: renaming a row's file to
+    `1999_nonexistent_file.sql` exited 0, before and after the ref-visibility change.
+
+    A row whose NUMBER is not on master is left to the existing check that already reports it; two
+    findings for one defect is how a reader learns to skip both.
+    """
+    findings = []
+    basenames = facts.get('basenames') or set()
+    by_number = {}
+    for b in basenames:
+        m = re.match(r'^(\d+)', b)
+        if m:
+            by_number.setdefault(m.group(1), b)
+    for n in rows1:
+        try:
+            nn = int(re.match(r'\d+', str(n)).group(0))
+        except AttributeError:
+            continue
+        if nn not in (facts.get('numbers') or set()):
+            continue
+        cells = row_cells(row_lines.get(n, ''))
+        if len(cells) < 3:
+            continue
+        claimed = cells[1].strip()
+        if not claimed:
+            continue
+        base = os.path.basename(claimed)
+        m = re.match(r'^(\d+)', base)
+        if m and m.group(1) != str(nn):
+            findings.append('SECTION1_FILE_NUMBER: the row for %s names %s, whose number is %s'
+                            % (n, base, m.group(1)))
+            continue
+        if base not in basenames:
+            carried = by_number.get(str(nn))
+            findings.append('SECTION1_FILE: the row for %s names %s, and the tree carries %s for that '
+                            'number' % (n, base, carried if carried else 'no file'))
+    return findings
+
+
 def section_rows(text, start, end):
     rows, inside = [], False
     for line in text.splitlines():
@@ -511,6 +555,8 @@ def compare(text, stated, facts):
     missing = sorted({int(n) for n in rows1} - facts['numbers'])
     if missing:
         findings.append('section 1 lists %s, which is not in the tree at all' % missing)
+    # ...and the file each row names, not only the number it spends.
+    findings.extend(section1_files(rows1, dict(section_row_lines(text, r'^## 1\.', r'^## ')), facts))
     check('version block: numbers on master', stated['block_master'], len(facts['numbers_above_floor']),
           "the tree's distinct numbers at or above 1002")
     check('version block: numbers only on refs', stated['block_refs'], len(rows2), 'rows in section 2')
@@ -900,7 +946,9 @@ def self_test():
     facts = {'files': 10, 'numbers_above_floor': [1002, 1003, 1004], 'above_high_water': [1407],
              'at_or_below_files': 8, 'at_or_below_distinct': 8, 'below_no_baseline_files': 7,
              'below_no_baseline_distinct': 7, 'scan_population_files': 7, 'high_water': 1406,
-             'basenames': set(), 'numbers': {1002, 1003, 1004, 1407}}
+             # The fixture's own tree carries the files its section 1 rows name: the rows assert a file
+             # as well as a number, so a fixture with no files would be a ledger that does not agree.
+             'basenames': {'a.sql', 'b.sql', 'c.sql'}, 'numbers': {1002, 1003, 1004, 1407}}
 
     good = """# T
 Version v250. Cut 2026-12-22 13:45 EET by the keeper. Supersedes v249.
@@ -1162,6 +1210,28 @@ name in 5b (1600), and **0** in 5c (none).
         failures.append('an entry for a number no visible ref collides on, naming no unseen ref, should be a '
                         'finding, got %s / %s' % (got, unv))
 
+    # SECTION 1 ASSERTS A FILE, not only a number: the column header says "file on origin/master". Three
+    # cases, and the third is the one that keeps the two checks distinct - a row whose number is not on
+    # master belongs to the existing finding, not to this one.
+    f1 = dict(facts, basenames={'a.sql', 'b.sql', 'c.sql'}, numbers={1002, 1003, 1004, 1407})
+    got = section1_files(['1002'], {'1002': '| 1002 | a.sql | LANDED |'}, f1)
+    if got:
+        failures.append('a section 1 row naming a file the tree carries should be clean, got %s' % got)
+    got = section1_files(['1002'], {'1002': '| 1002 | 1999_nonexistent_file.sql | LANDED |'}, f1)
+    if not any('SECTION1_FILE_NUMBER' in f for f in got):
+        failures.append('a row naming another number file should name both numbers, got %s' % got)
+    # The finding has to name what the tree carries, or the reader runs a second query to act on it. The
+    # fixture is numbered here so the carried file is knowable.
+    f2 = dict(facts, basenames={'1002_a.sql', '1003_b.sql'}, numbers={1002, 1003, 1004, 1407})
+    got = section1_files(['1002'], {'1002': '| 1002 | 1002_a_typo.sql | LANDED |'}, f2)
+    if not any('SECTION1_FILE:' in f and '1002_a.sql' in f for f in got):
+        failures.append('a row naming a file the tree does not carry should say what the tree carries, got %s'
+                        % got)
+    got = section1_files(['1500'], {'1500': '| 1500 | nowhere.sql | LANDED |'}, f1)
+    if got:
+        failures.append('a row whose number is not on master belongs to the number check, not this one, '
+                        'got %s' % got)
+
     if failures:
         for f in failures:
             sys.stderr.write('check_ledger --self-test: %s\n' % f)
@@ -1194,9 +1264,10 @@ def closing_state(findings, unverifiable, tree_ref):
                      'ref set they are measured against' % len(unverifiable))
         return lines, 0
     lines.append('check_ledger: every count agrees with %s and every collision is recorded' % tree_ref)
-    lines.append('check_ledger: this proves the numbers in the file match the tree at that ref. It does not '
-                 'prove the sentences around them mean what they say, and it cannot re-derive the '
-                 'production figures - those are reads, not derivations.')
+    lines.append('check_ledger: this proves the numbers in the file match the tree at that ref, and that '
+                 'every section 1 row names a file the tree carries. It does not prove the sentences '
+                 'around them mean what they say, and it cannot re-derive the production figures - those '
+                 'are reads, not derivations.')
     return lines, 0
 
 

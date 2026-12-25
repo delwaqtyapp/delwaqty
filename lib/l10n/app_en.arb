@@ -379,6 +379,7 @@
   "noResults": "No results found",
   "errorLoading": "Something went wrong. Please try again.",
   "nearbyEmptyHint": "No merchants found nearby. Try expanding your search.",
+  "nearbyServiceEmptyHint": "No service providers nearby. Try expanding your search.",
   "homeDistanceKm": "{km} km",
   "@homeDistanceKm": {
     "placeholders": {
@@ -694,6 +695,26 @@
   "bankTransfer": "Bank Transfer",
   "confirmTopUp": "Confirm Top Up",
   "loginToViewWallet": "Please log in to view your wallet",
+  "loginToViewFavorites": "Please log in to view your favorites",
+  "@loginToViewFavorites": {
+    "description": "Shown when a signed-out customer opens Favorites."
+  },
+  "loginToViewReservations": "Please log in to view your reservations",
+  "@loginToViewReservations": {
+    "description": "Shown when a signed-out customer opens My Reservations."
+  },
+  "loginToViewServiceBookings": "Please log in to view your service bookings",
+  "@loginToViewServiceBookings": {
+    "description": "Shown when a signed-out customer opens service bookings."
+  },
+  "loginToViewOrders": "Please log in to view your orders",
+  "@loginToViewOrders": {
+    "description": "Shown when a signed-out customer opens My Orders."
+  },
+  "loginToViewAddresses": "Please log in to view your saved addresses",
+  "@loginToViewAddresses": {
+    "description": "Shown when a signed-out customer opens saved addresses."
+  },
   "driverDashboard": "Dashboard",
   "deliveryAccess": "Your Access",
   "deliveryAccessSubtitle": "Delivery operational profile",
@@ -2002,8 +2023,8 @@
   "bookingErrorTryAgain": "Error, try again",
   "chooseServiceProvider": "Choose merchant",
   "errorTitle": "Error",
-  "failedToLoadProviders": "Failed to load merchants",
-  "noProvidersAvailable": "No merchants available",
+  "failedToLoadProviders": "Failed to load service providers.",
+  "noProvidersAvailable": "No service providers available",
   "noAvailableProviders": "No available merchants found",
   "dateAndTimeOfBooking": "Date and time of booking",
   "problemDescription": "Problem description",
@@ -2300,8 +2321,8 @@
   "pickupAddress": "Pickup address",
   "dropoffAddress": "Drop-off address",
   "myRequests": "My requests",
-  "noProvidersFound": "No merchants found",
-  "noProvidersNearby": "No merchants near you. Try a larger radius or check back later",
+  "noProvidersFound": "No service providers found",
+  "noProvidersNearby": "No service providers near you. Try a larger radius or check back later",
   "searchRadius": "Search radius",
   "perHour": "/ hour",
   "scheduledTime": "Scheduled time (optional)",
@@ -2414,8 +2435,8 @@
   "fare": "Fare",
   "expectedMinutes": "{minutes} min",
   "expectedKm": "{km} km",
-  "selectServiceProvider": "Choose a merchant",
-  "noProvidersDescription": "No merchants were found for this category.",
+  "selectServiceProvider": "Choose a service provider",
+  "noProvidersDescription": "Try changing the date or time.",
   "bookingDateTime": "Booking date and time",
   "problemDescriptionHint": "Describe the problem in detail...",
   "additionalNotes": "Additional notes (optional)",

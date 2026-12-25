@@ -19,6 +19,7 @@ import 'package:delwaqty/features/provider/capability/presentation/widgets/provi
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
+import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 
 class StorefrontData {
@@ -519,22 +520,16 @@ class _MerchantStorefrontPageState
         loading: () =>
             const Center(child: GenieLoader(kind: GenieKind.loaderLamp)),
         error: (e, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(appErrorText(context, e), textAlign: TextAlign.center),
-                const SizedBox(height: 12),
-                FilledButton.tonal(
-                  onPressed: () {
-                    ref.invalidate(storefrontProvider);
-                    ref.invalidate(workingHoursProvider);
-                  },
-                  child: Text(l10n.retry),
-                ),
-              ],
-            ),
+          child: PremiumEmptyState(
+            art: GenieKind.error,
+            icon: Icons.error_outline_rounded,
+            title: l10n.error,
+            message: l10n.errorLoading,
+            actionLabel: l10n.retry,
+            onAction: () {
+              ref.invalidate(storefrontProvider);
+              ref.invalidate(workingHoursProvider);
+            },
           ),
         ),
         data: (data) {

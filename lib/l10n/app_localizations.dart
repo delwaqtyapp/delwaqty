@@ -2172,6 +2172,12 @@ abstract class AppLocalizations {
   /// **'No merchants found nearby. Try expanding your search.'**
   String get nearbyEmptyHint;
 
+  /// No description provided for @nearbyServiceEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'No service providers nearby. Try expanding your search.'**
+  String get nearbyServiceEmptyHint;
+
   /// No description provided for @homeDistanceKm.
   ///
   /// In en, this message translates to:
@@ -3977,6 +3983,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Please log in to view your wallet'**
   String get loginToViewWallet;
+
+  /// Shown when a signed-out customer opens Favorites.
+  ///
+  /// In en, this message translates to:
+  /// **'Please log in to view your favorites'**
+  String get loginToViewFavorites;
+
+  /// Shown when a signed-out customer opens My Reservations.
+  ///
+  /// In en, this message translates to:
+  /// **'Please log in to view your reservations'**
+  String get loginToViewReservations;
+
+  /// Shown when a signed-out customer opens service bookings.
+  ///
+  /// In en, this message translates to:
+  /// **'Please log in to view your service bookings'**
+  String get loginToViewServiceBookings;
+
+  /// Shown when a signed-out customer opens My Orders.
+  ///
+  /// In en, this message translates to:
+  /// **'Please log in to view your orders'**
+  String get loginToViewOrders;
+
+  /// Shown when a signed-out customer opens saved addresses.
+  ///
+  /// In en, this message translates to:
+  /// **'Please log in to view your saved addresses'**
+  String get loginToViewAddresses;
 
   /// No description provided for @driverDashboard.
   ///
@@ -11715,13 +11751,13 @@ abstract class AppLocalizations {
   /// No description provided for @failedToLoadProviders.
   ///
   /// In en, this message translates to:
-  /// **'Failed to load merchants'**
+  /// **'Failed to load service providers.'**
   String get failedToLoadProviders;
 
   /// No description provided for @noProvidersAvailable.
   ///
   /// In en, this message translates to:
-  /// **'No merchants available'**
+  /// **'No service providers available'**
   String get noProvidersAvailable;
 
   /// No description provided for @noAvailableProviders.
@@ -13419,13 +13455,13 @@ abstract class AppLocalizations {
   /// No description provided for @noProvidersFound.
   ///
   /// In en, this message translates to:
-  /// **'No merchants found'**
+  /// **'No service providers found'**
   String get noProvidersFound;
 
   /// No description provided for @noProvidersNearby.
   ///
   /// In en, this message translates to:
-  /// **'No merchants near you. Try a larger radius or check back later'**
+  /// **'No service providers near you. Try a larger radius or check back later'**
   String get noProvidersNearby;
 
   /// No description provided for @searchRadius.
@@ -14037,13 +14073,13 @@ abstract class AppLocalizations {
   /// No description provided for @selectServiceProvider.
   ///
   /// In en, this message translates to:
-  /// **'Choose a merchant'**
+  /// **'Choose a service provider'**
   String get selectServiceProvider;
 
   /// No description provided for @noProvidersDescription.
   ///
   /// In en, this message translates to:
-  /// **'No merchants were found for this category.'**
+  /// **'Try changing the date or time.'**
   String get noProvidersDescription;
 
   /// No description provided for @bookingDateTime.

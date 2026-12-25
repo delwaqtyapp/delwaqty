@@ -528,3 +528,15 @@ Enforced by `supabase/tests/1141_pos_stock_checkout_expiry_test.sql` (checkout) 
 refusal beside its control - complete records and genuinely short still say INSUFFICIENT_STOCK -
 because a refusal that swallows the message an empty shelf has always had is a different bug
 wearing the same fix.
+## Reading a required context that looks stuck
+
+A required context showing as pending with zero jobs may be a run its successor cancelled, not a
+head that never triggered CI. The concurrency group is per workflow and ref with
+`cancel-in-progress`, so a push supersedes the run queued for the previous head, and the cancelled
+run keeps a record with no jobs - which the checks API cannot tell apart from a run that never
+started.
+
+Do not conclude that a head was never tested from the checks API alone. Read the gate's `CONTEXTS`
+line: it prints how many runs it read, what each concluded, and when a run was superseded. If that
+still does not settle it, read the jobs endpoint rather than the run object - the run object's
+`updated_at` lags its jobs by minutes, and a lane that reports from the run object reports the past.

@@ -388,6 +388,7 @@
   "noResults": "Brak wyników",
   "errorLoading": "Coś poszło nie tak. Proszę spróbować jeszcze raz.",
   "nearbyEmptyHint": "Żaden kupca nie znalazł się w pobliżu. Spróbuj rozszerzyć poszukiwania.",
+  "nearbyServiceEmptyHint": "Brak usługodawców w pobliżu. Spróbuj rozszerzyć wyszukiwanie.",
   "homeDistanceKm": "{km} km",
   "@homeDistanceKm": {
     "placeholders": {
@@ -703,6 +704,11 @@
   "bankTransfer": "Przelew bankowy",
   "confirmTopUp": "Potwierdź górną część",
   "loginToViewWallet": "Proszę zalogować się, aby zobaczyć swój portfel",
+  "loginToViewFavorites": "Proszę zalogować się, aby zobaczyć swoje ulubione",
+  "loginToViewReservations": "Proszę zalogować się, aby zobaczyć swoje rezerwacje",
+  "loginToViewServiceBookings": "Proszę zalogować się, aby zobaczyć swoje rezerwacje usług",
+  "loginToViewOrders": "Proszę zalogować się, aby zobaczyć swoje zamówienia",
+  "loginToViewAddresses": "Proszę zalogować się, aby zobaczyć swoje zapisane adresy",
   "driverDashboard": "Panel kuriera",
   "deliveryAccess": "Twój dostęp",
   "deliveryAccessSubtitle": "Profil operacyjny dostawy",

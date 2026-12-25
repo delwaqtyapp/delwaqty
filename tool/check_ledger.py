@@ -111,6 +111,12 @@ def section1_files(rows1, row_lines, facts):
 
     A row whose NUMBER is not on master is left to the existing check that already reports it; two
     findings for one defect is how a reader learns to skip both.
+
+    WHY THIS IS NOT ROW_FILE_NOWHERE. That rule asks whether any readable ref carries the file. This one
+    asks whether master does, because the column it reads is headed "file on origin/master", and a LANDED
+    row naming a file that exists only on a branch says the wrong thing about where the file is. The live
+    shape of the difference: 1424_authority_reads_verified_region.sql is on #2207's branch and not on
+    master, so a section 1 row naming it must be a finding here and no finding there.
     """
     findings = []
     basenames = facts.get('basenames') or set()
@@ -140,8 +146,9 @@ def section1_files(rows1, row_lines, facts):
             continue
         if base not in basenames:
             carried = by_number.get(str(nn))
-            findings.append('SECTION1_FILE: the row for %s names %s, and the tree carries %s for that '
-                            'number' % (n, base, carried if carried else 'no file'))
+            findings.append('SECTION1_FILE: the row for %s is a LANDED row and the file it names, %s, is '
+                            'not on master; master carries %s for that number'
+                            % (n, base, carried if carried else 'no file'))
     return findings
 
 
@@ -1210,7 +1217,7 @@ name in 5b (1600), and **0** in 5c (none).
         failures.append('an entry for a number no visible ref collides on, naming no unseen ref, should be a '
                         'finding, got %s / %s' % (got, unv))
 
-    # SECTION 1 ASSERTS A FILE, not only a number: the column header says "file on origin/master". Three
+    # SECTION 1 ASSERTS A FILE, not only a number: the column header says "file on origin/master". Four
     # cases, and the third is the one that keeps the two checks distinct - a row whose number is not on
     # master belongs to the existing finding, not to this one.
     f1 = dict(facts, basenames={'a.sql', 'b.sql', 'c.sql'}, numbers={1002, 1003, 1004, 1407})
@@ -1227,6 +1234,14 @@ name in 5b (1600), and **0** in 5c (none).
     if not any('SECTION1_FILE:' in f and '1002_a.sql' in f for f in got):
         failures.append('a row naming a file the tree does not carry should say what the tree carries, got %s'
                         % got)
+    # THE DISCRIMINATOR against ROW_FILE_NOWHERE: a file another readable ref carries and master does not.
+    # That rule stays green, because somebody has the file; this one must go red, because a LANDED row's
+    # column says "file on origin/master". 1424_authority_reads_verified_region.sql is the live example, on
+    # #2207's branch and not on master; the fixture models it with a name the master tree does not carry.
+    got = section1_files(['1002'], {'1002': '| 1002 | 1002_on_a_branch_only.sql | LANDED |'}, f2)
+    if not any('SECTION1_FILE:' in f and 'not on master' in f for f in got):
+        failures.append('a row naming a file that exists only on another ref must be a finding saying it is '
+                        'not on master, got %s' % got)
     got = section1_files(['1500'], {'1500': '| 1500 | nowhere.sql | LANDED |'}, f1)
     if got:
         failures.append('a row whose number is not on master belongs to the number check, not this one, '

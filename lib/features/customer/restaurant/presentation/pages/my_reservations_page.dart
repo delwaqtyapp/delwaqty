@@ -3,6 +3,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
@@ -15,6 +16,7 @@ import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
+import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 
 /// The signed-in customer's reservations, newest first. Cancellable while the
@@ -96,6 +98,21 @@ class MyReservationsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    if (ref.watch(authStateProvider) is! AuthAuthenticated) {
+      return Scaffold(
+        appBar: AppBar(title: Text(l10n.myReservations)),
+        body: Center(
+          child: AppEmptyState(
+            art: GenieKind.loginRequired,
+            icon: Icons.event_busy_outlined,
+            title: l10n.login,
+            message: l10n.loginToViewReservations,
+            actionLabel: l10n.login,
+            onAction: () => context.push('/login'),
+          ),
+        ),
+      );
+    }
     final reservationsAsync = ref.watch(myReservationsProvider);
 
     return Scaffold(

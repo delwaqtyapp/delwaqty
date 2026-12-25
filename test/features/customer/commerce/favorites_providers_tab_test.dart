@@ -1,3 +1,6 @@
+import 'package:delwaqty/domain/entities/user.dart';
+import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/favorite_repository.dart';
@@ -13,6 +16,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+
+class _SignedInAuth extends AuthStateNotifier {
+  @override
+  AuthState build() => AuthState.authenticated(
+    user: User(
+      id: 'user-1',
+      email: 'test@example.com',
+      createdAt: DateTime(2026, 12, 25),
+    ),
+  );
+}
 
 class _FavRepo extends Mock implements FavoriteRepository {}
 
@@ -56,6 +70,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          authStateProvider.overrideWith(_SignedInAuth.new),
           favoriteRepositoryProvider.overrideWithValue(favRepo),
           serviceBookingRepositoryProvider.overrideWithValue(bookingRepo),
           merchantRepositoryProvider.overrideWithValue(_MerchantRepo()),
@@ -97,6 +112,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          authStateProvider.overrideWith(_SignedInAuth.new),
           favoriteRepositoryProvider.overrideWithValue(favRepo),
           serviceBookingRepositoryProvider.overrideWithValue(_BookingRepo()),
           merchantRepositoryProvider.overrideWithValue(_MerchantRepo()),

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/order_again.dart';
@@ -13,6 +15,7 @@ import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
 import 'package:delwaqty/shared/widgets/gradient_background.dart';
+import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
@@ -30,24 +33,40 @@ class OrdersPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final appBar = AppBar(
+      automaticallyImplyLeading: false,
+      leadingWidth: 64,
+      leading: const Padding(
+        padding: EdgeInsetsDirectional.only(start: 12),
+        child: Center(child: FloatingMenuCircleButton(size: 40)),
+      ),
+      title: Text(l10n.myOrders),
+      actions: const [
+        Padding(
+          padding: EdgeInsetsDirectional.only(end: 12),
+          child: Center(child: FloatingNotificationCircleButton(size: 40)),
+        ),
+      ],
+    );
+    if (ref.watch(authStateProvider) is! AuthAuthenticated) {
+      return Scaffold(
+        appBar: appBar,
+        body: Center(
+          child: AppEmptyState(
+            art: GenieKind.loginRequired,
+            icon: Icons.receipt_long_outlined,
+            title: l10n.login,
+            message: l10n.loginToViewOrders,
+            actionLabel: l10n.login,
+            onAction: () => context.push('/login'),
+          ),
+        ),
+      );
+    }
     final ordersAsync = ref.watch(_ordersFutureProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leadingWidth: 64,
-        leading: const Padding(
-          padding: EdgeInsetsDirectional.only(start: 12),
-          child: Center(child: FloatingMenuCircleButton(size: 40)),
-        ),
-        title: Text(l10n.myOrders),
-        actions: const [
-          Padding(
-            padding: EdgeInsetsDirectional.only(end: 12),
-            child: Center(child: FloatingNotificationCircleButton(size: 40)),
-          ),
-        ],
-      ),
+      appBar: appBar,
       body: GradientBackground(
         child: RefreshIndicator(
           onRefresh: () async => ref.invalidate(_ordersFutureProvider),

@@ -616,12 +616,18 @@ jobs:
           # with the file.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python3 tool/check_ledger.py --self-test
-          if [ -f docs/MIGRATION_NUMBERS.md ]; then
-            python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md
-          else
-            echo "check_ledger: docs/MIGRATION_NUMBERS.md is not in this tree (it ships as a patch); the self-test above is all that can run here"
-          fi
+          # The wrapper is what puts this step's name in the check annotation when it fails. Without it
+          # the annotation is "Process completed with exit code 1" and nothing else, which is how three
+          # heads went red tonight with three lanes unable to say which step it was.
+          bash tool/ci_step.sh --self-test
+          bash tool/ci_step.sh "The migration ledger agrees with the tree" -- bash -c '
+            set -e
+            python3 tool/check_ledger.py --self-test
+            if [ -f docs/MIGRATION_NUMBERS.md ]; then
+              python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md
+            else
+              echo "check_ledger: docs/MIGRATION_NUMBERS.md is not in this tree (it ships as a patch); the self-test above is all that can run here"
+            fi'
       - name: Every checker is named by a workflow
         # The checkers are not discovered by anything: a job runs each one by name, so
         # a checker that ships with a --self-test and refuses an empty input but is

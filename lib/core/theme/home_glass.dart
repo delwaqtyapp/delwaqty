@@ -143,7 +143,7 @@ abstract final class HomeGlass {
     255,
     255,
     255,
-    0.30,
+    0.35,
   );
 
   static Color tabInactiveTint(bool dark) =>

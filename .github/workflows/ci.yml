@@ -147,6 +147,9 @@ jobs:
     permissions:
       contents: read
     steps:
+      # fetch-depth: 0 because the rollback-record gate below diffs against the base branch, and a
+      # shallow clone has no merge base. Without it the diff would fail, and a failing diff that is
+      # allowed to pass is how this step would have gone green while checking nothing.
       - uses: actions/checkout@v4
         with:
           # The migration deadness check diffs `origin/<base>...HEAD`, which is a three-dot
@@ -334,6 +337,42 @@ jobs:
           # is the right one; only the chain's own run can.
           python3 tool/check_chain_registry.py --self-test
           python3 tool/check_chain_registry.py
+
+      - name: A new or changed rollback file records that it ran
+        # --require-record is the mode a new or changed rollback file has to satisfy: a rollback keeps
+        # its registry row on purpose, so supabase_migrations.rollback_records is the only place that
+        # can say the fix is gone. It was written, documented as the CI mode, and then run nowhere -
+        # so it could not pass and nobody found out. That is the defect: a guard that is not run looks
+        # exactly like a guard.
+        #
+        # It is scoped to the files this PR touches. The 205 rollbacks written before 1038 carry no
+        # record and the sweep that brings them up is its own change; a mode run over the whole tree
+        # today would fail on all of them and the step would be switched off within a day, which is
+        # how a gate becomes decoration. The whole-tree sweep above still runs, and still has to pass.
+        run: |
+          set -uo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "not a pull request: the record gate ran on the PR that changed the file"
+            exit 0
+          fi
+          # A gate that cannot answer must not pass. A shallow clone, a renamed base ref or a fetch
+          # that quietly did nothing would all leave the diff empty, and an empty diff reads exactly
+          # like "no rollback changed" - which is the silent pass this mode was written to end.
+          if ! git merge-base "origin/${{ github.base_ref }}" HEAD > /dev/null 2>&1; then
+            echo "::error::cannot reach origin/${{ github.base_ref }} from this checkout, so the record gate cannot answer"
+            exit 1
+          fi
+          changed=$(git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" -- supabase/rollback/)
+          if [ -z "$changed" ]; then
+            echo "no rollback file changed in this PR"
+            exit 0
+          fi
+          echo "$changed"
+          rc=0
+          for f in $changed; do
+            python3 tool/check_rollback_file.py --require-record "$f" || rc=1
+          done
+          exit $rc
 
       - name: SQL parse check
         # tool/check_sql_parse.py parses every migration and every rollback with

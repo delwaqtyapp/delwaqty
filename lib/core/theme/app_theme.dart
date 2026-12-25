@@ -317,13 +317,11 @@ abstract final class AppTheme {
           fontWeight: FontWeight.w600,
           fontFamily: resolvedFamily,
           color: colorScheme.onSurface,
-          fontFamily: resolvedFamily,
         ),
         secondaryLabelStyle: AppTextStyles.labelLarge.copyWith(
           fontWeight: FontWeight.w700,
           fontFamily: resolvedFamily,
           color: colorScheme.onPrimary,
-          fontFamily: resolvedFamily,
         ),
       ),
       dividerTheme: DividerThemeData(

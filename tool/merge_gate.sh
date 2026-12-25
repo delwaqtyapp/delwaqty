@@ -116,7 +116,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+MUTANT_NAMES="baseline_ignored cancelled_suite_kept suite_read_error_drops baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -679,6 +679,27 @@ gate() {
         sort_by(.created_at // .completed_at // "") as $s
         | (($s[-1] // {}).id // "") as $last
         | [$s[] | select((.conclusion // "") != "cancelled" or ((.id // "")|tostring) == ($last|tostring))]')
+    fi
+    # A RUN IN A CANCELLED SUITE IS NOT EVIDENCE ABOUT THE HEAD. GitHub does not count a check inside a
+    # cancelled suite, so its conclusion is not what the merge endpoint reads; the suite ids and their
+    # conclusions were read once at the fetch, and this is a local lookup. Dropped, and printed: a drop
+    # that is silent is a control that reports the absence of a finding as safety. A suite recorded as
+    # unreadable keeps its run - a read failure must never turn a red run green - and is printed too,
+    # so the reason a run was kept is visible rather than assumed.
+    if [ "$MUTANT" != "cancelled_suite_kept" ] && [ -f "$dir/suites.json" ]; then
+      for id in $(printf '%s' "$runs" | jq -r --slurpfile su "$dir/suites.json" '.[] | select((.suite // "") != "" and (((($su[0] // {})[.suite]) // "")) == "cancelled") | .id' 2>/dev/null); do
+        echo "DROPPED: $ctx run $id is in a cancelled suite, so its conclusion is not read"
+      done
+      for id in $(printf '%s' "$runs" | jq -r --slurpfile su "$dir/suites.json" '.[] | select((.suite // "") != "" and (((($su[0] // {})[.suite]) // "")) == "unreadable") | .id' 2>/dev/null); do
+        echo "SUITE UNREADABLE: $ctx run $id keeps its run, because a suite that cannot be read is not a cancelled suite"
+      done
+      runs=$(printf '%s' "$runs" | jq -c --slurpfile su "$dir/suites.json" '[.[] | select((.suite // "") == "" or (((($su[0] // {})[.suite]) // "")) != "cancelled")]')
+      if [ "$MUTANT" = "suite_read_error_drops" ]; then
+        # The wrong reading, kept so cs4 can prove it is wrong: a suite that could not be read treated
+        # as a cancelled one. It drops a red run and signs the head, which is a read failure deciding
+        # a merge.
+        runs=$(printf '%s' "$runs" | jq -c --slurpfile su "$dir/suites.json" '[.[] | select((.suite // "") == "" or ((($su[0] // {})[.suite] // "") != "cancelled" and (($su[0] // {})[.suite] // "") != "unreadable"))]')
+      fi
     fi
     if [ "$MUTANT" = "one_run_per_context" ]; then
       # The reader this replaces: one run, the newest completed_at, and no count.
@@ -1256,10 +1277,13 @@ self_test() {
   # where a case is about the producer itself.
   run_case() { # name want dir produced approved commentsfile [checks] [text] [produced_raw] [must-not-contain]
     local name=$1 want=$2 dir=$3 produced=$4 approved=$5 cf=$6 checksf=${7:-} wanttext=${8:-}
-    local nottext=${10:-}
+    local nottext=${10:-} suitesf=${11:-}
     local d2 out got ok=1
     d2=$(mktemp -d); cp "$dir" "$d2/pr.json"; cp "$cf" "$d2/comments.json"
     if [ -n "$checksf" ]; then cp "$checksf" "$d2/checks.json"; else cp "$tmp/checks_ok.json" "$d2/checks.json"; fi
+    # Only the cases about cancelled suites supply this; without it there is no suites.json and nothing
+    # is dropped, which is the fail-closed default every other case in this suite relies on.
+    if [ -n "$suitesf" ]; then cp "$suitesf" "$d2/suites.json"; fi
     out=$(judge_head "$d2" "$approved" "${9:-}" 2>&1); got=$?
     [ "$got" = "$want" ] || ok=0
     if [ -n "$wanttext" ] && ! grep -qF -- "$wanttext" <<<"$out"; then ok=0; fi
@@ -1349,6 +1373,29 @@ APPROVED BY: security reviewer
   # that a cancelled run is never read, which is the defect in the opposite direction.
   run_case "cr5 a cancelled run superseded by a green one passes" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_5.json" "GATE PASS"
   run_case "cr6 a cancelled run that is the latest for its context is refused" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_6.json" "PENDING: Test (completed|cancelled)"
+  # cs1-cs4: a run inside a cancelled check suite. GitHub does not count a check inside a cancelled
+  # suite, so reading its conclusion as the head's result reads a fact protection ignores (measured at
+  # c253af49 on 2026-12-22, and at 64f7bbe8 the same morning where the suite was live and the merge
+  # went first time). The suite conclusions are read once at the fetch; these cases supply them.
+  printf '%s' '{"900":"cancelled","901":"success"}' > "$tmp/cs_suites_cancelled.json"
+  printf '%s' '{"903":"unreadable"}' > "$tmp/cs_suites_unreadable.json"
+  mkruns "$tmp/cs_1.json" Test \
+    '{"id":601,"name":"Test","status":"completed","conclusion":"failure","app":"github-actions","completed_at":"2026-12-20T02:00:00Z","suite":"900"}' \
+    '{"id":602,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:10:00Z","suite":"901"}'
+  run_case "cs1 a failed run in a cancelled suite does not decide the head" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cs_1.json" "DROPPED: Test run 601" "" "" "$tmp/cs_suites_cancelled.json"
+  mkruns "$tmp/cs_2.json" Test \
+    '{"id":603,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:10:00Z","suite":"900"}'
+  run_case "cs2 a context whose only run is in a cancelled suite is not signed off" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cs_2.json" "PENDING: Test (MISSING)" "" "" "$tmp/cs_suites_cancelled.json"
+  mkruns "$tmp/cs_3.json" Test \
+    '{"id":604,"name":"Test","status":"completed","conclusion":"failure","app":"github-actions","completed_at":"2026-12-20T02:00:00Z","suite":"901"}' \
+    '{"id":605,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:10:00Z","suite":"901"}'
+  run_case "cs3 a failed run in a live suite still refuses, beside a green one" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cs_3.json" "PENDING: Test (completed|failure)" "" "" "$tmp/cs_suites_cancelled.json"
+  mkruns "$tmp/cs_4.json" Test \
+    '{"id":606,"name":"Test","status":"completed","conclusion":"failure","app":"github-actions","completed_at":"2026-12-20T02:00:00Z","suite":"903"}'
+  # The must-not-contain is the case: a dropped run refuses as MISSING, a kept one refuses naming the
+  # run's conclusion. Without it this case passed while the run was being dropped, because both paths
+  # exit 2 and both print the SUITE UNREADABLE line.
+  run_case "cs4 a suite that cannot be read keeps its run and says so" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cs_4.json" "SUITE UNREADABLE: Test run 606" "" "PENDING: Test (MISSING)" "$tmp/cs_suites_unreadable.json"
   run_case "n client change naming a money RPC, one lane" 2 "$tmp/client.json" "CI lane" "" "$tmp/a.json" "" "names wallet_topup"
   run_case "o client change with no money RPC, one lane" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "p client change naming a money RPC, both lanes" 0 "$tmp/client.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
@@ -2785,7 +2832,25 @@ live() {
     jq '[.workflow_runs[] | {id, name, status, conclusion, created_at, path}]' > "$dir/runs.json" || : > "$dir/runs.json"
 
   api "$api/commits/$head/check-runs?per_page=100" |
-    jq '[.check_runs[] | {id, name, status, conclusion, completed_at, created_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
+    jq '[.check_runs[] | {id, name, status, conclusion, completed_at, created_at, app: (.app.slug // "none"), suite: (.check_suite.id // "" | tostring)}]' > "$dir/checks.json"
+
+  # WHICH SUITES ARE CANCELLED, read once per distinct suite rather than once per run. A check inside
+  # a cancelled suite is not counted by GitHub when it evaluates a required context, so a conclusion
+  # published into one is published where nothing reads it: measured at c253af49 (#2089) on
+  # 2026-12-22, a verdict POSTed into a cancelled suite left the merge refused three times with
+  # "Required status check verdict-lanes is expected" while the check was green at the right head; at
+  # 64f7bbe8 the same POST landed in a live suite and the pull request merged first time. The gate
+  # reads the same evidence GitHub does, so a run in a cancelled suite stops deciding the head.
+  # A suite that cannot be read is recorded as unreadable, and its runs are KEPT: a read failure must
+  # never be the thing that turns a red run green.
+  : > "$dir/suites.tsv"
+  for sid in $(jq -r '[.[].suite] | map(select(. != "")) | unique | .[]' "$dir/checks.json" 2>/dev/null); do
+    case "$sid" in ''|*[!0-9]*) continue ;; esac
+    st=$(api "$api/check-suites/$sid" 2>/dev/null | jq -r '.conclusion // empty' 2>/dev/null) || st=""
+    [ -n "$st" ] || st=unreadable
+    printf '%s\t%s\n' "$sid" "$st" >> "$dir/suites.tsv"
+  done
+  jq -Rn '[inputs | split("\t") | {(.[0]): .[1]}] | add // {}' < "$dir/suites.tsv" > "$dir/suites.json" 2>/dev/null || echo '{}' > "$dir/suites.json"
 
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 

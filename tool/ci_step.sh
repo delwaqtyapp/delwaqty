@@ -46,7 +46,11 @@ cat "$out"
 if [ "$rc" -ne 0 ]; then
   # The first line that reads like a failure, else the last line that is not blank. One line is enough:
   # a lane does not need the whole log, it needs to know which step and what it said.
-  line=$(grep -m1 -E 'FAIL|ERROR|Error|error:|refused|REFUSED|Traceback|not found|No such file' "$out" || true)
+  # A line that starts with a name and a colon is a message from the command; a line like
+  # "* [new branch] captain-customer-refused-849 -> origin/..." is progress, and an unanchored grep for
+  # "refused" picked exactly that once, putting a fetch branch name in the annotation instead of the
+  # finding. The last named message is the failing one, because commands print their findings last.
+  line=$(grep -E '^[A-Za-z0-9_.-]+: ' "$out" | tail -1 || true)
   [ -n "$line" ] || line=$(grep -v '^[[:space:]]*$' "$out" | tail -1 || true)
   [ -n "$line" ] || line="exited $rc with no output"
   printf '::error::%s: %s\n' "$name" "$line"

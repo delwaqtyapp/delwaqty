@@ -630,12 +630,18 @@ jobs:
           bash tool/ci_step.sh "The migration ledger agrees with the tree" -- bash -c '
             set -e
             refspec="+refs/heads/*:refs/remotes/origin/*"
+            # The credential is scoped to github.com and the trace variables are unset, matching the
+            # pr/ fetch inside check_ledger.py: an unscoped http.extraheader follows any host git
+            # contacts in that command, redirects included, and the git trace variables print argv and
+            # request headers - which is where the token lives for this one call.
+            unset_trace="env -u GIT_TRACE -u GIT_TRACE2 -u GIT_TRACE2_EVENT -u GIT_TRACE2_PERF -u GIT_TRACE_PACKET -u GIT_TRACE_CURL -u GIT_TRACE_CURL_NO_DATA -u GIT_CURL_VERBOSE -u GIT_HTTP_DEBUG"
             if [ -n "${GITHUB_TOKEN:-}" ]; then
-              git -c http.extraheader="AUTHORIZATION: basic $(printf %s "x-access-token:$GITHUB_TOKEN" | base64 -w0)" \
+              $unset_trace git \
+                -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf %s "x-access-token:$GITHUB_TOKEN" | base64 -w0)" \
                 fetch --no-tags origin "$refspec" \
                 || echo "check_ledger: the branch fetch failed, so rows naming branches are reported unverifiable rather than absent"
             else
-              git fetch --no-tags origin "$refspec" \
+              $unset_trace git fetch --no-tags origin "$refspec" \
                 || echo "check_ledger: no token and the branch fetch failed, so rows naming branches are reported unverifiable rather than absent"
             fi
             python3 tool/check_ledger.py --self-test

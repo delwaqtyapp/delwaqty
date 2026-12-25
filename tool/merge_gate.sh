@@ -1537,8 +1537,15 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   rp_pr "$tmp/rp13.json" "$rp_good"
   rp_pr "$tmp/rp14.json" "$rp_good"
   rp_pr "$tmp/rp15.json" "$rp_good"
+  rp_pr "$tmp/rp16.json" "$rp_good"
   w "$(cmt "$(body "$head" GO 'a reader' 'a writer')" 2)" > "$tmp/rp_nolane.json"
-  run_case "rp1 a block with all three elements clears the revert refusal" 0 "$tmp/rp1.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
+  # The clearing GO has to quote the run and every refused path: the block sits in a body that can be
+  # edited after the approval, so a GO written before the block existed clears nothing.
+  bodyq() { printf '%s\n\nClears the revert refusal for run %s on:\n  %s\n  %s\n' "$(body "$1" "$2" "$3" "$4")" "$rp_run" "$rp_a" "$rp_b"; }
+  w "$(cmt "$(bodyq "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/rp_quote.json"
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/rp_noquote.json"
+  run_case "rp1 a block with all three elements clears the revert refusal" 0 "$tmp/rp1.json" "CI lane" "" "$tmp/rp_quote.json" "" "GATE PASS"
+  run_case "rp16 the same block with a GO that does not quote the run clears nothing" 2 "$tmp/rp16.json" "CI lane" "" "$tmp/rp_noquote.json" "" "no lane GO names"
   run_case "rp2 with no block the refusal is the one it always printed" 2 "$tmp/rp2.json" "CI lane" "" "$tmp/a.json" "" "restores the previous version"
   run_case "rp3 a block that names no paths clears nothing" 2 "$tmp/rp3.json" "CI lane" "" "$tmp/a.json" "" "names no paths"
   run_case "rp4 a block naming a path the refusal did not name clears nothing" 2 "$tmp/rp4.json" "CI lane" "" "$tmp/a.json" "" "lists a path the refusal did not name"
@@ -1580,12 +1587,30 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   rcase "rq3 prose that mentions the token is not a block" "" \
     "$(printf 'HEAD: %s\nVERDICT: GO\nThe RESTORES-ON-PURPOSE route does not apply here.\n' "$head" | restore_block)"
   rstub() { jq -nc --arg h "$1" '{id:51734228465, head_sha:$h, status:"completed", conclusion:"success", path:".github/workflows/golden-regenerate.yml"}'; }
+  # rp2 is titled "the refusal it always printed", and a substring match cannot see a line added
+  # after it. Read the whole output and assert the route is not mentioned at all.
+  rp2_dir=$(mktemp -d); cp "$tmp/rp2.json" "$rp2_dir/pr.json"; cp "$tmp/a.json" "$rp2_dir/comments.json"; cp "$tmp/checks_ok.json" "$rp2_dir/checks.json"
+  rp2_out=$(judge_head "$rp2_dir" "" 2>&1); rm -rf "$rp2_dir"
+  rcase "rp2b a refusal with no block says nothing about the route" "" "$(printf '%s\n' "$rp2_out" | grep 'RESTORES-ON-PURPOSE' || true)"
+  rcase "rp2c and it still carries the sentence it always printed" "No verdict can clear this:" "$rp2_out"
   rq_ev=$( api() { rstub "$rp_base"; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
   rcase "rq4 the run the block names is resolved to the head it ran at" "true" "$(jq -r '.run_at_base' <<<"$rq_ev")"
   rq_ev2=$( api() { rstub "$rp_other"; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
   rcase "rq5 a run at another head is not at the base" "false" "$(jq -r '.run_at_base' <<<"$rq_ev2")"
   rq_ev3=$( api() { return 22; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
   rcase "rq6 a run that cannot be read says so instead of passing" "could not be read" "$(jq -r '.unreadable' <<<"$rq_ev3")"
+  # The resolver failing open is the one failure that would make this route worse than no route, so
+  # each shape it can fail in is its own case rather than one "unreadable" case standing for all.
+  rq_ev403=$( api() { jq -nc '{message:"Forbidden"}'; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq7 an API 403 is unreadable, not absent" "could not be read" "$(jq -r '.unreadable' <<<"$rq_ev403")"
+  rq_ev429=$( api() { jq -nc '{message:"API rate limit exceeded for user"}'; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq8 a rate-limited body is unreadable, not absent" "could not be read" "$(jq -r '.unreadable' <<<"$rq_ev429")"
+  rq_evnoid=$( api() { jq -nc '{id:null, head_sha:"x"}'; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq9 a body with no run id is unreadable, not absent" "could not be read" "$(jq -r '.unreadable' <<<"$rq_evnoid")"
+  rq_evnohead=$( api() { jq -nc '{id:51734228465, head_sha:"", status:"completed", conclusion:"success", path:".github/workflows/golden-regenerate.yml"}'; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq10 a run with no head is not at the base" "false" "$(jq -r '.run_at_base' <<<"$rq_evnohead")"
+  rq_evprefix=$( api() { rstub "${rp_base:0:12}"; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq11 a head that is only a prefix of the base is not at the base" "false" "$(jq -r '.run_at_base' <<<"$rq_evprefix")"
   run_case "u base moved over a file this PR changes" 2 "$tmp/stale.json" "CI lane" "" "$tmp/a.json" "" "the base branch moved"
   run_case "v security GO then code HOLD, code second" 2 "$tmp/money.json" "CI lane" "" "$tmp/v.json" "" "posted a HOLD"
   run_case "w the same two comments in the other order" 2 "$tmp/money.json" "CI lane" "" "$tmp/w.json" "" "posted a HOLD"
@@ -2374,7 +2399,7 @@ mutations() {
   mutate double_judge_run zpub1
   mutate no_rpc_rule n
   mutate no_staleness u
-  mutate no_master_revert u2 u3 u4 u5 rp2 rp3 rp4 rp5 rp6 rp7 rp8 rp9 rp10 rp11 rp12 rp13 rp14 rp15
+  mutate no_master_revert u2 u3 u4 u5 rp2 rp3 rp4 rp5 rp6 rp7 rp8 rp9 rp10 rp11 rp12 rp13 rp14 rp15 rp16
   # no_restore_route switches the route off at its last step, so the reasons rp3-rp13 assert are
   # still printed and only rp1 - the case that clears - goes red. A mutant that also silenced the
   # reasons would redden thirteen cases for one rule and prove nothing about the route.
@@ -2384,7 +2409,7 @@ mutations() {
   # here rather than left to the baseline: with the producer branch back, its PRODUCED BY (ci lane)
   # clears the route, the head walks on to gate(), and it is refused there for the approver instead -
   # exit 2 with the wrong sentence, which is a red. Two cases, one rule.
-  mutate producer_is_approver rp14 rp15
+  mutate producer_is_approver rp14 rp15 rp16
   mutate swallow_revert_read_failure ucap4 v10 v11 v12 v16 v17 v3 v4 v6
   mutate first_parent_blind v13 v14 v16 v17
   mutate no_revert_retry v9
@@ -2726,15 +2751,30 @@ restore_evidence() {
 # verdict can clear. "Registered" and "registered as an approver" are two different tests, and this
 # is the second: a name the registry lists in its producers-only appendix cannot approve here any
 # more than it can approve anywhere else.
-lane_go_at_head() {
-  local f=$1 head=$2 b hv av pv
+lane_go_at_head() { # <comments.json> <head> <run id> <refused paths file>
+  local f=$1 head=$2 run=$3 pfile=$4 b hv av pv miss
   while IFS= read -r b; do
     [ -n "$b" ] || continue
     b=$(printf '%s' "$b" | base64 -d 2>/dev/null)
     hv=$(field_of "$b" HEAD)
     names_tree "$hv" "$head" || continue
     av=$(field_of "$b" 'APPROVED BY')
-    if [ -n "$av" ] && lane_registered_any "$av" approver; then return 0; fi
+    if [ -n "$av" ] && lane_registered_any "$av" approver; then
+      # The GO has to quote the run and every refused path. The block lives in a body that can be
+      # edited after the fact, and revert_refusal() runs after the approvals are judged - so without
+      # this a block added after the GO would clear the refusal with no lane ever having seen it.
+      # Requiring the quote puts a named lane on the record asserting the link between this run and
+      # these paths, which is the human judgement the route exists to route to a human.
+      if [ -n "$run" ] && ! printf '%s' "$b" | grep -qF -- "$run"; then continue; fi
+      miss=0
+      if [ -n "$pfile" ] && [ -f "$pfile" ]; then
+        while IFS= read -r p; do
+          [ -z "$p" ] && continue
+          printf '%s' "$b" | grep -qF -- "$p" || miss=1
+        done < "$pfile"
+      fi
+      [ "$miss" = 0 ] && return 0
+    fi
     # Mutant only: the producer branch this route carried in its first draft. It is here because
     # no_master_revert disables the whole refusal, so without a mutant that re-adds exactly this
     # rule the sweep cannot tell "the approver rule still holds" from "the refusal still exists".
@@ -2784,12 +2824,12 @@ restore_refusal() {
   if [ "$(jq -r '.restores.run_conclusion // ""' "$c")" != "success" ]; then
     echo "run $run did not conclude successfully"; return 0
   fi
-  case "$(jq -r '.restores.run_path // ""' "$c")" in
-    *golden-regenerate*) ;;
-    *) echo "run $run is not a golden regeneration run"; return 0 ;;
-  esac
-  if ! lane_go_at_head "$dir/comments.json" "$head"; then
-    echo "no lane GO names $head: a GO clears nothing unless its APPROVED BY names a registered approver lane"; return 0
+  # Exact equality, not a substring: a lookalike workflow path must not clear a refusal.
+  if [ "$(jq -r '.restores.run_path // ""' "$c")" != ".github/workflows/golden-regenerate.yml" ]; then
+    echo "run $run is not a golden regeneration run"; return 0
+  fi
+  if ! lane_go_at_head "$dir/comments.json" "$head" "$run" "$dir/refused_paths.txt"; then
+    echo "no lane GO names $head: a GO clears nothing unless its APPROVED BY names a registered approver lane and its body quotes this run and every refused path"; return 0
   fi
   if [ "$MUTANT" = "no_restore_route" ]; then
     echo "the route is switched off in this run (MUTANT no_restore_route)"; return 0
@@ -2817,7 +2857,9 @@ revert_refusal() {
   if [ -n "$reverted" ]; then
     echo "REFUSED: this PR restores the previous version of files the base branch changed on purpose since. No verdict can clear this:"
     printf '%s\n' "$reverted" | sed 's/^/  /'
-    if [ -n "${why:-}" ]; then echo "  the RESTORES-ON-PURPOSE block does not clear it: $why"; fi
+    if [ -n "${why:-}" ] && [ "$(jq -r '.restores.block // false' "$dir/pr.json" 2>/dev/null)" = "true" ]; then
+      echo "  the RESTORES-ON-PURPOSE block does not clear it: $why"
+    fi
     rc=0
   fi
   if [ -n "$unread_rv" ]; then

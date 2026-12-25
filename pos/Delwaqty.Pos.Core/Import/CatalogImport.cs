@@ -147,6 +147,21 @@ namespace Delwaqty.Pos.Core.Import
         public readonly List<string> NewCategories = new List<string>();
 
         /// <summary>
+        /// Header names this importer does not read that hold a value somewhere in the file, so the
+        /// preview can name what the shop is about to lose instead of reporting a clean import.
+        /// A column with no name at all is named here as well, because its data has nowhere to go.
+        /// Empty when every column in the file was read.
+        /// </summary>
+        public readonly List<string> UnknownColumns = new List<string>();
+
+        /// <summary>
+        /// Header names that appear more than once where a later copy holds a value. Only the first
+        /// copy is read, so the later values are not imported; they are named here for the same
+        /// reason as <see cref="UnknownColumns"/>. Empty when no column is repeated.
+        /// </summary>
+        public readonly List<string> DuplicateColumns = new List<string>();
+
+        /// <summary>
         /// The pharmacy columns this file fills, by name, when the catalogue cannot hold them. Empty
         /// when the file carries none, or when the catalogue can hold them.
         /// </summary>
@@ -183,6 +198,15 @@ namespace Delwaqty.Pos.Core.Import
         /// because a warning total mixes a missing picture with everything else a row can warn about.
         /// </summary>
         public int NewWithNoPicture;
+
+        /// <summary>
+        /// True when the file declares columns that will not be imported: an unknown or unnamed
+        /// column holding values, or a repeated column whose later copy holds values.
+        /// </summary>
+        public bool HasUnimportedColumns
+        {
+            get { return UnknownColumns.Count > 0 || DuplicateColumns.Count > 0; }
+        }
 
         public List<ImportRow> WarningRows
         {

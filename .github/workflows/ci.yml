@@ -619,19 +619,25 @@ jobs:
           # The wrapper is what puts this step's name in the check annotation when it fails. Without it
           # the annotation is "Process completed with exit code 1" and nothing else, which is how three
           # heads went red tonight with three lanes unable to say which step it was.
+          #
+          # The ledger's rows name pushed refs, and a pull request checkout carries almost none of them:
+          # measured 2026-12-25 on a depth-1 clone, 3 refs and 203 findings before the fetch below, 2157
+          # refs and 0 after it. Without the fetch the checker cannot look, and a row it cannot look at is
+          # reported as unverifiable: honest, but not the same thing as checked. The fetch is bounded to
+          # branches, uses the token this step already holds when there is one, and a failed fetch falls
+          # through to that honest path rather than failing the step.
           bash tool/ci_step.sh --self-test
           bash tool/ci_step.sh "The migration ledger agrees with the tree" -- bash -c '
             set -e
-            # The ledger's rows name pushed refs, and a pull request checkout carries almost none of them:
-            # measured 2026-12-25 on a depth-1 clone, 3 refs and 202 findings before this fetch, 2157 refs
-            # and 1 finding after it - and the one that remained was the real gap, a file at 1424 with no
-            # ledger row. Without the fetch the checker cannot look, and a row it cannot look at is
-            # reported as unverifiable: honest, but not the same thing as checked. The fetch is bounded to
-            # the branches, uses the token this step already holds, and a failed fetch falls through to
-            # that honest path rather than failing the step.
-            git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" \
-              fetch --no-tags origin "+refs/heads/*:refs/remotes/origin/*" \
-              || echo "check_ledger: the branch fetch failed, so rows naming branches are reported unverifiable rather than absent"
+            refspec="+refs/heads/*:refs/remotes/origin/*"
+            if [ -n "${GITHUB_TOKEN:-}" ]; then
+              git -c http.extraheader="AUTHORIZATION: basic $(printf %s "x-access-token:$GITHUB_TOKEN" | base64 -w0)" \
+                fetch --no-tags origin "$refspec" \
+                || echo "check_ledger: the branch fetch failed, so rows naming branches are reported unverifiable rather than absent"
+            else
+              git fetch --no-tags origin "$refspec" \
+                || echo "check_ledger: no token and the branch fetch failed, so rows naming branches are reported unverifiable rather than absent"
+            fi
             python3 tool/check_ledger.py --self-test
             if [ -f docs/MIGRATION_NUMBERS.md ]; then
               python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md

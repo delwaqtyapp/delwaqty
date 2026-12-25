@@ -154,6 +154,24 @@ void main() {
         expect(find.text(label), findsWidgets, reason: 'missing $label');
       }
 
+      const regionName = 'Cairo - Nasr City';
+      final regionButtonLabel = find.descendant(
+        of: find.byType(OutlinedButton),
+        matching: find.text(regionName),
+      );
+      expect(regionButtonLabel, findsOneWidget);
+      final regionButtonText = tester.widget<Text>(regionButtonLabel);
+      expect(regionButtonText.maxLines, 1);
+      expect(regionButtonText.overflow, TextOverflow.ellipsis);
+      final regionButtonParagraph = tester.renderObject<RenderParagraph>(
+        regionButtonLabel,
+      );
+      expect(
+        regionButtonParagraph.didExceedMaxLines,
+        isTrue,
+        reason: 'the 320dp/2x region label should ellipsize on one line',
+      );
+
       // The defect this frame exists for: a badge that ellipsizes. Assert the
       // outcome on the paragraph, not the picture alone - two lines allowed,
       // and the label fits inside them.

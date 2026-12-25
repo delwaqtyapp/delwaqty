@@ -1101,7 +1101,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get nearbyServiceEmptyHint =>
-      'No service providers nearby. Try expanding your search.';
+      'Рядом нет исполнителей услуг. Попробуйте расширить поиск.';
 
   @override
   String homeDistanceKm(String km) {
@@ -2073,22 +2073,22 @@ class AppLocalizationsRu extends AppLocalizations {
       'Пожалуйста, войдите, чтобы просмотреть ваш кошелек';
 
   @override
-  String get loginToViewFavorites => 'Please log in to view your favorites';
+  String get loginToViewFavorites => 'Войдите, чтобы увидеть избранное';
 
   @override
   String get loginToViewReservations =>
-      'Please log in to view your reservations';
+      'Войдите, чтобы увидеть ваши бронирования';
 
   @override
   String get loginToViewServiceBookings =>
-      'Please log in to view your service bookings';
+      'Войдите, чтобы увидеть ваши записи на услуги';
 
   @override
-  String get loginToViewOrders => 'Please log in to view your orders';
+  String get loginToViewOrders => 'Войдите, чтобы увидеть ваши заказы';
 
   @override
   String get loginToViewAddresses =>
-      'Please log in to view your saved addresses';
+      'Войдите, чтобы увидеть ваши сохранённые адреса';
 
   @override
   String get driverDashboard => 'Панель курьера';

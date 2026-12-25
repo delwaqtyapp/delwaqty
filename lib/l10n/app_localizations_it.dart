@@ -1097,7 +1097,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get nearbyServiceEmptyHint =>
-      'No service providers nearby. Try expanding your search.';
+      'Nessun fornitore di servizi nelle vicinanze. Prova ad ampliare la ricerca.';
 
   @override
   String homeDistanceKm(String km) {
@@ -2069,22 +2069,21 @@ class AppLocalizationsIt extends AppLocalizations {
   String get loginToViewWallet => 'Accedi per visualizzare il tuo portafoglio';
 
   @override
-  String get loginToViewFavorites => 'Please log in to view your favorites';
+  String get loginToViewFavorites => 'Accedi per vedere i tuoi preferiti';
 
   @override
-  String get loginToViewReservations =>
-      'Please log in to view your reservations';
+  String get loginToViewReservations => 'Accedi per vedere le tue prenotazioni';
 
   @override
   String get loginToViewServiceBookings =>
-      'Please log in to view your service bookings';
+      'Accedi per vedere le tue prenotazioni dei servizi';
 
   @override
-  String get loginToViewOrders => 'Please log in to view your orders';
+  String get loginToViewOrders => 'Accedi per vedere i tuoi ordini';
 
   @override
   String get loginToViewAddresses =>
-      'Please log in to view your saved addresses';
+      'Accedi per vedere i tuoi indirizzi salvati';
 
   @override
   String get driverDashboard => 'Dashboard';

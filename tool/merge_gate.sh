@@ -116,7 +116,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_restore_route no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -1503,6 +1503,77 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   run_case "u4 a revert with no verdict at the head is a refusal, not NO VERDICT YET" 2 "$tmp/revert.json" "CI lane" "" "$tmp/f.json" "" "restores the previous version"
   run_case "u5 an unreadable revert check with no verdict at the head is a refusal" 2 "$tmp/revert_unread.json" "CI lane" "" "$tmp/f.json" "" "read failure, not a revert"
   run_case "u3 an unreadable revert check refuses and says it is a read failure" 2 "$tmp/revert_unread.json" "CI lane" "" "$tmp/a.json" "" "This is a read failure, not a revert"
+
+  # --- RESTORES-ON-PURPOSE: the one route that can clear a revert refusal --------------------------
+  # One refused path set, one run, one GO at the head. Every case breaks exactly one element, so a
+  # route that clears on less than all three turns a named case red instead of passing the suite.
+  # rp1 is the case the route exists for; rp2 is the refusal exactly as it stands today.
+  local rp_base="4444444444444444444444444444444444444444" rp_run=51734228465
+  local rp_other="5555555555555555555555555555555555555555"
+  local rp_a="test/features/admin/work_requests/goldens/work_requests_page_ar_light.png"
+  local rp_b="test/features/admin/work_requests/goldens/work_requests_page_en_light.png"
+  printf '%s\n' "$rp_a" "$rp_b" | jq -R . | jq -s . > "$tmp/rp_paths.json"
+  local rp_good
+  rp_good=$(jq -nc --slurpfile p "$tmp/rp_paths.json" --arg r "$rp_run" --arg b "$rp_base" \
+    '{block:true, paths:$p[0], run:$r, run_head:$b, run_at_base:true, run_status:"completed", run_conclusion:"success", run_path:".github/workflows/golden-regenerate.yml", unreadable:""}')
+  # rp_pr <out> <restores json> -> a pr.json whose head is refused on both paths, with that block.
+  rp_pr() {
+    jq -nc --slurpfile p "$tmp/rp_paths.json" --argjson rs "$2" --arg h "$head" \
+      '{head:$h, files:$p[0], reverts:$p[0], restores:$rs}' > "$1"
+  }
+  rp_mk() { jq -c "$@" <<<"$rp_good"; }   # the good block with exactly one field broken
+  rp_pr "$tmp/rp1.json"  "$rp_good"
+  rp_pr "$tmp/rp2.json"  '{}'
+  rp_pr "$tmp/rp3.json"  "$(rp_mk '.paths = []')"
+  rp_pr "$tmp/rp4.json"  "$(rp_mk '.paths += ["lib/core/theme/home_glass.dart"]')"
+  rp_pr "$tmp/rp5.json"  "$(rp_mk '.paths = [.paths[0]]')"
+  rp_pr "$tmp/rp6.json"  "$(rp_mk '.run = ""')"
+  rp_pr "$tmp/rp7.json"  "$(rp_mk '.unreadable = "run 999 could not be read, so the block proves nothing"')"
+  rp_pr "$tmp/rp8.json"  "$(rp_mk --arg o "$rp_other" '.run_at_base = false | .run_head = $o')"
+  rp_pr "$tmp/rp9.json"  "$(rp_mk '.run_status = "in_progress"')"
+  rp_pr "$tmp/rp10.json" "$(rp_mk '.run_conclusion = "failure"')"
+  rp_pr "$tmp/rp11.json" "$(rp_mk '.run_path = ".github/workflows/ci.yml"')"
+  rp_pr "$tmp/rp12.json" "$rp_good"
+  rp_pr "$tmp/rp13.json" "$rp_good"
+  w "$(cmt "$(body "$head" GO 'a reader' 'a writer')" 2)" > "$tmp/rp_nolane.json"
+  run_case "rp1 a block with all three elements clears the revert refusal" 0 "$tmp/rp1.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
+  run_case "rp2 with no block the refusal is the one it always printed" 2 "$tmp/rp2.json" "CI lane" "" "$tmp/a.json" "" "restores the previous version"
+  run_case "rp3 a block that names no paths clears nothing" 2 "$tmp/rp3.json" "CI lane" "" "$tmp/a.json" "" "names no paths"
+  run_case "rp4 a block naming a path the refusal did not name clears nothing" 2 "$tmp/rp4.json" "CI lane" "" "$tmp/a.json" "" "lists a path the refusal did not name"
+  run_case "rp5 a block that omits a refused path clears nothing" 2 "$tmp/rp5.json" "CI lane" "" "$tmp/a.json" "" "omits a path the refusal named"
+  run_case "rp6 a block with no run id clears nothing" 2 "$tmp/rp6.json" "CI lane" "" "$tmp/a.json" "" "names no regeneration run"
+  run_case "rp7 a run id that could not be read clears nothing" 2 "$tmp/rp7.json" "CI lane" "" "$tmp/a.json" "" "could not be read"
+  run_case "rp8 a run at another head clears nothing" 2 "$tmp/rp8.json" "CI lane" "" "$tmp/a.json" "" "not at the base"
+  run_case "rp9 a run that has not finished clears nothing" 2 "$tmp/rp9.json" "CI lane" "" "$tmp/a.json" "" "not a completed run"
+  run_case "rp10 a run that failed clears nothing" 2 "$tmp/rp10.json" "CI lane" "" "$tmp/a.json" "" "did not conclude successfully"
+  run_case "rp11 a run that is not a golden regeneration clears nothing" 2 "$tmp/rp11.json" "CI lane" "" "$tmp/a.json" "" "not a golden regeneration run"
+  run_case "rp12 a GO at another head is not a lane GO at this one" 2 "$tmp/rp12.json" "CI lane" "" "$tmp/f.json" "" "no lane GO names"
+  run_case "rp13 a GO that names no registered lane clears nothing" 2 "$tmp/rp13.json" "CI lane" "" "$tmp/rp_nolane.json" "" "no lane GO names"
+
+  # The readers themselves. rq1-rq3 are the block parser; rq4-rq6 stub api() the way the v-series
+  # does, because the run id is resolved in live() and a case that resolved it live would reach the
+  # network. rq6 is the one that matters most: a run the gate cannot read is a refusal, never a pass.
+  rcase() { # name want-substring got
+    local name=$1 want=$2 got=$3
+    if [ -z "$want" ]; then
+      if [ -z "$got" ]; then pass=$((pass+1)); echo "PASS  $name"
+      else failn=$((failn+1)); echo "FAIL  $name (wanted nothing, got: $(printf '%s' "$got" | head -2 | tr '\n' ' '))"; fi
+    elif grep -qF -- "$want" <<<"$got"; then pass=$((pass+1)); echo "PASS  $name"
+    else failn=$((failn+1)); echo "FAIL  $name (wanted: $want; got: $(printf '%s' "$got" | head -2 | tr '\n' ' '))"; fi
+  }
+  printf 'Prose before the block.\n\nRESTORES-ON-PURPOSE\npaths:\n  %s\n  %s\nrun: %s\n\nProse after it, which is not part of it.\n' \
+    "$rp_a" "$rp_b" "$rp_run" > "$tmp/rq_body.txt"
+  rcase "rq1 the block yields both of its paths" "$rp_b" "$(restore_block < "$tmp/rq_body.txt" | restore_paths)"
+  rcase "rq2 the block yields its run id" "$rp_run" "$(restore_block < "$tmp/rq_body.txt" | restore_run)"
+  rcase "rq3 prose that mentions the token is not a block" "" \
+    "$(printf 'HEAD: %s\nVERDICT: GO\nThe RESTORES-ON-PURPOSE route does not apply here.\n' "$head" | restore_block)"
+  rstub() { jq -nc --arg h "$1" '{id:51734228465, head_sha:$h, status:"completed", conclusion:"success", path:".github/workflows/golden-regenerate.yml"}'; }
+  rq_ev=$( api() { rstub "$rp_base"; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq4 the run the block names is resolved to the head it ran at" "true" "$(jq -r '.run_at_base' <<<"$rq_ev")"
+  rq_ev2=$( api() { rstub "$rp_other"; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq5 a run at another head is not at the base" "false" "$(jq -r '.run_at_base' <<<"$rq_ev2")"
+  rq_ev3=$( api() { return 22; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq6 a run that cannot be read says so instead of passing" "could not be read" "$(jq -r '.unreadable' <<<"$rq_ev3")"
   run_case "u base moved over a file this PR changes" 2 "$tmp/stale.json" "CI lane" "" "$tmp/a.json" "" "the base branch moved"
   run_case "v security GO then code HOLD, code second" 2 "$tmp/money.json" "CI lane" "" "$tmp/v.json" "" "posted a HOLD"
   run_case "w the same two comments in the other order" 2 "$tmp/money.json" "CI lane" "" "$tmp/w.json" "" "posted a HOLD"
@@ -2291,7 +2362,11 @@ mutations() {
   mutate double_judge_run zpub1
   mutate no_rpc_rule n
   mutate no_staleness u
-  mutate no_master_revert u2 u3 u4 u5
+  mutate no_master_revert u2 u3 u4 u5 rp2 rp3 rp4 rp5 rp6 rp7 rp8 rp9 rp10 rp11 rp12 rp13
+  # no_restore_route switches the route off at its last step, so the reasons rp3-rp13 assert are
+  # still printed and only rp1 - the case that clears - goes red. A mutant that also silenced the
+  # reasons would redden thirteen cases for one rule and prove nothing about the route.
+  mutate no_restore_route rp1
   mutate swallow_revert_read_failure ucap4 v10 v11 v12 v16 v17 v3 v4 v6
   mutate first_parent_blind v13 v14 v16 v17
   mutate no_revert_retry v9
@@ -2531,23 +2606,195 @@ gos_at_head() {
 # entry point from production is what hid this. The refusal lives in gate() now, judged by what a
 # disagreement costs: a lane the verdicts name as a producer may not approve, and a head where
 # nobody named as a producer approves is still a pass (#1620).
-# revert_refusal <dir> -> prints the refusal and returns 0 when pr.json says this head restores a file
-# master changed, or that the check could not be read. It does not depend on any verdict: no GO can
-# clear it, so judge_head() calls it before the no-verdict path returns, and the result is a failure.
+# --- RESTORES-ON-PURPOSE: the one piece of evidence that can clear a revert refusal --------------
+# The detector refuses because the pull request's blob equals the blob the base had before the base
+# last changed the path. That comparison cannot tell two cases apart: someone undoing the base on
+# purpose, and a base whose committed bytes are stale against the base's own tree. The second is not
+# hypothetical - on 2026-12-25 regenerating two golden paths at the base head produced bytes the base
+# did not have committed, so the branch carried the true render and the detector read it as a revert
+# and printed "No verdict can clear this", which left no route at all.
+#
+# The route below is the evidence that separates the two, and it is deliberately narrow: a block in
+# the pull request body naming every refused path, a regeneration run that actually ran at the base
+# head and completed, and a lane GO at the head being merged. Anything less leaves the refusal
+# absolute, with the sentence it printed before this route existed. The rule stays a rule: a detector
+# that warns is a detector that gets ignored, and a silent revert of the base is the class of change
+# nobody notices until a defect comes back.
+#
+# Nothing in the block is trusted as a claim. The body is read in live() from the API's own copy, the
+# run id in it is resolved against the API there, and what the gate then judges is a comparison of
+# facts it read - the run's head against the base, its status, its conclusion, its workflow - rather
+# than text a person wrote. A run the gate cannot resolve is a refusal, not a pass: the route's whole
+# value is that the base was rendered, and "probably" is not that.
+restore_block() { # <body on stdin> -> the RESTORES-ON-PURPOSE block's own lines
+  awk '
+    BEGIN { inb = 0 }
+    /^[[:space:]]*RESTORES-ON-PURPOSE[[:space:]]*:?[[:space:]]*$/ { inb = 1; next }
+    inb == 1 && /^[[:space:]]*$/ { exit }
+    inb == 1 { print }'
+}
+
+restore_paths() { # <block on stdin> -> one path per line
+  awk '
+    function emit(s,   n, i, parts, p) {
+      n = split(s, parts, /[ ,]+/)
+      for (i = 1; i <= n; i++) {
+        p = parts[i]; gsub(/[`"*<>]/, "", p)
+        if (p ~ /\// && p ~ /^[A-Za-z0-9_.\/-]+$/) print p
+      }
+    }
+    { line = $0
+      if (line ~ /^[[:space:]]*[A-Za-z][A-Za-z ]*:/) {
+        k = line; sub(/:.*/, "", k); gsub(/^[[:space:]]+|[[:space:]]+$/, "", k); k = toupper(k)
+        if (k == "PATHS" || k == "PATH" || k == "FILES") { sub(/^[^:]*:/, "", line); emit(line) }
+        next
+      }
+      sub(/^[[:space:]]*[-*][[:space:]]*/, "", line); emit(line) }'
+}
+
+restore_run() { # <block on stdin> -> the run id it names, or nothing
+  awk '
+    { line = $0
+      if (line ~ /^[[:space:]]*[A-Za-z][A-Za-z ]*:/) {
+        k = line; sub(/:.*/, "", k); gsub(/^[[:space:]]+|[[:space:]]+$/, "", k); k = toupper(k)
+        if (k == "RUN" || k == "RUN ID" || k == "WORKFLOW RUN" || k == "REGENERATION RUN") {
+          v = line; sub(/^[^:]*:/, "", v); gsub(/[^0-9]/, "", v)
+          if (v != "") { print v; exit }
+        }
+      } }'
+}
+
+# restore_evidence <api base url> <base sha> <body file> -> the block, one JSON object.
+# Fields: block (whether the header line is there at all), paths, run, and what the API says about
+# that run - run_head, run_status, run_conclusion, run_path - plus run_at_base (the run's head equals
+# the base this pull request is judged against) and unreadable (why the block cannot be judged).
+restore_evidence() {
+  local api=$1 base=$2 bodyfile=$3 blk paths pj run body rhead rstatus rconcl rpath
+  blk=$(restore_block < "$bodyfile" 2>/dev/null)
+  if [ -z "$blk" ]; then
+    jq -nc '{block:false, paths:[], run:"", unreadable:""}'; return 0
+  fi
+  paths=$(printf '%s\n' "$blk" | restore_paths | sed '/^[[:space:]]*$/d' | sort -u)
+  pj=$(printf '%s\n' "$paths" | sed '/^[[:space:]]*$/d' | jq -R . | jq -s .)
+  run=$(printf '%s\n' "$blk" | restore_run | head -1)
+  if [ -z "$run" ]; then
+    jq -nc --argjson p "$pj" '{block:true, paths:$p, run:"", unreadable:""}'; return 0
+  fi
+  body=$(api "$api/actions/runs/$run" 2>/dev/null) || body=''
+  if [ -z "$body" ] || ! printf '%s' "$body" | jq -e '.id' >/dev/null 2>&1; then
+    jq -nc --argjson p "$pj" --arg r "$run" \
+      '{block:true, paths:$p, run:$r, unreadable:("run " + $r + " could not be read, so the block proves nothing")}'; return 0
+  fi
+  rhead=$(printf '%s' "$body" | jq -r '.head_sha // ""')
+  rstatus=$(printf '%s' "$body" | jq -r '.status // ""')
+  rconcl=$(printf '%s' "$body" | jq -r '.conclusion // ""')
+  rpath=$(printf '%s' "$body" | jq -r '.path // ""')
+  jq -nc --argjson p "$pj" --arg r "$run" --arg rh "$rhead" --arg st "$rstatus" --arg co "$rconcl" \
+     --arg pa "$rpath" --arg base "$base" \
+    '{block:true, paths:$p, run:$r, run_head:$rh, run_status:$st, run_conclusion:$co, run_path:$pa,
+      run_at_base:($rh != "" and $rh == $base), unreadable:""}'
+}
+
+# lane_go_at_head <comments.json> <head> -> 0 when a GO naming that head names a registered lane.
+# The route's third element, read the way every other verdict is read: the GO the way gos_at_head
+# reads it, the HEAD line the way names_tree reads it, the lane the way lane_registered_any reads it.
+# A GO that names another head approves nothing here, and a GO that names no registered lane is not a
+# lane GO - otherwise the route would be a way to clear a refusal with a comment from anyone.
+lane_go_at_head() {
+  local f=$1 head=$2 b hv av pv
+  while IFS= read -r b; do
+    [ -n "$b" ] || continue
+    b=$(printf '%s' "$b" | base64 -d 2>/dev/null)
+    hv=$(field_of "$b" HEAD)
+    names_tree "$hv" "$head" || continue
+    av=$(field_of "$b" 'APPROVED BY'); pv=$(field_of "$b" 'PRODUCED BY')
+    if [ -n "$av" ] && lane_registered_any "$av" approver; then return 0; fi
+    if [ -n "$pv" ] && lane_registered_any "$pv" producer; then return 0; fi
+  done < <(jq -r '.[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | .body | @base64' "$f" 2>/dev/null)
+  return 1
+}
+
+# restore_refusal <dir> <head> -> prints why the block does not clear the refusal, and returns 0.
+# Returns 1 when it does clear it: every refused path named and no path the refusal did not name, a
+# run that ran at the base head and completed successfully as a golden regeneration, and a lane GO at
+# the head being merged. Each element that is missing gets its own sentence, so a lane reading the
+# refusal learns which one to fix instead of being told no.
+restore_refusal() {
+  local dir=$1 head=$2 c="$1/pr.json" run rh extra missing
+  if [ "$(jq -r '.restores.block // false' "$c" 2>/dev/null)" != "true" ]; then
+    echo "no RESTORES-ON-PURPOSE block in the pull request body"; return 0
+  fi
+  if [ -n "$(jq -r '.restores.unreadable // ""' "$c" 2>/dev/null)" ]; then
+    echo "$(jq -r '.restores.unreadable' "$c")"; return 0
+  fi
+  jq -r '(.reverts // [])[]?' "$c" | sed '/^$/d' | sort -u > "$dir/refused_paths.txt"
+  jq -r '(.restores.paths // [])[]?' "$c" | sed '/^$/d' | sort -u > "$dir/restored_paths.txt"
+  if [ ! -s "$dir/restored_paths.txt" ]; then
+    echo "the RESTORES-ON-PURPOSE block names no paths"; return 0
+  fi
+  extra=$(comm -13 "$dir/refused_paths.txt" "$dir/restored_paths.txt")
+  if [ -n "$extra" ]; then
+    echo "the block lists a path the refusal did not name: $(printf '%s' "$extra" | tr '\n' ' ')"; return 0
+  fi
+  missing=$(comm -23 "$dir/refused_paths.txt" "$dir/restored_paths.txt")
+  if [ -n "$missing" ]; then
+    echo "the block omits a path the refusal named: $(printf '%s' "$missing" | tr '\n' ' ')"; return 0
+  fi
+  run=$(jq -r '.restores.run // ""' "$c")
+  if [ -z "$run" ]; then echo "the block names no regeneration run"; return 0; fi
+  rh=$(jq -r '.restores.run_head // ""' "$c")
+  if [ "$(jq -r '.restores.run_at_base // false' "$c")" != "true" ]; then
+    echo "run $run ran at ${rh:-an unread head}, not at the base this pull request is judged against"; return 0
+  fi
+  if [ "$(jq -r '.restores.run_status // ""' "$c")" != "completed" ]; then
+    echo "run $run is not a completed run"; return 0
+  fi
+  if [ "$(jq -r '.restores.run_conclusion // ""' "$c")" != "success" ]; then
+    echo "run $run did not conclude successfully"; return 0
+  fi
+  case "$(jq -r '.restores.run_path // ""' "$c")" in
+    *golden-regenerate*) ;;
+    *) echo "run $run is not a golden regeneration run"; return 0 ;;
+  esac
+  if ! lane_go_at_head "$dir/comments.json" "$head"; then
+    echo "no lane GO names $head"; return 0
+  fi
+  if [ "$MUTANT" = "no_restore_route" ]; then
+    echo "the route is switched off in this run (MUTANT no_restore_route)"; return 0
+  fi
+  return 1
+}
+
+# revert_refusal <dir> <head> -> prints the refusal and returns 0 when pr.json says this head restores
+# a file master changed, or that the check could not be read. It does not depend on a verdict, with
+# one exception: a RESTORES-ON-PURPOSE block that carries the evidence above clears the revert half,
+# and nothing else does. judge_head() calls it before the no-verdict path returns, so a refusal is a
+# failure rather than a neutral, and a read failure is never cleared by any block.
 revert_refusal() {
   [ "$MUTANT" != "no_master_revert" ] || return 1
-  local reverted unread_rv rc=1
-  reverted=$(jq -r '(.reverts // [])[]?' "$1/pr.json")
-  unread_rv=$(jq -r '(.revert_unreadable // [])[]?' "$1/pr.json")
+  local dir=$1 head=$2 reverted unread_rv rc=1 why cleared=0
+  reverted=$(jq -r '(.reverts // [])[]?' "$dir/pr.json")
+  unread_rv=$(jq -r '(.revert_unreadable // [])[]?' "$dir/pr.json")
+  if [ -n "$reverted" ]; then
+    if why=$(restore_refusal "$dir" "$head"); then
+      cleared=0
+    else
+      cleared=1; reverted=''
+    fi
+  fi
   if [ -n "$reverted" ]; then
     echo "REFUSED: this PR restores the previous version of files the base branch changed on purpose since. No verdict can clear this:"
     printf '%s\n' "$reverted" | sed 's/^/  /'
+    if [ -n "${why:-}" ]; then echo "  the RESTORES-ON-PURPOSE block does not clear it: $why"; fi
     rc=0
   fi
   if [ -n "$unread_rv" ]; then
     echo "REFUSED: could not tell whether this PR restores the previous version of a file the base branch changed. This is a read failure, not a revert; re-run the gate:"
     printf '%s\n' "$unread_rv" | sed 's/^/  /'
     rc=0
+  fi
+  if [ "$cleared" = 1 ]; then
+    echo "RESTORES-ON-PURPOSE: the revert refusal is cleared for $(jq -r '(.restores.paths // []) | length' "$dir/pr.json") path(s): run $(jq -r '.restores.run' "$dir/pr.json") ran at the base head and completed, and a lane GO names $head."
   fi
   return $rc
 }
@@ -2641,7 +2888,7 @@ judge_head() { # <dir> [approved] [produced_raw]
       fi
     done < <(printf '%s\n' "$produced_raw" | tr '|' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
   fi
-  if revert_refusal "$dir"; then echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
+  if revert_refusal "$dir" "$head"; then echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
   # Nothing to judge: no GO names this head. A required context is satisfied by neutral, so this
   # must publish nothing rather than a failure a later run cannot clear. A GO that names this head
   # and states no producer is not this case - gate() refuses it and the lane re-posts.
@@ -2752,6 +2999,12 @@ live() {
   reverts=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="revert"{print $2}' | jq -R . | jq -s 'map(select(length>0))')
   unreadable=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="unreadable"{print $2 ": " $3}' | jq -R . | jq -s 'map(select(length>0))')
 
+  # RESTORES-ON-PURPOSE: the block is read from the API's own copy of the body and the run it names
+  # is resolved here, so the judge compares facts the gate read rather than text a person wrote.
+  local restores_json
+  printf '%s' "$pr" | jq -r '.body // ""' > "$dir/pr_body.txt"
+  restores_json=$(restore_evidence "$api" "$base_sha" "$dir/pr_body.txt")
+
   # The carry is asked for explicitly, never inferred: --carry-from names the head whose verdicts the
   # operator says still apply, and carry_evidence records what the API says about that claim.
   local carry_json='null'
@@ -2765,8 +3018,8 @@ live() {
 
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
      --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson rv "${reverts:-[]}" --argjson ru "${unreadable:-[]}" \
-     --argjson cy "${carry_json}" \
-     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru, carry:$cy}' > "$dir/pr.json"
+     --argjson cy "${carry_json}" --argjson rs "${restores_json:-null}" \
+     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru, carry:$cy, restores:$rs}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), up:((.updated_at // .created_at)|fromdateiso8601), id:(.id // 0)} ]' \

@@ -177,24 +177,26 @@ class CartPage extends ConsumerWidget {
 
           final canCheckout = shortfallText == null;
 
-          return Column(
+          // Everything under the app bar scrolls, the totals block included: it
+          // is the last thing in the list, not a sibling of it. As a sibling it
+          // took its height out of the body first, so at 3x text the totals were
+          // taller than the body, the list collapsed to zero, and the confirm
+          // button was laid out below the bottom edge with no way to reach it.
+          // Last in the flow, the button is where a customer expects to pay and
+          // the page scrolls to it.
+          return ListView(
+            // The insets are the ones the page has always had: the list pads the
+            // top, each row carries the horizontal padding, and the totals keep
+            // the one-step-wider inset they had as a sibling.
+            padding: const EdgeInsets.only(top: AppSpacing.d16),
             children: [
-              // Loose + shrinkWrap: with few items the totals sit right under
-              // the list instead of a screen of empty space (batch 7 item 6);
-              // with many items the list still takes the room and scrolls.
-              Flexible(
-                fit: FlexFit.loose,
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.d20,
-                    AppSpacing.d16,
-                    AppSpacing.d20,
-                    AppSpacing.d0,
+              for (final child in children)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.d20,
                   ),
-                  children: children,
+                  child: child,
                 ),
-              ),
               SafeArea(
                 top: false,
                 child: Padding(

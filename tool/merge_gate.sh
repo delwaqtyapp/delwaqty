@@ -2103,6 +2103,20 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
+  # zc11: the dispatch entry point has its own concluding step. Measured 2026-12-25: gate-dispatch
+  # runs the gate step and nothing after it, so a dispatch whose gate step exits 1 (or whose script
+  # cannot be read) left the verdict-lanes check it had just created at in_progress forever. A
+  # check-run created and never concluded is worse than one that concludes red. The step is asserted
+  # separately from zc4 because zc4's awk stops at the first step of that name - the gate job's - and
+  # would pass with the dispatch step missing entirely.
+  zc11=$(awk '/^  gate-dispatch:/{f=1;next} f&&/^  [a-zA-Z0-9_-]+:$/{exit} f{print}' "$wf")
+  if printf '%s' "$zc11" | grep -q 'name: Conclude the run if this dispatch died before publishing' \
+     && printf '%s' "$zc11" | grep -q "if: always() && !cancelled() && steps.gate.outcome != 'success'" \
+     && printf '%s' "$zc11" | grep -qx '          HEAD_SHA: ${{ inputs.head }}'; then
+    pass=$((pass+1)); echo "PASS  zc11 the dispatch entry point concludes its own check instead of leaving it at in_progress"
+  else
+    failn=$((failn+1)); echo "FAIL  zc11 a dispatch whose gate step dies leaves the verdict-lanes check at in_progress (dispatch job has no concluding step)"
+  fi
   # zc10: merge-gate must NOT cancel its own superseded runs. A cancelled run leaves a cancelled
   # check suite, and a verdict published later joins that suite instead of a live one; GitHub does
   # not count a check inside a cancelled suite when it evaluates a required context. Measured

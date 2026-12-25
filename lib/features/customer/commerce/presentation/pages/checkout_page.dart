@@ -24,6 +24,7 @@ import 'package:delwaqty/core/net/read_timeout.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/core/theme/home_glass.dart';
 import 'package:delwaqty/core/utils/egypt_phone.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
@@ -665,6 +666,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                 AnimatedFadeIn(
                   delay: const Duration(milliseconds: 700),
                   child: Card(
+                    // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
                     elevation: 0,
                     color: colorScheme.brightness == Brightness.dark
                         ? AppColors.surfaceDark
@@ -1748,7 +1750,9 @@ class _CheckoutActionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final tt = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final tt = theme.textTheme;
+    final isDark = theme.brightness == Brightness.dark;
     // Without a destination there is no quote to wait for: the button
     // stays live and _placeOrder asks for the pin, as before.
     final canPlace = !isPlacing && (feeReady || !hasDestination);
@@ -1883,8 +1887,8 @@ class _CheckoutActionBar extends StatelessWidget {
                     // confirms exists.
                     opacity: feeLoading ? 0.55 : 1,
                     child: DecoratedBox(
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
                           colors: [
                             AppColors.brandViolet,
                             AppColors.brandPurple,
@@ -1892,6 +1896,9 @@ class _CheckoutActionBar extends StatelessWidget {
                           ],
                         ),
                         borderRadius: AppSpacing.borderRadiusButton,
+                        border: isDark
+                            ? Border.all(color: HomeGlass.cardBorder(true))
+                            : null,
                       ),
                       child: Material(
                         type: MaterialType.transparency,

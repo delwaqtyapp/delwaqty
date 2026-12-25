@@ -83,12 +83,11 @@ class _AdminWebShellState extends ConsumerState<AdminWebShell> {
                 width: rail ? 76 : 240,
                 decoration: BoxDecoration(
                   color: AppColors.textPrimary,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.1),
-                      blurRadius: 10,
+                  border: Border(
+                    bottom: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.18),
                     ),
-                  ],
+                  ),
                 ),
                 child: Column(
                   children: [

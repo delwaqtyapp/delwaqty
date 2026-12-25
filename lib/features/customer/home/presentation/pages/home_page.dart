@@ -1248,18 +1248,6 @@ class _PromoSlide extends ConsumerWidget {
           colors: colors,
         ),
         border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
-        boxShadow: [
-          BoxShadow(
-            color: colors.first.withValues(alpha: 0.34),
-            blurRadius: 28,
-            offset: const Offset(0, 12),
-          ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Stack(
         fit: StackFit.expand,

@@ -1093,6 +1093,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No merchants found nearby. Try expanding your search.';
 
   @override
+  String get nearbyServiceEmptyHint =>
+      'No service providers nearby. Try expanding your search.';
+
+  @override
   String homeDistanceKm(String km) {
     return '$km km';
   }
@@ -2056,6 +2060,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get loginToViewWallet => 'Please log in to view your wallet';
+
+  @override
+  String get loginToViewFavorites => 'Please log in to view your favorites';
+
+  @override
+  String get loginToViewReservations =>
+      'Please log in to view your reservations';
+
+  @override
+  String get loginToViewServiceBookings =>
+      'Please log in to view your service bookings';
+
+  @override
+  String get loginToViewOrders => 'Please log in to view your orders';
+
+  @override
+  String get loginToViewAddresses =>
+      'Please log in to view your saved addresses';
 
   @override
   String get driverDashboard => 'Dashboard';
@@ -6137,10 +6159,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get errorTitle => 'Error';
 
   @override
-  String get failedToLoadProviders => 'Failed to load merchants';
+  String get failedToLoadProviders => 'Failed to load service providers.';
 
   @override
-  String get noProvidersAvailable => 'No merchants available';
+  String get noProvidersAvailable => 'No service providers available';
 
   @override
   String get noAvailableProviders => 'No available merchants found';
@@ -7038,11 +7060,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get myRequests => 'My requests';
 
   @override
-  String get noProvidersFound => 'No merchants found';
+  String get noProvidersFound => 'No service providers found';
 
   @override
   String get noProvidersNearby =>
-      'No merchants near you. Try a larger radius or check back later';
+      'No service providers near you. Try a larger radius or check back later';
 
   @override
   String get searchRadius => 'Search radius';
@@ -7362,11 +7384,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get selectServiceProvider => 'Choose a merchant';
+  String get selectServiceProvider => 'Choose a service provider';
 
   @override
-  String get noProvidersDescription =>
-      'No merchants were found for this category.';
+  String get noProvidersDescription => 'Try changing the date or time.';
 
   @override
   String get bookingDateTime => 'Booking date and time';

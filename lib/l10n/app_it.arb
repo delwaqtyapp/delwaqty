@@ -388,6 +388,7 @@
   "noResults": "Nessun risultato trovato",
   "errorLoading": "Qualcosa e' andato storto. Per favore riprovate.",
   "nearbyEmptyHint": "Nessun mercante trovato nelle vicinanze. Provi ad espandere la tua ricerca.",
+  "nearbyServiceEmptyHint": "Nessun fornitore di servizi nelle vicinanze. Prova ad ampliare la ricerca.",
   "homeDistanceKm": "{km} km",
   "@homeDistanceKm": {
     "placeholders": {
@@ -703,6 +704,11 @@
   "bankTransfer": "Bonifico bancario",
   "confirmTopUp": "Conferma Top Up",
   "loginToViewWallet": "Accedi per visualizzare il tuo portafoglio",
+  "loginToViewFavorites": "Accedi per vedere i tuoi preferiti",
+  "loginToViewReservations": "Accedi per vedere le tue prenotazioni",
+  "loginToViewServiceBookings": "Accedi per vedere le tue prenotazioni dei servizi",
+  "loginToViewOrders": "Accedi per vedere i tuoi ordini",
+  "loginToViewAddresses": "Accedi per vedere i tuoi indirizzi salvati",
   "driverDashboard": "Dashboard",
   "deliveryAccess": "Il tuo accesso",
   "deliveryAccessSubtitle": "Profilo operativo di consegna",

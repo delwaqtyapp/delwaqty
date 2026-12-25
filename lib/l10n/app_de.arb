@@ -388,6 +388,7 @@
   "noResults": "Keine Ergebnisse gefunden",
   "errorLoading": "Irgendetwas ging schief. Bitte versuchen Sie es noch einmal.",
   "nearbyEmptyHint": "Keine Händler in der Nähe gefunden. Versuchen Sie, Ihre Suche zu erweitern.",
+  "nearbyServiceEmptyHint": "Keine Dienstleister in der Nähe. Erweitern Sie Ihre Suche.",
   "homeDistanceKm": "{km} km",
   "@homeDistanceKm": {
     "placeholders": {
@@ -703,6 +704,11 @@
   "bankTransfer": "Banküberweisung",
   "confirmTopUp": "Bestätigt Top Up",
   "loginToViewWallet": "Bitte melden Sie sich an, um Ihre Brieftasche zu sehen",
+  "loginToViewFavorites": "Bitte melden Sie sich an, um Ihre Favoriten zu sehen",
+  "loginToViewReservations": "Bitte melden Sie sich an, um Ihre Reservierungen zu sehen",
+  "loginToViewServiceBookings": "Bitte melden Sie sich an, um Ihre Servicebuchungen zu sehen",
+  "loginToViewOrders": "Bitte melden Sie sich an, um Ihre Bestellungen zu sehen",
+  "loginToViewAddresses": "Bitte melden Sie sich an, um Ihre gespeicherten Adressen zu sehen",
   "driverDashboard": "Dashboard",
   "deliveryAccess": "Ihr Zugang",
   "deliveryAccessSubtitle": "operatives Lieferprofil",

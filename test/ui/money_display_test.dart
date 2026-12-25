@@ -3,6 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod/misc.dart' show Override;
 
+import 'package:delwaqty/domain/entities/user.dart';
+import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
@@ -76,6 +79,7 @@ void main() {
         tester,
         const Scaffold(body: OrdersPage()),
         overrides: [
+          authStateProvider.overrideWith(_SignedInAuth.new),
           orderRepositoryProvider.overrideWithValue(
             _FakeOrderRepository(orders: [_order(240.5)]),
           ),
@@ -85,6 +89,17 @@ void main() {
       expect(find.text('241 ج.م'), findsNothing);
     });
   });
+}
+
+class _SignedInAuth extends AuthStateNotifier {
+  @override
+  AuthState build() => AuthState.authenticated(
+    user: User(
+      id: 'customer-1',
+      email: 'test@example.com',
+      createdAt: DateTime(2026, 1, 1),
+    ),
+  );
 }
 
 /// The line, the subtotal, the fee and the total are four different numbers on

@@ -388,6 +388,7 @@
   "noResults": "Немає результатів",
   "errorLoading": "Хтось пішов неправильно. Будь ласка, спробуйте ще раз.",
   "nearbyEmptyHint": "Поблизу продавців не знайдено. Спробуйте розширити пошук.",
+  "nearbyServiceEmptyHint": "Поруч немає виконавців послуг. Спробуйте розширити пошук.",
   "homeDistanceKm": "{km} км",
   "@homeDistanceKm": {
     "placeholders": {
@@ -703,6 +704,11 @@
   "bankTransfer": "Банківський переказ",
   "confirmTopUp": "Підтвердити поповнення",
   "loginToViewWallet": "Будь ласка, ввійти, щоб переглянути свій гаманець",
+  "loginToViewFavorites": "Увійдіть, щоб переглянути обране",
+  "loginToViewReservations": "Увійдіть, щоб переглянути ваші бронювання",
+  "loginToViewServiceBookings": "Увійдіть, щоб переглянути ваші записи на послуги",
+  "loginToViewOrders": "Увійдіть, щоб переглянути ваші замовлення",
+  "loginToViewAddresses": "Увійдіть, щоб переглянути ваші збережені адреси",
   "driverDashboard": "Панель кур'єра",
   "deliveryAccess": "Ваш доступ",
   "deliveryAccessSubtitle": "Профіль роботи з доставки",

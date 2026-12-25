@@ -1097,6 +1097,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Keine Händler in der Nähe gefunden. Versuchen Sie, Ihre Suche zu erweitern.';
 
   @override
+  String get nearbyServiceEmptyHint =>
+      'Keine Dienstleister in der Nähe. Erweitern Sie Ihre Suche.';
+
+  @override
   String homeDistanceKm(String km) {
     return '$km km';
   }
@@ -2073,6 +2077,26 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get loginToViewWallet =>
       'Bitte melden Sie sich an, um Ihre Brieftasche zu sehen';
+
+  @override
+  String get loginToViewFavorites =>
+      'Bitte melden Sie sich an, um Ihre Favoriten zu sehen';
+
+  @override
+  String get loginToViewReservations =>
+      'Bitte melden Sie sich an, um Ihre Reservierungen zu sehen';
+
+  @override
+  String get loginToViewServiceBookings =>
+      'Bitte melden Sie sich an, um Ihre Servicebuchungen zu sehen';
+
+  @override
+  String get loginToViewOrders =>
+      'Bitte melden Sie sich an, um Ihre Bestellungen zu sehen';
+
+  @override
+  String get loginToViewAddresses =>
+      'Bitte melden Sie sich an, um Ihre gespeicherten Adressen zu sehen';
 
   @override
   String get driverDashboard => 'Dashboard';

@@ -1,3 +1,6 @@
+import 'package:delwaqty/domain/entities/user.dart';
+import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/favorite_repository.dart';
@@ -13,6 +16,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+
+class _SignedInAuth extends AuthStateNotifier {
+  @override
+  AuthState build() => AuthState.authenticated(
+    user: User(
+      id: 'user-1',
+      email: 'test@example.com',
+      createdAt: DateTime(2026, 12, 25),
+    ),
+  );
+}
 
 class _FavRepo extends Mock implements FavoriteRepository {}
 
@@ -56,6 +70,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          authStateProvider.overrideWith(_SignedInAuth.new),
           favoriteRepositoryProvider.overrideWithValue(favRepo),
           serviceBookingRepositoryProvider.overrideWithValue(bookingRepo),
           merchantRepositoryProvider.overrideWithValue(_MerchantRepo()),
@@ -97,6 +112,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          authStateProvider.overrideWith(_SignedInAuth.new),
           favoriteRepositoryProvider.overrideWithValue(favRepo),
           serviceBookingRepositoryProvider.overrideWithValue(_BookingRepo()),
           merchantRepositoryProvider.overrideWithValue(_MerchantRepo()),
@@ -129,5 +145,49 @@ void main() {
       ),
       findsNothing,
     );
+  });
+
+  testWidgets('Arabic providers tab empty state names service providers', (
+    tester,
+  ) async {
+    final favRepo = _FavRepo();
+    when(() => favRepo.getFavorites(type: any(named: 'type')))
+        .thenAnswer((_) async => <Favorite>[]);
+
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_SignedInAuth.new),
+          favoriteRepositoryProvider.overrideWithValue(favRepo),
+          serviceBookingRepositoryProvider.overrideWithValue(_BookingRepo()),
+          merchantRepositoryProvider.overrideWithValue(_MerchantRepo()),
+          productRepositoryProvider.overrideWithValue(_ProductRepo()),
+        ],
+        child: const MaterialApp(
+          locale: Locale('ar'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: FavoritesPage(),
+        ),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    await tester.tap(find.text('الخدمات'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    final providerMessageFinder = find.textContaining('اضغط على أيقونة القلب');
+    expect(providerMessageFinder, findsOneWidget);
+    final providerMessage = tester.widget<Text>(providerMessageFinder).data!;
+    expect(providerMessage, contains('مزود خدمة'));
+    expect(providerMessage, isNot(contains('تاجر')));
   });
 }

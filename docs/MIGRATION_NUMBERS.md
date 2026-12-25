@@ -1,11 +1,11 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
-Version v257. Cut 2026-12-23 15:36 EET by the keeper. Supersedes v256; **v256 is not to be shipped**.
-**The split is 121 numbers on master and 196 only on refs**, three numbers moved from a claim to a row since
+Version v258. Cut 2026-12-25 12:11 EET by the keeper. Supersedes v257; **v257 is not to be shipped**. v258 adds one row to section 2, 1424, and moves every figure that counts that section with it - nothing else changed.
+**The split is 121 numbers on master and 197 only on refs**, three numbers moved from a claim to a row since
 v256, all three on 2026-12-23: 1414 landed as `1414_admin_region_scope_and_promotion.sql` with #1655 at
 `5da4a8ec`, 1415 as `1415_merchants_fulfillment_change_cannot_strand.sql`, and 1422 as
 `1422_is_admin_execute_revoked_again.sql`. One number is newly claimed: 1423, on `db/1423-stock-numeric`.
-Section 2 is therefore 197 - 3 + 1 = 196, and the first figure moved by three while the second moved by one.
+Section 2 is therefore 197 - 3 + 1 = 196 at v257, and 198 - 3 + 1 = 197 at v258, where the only change is 1424's row.
 **1176's row states what section 4 records.** It said "claim stands" at a number section 4 vacates, which is a
 row that states no resolution; it now says vacated on master and renumbered to 1190, and names the two scratch
 refs that still carry `1176_pos_stock_consume_named_batch.sql`.
@@ -210,16 +210,16 @@ measured at a named head rather than inherited, and the commands above are what 
 The production half - the high-water of 1406 over 721 rows - is a read, not a derivation, and it is dated where
 it is quoted: the 2026-12-22 09:53 EET session, read-only on `bttnlkmwhorjamzemwda`.
 
-The consequence belongs on this line rather than in a footnote. **191 of the 196 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **191 of the 197 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1406**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1406 or it
-never runs there. 1416, 1417, 1418, 1420 and 1423 sit above the mark today as claims, and 1409 is claimed by nobody.
+never runs there. 1416, 1417, 1418, 1420, 1423 and 1424 sit above the mark today as claims, and 1409 is claimed by nobody.
 
 ## Parity, second half
 
-**196** numbers at or above 1002 exist only on pushed refs and never on master. **5** of them are above
-production's high-water of 1406 - 1416, 1417, 1418, 1420 and 1423 - and the remaining **191** are at or below it, which is the consequence
+**197** numbers at or above 1002 exist only on pushed refs and never on master. **6** of them are above
+production's high-water of 1406 - 1416, 1417, 1418, 1420, 1423 and 1424 - and the remaining **191** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
@@ -357,7 +357,7 @@ them.
 | 1415 | 1415_merchants_fulfillment_change_cannot_strand.sql | LANDED |
 | 1422 | 1422_is_admin_execute_revoked_again.sql | LANDED |
 
-## 2. CLAIMED on pushed refs, not on master (196 numbers)
+## 2. CLAIMED on pushed refs, not on master (197 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
 master's tree: `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
@@ -565,6 +565,7 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1418 | 1418_wallet_lock_takes_the_account_row.sql | pr/2106 | withdrawn - the PR was closed unmerged; the v6 patch is held, not pushed |
 | 1423 | 1423_pos_stock_numeric_stock_quantity.sql | db/1423-stock-numeric | claim stands |
 | 1420 | 1420_merchants_table_read_closed_and_three_helper_revokes.sql | db/1420-merchants-read-closed | claim stands |
+| 1424 | 1424_authority_reads_verified_region.sql | db/1424-authority-reads-verified-region<br>db/1424-authority-reads-verified-region-v2 | claim stands - one number, one file: -v2 is the re-cut of the first pass, whose PR (#2201) is closed, and both are held for v4. Nothing merged. |
 
 ## 3. ALLOCATED, no file on any ref (1)
 

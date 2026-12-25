@@ -27,6 +27,18 @@ void main() {
         reason: '$code has no sentence of its own',
       );
     }
+    // Not enough to differ from the generic: two codes that share one sentence
+    // pass that check twice. NOT_A_DRIVER and UNAUTHENTICATED did exactly that,
+    // so a captain whose session had expired was told he was not a captain.
+    final sentences = [
+      for (final code in codes)
+        remittanceResultText(l10n, ok: false, code: code),
+    ];
+    expect(
+      sentences.toSet().length,
+      codes.length,
+      reason: 'two refusal codes share one sentence: $sentences',
+    );
   });
 
   test('an unknown code still says something, and it is the error', () {

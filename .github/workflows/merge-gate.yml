@@ -554,13 +554,23 @@ jobs:
       # erroring - the run at this head is concluded as failure, with the reason in it. It never
       # creates one: a run this step created would be indistinguishable from the gate's own.
       - name: Conclude the run if this job died before publishing
-        # !cancelled() is load-bearing. The job's concurrency is per pull request per event with
-        # cancel-in-progress, so a comment run superseded by a newer comment is cancelled - and a
-        # cancelled step's outcome is not 'success'. With `always()` alone the step then published a
-        # hard failure on a head nobody judged: measured 2026-12-11 at 8466a031, eighteen seconds
-        # after the reviewer's verdict, on the comment path, where the pull_request run at the same
-        # head had already succeeded. A superseded run must leave the check exactly as it found it;
-        # only a run that genuinely died may red-flag the head.
+        # !cancelled() is load-bearing, and what it is load-bearing against is narrower than
+        # concurrency. This workflow sets cancel-in-progress: false and puts the event name in the
+        # group, so a superseded run here does not cancel - it queues, and a comment run cannot
+        # cancel a push run at all. What is left is a manual cancel and a job timeout, and both
+        # leave a cancelled suite, which GitHub does not count - so a conclusion written into one is
+        # written where nothing reads it.
+        # The trade, written down because it is a trade: with !cancelled() a TIMED-OUT dispatch
+        # publishes nothing and leaves verdict-lanes exactly as it found it, which is this change's
+        # own failure mode for that one path. It is left alone on purpose - the run's suite is
+        # cancelled, and a red on a head nobody judged is the worse of the two - and it is a real
+        # case here, not a hypothetical: this job carries timeout-minutes: 20, so the path exists.
+        # If that timeout is ever removed, this step stops covering the case it was added for.
+        # Measured 2026-12-11 at 8466a031, when this workflow still cancelled: eighteen seconds after
+        # the reviewer's verdict, on the comment path, the step published a hard failure on a head
+        # nobody judged, while the pull_request run at the same head had already succeeded. A
+        # superseded run must leave the check exactly as it found it; only a run that genuinely died
+        # may red-flag the head.
         # The same rule lives in tool/merge_gate.sh as --fallback-decide, so both halves can be
         # asserted rather than assumed: zc1 a cancelled run publishes nothing, zc2 a run that died
         # still concludes the check as failure. zc4 pins this expression, which bash cannot reach.
@@ -580,7 +590,7 @@ jobs:
           decision=$(bash tool/merge_gate.sh --fallback-step-decide tool/merge_gate.sh "${GATE_OUTCOME:-}" 2>/dev/null) || decision=ERROR
           [ -n "${decision:-}" ] || decision=ERROR
           case "$decision" in
-            SKIP) echo "gate step outcome '${GATE_OUTCOME:-none}': this run was superseded or already published, so verdict-lanes is left as it was"; exit 0 ;;
+            SKIP) echo "gate step outcome '${GATE_OUTCOME:-none}': this run was cancelled or already published, so verdict-lanes is left as it was"; exit 0 ;;
             PUBLISH|ERROR) ;;
             *) decision=ERROR ;;
           esac
@@ -937,16 +947,23 @@ jobs:
           exit 0
 
       - name: Conclude the run if this dispatch died before publishing
-        # !cancelled() is load-bearing. The job's concurrency is per pull request per event with
-        # cancel-in-progress, so a comment run superseded by a newer comment is cancelled - and a
-        # cancelled step's outcome is not 'success'. With `always()` alone the step then published a
-        # hard failure on a head nobody judged: measured 2026-12-11 at 8466a031, eighteen seconds
-        # after the reviewer's verdict, on the comment path, where the pull_request run at the same
-        # head had already succeeded. A superseded run must leave the check exactly as it found it;
-        # only a run that genuinely died may red-flag the head.
-        # The same rule lives in tool/merge_gate.sh as --fallback-decide, so both halves can be
-        # asserted rather than assumed: zc1 a cancelled run publishes nothing, zc2 a run that died
-        # still concludes the check as failure. zc4 pins this expression, which bash cannot reach.
+        # !cancelled() is load-bearing, and what it is load-bearing against is narrower than
+        # concurrency. This workflow sets cancel-in-progress: false and puts the event name in the
+        # group, so a superseded run here does not cancel - it queues, and a comment run cannot
+        # cancel a push run at all. What is left is a manual cancel and a job timeout, and both
+        # leave a cancelled suite, which GitHub does not count - so a conclusion written into one is
+        # written where nothing reads it.
+        # The trade, written down because it is a trade: with !cancelled() a TIMED-OUT dispatch
+        # publishes nothing and leaves verdict-lanes exactly as it found it, which is this change's
+        # own failure mode for that one path. It is left alone on purpose - the run's suite is
+        # cancelled, and a red on a head nobody judged is the worse of the two - and it is a real
+        # case here, not a hypothetical: this job carries timeout-minutes: 20, so the path exists.
+        # If that timeout is ever removed, this step stops covering the case it was added for.
+        # Measured 2026-12-11 at 8466a031, when this workflow still cancelled: eighteen seconds after
+        # the reviewer's verdict, on the comment path, the step published a hard failure on a head
+        # nobody judged, while the pull_request run at the same head had already succeeded. A
+        # superseded run must leave the check exactly as it found it; only a run that genuinely died
+        # may red-flag the head.
         if: always() && !cancelled() && steps.gate.outcome != 'success'
         env:
           GATE_OUTCOME: ${{ steps.gate.outcome }}
@@ -963,7 +980,7 @@ jobs:
           decision=$(bash tool/merge_gate.sh --fallback-step-decide tool/merge_gate.sh "${GATE_OUTCOME:-}" 2>/dev/null) || decision=ERROR
           [ -n "${decision:-}" ] || decision=ERROR
           case "$decision" in
-            SKIP) echo "gate step outcome '${GATE_OUTCOME:-none}': this run was superseded or already published, so verdict-lanes is left as it was"; exit 0 ;;
+            SKIP) echo "gate step outcome '${GATE_OUTCOME:-none}': this run was cancelled or already published, so verdict-lanes is left as it was"; exit 0 ;;
             PUBLISH|ERROR) ;;
             *) decision=ERROR ;;
           esac

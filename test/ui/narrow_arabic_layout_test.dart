@@ -798,6 +798,7 @@ void _registerOrderPageTests(
         const OrdersPage(),
         settle: false,
         overrides: [
+          authStateProvider.overrideWith(_FakeAuthenticatedNotifier.new),
           orderRepositoryProvider.overrideWithValue(
             _FakeOrderRepository(orders: [_trackingOrder()]),
           ),

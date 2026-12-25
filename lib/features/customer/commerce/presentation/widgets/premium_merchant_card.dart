@@ -49,79 +49,158 @@ class PremiumDiscoveryTabs extends StatelessWidget {
     final idleText = meltIdle
         ? HomeGlass.tabIdleMeltText
         : HomeGlass.tabInactiveText(dark);
-    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
-    return SizedBox(
-      height: AppSpacing.d44 * scale,
-      child: Row(
-        children: [
-          for (var i = 0; i < labels.length; i++) ...[
-            if (i > 0) const SizedBox(width: AppSpacing.d8),
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: i == selectedIndex,
-                label: labels[i],
-                child: PressableScale(
-                  onTap: () => onSelected(i),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.d8,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: i == selectedIndex
-                          ? const LinearGradient(
-                              colors: [
-                                HomeGlass.tabSelectedStart,
-                                HomeGlass.tabSelectedEnd,
-                              ],
-                            )
-                          : null,
-                      color: i == selectedIndex ? null : idleTint,
-                      borderRadius: AppSpacing.borderRadiusPill,
-                      border: Border.all(
-                        color: i == selectedIndex
-                            ? HomeGlass.tabSelectedEnd
-                            : idleBorder,
+    final systemScale = MediaQuery.textScalerOf(context).scale(1);
+    final stackedLabels = systemScale >= 1.5;
+    final scale = stackedLabels
+        ? systemScale
+        : systemScale.clamp(1.0, 1.6).toDouble();
+
+    if (!stackedLabels) {
+      return SizedBox(
+        height: AppSpacing.d44 * scale,
+        child: Row(
+          children: [
+            for (var i = 0; i < labels.length; i++) ...[
+              if (i > 0) const SizedBox(width: AppSpacing.d8),
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: i == selectedIndex,
+                  label: labels[i],
+                  child: PressableScale(
+                    onTap: () => onSelected(i),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.d8,
                       ),
-                    ),
-                    child: Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              icons[i],
-                              size: AppSpacing.d16,
-                              color: i == selectedIndex
-                                  ? Colors.white
-                                  : idleText,
-                            ),
-                            const SizedBox(width: AppSpacing.d4),
-                            Text(
-                              labels[i],
-                              maxLines: 1,
-                              style: AppTextStyles.labelLarge.copyWith(
+                      decoration: BoxDecoration(
+                        gradient: i == selectedIndex
+                            ? const LinearGradient(
+                                colors: [
+                                  HomeGlass.tabSelectedStart,
+                                  HomeGlass.tabSelectedEnd,
+                                ],
+                              )
+                            : null,
+                        color: i == selectedIndex ? null : idleTint,
+                        borderRadius: AppSpacing.borderRadiusPill,
+                        border: Border.all(
+                          color: i == selectedIndex
+                              ? HomeGlass.tabSelectedEnd
+                              : idleBorder,
+                        ),
+                      ),
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                icons[i],
+                                size: AppSpacing.d16,
                                 color: i == selectedIndex
                                     ? Colors.white
                                     : idleText,
-                                fontWeight: i == selectedIndex
-                                    ? FontWeight.w800
-                                    : FontWeight.w600,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: AppSpacing.d4),
+                              Text(
+                                labels[i],
+                                maxLines: 1,
+                                style: AppTextStyles.labelLarge.copyWith(
+                                  color: i == selectedIndex
+                                      ? Colors.white
+                                      : idleText,
+                                  fontWeight: i == selectedIndex
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
+      );
+    }
+
+    const gap = AppSpacing.d8;
+    return LayoutBuilder(
+      builder: (context, constraints) => Wrap(
+        alignment: WrapAlignment.center,
+        spacing: gap,
+        runSpacing: gap,
+        children: List.generate(labels.length, (i) {
+          final selected = i == selectedIndex;
+          final color = selected ? Colors.white : idleText;
+          return SizedBox(
+            width: constraints.maxWidth,
+            child: Semantics(
+              button: true,
+              selected: selected,
+              label: labels[i],
+              child: PressableScale(
+                onTap: () => onSelected(i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  constraints: BoxConstraints(
+                    minHeight: AppSpacing.d44 * scale,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.d8,
+                    vertical: AppSpacing.d4,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: selected
+                        ? const LinearGradient(
+                            colors: [
+                              HomeGlass.tabSelectedStart,
+                              HomeGlass.tabSelectedEnd,
+                            ],
+                          )
+                        : null,
+                    color: selected ? null : idleTint,
+                    borderRadius: AppSpacing.borderRadiusPill,
+                    border: Border.all(
+                      color: selected ? HomeGlass.tabSelectedEnd : idleBorder,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        icons[i],
+                        size: AppSpacing.d16 * scale,
+                        color: color,
+                      ),
+                      const SizedBox(height: AppSpacing.d4),
+                      Text(
+                        labels[i],
+                        softWrap: true,
+                        textAlign: TextAlign.center,
+                        style: AppTextStyles.labelLarge.copyWith(
+                          color: color,
+                          fontWeight: selected
+                              ? FontWeight.w800
+                              : FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }),
       ),
     );
   }
@@ -321,9 +400,6 @@ class PremiumMerchantCard extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: HomeGlass.premiumCardSurface(dark),
                     shape: BoxShape.circle,
-                    border: Border.all(
-                      color: HomeGlass.premiumCardBorder(dark),
-                    ),
                   ),
                   child: Center(
                     child: FavoriteButton(

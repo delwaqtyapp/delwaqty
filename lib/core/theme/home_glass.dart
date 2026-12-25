@@ -58,7 +58,9 @@ abstract final class HomeGlass {
 
   // -- card glass ---------------------------------------------------------
   // Day: white .22, border white .70. Night: deep purple .38, border
-  // white .35. Measured from the render pixels (contrast PASS, worst 4.73).
+  // white .30. Measured from the render pixels (contrast PASS, worst 4.73).
+  // The night border stays at the approved render's .30: it is a tile's edge,
+  // not a control boundary, and the 3:1 rule does not apply to it.
   static const Color _cardTintDay = Color.fromRGBO(255, 255, 255, 0.22);
   static const Color _cardTintNight = Color.fromRGBO(59, 29, 176, 0.38);
   static const Color _cardBorderDay = Color.fromRGBO(255, 255, 255, 0.70);

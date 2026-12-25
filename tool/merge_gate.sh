@@ -116,7 +116,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_api_retry no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -2103,6 +2103,20 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
+  # zc11: the dispatch entry point has its own concluding step. Measured 2026-12-25: gate-dispatch
+  # runs the gate step and nothing after it, so a dispatch whose gate step exits 1 (or whose script
+  # cannot be read) left the verdict-lanes check it had just created at in_progress forever. A
+  # check-run created and never concluded is worse than one that concludes red. The step is asserted
+  # separately from zc4 because zc4's awk stops at the first step of that name - the gate job's - and
+  # would pass with the dispatch step missing entirely.
+  zc11=$(awk '/^  gate-dispatch:/{f=1;next} f&&/^  [a-zA-Z0-9_-]+:$/{exit} f{print}' "$wf")
+  if printf '%s' "$zc11" | grep -q 'name: Conclude the run if this dispatch died before publishing' \
+     && printf '%s' "$zc11" | grep -q "if: always() && !cancelled() && steps.gate.outcome != 'success'" \
+     && printf '%s' "$zc11" | grep -qx '          HEAD_SHA: ${{ inputs.head }}'; then
+    pass=$((pass+1)); echo "PASS  zc11 the dispatch entry point concludes its own check instead of leaving it at in_progress"
+  else
+    failn=$((failn+1)); echo "FAIL  zc11 a dispatch whose gate step dies leaves the verdict-lanes check at in_progress (dispatch job has no concluding step)"
+  fi
   # zc10: merge-gate must NOT cancel its own superseded runs. A cancelled run leaves a cancelled
   # check suite, and a verdict published later joins that suite instead of a live one; GitHub does
   # not count a check inside a cancelled suite when it evaluates a required context. Measured
@@ -2149,6 +2163,43 @@ PRODUCED BY: |" 2)" \
     failn=$((failn+1)); echo "FAIL  zpub1 judge_head ran $pn time(s) with status $prc; the summary must come from the run that set the status"
   fi
   rm -rf "$pubdir"
+  # zn1-zn3: api() performs the retry net_call.sh's header promises. 175 is what net_call returns when a
+  # call was killed with no output AND was declared --retry-safe, which api() declares on every call
+  # because all 18 call sites are reads. Without the retry the gate refuses on a first silent death -
+  # the exact shape the wrapper was added for on 22 Dec. The fake below is the case's own NET_CALL, not
+  # the network: it counts its attempts in a file, so "retried exactly once" is measured rather than
+  # inferred from the text.
+  zncount="$tmp/zn_attempts"; znmode=none
+  zn_net_call() { local n; n=$(cat "$zncount" 2>/dev/null || echo 0); n=$((n+1)); printf '%s' "$n" > "$zncount"
+    case "$znmode" in
+      once)  if [ "$n" = 1 ]; then return 175; fi; printf '%s' '{"second":"answer"}'; return 0 ;;
+      twice) return 175 ;;
+      fail)  return 3 ;;
+      *)     return 0 ;;
+    esac; }
+  zn_saved="$NET_CALL"; NET_CALL=zn_net_call
+  znmode=once; : > "$zncount"
+  zno=$(api https://api.github.com/repos/o/r/pulls/1 2>"$tmp/zn_err1"); znrc=$?; znn=$(cat "$zncount")
+  if [ "$znrc" = 0 ] && [ "$zno" = '{"second":"answer"}' ] && [ "$znn" = 2 ] && grep -q '^RETRY: gate api o/r/pulls/1 ' "$tmp/zn_err1"; then
+    pass=$((pass+1)); echo "PASS  zn1 a call killed with no output is retried once, the second answer is used, and the retry is named in the output"
+  else
+    failn=$((failn+1)); echo "FAIL  zn1 a 175 was not retried once (exit $znrc, $znn attempt(s), body '${zno}'): a killed call refuses instead of retrying"
+  fi
+  znmode=twice; : > "$zncount"
+  zno=$(api https://api.github.com/repos/o/r/pulls/2 2>"$tmp/zn_err2"); znrc=$?; znn=$(cat "$zncount")
+  if [ "$znrc" = 175 ] && [ "$znn" = 2 ] && grep -q 'REFUSED: gate api o/r/pulls/2 was killed twice' "$tmp/zn_err2"; then
+    pass=$((pass+1)); echo "PASS  zn2 a call killed twice is refused, says it was killed twice, and is not attempted a third time"
+  else
+    failn=$((failn+1)); echo "FAIL  zn2 a second 175 was not refused by name (exit $znrc, $znn attempt(s)): $(head -1 "$tmp/zn_err2")"
+  fi
+  znmode=fail; : > "$zncount"
+  zno=$(api https://api.github.com/repos/o/r/pulls/3 2>"$tmp/zn_err3"); znrc=$?; znn=$(cat "$zncount")
+  if [ "$znrc" = 3 ] && [ "$znn" = 1 ] && ! grep -q 'RETRY' "$tmp/zn_err3"; then
+    pass=$((pass+1)); echo "PASS  zn3 only 175 is retried: a call that failed with its child's own code is not repeated"
+  else
+    failn=$((failn+1)); echo "FAIL  zn3 a non-175 failure was retried (exit $znrc, $znn attempt(s)): a retry the wrapper did not declare is a repeated write"
+  fi
+  NET_CALL="$zn_saved"
   # znet1 and znet2. The marker is read BEFORE znet2 fires the shim, or the control's own write would
   # answer for the suite. The count is printed with the routes that wrote it, so a run that did reach the
   # network says which way it went rather than only that something happened.
@@ -2267,6 +2318,7 @@ mutations() {
   mutate no_carry carry1 carry2 carry3 carry4 carry5 carry6 carry7
   mutate carry_ancestor_always ce3 ce4 ce5
   mutate no_inherited_mutant_guard zm5
+  mutate no_api_retry zn1 zn2
   mutate cancelled_supersede_blind cr5
   mutate queued_reads_as_missing cq1
   mutate no_lane_registry z4 zpg4
@@ -2373,10 +2425,37 @@ mutations() {
 # the replacement is a plain function and nothing here wraps it a second time.
 GATE_API_TIMEOUT="${GATE_API_TIMEOUT:-90}"
 NET_CALL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/net_call.sh"
-api() {
-  local label="${!#}"
-  "$NET_CALL" --label "gate api ${label##*/repos/}" --timeout "$GATE_API_TIMEOUT" --retry-safe -- \
+# THE 175 RETRY, which net_call.sh's header promises and this is the caller for.
+# 175 means the call was killed with no output AND it was declared --retry-safe. Retry once, immediately,
+# before deferring: in every observed case the first attempt wrote nothing, so repeating it is safe, and
+# the retry has always succeeded. A second 175 is a finding to report, not a reason for a third attempt,
+# so the refusal below says the call was killed twice rather than leaving the caller to read a bare code
+# as a generic failure.
+# 175 IS ONE CODE FOR TWO STATES, and the messages are what tell them apart: net_call returns 175 for
+# "killed with no output, once, unread", and api() returns the same 175 after the retry for "killed
+# twice, refused by name". Both mean the caller must refuse, which is why the code is unchanged - but a
+# 175 out of api() is the end of the road, not the first silent death, so nothing above it retries again.
+# Only 175 is retried, and net_call emits it only for a call that declared --retry-safe - so a call that
+# was not declared cannot be retried here even by accident. The merge POST in merge_pr.sh is exactly that
+# case: it is not declared, it gets 174 on a silent death, and it refuses instead of repeating a write.
+gate_api_once() { # <label> <curl args...>
+  local lbl=$1; shift
+  "$NET_CALL" --label "$lbl" --timeout "$GATE_API_TIMEOUT" --retry-safe -- \
     curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"
+}
+api() {
+  local label="${!#}" lbl rc=0
+  lbl="gate api ${label##*/repos/}"
+  gate_api_once "$lbl" "$@" || rc=$?
+  if [ "$MUTANT" = "no_api_retry" ]; then return "$rc"; fi
+  if [ "$rc" != 175 ]; then return "$rc"; fi
+  echo "RETRY: $lbl was killed with no output on its first attempt (175). Retrying the same call once, immediately: the first attempt wrote nothing, so there is nothing to repeat." >&2
+  rc=0
+  gate_api_once "$lbl" "$@" || rc=$?
+  if [ "$rc" = 175 ]; then
+    echo "REFUSED: $lbl was killed twice with no output (175 on both attempts). It was retried once, immediately, and the retry died the same way - a second silent death is a finding to report, not a reason for a third attempt." >&2
+  fi
+  return "$rc"
 }
 
 # detect_reverts <api base url> <base sha> <files.json> -> one TSV line per file it could not clear.

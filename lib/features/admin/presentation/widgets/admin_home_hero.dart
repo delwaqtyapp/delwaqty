@@ -78,13 +78,7 @@ class AdminHomeHero extends ConsumerWidget {
           end: AlignmentDirectional.bottomEnd,
           colors: [light, deep],
         ),
-        boxShadow: [
-          BoxShadow(
-            color: deep.withValues(alpha: 0.28),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

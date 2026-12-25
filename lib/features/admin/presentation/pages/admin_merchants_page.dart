@@ -865,6 +865,7 @@ class _MerchantTile extends StatelessWidget {
               if (address.isNotEmpty || phone.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Card(
+                  // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
                   elevation: 0,
                   color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
                   shape: RoundedRectangleBorder(

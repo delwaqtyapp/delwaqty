@@ -29,8 +29,8 @@ class ProductCard extends StatelessWidget {
 
     return Card(
       clipBehavior: Clip.antiAlias,
+      // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
       elevation: 0,
-      shadowColor: colorScheme.onSurface.withValues(alpha: 0.35),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(

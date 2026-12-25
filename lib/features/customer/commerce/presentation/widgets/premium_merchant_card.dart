@@ -85,17 +85,6 @@ class PremiumDiscoveryTabs extends StatelessWidget {
                             ? HomeGlass.tabSelectedEnd
                             : idleBorder,
                       ),
-                      boxShadow: i == selectedIndex
-                          ? [
-                              BoxShadow(
-                                color: AppColors.brandPurple.withValues(
-                                  alpha: 0.35,
-                                ),
-                                blurRadius: 14,
-                                offset: const Offset(0, 5),
-                              ),
-                            ]
-                          : null,
                     ),
                     child: Center(
                       child: FittedBox(
@@ -198,15 +187,6 @@ class PremiumMerchantCard extends StatelessWidget {
           color: HomeGlass.premiumCardSurface(dark),
           borderRadius: AppSpacing.borderRadiusXxl,
           border: Border.all(color: HomeGlass.premiumCardBorder(dark)),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.brandPurple.withValues(
-                alpha: dark ? 0.28 : 0.12,
-              ),
-              blurRadius: 22,
-              offset: const Offset(0, 9),
-            ),
-          ],
         ),
         child: ClipRRect(
           borderRadius: AppSpacing.borderRadiusXxl,
@@ -341,13 +321,9 @@ class PremiumMerchantCard extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: HomeGlass.premiumCardSurface(dark),
                     shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.16),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
+                    border: Border.all(
+                      color: HomeGlass.premiumCardBorder(dark),
+                    ),
                   ),
                   child: Center(
                     child: FavoriteButton(

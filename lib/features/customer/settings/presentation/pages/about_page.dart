@@ -95,13 +95,7 @@ class _AboutPageState extends ConsumerState<AboutPage> {
                 end: AlignmentDirectional.bottomEnd,
               ),
               borderRadius: BorderRadius.circular(24),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.brandPurple.withValues(alpha: 0.25),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
-                ),
-              ],
+              border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
             ),
             child: Column(
               children: [
@@ -115,13 +109,6 @@ class _AboutPageState extends ConsumerState<AboutPage> {
                       color: AppColors.brandGold.withValues(alpha: 0.6),
                       width: 2,
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.15),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
                   ),
                   child: Center(
                     child: ClipRRect(

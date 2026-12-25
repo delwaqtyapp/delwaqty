@@ -59,6 +59,8 @@ abstract final class HomeGlass {
   // -- card glass ---------------------------------------------------------
   // Day: white .22, border white .70. Night: deep purple .38, border
   // white .30. Measured from the render pixels (contrast PASS, worst 4.73).
+  // The night border stays at the approved render's .30: it is a tile's edge,
+  // not a control boundary, and the 3:1 rule does not apply to it.
   static const Color _cardTintDay = Color.fromRGBO(255, 255, 255, 0.22);
   static const Color _cardTintNight = Color.fromRGBO(59, 29, 176, 0.38);
   static const Color _cardBorderDay = Color.fromRGBO(255, 255, 255, 0.70);
@@ -76,11 +78,11 @@ abstract final class HomeGlass {
 
   // -- location chip / category label pill --------------------------------
   // Same treatment: day white .45, border white .70; night deep purple
-  // .40, border white .30. Measured: chip 15.09 (day) / 8.53 (night).
+  // .40, border white .35. Measured: chip 15.09 (day) / 8.53 (night).
   static const Color _chipTintDay = Color.fromRGBO(255, 255, 255, 0.45);
   static const Color _chipTintNight = Color.fromRGBO(59, 29, 176, 0.40);
   static const Color _chipBorderDay = Color.fromRGBO(255, 255, 255, 0.70);
-  static const Color _chipBorderNight = Color.fromRGBO(255, 255, 255, 0.30);
+  static const Color _chipBorderNight = Color.fromRGBO(255, 255, 255, 0.35);
 
   static Color chipTint(bool dark) => dark ? _chipTintNight : _chipTintDay;
   static Color chipBorder(bool dark) =>
@@ -143,7 +145,7 @@ abstract final class HomeGlass {
     255,
     255,
     255,
-    0.30,
+    0.35,
   );
 
   static Color tabInactiveTint(bool dark) =>
@@ -225,7 +227,7 @@ abstract final class HomeGlass {
   static const Color _navTintDay = Color.fromRGBO(255, 255, 255, 0.58);
   static const Color _navTintNight = Color.fromRGBO(42, 29, 82, 0.46);
   static const Color _navBorderDay = Color.fromRGBO(255, 255, 255, 0.72);
-  static const Color _navBorderNight = Color.fromRGBO(255, 255, 255, 0.30);
+  static const Color _navBorderNight = Color.fromRGBO(255, 255, 255, 0.35);
   static Color navTint(bool dark) => dark ? _navTintNight : _navTintDay;
   static Color navBorder(bool dark) => dark ? _navBorderNight : _navBorderDay;
 

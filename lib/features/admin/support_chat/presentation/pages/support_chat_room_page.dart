@@ -906,15 +906,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
               : cs.outlineVariant.withValues(alpha: 0.6),
           width: 1.1,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: (isMe ? AppColors.chatOwnBubble : peerAccent).withValues(
-              alpha: 0.1,
-            ),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       constraints: const BoxConstraints(minWidth: 130, maxWidth: 340),
       child: Column(

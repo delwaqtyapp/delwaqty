@@ -189,6 +189,7 @@ class _ReservationCard extends ConsumerWidget {
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
+      // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
       elevation: 0,
       color: theme.colorScheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(

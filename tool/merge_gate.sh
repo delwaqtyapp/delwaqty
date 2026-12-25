@@ -1535,6 +1535,8 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   rp_pr "$tmp/rp11.json" "$(rp_mk '.run_path = ".github/workflows/ci.yml"')"
   rp_pr "$tmp/rp12.json" "$rp_good"
   rp_pr "$tmp/rp13.json" "$rp_good"
+  rp_pr "$tmp/rp14.json" "$rp_good"
+  rp_pr "$tmp/rp15.json" "$rp_good"
   w "$(cmt "$(body "$head" GO 'a reader' 'a writer')" 2)" > "$tmp/rp_nolane.json"
   run_case "rp1 a block with all three elements clears the revert refusal" 0 "$tmp/rp1.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "rp2 with no block the refusal is the one it always printed" 2 "$tmp/rp2.json" "CI lane" "" "$tmp/a.json" "" "restores the previous version"
@@ -1549,6 +1551,16 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   run_case "rp11 a run that is not a golden regeneration clears nothing" 2 "$tmp/rp11.json" "CI lane" "" "$tmp/a.json" "" "not a golden regeneration run"
   run_case "rp12 a GO at another head is not a lane GO at this one" 2 "$tmp/rp12.json" "CI lane" "" "$tmp/f.json" "" "no lane GO names"
   run_case "rp13 a GO that names no registered lane clears nothing" 2 "$tmp/rp13.json" "CI lane" "" "$tmp/rp_nolane.json" "" "no lane GO names"
+  # rp14-rp15: the producer is not an approver. The first draft of this route read PRODUCED BY as
+  # well, so a GO whose producer was a real lane and whose APPROVED BY was any string cleared the one
+  # refusal the gate says no verdict can clear. rp13 could not catch it - both its names are
+  # unregistered, so it tests "neither field is a lane" and not "the approver is not a lane". rp15 is
+  # the second half: a name the registry lists in its producers-only appendix is registered and still
+  # cannot approve, because "registered" and "registered as an approver" are two different tests.
+  w "$(cmt "$(body "$head" GO 'a reader' 'ci lane')" 2)" > "$tmp/rp_producer_only.json"
+  w "$(cmt "$(body "$head" GO 'instinct' 'ci lane')" 2)" > "$tmp/rp_producers_only_name.json"
+  run_case "rp14 a GO whose PRODUCED BY is a lane and whose APPROVED BY is not clears nothing" 2 "$tmp/rp14.json" "CI lane" "" "$tmp/rp_producer_only.json" "" "no lane GO names"
+  run_case "rp15 an APPROVED BY naming a producers-only entry is not an approver" 2 "$tmp/rp15.json" "CI lane" "" "$tmp/rp_producers_only_name.json" "" "no lane GO names"
 
   # The readers themselves. rq1-rq3 are the block parser; rq4-rq6 stub api() the way the v-series
   # does, because the run id is resolved in live() and a case that resolved it live would reach the
@@ -2362,7 +2374,7 @@ mutations() {
   mutate double_judge_run zpub1
   mutate no_rpc_rule n
   mutate no_staleness u
-  mutate no_master_revert u2 u3 u4 u5 rp2 rp3 rp4 rp5 rp6 rp7 rp8 rp9 rp10 rp11 rp12 rp13
+  mutate no_master_revert u2 u3 u4 u5 rp2 rp3 rp4 rp5 rp6 rp7 rp8 rp9 rp10 rp11 rp12 rp13 rp14 rp15
   # no_restore_route switches the route off at its last step, so the reasons rp3-rp13 assert are
   # still printed and only rp1 - the case that clears - goes red. A mutant that also silenced the
   # reasons would redden thirteen cases for one rule and prove nothing about the route.
@@ -2695,21 +2707,28 @@ restore_evidence() {
       run_at_base:($rh != "" and $rh == $base), unreadable:""}'
 }
 
-# lane_go_at_head <comments.json> <head> -> 0 when a GO naming that head names a registered lane.
+# lane_go_at_head <comments.json> <head> -> 0 when a GO naming that head names a registered APPROVER.
 # The route's third element, read the way every other verdict is read: the GO the way gos_at_head
-# reads it, the HEAD line the way names_tree reads it, the lane the way lane_registered_any reads it.
-# A GO that names another head approves nothing here, and a GO that names no registered lane is not a
-# lane GO - otherwise the route would be a way to clear a refusal with a comment from anyone.
+# reads it, the HEAD line the way names_tree reads it, the lane the way lane_registered_any reads it
+# in its approver mode.
+#
+# APPROVED BY only, and the producer is deliberately not read. A GO means an approver, and the gate
+# already fixed this exact shape once: until 2026-12-10 it checked PRODUCED BY alone, so a money-path
+# change was carried by one real lane and any string (tool/lanes.txt says so in its own header). The
+# first draft of this route repeated it - a GO with PRODUCED BY: ci lane and APPROVED BY: a reader
+# cleared the refusal - which handed the producing lane the key to the one refusal the gate says no
+# verdict can clear. "Registered" and "registered as an approver" are two different tests, and this
+# is the second: a name the registry lists in its producers-only appendix cannot approve here any
+# more than it can approve anywhere else.
 lane_go_at_head() {
-  local f=$1 head=$2 b hv av pv
+  local f=$1 head=$2 b hv av
   while IFS= read -r b; do
     [ -n "$b" ] || continue
     b=$(printf '%s' "$b" | base64 -d 2>/dev/null)
     hv=$(field_of "$b" HEAD)
     names_tree "$hv" "$head" || continue
-    av=$(field_of "$b" 'APPROVED BY'); pv=$(field_of "$b" 'PRODUCED BY')
+    av=$(field_of "$b" 'APPROVED BY')
     if [ -n "$av" ] && lane_registered_any "$av" approver; then return 0; fi
-    if [ -n "$pv" ] && lane_registered_any "$pv" producer; then return 0; fi
   done < <(jq -r '.[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | .body | @base64' "$f" 2>/dev/null)
   return 1
 }
@@ -2757,7 +2776,7 @@ restore_refusal() {
     *) echo "run $run is not a golden regeneration run"; return 0 ;;
   esac
   if ! lane_go_at_head "$dir/comments.json" "$head"; then
-    echo "no lane GO names $head"; return 0
+    echo "no lane GO names $head: a GO clears nothing unless its APPROVED BY names a registered approver lane"; return 0
   fi
   if [ "$MUTANT" = "no_restore_route" ]; then
     echo "the route is switched off in this run (MUTANT no_restore_route)"; return 0
@@ -3001,9 +3020,14 @@ live() {
 
   # RESTORES-ON-PURPOSE: the block is read from the API's own copy of the body and the run it names
   # is resolved here, so the judge compares facts the gate read rather than text a person wrote.
-  local restores_json
-  printf '%s' "$pr" | jq -r '.body // ""' > "$dir/pr_body.txt"
-  restores_json=$(restore_evidence "$api" "$base_sha" "$dir/pr_body.txt")
+  # Behind the refusal, not in front of it: a pull request that carries no refused path pays nothing,
+  # and one that keeps a block after it cleared does not pay an actions/runs read on every gate run
+  # forever. The route exists for a refusal, so it is resolved only when there is one.
+  local restores_json='null'
+  if [ "$(printf '%s' "${reverts:-[]}" | jq 'length' 2>/dev/null || echo 0)" -gt 0 ]; then
+    printf '%s' "$pr" | jq -r '.body // ""' > "$dir/pr_body.txt"
+    restores_json=$(restore_evidence "$api" "$base_sha" "$dir/pr_body.txt")
+  fi
 
   # The carry is asked for explicitly, never inferred: --carry-from names the head whose verdicts the
   # operator says still apply, and carry_evidence records what the API says about that claim.

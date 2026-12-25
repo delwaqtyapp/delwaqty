@@ -116,7 +116,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_restore_route no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_restore_route no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head producer_is_approver raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -2379,6 +2379,12 @@ mutations() {
   # still printed and only rp1 - the case that clears - goes red. A mutant that also silenced the
   # reasons would redden thirteen cases for one rule and prove nothing about the route.
   mutate no_restore_route rp1
+  # producer_is_approver re-adds the rule the CI team's read caught: a GO whose PRODUCED BY is a real
+  # lane clearing the refusal. rp14 is the case that rule breaks. rp15 reddens with it and is named
+  # here rather than left to the baseline: with the producer branch back, its PRODUCED BY (ci lane)
+  # clears the route, the head walks on to gate(), and it is refused there for the approver instead -
+  # exit 2 with the wrong sentence, which is a red. Two cases, one rule.
+  mutate producer_is_approver rp14 rp15
   mutate swallow_revert_read_failure ucap4 v10 v11 v12 v16 v17 v3 v4 v6
   mutate first_parent_blind v13 v14 v16 v17
   mutate no_revert_retry v9
@@ -2721,7 +2727,7 @@ restore_evidence() {
 # is the second: a name the registry lists in its producers-only appendix cannot approve here any
 # more than it can approve anywhere else.
 lane_go_at_head() {
-  local f=$1 head=$2 b hv av
+  local f=$1 head=$2 b hv av pv
   while IFS= read -r b; do
     [ -n "$b" ] || continue
     b=$(printf '%s' "$b" | base64 -d 2>/dev/null)
@@ -2729,6 +2735,13 @@ lane_go_at_head() {
     names_tree "$hv" "$head" || continue
     av=$(field_of "$b" 'APPROVED BY')
     if [ -n "$av" ] && lane_registered_any "$av" approver; then return 0; fi
+    # Mutant only: the producer branch this route carried in its first draft. It is here because
+    # no_master_revert disables the whole refusal, so without a mutant that re-adds exactly this
+    # rule the sweep cannot tell "the approver rule still holds" from "the refusal still exists".
+    if [ "$MUTANT" = "producer_is_approver" ]; then
+      pv=$(field_of "$b" 'PRODUCED BY')
+      if [ -n "$pv" ] && lane_registered_any "$pv" producer; then return 0; fi
+    fi
   done < <(jq -r '.[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | .body | @base64' "$f" 2>/dev/null)
   return 1
 }

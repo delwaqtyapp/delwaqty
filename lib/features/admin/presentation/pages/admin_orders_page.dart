@@ -413,8 +413,8 @@ class _OrderTile extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       color: Colors.white,
+      // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
       elevation: 0,
-      shadowColor: AppColors.shadowBrand,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
@@ -658,6 +658,7 @@ class _OrderTile extends StatelessWidget {
               ),
               const SizedBox(height: 20),
               Card(
+                // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
                 elevation: 0,
                 color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
                 shape: RoundedRectangleBorder(

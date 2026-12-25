@@ -820,13 +820,6 @@ class _AvatarRing extends StatelessWidget {
           color: context.colorScheme.primary.withValues(alpha: 0.55),
           width: 3,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: context.colorScheme.primary.withValues(alpha: 0.22),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
       child: child,
     );
@@ -934,13 +927,6 @@ class _GuestAvatar extends StatelessWidget {
           color: AppColors.brandPurple.withValues(alpha: 0.35),
           width: 2,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.brandPurple.withValues(alpha: 0.2),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
       ),
       // Guest mode is the empty / signed-out state of this page, so it
       // shows the real login-required genie instead of a generic icon.

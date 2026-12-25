@@ -16,6 +16,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/core/theme/home_glass.dart';
 
 /// Primary text color: deep indigo on light, near-white on dark.
 Color _primaryText(BuildContext context) =>
@@ -35,6 +36,7 @@ class WalletPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final authState = ref.watch(authStateProvider);
 
@@ -79,8 +81,8 @@ class WalletPage extends ConsumerWidget {
                 data: (balance) => Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(AppSpacing.d24),
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
                       begin: AlignmentDirectional.topStart,
                       end: AlignmentDirectional.bottomEnd,
                       colors: [
@@ -90,13 +92,9 @@ class WalletPage extends ConsumerWidget {
                       ],
                     ),
                     borderRadius: AppSpacing.borderRadiusCard,
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.shadowFloat,
-                        blurRadius: 16,
-                        offset: Offset(0, 8),
-                      ),
-                    ],
+                    border: isDark
+                        ? Border.all(color: HomeGlass.cardBorder(true))
+                        : null,
                   ),
                   child: Column(
                     children: [

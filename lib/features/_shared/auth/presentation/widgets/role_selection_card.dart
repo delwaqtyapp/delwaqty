@@ -57,15 +57,6 @@ class RoleSelectionCard extends StatelessWidget {
                 color: isSelected ? color : AppColors.roleTileBorder,
                 width: 2,
               ),
-              boxShadow: isSelected
-                  ? [
-                      BoxShadow(
-                        color: color.withValues(alpha: 0.14),
-                        blurRadius: 20,
-                        offset: const Offset(0, 6),
-                      ),
-                    ]
-                  : null,
             ),
             child: Material(
               type: MaterialType.transparency,

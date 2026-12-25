@@ -165,13 +165,7 @@ class _InfoCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.9),
         borderRadius: BorderRadius.circular(AuthKit.fieldRadius + 4),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadowFloat,
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        border: Border.all(color: AppColors.borderSubtle),
       ),
       child: Row(
         children: [

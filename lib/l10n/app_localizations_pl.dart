@@ -1099,6 +1099,10 @@ class AppLocalizationsPl extends AppLocalizations {
       'Żaden kupca nie znalazł się w pobliżu. Spróbuj rozszerzyć poszukiwania.';
 
   @override
+  String get nearbyServiceEmptyHint =>
+      'No service providers nearby. Try expanding your search.';
+
+  @override
   String homeDistanceKm(String km) {
     return '$km km';
   }
@@ -2068,6 +2072,24 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get loginToViewWallet =>
       'Proszę zalogować się, aby zobaczyć swój portfel';
+
+  @override
+  String get loginToViewFavorites => 'Please log in to view your favorites';
+
+  @override
+  String get loginToViewReservations =>
+      'Please log in to view your reservations';
+
+  @override
+  String get loginToViewServiceBookings =>
+      'Please log in to view your service bookings';
+
+  @override
+  String get loginToViewOrders => 'Please log in to view your orders';
+
+  @override
+  String get loginToViewAddresses =>
+      'Please log in to view your saved addresses';
 
   @override
   String get driverDashboard => 'Panel kuriera';

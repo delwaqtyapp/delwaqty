@@ -467,6 +467,7 @@ class _RescueDispatchCardState extends ConsumerState<_RescueDispatchCard> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     return Card(
+      // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
       elevation: 0,
       color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
       shape: RoundedRectangleBorder(

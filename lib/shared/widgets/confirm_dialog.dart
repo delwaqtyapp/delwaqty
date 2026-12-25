@@ -38,6 +38,7 @@ class ConfirmDialog extends StatelessWidget {
       barrierColor: kGlassBarrierColor,
       builder: (context) => Dialog(
         backgroundColor: Colors.transparent,
+        // Dialog defaults to 6dp and surface tint; blur and a hairline replace both.
         elevation: 0,
         insetPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.d32,
@@ -107,13 +108,6 @@ class ConfirmDialog extends StatelessWidget {
                   ? Colors.white.withValues(alpha: 0.14)
                   : Colors.black.withValues(alpha: 0.06),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.5 : 0.14),
-                blurRadius: 32,
-                offset: const Offset(0, 12),
-              ),
-            ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,

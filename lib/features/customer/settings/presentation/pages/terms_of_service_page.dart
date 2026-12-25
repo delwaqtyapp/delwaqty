@@ -46,13 +46,7 @@ class TermsOfServicePage extends StatelessWidget {
                 end: AlignmentDirectional.bottomEnd,
               ),
               borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.brandPurple.withValues(alpha: 0.25),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
-                ),
-              ],
+              border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
             ),
             child: Row(
               children: [

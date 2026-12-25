@@ -157,17 +157,6 @@ class _AdminSettingsMenuPageState extends ConsumerState<AdminSettingsMenuPage> {
                       : Theme.of(context).colorScheme.primary,
                   width: 2,
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color:
-                        (isOwner
-                                ? Colors.amber
-                                : Theme.of(context).colorScheme.primary)
-                            .withValues(alpha: 0.35),
-                    blurRadius: 18,
-                    spreadRadius: 2,
-                  ),
-                ],
               ),
               child: CircleAvatar(
                 radius: 40,

@@ -31,7 +31,7 @@ namespace Delwaqty.Pos.Wpf
         private async void Save_Click(object sender, RoutedEventArgs e)
         {
             decimal price;
-            int stock;
+            decimal? stock;
             // The price is typed here, and it is read the way the till prints money: invariant.
             // "12.50" on a comma-decimal Windows used to save as 1250.
             if (!MoneyText.TryParse(PriceBox.Text, out price) || price < 0)
@@ -40,7 +40,25 @@ namespace Delwaqty.Pos.Wpf
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            if (!int.TryParse(StockBox.Text, out stock) || stock < 0) stock = 0;
+            // A blank box means "I do not track this item", never zero: products.stock_quantity
+            // NULL is untracked (always sellable), while 0 is a tracked empty shelf the till
+            // refuses to sell - a number nobody entered. Only something TYPED that is not a count
+            // is refused, so a service or a made-to-order item can be added without inventing one.
+            var stockText = (StockBox.Text ?? "").Trim();
+            if (stockText.Length == 0) stock = null;
+            else
+            {
+                int typed;
+                if (!int.TryParse(stockText, out typed) || typed < 0)
+                {
+                    MessageBox.Show(this,
+                        "خانة الرصيد فيها \"" + stockText + "\" وده مش عدد. اكتب رقم صفر أو أكتر، " +
+                        "أو سيبها فاضية لو الصنف ده مش بتتبع مخزونه.",
+                        "إضافة صنف", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                stock = typed;
+            }
             try
             {
                 // The token is only loaded by sync; load/refresh it here too,

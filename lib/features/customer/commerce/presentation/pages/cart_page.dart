@@ -690,14 +690,19 @@ class _SummaryRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style:
-                (isBold ? AppTextStyles.titleMedium : AppTextStyles.bodyMedium)
-                    .copyWith(color: colorScheme.onSurface),
+          Expanded(
+            child: Text(
+              label,
+              style:
+                  (isBold
+                          ? AppTextStyles.titleMedium
+                          : AppTextStyles.bodyMedium)
+                      .copyWith(color: colorScheme.onSurface),
+            ),
           ),
+          const SizedBox(width: AppSpacing.sm),
           Text(
             value,
             style: (isBold ? AppTextStyles.price : AppTextStyles.bodyMedium)

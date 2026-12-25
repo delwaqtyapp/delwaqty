@@ -61,11 +61,14 @@ Source: `lib/core/theme/app_text_styles.dart`. Font: Cairo (bundled 300-900).
   with a 1px hairline plus a lighter fill, never with a shadow.
 - Floating elements (offer sheet, popups, menus) are elevated by that same
   hairline, and it has to reach 3:1 against whatever sits behind it. The
-  current values do not yet: white at 0.30 measures 2.29-3.15:1 across the
-  four surfaces it lands on, and the `outlineVariant` hairline the popup
-  menus ship is 1.56-1.83:1. The token is moving to white at 0.35, which
-  measures 3.73:1 and 3.16:1 on the two night surfaces. Until that lands, do
-  not describe the current hairline as meeting 3:1.
+  current values do not yet: white at 0.30 measures 2.64-2.70:1 over the
+  flat night surface, and the `outlineVariant` hairline the popup menus ship
+  is 1.56-1.83:1. The token is moving to white at 0.35, which measures
+  3.10-3.24:1 across the night surfaces the theme ships. On the home tile the
+  border sits on a purple fill rather than a flat surface, and there the move
+  is 1.80 to 1.99:1 - information, not a claim: that edge is decoration,
+  judged by its fill, and it stays as the approved render has it. Until the
+  token lands, do not describe the current hairline as meeting 3:1.
 - A surface on a flat page has nothing to lighten: white over
   `brandLavenderSoft` measures 1.10:1, so its boundary comes from its own
   fill or from a border that reaches 3:1, never from a lighter tint.

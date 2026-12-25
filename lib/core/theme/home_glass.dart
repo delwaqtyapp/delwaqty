@@ -62,7 +62,7 @@ abstract final class HomeGlass {
   static const Color _cardTintDay = Color.fromRGBO(255, 255, 255, 0.22);
   static const Color _cardTintNight = Color.fromRGBO(59, 29, 176, 0.38);
   static const Color _cardBorderDay = Color.fromRGBO(255, 255, 255, 0.70);
-  static const Color _cardBorderNight = Color.fromRGBO(255, 255, 255, 0.35);
+  static const Color _cardBorderNight = Color.fromRGBO(255, 255, 255, 0.30);
 
   static Color cardTint(bool dark) => dark ? _cardTintNight : _cardTintDay;
   static Color cardBorder(bool dark) =>

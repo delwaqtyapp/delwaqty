@@ -69,7 +69,7 @@ class AppButton extends StatelessWidget {
     this.trailingIcon,
   }) : variant = AppButtonVariant.text;
 
-  /// An elevated button (with shadow).
+  /// A high-emphasis button that uses the app's flat surface treatment.
   const AppButton.elevated({
     super.key,
     required this.onPressed,
@@ -273,7 +273,7 @@ enum AppButtonVariant {
   /// No background or border.
   text,
 
-  /// Elevated with shadow.
+  /// High-emphasis filled action; no drop shadow.
   elevated,
 }
 

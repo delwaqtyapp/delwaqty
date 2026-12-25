@@ -314,13 +314,6 @@ class CartPage extends ConsumerWidget {
                               ],
                             ),
                             borderRadius: AppSpacing.borderRadiusButton,
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.shadowBrand,
-                                blurRadius: AppSpacing.d16,
-                                offset: Offset(0, 6),
-                              ),
-                            ],
                           ),
                           child: FilledButton(
                             onPressed: canCheckout
@@ -328,7 +321,6 @@ class CartPage extends ConsumerWidget {
                                 : null,
                             style: FilledButton.styleFrom(
                               backgroundColor: Colors.transparent,
-                              shadowColor: Colors.transparent,
                               foregroundColor:
                                   AppColors.surfaceContainerLowestLight,
                               disabledForegroundColor: AppColors
@@ -340,6 +332,7 @@ class CartPage extends ConsumerWidget {
                               ),
                               shape: const RoundedRectangleBorder(
                                 borderRadius: AppSpacing.borderRadiusButton,
+                                side: BorderSide(color: Colors.white24),
                               ),
                             ),
                             child: Text(

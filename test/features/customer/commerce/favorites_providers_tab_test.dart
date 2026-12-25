@@ -146,4 +146,48 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets('Arabic providers tab empty state names service providers', (
+    tester,
+  ) async {
+    final favRepo = _FavRepo();
+    when(() => favRepo.getFavorites(type: any(named: 'type')))
+        .thenAnswer((_) async => <Favorite>[]);
+
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_SignedInAuth.new),
+          favoriteRepositoryProvider.overrideWithValue(favRepo),
+          serviceBookingRepositoryProvider.overrideWithValue(_BookingRepo()),
+          merchantRepositoryProvider.overrideWithValue(_MerchantRepo()),
+          productRepositoryProvider.overrideWithValue(_ProductRepo()),
+        ],
+        child: const MaterialApp(
+          locale: Locale('ar'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: FavoritesPage(),
+        ),
+      ),
+    );
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    await tester.tap(find.text('الخدمات'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    final providerMessageFinder = find.textContaining('اضغط على أيقونة القلب');
+    expect(providerMessageFinder, findsOneWidget);
+    final providerMessage = tester.widget<Text>(providerMessageFinder).data!;
+    expect(providerMessage, contains('مزود خدمة'));
+    expect(providerMessage, isNot(contains('تاجر')));
+  });
 }

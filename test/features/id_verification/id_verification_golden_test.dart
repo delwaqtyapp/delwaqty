@@ -12,16 +12,18 @@ import 'package:delwaqty/features/admin/presentation/providers/id_verification_p
 import 'package:delwaqty/features/admin/presentation/providers/work_request_providers.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/id_verification_review.dart';
 import 'package:delwaqty/features/customer/id_verification/data/id_verification_repository.dart';
-import 'package:delwaqty/features/customer/id_verification/presentation/id_verification_providers.dart';
-import 'package:delwaqty/features/customer/id_verification/presentation/id_verification_sheet.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 import '../../helpers/golden_harness.dart';
 
-/// Render-only goldens for the 578 client half (PR4) at 320 dp with text
-/// scale 2, EN/AR x light/dark: the customer profile status item in all four
-/// states, the submit sheet, the admin id-verifications tab and the owner
-/// review sheet. RPCs never fire - every provider is overridden.
+/// Render-only goldens for the admin half of the ID-verification flow at
+/// 320 dp with text scale 2, EN/AR x light/dark: the id-verifications tab and
+/// the owner review sheet. RPCs never fire - every provider is overridden.
+///
+/// The customer-side cases (profile status item, submit sheet) went with the
+/// widgets on 2026-12-26: the owner's instruction is that a customer is not
+/// asked to confirm an account with a national ID. The server flow (578/873)
+/// is untouched, so re-attaching them is one import and one call site.
 final _idRows = <Map<String, dynamic>>[
   <String, dynamic>{
     'id': '44444444-4444-4444-4444-444444444444',
@@ -113,30 +115,6 @@ Widget _wrap(
   ),
 );
 
-/// One tile per state, each in its own ProviderScope so the status override
-/// differs per tile.
-Widget _allStates() => Scaffold(
-  body: ListView(
-    children: [
-      for (final record in [
-        IdVerificationRecord.none,
-        const IdVerificationRecord(status: IdVerificationStatus.pending),
-        const IdVerificationRecord(status: IdVerificationStatus.verified),
-        const IdVerificationRecord(
-          status: IdVerificationStatus.rejected,
-          rejectionReason: 'الصورة مش واضحة',
-        ),
-      ])
-        ProviderScope(
-          overrides: [
-            idVerificationStatusProvider.overrideWith((ref) async => record),
-          ],
-          child: const Card(child: IdVerificationStatusTile()),
-        ),
-    ],
-  ),
-);
-
 class _TolerantComparator extends LocalFileComparator {
   _TolerantComparator(super.testFile);
 
@@ -183,32 +161,6 @@ void main() {
     for (final dark in [false, true]) {
       final mode = dark ? 'dark' : 'light';
 
-      testWidgets('profile status item states $tag $mode', (tester) async {
-        setGoldenViewport(tester, size: const Size(320, 700));
-        await tester.pumpWidget(_wrap(_allStates(), locale, dark: dark));
-        await tester.pumpAndSettle();
-        await expectLater(
-          find.byType(ListView),
-          matchesGoldenFile('goldens/id_verification_states_${tag}_$mode.png'),
-        );
-      });
-
-      testWidgets('submit sheet $tag $mode', (tester) async {
-        setGoldenViewport(tester, size: const Size(320, 700));
-        await tester.pumpWidget(
-          _wrap(
-            Scaffold(body: IdVerificationSheet(pickImage: () async => null)),
-            locale,
-            dark: dark,
-          ),
-        );
-        await tester.pumpAndSettle();
-        await expectLater(
-          find.byType(IdVerificationSheet),
-          matchesGoldenFile('goldens/id_verification_sheet_${tag}_$mode.png'),
-        );
-      });
-
       testWidgets('admin id-verifications tab $tag $mode', (tester) async {
         setGoldenViewport(tester, size: const Size(320, 1000));
         await tester.pumpWidget(
@@ -248,127 +200,4 @@ void main() {
     }
   }
 
-  testWidgets('status item opens the sheet only when tappable', (tester) async {
-    setGoldenViewport(tester, size: const Size(390, 844));
-    Future<void> pumpWith(IdVerificationRecord record) => tester.pumpWidget(
-      _wrap(
-        const Scaffold(body: IdVerificationStatusTile()),
-        const Locale('ar'),
-        overrides: [
-          idVerificationStatusProvider.overrideWith((ref) async => record),
-        ],
-      ),
-    );
-
-    await pumpWith(IdVerificationRecord.none);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(IdVerificationStatusTile));
-    await tester.pumpAndSettle();
-    expect(find.byType(IdVerificationSheet), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-
-    await pumpWith(
-      const IdVerificationRecord(status: IdVerificationStatus.pending),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(IdVerificationStatusTile));
-    await tester.pumpAndSettle();
-    expect(find.byType(IdVerificationSheet), findsNothing);
-  });
-
-  testWidgets('submit stays disabled until a photo is picked', (tester) async {
-    setGoldenViewport(tester, size: const Size(390, 844));
-    var picks = 0;
-    // 1x1 transparent PNG, so Image.memory can decode the preview.
-    final png = Uint8List.fromList(const [
-      0x89,
-      0x50,
-      0x4E,
-      0x47,
-      0x0D,
-      0x0A,
-      0x1A,
-      0x0A,
-      0x00,
-      0x00,
-      0x00,
-      0x0D,
-      0x49,
-      0x48,
-      0x44,
-      0x52,
-      0x00,
-      0x00,
-      0x00,
-      0x01,
-      0x00,
-      0x00,
-      0x00,
-      0x01,
-      0x08,
-      0x06,
-      0x00,
-      0x00,
-      0x00,
-      0x1F,
-      0x15,
-      0xC4,
-      0x89,
-      0x00,
-      0x00,
-      0x00,
-      0x0D,
-      0x49,
-      0x44,
-      0x41,
-      0x54,
-      0x78,
-      0x9C,
-      0x62,
-      0x00,
-      0x01,
-      0x00,
-      0x00,
-      0x05,
-      0x00,
-      0x01,
-      0x0D,
-      0x0A,
-      0x2D,
-      0xB4,
-      0x00,
-      0x00,
-      0x00,
-      0x00,
-      0x49,
-      0x45,
-      0x4E,
-      0x44,
-      0xAE,
-      0x42,
-      0x60,
-      0x82,
-    ]);
-    await tester.pumpWidget(
-      _wrap(
-        Scaffold(
-          body: IdVerificationSheet(
-            pickImage: () async {
-              picks++;
-              return (bytes: png, name: 'id.jpg');
-            },
-          ),
-        ),
-        const Locale('ar'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final button = tester.widget<FilledButton>(find.byType(FilledButton));
-    expect(button.onPressed, isNull);
-    await tester.tap(find.text('صوّر البطاقة'));
-    await tester.pumpAndSettle();
-    expect(picks, 1);
-    final after = tester.widget<FilledButton>(find.byType(FilledButton));
-    expect(after.onPressed, isNotNull);
-  });
 }

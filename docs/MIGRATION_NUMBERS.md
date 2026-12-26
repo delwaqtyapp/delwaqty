@@ -920,7 +920,7 @@ The question 55 and 56 argued about, answered by measurement rather than by choo
 figures. Measured on 2026-12-23 against origin/master `92b077b43` (tree top 1419, production high-water 1406); the counts at or below the mark are unchanged by 1419 landing above it.
 
 **THE POPULATION, STATED, because v242 stated it twice and called both of them 542.** At that head
-`supabase/migrations` holds **554** `.sql` files. **544** of them carry a number at or below 1406 across **543**
+`supabase/migrations` holds **555** `.sql` files. **544** of them carry a number at or below 1406 across **543**
 distinct numbers - the extra file is 424, which has two, `424a_hardening_acl_and_helpers.sql` and
 `424b_prod_backports.sql`. Excluding `000_baseline.sql`, which carries number 000 and is the baseline rather than a
 migration, that is **543 files over 542 distinct numbers**, and that is the population every count below uses.

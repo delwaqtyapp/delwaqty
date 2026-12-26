@@ -96,4 +96,50 @@ void main() {
       );
     });
   });
+
+  group('messageClaimsAdminSide', () {
+    test('an explicit customer claim wins over an admin users row', () {
+      expect(
+        messageClaimsAdminSide(
+          isFromAdmin: false,
+          senderType: 'customer',
+          resolvedRole: 'admin',
+        ),
+        isFalse,
+      );
+    });
+
+    test('an explicit admin claim is the admin side', () {
+      expect(
+        messageClaimsAdminSide(
+          isFromAdmin: true,
+          senderType: 'admin',
+          resolvedRole: 'customer',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a claimless admin reply falls back to the resolved role', () {
+      expect(
+        messageClaimsAdminSide(
+          isFromAdmin: false,
+          senderType: '',
+          resolvedRole: 'admin',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a claimless customer message falls back to the resolved role', () {
+      expect(
+        messageClaimsAdminSide(
+          isFromAdmin: false,
+          senderType: '',
+          resolvedRole: 'customer',
+        ),
+        isFalse,
+      );
+    });
+  });
 }

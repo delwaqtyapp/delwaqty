@@ -174,13 +174,12 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     }
   }
 
-  /// The side the message itself says it was written from: only the message's
-  /// own stored claim, never the sender's users row (which reads 'admin' for
-  /// the owner whichever side he is on).
-  bool _messageClaimsAdminSide(ChatMessage msg) {
+  /// The claim a message carries about who wrote it: the sender_role in its
+  /// meta, else its sender_type. Empty on rows written before the claim
+  /// existed, which is the one case the side falls back to the users row for.
+  String _messageSenderType(ChatMessage msg) {
     final metaRole = (msg.metaData?['sender_role'] as String?)?.trim() ?? '';
-    final rawType = metaRole.isNotEmpty ? metaRole : msg.senderType.trim();
-    return msg.isFromAdmin || rawType == 'admin';
+    return metaRole.isNotEmpty ? metaRole : msg.senderType.trim();
   }
 
   /// The role a message claims for itself, used for the reader's own bubbles.
@@ -847,7 +846,11 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     final isMe = isOwnChatBubble(
       messageSenderId: msg.senderId,
       currentUserId: currentUserId,
-      messageFromAdminSide: _messageClaimsAdminSide(msg),
+      messageFromAdminSide: messageClaimsAdminSide(
+        isFromAdmin: msg.isFromAdmin,
+        senderType: _messageSenderType(msg),
+        resolvedRole: effectiveRole,
+      ),
       readerInAdminPanel: _sessionIsAdminPanel(),
     );
     // The tag follows the identity that actually wrote the message: the

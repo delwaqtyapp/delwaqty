@@ -7,10 +7,16 @@
 -- dropped because the five-argument and six-argument forms would otherwise both be
 -- callable, and the five-argument one inserts an area_admin row with no reason.
 --
--- THE COLUMN AND ITS TWO CONSTRAINTS STAY. why_text is nullable and leaving it costs
--- nothing, while dropping it destroys text a real person typed into a form. The owner
--- decided this; it is not an oversight. A caller that expects why_text after this
--- rollback finds the column still there and the functions no longer returning it.
+-- THE COLUMN AND ITS LENGTH CONSTRAINT STAY; THE AREA_ADMIN REQUIREMENT DOES NOT.
+-- why_text is nullable and leaving it costs nothing, while dropping it destroys text a
+-- real person typed into a form. work_requests_area_admin_why is a different thing: it
+-- demands a non-empty why_text on every area_admin row, and the five-argument function
+-- this rollback restores inserts an area_admin row without one. NOT VALID does not save
+-- it - PostgreSQL enforces a NOT VALID constraint against subsequent inserts and updates
+-- - so keeping it would make every "اعمل معنا" submission fail on a check violation,
+-- which the client renders as its generic upload failure. A rollback that leaves the
+-- feature broken is not a rollback: the column stays, and the constraint that makes the
+-- restored function impossible does not.
 --
 -- Each DROP and its CREATE sit inside one DO block as two EXECUTEs: under plain psql a
 -- top-level DROP commits on its own, and a CREATE that failed afterwards would leave the
@@ -58,6 +64,27 @@ BEGIN
   END IF;
 END
 $callers$;
+
+-- -------------------------- the constraint the restored function cannot satisfy
+-- Dropped before the function comes back, so there is no window in which the five-argument
+-- function exists and the constraint refuses what it writes. The length constraint is a
+-- different constraint and stays: it bounds what a person typed, and nothing the restored
+-- functions write can violate it.
+DO $whycheck$
+BEGIN
+  EXECUTE 'ALTER TABLE public.work_requests DROP CONSTRAINT IF EXISTS work_requests_area_admin_why';
+  IF EXISTS (SELECT 1 FROM pg_constraint
+              WHERE conrelid = 'public.work_requests'::regclass
+                AND conname = 'work_requests_area_admin_why') THEN
+    RAISE EXCEPTION '1432 rollback: work_requests_area_admin_why survived the drop';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conrelid = 'public.work_requests'::regclass
+                    AND conname = 'work_requests_why_text_length') THEN
+    RAISE EXCEPTION '1432 rollback: work_requests_why_text_length is gone; it is meant to stay';
+  END IF;
+END
+$whycheck$;
 
 -- --------------------------------------------------- submit_area_admin_request
 DO $a1$
@@ -230,6 +257,57 @@ BEGIN
      WHERE table_schema = 'public' AND table_name = 'work_requests' AND column_name = 'why_text') THEN
     RAISE EXCEPTION '1432 rollback: why_text was dropped; it is meant to stay';
   END IF;
+  IF EXISTS (SELECT 1 FROM pg_constraint
+              WHERE conrelid = 'public.work_requests'::regclass
+                AND conname = 'work_requests_area_admin_why') THEN
+    RAISE EXCEPTION '1432 rollback: work_requests_area_admin_why is still there; the restored five-argument function cannot insert an area_admin row past it';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conrelid = 'public.work_requests'::regclass
+                    AND conname = 'work_requests_why_text_length') THEN
+    RAISE EXCEPTION '1432 rollback: work_requests_why_text_length is gone; it is meant to stay';
+  END IF;
+
+  -- AND WRITE A ROW THE WAY THE RESTORED FUNCTION WRITES ONE. A postcheck that asserts a
+  -- signature came back tests the shape of the restore, not the restore: this file passed
+  -- check_rollback_file.py and its own postcheck while every submission would have failed
+  -- on a check constraint. The probe below performs the exact INSERT the restored function
+  -- performs - an area_admin row with no why_text - inside a subtransaction that is always
+  -- rolled back, and a check violation is fatal.
+  --
+  -- It probes the INSERT rather than calling the function because the function cannot reach
+  -- its INSERT in this session: it raises 'Not authorized' when auth.uid() is null, which is
+  -- true for the migration owner, so a call would only ever prove that the authorization
+  -- guard runs. The write is what the constraint decides, so the write is what is probed.
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM public.users
+                    WHERE role = 'customer' AND account_status = 'active')
+       OR NOT EXISTS (SELECT 1 FROM public.regions WHERE is_active) THEN
+      RAISE NOTICE '1432 rollback: the probe could not run - this database has no active customer or no active region, so this run proves the constraint is absent but not that the write lands';
+    ELSE
+      INSERT INTO public.work_requests (user_id, account_type, service, display_name,
+               id_card_path, region_id, terms_version, terms_accepted_at)
+      SELECT u.id, 'area_admin', 'area_admin', 'rollback probe', 'probe/none.png',
+             g.id, 'probe', now()
+        FROM (SELECT id FROM public.users
+               WHERE role = 'customer' AND account_status = 'active' LIMIT 1) u,
+             (SELECT id FROM public.regions WHERE is_active LIMIT 1) g;
+      IF NOT FOUND THEN
+        -- cannot happen once the EXISTS guard above passes, and it is here because a probe
+        -- that reports success without writing is the defect this postcheck exists to catch
+        RAISE NOTICE '1432 rollback: the probe wrote no row although an active customer and an active region exist - the write is not proven';
+      ELSE
+        RAISE EXCEPTION 'rollback_probe_done' USING ERRCODE = 'PZ001';
+      END IF;
+    END IF;
+  EXCEPTION
+    WHEN check_violation THEN
+      RAISE EXCEPTION '1432 rollback: an area_admin row with no why_text is refused by a check constraint; the rollback has left the submission path broken';
+    WHEN SQLSTATE 'PZ001' THEN
+      RAISE NOTICE '1432 rollback: an area_admin row with no why_text was written and accepted, as the restored five-argument function needs';
+    WHEN OTHERS THEN
+      RAISE NOTICE '1432 rollback: the probe insert did not complete (SQLSTATE %: %), so this run proves the constraint is absent but not that the write lands', SQLSTATE, SQLERRM;
+  END;
 END
 $post$;
 
@@ -240,7 +318,7 @@ DO $record$
 BEGIN
   IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN
     INSERT INTO supabase_migrations.rollback_records (version, reason)
-    VALUES ('1432', 'rolled back 1432: the three pre-1432 function signatures are restored, and work_requests.why_text with its two constraints is kept on purpose so no applicant text is destroyed')
+    VALUES ('1432', 'rolled back 1432: the three pre-1432 function signatures are restored, work_requests.why_text and its length constraint are kept so no applicant text is destroyed, and work_requests_area_admin_why is dropped because the restored five-argument function cannot insert an area_admin row past it')
     ON CONFLICT (version) DO UPDATE
       SET rolled_back_at = now(), reason = excluded.reason, operator = current_user;
   END IF;

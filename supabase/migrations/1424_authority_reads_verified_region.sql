@@ -109,6 +109,13 @@
 -- composite (actual f6081a37, pinned 35d7626f). Re-pinned from the chain after
 -- reading that body too: the discovery call assigns the appeal's region and
 -- duty admin, which is the authority routing this file repoints.
+-- Then the policy pins: drivers and rides matched, member_events_admin_read did
+-- not (actual 8aa4774c, pinned 0c9d6c3e). No migration after the baseline
+-- redefines that policy; its installed expression is the baseline's
+-- has_permission('MEMBER_VIEW_TIMELINE', _member_region_id(user_id)), and the
+-- pin had been measured against a catalogue rendering the chain does not
+-- reproduce byte for byte. Re-pinned from the chain after reading the policy
+-- text in the baseline; the repoint target is unchanged.
 -- `admin_lookup_wallet_holder` and `wallet_adjust` are NOT sites in the chain - no
 -- definition of either at or below 1423 calls the discovery helper, so there is
 -- nothing here to repoint. They have been removed from the target list rather than
@@ -196,7 +203,7 @@ DECLARE
                                   'member_events_admin_read','member_rewards_admin_read'];
   v_policy_pins   text[] := ARRAY['57595acc008a24d4fefef83e913cf152',
                                   '6143467242f5e028f484507b3104f7d6',
-                                  '0c9d6c3ed0cb5b7c475fa6b6ae779aca',
+                                  '8aa4774cb4e148ffe100ac7ce64475cb',
                                   '4056cff7fc7db6a59837193546735616'];
   v_leave text[] := ARRAY['get_active_campaigns', 'notify_campaign_events'];
   -- Which targets must end up wrapped in _ops_scope_region, and which must not.

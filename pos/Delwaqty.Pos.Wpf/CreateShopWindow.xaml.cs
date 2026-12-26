@@ -47,13 +47,16 @@ namespace Delwaqty.Pos.Wpf
             // ShowDialog would return, and the completion below would set DialogResult
             // on a closed window, which throws on the UI thread and takes the till down.
             Closing += (s, e) => { if (_busy) e.Cancel = true; };
-            TypeBox.ItemsSource = ShopTypes.All;
+            TypeBox.ItemsSource = ShopTypes.Offered;
             TypeBox.SelectedIndex = 0;
             NameBox.Focus();
         }
 
         // The type list itself lives in Delwaqty.Pos.Core.Accounts.ShopTypes,
-        // pinned by ShopTypesTests against the server's is_cashier_type.
+        // pinned by ShopTypesTests. The screen binds ShopTypes.Offered: every
+        // cashier type a shop may choose for itself, the pharmacy left out
+        // (1355 writes that type from an approved licence, never from a choice
+        // made here), then "حاجة تانية".
 
         private void TypeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -171,6 +174,10 @@ namespace Delwaqty.Pos.Wpf
             }
             if (reason.IndexOf("TYPE_NOT_CASHIER", StringComparison.Ordinal) >= 0)
                 return "نوع النشاط ده مش متاح للكاشير. اختار نوع تاني من القائمة أو «حاجة تانية».";
+            if (reason.IndexOf("PHARMACY_TYPE_LICENCE_ONLY", StringComparison.Ordinal) >= 0)
+                return "الصيدلية مش بتتفتح من القائمة. لازم ترخيص معتمد: قدّم إثبات الترخيص من تطبيق " +
+                    "التاجر، وبعد الاعتماد المتجر بيبقى صيدلية. لو نشاطك صيدلية اكتب «صيدلية» في " +
+                    "«حاجة تانية» والإدارة هتراجعه.";
             if (reason.IndexOf("REQUESTED_TYPE_REQUIRED", StringComparison.Ordinal) >= 0)
                 return "اكتب نوع نشاطك (حرفين على الأقل).";
             return "تعذر إنشاء المتجر. اتأكد إن النت شغال وجرّب تاني، أو اضغط «بعدين».";

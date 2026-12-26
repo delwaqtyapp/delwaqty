@@ -433,6 +433,13 @@ namespace Delwaqty.Pos.Wpf
         /// </summary>
         public async Task<CreateShopResult> CreateShopAsync(string name, string type)
         {
+            // A shop never names itself a pharmacy (1355): that type arrives
+            // with an approved licence, and the approval writes it. The screen
+            // does not offer it (ShopTypes.Offered); this refuses it as well,
+            // so a build whose list still carries it - or anything else that
+            // sends the value - cannot store a pharmacy type with no licence.
+            var refusal = ShopTypes.SelfAssignmentRefusal(type);
+            if (refusal != null) return new CreateShopResult { Error = refusal };
             var body = "{\"p_name\":" + JsonSerializer.Serialize(name ?? "") +
                        ",\"p_type\":" + JsonSerializer.Serialize(type ?? "") + "}";
             return await CreateShopCallAsync("cashier_create_shop", body).ConfigureAwait(false);

@@ -50,6 +50,39 @@ final myAdminPermissionsProvider = FutureProvider<Set<String>>((ref) async {
   return effective.toSet();
 });
 
+/// 1433: the caller's own authority, as the server defines it - owner, or a
+/// country admin (a descendants assignment on a top-level region). The web
+/// shell gates its Admin Management section on this rather than on the retired
+/// ADMIN_* codes, which every admin used to hold and no guard ever read.
+/// 1433: read the caller's authority from the function that reports it.
+///
+/// Not from get_admin_permissions: that payload emits authorized, grants,
+/// effective and denied, and nothing else, so reading is_owner off it returned
+/// null, the nav treated null as "show everything", and the gate passed for
+/// every admin while carrying a comment that said it was gated.
+///
+/// A missing field is a REFUSAL, not a permission: anything other than a map
+/// with a literal true is false. The only state that shows everything is the
+/// provider not having resolved yet, which is the nav's loading branch.
+final myAdminAuthorityProvider =
+    FutureProvider<({bool isOwner, bool isCountryAdmin})>((ref) async {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) return (isOwner: false, isCountryAdmin: false);
+      final res = await Supabase.instance.client.rpc('admin_caller_authority');
+      return adminAuthorityFrom(res);
+    });
+
+/// The mapping above, on its own so it can be tested without a network: an
+/// absent key, a null payload or a non-map all mean "no authority", never
+/// "unknown, so allow".
+({bool isOwner, bool isCountryAdmin}) adminAuthorityFrom(Object? payload) {
+  if (payload is! Map) return (isOwner: false, isCountryAdmin: false);
+  return (
+    isOwner: payload['is_owner'] == true,
+    isCountryAdmin: payload['is_country_admin'] == true,
+  );
+}
+
 /// Single admin resolved from the list by id.
 final adminDetailProvider = FutureProvider.family<AdminAccount?, String>((
   ref,

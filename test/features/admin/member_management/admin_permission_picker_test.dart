@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
+import 'package:delwaqty/core/auth/admin_permission_labels.dart';
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/admin_permission_picker.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -106,8 +107,14 @@ void main() {
     // Members: 12 codes, 6 owner-only (documents, location, chats, moderate,
     // ban, delete). Granted 2 (view, warn) are choosable: "2 of 6 + 6 locked".
     expect(find.text('2 of 6 on · 6 owner only'), findsOneWidget);
-    // Money and Admins: all 6 locked; the granted FINANCIAL_VIEW is not counted.
-    expect(find.text('6 owner only'), findsNWidgets(2));
+    // Money: all 6 locked; the granted FINANCIAL_VIEW is not counted. It is the
+    // only fully locked group left. Admins used to sit beside it reading
+    // "6 owner only", and the picker no longer renders that group at all: 1433
+    // refuses every ADMIN_* code in grant_admin_permission, so the words would
+    // now be false - the owner is refused too, and nobody can be granted one.
+    // The rule that hides a group with nothing to offer is pinned by the next
+    // test against the catalogue rather than by this string.
+    expect(find.text('6 owner only'), findsOneWidget);
     // Money holds a grant, so it starts open.
     expect(find.text('Owner only'), findsWidgets);
     // The admin holds FINANCIAL_VIEW; the delegate sees it as on, locked.
@@ -122,6 +129,35 @@ void main() {
     // An unlocked row still works.
     await t.tap(find.text('Warn members'));
     expect(taps, ['MEMBER_WARN']);
+  });
+
+  testWidgets('a group with nothing left to offer is not rendered', (t) async {
+    setGoldenViewport(t, size: const Size(640, 6000), devicePixelRatio: 2);
+    await t.pumpWidget(_app(granted: granted, isOwner: true, onTap: (_) {}));
+    await t.pumpAndSettle();
+    final l10n = AppLocalizations.of(
+      t.element(find.byType(AdminPermissionPicker)),
+    );
+    var hidden = 0;
+    for (final e in kAdminPermissionGroups.entries) {
+      final offered = e.value.where((c) => !adminPermissionGatesNothing(c));
+      final header = find.text(adminPermissionGroupLabel(l10n, e.key));
+      if (offered.isEmpty) {
+        hidden++;
+        expect(
+          header,
+          findsNothing,
+          reason:
+              '${e.key.name} holds no code the server accepts a grant for, so '
+              'it must not appear as a group at all',
+        );
+      } else {
+        expect(header, findsOneWidget, reason: '${e.key.name} is missing');
+      }
+    }
+    // A catalogue where every group still has something to offer would leave
+    // this test passing without testing anything.
+    expect(hidden, greaterThan(0));
   });
 
   testWidgets('search opens matching groups, hides the rest, empty state', (
@@ -209,13 +245,15 @@ void main() {
             ),
           );
           await t.pumpAndSettle();
-          // Money holds a grant, so it is already open; also open Admins.
-          await t.tap(
+          // Nothing left to open: Money holds a grant so it is already open,
+          // and the Admins group is not rendered at all any more (1433 refuses
+          // every ADMIN_* code, leaving the group with nothing to offer).
+          expect(
             find.text(
               e.value.locale.languageCode == 'ar' ? 'الأدمن' : 'Admins',
             ),
+            findsNothing,
           );
-          await t.pumpAndSettle();
           expect(t.takeException(), isNull);
           final box = t.getRect(find.byType(AdminPermissionPicker));
           expect(box.width, lessThanOrEqualTo(320));

@@ -1,5 +1,7 @@
 -- Run after migration 651. Fixtures rolled back.
---   A. _default_admin_permissions has 22 codes, no ADMIN_CREATE, all valid;
+--   A. _default_admin_permissions has 17 codes since 1433 (22 before it, less
+--      the five ADMIN_* codes it retired - ADMIN_CREATE was never in the list),
+--      no ADMIN_CREATE, all valid;
 --   B. get_admin_permissions for an active admin lists the ladder's set for his
 --      level, and nothing above it (display matches what has_permission grants).
 --      Before 875 (December 5, 2026) B asserted the flat 22-code list, because
@@ -39,8 +41,12 @@ BEGIN
   INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES (a1,r1,o,'descendants');
 
   d := public._default_admin_permissions();
-  IF array_length(d,1) <> 22 THEN
-    RAISE EXCEPTION '651 A: expected 22 default codes, got %', array_length(d,1);
+  -- 1433: 17, not 22. The ADMIN_* family left the default set - nothing on
+  -- the server reads those codes, so handing them to every admin only told
+  -- them they had authority they did not have. The count moves with that
+  -- decision, not with a bug.
+  IF array_length(d,1) <> 17 THEN
+    RAISE EXCEPTION '651 A: expected 17 default codes (22 less the six ADMIN_* codes 1433 retired; ADMIN_CREATE was never in the list), got %', array_length(d,1);
   END IF;
   IF 'ADMIN_CREATE' = ANY(d) THEN
     RAISE EXCEPTION '651 A: ADMIN_CREATE must not be a default (649)';

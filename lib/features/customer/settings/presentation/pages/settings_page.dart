@@ -65,8 +65,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ? null
         : (ref.watch(watchProfileUseCaseProvider(authUser.id)).value ??
               authUser);
+    // The admin channel is permanent for the owner, so the tile used to sit
+    // there with nothing to invite him to. Only a customer account waits on a
+    // real app invitation (owner report 2026-12-26).
     final hasInvitations =
         ref.watch(appFlavorProvider) == AppFlavor.customer &&
+        (user?.role ?? 'customer') == 'customer' &&
         (ref.watch(appInvitationsProvider).value?.isNotEmpty ?? false);
 
     return Scaffold(

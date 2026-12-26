@@ -24,6 +24,7 @@ import 'package:delwaqty/features/admin/support_chat/presentation/chat_providers
 import 'package:delwaqty/features/admin/support_chat/data/order_chat_api.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/order_chat_text.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/widgets/order_chat_actions.dart';
+import 'package:delwaqty/features/admin/support_chat/presentation/chat_bubble_side.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/chat_origin_helpers.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/widgets/chat_media_bubbles.dart';
 import 'package:delwaqty/features/admin/support_chat/domain/entities/chat_message.dart';
@@ -171,6 +172,25 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       default:
         return l10n.customerLabel;
     }
+  }
+
+  /// The side the message itself says it was written from: only the message's
+  /// own stored claim, never the sender's users row (which reads 'admin' for
+  /// the owner whichever side he is on).
+  bool _messageClaimsAdminSide(ChatMessage msg) {
+    final metaRole = (msg.metaData?['sender_role'] as String?)?.trim() ?? '';
+    final rawType = metaRole.isNotEmpty ? metaRole : msg.senderType.trim();
+    return msg.isFromAdmin || rawType == 'admin';
+  }
+
+  /// The role a message claims for itself, used for the reader's own bubbles.
+  String _claimedRole(ChatMessage msg) {
+    final metaRole = (msg.metaData?['sender_role'] as String?)?.trim() ?? '';
+    final rawType = metaRole.isNotEmpty ? metaRole : msg.senderType.trim();
+    if (rawType == 'admin') return 'admin';
+    if (rawType == 'driver' || rawType == 'delivery') return 'driver';
+    if (rawType == 'provider' || rawType == 'merchant') return 'provider';
+    return 'customer';
   }
 
   String _resolveEffectiveRole(
@@ -811,7 +831,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isMe = msg.senderId == currentUserId;
     final senderProfile =
         ref.watch(chatRoomUserProvider(msg.senderId)).asData?.value ??
         const <String, dynamic>{};
@@ -819,9 +838,25 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     final effectiveRole = _resolveEffectiveRole(msg, senderProfile);
     // The owner side carries the crown + "System owner" tag from the
     // approved design; other roles keep their existing tags.
-    final roleLabel = effectiveRole == 'admin'
+    // Side: the reader's own id, narrowed by the side the message itself says
+    // it was written from. The id alone cannot separate the owner's two
+    // identities in one room (owner report 2026-12-26), and the resolved role
+    // alone would put another admin's reply on the reader's own side, because
+    // an admin can read every users row and every admin resolves to 'admin'.
+    final isOwnId = msg.senderId.isNotEmpty && msg.senderId == currentUserId;
+    final isMe = isOwnChatBubble(
+      messageSenderId: msg.senderId,
+      currentUserId: currentUserId,
+      messageFromAdminSide: _messageClaimsAdminSide(msg),
+      readerInAdminPanel: _sessionIsAdminPanel(),
+    );
+    // The tag follows the identity that actually wrote the message: the
+    // reader's own message uses its own claim, everyone else's uses the
+    // resolved role (server-authoritative, so a client cannot claim admin).
+    final labelRole = isOwnId ? _claimedRole(msg) : effectiveRole;
+    final roleLabel = labelRole == 'admin'
         ? l10n.chatSystemOwner
-        : _senderRoleLabel(effectiveRole, l10n);
+        : _senderRoleLabel(labelRole, l10n);
 
     final metaName = (msg.metaData?['sender_name'] as String?)?.trim() ?? '';
     final profileName = (senderProfile['full_name'] as String?)?.trim() ?? '';

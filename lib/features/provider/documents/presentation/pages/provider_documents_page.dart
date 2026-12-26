@@ -3,6 +3,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
+import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -149,21 +150,15 @@ class _ProviderDocumentsPageState extends ConsumerState<ProviderDocumentsPage> {
       body: state.when(
         loading: () =>
             const Center(child: GenieLoader(kind: GenieKind.loaderSpin)),
-        error: (e, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(appErrorText(context, e), textAlign: TextAlign.center),
-                const SizedBox(height: 12),
-                FilledButton.tonal(
-                  onPressed: () => ref.invalidate(providerDocumentsProvider),
-                  child: Text(l10n.retry),
-                ),
-              ],
-            ),
-          ),
+        // The shared state, not a hand-built column: the same failure on the
+        // merchant surface draws one shape, and a bare sentence with a button
+        // was this page's own version of it.
+        error: (e, _) => ErrorState(
+          art: GenieKind.error,
+          title: l10n.error,
+          message: appErrorText(context, e),
+          onRetry: () => ref.invalidate(providerDocumentsProvider),
+          retryLabel: l10n.retry,
         ),
         data: (docs) {
           final byType = {for (final d in docs) d['doc_type'] as String: d};

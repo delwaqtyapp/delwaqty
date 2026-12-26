@@ -16,7 +16,7 @@ import 'package:delwaqty/features/provider/services/presentation/pages/provider_
 import 'package:delwaqty/features/provider/services/presentation/providers/provider_service_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
-import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
+import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -277,10 +277,10 @@ void main() {
     final l10n = AppLocalizations.of(
       tester.element(find.byType(MerchantStorefrontPage)),
     );
-    expect(find.byType(PremiumEmptyState), findsOneWidget);
+    expect(find.byType(AppEmptyState), findsOneWidget);
     expect(find.byType(GenieArt), findsOneWidget);
     expect(find.text(l10n.error), findsOneWidget);
-    expect(find.text(l10n.errorLoading), findsOneWidget);
+    expect(find.text(l10n.somethingWentWrong), findsOneWidget);
     expect(find.widgetWithText(FilledButton, l10n.retry), findsOneWidget);
     expectEveryGlyphHasALoadedFont(
       tester,
@@ -305,7 +305,7 @@ void main() {
     final l10n = AppLocalizations.of(
       tester.element(find.byType(ProviderServicesPage)),
     );
-    expect(find.byType(PremiumEmptyState), findsOneWidget);
+    expect(find.byType(AppEmptyState), findsOneWidget);
     expect(find.text(l10n.provMyServicesPrices), findsOneWidget);
     expect(find.text(l10n.provTabMyServices), findsOneWidget);
     expect(find.text(l10n.provEmptyServices), findsOneWidget);

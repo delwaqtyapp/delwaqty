@@ -60,7 +60,7 @@ DECLARE
   v_policy_pins   text[] := ARRAY['57595acc008a24d4fefef83e913cf152',
                                   '6143467242f5e028f484507b3104f7d6',
                                   '8aa4774cb4e148ffe100ac7ce64475cb',
-                                  '4056cff7fc7db6a59837193546735616'];
+                                  '57d72584f59118c339d8547ce496875e'];
   v_sig regprocedure;
   v_i int;
   v_actual text;

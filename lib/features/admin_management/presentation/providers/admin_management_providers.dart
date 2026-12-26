@@ -50,6 +50,21 @@ final myAdminPermissionsProvider = FutureProvider<Set<String>>((ref) async {
   return effective.toSet();
 });
 
+/// 1433: the caller's own authority, as the server defines it - owner, or a
+/// country admin (a descendants assignment on a top-level region). The web
+/// shell gates its Admin Management section on this rather than on the retired
+/// ADMIN_* codes, which every admin used to hold and no guard ever read.
+final myAdminAuthorityProvider =
+    FutureProvider<({bool isOwner, bool isCountryAdmin})>((ref) async {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) return (isOwner: false, isCountryAdmin: false);
+      final perms = await ref.watch(adminPermissionsProvider(uid).future);
+      return (
+        isOwner: perms['is_owner'] == true,
+        isCountryAdmin: perms['is_country_admin'] == true,
+      );
+    });
+
 /// Single admin resolved from the list by id.
 final adminDetailProvider = FutureProvider.family<AdminAccount?, String>((
   ref,

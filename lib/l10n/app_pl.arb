@@ -274,6 +274,8 @@
   "preparing": "Przygotowanie",
   "ready": "Gotowe",
   "outForDelivery": "Przesyłka",
+  "captainPickedUpOrder": "Kurier odebrał Twoje zamówienie",
+  "onTheWayToYou": "W drodze do Ciebie",
   "delivered": "Dostarczone",
   "cancelled": "Anulowane",
   "rateOrder": "Zlecenie rate",

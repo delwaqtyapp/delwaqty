@@ -762,6 +762,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get outForDelivery => 'Out for Delivery';
 
   @override
+  String get captainPickedUpOrder => 'The captain picked up your order';
+
+  @override
+  String get onTheWayToYou => 'On the way to you';
+
+  @override
   String get delivered => 'Delivered';
 
   @override

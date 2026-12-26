@@ -265,6 +265,8 @@
   "preparing": "Preparing",
   "ready": "Ready",
   "outForDelivery": "Out for Delivery",
+  "captainPickedUpOrder": "The captain picked up your order",
+  "onTheWayToYou": "On the way to you",
   "delivered": "Delivered",
   "cancelled": "Cancelled",
   "rateOrder": "Rate Order",

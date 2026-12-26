@@ -201,7 +201,7 @@ DECLARE
     '72dfc425381826b7ccc22d205ef37a24',
     '86e3ee0d5b4ff2fec7ec2089da09f070',
     '9068a0c3fd481be755847f438faa5c33',
-    '00000000000000000000000000000000'
+    '34dd233cbe341648a90d603a9d9ead39'
   ];
   v_policy_tables text[] := ARRAY['drivers','rides','member_events','member_rewards'];
   v_policy_names  text[] := ARRAY['Admins can update any driver','Admins can update any ride',

@@ -676,6 +676,50 @@ def fetch_pr_ref(root, num, local):
     return git(root, 'fetch', '--no-tags', '--depth=1', 'origin', spec, env=env)
 
 
+def foreign_claims(claims, refs, tree_ref, head_ref):
+    """{number: (file, ref)} for numbers carried only by branches that are neither the tree nor the one under test.
+
+    WHOSE GAP IS IT. A number a pushed branch carries and section 2 does not is a gap in that branch's pull
+    request, not in the one this run is testing - but the finding used to be raised against whichever run
+    happened to be executing, so a branch that pushed a migration a few minutes before its ledger row
+    reddened every other pull request for as long as the gap lasted. Twice in one night, 1425 and 1430, and
+    in both cases the pull request that went red was one that had nothing to do with it.
+
+    The attribution is the fix, not the detection, and it is only made when there is a branch to attribute
+    to. With no head ref - a push to master, or a local run - this returns nothing, so every number stays in
+    scope and a gap is failed rather than noted: a run that cannot say whose gap it is must not quietly
+    stop failing it. The same holds when the head ref names a branch this checkout does not carry. Both
+    cases are covered in self_test, because the first version of this function got the empty case wrong in
+    exactly that direction and nothing exercised it.
+    """
+    def short_of(r):
+        # The tree ref arrives as `origin/master` and the refs arrive as full refnames, so both forms have to
+        # land on the same short name - otherwise the tree is never in scope and every number the tree itself
+        # carries reads as another branch's. Caught by the 1700 case below, which is why that case exists.
+        r = r.replace('refs/remotes/origin/', '').replace('refs/heads/', '')
+        return r[len('origin/'):] if r.startswith('origin/') else r
+    head_ref = (head_ref or '').strip()
+    head_short = None
+    if head_ref:
+        for r in refs:
+            if short_of(r) == head_ref:
+                head_short = short_of(r)
+                break
+    if head_short is None:
+        return {}
+    tree_short = short_of(tree_ref)
+    foreign = {}
+    for n, files in claims.items():
+        if int(re.match(r'\d+', n).group(0)) < FLOOR:
+            continue
+        carriers = {s for rs in files.values() for s in rs}
+        if tree_short in carriers or head_short in carriers:
+            continue
+        if carriers:
+            foreign[n] = (sorted(files)[0], sorted(carriers)[0])
+    return foreign
+
+
 def collisions(root, ref, ledger_text):
     """One number, one file, across every ref - and section 5 read back against it."""
     rc, out = git(root, 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin/', 'refs/heads/')
@@ -772,37 +816,12 @@ def collisions(root, ref, ledger_text):
     # the population section 2 claims to describe, and until now the checker compared section 2 against
     # origin/master alone - which is why two rows missing for numbers on pr/915 and pr/1655 read as green.
     ref_numbers = {}
-    # WHOSE GAP IS IT. A number a pushed branch carries and section 2 does not is a gap in that branch's
-    # pull request, not in the one this run is testing - but the finding used to be raised against whichever
-    # run happened to be executing, so a branch that pushed a migration a few minutes before its ledger row
-    # reddened every other pull request for as long as the gap lasted. Twice in one night, 1425 and 1430,
-    # and in both cases the pull request that went red was one that had nothing to do with it.
-    #
-    # The attribution is the fix, not the detection. In scope is the tree this run compares against and the
-    # branch under test, which a pull_request run names in GITHUB_HEAD_REF. With no head ref - a push to
-    # master, or a local run - everything stays in scope, so no runner can quietly excuse a gap by failing
-    # to set a variable. If the variable is set and that ref is not in this checkout, the run is treated as
-    # having no head ref, for the same reason: a branch this tree cannot see is not one it can attribute.
-    short_of = lambda r: r.replace('refs/remotes/origin/', '').replace('refs/heads/', '')
-    head_ref = (os.environ.get('GITHUB_HEAD_REF') or '').strip()
-    head_short = None
-    if head_ref:
-        for r in refs:
-            if short_of(r) == head_ref:
-                head_short = short_of(r)
-                break
-    tree_short = short_of(ref)
-    foreign_numbers = {}
     for n, files in claims.items():
         if int(re.match(r'\d+', n).group(0)) < FLOOR:
             continue
         for f, rs in files.items():
             ref_numbers.setdefault(n, (f, rs[0]))
-        carriers = {s for rs in files.values() for s in rs}
-        if tree_short in carriers or (head_short is not None and head_short in carriers):
-            continue
-        if carriers:
-            foreign_numbers[n] = (sorted(files)[0], sorted(carriers)[0])
+    foreign_numbers = foreign_claims(claims, refs, ref, os.environ.get('GITHUB_HEAD_REF'))
     return {'refs': len(refs), 'unreachable': unreachable, 'foreign_numbers': foreign_numbers,
             'origin_count': origin_count, 'head_count': head_count,
             'pr_named': len(pr_named), 'pr_fetched': pr_fetched,
@@ -1193,6 +1212,30 @@ name in 5b (1600), and **0** in 5c (none).
     if not any('SECTION2_MISSING' in f for f in got) or notes:
         failures.append('the same missing row with no attribution should still be a finding and not a note, '
                         'got %s / %s' % (got, notes))
+
+    # WHOSE GAP IS IT, at the level that decides it. The first version of this returned every branch-only
+    # number as foreign even when there was no head ref, so a push run would have stopped failing a gap it
+    # had always failed - the sentence said one thing and the code did the other, and no case exercised the
+    # empty one. These four pin the direction: attributable -> note, and no attribution -> fail.
+    fc_refs = ['refs/remotes/origin/master', 'refs/remotes/origin/muse/somewhere-else',
+               'refs/remotes/origin/fix/mine']
+    fc_claims = {'1500': {'1500_elsewhere.sql': ['muse/somewhere-else']},
+                 '1600': {'1600_mine.sql': ['fix/mine']},
+                 '1700': {'1700_master.sql': ['master']}}
+    got = foreign_claims(fc_claims, fc_refs, 'origin/master', 'fix/mine')
+    if sorted(got) != ['1500']:
+        failures.append('a number only another branch carries should be foreign when a head ref names a '
+                        'different branch, got %s' % (got,))
+    got = foreign_claims(fc_claims, fc_refs, 'origin/master', '')
+    if got:
+        failures.append('with no head ref nothing is foreign - the run must still fail the gap, got %s' % (got,))
+    got = foreign_claims(fc_claims, fc_refs, 'origin/master', None)
+    if got:
+        failures.append('with no head ref at all nothing is foreign, got %s' % (got,))
+    got = foreign_claims(fc_claims, fc_refs, 'origin/master', 'fix/not-in-this-checkout')
+    if got:
+        failures.append('a head ref this checkout does not carry is not an attribution, so nothing is '
+                        'foreign, got %s' % (got,))
 
     # THE SAME RULE FOR A RECORDED COLLISION. Thirteen were reported absent on the same tree, by the same
     # cause: the record named a branch the checkout did not carry.

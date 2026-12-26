@@ -29,6 +29,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
+import 'package:delwaqty/core/utils/bidi_text.dart' show isolateLtr;
 import 'package:delwaqty/core/utils/money_format.dart';
 
 class MerchantDetailPage extends ConsumerStatefulWidget {
@@ -1584,7 +1585,7 @@ class _OfferCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        '-$discount%',
+                        isolateLtr('-$discount%'),
                         style: context.textTheme.labelSmall?.copyWith(
                           color: Colors.white,
                           fontWeight: FontWeight.w700,

@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/utils/bidi_text.dart' show quantityItemLine;
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/my_commission_rate_provider.dart';
 import 'package:delwaqty/features/provider/merchant/merchant_module.dart';
@@ -358,7 +359,7 @@ class _OrderCard extends StatelessWidget {
     final itemsSummary = order.items
         .map(
           (item) =>
-              '${item.quantity}x ${item.productName}${item.modifiers.isNotEmpty ? ' (${item.modifiers.join(', ')})' : ''}',
+              '${quantityItemLine(item.quantity, item.productName)}${item.modifiers.isNotEmpty ? ' (${item.modifiers.join(', ')})' : ''}',
         )
         .join(', ');
     final createdLocal = order.createdAt.toLocal();

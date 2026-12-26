@@ -27,7 +27,8 @@
 # On prod this cannot happen today: prod's registry high-water was 877 when this
 # note was written (measured 2026-12-06) and 851 was not applied at all. That
 # figure is history, not the current one: production's registry high-water is
-# now 1406 (docs/MIGRATION_NUMBERS.md, THE LINE). A high-water does not say that
+# now 1422 (docs/MIGRATION_NUMBERS.md, THE LINE; measured 2026-12-26 over 731
+# rows, read-only). A high-water does not say that
 # 851 itself is applied - a number can be skipped - so read the registry row for
 # 851 before relying on the paragraph above. This file is not updated per
 # release; the ledger carries the current number, and

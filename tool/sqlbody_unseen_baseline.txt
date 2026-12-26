@@ -392,3 +392,5 @@
 971_user_region_write_path.sql | surgery | admin_review_payout | 1
 971_user_region_write_path.sql | surgery | admin_set_grace | 1
 971_user_region_write_path.sql | surgery | set_my_region | 1
+1426_orders_debt_block_takes_the_users_row.sql | surgery | _orders_refuse_while_indebted | 1
+1426_orders_debt_block_takes_the_users_row.sql | surgery | _refusal_reason_effects | 1

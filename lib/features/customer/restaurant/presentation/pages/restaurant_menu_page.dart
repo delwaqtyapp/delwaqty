@@ -234,9 +234,7 @@ class _RestaurantMenuPageState extends ConsumerState<RestaurantMenuPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final categoriesAsync = ref.watch(
-      _categoriesProvider(widget.merchantId),
-    );
+    final categoriesAsync = ref.watch(_categoriesProvider(widget.merchantId));
     final categories = categoriesAsync.value ?? [];
     final menuStateAsync = ref.watch(restaurantMenuProvider(widget.merchantId));
     final selectedCategoryId = menuStateAsync.value?.categoryId;

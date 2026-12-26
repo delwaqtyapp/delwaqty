@@ -206,9 +206,7 @@ void main() {
         _app(const MerchantDetailPage(merchantId: 'm1'), [
           merchantRepositoryProvider.overrideWithValue(_Merchants()),
           productRepositoryProvider.overrideWithValue(repo),
-          catalogCategoryRepositoryProvider.overrideWithValue(
-            _NoCategories(),
-          ),
+          catalogCategoryRepositoryProvider.overrideWithValue(_NoCategories()),
           reviewRepositoryProvider.overrideWithValue(_DownReviews()),
           cartRepositoryProvider.overrideWithValue(_NoCart()),
           cartProvider.overrideWith(_EmptyCart.new),

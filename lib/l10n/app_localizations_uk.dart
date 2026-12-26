@@ -10088,6 +10088,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get workRequestFieldService => 'Сервіси';
 
   @override
+  String get workRequestFieldWhy => 'Чому хоче працювати з нами';
+
+  @override
   String get workRequestDocuments => 'Документи';
 
   @override
@@ -10395,6 +10398,37 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get workWithUsErrNotEligible =>
       'Тільки активні рахунки клієнтів можуть надсилати цей запит.';
+
+  @override
+  String get workWithUsAreaAdminRole =>
+      'Адміністратор району: ви відповідаєте за цілий район - відвідуєте магазини, реєструєте їх, показуєте їм застосунок і повідомляєте про проблеми у вашому районі. Заявка надходить до офісу, і з вами зв\'язуються напряму.';
+
+  @override
+  String get workWithUsAreaAdminRegion =>
+      'Район, за який ви будете відповідати';
+
+  @override
+  String get workWithUsAreaAdminWhy => 'Чому ви хочете працювати з нами?';
+
+  @override
+  String get workWithUsAreaAdminWhyRequired =>
+      'Напишіть, чому ви подаєте заявку.';
+
+  @override
+  String get workWithUsAreaAdminTermsAccept => 'Я приймаю умови ролі';
+
+  @override
+  String get workWithUsAreaAdminTermsRequired => 'Спочатку прийміть умови.';
+
+  @override
+  String get workWithUsAreaAdminTermsClosed =>
+      'Прийом заявок на роль адміністратора району зараз закритий. Спробуйте пізніше.';
+
+  @override
+  String get workWithUsAreaAdminRegionRequired => 'Спочатку виберіть район.';
+
+  @override
+  String get workWithUsAreaAdminAlready => 'Ви вже адміністратор району.';
 
   @override
   String workWithUsRejectedReason(String reason) {

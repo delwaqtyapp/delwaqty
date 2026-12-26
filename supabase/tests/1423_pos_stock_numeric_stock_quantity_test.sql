@@ -76,7 +76,7 @@
 --   4. a return restores 0.75 and not 1 and not 0,
 --   5. a fractional stock arriving through cashier_sync_pull lands as itself in the pull
 --      payload, which is the sixth till check the old notes said could not be performed,
---   6. no installed body carries any of the thirteen texts 1423 removed,
+--   6. no installed body carries any of the fourteen texts 1423 removed,
 --   7. the four signatures take (or return) a decimal,
 --   8. the rollback refuses while a fraction is present, and the column survives that refusal,
 --   9. cashier_sync_push clamps a fractional sale against the FRACTIONAL shelf, in both
@@ -229,6 +229,8 @@ DECLARE
     'AND stock_quantity >= (v_op ->> ''qty'')::int',
     'round(v_qty)::int',
     'v_stock integer :=',
+    'v_stock integer;',
+    'v_prev_stock integer',
     'v_qty int;',
     '(v_res->>''stock_quantity'')::int'
   ];

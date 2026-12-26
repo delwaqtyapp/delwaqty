@@ -93,8 +93,12 @@ void main() {
       // Push, not go: back returns to the captain screen, with its way in
       // still on it, instead of stranding the captain on the login page.
       router.pop();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      // The reverse transition outlasts a single 400ms pump (all eight
+      // screens still showed LOGIN at that point in CI), so pump until the
+      // pushed page leaves the tree, bounded so a broken pop still fails.
+      for (var i = 0; i < 20 && find.text('LOGIN').evaluate().isNotEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
 
       expect(find.text('LOGIN'), findsNothing);
       expect(find.byType(FilledButton), findsOneWidget);

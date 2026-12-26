@@ -1,5 +1,11 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
+Version v265. Cut 2026-12-26 17:07 EET by the keeper. One row added: 1433 is claimed by
+`db/retire-admin-vestigial-codes`, which carries `1433_admin_vestigial_codes.sql` and has not merged, so the number
+joins section 2 rather than section 1 and every figure that counts section 2 moves with it. The v264 block below is
+not edited: a past cut stays true about its own day.
+**The split is 123 numbers on master and 204 only on refs**, derived by `tool/check_ledger.py` at this cut and not
+restated by hand.
 Version v264. Cut 2026-12-26 15:26 EET by the keeper. 1432 landed: #2251 merged at `224e945bf`, so the number moves
 out of section 2 and into section 1, and every figure that counts either section moves with it. This block exists
 because the count it moves lives in the v263 block, and a past cut stays true about its own day rather than being
@@ -236,16 +242,16 @@ The production half - the high-water of 1422 over 731 rows - is a read, not a de
 quoted: **2026-12-26, 09:15 EET**, read-only on `bttnlkmwhorjamzemwda`. The 2026-12-22 09:53 EET session of the same
 project is the earlier read, the one whose figure this line carried until today.
 
-The consequence belongs on this line rather than in a footnote. **195 of the 203 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **195 of the 204 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1422**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1422 or it
-never runs there. 1423, 1424, 1426, 1427, 1428, 1429, 1430 and 1431 sit above the mark today as claims, 1425 has landed, and 1409 is claimed by nobody.
+never runs there. 1423, 1424, 1426, 1427, 1428, 1429, 1430, 1431 and 1433 sit above the mark today as claims, 1425 has landed, and 1409 is claimed by nobody.
 
 ## Parity, second half
 
-**203** numbers at or above 1002 exist only on pushed refs and never on master. **8** of them are above
-production's high-water of 1422 - 1423, 1424, 1426, 1427, 1428, 1429, 1430 and 1431 - and the remaining **195** are at or below it, which is the consequence
+**204** numbers at or above 1002 exist only on pushed refs and never on master. **9** of them are above
+production's high-water of 1422 - 1423, 1424, 1426, 1427, 1428, 1429, 1430, 1431 and 1433 - and the remaining **195** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
@@ -385,7 +391,7 @@ them.
 | 1425 | 1425_topup_request_rejects_unrounded_amount.sql | LANDED - merged with #2219 |
 | 1432 | 1432_work_request_why.sql | LANDED - merged with #2251 |
 
-## 2. CLAIMED on pushed refs, not on master (203 numbers)
+## 2. CLAIMED on pushed refs, not on master (204 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
 master's tree: `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
@@ -599,6 +605,7 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1429 | 1429_settlement_topup_doors_reject_unrounded_amount.sql | muse/settlement-topup-doors-reject | claim stands |
 | 1430 | 1430_admin_direct_topup_rejects_unrounded_amount.sql | muse/admin-direct-topup-reject | claim stands |
 | 1431 | 1431_ramadan_mode_platform_settings.sql | muse/ramadan-admin-settings-1431 | claim stands |
+| 1433 | 1433_admin_vestigial_codes.sql | db/retire-admin-vestigial-codes | claim stands - retires the ADMIN_* family: five codes leave `_default_admin_permissions` and the owner's `v_all`, `grant_admin_permission` refuses all six for everyone including the owner, the codes stay in `_valid_permission` so an old client gets a readable refusal, `revoke_admin_permission` is untouched so a stale grant can still be cleaned up, `get_admin_permissions` gains `is_owner` and `is_country_admin`, and the bodies are extracted from the live 651 and 610 text rather than retyped |
 | 1424 | 1424_authority_reads_verified_region.sql | db/1424-authority-reads-verified-region<br>db/1424-authority-reads-verified-region-v2 | claim stands - one number, one file: -v2 is the re-cut of the first pass, whose PR (#2201) is closed, and both are held for v4. Nothing merged. | MEASURED 2026-12-26: production carries admin_lookup_wallet_holder(uuid) at md5 4f841dc9eb6b5dfef28ccb3d887c8ac5 length 1446 and wallet_adjust(uuid,numeric,text) at md5 3596fb8d38a5e95687653e82297fa67c length 2479 - exactly the md5s the v4 pins held - so those pins were production's bodies and the tree cannot reproduce them. That is why the target list is 21 and not 23.
 
 ## 3. ALLOCATED, no file on any ref (1)

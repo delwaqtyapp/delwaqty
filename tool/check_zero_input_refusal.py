@@ -107,6 +107,10 @@ TABLE = {
     # "no lib/data/repositories/*_repository_impl.dart under <root>, so nothing was
     # checked", exit 1.
     'tool/check_read_bounds.py': ['--root', '{root}'],
+    # Refuses a tree with no migrations rather than reporting that no migration added an
+    # ASSERT over zero files: "no .sql file was found under <dir>, so nothing was checked",
+    # exit 2.
+    'tool/check_no_assert.py': ['--dir', '{root}'],
     # Compares the staging edge-function inventory with the repository.
     # Pointed at an inventory file that is not there (in a tree with no
     # functions either) it refuses rather than passing over nothing:

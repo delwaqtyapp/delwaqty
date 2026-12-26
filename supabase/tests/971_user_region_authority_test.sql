@@ -42,15 +42,10 @@ DECLARE
   -- not what the tree says it executes. None of the ten decides money, so
   -- nothing is exposed by it - but it is the same class as "merged is not
   -- applied". Order does not matter.
+  -- 1424 repointed the twenty-three authority consumers onto the verified
+  -- helper; the two discovery readers left are the display/routing pair.
   v_pinned text[] := ARRAY[
-    '_admin_member_scope','_storage_doc_admin_scope','admin_delete_service_review',
-    'admin_list_payout_requests','admin_lookup_wallet_holder','assign_complaint',
-    'delete_member_account','escalate_complaint','get_active_campaigns',
-    'get_driver_documents','get_escalation_events','get_live_share_session',
-    'get_member_profile','get_member_status','get_member_timeline',
-    'get_unread_notification_count','issue_sanction','notify_campaign_events',
-    'notify_complaint_notifications','request_member_deletion','revoke_sanction',
-    'run_member_engines','set_commission_rate','submit_appeal','wallet_adjust'
+    'get_active_campaigns','notify_campaign_events'
   ];
   v_actual text[];
   v_added text[];

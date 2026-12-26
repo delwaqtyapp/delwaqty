@@ -65,7 +65,8 @@ BEGIN
   VALUES (ad_in,rg1,'self'),(ad_out,rg2,'self');
   INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by)
   VALUES (ad_in,'MEMBER_VIEW_DOCUMENTS',o),(ad_out,'MEMBER_VIEW_DOCUMENTS',o);
-  INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES (c,rg1,'manual');
+  -- 1424: the customer's authority region is the verified row; 'manual' is discovery only.
+  INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES (c,rg1,'verified');
   PERFORM set_config('request.jwt.claim.sub', ad_in::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',ad_in,'role','authenticated')::text, true);
   SET LOCAL ROLE authenticated;

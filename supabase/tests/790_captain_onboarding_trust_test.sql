@@ -1,5 +1,7 @@
 -- Rollback-only synthetic accounts and metadata. No real files or money.
 -- Covers 790: ID gate, background check as a record not a gate, duplicate
+-- 1424: captains are placed in the admin's region with source='verified'
+-- (authority), not 'manual' (discovery), or the region gates read root scope.
 -- guard (new duplicates refused, legacy ones listed), grace and suspension.
 BEGIN;
 
@@ -410,7 +412,7 @@ BEGIN
  INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES(reg,'ZZ790R','city','790R','zz790R');
  INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES(ua,uo,true);
  INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES(ua,reg,'self');
- INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES(uz,reg,'manual');
+ INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES(uz,reg,'verified');
  INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES(ua,'DRIVER_APPROVE',uo);
  PERFORM set_config('request.jwt.claim.sub',uz::text,true);
  PERFORM set_config('role','authenticated',true);
@@ -679,7 +681,7 @@ BEGIN
  PERFORM set_config('role','none',true);
  x:=(a->>'driver_id')::uuid;
  -- N is in the admin's region; X is not, and shares N's phone (a legacy duplicate, made with the guard off)
- INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES(un,reg,'manual');
+ INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES(un,reg,'verified');
  ALTER TABLE public.drivers DISABLE TRIGGER drivers_duplicate_guard_790;
  UPDATE public.drivers SET phone='01077770008' WHERE id=x;
  ALTER TABLE public.drivers ENABLE TRIGGER drivers_duplicate_guard_790;
@@ -762,7 +764,7 @@ BEGIN
  INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES(ua,uo,true);
  INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES(ua,reg,'self');
  INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES(ua,'DRIVER_VERIFY',uo);
- INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES(up,reg,'manual');
+ INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES(up,reg,'verified');
  -- 1317: this block asserts nothing about the vehicle documents, so it pins the
  -- switch OFF in its own fixture rather than inheriting whatever the block before
  -- it left behind.

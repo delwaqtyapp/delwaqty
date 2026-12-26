@@ -53,7 +53,7 @@ BEGIN
     (r1,'T661-1','city','اختبار ٦٦١',NULL);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES (a1,r1,o,'descendants');
   INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES
-    (m1,r1,'manual'),(m2,r1,'manual'),(m3,r1,'manual')
+    (m1,r1,'verified'),(m2,r1,'verified'),(m3,r1,'verified') -- 1424: authority region
     ON CONFLICT (user_id) DO UPDATE SET region_id = EXCLUDED.region_id;
 
   INSERT INTO public.sanctions(id,target_user_id,target_role,sanction_type,reason,

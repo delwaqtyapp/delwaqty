@@ -9,7 +9,9 @@ import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
+import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
+import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
 import 'package:delwaqty/shared/widgets/skeleton_loader.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
@@ -232,8 +234,8 @@ class _RestaurantMenuPageState extends ConsumerState<RestaurantMenuPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final categories =
-        ref.watch(_categoriesProvider(widget.merchantId)).value ?? [];
+    final categoriesAsync = ref.watch(_categoriesProvider(widget.merchantId));
+    final categories = categoriesAsync.value ?? [];
     final menuStateAsync = ref.watch(restaurantMenuProvider(widget.merchantId));
     final selectedCategoryId = menuStateAsync.value?.categoryId;
 
@@ -280,6 +282,17 @@ class _RestaurantMenuPageState extends ConsumerState<RestaurantMenuPage> {
               ),
             ),
           ),
+          // A failed categories read used to vanish into an empty chip row,
+          // indistinguishable from a menu with no categories.
+          if (categoriesAsync.hasError)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: InlineRetryNotice(
+                message: appErrorMessage(l10n, categoriesAsync.error),
+                onRetry: () =>
+                    ref.invalidate(_categoriesProvider(widget.merchantId)),
+              ),
+            ),
           if (categories.isNotEmpty)
             SizedBox(
               height: 40,
@@ -360,10 +373,18 @@ class _RestaurantMenuPageState extends ConsumerState<RestaurantMenuPage> {
                 );
               },
               loading: () => const RestaurantMenuSkeleton(),
+              // The copy says "try again", so the state has to offer the
+              // press: retry re-reads the menu and the categories, the
+              // same pair pull-to-refresh invalidates in the data branch.
               error: (_, _) => Center(
                 child: ErrorState(
                   art: GenieKind.error,
                   message: AppLocalizations.of(context).errorLoading,
+                  onRetry: () {
+                    ref.invalidate(restaurantMenuProvider(widget.merchantId));
+                    ref.invalidate(_categoriesProvider(widget.merchantId));
+                  },
+                  retryLabel: l10n.retry,
                 ),
               ),
             ),

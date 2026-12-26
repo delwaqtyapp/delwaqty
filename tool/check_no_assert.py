@@ -238,6 +238,13 @@ def write_baseline(path: Path, found: Dict[str, List[int]]) -> None:
 
 def check(directory: Path, baseline_path: Path) -> int:
     found = scan(directory)
+    # scan() returns only the files that carry an ASSERT, so an empty result means either
+    # "no migration has one" or "no migration was read at all". Those are opposite answers
+    # and the second one is the case that goes green, so it is asked separately.
+    if not any(directory.glob("*.sql")):
+        print("no-assert: no .sql file was found under %s, so nothing was checked. An empty "
+              "input is not a pass." % directory, file=sys.stderr)
+        return 2
     baseline = read_baseline(baseline_path)
     print("no-assert: baseline holds %d files / %d ASSERTs; the tree has %d files / %d ASSERTs"
           % (len(baseline), sum(baseline.values()), len(found), sum(len(v) for v in found.values())))
@@ -342,6 +349,17 @@ def self_test() -> int:
             failures += 1
         else:
             print("self-test ok: a count that falls passes, and the stale line is printed")
+        # A tree with no migrations in it is the case that goes green: every baseline line
+        # reads as stale, nothing is added, and the run would report that no migration added
+        # an ASSERT without having read a single migration. It is a refusal, not a pass.
+        empty = Path(tmp) / "no_migrations"
+        empty.mkdir()
+        if check(empty, baseline) != 2:
+            print("self-test FAILED: a tree with no migrations must be refused, not passed",
+                  file=sys.stderr)
+            failures += 1
+        else:
+            print("self-test ok: a tree with no migrations is refused, not passed")
 
     if failures:
         print("self-test: %d case(s) failed" % failures, file=sys.stderr)

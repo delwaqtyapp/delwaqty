@@ -303,6 +303,17 @@ jobs:
           python3 tool/check_migration_filenames.py --self-test
           python3 tool/check_migration_filenames.py
 
+      - name: Founder claims and production claims name their register
+        # A migration header said "Founder decision 2026-12-19" for the pharmacy
+        # directory and no message from him carries it, and another said 1366 was
+        # not applied when it was. Both are documents asserting a state nobody
+        # measured, and both read as authority. The register is
+        # docs/FOUNDER_DECISIONS.md; the debt that existed when this landed is
+        # tool/check_founder_claims_baseline.txt, which only shrinks.
+        run: |
+          python3 tool/check_founder_claims.py --self-test
+          python3 tool/check_founder_claims.py
+
       - name: Rollback SQL parse check
         # 613, 614 and 615 shipped rollbacks ending `END $r;` instead of
         # `END $r$;`: Postgres 42601, so the safety net for three live money

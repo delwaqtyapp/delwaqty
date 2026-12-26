@@ -1,0 +1,107 @@
+# Claims that carry no register id, one per line, with what it would take to source
+# each. This file only shrinks: a line that gains an id, or that no longer makes a
+# claim, fails tool/check_founder_claims.py until its entry is deleted.
+#
+# Backfilled 2026-12-22 from the tree at cfbd71fe. The founder rows name the register
+# entry the line would take once its message is found. The production rows are comments
+# in applied files asserting a state nobody measured; R17 keeps their bytes, so they are
+# corrected in docs/FOUNDER_DECISIONS.md rather than in the file itself.
+lib/core/theme/home_glass.dart:16  # no message behind the claim; backfilled as DL-20261211-01
+lib/core/theme/home_glass.dart:220  # no message behind the claim; backfilled as DL-20261211-01
+lib/core/theme/home_glass.dart:232  # no message behind the claim; backfilled as DL-20261211-01
+lib/core/theme/home_glass.dart:29  # no message behind the claim; backfilled as DL-20261211-01
+lib/core/theme/home_glass.dart:6  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/customer/commerce/presentation/widgets/premium_merchant_card.dart:10  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/customer/commerce/presentation/widgets/premium_merchant_card.dart:141  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/customer/home/domain/home_domain.dart:52  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/customer/home/home_module.dart:38  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/customer/home/presentation/pages/home_page.dart:307  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/customer/home/presentation/pages/home_page.dart:617  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/customer/home/presentation/widgets/home_top_area.dart:240  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/customer/home/presentation/widgets/home_top_area.dart:479  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/customer/home/presentation/widgets/home_top_area.dart:526  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/customer/home/presentation/widgets/home_top_area.dart:63  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/customer/home/presentation/widgets/home_top_area.dart:66  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/customer/wallet/data/datasources/remote/supabase_wallet_data_source.dart:54  # no message behind the claim; backfilled as DL-20261212-03
+lib/features/customer/wallet/domain/entities/wallet_transaction.dart:7  # no message behind the claim; backfilled as DL-20261212-03
+lib/features/customer/wallet/presentation/pages/wallet_page.dart:148  # no message behind the claim; backfilled as DL-20261212-03
+lib/features/customer/wallet/presentation/pages/wallet_transactions_page.dart:205  # no message behind the claim; backfilled as DL-20261212-03
+lib/features/driver/presentation/pages/document_management_page.dart:307  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/driver/presentation/pages/document_management_page.dart:383  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/driver/presentation/pages/driver_onboarding_page.dart:714  # no message behind the claim; backfilled as DL-20261211-01
+lib/features/driver/presentation/widgets/daily_target_card.dart:14  # no message behind the claim; backfilled as DL-20261212-03
+lib/features/provider/merchant/presentation/pages/merchant_pharmacy_license_page.dart:252  # no message behind the claim; backfilled as DL-20261212-01
+lib/shared/widgets/app_shell.dart:415  # no message behind the claim; backfilled as DL-20261211-01
+lib/shared/widgets/founder_bottom_nav.dart:11  # no message behind the claim; backfilled as DL-20261211-01
+lib/shared/widgets/genie_art.dart:4  # no message behind the claim; backfilled as DL-20261211-01
+supabase/migrations/1175_captain_accept_gate.sql:37  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/1236_references_trigger_client_surface.sql:28  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/1287_references_trigger_per_schema.sql:3  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/1287_references_trigger_per_schema.sql:48  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/1317_captain_id_only_documents.sql:4  # no message behind the claim; backfilled as DL-20261209-01
+supabase/migrations/1317_captain_id_only_documents.sql:56  # no message behind the claim; backfilled as DL-20261209-01
+supabase/migrations/1355_pharmacy_license_gate.sql:11  # no message behind the claim; backfilled as DL-20261212-01
+supabase/migrations/1355_pharmacy_license_gate.sql:785  # no message behind the claim; backfilled as DL-20261212-01
+supabase/migrations/1366_pharmacy_license_gaps.sql:3  # no message behind the claim; backfilled as DL-20261212-01
+supabase/migrations/1367_referral_rpcs_revoke_authenticated.sql:70  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/1367_referral_rpcs_revoke_authenticated.sql:82  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/1372_tip_recording_server_closure.sql:104  # no message behind the claim; backfilled as DL-20261212-03
+supabase/migrations/1372_tip_recording_server_closure.sql:11  # no message behind the claim; backfilled as DL-20261212-03
+supabase/migrations/1372_tip_recording_server_closure.sql:114  # no message behind the claim; backfilled as DL-20261212-03
+supabase/migrations/1372_tip_recording_server_closure.sql:151  # no message behind the claim; backfilled as DL-20261212-03
+supabase/migrations/1372_tip_recording_server_closure.sql:168  # no message behind the claim; backfilled as DL-20261212-03
+supabase/migrations/1375_cashier_order_status_authority.sql:3  # no message behind the claim; backfilled as DL-20261212-02
+supabase/migrations/1377_order_payment_methods_switch.sql:3  # no message behind the claim; backfilled as DL-20261213-02
+supabase/migrations/1379_merchant_app_pickup_scan.sql:3  # no message behind the claim; backfilled as DL-20261213-01
+supabase/migrations/1382_pharmacy_license_remaining_deltas.sql:4  # no message behind the claim; backfilled as DL-20261212-01
+supabase/migrations/1382_pharmacy_license_remaining_deltas.sql:48  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/1382_pharmacy_license_remaining_deltas.sql:57  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/1384_merchant_penalty_ack_timeout_escalation.sql:14  # no message behind the claim; backfilled as DL-20261212-02
+supabase/migrations/1388_carried_shortfall_and_closure_attribution.sql:76  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/1393_delivery_recipient_contact_gate.sql:7  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/1398_refusal_debt_and_reversal.sql:9  # no message behind the claim; backfilled as DL-20261212-02
+supabase/migrations/1407_pharmacies_public_directory.sql:3  # no message behind the claim; backfilled as DL-20261219-01
+supabase/migrations/1407_pharmacies_public_directory.sql:72  # no message behind the claim; backfilled as DL-20261219-01
+supabase/migrations/388_signup_phone_guard_and_review_fixes.sql:3  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/392_cash_handoff_collection_gate.sql:54  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/439_username_login_identifier.sql:35  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/440_auth_login_identifier.sql:54  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/443_whatsapp_otp_number_rebased.sql:3  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/445_cashier_type_gates.sql:27  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/446_product_presets.sql:18  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/447_pos_sanity_caps.sql:26  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/607_commission_residuals.sql:22  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/881_carries_837_shift_float_correction.sql:3  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/migrations/910_704_repair_align_prod.sql:22  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/rollback/1244_pos_stock_drop_product_inventory_rollback.sql:50  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/rollback/1245_pos_void_core_stock_and_deferred_rollback.sql:14  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/rollback/1287_references_trigger_per_schema_rollback.sql:24  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/rollback/1338_arrival_penalty_and_door_refusal_rollback.sql:74  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/rollback/1355_pharmacy_license_gate_rollback.sql:47  # no message behind the claim; backfilled as DL-20261212-01
+supabase/rollback/1367_referral_rpcs_revoke_authenticated_rollback.sql:21  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/rollback/1372_tip_recording_server_closure_rollback.sql:10  # no message behind the claim; backfilled as DL-20261212-03
+supabase/rollback/584_admin_create_notification_text_rollback.sql:2  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/rollback/907_insurance_reassign_ledger_and_release_rollback.sql:423  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/rollback/971_user_region_write_path_rollback.sql:534  # a not-applied claim with no query behind it; the measured state is PM-20261222-01
+supabase/tests/1355_pharmacy_license_gate_test.sql:3  # no message behind the claim; backfilled as DL-20261212-01
+supabase/tests/1366_pharmacy_license_gaps_test.sql:3  # no message behind the claim; backfilled as DL-20261212-01
+supabase/tests/1372_tip_recording_server_closure_test.sql:4  # no message behind the claim; backfilled as DL-20261212-03
+supabase/tests/1375_cashier_order_status_test.sql:2  # no message behind the claim; backfilled as DL-20261212-02
+supabase/tests/1379_merchant_app_pickup_scan_test.sql:2  # no message behind the claim; backfilled as DL-20261213-01
+supabase/tests/1382_pharmacy_license_remaining_deltas_test.sql:3  # no message behind the claim; backfilled as DL-20261212-01
+supabase/tests/749_settlement_fix_test.sql:3108  # no message behind the claim; backfilled as DL-20261212-03
+supabase/tests/749_settlement_fix_test.sql:4990  # no message behind the claim; backfilled as DL-20261212-03
+supabase/tests/sql_test_gaps_cash_window_test.sql:189  # no message behind the claim; backfilled as DL-20261212-03
+test/checkout_no_tip_widget_test.dart:14  # no message behind the claim; backfilled as DL-20261212-03
+test/core/theme/home_glass_test.dart:28  # no message behind the claim; backfilled as DL-20261211-01
+test/core/theme/home_glass_test.dart:6  # no message behind the claim; backfilled as DL-20261211-01
+test/features/customer/clean_tester_customer_defects_test.dart:61  # no message behind the claim; backfilled as DL-20261212-03
+test/features/customer/home/home_body_golden_test.dart:48  # no message behind the claim
+test/features/customer/home/home_page_responsive_test.dart:179  # no message behind the claim; backfilled as DL-20261211-01
+test/features/customer/home/home_top_area_test.dart:64  # no message behind the claim; backfilled as DL-20261211-01
+test/features/driver/daily_target_card_test.dart:31  # no message behind the claim; backfilled as DL-20261212-03
+test/features/wallet/domain/entities_test.dart:11  # no message behind the claim; backfilled as DL-20261212-03
+test/no_tip_recording_guard_test.dart:5  # no message behind the claim; backfilled as DL-20261212-03
+test/shared/widgets/founder_bottom_nav_test.dart:14  # no message behind the claim; backfilled as DL-20261211-01
+tool/lanes.txt:196  # no message behind the claim; backfilled as DL-20261212-03
+tool/lanes.txt:209  # no message behind the claim; backfilled as DL-20261212-02

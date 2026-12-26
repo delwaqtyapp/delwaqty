@@ -260,6 +260,8 @@
   "preparing": "بيتجهّز",
   "ready": "جاهز",
   "outForDelivery": "في الطريق",
+  "captainPickedUpOrder": "الكابتن استلم طلبك",
+  "onTheWayToYou": "في الطريق إليك",
   "delivered": "اتسلّم",
   "cancelled": "ملغي",
   "rateOrder": "تقييم الطلب",

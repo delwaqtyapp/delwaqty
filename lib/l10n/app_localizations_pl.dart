@@ -764,6 +764,12 @@ class AppLocalizationsPl extends AppLocalizations {
   String get outForDelivery => 'Przesyłka';
 
   @override
+  String get captainPickedUpOrder => 'Kurier odebrał Twoje zamówienie';
+
+  @override
+  String get onTheWayToYou => 'W drodze do Ciebie';
+
+  @override
   String get delivered => 'Dostarczone';
 
   @override

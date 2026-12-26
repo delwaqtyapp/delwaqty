@@ -274,6 +274,8 @@
   "preparing": "Подготовка",
   "ready": "Готовы",
   "outForDelivery": "Выйти для доставки",
+  "captainPickedUpOrder": "Курьер забрал ваш заказ",
+  "onTheWayToYou": "Уже едет к вам",
   "delivered": "доставленный",
   "cancelled": "отменено",
   "rateOrder": "Порядок тарифов",

@@ -762,6 +762,12 @@ class AppLocalizationsUk extends AppLocalizations {
   String get outForDelivery => 'Для доставки';
 
   @override
+  String get captainPickedUpOrder => 'Кур\'єр забрав ваше замовлення';
+
+  @override
+  String get onTheWayToYou => 'Вже їде до вас';
+
+  @override
   String get delivered => 'Доставлено';
 
   @override

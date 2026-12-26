@@ -47,9 +47,7 @@ class SocialAuthButtons extends StatelessWidget {
             Expanded(child: Divider(color: effectiveDividerColor)),
             Flexible(
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
                 child: Text(
                   l10n.orContinueWith,
                   maxLines: 1,

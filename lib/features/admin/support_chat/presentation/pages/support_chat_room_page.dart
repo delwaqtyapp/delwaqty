@@ -24,6 +24,7 @@ import 'package:delwaqty/features/admin/support_chat/presentation/chat_providers
 import 'package:delwaqty/features/admin/support_chat/data/order_chat_api.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/order_chat_text.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/widgets/order_chat_actions.dart';
+import 'package:delwaqty/features/admin/support_chat/presentation/chat_bubble_side.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/chat_origin_helpers.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/widgets/chat_media_bubbles.dart';
 import 'package:delwaqty/features/admin/support_chat/domain/entities/chat_message.dart';
@@ -171,6 +172,24 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       default:
         return l10n.customerLabel;
     }
+  }
+
+  /// The claim a message carries about who wrote it: the sender_role in its
+  /// meta, else its sender_type. Empty on rows written before the claim
+  /// existed, which is the one case the side falls back to the users row for.
+  String _messageSenderType(ChatMessage msg) {
+    final metaRole = (msg.metaData?['sender_role'] as String?)?.trim() ?? '';
+    return metaRole.isNotEmpty ? metaRole : msg.senderType.trim();
+  }
+
+  /// The role a message claims for itself, used for the reader's own bubbles.
+  String _claimedRole(ChatMessage msg) {
+    final metaRole = (msg.metaData?['sender_role'] as String?)?.trim() ?? '';
+    final rawType = metaRole.isNotEmpty ? metaRole : msg.senderType.trim();
+    if (rawType == 'admin') return 'admin';
+    if (rawType == 'driver' || rawType == 'delivery') return 'driver';
+    if (rawType == 'provider' || rawType == 'merchant') return 'provider';
+    return 'customer';
   }
 
   String _resolveEffectiveRole(
@@ -811,7 +830,6 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isMe = msg.senderId == currentUserId;
     final senderProfile =
         ref.watch(chatRoomUserProvider(msg.senderId)).asData?.value ??
         const <String, dynamic>{};
@@ -819,9 +837,29 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     final effectiveRole = _resolveEffectiveRole(msg, senderProfile);
     // The owner side carries the crown + "System owner" tag from the
     // approved design; other roles keep their existing tags.
-    final roleLabel = effectiveRole == 'admin'
+    // Side: the reader's own id, narrowed by the side the message itself says
+    // it was written from. The id alone cannot separate the owner's two
+    // identities in one room (owner report 2026-12-26), and the resolved role
+    // alone would put another admin's reply on the reader's own side, because
+    // an admin can read every users row and every admin resolves to 'admin'.
+    final isOwnId = msg.senderId.isNotEmpty && msg.senderId == currentUserId;
+    final isMe = isOwnChatBubble(
+      messageSenderId: msg.senderId,
+      currentUserId: currentUserId,
+      messageFromAdminSide: messageClaimsAdminSide(
+        isFromAdmin: msg.isFromAdmin,
+        senderType: _messageSenderType(msg),
+        resolvedRole: effectiveRole,
+      ),
+      readerInAdminPanel: _sessionIsAdminPanel(),
+    );
+    // The tag follows the identity that actually wrote the message: the
+    // reader's own message uses its own claim, everyone else's uses the
+    // resolved role (server-authoritative, so a client cannot claim admin).
+    final labelRole = isOwnId ? _claimedRole(msg) : effectiveRole;
+    final roleLabel = labelRole == 'admin'
         ? l10n.chatSystemOwner
-        : _senderRoleLabel(effectiveRole, l10n);
+        : _senderRoleLabel(labelRole, l10n);
 
     final metaName = (msg.metaData?['sender_name'] as String?)?.trim() ?? '';
     final profileName = (senderProfile['full_name'] as String?)?.trim() ?? '';
@@ -1688,6 +1726,18 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       ),
     );
     if (confirmed != true) return;
+    // An order chat is never deleted: 621 keeps it for the retention window,
+    // and a region-scoped admin is refused outright. Say which one it is
+    // instead of the generic error the owner reported (2026-12-26).
+    final room = ref.read(chatRoomProvider(widget.roomId)).value;
+    if (room?.roomType == 'order') {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showTrackedSnackBar(SnackBar(content: Text(l10n.deleteChatRefused)));
+      }
+      return;
+    }
     final repo = ref.read(chatRepositoryProvider);
     try {
       await repo.deleteChatRoom(widget.roomId);
@@ -1697,8 +1747,15 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
+        final refused =
+            e is PostgrestException &&
+            e.message.toLowerCase().contains('forbidden');
         ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(appErrorText(context, e))),
+          SnackBar(
+            content: Text(
+              refused ? l10n.deleteChatRefused : appErrorText(context, e),
+            ),
+          ),
         );
       }
     }

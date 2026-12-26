@@ -176,13 +176,13 @@ BEGIN
   -- retention purge
   PERFORM set_config('role','none',true);
   INSERT INTO public.work_requests(user_id, account_type, service, display_name, id_card_path, region_id,
-         terms_accepted_at, status, rejection_reason, updated_at)
+         terms_accepted_at, status, rejection_reason, updated_at, why_text)
   VALUES (c2, 'area_admin', 'area_admin', 'Old One', c2::text || '/idcard-0000000000000000.jpg', reg,
-          now(), 'rejected', 'x', now() - interval '91 days'),
+          now(), 'rejected', 'x', now() - interval '91 days', 'عشان أشتغل معاكم'),
          (c2, 'area_admin', 'area_admin', 'Mid One', c2::text || '/idcard-0000000000000000.jpg', reg,
-          now(), 'rejected', 'x', now() - interval '40 days'),
+          now(), 'rejected', 'x', now() - interval '40 days', 'عشان أشتغل معاكم'),
          (c2, 'area_admin', 'area_admin', 'New One', c2::text || '/idcard-0000000000000000.jpg', reg,
-          now(), 'rejected', 'x', now() - interval '10 days');
+          now(), 'rejected', 'x', now() - interval '10 days', 'عشان أشتغل معاكم');
   IF public.purge_area_admin_requests() <> 2 THEN RAISE EXCEPTION 'purge count (30 day retention)'; END IF;
   -- deactivation is owner-only and removes the profile from my_area_admin_profile
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);

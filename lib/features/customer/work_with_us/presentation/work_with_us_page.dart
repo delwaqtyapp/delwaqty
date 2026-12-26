@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
 import 'package:delwaqty/features/customer/work_with_us/data/work_request_repository.dart';
@@ -231,7 +233,7 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
       padding: const EdgeInsets.only(bottom: 10),
       child: InkWell(
         key: const ValueKey('region_tile'),
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusXxl),
         onTap: _busy
             ? null
             : () async {
@@ -273,9 +275,8 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
                     if (region != null)
                       Text(
                         region.displayName(lang),
-                        style: const TextStyle(
+                        style: AppTextStyles.labelSmall.copyWith(
                           color: AuthKit.hint,
-                          fontSize: 12,
                         ),
                       ),
                   ],
@@ -317,16 +318,11 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
   Widget _termsClosed(AppLocalizations l) => Container(
     key: const ValueKey('area_admin_terms_closed'),
     padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(18),
-      color: const Color(0x26B3261E),
-    ),
+    decoration: _glass(),
     child: Text(
       l.workWithUsAreaAdminTermsClosed,
       style: TextStyle(
-        color: AuthTone.of(context).dark
-            ? const Color(0xFFFFDAD6)
-            : const Color(0xFF7A1812),
+        color: Theme.of(context).colorScheme.error,
         fontWeight: FontWeight.w700,
       ),
     ),
@@ -344,7 +340,7 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
           if (notes != null && notes.isNotEmpty) ...[
             Text(
               notes,
-              style: const TextStyle(color: AuthKit.ink, fontSize: 13),
+              style: AppTextStyles.bodySmall.copyWith(color: AuthKit.ink),
             ),
             const SizedBox(height: 8),
           ],
@@ -670,7 +666,7 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
             decoration: _glass(),
             child: Text(
               l.workWithUsAreaAdminRole,
-              style: const TextStyle(color: AuthKit.ink, fontSize: 13),
+              style: AppTextStyles.bodySmall.copyWith(color: AuthKit.ink),
             ),
           ),
         ],

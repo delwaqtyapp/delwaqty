@@ -33,9 +33,14 @@
 --   cashier_return_undo             text rewrite          UNCOVERED
 --   cashier_add_product             text rewrite          UNCOVERED - no RPC call here
 --   pos_create_sale                 text rewrite          UNCOVERED - legacy path, no fixture
---   cashier_sync_push               text rewrite          UNCOVERED - needs a device, a
---                                                         merchant and an op payload
---   _pos_void_core                  text rewrite          UNCOVERED
+--   cashier_sync_push               text rewrite +        case 9: a 0.4 sale against a 0.4
+--                                   the integer shelf     shelf records 0.4 applied, a 0.9 sale
+--                                                         against 0.6 records 0.6, and the void
+--                                                         gives back exactly what was applied
+--   _pos_void_core                  text rewrite          PARTIAL - case 9 calls it to void a
+--                                                         fractional sale and reads the shelf it
+--                                                         restores; its own int cast is covered
+--                                                         only by the pattern
 --   staff_create_walk_in_sale       text rewrite          UNCOVERED
 --   adjust_stock                    whole replace         signature only (case 7); behaviour
 --                                                         UNCOVERED
@@ -44,11 +49,11 @@
 --   admin_upsert_product            whole replace         signature only (case 7); behaviour
 --                                                         UNCOVERED
 --
--- Counted from the table above: TEN of the sixteen have no behavioural assert (seven labelled
--- UNCOVERED outright, three whose only cover is their signature), TWO are PARTIAL, and FOUR
+-- Counted from the table above: ELEVEN of the sixteen have no behavioural assert (five labelled
+-- UNCOVERED outright, three whose only cover is their signature, and three PARTIAL), and FIVE
 -- have a real behavioural assert - products_stock_accounting, products_stock_opening_balance,
--- products_stock_derived_columns and _pos_stock_sellable. The file says so rather than
--- implying otherwise. What
+-- products_stock_derived_columns, _pos_stock_sellable and cashier_sync_push. The file says so
+-- rather than implying otherwise. What
 -- stands behind those eight is the migration's own assertions plus review of the rewritten
 -- text; what does not stand behind them is a test. The next pass that touches this area should
 -- start with cashier_return_sale's partial-return arithmetic, because that is the one where a
@@ -73,7 +78,10 @@
 --      payload, which is the sixth till check the old notes said could not be performed,
 --   6. no installed body carries any of the thirteen texts 1423 removed,
 --   7. the four signatures take (or return) a decimal,
---   8. the rollback refuses while a fraction is present, and the column survives that refusal.
+--   8. the rollback refuses while a fraction is present, and the column survives that refusal,
+--   9. cashier_sync_push clamps a fractional sale against the FRACTIONAL shelf, in both
+--      directions, and a void restores exactly what was applied - the case the integer shelf
+--      variable broke while every cast-based pattern stayed green.
 --
 -- The fixture is a merchant plus the minimum a products row needs: name and price are NOT
 -- NULL in 000_baseline:131, and although products.merchant_id is nullable there, a merchant
@@ -286,6 +294,102 @@ BEGIN
   ASSERT v_refused, '1423: the guard did not refuse a fractional shelf';
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_id) = 2.5,
     '1423: the guard truncated the row it refused to roll back';
+END $$;
+
+-- 9. cashier_sync_push clamps against the FRACTIONAL shelf, and the void restores what it applied
+-- ---------------------------------------------------------------------------------------------
+-- The defect this case exists for had no cast to find: the body held the shelf in an integer
+-- variable, so a numeric shelf ROUNDED on assignment and LEAST() clamped against the rounded
+-- value. Both directions are wrong money: a 0.4 shelf with a 0.4 sale recorded 0 applied (a void
+-- then gives back 0 and the shelf is permanently short by the sale), and a 0.6 shelf with a 0.9
+-- sale recorded 0.9 (a void gives back 0.3 that never existed). The applied amount is what
+-- pos_stock_moves carries for جرد and what the sale line stamps as stock_applied, so it is read
+-- from both places here rather than from the function's reply.
+DO $$
+DECLARE
+  v_owner uuid := gen_random_uuid();
+  v_m uuid;
+  v_p uuid;
+  v_shift uuid;
+  v_sale uuid;
+  v_r jsonb;
+  v_applied numeric;
+  v_move numeric;
+  v_stock numeric;
+BEGIN
+  INSERT INTO auth.users(id, email) VALUES (v_owner, v_owner::text || '@example.invalid')
+    ON CONFLICT DO NOTHING;
+  INSERT INTO public.users(id, email, role) VALUES (v_owner, v_owner::text || '@example.invalid', 'merchant')
+    ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.merchants (owner_user_id, name, delivery_fee, min_order, status, is_open)
+    VALUES (v_owner, '1423 clamp store', 10, 0, 'active', true) RETURNING id INTO v_m;
+  -- The till's own gate: _cashier_actor wants a live licence, and without one the call refuses
+  -- with NOT_ALLOWED before any stock is touched (967 learned this the same way).
+  INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, pro, status, grace_days)
+    VALUES (v_m, '1423-clamp', 'core_monthly', true, 'active', 3);
+  INSERT INTO public.pos_shifts(id, merchant_id, opened_by, opened_at, opening_float)
+    VALUES (gen_random_uuid(), v_m, v_owner, now() - interval '1 hour', 0) RETURNING id INTO v_shift;
+
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+
+  -- A: shelf 0.4, sale 0.4 -> applied 0.4, and the void gives the 0.4 back.
+  INSERT INTO public.products(merchant_id, name, price, is_available, stock_quantity, unit)
+    VALUES (v_m, '1423 clamp 0.4', 100, true, 0.4, 'kg') RETURNING id INTO v_p;
+
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type', 'sale', 'op_id', gen_random_uuid(), 'created_offline_at', now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('product_id', v_p, 'qty', 0.4, 'unit_price', 100)),
+      'payments', jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 40))))));
+  ASSERT (v_r->'results'->0->>'ok')::boolean,
+    '1423 9A: the till refused a fractional sale it must accept: ' || v_r::text;
+
+  SELECT id INTO v_sale FROM public.pos_sales WHERE merchant_id = v_m ORDER BY created_at DESC LIMIT 1;
+  SELECT (items->0->>'stock_applied')::numeric INTO v_applied FROM public.pos_sales WHERE id = v_sale;
+  SELECT qty INTO v_move FROM public.pos_stock_moves
+   WHERE product_id = v_p AND kind = 'sale' ORDER BY id DESC LIMIT 1;
+  SELECT stock_quantity INTO v_stock FROM public.products WHERE id = v_p;
+
+  ASSERT v_applied = 0.4,
+    format('1423 9A: the line stamped stock_applied %s for a 0.4 sale off a 0.4 shelf - the shelf was rounded before the clamp', v_applied);
+  ASSERT v_move = -0.4,
+    format('1423 9A: the ledger move is %s and not -0.4 - جرد would reconcile against a rounded shelf', v_move);
+  ASSERT v_stock = 0,
+    format('1423 9A: the shelf is %s after selling the whole 0.4 it held', v_stock);
+
+  PERFORM public._pos_void_core(v_sale, '1423 clamp void', v_owner);
+  SELECT stock_quantity INTO v_stock FROM public.products WHERE id = v_p;
+  ASSERT v_stock = 0.4,
+    format('1423 9A: the void restored the shelf to %s and not 0.4 - the 0.4 that was sold is never given back', v_stock);
+
+  -- B: shelf 0.6, sale 0.9 -> applied 0.6, and the void gives back 0.6, not the 0.9 asked for.
+  INSERT INTO public.products(merchant_id, name, price, is_available, stock_quantity, unit)
+    VALUES (v_m, '1423 clamp 0.6', 100, true, 0.6, 'kg') RETURNING id INTO v_p;
+
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type', 'sale', 'op_id', gen_random_uuid(), 'created_offline_at', now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('product_id', v_p, 'qty', 0.9, 'unit_price', 100)),
+      'payments', jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 90))))));
+  ASSERT (v_r->'results'->0->>'ok')::boolean,
+    '1423 9B: the till refused an oversell it must clamp rather than refuse: ' || v_r::text;
+
+  SELECT id INTO v_sale FROM public.pos_sales WHERE merchant_id = v_m ORDER BY created_at DESC LIMIT 1;
+  SELECT (items->0->>'stock_applied')::numeric INTO v_applied FROM public.pos_sales WHERE id = v_sale;
+  SELECT qty INTO v_move FROM public.pos_stock_moves
+   WHERE product_id = v_p AND kind = 'sale' ORDER BY id DESC LIMIT 1;
+  ASSERT v_applied = 0.6,
+    format('1423 9B: the line stamped stock_applied %s for a 0.9 sale off a 0.6 shelf - it must clamp to the 0.6 that was there', v_applied);
+  ASSERT v_move = -0.6,
+    format('1423 9B: the ledger move is %s and not -0.6', v_move);
+
+  PERFORM public._pos_void_core(v_sale, '1423 clamp void', v_owner);
+  SELECT stock_quantity INTO v_stock FROM public.products WHERE id = v_p;
+  ASSERT v_stock = 0.6,
+    format('1423 9B: the void left the shelf at %s and not 0.6 - it gave back more than the sale applied', v_stock);
 END $$;
 
 ROLLBACK;

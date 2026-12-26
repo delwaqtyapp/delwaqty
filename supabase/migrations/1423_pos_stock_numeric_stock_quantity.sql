@@ -42,8 +42,18 @@
 -- WHAT THIS DOES NOT DO. It does not touch a sale line's quantity. cashier_sync_push already
 -- reads qty as numeric (306) and prices a fractional line through the product's own price with
 -- the per-line rounding 1226 added for weight sales; the whole-1..50 branch exists only for
--- _price_order_line, which prices integer order lines. The only thing that truncated a
--- weighted sale was the stock decrement, and that is section 2.
+-- _price_order_line, which prices integer order lines.
+--
+-- THE TRUNCATION WAS NOT CONFINED TO THE STOCK DECREMENT, and an earlier version of this
+-- paragraph said it was. Two integer VARIABLES rounded the shelf itself, and neither carries a
+-- cast for a pattern to find: cashier_sync_push declares v_prev_stock integer and clamps
+-- LEAST(v_prev_stock, v_qty) against it (1363:231, :727-731), so a 0.4 shelf with a 0.4 sale
+-- records 0 applied and a void restores 0, while a 0.6 shelf with a 0.9 sale records 0.9 and a
+-- void gives back 0.3 that never existed - the move is what جرد reconciles and stock_applied is
+-- what a void restores, so both numbers are money; and cashier_stock_reconcile_resolve declares
+-- v_stock integer (1242:808) and returns it as 'stock_quantity', so the reconcile screen shows a
+-- 0.4 shelf as 0. Those two declarations are rewritten in 3a and 2c, and section 5's pattern list
+-- carries both so a later re-emit cannot put them back.
 --
 -- PRODUCTION. Nothing here is applied by this file's author. The applier wraps the batch; the
 -- ALTER rewrites the table and takes its lock, which is the price of the column.
@@ -216,7 +226,9 @@ DECLARE
   v_old text := $o$round(v_shelf + v_store)::int$o$;
   v_new text := $o$round(v_shelf + v_store, 3)$o$;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1423: products_stock_accounting is missing';
+  IF (v_oid IS NOT NULL) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: products_stock_accounting is missing';
+  END IF;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF position(v_old IN v_src) = 0 THEN
     RAISE NOTICE '1423: products_stock_accounting already keeps the fraction, skipped';
@@ -232,7 +244,9 @@ BEGIN
   v_def := replace(v_def, v_old, v_new);
   EXECUTE v_def;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  ASSERT position(v_old IN v_src) = 0, '1423: products_stock_accounting still rounds to int';
+  IF (position(v_old IN v_src) = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: products_stock_accounting still rounds to int';
+  END IF;
   IF (length(v_src) - length(replace(v_src, v_new, ''))) <> 3 * length(v_new) THEN
     RAISE EXCEPTION '1423: products_stock_accounting did not take the fraction exactly three times (%)',
       (length(v_src) - length(replace(v_src, v_new, ''))) / length(v_new);
@@ -249,7 +263,9 @@ DECLARE
   v_old text := $o$v_total := round(v_shelf + v_store)::int;$o$;
   v_new text := $o$v_total := round(v_shelf + v_store, 3);$o$;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1423: _pos_stock_write_totals is missing';
+  IF (v_oid IS NOT NULL) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: _pos_stock_write_totals is missing';
+  END IF;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF position(v_old IN v_src) = 0 THEN
     RAISE NOTICE '1423: _pos_stock_write_totals already keeps the fraction, skipped';
@@ -265,7 +281,9 @@ BEGIN
   v_def := replace(v_def, v_old, v_new);
   EXECUTE v_def;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  ASSERT position(v_old IN v_src) = 0, '1423: _pos_stock_write_totals still rounds to int';
+  IF (position(v_old IN v_src) = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: _pos_stock_write_totals still rounds to int';
+  END IF;
   IF (length(v_src) - length(replace(v_src, v_new, ''))) <> length(v_new) THEN
     RAISE EXCEPTION '1423: _pos_stock_write_totals did not take the fraction exactly once (%)',
       (length(v_src) - length(replace(v_src, v_new, ''))) / length(v_new);
@@ -274,34 +292,62 @@ END
 $pos_stock_write_totals$;
 
 -- 2c. cashier_stock_reconcile_resolve (1242:794, md5 b6b7b7a8..., 3179 chars).
+--
+-- Two texts, and the second one was found after the first pass: the resolver's write rounded the
+-- count, and its own variable was an integer, so a 0.4 shelf was read as 0 and returned as
+-- 'stock_quantity' 0. The body is pinned by digest below, so both texts are checked against the
+-- one body this file was written against before either is replaced.
 DO $cashier_stock_reconcile_resolve$
 DECLARE
   v_oid oid := to_regprocedure('public.cashier_stock_reconcile_resolve(uuid,uuid,text,numeric)');
   v_src text;
   v_def text;
-  v_old text := $o$SET stock_quantity = round(v_qty)::int, updated_at = now()$o$;
-  v_new text := $o$SET stock_quantity = round(v_qty, 3), updated_at = now()$o$;
+  v_old1 text := $o$SET stock_quantity = round(v_qty)::int, updated_at = now()$o$;
+  v_new1 text := $o$SET stock_quantity = round(v_qty, 3), updated_at = now()$o$;
+  v_old2 text := $o$v_stock integer;$o$;
+  v_new2 text := $o$v_stock numeric;$o$;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1423: cashier_stock_reconcile_resolve is missing';
+  IF v_oid IS NULL THEN
+    RAISE EXCEPTION '1423: cashier_stock_reconcile_resolve is missing';
+  END IF;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  IF position(v_old IN v_src) = 0 THEN
+  IF position(v_old1 IN v_src) = 0 AND position(v_old2 IN v_src) = 0 THEN
     RAISE NOTICE '1423: cashier_stock_reconcile_resolve already keeps the fraction, skipped';
     RETURN;
   END IF;
   IF md5(v_src) <> 'b6b7b7a8f2e591d82b1f17a8e733a5dd' OR length(v_src) <> 3179 THEN
     RAISE EXCEPTION '1423: cashier_stock_reconcile_resolve is % / %, not the 1242 body this file was written against (b6b7b7a8f2e591d82b1f17a8e733a5dd / 3179) - re-pin before rewriting', md5(v_src), length(v_src);
   END IF;
-  IF (length(v_src) - length(replace(v_src, v_old, ''))) <> length(v_old) THEN
-    RAISE EXCEPTION '1423: cashier_stock_reconcile_resolve does not carry exactly one %', v_old;
+  IF position(v_old1 IN v_src) = 0 THEN
+    RAISE EXCEPTION '1423: cashier_stock_reconcile_resolve does not carry the rounding write this file rewrites - it is not the body 1242 left installed, or another migration re-emitted it. Nothing has been changed';
+  END IF;
+  IF position(v_old2 IN v_src) = 0 THEN
+    RAISE EXCEPTION '1423: cashier_stock_reconcile_resolve does not declare an integer stock variable, so the shelf it reports is already fractional and this file is not looking at the body it was written for. Nothing has been changed';
+  END IF;
+  IF (length(v_src) - length(replace(v_src, v_old1, ''))) <> length(v_old1) THEN
+    RAISE EXCEPTION '1423: cashier_stock_reconcile_resolve does not carry exactly one %', v_old1;
+  END IF;
+  IF (length(v_src) - length(replace(v_src, v_old2, ''))) <> length(v_old2) THEN
+    RAISE EXCEPTION '1423: cashier_stock_reconcile_resolve does not carry exactly one %', v_old2;
   END IF;
   v_def := pg_get_functiondef(v_oid);
-  v_def := replace(v_def, v_old, v_new);
+  v_def := replace(v_def, v_old1, v_new1);
+  v_def := replace(v_def, v_old2, v_new2);
   EXECUTE v_def;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  ASSERT position(v_old IN v_src) = 0, '1423: cashier_stock_reconcile_resolve still rounds to int';
-  IF (length(v_src) - length(replace(v_src, v_new, ''))) <> length(v_new) THEN
+  IF position(v_old1 IN v_src) <> 0 THEN
+    RAISE EXCEPTION '1423: cashier_stock_reconcile_resolve still rounds to int';
+  END IF;
+  IF position(v_old2 IN v_src) <> 0 THEN
+    RAISE EXCEPTION '1423: cashier_stock_reconcile_resolve still reads the shelf through an integer';
+  END IF;
+  IF (length(v_src) - length(replace(v_src, v_new1, ''))) <> length(v_new1) THEN
     RAISE EXCEPTION '1423: cashier_stock_reconcile_resolve did not take the fraction exactly once (%)',
-      (length(v_src) - length(replace(v_src, v_new, ''))) / length(v_new);
+      (length(v_src) - length(replace(v_src, v_new1, ''))) / length(v_new1);
+  END IF;
+  IF (length(v_src) - length(replace(v_src, v_new2, ''))) <> length(v_new2) THEN
+    RAISE EXCEPTION '1423: cashier_stock_reconcile_resolve did not take the numeric declaration exactly once (%)',
+      (length(v_src) - length(replace(v_src, v_new2, ''))) / length(v_new2);
   END IF;
 END
 $cashier_stock_reconcile_resolve$;
@@ -333,7 +379,9 @@ DECLARE
   v_old3 text := $o$stock_quantity = stock_quantity + (v_row->>'restore')::int$o$;
   v_new3 text := $o$stock_quantity = stock_quantity + (v_row->>'restore')::numeric$o$;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1423: cashier_return_sale is missing';
+  IF (v_oid IS NOT NULL) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: cashier_return_sale is missing';
+  END IF;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF position(v_old3 IN v_src) = 0 AND position(v_old1 IN v_src) = 0 THEN
     RAISE NOTICE '1423: cashier_return_sale already restores the fraction, skipped';
@@ -342,17 +390,27 @@ BEGIN
   IF md5(v_src) <> 'f30367303e8454e651f93987ac44dca6' OR length(v_src) <> 18297 THEN
     RAISE EXCEPTION '1423: cashier_return_sale is % / %, not the 1247 body this file was written against (f30367303e8454e651f93987ac44dca6 / 18297) - re-pin before rewriting', md5(v_src), length(v_src);
   END IF;
-  ASSERT (length(v_src) - length(replace(v_src, v_old1, ''))) = length(v_old1), '1423: cashier_return_sale anchor 1 is not present exactly once';
-  ASSERT position(v_old2 IN v_src) > 0, '1423: cashier_return_sale anchor 2 (the truncation comment) is not present';
-  ASSERT position(v_old3 IN v_src) > 0, '1423: cashier_return_sale anchor 3 (the restore cast) is not present';
+  IF ((length(v_src) - length(replace(v_src, v_old1, ''))) = length(v_old1)) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: cashier_return_sale anchor 1 is not present exactly once';
+  END IF;
+  IF (position(v_old2 IN v_src) > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: cashier_return_sale anchor 2 (the truncation comment) is not present';
+  END IF;
+  IF (position(v_old3 IN v_src) > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: cashier_return_sale anchor 3 (the restore cast) is not present';
+  END IF;
   v_def := pg_get_functiondef(v_oid);
   v_def := replace(v_def, v_old1, v_new1);
   v_def := replace(v_def, v_old2, v_new2);
   v_def := replace(v_def, v_old3, v_new3);
   EXECUTE v_def;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  ASSERT position(v_old1 IN v_src) = 0, '1423: cashier_return_sale still truncates the target to whole units';
-  ASSERT position(v_old3 IN v_src) = 0, '1423: cashier_return_sale still casts the restore to int';
+  IF (position(v_old1 IN v_src) = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: cashier_return_sale still truncates the target to whole units';
+  END IF;
+  IF (position(v_old3 IN v_src) = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: cashier_return_sale still casts the restore to int';
+  END IF;
   IF (length(v_src) - length(replace(v_src, v_new3, ''))) <> length(v_new3) THEN
     RAISE EXCEPTION '1423: cashier_return_sale did not take the numeric restore exactly once (%)',
       (length(v_src) - length(replace(v_src, v_new3, ''))) / length(v_new3);
@@ -369,7 +427,9 @@ DECLARE
   v_old text := $o$p.stock_quantity + v_mirror::int$o$;
   v_new text := $o$p.stock_quantity + round(v_mirror, 3)$o$;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1423: cashier_return_undo is missing';
+  IF (v_oid IS NOT NULL) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: cashier_return_undo is missing';
+  END IF;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF position(v_old IN v_src) = 0 THEN
     RAISE NOTICE '1423: cashier_return_undo already keeps the fraction, skipped';
@@ -385,7 +445,9 @@ BEGIN
   v_def := replace(v_def, v_old, v_new);
   EXECUTE v_def;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  ASSERT position(v_old IN v_src) = 0, '1423: cashier_return_undo still casts the mirror to int';
+  IF (position(v_old IN v_src) = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: cashier_return_undo still casts the mirror to int';
+  END IF;
   IF (length(v_src) - length(replace(v_src, v_new, ''))) <> length(v_new) THEN
     RAISE EXCEPTION '1423: cashier_return_undo did not take the fraction exactly once (%)',
       (length(v_src) - length(replace(v_src, v_new, ''))) / length(v_new);
@@ -402,7 +464,9 @@ DECLARE
   v_old text := $o$v_stock integer := COALESCE(NULLIF(p_payload->>'stock_quantity','')::integer, 0);$o$;
   v_new text := $o$v_stock numeric := COALESCE(NULLIF(p_payload->>'stock_quantity','')::numeric, 0);$o$;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1423: cashier_add_product is missing';
+  IF (v_oid IS NOT NULL) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: cashier_add_product is missing';
+  END IF;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF position(v_old IN v_src) = 0 THEN
     RAISE NOTICE '1423: cashier_add_product already reads a numeric stock, skipped';
@@ -418,7 +482,9 @@ BEGIN
   v_def := replace(v_def, v_old, v_new);
   EXECUTE v_def;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  ASSERT position(v_old IN v_src) = 0, '1423: cashier_add_product still reads an integer stock';
+  IF (position(v_old IN v_src) = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: cashier_add_product still reads an integer stock';
+  END IF;
   IF (length(v_src) - length(replace(v_src, v_new, ''))) <> length(v_new) THEN
     RAISE EXCEPTION '1423: cashier_add_product did not take the numeric stock exactly once (%)',
       (length(v_src) - length(replace(v_src, v_new, ''))) / length(v_new);
@@ -442,7 +508,9 @@ DECLARE
   v_old2 text := $o$    v_qty := COALESCE((v_item->>'qty')::int, 0);$o$;
   v_new2 text := $o$    v_qty := COALESCE((v_item->>'qty')::numeric, 0);$o$;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1423: pos_create_sale is missing';
+  IF (v_oid IS NOT NULL) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: pos_create_sale is missing';
+  END IF;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF position(v_old1 IN v_src) = 0 THEN
     RAISE NOTICE '1423: pos_create_sale already reads a numeric quantity, skipped';
@@ -451,15 +519,23 @@ BEGIN
   IF md5(v_src) <> '59b184dcae52a38144801c6cccab41ad' OR length(v_src) <> 16205 THEN
     RAISE EXCEPTION '1423: pos_create_sale is % / %, not the 1000+1355+1366 body this file was written against (59b184dcae52a38144801c6cccab41ad / 16205) - re-pin before rewriting', md5(v_src), length(v_src);
   END IF;
-  ASSERT (length(v_src) - length(replace(v_src, v_old1, ''))) = length(v_old1), '1423: pos_create_sale anchor 1 is not present exactly once';
-  ASSERT position(v_old2 IN v_src) > 0, '1423: pos_create_sale anchor 2 is not present';
+  IF ((length(v_src) - length(replace(v_src, v_old1, ''))) = length(v_old1)) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: pos_create_sale anchor 1 is not present exactly once';
+  END IF;
+  IF (position(v_old2 IN v_src) > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: pos_create_sale anchor 2 is not present';
+  END IF;
   v_def := pg_get_functiondef(v_oid);
   v_def := replace(v_def, v_old1, v_new1);
   v_def := replace(v_def, v_old2, v_new2);
   EXECUTE v_def;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  ASSERT position(v_old1 IN v_src) = 0, '1423: pos_create_sale still declares an integer quantity';
-  ASSERT position(v_old2 IN v_src) = 0, '1423: pos_create_sale still reads the line quantity as int';
+  IF (position(v_old1 IN v_src) = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: pos_create_sale still declares an integer quantity';
+  END IF;
+  IF (position(v_old2 IN v_src) = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: pos_create_sale still reads the line quantity as int';
+  END IF;
 END
 $pos_create_sale$;
 
@@ -491,10 +567,20 @@ DECLARE
   v_new1 text := $o$SET stock_quantity = GREATEST(0, stock_quantity - round(v_qty, 3)), updated_at = now()$o$;
   v_old2 text := $o$UPDATE public.products SET stock_quantity = v_qty::int, updated_at = now()$o$;
   v_new2 text := $o$UPDATE public.products SET stock_quantity = round(v_qty, 3), updated_at = now()$o$;
+  -- The third text, and the one no cast points at: the shelf this body clamps against is held in
+  -- an integer variable, so a numeric shelf assigned into it ROUNDS before LEAST sees it, and the
+  -- applied amount written to pos_stock_moves and stamped as stock_applied is a clamp of the
+  -- rounded shelf. The anchor carries no indentation on purpose - 1363 composes this body through
+  -- EXECUTE, so its whitespace is not the file's.
+  v_old3 text := $o$v_prev_stock integer$o$;
+  v_new3 text := $o$v_prev_stock numeric$o$;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1423: cashier_sync_push is missing';
+  IF v_oid IS NULL THEN
+    RAISE EXCEPTION '1423: cashier_sync_push is missing';
+  END IF;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  IF position(v_old1 IN v_src) = 0 AND position(v_old2 IN v_src) = 0 THEN
+  IF position(v_old1 IN v_src) = 0 AND position(v_old2 IN v_src) = 0
+     AND position(v_old3 IN v_src) = 0 THEN
     RAISE NOTICE '1423: cashier_sync_push already keeps the fraction, skipped';
     RETURN;
   END IF;
@@ -504,19 +590,34 @@ BEGIN
   IF position(v_old2 IN v_src) = 0 THEN
     RAISE EXCEPTION '1423: cashier_sync_push does not carry the count-adjustment write this file rewrites. Nothing has been changed';
   END IF;
+  IF position(v_old3 IN v_src) = 0 THEN
+    RAISE EXCEPTION '1423: cashier_sync_push does not declare an integer previous-stock variable, so the shelf it clamps against is already fractional and this file is not looking at the body it was written for. Nothing has been changed';
+  END IF;
   IF (length(v_src) - length(replace(v_src, v_old1, ''))) <> length(v_old1) THEN
     RAISE EXCEPTION '1423: cashier_sync_push carries the sale decrement more than once';
   END IF;
   IF (length(v_src) - length(replace(v_src, v_old2, ''))) <> length(v_old2) THEN
     RAISE EXCEPTION '1423: cashier_sync_push carries the count-adjustment write more than once';
   END IF;
+  IF (length(v_src) - length(replace(v_src, v_old3, ''))) <> length(v_old3) THEN
+    RAISE EXCEPTION '1423: cashier_sync_push declares the previous-stock variable more than once (%)',
+      (length(v_src) - length(replace(v_src, v_old3, ''))) / length(v_old3);
+  END IF;
   v_def := pg_get_functiondef(v_oid);
   v_def := replace(v_def, v_old1, v_new1);
   v_def := replace(v_def, v_old2, v_new2);
+  v_def := replace(v_def, v_old3, v_new3);
   EXECUTE v_def;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  ASSERT position(v_old1 IN v_src) = 0, '1423: cashier_sync_push still truncates the sale decrement';
-  ASSERT position(v_old2 IN v_src) = 0, '1423: cashier_sync_push still truncates the count adjustment';
+  IF position(v_old1 IN v_src) <> 0 THEN
+    RAISE EXCEPTION '1423: cashier_sync_push still truncates the sale decrement';
+  END IF;
+  IF position(v_old2 IN v_src) <> 0 THEN
+    RAISE EXCEPTION '1423: cashier_sync_push still truncates the count adjustment';
+  END IF;
+  IF position(v_old3 IN v_src) <> 0 THEN
+    RAISE EXCEPTION '1423: cashier_sync_push still clamps against an integer shelf';
+  END IF;
   IF (length(v_src) - length(replace(v_src, v_new1, ''))) <> length(v_new1) THEN
     RAISE EXCEPTION '1423: cashier_sync_push did not take the sale decrement exactly once (%)',
       (length(v_src) - length(replace(v_src, v_new1, ''))) / length(v_new1);
@@ -524,6 +625,10 @@ BEGIN
   IF (length(v_src) - length(replace(v_src, v_new2, ''))) <> length(v_new2) THEN
     RAISE EXCEPTION '1423: cashier_sync_push did not take the count adjustment exactly once (%)',
       (length(v_src) - length(replace(v_src, v_new2, ''))) / length(v_new2);
+  END IF;
+  IF (length(v_src) - length(replace(v_src, v_new3, ''))) <> length(v_new3) THEN
+    RAISE EXCEPTION '1423: cashier_sync_push did not take the numeric previous-stock declaration exactly once (%)',
+      (length(v_src) - length(replace(v_src, v_new3, ''))) / length(v_new3);
   END IF;
 END
 $cashier_sync_push$;
@@ -537,7 +642,9 @@ DECLARE
   v_old text := $o$(v_line->>'qty')::numeric)::int$o$;
   v_new text := $o$(v_line->>'qty')::numeric)$o$;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1423: _pos_void_core is missing';
+  IF (v_oid IS NOT NULL) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: _pos_void_core is missing';
+  END IF;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF position(v_old IN v_src) = 0 THEN
     RAISE NOTICE '1423: _pos_void_core already keeps the fraction, skipped';
@@ -550,7 +657,9 @@ BEGIN
   v_def := replace(v_def, v_old, v_new);
   EXECUTE v_def;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  ASSERT position(v_old IN v_src) = 0, '1423: _pos_void_core still casts the restore to int';
+  IF (position(v_old IN v_src) = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: _pos_void_core still casts the restore to int';
+  END IF;
 END
 $pos_void_core$;
 
@@ -567,7 +676,9 @@ DECLARE
   v_old2 text := $o$AND stock_quantity >= (v_op ->> 'qty')::int$o$;
   v_new2 text := $o$AND stock_quantity >= round((v_op ->> 'qty')::numeric, 3)$o$;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1423: staff_create_walk_in_sale is missing';
+  IF (v_oid IS NOT NULL) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: staff_create_walk_in_sale is missing';
+  END IF;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF position(v_old1 IN v_src) = 0 THEN
     RAISE NOTICE '1423: staff_create_walk_in_sale already keeps the fraction, skipped';
@@ -587,8 +698,12 @@ BEGIN
   v_def := replace(v_def, v_old2, v_new2);
   EXECUTE v_def;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  ASSERT position(v_old1 IN v_src) = 0, '1423: staff_create_walk_in_sale still truncates the decrement';
-  ASSERT position(v_old2 IN v_src) = 0, '1423: staff_create_walk_in_sale still truncates the guard';
+  IF (position(v_old1 IN v_src) = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: staff_create_walk_in_sale still truncates the decrement';
+  END IF;
+  IF (position(v_old2 IN v_src) = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1423: staff_create_walk_in_sale still truncates the guard';
+  END IF;
 END
 $staff_create_walk_in_sale$;
 
@@ -835,6 +950,8 @@ DECLARE
     'AND stock_quantity >= (v_op ->> ''qty'')::int',
     'round(v_qty)::int',
     'v_stock integer :=',
+    'v_stock integer;',
+    'v_prev_stock integer',
     'v_qty int;',
     '(v_res->>''stock_quantity'')::int'
   ];
@@ -856,8 +973,11 @@ BEGIN
   END IF;
 
   -- And the column itself, so a later re-emit of 000_baseline cannot quietly take it back.
+  -- IS DISTINCT FROM, not <>: with the column dropped the subquery is NULL, NULL <> 'numeric' is
+  -- NULL, and the IF would not fire - a guard that passes on the one case it exists for.
   IF (SELECT data_type FROM information_schema.columns
-       WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'stock_quantity') <> 'numeric' THEN
+       WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'stock_quantity')
+     IS DISTINCT FROM 'numeric' THEN
     RAISE EXCEPTION '1423: products.stock_quantity is not numeric at the end of this file';
   END IF;
 END

@@ -510,28 +510,29 @@ void main() {
     );
   });
 
-  testWidgets('share prompt body can scroll clear of the fixed completion CTA', (
-    tester,
-  ) async {
-    await _case(
-      tester,
-      'captain_delivery_320x568_ar_2x_share_clearance',
-      size: const Size(320, 568),
-      scale: 2.0,
-      status: 'inTrip',
-      assertContactLabels: false,
-      assertCompletionVisible: true,
-    );
-    final l10n = AppLocalizations.of(
-      tester.element(find.byType(DriverDeliveryDetailPage)),
-    );
-    await tester.ensureVisible(find.text(l10n.captainPhoneShareBody));
-    await tester.pumpAndSettle();
-    final body = _label(tester, l10n.captainPhoneShareBody);
-    final completion = _label(tester, l10n.completeDelivery);
-    expect(body.found, isTrue);
-    expect(body.rect!.bottom, lessThan(completion.rect!.top));
-  });
+  testWidgets(
+    'share prompt body can scroll clear of the fixed completion CTA',
+    (tester) async {
+      await _case(
+        tester,
+        'captain_delivery_320x568_ar_2x_share_clearance',
+        size: const Size(320, 568),
+        scale: 2.0,
+        status: 'inTrip',
+        assertContactLabels: false,
+        assertCompletionVisible: true,
+      );
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(DriverDeliveryDetailPage)),
+      );
+      await tester.ensureVisible(find.text(l10n.captainPhoneShareBody));
+      await tester.pumpAndSettle();
+      final body = _label(tester, l10n.captainPhoneShareBody);
+      final completion = _label(tester, l10n.completeDelivery);
+      expect(body.found, isTrue);
+      expect(body.rect!.bottom, lessThan(completion.rect!.top));
+    },
+  );
 
   testWidgets('inTrip status is shown in Arabic', (tester) async {
     await _case(

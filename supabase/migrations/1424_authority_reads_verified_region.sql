@@ -103,6 +103,12 @@
 -- calls sit in the region-scope predicate beside _region_in_scope) with 1022's
 -- gate line patched to _is_owner_uid. A pin measured from the last CREATE alone
 -- is not a pin of the installed body where a later file patches in place.
+-- The same shape bit submit_appeal next: its definition sits in the baseline
+-- (search_path public) and 550 later ALTERs its search_path to public, pg_temp,
+-- so a pin measured from the definition alone missed the proconfig half of the
+-- composite (actual f6081a37, pinned 35d7626f). Re-pinned from the chain after
+-- reading that body too: the discovery call assigns the appeal's region and
+-- duty admin, which is the authority routing this file repoints.
 -- `admin_lookup_wallet_holder` and `wallet_adjust` are NOT sites in the chain - no
 -- definition of either at or below 1423 calls the discovery helper, so there is
 -- nothing here to repoint. They have been removed from the target list rather than
@@ -181,7 +187,7 @@ DECLARE
     'fe9d211fe6658787d1f74ba3ffd896f4',
     '2f332e1cfbc1460c3e324ba64b210562',
     '18675d71cf52412434e8c510c857e745',
-    '35d7626f6f2086e63c761cb2e9a7fbde',
+    'f6081a37c3f1f5a0378854e6b9ed1f45',
     '72dfc425381826b7ccc22d205ef37a24',
     '86e3ee0d5b4ff2fec7ec2089da09f070'
   ];

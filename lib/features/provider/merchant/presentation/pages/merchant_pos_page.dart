@@ -547,6 +547,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
             _allProducts = allProducts;
             final products = filterProductsForPos(sellable, _searchQuery);
             final subtotal = _previewSubtotal(sellable);
+            final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
             final narrow = MediaQuery.sizeOf(context).width < 640;
             final productsPane = Column(
               children: [
@@ -612,10 +613,10 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
                       : GridView.builder(
                           padding: const EdgeInsets.all(16),
                           gridDelegate:
-                              const SliverGridDelegateWithMaxCrossAxisExtent(
-                                maxCrossAxisExtent: 180,
-                                // Fixed tile height: image/monogram area above a
-                                // 2-line name, price and stock rows.
+                              SliverGridDelegateWithMaxCrossAxisExtent(
+                                maxCrossAxisExtent: largeText
+                                    ? MediaQuery.sizeOf(context).width
+                                    : 180,
                                 mainAxisExtent: 210,
                                 mainAxisSpacing: 12,
                                 crossAxisSpacing: 12,
@@ -791,17 +792,23 @@ class _ProductCard extends StatelessWidget {
                   children: [
                     Text(
                       name,
-                      maxLines: 2,
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      '${price.toStringAsFixed(2)} ${l10n.currencySymbol}',
-                      style: AppTextStyles.price.copyWith(
-                        color: AppColors.brandPurple,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        '${price.toStringAsFixed(2)} ${l10n.currencySymbol}',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: AppTextStyles.price.copyWith(
+                          color: AppColors.brandPurple,
+                        ),
                       ),
                     ),
                     Text(
@@ -1099,10 +1106,16 @@ class _CartPanel extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    '${payable.toStringAsFixed(2)} ${l10n.currencySymbol}',
-                    style: AppTextStyles.titleLarge.copyWith(
-                      fontWeight: FontWeight.w800,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      '${payable.toStringAsFixed(2)} ${l10n.currencySymbol}',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: AppTextStyles.titleLarge.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                 ),

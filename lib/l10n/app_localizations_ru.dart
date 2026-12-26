@@ -590,7 +590,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get orderTracking => 'Отслеживание заказов';
 
   @override
-  String get orderHistory => 'История ордена';
+  String get orderHistory => 'История заказов';
 
   @override
   String get myOrders => 'Мои заказы';
@@ -626,7 +626,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get minutes => 'мин.';
 
   @override
-  String get orderStatus => 'Статус ордена';
+  String get orderStatus => 'Статус заказа';
 
   @override
   String get deliveryStatus => 'Статус доставки';
@@ -647,14 +647,14 @@ class AppLocalizationsRu extends AppLocalizations {
       'Не смог найти этот адрес. Пожалуйста, введите более конкретный адрес.';
 
   @override
-  String get loginRequired => 'Зарегистрируйтесь сначала';
+  String get loginRequired => 'Сначала войдите';
 
   @override
   String get thisDevice => 'Это устройство';
 
   @override
   String get accountDeletionInfo =>
-      'Вы были подписаны. Если удаление учетной записи не удается, свяжитесь с нами по адресу delwaqty.app@gmail.com';
+      'Вы вышли из аккаунта. Если удаление аккаунта не удалось, напишите нам на delwaqty.app@gmail.com';
 
   @override
   String get emptyCart => 'Ваша тележка пуста';
@@ -673,7 +673,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get proceedToCheckout => 'Приступайте к проверке';
 
   @override
-  String get noOrders => 'Никаких заказов пока нет';
+  String get noOrders => 'Заказов пока нет';
 
   @override
   String get noOrdersMessage => 'История ваших заказов появится здесь.';
@@ -789,7 +789,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get orderSuccessMessage =>
-      'Ваш заказ был успешно выполнен. Вы можете отслеживать его в режиме реального времени.';
+      'Ваш заказ успешно оформлен. Вы можете отслеживать его в реальном времени.';
 
   @override
   String get backToHome => 'Вернуться домой';
@@ -1292,7 +1292,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get settingsFailed => 'Не удалось сохранить настройки';
 
   @override
-  String get account => 'Счет';
+  String get account => 'Аккаунт';
 
   @override
   String get privacySecurity => 'Конфиденциальность и безопасность';
@@ -1418,7 +1418,7 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get myReservations => 'Мои оговорки';
+  String get myReservations => 'Мои бронирования';
 
   @override
   String get noReservations => 'Оговорок пока нет';
@@ -1937,7 +1937,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get perGuest => 'в гостях';
 
   @override
-  String get myFavorites => 'Мои любимые';
+  String get myFavorites => 'Избранное';
 
   @override
   String get favoriteMerchants => 'Продавцы';
@@ -1953,7 +1953,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get noFavoritesMessage =>
-      'Нажмите значок сердца на любом торговце или продукте, чтобы сохранить его здесь.';
+      'Нажмите на значок сердца у любого магазина или товара, чтобы сохранить его здесь.';
 
   @override
   String get noFavoriteProvidersMessage =>
@@ -1974,7 +1974,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get removedFromFavorites => 'Удалены из фаворитов';
 
   @override
-  String get favoritesTab => 'Любимые';
+  String get favoritesTab => 'Избранное';
 
   @override
   String get noGalleryImages => 'Изображений галереи пока нет.';
@@ -2496,7 +2496,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get verificationPending => 'В ожидании';
 
   @override
-  String get rejected => 'отклонено';
+  String get rejected => 'Отклонено';
 
   @override
   String get deliveryHub => 'Концентратор доставки';
@@ -2550,7 +2550,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get workAddress => 'Рабочий адрес';
 
   @override
-  String get favoritePlaces => 'Любимые места';
+  String get favoritePlaces => 'Избранные места';
 
   @override
   String get searchDestination => 'Куда?';
@@ -2598,7 +2598,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get support => 'Поддержка';
 
   @override
-  String get favoriteDrivers => 'Любимые водители';
+  String get favoriteDrivers => 'Избранные водители';
 
   @override
   String daysAgo(Object count) {
@@ -3910,35 +3910,35 @@ class AppLocalizationsRu extends AppLocalizations {
   String get servicesSection => 'Услуги';
 
   @override
-  String get servicesDirectorySubtitle => 'Services that make your day easier';
+  String get servicesDirectorySubtitle => 'Услуги, которые упрощают ваш день';
 
   @override
-  String get servicesDirectorySearchHint => 'Search for a service...';
+  String get servicesDirectorySearchHint => 'Найдите услугу...';
 
   @override
-  String get servicesOpenNow => 'Open now';
+  String get servicesOpenNow => 'Открыто сейчас';
 
   @override
-  String get servicesClosedNow => 'Closed';
+  String get servicesClosedNow => 'Закрыто';
 
   @override
-  String get servicesDirections => 'Directions';
+  String get servicesDirections => 'Маршрут';
 
   @override
-  String get servicesCall => 'Call';
+  String get servicesCall => 'Позвонить';
 
   @override
   String servicesCallWithNumber(String number) {
-    return 'Call · $number';
+    return 'Позвонить · $number';
   }
 
   @override
   String get servicesPharmacyPhoneNote =>
-      'Prices and ordering are with the pharmacy by phone';
+      'Цены и заказ обсуждаются с аптекой по телефону';
 
   @override
   String get servicesMapNote =>
-      'The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.';
+      'Карта есть только на карточке аптеки. Всё остальное — метка и адрес, так легче слабому телефону.';
 
   @override
   String get allServices => 'Все услуги';
@@ -5004,10 +5004,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Ваш аккаунт находится на рассмотрении администрации, пожалуйста, подождите.';
 
   @override
-  String get verificationApproved => 'Утвержденный';
+  String get verificationApproved => 'Одобрено';
 
   @override
-  String get verificationRejected => 'отклонено';
+  String get verificationRejected => 'Отклонено';
 
   @override
   String get adminVerifications => 'Проверки';
@@ -6697,7 +6697,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Произошла ошибка. Пожалуйста, попробуйте еще раз.';
 
   @override
-  String get reservations => 'Оговорки';
+  String get reservations => 'Бронирования';
 
   @override
   String get reset => 'Сброс';
@@ -8071,7 +8071,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get serviceBookingsTitle => 'Бронирование услуг';
 
   @override
-  String get tableReservationsTitle => 'Табличные оговорки';
+  String get tableReservationsTitle => 'Бронирование столиков';
 
   @override
   String get markSeated => 'Марк пришвартован';
@@ -9906,7 +9906,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String checkoutOrdersPartialFailure(int count) {
-    return 'Заказы из магазинов $count прошли, но остальные попали в проблему. Помещенные в Моих Орденах.';
+    return 'Заказы из $count магазинов прошли, но остальные не получились. Оформленные — в «Мои заказы».';
   }
 
   @override
@@ -14358,7 +14358,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String mpOrderLabel(Object order) {
-    return 'Орден $order';
+    return 'Заказ $order';
   }
 
   @override

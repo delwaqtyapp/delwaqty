@@ -627,3 +627,11 @@
 # stronger check, and this line states the dependency where the other dependencies are stated, so
 # the next reader does not have to read the pin to find it.
 1262 requires 907
+
+# 1423 widens products.stock_quantity to numeric(12,3) and rewrites, behind md5/length
+# pins, the bodies 1239-1252 installed and 1311, 1363 and 1366 re-emitted. 1242-1252,
+# 1311, 1363 and 1366 are held out of the returns-gap startup set, so without this line
+# that job applied 1423 against the gap and its first pin refused the pre-1243
+# products_stock_accounting body (699762da / 4875 against the pinned 51d579c5 / 7485).
+# The line was declared in 1423's header and never written here; this is it.
+1423 requires 1239 1240 1241 1242 1243 1244 1245 1247 1248 1249 1252 1311 1363 1366

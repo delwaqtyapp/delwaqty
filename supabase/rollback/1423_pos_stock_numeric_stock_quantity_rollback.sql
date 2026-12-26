@@ -595,3 +595,17 @@ END
 $col_back$;
 
 COMMENT ON COLUMN public.products.stock_quantity IS NULL;
+
+-- The record, so the registry is not the only place that says this fix is gone: the
+-- registry row stays after a rollback. Guarded for a database that predates the table,
+-- and an upsert because this file is written to survive a second run.
+DO $record$
+BEGIN
+  IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN
+    INSERT INTO supabase_migrations.rollback_records (version, reason)
+    VALUES ('1423', 'products.stock_quantity back to integer and every stock writer back with it')
+    ON CONFLICT (version) DO UPDATE
+      SET rolled_back_at = now(), reason = excluded.reason, operator = current_user;
+  END IF;
+END
+$record$;

@@ -434,6 +434,15 @@ jobs:
               # which is what this job reported on 2026-12-21, and the declaration was the fix.
               1408_fulfillment_change_cannot_strand_a_basket.sql)
                 echo "case when to_regprocedure('public._fulfillment_open_baskets(uuid)') is not null and position('FULFILLMENT_CHANGE_BLOCKED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_save_merchant_delivery_policy(uuid,text,numeric,numeric,integer,text,text[])')), '')) > 0 and position('_fulfillment_open_baskets' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_save_merchant_delivery_policy(uuid,text,numeric,numeric,integer,text,text[])')), '')) > 0 and position('FULFILLMENT_CHANGE_BLOCKED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_set_merchant_fulfillment_type(uuid,text,text)')), '')) > 0 and not exists (select 1 from pg_proc p where p.oid = to_regprocedure('public._fulfillment_open_baskets(uuid)') and has_function_privilege('authenticated', p.oid, 'EXECUTE')) then 'both admin doors refuse a fulfillment change that would strand a basket, and the helper is internal' end" ;;
+              # 1423's claim is that products.stock_quantity carries a fraction at the
+              # column's own scale and the stock doors take numeric, so it is certified
+              # by the column type together with adjust_stock's signature set: if either
+              # half is missing, the file ran and a weighted shelf still rounds to whole
+              # units. 1423 is held because it requires the held stock files
+              # (DEPENDENCIES.txt); without that edge the startup set applied it against
+              # the gap and its first pin refused the pre-1243 body.
+              1423_pos_stock_numeric_stock_quantity.sql)
+                echo "case when exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'products' and column_name = 'stock_quantity' and data_type = 'numeric' and numeric_precision = 12 and numeric_scale = 3) and to_regprocedure('public.adjust_stock(uuid,numeric,integer)') is not null and to_regprocedure('public.adjust_stock(uuid,integer,integer)') is null then 'products.stock_quantity is numeric(12,3) and adjust_stock takes numeric' end" ;;
               *)
                 echo "" ;;
             esac

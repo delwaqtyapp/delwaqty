@@ -233,8 +233,8 @@ BEGIN
   EXECUTE v_def;
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   ASSERT position(v_old IN v_src) = 0, '1423: products_stock_accounting still rounds to int';
-  IF (length(v_src) - length(replace(v_src, v_new, ''))) <> length(v_new) THEN
-    RAISE EXCEPTION '1423: products_stock_accounting did not take the fraction exactly once (%)',
+  IF (length(v_src) - length(replace(v_src, v_new, ''))) <> 3 * length(v_new) THEN
+    RAISE EXCEPTION '1423: products_stock_accounting did not take the fraction exactly three times (%)',
       (length(v_src) - length(replace(v_src, v_new, ''))) / length(v_new);
   END IF;
 END
@@ -342,7 +342,7 @@ BEGIN
   IF md5(v_src) <> 'f30367303e8454e651f93987ac44dca6' OR length(v_src) <> 18297 THEN
     RAISE EXCEPTION '1423: cashier_return_sale is % / %, not the 1247 body this file was written against (f30367303e8454e651f93987ac44dca6 / 18297) - re-pin before rewriting', md5(v_src), length(v_src);
   END IF;
-  ASSERT position(v_old1 IN v_src) = 1 * length(v_old1), '1423: cashier_return_sale anchor 1 is not present exactly once';
+  ASSERT (length(v_src) - length(replace(v_src, v_old1, ''))) = length(v_old1), '1423: cashier_return_sale anchor 1 is not present exactly once';
   ASSERT position(v_old2 IN v_src) > 0, '1423: cashier_return_sale anchor 2 (the truncation comment) is not present';
   ASSERT position(v_old3 IN v_src) > 0, '1423: cashier_return_sale anchor 3 (the restore cast) is not present';
   v_def := pg_get_functiondef(v_oid);
@@ -449,7 +449,7 @@ BEGIN
   IF md5(v_src) <> 'd4bd3e12a688b55a440a47eca1c7f9ed' OR length(v_src) <> 14953 THEN
     RAISE EXCEPTION '1423: pos_create_sale is % / %, not the 1000 body this file was written against (d4bd3e12a688b55a440a47eca1c7f9ed / 14953) - re-pin before rewriting', md5(v_src), length(v_src);
   END IF;
-  ASSERT position(v_old1 IN v_src) = length(v_old1), '1423: pos_create_sale anchor 1 is not present exactly once';
+  ASSERT (length(v_src) - length(replace(v_src, v_old1, ''))) = length(v_old1), '1423: pos_create_sale anchor 1 is not present exactly once';
   ASSERT position(v_old2 IN v_src) > 0, '1423: pos_create_sale anchor 2 is not present';
   v_def := pg_get_functiondef(v_oid);
   v_def := replace(v_def, v_old1, v_new1);

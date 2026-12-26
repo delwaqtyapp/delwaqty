@@ -392,3 +392,13 @@
 971_user_region_write_path.sql | surgery | admin_review_payout | 1
 971_user_region_write_path.sql | surgery | admin_set_grace | 1
 971_user_region_write_path.sql | surgery | set_my_region | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | _pos_stock_write_totals | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | _pos_void_core | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | cashier_add_product | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | cashier_return_sale | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | cashier_return_undo | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | cashier_stock_reconcile_resolve | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | cashier_sync_push | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | pos_create_sale | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | products_stock_accounting | 1
+1423_pos_stock_numeric_stock_quantity.sql | surgery | staff_create_walk_in_sale | 1

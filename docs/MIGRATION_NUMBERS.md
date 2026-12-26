@@ -231,7 +231,7 @@ never runs there. 1416, 1417, 1418, 1420, 1423, 1424, 1426, 1427, 1428, 1429 and
 ## Parity, second half
 
 **202** numbers at or above 1002 exist only on pushed refs and never on master. **11** of them are above
-production's high-water of 1406 - 1416, 1417, 1418, 1420, 1423, 1424 and 1425 - and the remaining **191** are at or below it, which is the consequence
+production's high-water of 1406 - 1416, 1417, 1418, 1420, 1423, 1424, 1426, 1427, 1428, 1429 and 1430 - and the remaining **191** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never

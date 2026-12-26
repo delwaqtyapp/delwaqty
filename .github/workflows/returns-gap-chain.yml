@@ -516,19 +516,16 @@ jobs:
           # can never equal it and the job fails with two identical-looking values - the same unit
           # mismatch the length() note above is about, one line further down.
           # Source of each number, read from the file that installs it:
-          #   cashier_return_sale         1247 (final body)     f3036730 / 18297  - 1001 installed b17ac9a0 /
-          #                                                                       17878; 1242 composes the body with
-          #                                                                       the kind and ledger markers and 1247
-          #                                                                       emits the same bytes, so the final
-          #                                                                       body is f3036730, not 1001's
-          #   cashier_return_undo         1247 (final body)      a9239208 / 8447   - 1001 installed 4d062d63 /
-          #                                                                       8129; 1242 puts the kind and
-          #                                                                       ledger markers around the UPDATE
-          #                                                                       and 1247 emits the same bytes
+          #   cashier_return_sale         1423 (final body)     37b9bacb / 18188  - 1247 emitted f3036730 /
+          #                                                                       18297; 1423 rewrites its three
+          #                                                                       truncations to three decimals
+          #   cashier_return_undo         1423 (final body)      c63584f3 / 8452   - 1247 emitted a9239208 /
+          #                                                                       8447; 1423 rounds the mirror to
+          #                                                                       three decimals instead of int
           #   _pos_return_commission      985 (postcheck)        b3ca700f / 3499   - not 984's 0a7a2fc5
           #   _pos_block_void_returned    999 (post-check :488)  55c3d194 / 582
-          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'f3036730/18297'
-          check 'public.cashier_return_undo(uuid,uuid,uuid)' 'a9239208/8447'
+          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' '37b9bacb/18188'
+          check 'public.cashier_return_undo(uuid,uuid,uuid)' 'c63584f3/8452'
           check 'public._pos_return_commission(uuid,numeric,numeric,numeric)' 'b3ca700f/3499'
           check 'public._pos_block_void_returned()' '55c3d194/582'
 

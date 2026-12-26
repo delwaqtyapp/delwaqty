@@ -556,9 +556,13 @@ own files?" - read it there rather than here, because this paragraph is a copy.
 On such a pull request the job `Merge gate self-test` runs, in order: the self-test cases (seconds), the
 dispatch guard, the publication test, the protection-read test, and then **the mutant sweep**, which
 removes one rule at a time and requires the cases that depend on it to go red. The mutant sweep took
-**1h 10m 43s** at run 51421201099 on 26 Dec 2026. That is the price of the substantive proof, and it is
+**1h 10m 43s** at run 51421201099 on 23 Dec 2026. That is the price of the substantive proof, and it is
 deliberate: each rule in the gate has a case that goes red without it, and a rule whose case has never
 been red is a rule nobody has tested.
+
+The same run measures the premise of this whole section, so it can be checked rather than believed: the
+step `The cases, fifty times` took 1h 4m 31s, the mutant sweep 1h 10m 43s, and the job 2h 16m 46s. Two
+hours fifteen of a two-hour-sixteen job are exactly the two steps this change moves and keeps.
 
 **The fifty-repeat race pass is not in that path any more.** It ran on every gate-touching pull request
 and on every push to master until 26 Dec 2026, adding fifty full suites on top of the sweep, and it

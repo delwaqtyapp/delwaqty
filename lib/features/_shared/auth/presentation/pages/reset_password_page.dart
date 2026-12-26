@@ -143,9 +143,12 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
                   textInputAction: TextInputAction.done,
                   autofillHints: const [AutofillHints.newPassword],
                   onSubmitted: (_) => _save(),
-                  validator: (v) => v != _passwordController.text
-                      ? l10n.passwordsDoNotMatch
-                      : null,
+                  validator: (v) {
+                    if ((v ?? '').isEmpty) return l10n.fieldRequired;
+                    return v != _passwordController.text
+                        ? l10n.passwordsDoNotMatch
+                        : null;
+                  },
                 ),
                 const SizedBox(height: 20),
                 AuthGradientButton(

@@ -14619,4 +14619,30 @@ class AppLocalizationsPl extends AppLocalizations {
   String unitApproxGrams(int count) {
     return '≈ $count g';
   }
+
+  @override
+  String get ramadanModeTitle => 'Tryb Ramadanu';
+
+  @override
+  String get ramadanModeDesc =>
+      'Włącz go i ustaw daty Ramadanu oraz godziny iftaru i suhooru. Gdy jest wyłączony, nic na platformie się nie zmienia.';
+
+  @override
+  String get ramadanStartDate => 'Pierwszy dzień Ramadanu';
+
+  @override
+  String get ramadanEndDate => 'Ostatni dzień Ramadanu';
+
+  @override
+  String get ramadanIftarTime => 'Godzina iftaru';
+
+  @override
+  String get ramadanSuhoorTime => 'Godzina suhooru';
+
+  @override
+  String get ramadanNotSet => 'Jeszcze nie ustawiono';
+
+  @override
+  String get ramadanEndBeforeStart =>
+      'Ostatni dzień musi przypadać na pierwszy dzień lub po nim';
 }

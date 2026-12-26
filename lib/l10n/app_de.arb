@@ -6426,5 +6426,13 @@
         "type": "int"
       }
     }
-  }
+  },
+  "ramadanModeTitle": "Ramadan-Modus",
+  "ramadanModeDesc": "Einschalten und die Ramadan-Daten sowie Iftar- und Suhoor-Zeiten festlegen. Solange er aus ist, ändert sich nichts auf der Plattform.",
+  "ramadanStartDate": "Erster Ramadan-Tag",
+  "ramadanEndDate": "Letzter Ramadan-Tag",
+  "ramadanIftarTime": "Iftar-Zeit",
+  "ramadanSuhoorTime": "Suhoor-Zeit",
+  "ramadanNotSet": "Noch nicht festgelegt",
+  "ramadanEndBeforeStart": "Der letzte Tag muss am oder nach dem ersten Tag liegen"
 }

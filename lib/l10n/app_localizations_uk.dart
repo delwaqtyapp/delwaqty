@@ -14593,4 +14593,30 @@ class AppLocalizationsUk extends AppLocalizations {
   String unitApproxGrams(int count) {
     return '≈ $count г';
   }
+
+  @override
+  String get ramadanModeTitle => 'Режим Рамадану';
+
+  @override
+  String get ramadanModeDesc =>
+      'Увімкніть його та задайте дати Рамадану й час іфтару та сухуру. Поки він вимкнений, на платформі нічого не змінюється.';
+
+  @override
+  String get ramadanStartDate => 'Перший день Рамадану';
+
+  @override
+  String get ramadanEndDate => 'Останній день Рамадану';
+
+  @override
+  String get ramadanIftarTime => 'Час іфтару';
+
+  @override
+  String get ramadanSuhoorTime => 'Час сухуру';
+
+  @override
+  String get ramadanNotSet => 'Ще не задано';
+
+  @override
+  String get ramadanEndBeforeStart =>
+      'Останній день має бути не раніше першого';
 }

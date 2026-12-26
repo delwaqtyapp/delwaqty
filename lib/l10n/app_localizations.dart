@@ -26493,6 +26493,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'≈ {count} g'**
   String unitApproxGrams(int count);
+
+  /// No description provided for @ramadanModeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Ramadan Mode'**
+  String get ramadanModeTitle;
+
+  /// No description provided for @ramadanModeDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn it on and set the Ramadan dates and the iftar and suhoor times. While it is off, nothing on the platform changes.'**
+  String get ramadanModeDesc;
+
+  /// No description provided for @ramadanStartDate.
+  ///
+  /// In en, this message translates to:
+  /// **'First day of Ramadan'**
+  String get ramadanStartDate;
+
+  /// No description provided for @ramadanEndDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Last day of Ramadan'**
+  String get ramadanEndDate;
+
+  /// No description provided for @ramadanIftarTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Iftar time'**
+  String get ramadanIftarTime;
+
+  /// No description provided for @ramadanSuhoorTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Suhoor time'**
+  String get ramadanSuhoorTime;
+
+  /// No description provided for @ramadanNotSet.
+  ///
+  /// In en, this message translates to:
+  /// **'Not set yet'**
+  String get ramadanNotSet;
+
+  /// No description provided for @ramadanEndBeforeStart.
+  ///
+  /// In en, this message translates to:
+  /// **'The last day must be on or after the first day'**
+  String get ramadanEndBeforeStart;
 }
 
 class _AppLocalizationsDelegate

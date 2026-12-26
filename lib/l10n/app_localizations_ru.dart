@@ -14639,4 +14639,30 @@ class AppLocalizationsRu extends AppLocalizations {
   String unitApproxGrams(int count) {
     return '≈ $count г';
   }
+
+  @override
+  String get ramadanModeTitle => 'Режим Рамадана';
+
+  @override
+  String get ramadanModeDesc =>
+      'Включите его и задайте даты Рамадана и время ифтара и сухура. Пока он выключен, на платформе ничего не меняется.';
+
+  @override
+  String get ramadanStartDate => 'Первый день Рамадана';
+
+  @override
+  String get ramadanEndDate => 'Последний день Рамадана';
+
+  @override
+  String get ramadanIftarTime => 'Время ифтара';
+
+  @override
+  String get ramadanSuhoorTime => 'Время сухура';
+
+  @override
+  String get ramadanNotSet => 'Пока не задано';
+
+  @override
+  String get ramadanEndBeforeStart =>
+      'Последний день должен быть не раньше первого';
 }

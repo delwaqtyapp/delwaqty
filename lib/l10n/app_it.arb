@@ -6426,5 +6426,13 @@
         "type": "int"
       }
     }
-  }
+  },
+  "ramadanModeTitle": "Modalità Ramadan",
+  "ramadanModeDesc": "Attivala e imposta le date del Ramadan e gli orari di iftar e suhoor. Finché è disattivata, nulla cambia sulla piattaforma.",
+  "ramadanStartDate": "Primo giorno del Ramadan",
+  "ramadanEndDate": "Ultimo giorno del Ramadan",
+  "ramadanIftarTime": "Orario iftar",
+  "ramadanSuhoorTime": "Orario suhoor",
+  "ramadanNotSet": "Non ancora impostato",
+  "ramadanEndBeforeStart": "Ultimo giorno deve essere uguale o successivo al primo"
 }

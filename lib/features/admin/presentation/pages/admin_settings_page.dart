@@ -18,6 +18,7 @@ import 'package:delwaqty/core/localization/admin_locale_provider.dart';
 import 'package:delwaqty/core/localization/dynamic_locale.dart';
 import 'package:delwaqty/shared/widgets/language_picker.dart';
 import 'package:delwaqty/core/theme/theme_mode_provider.dart';
+import 'package:delwaqty/features/admin/domain/entities/ramadan_settings.dart';
 
 class AdminSettingsPage extends ConsumerStatefulWidget {
   const AdminSettingsPage({super.key});
@@ -35,6 +36,10 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
   bool _savedMaintenanceMode = false;
   bool _requireProviderDocuments = false;
   bool _isTogglingProviderDocs = false;
+  // 1431: Ramadan mode settings, owner-only like the other launch
+  // switches. Default off; nothing reads them yet.
+  RamadanSettings _ramadan = const RamadanSettings();
+  String? _ramadanError;
   bool _isLoading = false;
   bool _hydrated = false;
   String? _appNameError;
@@ -67,6 +72,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
     _savedMaintenanceMode = _maintenanceMode;
     _requireProviderDocuments =
         data['require_provider_documents'] as bool? ?? false;
+    _ramadan = RamadanSettings.fromSettingsMap(data);
   }
 
   Future<void> _loadSettings() async {
@@ -115,6 +121,39 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
         setState(() => _isTogglingProviderDocs = false);
       }
     }
+  }
+
+  Future<void> _pickRamadanDate({required bool isStart}) async {
+    final current = isStart ? _ramadan.startDate : _ramadan.endDate;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current ?? DateTime.now(),
+      firstDate: DateTime(2026),
+      lastDate: DateTime(2035),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _ramadan = isStart
+          ? _ramadan.copyWith(startDate: picked)
+          : _ramadan.copyWith(endDate: picked);
+    });
+  }
+
+  Future<void> _pickRamadanTime({required bool isIftar}) async {
+    final current = isIftar ? _ramadan.iftarTime : _ramadan.suhoorTime;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: current == null
+          ? const TimeOfDay(hour: 18, minute: 0)
+          : TimeOfDay(hour: current.hour, minute: current.minute),
+    );
+    if (picked == null || !mounted) return;
+    final value = RamadanTime(hour: picked.hour, minute: picked.minute);
+    setState(() {
+      _ramadan = isIftar
+          ? _ramadan.copyWith(iftarTime: value)
+          : _ramadan.copyWith(suhoorTime: value);
+    });
   }
 
   @override
@@ -445,6 +484,150 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
                 ),
                 const SizedBox(height: 24),
                 AnimatedFadeIn(
+                  delay: const Duration(milliseconds: 330),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              l10n.ramadanModeTitle,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            subtitle: Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(l10n.ramadanModeDesc),
+                            ),
+                            value: _ramadan.enabled,
+                            // 1431: owner-only, enforced again by the
+                            // platform_settings guard on the server.
+                            onChanged: !isOwner
+                                ? null
+                                : (value) => setState(
+                                    () => _ramadan = _ramadan.copyWith(
+                                      enabled: value,
+                                    ),
+                                  ),
+                          ),
+                          const Divider(),
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(l10n.ramadanStartDate),
+                            subtitle: Text(
+                              _ramadan.startDate == null
+                                  ? l10n.ramadanNotSet
+                                  : MaterialLocalizations.of(context)
+                                        .formatMediumDate(_ramadan.startDate!),
+                            ),
+                            trailing: _ramadan.startDate == null || !isOwner
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(Icons.clear_rounded),
+                                    onPressed: () => setState(
+                                      () => _ramadan = _ramadan.copyWith(
+                                        clearStartDate: true,
+                                      ),
+                                    ),
+                                  ),
+                            onTap: !isOwner
+                                ? null
+                                : () => _pickRamadanDate(isStart: true),
+                          ),
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(l10n.ramadanEndDate),
+                            subtitle: Text(
+                              _ramadan.endDate == null
+                                  ? l10n.ramadanNotSet
+                                  : MaterialLocalizations.of(context)
+                                        .formatMediumDate(_ramadan.endDate!),
+                            ),
+                            trailing: _ramadan.endDate == null || !isOwner
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(Icons.clear_rounded),
+                                    onPressed: () => setState(
+                                      () => _ramadan = _ramadan.copyWith(
+                                        clearEndDate: true,
+                                      ),
+                                    ),
+                                  ),
+                            onTap: !isOwner
+                                ? null
+                                : () => _pickRamadanDate(isStart: false),
+                          ),
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(l10n.ramadanIftarTime),
+                            subtitle: Text(
+                              _ramadan.iftarTime == null
+                                  ? l10n.ramadanNotSet
+                                  : TimeOfDay(
+                                      hour: _ramadan.iftarTime!.hour,
+                                      minute: _ramadan.iftarTime!.minute,
+                                    ).format(context),
+                            ),
+                            trailing: _ramadan.iftarTime == null || !isOwner
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(Icons.clear_rounded),
+                                    onPressed: () => setState(
+                                      () => _ramadan = _ramadan.copyWith(
+                                        clearIftarTime: true,
+                                      ),
+                                    ),
+                                  ),
+                            onTap: !isOwner
+                                ? null
+                                : () => _pickRamadanTime(isIftar: true),
+                          ),
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(l10n.ramadanSuhoorTime),
+                            subtitle: Text(
+                              _ramadan.suhoorTime == null
+                                  ? l10n.ramadanNotSet
+                                  : TimeOfDay(
+                                      hour: _ramadan.suhoorTime!.hour,
+                                      minute: _ramadan.suhoorTime!.minute,
+                                    ).format(context),
+                            ),
+                            trailing: _ramadan.suhoorTime == null || !isOwner
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(Icons.clear_rounded),
+                                    onPressed: () => setState(
+                                      () => _ramadan = _ramadan.copyWith(
+                                        clearSuhoorTime: true,
+                                      ),
+                                    ),
+                                  ),
+                            onTap: !isOwner
+                                ? null
+                                : () => _pickRamadanTime(isIftar: false),
+                          ),
+                          if (_ramadanError != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                _ramadanError!,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                AnimatedFadeIn(
                   delay: const Duration(milliseconds: 360),
                   child: SizedBox(
                     width: double.infinity,
@@ -497,11 +680,17 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
       _deliveryRadiusError = radius == null || radius < 1 || radius > 200
           ? l10n.fieldRequiredWithName(l10n.defaultDeliveryRadiusKm)
           : null;
+      // 1431: the database check constraint refuses an end date before
+      // the start date; name it here so the owner sees which field.
+      _ramadanError = _ramadan.hasValidRange
+          ? null
+          : l10n.ramadanEndBeforeStart;
     });
     return _appNameError == null &&
         _supportEmailError == null &&
         _maxDriversError == null &&
-        _deliveryRadiusError == null;
+        _deliveryRadiusError == null &&
+        _ramadanError == null;
   }
 
   Future<void> _saveSettings() async {
@@ -546,6 +735,9 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
       ),
       'maintenance_mode': _maintenanceMode,
       if (isOwner) 'require_provider_documents': _requireProviderDocuments,
+      // 1431: owner-only on the server too; a non-owner admin saving
+      // other settings must not send these keys at all.
+      if (isOwner) ..._ramadan.toPayload(),
     };
     var success = await adminService.updateSettings(payload);
     // 672: the radius is its own permission-gated RPC (SETTINGS_EDIT plus

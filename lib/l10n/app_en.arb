@@ -6002,5 +6002,13 @@
   "unitApproxKilo": "≈ {count} kg",
   "@unitApproxKilo": {"placeholders": {"count": {"type": "String"}}},
   "unitApproxGrams": "≈ {count} g",
-  "@unitApproxGrams": {"placeholders": {"count": {"type": "int"}}}
+  "@unitApproxGrams": {"placeholders": {"count": {"type": "int"}}},
+  "ramadanModeTitle": "Ramadan Mode",
+  "ramadanModeDesc": "Turn it on and set the Ramadan dates and the iftar and suhoor times. While it is off, nothing on the platform changes.",
+  "ramadanStartDate": "First day of Ramadan",
+  "ramadanEndDate": "Last day of Ramadan",
+  "ramadanIftarTime": "Iftar time",
+  "ramadanSuhoorTime": "Suhoor time",
+  "ramadanNotSet": "Not set yet",
+  "ramadanEndBeforeStart": "The last day must be on or after the first day"
 }

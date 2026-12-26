@@ -159,7 +159,17 @@ class ServiceCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.d4),
           if (_addressText != null) _address(dark),
           const SizedBox(height: AppSpacing.d4),
-          Align(alignment: AlignmentDirectional.centerEnd, child: _openPill()),
+          // The pill sits at the START of its own row, under the address, so
+          // the open state lines up with the name and address it belongs to -
+          // and with the pharmacy card, whose actions row also starts with it.
+          // This is a choice, not an inherited default (2026-12-23): a66f3a5c4
+          // moved the pill onto its own row to give the name its width, and the
+          // end-alignment that came with it was never argued for - the layout
+          // test asserts the pill's line, never its side.
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _openPill(),
+          ),
         ],
       ),
     );

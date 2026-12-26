@@ -145,6 +145,18 @@ void main() {
     }
   });
 
+  testWidgets('an English hint is never shown in an Arabic UI', (t) async {
+    // A hint that arrives in English - a Postgres-generated one, or a future
+    // trigger - must not be printed verbatim to an Arabic reader.
+    const error = _FakeDbError(
+      message: 'DUPLICATE_DRIVER_PHONE',
+      code: '23505',
+      hint: 'Key (phone) already exists.',
+    );
+    final ar = await _l10n(t, 'ar');
+    expect(captainOnboardingErrorText(ar, error), ar.errorConflict);
+  });
+
   testWidgets('captain onboarding hint is shown only in an Arabic UI', (
     t,
   ) async {

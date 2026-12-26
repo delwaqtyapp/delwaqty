@@ -4311,8 +4311,10 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get deleteChat => 'حذف المحادثة';
+
   @override
-  String get deleteChatRefused => "المحادثة دي مش هتتحذف: محادثات الطلبات بتتحفظ ٣٠ يوم بعد الإغلاق، والحذف مسموح للمالك أو لمشرف جوه نطاقه بس. استخدم إغلاق المحادثة بدل الحذف.";
+  String get deleteChatRefused =>
+      'المحادثة دي مش هتتحذف: محادثات الطلبات بتتحفظ ٣٠ يوم بعد الإغلاق، والحذف مسموح للمالك أو لمشرف جوه نطاقه بس. استخدم إغلاق المحادثة بدل الحذف.';
 
   @override
   String get deleteChatConfirmTitle => 'حذف المحادثة؟';

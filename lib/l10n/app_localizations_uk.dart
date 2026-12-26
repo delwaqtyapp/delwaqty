@@ -4369,8 +4369,10 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get deleteChat => 'Видалити чат';
+
   @override
-  String get deleteChatRefused => "Цей чат не можна видалити: чати замовлень зберігаються 30 днів після закриття, а видалення доступне власнику або адміністратору в його регіоні. Використайте закриття.";
+  String get deleteChatRefused =>
+      'Цей чат не можна видалити: чати замовлень зберігаються 30 днів після закриття, а видалення доступне власнику або адміністратору в його регіоні. Використайте закриття.';
 
   @override
   String get deleteChatConfirmTitle => 'Видалити чат?';

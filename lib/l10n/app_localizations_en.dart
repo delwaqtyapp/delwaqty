@@ -4350,8 +4350,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deleteChat => 'Delete Chat';
+
   @override
-  String get deleteChatRefused => "This conversation cannot be deleted: order chats are kept 30 days after closing, and deletion is limited to the owner or an admin inside their own scope. Use close instead.";
+  String get deleteChatRefused =>
+      'This conversation cannot be deleted: order chats are kept 30 days after closing, and deletion is limited to the owner or an admin inside their own scope. Use close instead.';
 
   @override
   String get deleteChatConfirmTitle => 'Delete chat?';

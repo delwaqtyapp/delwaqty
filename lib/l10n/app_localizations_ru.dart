@@ -4375,8 +4375,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get deleteChat => 'Удалить чат';
+
   @override
-  String get deleteChatRefused => "Этот чат нельзя удалить: чаты заказов хранятся 30 дней после закрытия, а удаление доступно владельцу или администратору в его регионе. Используйте закрытие.";
+  String get deleteChatRefused =>
+      'Этот чат нельзя удалить: чаты заказов хранятся 30 дней после закрытия, а удаление доступно владельцу или администратору в его регионе. Используйте закрытие.';
 
   @override
   String get deleteChatConfirmTitle => 'Удалить чат?';

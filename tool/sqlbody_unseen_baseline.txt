@@ -402,3 +402,4 @@
 1423_pos_stock_numeric_stock_quantity.sql | surgery | pos_create_sale | 1
 1423_pos_stock_numeric_stock_quantity.sql | surgery | products_stock_accounting | 1
 1423_pos_stock_numeric_stock_quantity.sql | surgery | staff_create_walk_in_sale | 1
+1433_admin_vestigial_codes.sql | surgery | grant_admin_permission | 1

@@ -712,13 +712,14 @@ $function$;
 REVOKE ALL ON FUNCTION public._pos_stock_sellable(uuid) FROM PUBLIC;
 
 -- 4d. admin_upsert_product: (... boolean, integer) -> (... boolean, numeric).
--- Written from 1242's body (which carries its count_adjustment marker) plus 1311's two
+-- Written from 1242's body (which carries its count_adjustment marker), 1243's
+-- availability default and write, plus 1311's two
 -- replacements: the argument default becomes DEFAULT NULL and the update keeps the stock
 -- when no quantity is named. 1311's own ASSERTs are satisfied by this text, which is the
 -- point of reproducing both here rather than re-emitting 1241's body.
 -- The grants are the baseline's (23896-23898) because a DROP takes them with it.
 DROP FUNCTION IF EXISTS public.admin_upsert_product(uuid, uuid, text, text, numeric, numeric, text, text, boolean, integer);
-CREATE OR REPLACE FUNCTION public.admin_upsert_product(p_id uuid, p_merchant_id uuid, p_name text, p_description text DEFAULT NULL::text, p_price numeric DEFAULT 0, p_compare_at_price numeric DEFAULT NULL::numeric, p_category text DEFAULT NULL::text, p_image_url text DEFAULT NULL::text, p_is_available boolean DEFAULT true, p_stock_quantity numeric DEFAULT NULL)
+CREATE OR REPLACE FUNCTION public.admin_upsert_product(p_id uuid, p_merchant_id uuid, p_name text, p_description text DEFAULT NULL::text, p_price numeric DEFAULT 0, p_compare_at_price numeric DEFAULT NULL::numeric, p_category text DEFAULT NULL::text, p_image_url text DEFAULT NULL::text, p_is_available boolean DEFAULT NULL, p_stock_quantity numeric DEFAULT NULL)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -754,7 +755,7 @@ BEGIN
            compare_at_price = p_compare_at_price,
            category = p_category,
            image_url = p_image_url,
-           is_available = COALESCE(p_is_available, true),
+           is_available = COALESCE(p_is_available, is_available),
            stock_quantity = COALESCE(p_stock_quantity, stock_quantity),
            updated_at = NOW()
      WHERE id = p_id AND merchant_id = p_merchant_id;

@@ -565,17 +565,16 @@ $test$;
 
 
 
--- S. A FRACTIONAL RETURN RESTOVES A WHOLE UNIT OR NOTHING, AND THE CHOICE IS TRUNC.
--- This fails on the two-term round form: half of a one-unit line gives round(0.5) = 1, so the
--- shelf gains a unit that never left the shop. With trunc(cumulative target) the first half
--- restores 0 and the second half restores the one unit that was taken.
--- What it cannot prove: weighed goods. products.stock_quantity is integer, so a fractional
--- restore is a rounding question here rather than an arithmetic one; 1009 widens the column.
+-- S. A FRACTIONAL RETURN RESTORES THE FRACTION, TRUNCATED AT THE COLUMN'S SCALE.
+-- Half of a one-unit line restores 0.5: not a whole unit (round() would overstate the
+-- shelf) and not nothing (the integer column could only hold 0 of the target). 1423
+-- widened products.stock_quantity to numeric(12,3), so the cumulative target truncates
+-- at three decimals and each half lands as itself.
 DO $s985$
 DECLARE
   m1 uuid := (SELECT m1 FROM _t985);
   o1 uuid := (SELECT o1 FROM _t985);
-  p2 uuid; v_sale uuid; r jsonb; v_shelf int; v_restored numeric;
+  p2 uuid; v_sale uuid; r jsonb; v_shelf numeric; v_restored numeric;
 BEGIN
   INSERT INTO public.products(merchant_id,name,price,stock_quantity)
     VALUES (m1,'zz-985 half',10,1) RETURNING id INTO p2;
@@ -600,8 +599,8 @@ BEGIN
     jsonb_build_array(jsonb_build_object('line_index',0,'qty',0.5)), 'zz-985 half A', gen_random_uuid()) INTO r;
   ASSERT (r->>'ok')::boolean, '985 S: the fractional return must be accepted, got ' || coalesce(r::text,'null');
   SELECT stock_quantity INTO v_shelf FROM public.products WHERE id = p2;
-  ASSERT v_shelf = 0,
-    '985 S: half of a one-unit line must restore NOTHING; the shelf moved to ' || coalesce(v_shelf::text,'null') || ', which is what round() does';
+  ASSERT v_shelf = 0.5,
+    '985 S: half of a one-unit line must restore exactly half; the shelf moved to ' || coalesce(v_shelf::text,'null');
 
   SELECT public.cashier_return_sale(m1, v_sale::text,
     jsonb_build_array(jsonb_build_object('line_index',0,'qty',0.5)), 'zz-985 half B', gen_random_uuid()) INTO r;

@@ -433,8 +433,13 @@ def section2_row_checks(n, line, claims, fetched, recorded, record_lines):
 
 
 def section2_findings(rows2, row_lines, facts, ref_numbers, claims=None, fetched=None,
-                      recorded=None, record_lines=None, unreachable=None):
+                      recorded=None, record_lines=None, unreachable=None, foreign=None, notes=None):
     """(findings, retired, unverifiable) for section 2 against every ref and against the tree.
+
+    `foreign` is the numbers carried only by branches that are neither the tree nor the branch under test,
+    and `notes` is a list the caller passes in: a gap in one of those is appended there instead of to
+    `findings`, so it is reported on the run and does not fail it. The branch that owns a gap still fails
+    on itself, because its number is not in `foreign`.
 
     Lifted out of main() because the retired-row rule lived there and no self-test case could reach it:
     a rule nothing exercises is a rule that gets edited blind, and this one had already been widened once
@@ -502,8 +507,18 @@ def section2_findings(rows2, row_lines, facts, ref_numbers, claims=None, fetched
                                                               record_lines)
         findings.extend(row_findings)
         unverifiable.extend(row_unverifiable)
+    foreign = foreign or {}
     for n in sorted(set(ref_numbers) - set(rows2), key=lambda x: int(re.match(r'\d+', x).group(0))):
         f, r = ref_numbers[n]
+        if notes is not None and n in foreign:
+            # NOT THIS BRANCH'S GAP. The number is on a pushed branch, section 2 has no row for it, and the
+            # branch that carries it is not the one under test - so the sentence is true, the run under
+            # test is not the place to fail it, and the branch it names is where it belongs.
+            ff, fr = foreign[n]
+            notes.append('SECTION2_MISSING_ELSEWHERE: %s carries %s at %s and section 2 has no row for it - '
+                         'that is the gap of the branch named here, not of the branch under test'
+                         % (fr, ff, n))
+            continue
         findings.append('SECTION2_MISSING: %s carries %s at %s and section 2 has no row for it'
                         % (r, f, n))
     return findings, retired, unverifiable
@@ -757,12 +772,38 @@ def collisions(root, ref, ledger_text):
     # the population section 2 claims to describe, and until now the checker compared section 2 against
     # origin/master alone - which is why two rows missing for numbers on pr/915 and pr/1655 read as green.
     ref_numbers = {}
+    # WHOSE GAP IS IT. A number a pushed branch carries and section 2 does not is a gap in that branch's
+    # pull request, not in the one this run is testing - but the finding used to be raised against whichever
+    # run happened to be executing, so a branch that pushed a migration a few minutes before its ledger row
+    # reddened every other pull request for as long as the gap lasted. Twice in one night, 1425 and 1430,
+    # and in both cases the pull request that went red was one that had nothing to do with it.
+    #
+    # The attribution is the fix, not the detection. In scope is the tree this run compares against and the
+    # branch under test, which a pull_request run names in GITHUB_HEAD_REF. With no head ref - a push to
+    # master, or a local run - everything stays in scope, so no runner can quietly excuse a gap by failing
+    # to set a variable. If the variable is set and that ref is not in this checkout, the run is treated as
+    # having no head ref, for the same reason: a branch this tree cannot see is not one it can attribute.
+    short_of = lambda r: r.replace('refs/remotes/origin/', '').replace('refs/heads/', '')
+    head_ref = (os.environ.get('GITHUB_HEAD_REF') or '').strip()
+    head_short = None
+    if head_ref:
+        for r in refs:
+            if short_of(r) == head_ref:
+                head_short = short_of(r)
+                break
+    tree_short = short_of(ref)
+    foreign_numbers = {}
     for n, files in claims.items():
         if int(re.match(r'\d+', n).group(0)) < FLOOR:
             continue
         for f, rs in files.items():
             ref_numbers.setdefault(n, (f, rs[0]))
-    return {'refs': len(refs), 'unreachable': unreachable,
+        carriers = {s for rs in files.values() for s in rs}
+        if tree_short in carriers or (head_short is not None and head_short in carriers):
+            continue
+        if carriers:
+            foreign_numbers[n] = (sorted(files)[0], sorted(carriers)[0])
+    return {'refs': len(refs), 'unreachable': unreachable, 'foreign_numbers': foreign_numbers,
             'origin_count': origin_count, 'head_count': head_count,
             'pr_named': len(pr_named), 'pr_fetched': pr_fetched,
             'reclaimed': reclaimed, 'unmerged': unmerged, 'below': below,
@@ -1133,6 +1174,26 @@ name in 5b (1600), and **0** in 5c (none).
         failures.append('a row whose number is on no visible ref and whose ref this tree carries should '
                         'still be a finding, got %s' % (got,))
 
+    # WHOSE GAP IS IT. A number only another branch carries is a note, and the control beside it keeps the
+    # finding for the same number with no attribution - without that control the new path could excuse a gap
+    # the branch under test really has, which is the whole thing the check exists to catch.
+    s2_foreign_claims = {'1500': {'1500_elsewhere.sql': ['muse/somewhere-else']}}
+    s2_foreign_backed = {'1500': ('1500_elsewhere.sql', 'muse/somewhere-else')}
+    s2_foreign = {'1500': ('1500_elsewhere.sql', 'muse/somewhere-else')}
+    notes = []
+    got, retired, unv = section2_findings([], {}, s2_facts, s2_foreign_backed, claims=s2_foreign_claims,
+                                          fetched={'muse/somewhere-else'}, recorded=set(),
+                                          foreign=s2_foreign, notes=notes)
+    if got or not any('SECTION2_MISSING_ELSEWHERE' in n for n in notes):
+        failures.append('a missing row for a number only another branch carries should be a note and not a '
+                        'finding, got %s / %s' % (got, notes))
+    notes = []
+    got, retired, unv = section2_findings([], {}, s2_facts, s2_foreign_backed, claims=s2_foreign_claims,
+                                          fetched={'muse/somewhere-else'}, recorded=set(), notes=notes)
+    if not any('SECTION2_MISSING' in f for f in got) or notes:
+        failures.append('the same missing row with no attribution should still be a finding and not a note, '
+                        'got %s / %s' % (got, notes))
+
     # THE SAME RULE FOR A RECORDED COLLISION. Thirteen were reported absent on the same tree, by the same
     # cause: the record named a branch the checkout did not carry.
     cf, cu = collision_absence(['1500'], {'1500': 'lane/not-in-this-tree'}, set(), {'lane/x'})
@@ -1475,12 +1536,21 @@ def main():
     # claims, and only one of them is about the ledger, so they print apart and only one fails the step.
     unverifiable = list(s5_unverifiable)
     row_lines = dict(section_row_lines(text, r'^## 2\.', r'^## '))
+    # A gap another branch owns is reported, not failed: ::notice so it shows on the run without turning
+    # the step red, and the sentence names the branch, so the information survives the change in severity.
+    s2_notes = []
     s2_findings, retired, s2_unverifiable = section2_findings(
         rows2, row_lines, facts, ref_numbers, claims=coll.get('claims') or {},
         fetched=set(coll.get('ref_names') or []), recorded=coll.get('recorded') or set(),
-        record_lines=coll.get('record_lines') or {}, unreachable=coll.get('unreachable') or {})
+        record_lines=coll.get('record_lines') or {}, unreachable=coll.get('unreachable') or {},
+        foreign=coll.get('foreign_numbers') or {}, notes=s2_notes)
     findings.extend(s2_findings)
     unverifiable.extend(s2_unverifiable)
+    for note in s2_notes:
+        print('::notice::check_ledger: %s' % note)
+    if s2_notes:
+        print('check_ledger: %d section-2 gap(s) belong to other branches: reported here, failed on the '
+              'branch that carries them' % len(s2_notes))
     print('check_ledger: retired rows passed over: %d%s'
           % (len(retired), (' - ' + ', '.join(retired)) if retired else
              ' (none: no section 2 row states a renumber with its successor on master)'))

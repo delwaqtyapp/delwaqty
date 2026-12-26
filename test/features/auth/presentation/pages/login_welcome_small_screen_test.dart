@@ -75,9 +75,7 @@ void main() {
       );
     });
 
-    testWidgets('normal phone at 1x: approved sizes untouched', (
-      tester,
-    ) async {
+    testWidgets('normal phone at 1x: approved sizes untouched', (tester) async {
       final m = await pumpMetrics(tester, size: const Size(390, 844));
       expect(m.active, isFalse);
       expect(m.logo(full: 230, factor: 0.335, shrinkPerScale: 50), 230);
@@ -169,9 +167,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: AuthColumn(
-              children: [SizedBox(height: contentHeight)],
-            ),
+            body: AuthColumn(children: [SizedBox(height: contentHeight)]),
           ),
         ),
       );

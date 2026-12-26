@@ -1540,6 +1540,11 @@ class AppLocalizationsIt extends AppLocalizations {
   String get ratingBreakdown => 'Ripartizione della valutazione';
 
   @override
+  String ratingBreakdownIncludesProducts(Object count) {
+    return 'Include le recensioni del ristorante e dei prodotti ($count)';
+  }
+
+  @override
   String basedOnReviews(Object count) {
     return 'Sulla base di $count recensioni';
   }

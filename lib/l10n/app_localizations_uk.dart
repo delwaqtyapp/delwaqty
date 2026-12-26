@@ -1542,6 +1542,11 @@ class AppLocalizationsUk extends AppLocalizations {
   String get ratingBreakdown => 'Рейтинг Відхилення';
 
   @override
+  String ratingBreakdownIncludesProducts(Object count) {
+    return 'Містить оцінки ресторану та товарів ($count)';
+  }
+
+  @override
   String basedOnReviews(Object count) {
     return 'На основі $count Відгуки';
   }

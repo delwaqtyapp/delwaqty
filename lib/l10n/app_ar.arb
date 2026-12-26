@@ -512,6 +512,7 @@
   "inStock": "متوفر",
   "writeReview": "اكتب تقييم",
   "ratingBreakdown": "توزيع التقييمات",
+  "ratingBreakdownIncludesProducts": "يشمل تقييمات المطعم والمنتجات ({count})",
   "basedOnReviews": "على أساس تقييمات العملاء ({count})",
   "noReviewsYet": "مفيش تقييمات لسه",
   "noComment": "بدون تعليق",

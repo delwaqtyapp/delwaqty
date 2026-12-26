@@ -1543,6 +1543,11 @@ class AppLocalizationsRu extends AppLocalizations {
   String get ratingBreakdown => 'Разбивка рейтинга';
 
   @override
+  String ratingBreakdownIncludesProducts(Object count) {
+    return 'Включает оценки ресторана и товаров ($count)';
+  }
+
+  @override
   String basedOnReviews(Object count) {
     return 'На основе отзывов $count';
   }

@@ -628,3 +628,8 @@
 # stronger check, and this line states the dependency where the other dependencies are stated, so
 # the next reader does not have to read the pin to find it.
 1262 requires 907
+
+# 1428 splices the captain_confirm_delivery_code body 1286 installed,
+# 1388 carried to production and 1397 last rewrote; it pins that
+# post-1397 body, so a target without any of the three refuses.
+1428 requires 1286 1388 1397

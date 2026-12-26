@@ -58,3 +58,15 @@ BEGIN
   RAISE NOTICE '1426 rolled back: both bodies are back to the deployed text this file pinned, and the delivery-debt window is open again - an order inserted while a debt is being created will not see it.';
 END
 $notice$;
+
+-- Record that this rollback ran, so the registry can say 1426 is gone.
+DO $record$
+BEGIN
+  IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN
+    INSERT INTO supabase_migrations.rollback_records (version, reason)
+    VALUES ('1426', 'the delivery-debt block takes the users row: both bodies restored to the deployed text 1426 pinned, the FOR UPDATE on the customer users row removed')
+    ON CONFLICT (version) DO UPDATE
+      SET rolled_back_at = now(), reason = excluded.reason, operator = current_user;
+  END IF;
+END
+$record$;

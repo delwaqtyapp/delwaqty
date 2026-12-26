@@ -722,3 +722,15 @@ BEGIN
   END IF;
 END
 $rb1398_post$;
+
+-- Record that this rollback ran, so the registry can say 1398 is gone.
+DO $record$
+BEGIN
+  IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN
+    INSERT INTO supabase_migrations.rollback_records (version, reason)
+    VALUES ('1398', 'the refusal reason, the customer debt, the order block, the merchant charge, the reversal and the grace-clock change all come out')
+    ON CONFLICT (version) DO UPDATE
+      SET rolled_back_at = now(), reason = excluded.reason, operator = current_user;
+  END IF;
+END
+$record$;

@@ -177,6 +177,7 @@
 1405_lock_order_obligation_before_queue.sql | surgery | admin_settle_for_shop | 1
 1405_lock_order_obligation_before_queue.sql | surgery | merchant_dispute_admin_settlement | 1
 1414_admin_region_scope_and_promotion.sql | surgery | _legacy_admin_promote_and_configure_member | 1
+1428_carried_shortfall_message_ar.sql | surgery | captain_confirm_delivery_code | 1
 424b_prod_backports.sql | execute | confirm_cash_collection | 1
 424b_prod_backports.sql | execute | pharmacy_import_drug | 1
 424b_prod_backports.sql | execute | pos_create_sale | 1

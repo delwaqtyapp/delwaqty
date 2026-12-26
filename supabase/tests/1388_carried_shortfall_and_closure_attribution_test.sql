@@ -85,6 +85,13 @@ BEGIN
     '1388: driver_confirm_settlement does not record what it settled';
 END $w1$;
 
+-- 1428 spliced message_ar into the refusal this carrier inserted, so
+-- it is undone first, in reverse order, before the chain body is
+-- captured below: the rollback and re-apply identities this file
+-- proves are 1388's own, and 1428's sentence is pinned by its own
+-- test. The outer transaction restores the chain afterwards.
+\i supabase/rollback/1428_carried_shortfall_message_ar_rollback.sql
+
 -- the delivery-code body as the chain leaves it, to be compared with itself later
 CREATE TEMP TABLE zz1388_code ON COMMIT DROP AS
 SELECT prosrc AS def FROM pg_proc

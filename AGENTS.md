@@ -246,6 +246,44 @@ copy of the source with a verdict attached.**
   the chain build, and anyone comparing production's 749 bodies to the tree will see a difference that is not
   drift.
 
+### R3 and strict protection: the batching rule read the other way
+
+R3 says a batch of merge-ups is better than a re-sign per head, because a merge-up buys a fresh
+signature rather than a fresh review. Strict protection says the opposite, and both are true, so the
+two have to be read together rather than picked between.
+
+With `strict: true` on master, a head must be up to date before it can merge. Every merge therefore
+moves master and puts every other signed head one behind, so a batch of merge-ups buys nothing: the
+first merge invalidates the rest, and each of those needs its own merge-up and its own signature
+before it can go. R3's advice holds when the heads will land in an order where each merge-up is
+still fresh at its own merge. Strict protection makes that order a sequence of one.
+
+So a reader who takes R3 alone batches, and serialises by accident. A reader who takes strict alone
+serialises everything, and pays a re-sign per head when two could have landed together. The
+question to ask is not "batch or serialise" but "which of these heads can land without moving
+under the others", and the answer changes as they land.
+
+Measured 2026-12-22, and this is why the paragraph exists: every merge refused that afternoon was
+on a head one behind master, and every merge that went through was at zero behind. The message was
+`6 of 6 required status checks are expected`, which names absence and means "the merge ref this
+head was evaluated against carries no checks" - a message that cost half an hour of looking at
+check suites that were green.
+
+Neither paragraph below is a new rule, so neither carries a check of its own: the first is R3 read
+against a repository setting, and the second is a fact about the toolchain.
+
+### A golden run with more than one golden file throws `MissingPluginException`
+
+`flutter test --update-goldens` on a file holding more than one golden case throws
+`MissingPluginException(No implementation found for method listen on channel
+com.llfbandit.app_links/events)` before the first frame is compared. It is not a defect in the
+widget under test, and a stream handler installed in `setUp` does not fix it: `setUp` runs after
+`setUpAll`, while the channel is first used when the golden file loads. Mock the method channel in
+`testExecutable`, which runs at file load, and every golden in that file renders.
+
+This cost an afternoon and a failed CI dispatch to learn, and the branch that carried the fix was
+dropped before it ran in CI, so this file is the only place it survives.
+
 ### The honest state of this table
 
 R7 is checked for the refusal half: every code `pos_create_sale` raises is enumerated from its own body and exercised, and none of them leaves a row behind. What is not checked is the clearing half - that a clearing path exists and is reachable from the app - and the payments clause of (b) waits on #1256. R5 has none and will not get one - its substitute is the discipline in its row. R4 has a check only where a file is read by path. R6's check covers the applier only: a hand-run psql in production leaves no trace this repository can check. R3's check is a merge gate that lives outside this repository. R1 and R2 are written and tested but not merged. R8's rule text in this table is a reconstruction and its tests are in #1252, unmerged. R9 has no check: the reviewer is what enforces it, and a wrong non-zero total is outside what a runner can see. R10 is the zero case, and that one is checked. R11 fixes nothing today and says so in its own entry. R12 is checked for the two shapes a file can be read for, a pin beside a clock and a pin written into a window key, and not for whether the pinned value meets a clock inside a function: the files that trip the first shape are baselined with what each pin is for, the second has no baseline, and the check prints both counts rather than this paragraph carrying a number. R13 is checked for the two shapes it can read for, an md5 of a source object and a policy's qual text; the substring and constraint-list shapes are counted and printed rather than failed, because the fix is a decision about live tests. R17 is enforced by the applier where the registry kept statement text, and by the ledger and the reviewer where it did not: a runner that reads one tree cannot see an in-place edit, and the applier can only see it where the text was kept. R14 has no check and cannot get one from this repository: it is a limit of the mechanism, stated so that a green gate is not read as two signatures. R15 is enforced by whoever closes a pull request, not by a runner. R16 is a rule about what evidence proves, and the evidence is a tree sha. One thing outside this table is recorded here because a reader of the state will look here and not in the code: R3's row describes a `--carry-from` refusal, and that path exists in `tool/merge_gate.sh` again - `--carry-from` is parsed in the `--pr` branch, the evidence is gathered by `carry_evidence` from the API rather than from anyone's word, and the refusal is `carry_refusal` returning the same exit 2 every other refusal returns. The exit 12 the row used to name was never a code path and is gone from the row. R18 is not enforced for four of its five instances and cannot be: one is a fetch discipline and three are reading habits, none of which a check can carry; the one that is guarded is the 300-file cap in `carry_evidence`, and `ce8` has watched it fire. R19 has no check and will not get one from this repository: whether a customer screen has a frame, whether that frame has a call site, and whether a person read it are all facts about a review. R20's mechanism now exists for verdicts - `carry_refusal` performs the per-path blob comparison for `--carry-from` - but nothing reads an acceptance note, so the row is the reviewer's. Those are the gaps, named rather than implied.

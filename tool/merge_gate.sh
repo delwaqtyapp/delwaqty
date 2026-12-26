@@ -659,7 +659,14 @@ gate() {
   # nothing and two unrelated lane names carry a money change whose producer nobody can look up.
   local preg_ok=1 preg_bad=""
   if [ "$MUTANT" = "producer_any_registered" ]; then
-    lane_registered_any "$produced_raw" && preg_ok=1 || preg_ok=0
+    # One registered name in the set satisfies the check for every name beside it. An EMPTY set is
+    # not that rule: a head nobody has produced has nothing to validate, and refusing it here made
+    # this mutant about a second thing - zfp, which is a case about a verdict the reader does not
+    # accept, went red under it and had to be declared somewhere it does not belong. The mutant
+    # keeps the per-set test and drops only the per-name one, which is the rule it names.
+    if [ -z "${produced_raw//[ |]/}" ]; then preg_ok=1
+    elif lane_registered_any "$produced_raw"; then preg_ok=1
+    else preg_ok=0; fi
   else
     # Every producer named at the head must be a registered lane, not just one of them. This test
     # used to ask lane_registered_any of the whole union, so one registered name laundered every
@@ -2358,13 +2365,24 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  znet1 the self-test reached the network ($netcalls): a case is not stubbing api(), and a suite that makes live calls is one that gets read as green when it is only flaky"
   fi
-  # A superseded verdict cannot refuse a head on a field the gate says it no longer counts. The code
+  # A superseded verdict cannot refuse a head on a field the gate says it no longer counts.
+  #
+  # These six cases read the winning verdicts, so they redden under every mutant that changes which
+  # verdict wins or how a name is validated - and each of those lines names them, because that is
+  # where the blast radius belongs: producer_from_any_head (four of the six), no_lane_registry,
+  # producer_any_registered, no_lane_canon_fold and order_by_created. None of them is in
+  # mutant_red_baseline.txt: every red they produce is the rule they are about. The code
   # lane posted a GO naming an unregistered producer, corrected it at the same head, and the gate
   # named the correction the winner - "so this GO approves nothing and its PRODUCED BY is not
   # subtracted from anyone" - and then refused the head on the superseded name anyway.
   supd=$(mktemp -d)
   jq -n --arg h "$head" '{head:$h, files:["lib/x.dart"]}' > "$supd/pr.json"
-  jq -nc --argjson names "$(printf '%s\n' "${REQUIRED_CONTEXTS[@]}" | grep -vxF 'Harness suites' | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$supd/checks.json"
+  # Every required context, from the harness's own list - not the list minus Harness suites. A case
+  # that is about who may name a producer must not also be about which contexts a head carries: with
+  # the harness's context missing, `harness_always_required` - a rule about a context these cases
+  # never mention - reddened zsup1, zsup4 and zsup5, and a red that comes from somewhere else is a
+  # red that has to be declared on a line it does not belong to.
+  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$supd/checks.json"
   # The fixture carries the harness's own comment shape - id, at, up, author, body - because the
   # verdict scan orders by (at, up) and a fixture without them is not a verdict at all.
   svcm() { jq -nc --arg h "$head" --arg l "$3" --arg p "$4" --arg v "${5:-GO}" --argjson i "$1" --argjson at "$2" '{id:$i, at:$at, up:$at, author:"delwaqtyapp", body:("HEAD: "+$h+"\nVERDICT: "+$v+"\nAPPROVED BY: "+$l+"\nPRODUCED BY: "+$p)}'; }
@@ -2522,7 +2540,7 @@ mutations() {
   mutate no_api_retry zn1 zn2
   mutate cancelled_supersede_blind cr5
   mutate queued_reads_as_missing cq1
-  mutate no_lane_registry z4 zpg4
+  mutate no_lane_registry z4 zpg4 zsup2
   mutate naive_lane_registry zal2 zal4 zdb
   mutate no_sticky_hold d g t v w zal6 zpb zpe zpf zpf2
   mutate no_money_paths a carry5 h i j l q rr1 rr5 rr6 z z2 z3 zal zh zp1 zp2 zpa zq zr
@@ -2566,7 +2584,7 @@ mutations() {
   mutate merge_always_revert v15 v17 v19
   mutate retry_server_errors v11
   mutate raw_producer_compare zd zf zob zph
-  mutate producer_from_any_head f zg
+  mutate producer_from_any_head f zg zsup1 zsup3 zsup4 zsup5
   mutate strict_head zi zj zk zm zpf3
   mutate normed_hold_lane zal5 zl
   mutate no_cr_strip zn znb zo zpf3
@@ -2587,7 +2605,7 @@ mutations() {
   # producer and the approver are keyed the same way, and the workflow that runs the gate is
   # anchored to the base commit.
   mutate no_approver_registry zp zs
-  mutate no_lane_canon_fold zal zal2 zal3 zal4 zal5 zp7 zp9 zr
+  mutate no_lane_canon_fold zal zal2 zal3 zal4 zal5 zp7 zp9 zr zsup5
   mutate no_lane_alias zal zal2 zal3 zal4 zal5
   mutate no_producer_canon zh zp1 zp2 zp9 zpa zq zr
   mutate no_union_subtract zh zp1 zp2 zp9 zpa
@@ -2598,8 +2616,8 @@ mutations() {
   mutate global_supersede zpc
   mutate prefix_hold_lane zpf
   mutate no_headless_nogo zpg
-  mutate order_by_created zpg3
-  mutate producer_any_registered zpf3 zpg4
+  mutate order_by_created zpg3 zsup4
+  mutate producer_any_registered zsup2 zpg4
   mutate hold_raw_reader zpf2 zpf3
   mutate raw_producer_field zph
   mutate no_marker_strict zmk

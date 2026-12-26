@@ -52,8 +52,41 @@ permissions:
   checks: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
+  # THE EVENT NAME IS IN THE GROUP, and it is the whole difference between this workflow working and
+  # every pull request starting unjudged. Without it a comment and a pull_request run share one group,
+  # so the comment cancels the run that judges the head: measured 2026-12-25 on #2210, PR verdict
+  # 51806982152 was cancelled six seconds after it started by the auto-review bot's comment, and the
+  # head then had no verdict until a person commented again at 16:13. merge-gate.yml carries the same
+  # shape for the same reason and records the 2026-12-10 measurement that found it; this file missed
+  # the fix. The case that bites a batch is the other order: a comment arriving AFTER a GO cancels the
+  # GO's own run and sends the head back to unfinished, and every merge posts a verdict.
+  #
+  # CANCEL-IN-PROGRESS IS FALSE, and both reasons are measured rather than preferred.
+  #
+  # A check run posted with head_sha joins the app's existing suite at that head, and GitHub does not
+  # count a check inside a cancelled suite when it evaluates a required context - the mechanism
+  # merge-gate.yml recorded at #2089, where verdict-lanes was posted at the right head, from the right
+  # app, completed and successful, and the merge endpoint refused with "Required status check
+  # verdict-lanes is expected" because the suite it landed in had been cancelled. This workflow posts
+  # its check the same way, so it is exposed to the same swallow, and merge-gate.yml set this false for
+  # exactly that reason.
+  #
+  # And the repository's own checker refuses the pair. tool/check_cancellable_workflows.py enforces "a
+  # workflow that cancels in progress must not publish a required context"; with this true and "PR
+  # verdict" added to tool/required_contexts_baseline.txt - the flip this file's header plans - it
+  # prints "pr-verdict-guard.yml cancels unconditionally and publishes the required context 'PR
+  # verdict'; a cancelled required check blocks the pull request" and exits 1, so the flip's own pull
+  # request would go red on its own CI. With this false the same flip gives 0 problems and exit 0.
+  # While it is true, "PR verdict" must not go into the required baseline; with it false that sentence
+  # becomes history rather than a warning.
+  #
+  # What is left uncovered, for whoever edits this file next: the key has two number sources and the
+  # event name. An event carrying neither number - workflow_dispatch, merge_group - collapses the group
+  # to "PR verdict--<event>", so every such run shares one group and they cancel each other.
+  # merge-gate.yml guards that by putting inputs.pr first in its key. Dispatch is deliberately absent
+  # from this workflow, so it is a note rather than a defect.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}
+  cancel-in-progress: false
 
 jobs:
   verdict:

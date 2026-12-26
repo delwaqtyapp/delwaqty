@@ -192,4 +192,59 @@ void main() {
     expect(find.text('Enter a valid phone number'), findsOneWidget);
     expect(find.text('Passwords do not match'), findsOneWidget);
   });
+
+  // #1538: empty equals empty, so a confirm validator that only compares
+  // against the password field validated clean with both fields empty
+  // while every field above it showed its error. These three tests fail
+  // on the old validator: no 'This field is required' was rendered for
+  // the confirm field in the first two cases.
+  testWidgets('rejects empty password and empty confirm (#1538)', (
+    tester,
+  ) async {
+    bigScreen(tester);
+    await tester.pumpWidget(_app(calls));
+    await tester.pumpAndSettle();
+    await _fill(tester, password: '', confirm: '');
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    await tester.tap(find.byType(AuthGradientButton));
+    await tester.pumpAndSettle();
+
+    expect(calls, isEmpty);
+    expect(find.text('Password must be at least 8 characters'), findsOneWidget);
+    expect(find.text('This field is required'), findsOneWidget);
+  });
+
+  testWidgets('rejects filled password with empty confirm (#1538)', (
+    tester,
+  ) async {
+    bigScreen(tester);
+    await tester.pumpWidget(_app(calls));
+    await tester.pumpAndSettle();
+    await _fill(tester, confirm: '');
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    await tester.tap(find.byType(AuthGradientButton));
+    await tester.pumpAndSettle();
+
+    expect(calls, isEmpty);
+    expect(find.text('This field is required'), findsOneWidget);
+    expect(find.text('Passwords do not match'), findsNothing);
+  });
+
+  testWidgets('rejects mismatched confirm with everything else valid', (
+    tester,
+  ) async {
+    bigScreen(tester);
+    await tester.pumpWidget(_app(calls));
+    await tester.pumpAndSettle();
+    await _fill(tester, confirm: 'different123');
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    await tester.tap(find.byType(AuthGradientButton));
+    await tester.pumpAndSettle();
+
+    expect(calls, isEmpty);
+    expect(find.text('Passwords do not match'), findsOneWidget);
+  });
 }

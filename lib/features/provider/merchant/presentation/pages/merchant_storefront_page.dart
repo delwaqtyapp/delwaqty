@@ -19,7 +19,7 @@ import 'package:delwaqty/features/provider/capability/presentation/widgets/provi
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
-import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
+import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 
 class StorefrontData {
@@ -520,11 +520,15 @@ class _MerchantStorefrontPageState
         loading: () =>
             const Center(child: GenieLoader(kind: GenieKind.loaderLamp)),
         error: (e, _) => Center(
-          child: PremiumEmptyState(
+          // Adopted, not re-drawn: AppEmptyState is the name new code uses
+          // (PremiumEmptyState is the deprecated alias), and the sentence is
+          // the real failure through app_error_text rather than the fixed
+          // "could not load" line this branch used to pass.
+          child: AppEmptyState(
             art: GenieKind.error,
             icon: Icons.error_outline_rounded,
             title: l10n.error,
-            message: l10n.errorLoading,
+            message: appErrorText(context, e),
             actionLabel: l10n.retry,
             onAction: () {
               ref.invalidate(storefrontProvider);

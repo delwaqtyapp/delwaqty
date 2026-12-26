@@ -17,6 +17,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/core/utils/cairo_calendar.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/supply_receipts_card.dart';
@@ -320,7 +321,13 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null || w == null || s == null
-          ? ErrorState(message: directErrorText(l, _error), onRetry: _load)
+          ? ErrorState(
+              art: GenieKind.error,
+              title: l.error,
+              message: directErrorText(l, _error),
+              onRetry: _load,
+              retryLabel: l.retry,
+            )
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(

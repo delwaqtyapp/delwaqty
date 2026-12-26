@@ -322,6 +322,12 @@ void main() {
     testWidgets('empty state', (tester) async {
       await pumpServices(tester, 'teacher', const []);
       expect(find.text('لسه مفيش دروس متسجلة على حسابك'), findsOneWidget);
+      // The heading is the state («دروسي»), not the app bar's own string
+      // («دروسي وأسعارها»), so the screen says the title once and offers a way
+      // out. Both were true only by accident before; this pins them.
+      expect(find.text('دروسي وأسعارها'), findsOneWidget);
+      expect(find.text('دروسي'), findsOneWidget);
+      expect(find.text('تحديث'), findsOneWidget);
     });
   });
 }

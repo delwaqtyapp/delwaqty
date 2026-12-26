@@ -6,6 +6,7 @@ import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_common.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -107,7 +108,13 @@ class _MerchantDirectMethodsPageState
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null || data == null
-          ? ErrorState(message: directErrorText(l, _error), onRetry: _load)
+          ? ErrorState(
+              art: GenieKind.error,
+              title: l.error,
+              message: directErrorText(l, _error),
+              onRetry: _load,
+              retryLabel: l.retry,
+            )
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(

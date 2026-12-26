@@ -392,3 +392,4 @@
 971_user_region_write_path.sql | surgery | admin_review_payout | 1
 971_user_region_write_path.sql | surgery | admin_set_grace | 1
 971_user_region_write_path.sql | surgery | set_my_region | 1
+1430_admin_direct_topup_rejects_unrounded_amount.sql | surgery | admin_direct_topup | 1

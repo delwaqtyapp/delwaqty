@@ -227,9 +227,12 @@ class _DesktopLayout extends ConsumerWidget {
       children: [
         Expanded(
           flex: 2,
-          child: _MemberListPanel(
-            selectedMemberId: selectedMemberId.value,
-            onSelectMember: onSelectMember,
+          child: ValueListenableBuilder<String?>(
+            valueListenable: selectedMemberId,
+            builder: (context, memberId, _) => _MemberListPanel(
+              selectedMemberId: memberId,
+              onSelectMember: onSelectMember,
+            ),
           ),
         ),
         Container(width: 1, color: cs.outlineVariant.withValues(alpha: 0.3)),
@@ -719,8 +722,9 @@ class _MemberTileWidget extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         color: isSelected
-            ? cs.primaryContainer.withValues(alpha: 0.25)
-            : Colors.white,
+            ? (Theme.of(context).listTileTheme.selectedTileColor ??
+                  cs.primaryContainer)
+            : (Theme.of(context).cardTheme.color ?? cs.surface),
         borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         border: Border.all(
           color: isSelected

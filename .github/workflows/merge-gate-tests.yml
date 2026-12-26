@@ -14,6 +14,14 @@ on:
   pull_request:
   push:
     branches: [master]
+  schedule:
+    # The fifty-repeat race pass, nightly on master and nowhere else. It used to run on every
+    # gate-touching pull request and on every push to master, which charged each gate fix hours for a
+    # race it cannot plausibly have - that cost is what caps the queue at one gate pull request per two
+    # and a half hours. The mutant sweep is the substantive proof and it stays on the pull request;
+    # the repeats answer a question about flakiness, and flakiness does not have to block a merge to be
+    # found. 03:10 UTC, off the hour so it does not compete with the jobs that fire at 03:00.
+    - cron: '10 3 * * *'
 
 permissions:
   contents: read
@@ -29,9 +37,9 @@ jobs:
       - name: The cases
         run: bash tool/merge_gate.sh --self-test
       - name: Does this change touch the gate's own files?
-        # The scope for the two expensive steps below, and ONLY for them: the cases above always run.
-        # The mutant sweep took 1h 10m 43s at run 51421201099 and the loop runs the suite fifty times,
-        # so on a docs-only pull request they cannot change their own answer and buy nothing. This is
+        # The scope for the expensive step below, and ONLY for it: the cases above always run.
+        # The mutant sweep took 1h 10m 43s at run 51421201099, so on a docs-only pull request it
+        # cannot change its own answer and buys nothing. This is
         # the opposite of the path filter that was removed from this workflow: that one skipped the
         # guard on the changes it was built to check; this one runs the guard on everything and
         # reserves the expensive half for changes that can move it.
@@ -70,8 +78,21 @@ jobs:
       - name: Every rule has a case that goes red without it
         if: github.event_name == 'push' || steps.scope.outputs.gate_changed == 'true'
         run: bash tool/merge_gate.sh --self-test --mutants
+
+  race:
+    name: The cases, fifty times
+    # Nightly only. The fifty repeats answer a question about flakiness, not about whether a rule is
+    # enforced - the mutant sweep above answers that, and it runs on every gate-touching pull request.
+    # Keeping the repeats in the merge path charged every gate fix hours for a race it cannot plausibly
+    # have: the fifty full suites plus the mutant sweep are what made a gate pull request a two and a
+    # half hour wait, and the queue behind it pays for that.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: The cases, fifty times - a race shows as a red on some run and not others
-        if: github.event_name == 'push' || steps.scope.outputs.gate_changed == 'true'
         run: |
           red=0
           for i in $(seq 1 50); do

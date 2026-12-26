@@ -1,7 +1,13 @@
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/driver/financial/presentation/pages/driver_financial_center_page.dart';
+import 'package:delwaqty/features/driver/presentation/pages/document_management_page.dart';
 import 'package:delwaqty/features/driver/presentation/pages/driver_access_page.dart';
+import 'package:delwaqty/features/driver/presentation/pages/driver_dashboard_page.dart';
+import 'package:delwaqty/features/driver/presentation/pages/driver_delivery_detail_page.dart';
+import 'package:delwaqty/features/driver/presentation/pages/driver_delivery_hub_page.dart';
+import 'package:delwaqty/features/driver/presentation/pages/driver_earnings_page.dart';
+import 'package:delwaqty/features/driver/presentation/pages/vehicle_management_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,9 +15,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 /// A captain whose session expired mid-shift is not on a cold start: the page
-/// is already inside the app's router. These two screens used to print the
-/// sentence alone, so the captain was told to sign in and given no way to.
-/// The guard taps the action and asks the router where it landed.
+/// is already inside the app's router. These screens used to print the
+/// sentence alone, so the captain was told to sign in and given no way to -
+/// first the financial centre and the access screen, then the vehicle,
+/// documents, delivery-detail, dashboard, delivery-hub and earnings screens
+/// were found carrying the same dead end. The guard covers every captain
+/// screen that can render signed out: it taps the action, asks the router
+/// where it landed, and pops back to the screen it came from.
 class _SignedOut extends AuthStateNotifier {
   @override
   AuthState build() => const AuthState.unauthenticated();
@@ -21,6 +31,13 @@ void main() {
   for (final entry in <String, Widget Function()>{
     'the financial centre': () => const DriverFinancialCenterPage(),
     'the access screen': () => const DriverAccessPage(),
+    'the vehicle screen': () => const VehicleManagementPage(),
+    'the documents screen': () => const DocumentManagementPage(),
+    'the delivery detail screen': () =>
+        const DriverDeliveryDetailPage(id: 'delivery-1'),
+    'the dashboard screen': () => const DriverDashboardPage(),
+    'the delivery hub screen': () => const DriverDeliveryHubPage(),
+    'the earnings screen': () => const DriverEarningsPage(),
   }.entries) {
     testWidgets('${entry.key} sends a signed-out captain to /login', (
       tester,
@@ -72,6 +89,15 @@ void main() {
       // assertion to use here.)
       expect(find.text('LOGIN'), findsOneWidget);
       expect(router.canPop(), isTrue);
+
+      // Push, not go: back returns to the captain screen, with its way in
+      // still on it, instead of stranding the captain on the login page.
+      router.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('LOGIN'), findsNothing);
+      expect(find.byType(FilledButton), findsOneWidget);
     });
   }
 }

@@ -248,6 +248,26 @@ void main() {
     });
   });
 
+  group('groupThousands groups an admin figure without touching it', () {
+    test('a large whole figure gains commas and stays whole', () {
+      expect(groupThousands(formatMoney(1234567)), '1,234,567');
+      expect(groupThousands('12345'), '12,345');
+      expect(groupThousands('999'), '999');
+    });
+
+    test('the piastres and the sign survive grouping', () {
+      expect(groupThousands(formatMoney(1250.5)), '1,250.50');
+      expect(groupThousands('-12345.67'), '-12,345.67');
+      expect(groupThousands('0'), '0');
+    });
+
+    test('text that is not a plain figure comes back unchanged', () {
+      expect(groupThousands(''), '');
+      expect(groupThousands('-'), '-');
+      expect(groupThousands('not money'), 'not money');
+    });
+  });
+
   group('roundMoney applies the same half rule to the value', () {
     // The oracle is the server's: Postgres rounds `numeric` with round(x, 2),
     // halves away from zero on the exact decimal, and the exact decimal the app

@@ -4396,6 +4396,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get deleteChat => 'Chat löschen';
 
   @override
+  String get deleteChatRefused =>
+      'Diese Unterhaltung kann nicht gelöscht werden: Bestell-Chats bleiben 30 Tage nach dem Schließen erhalten, und Löschen ist dem Inhaber oder einem Admin in seinem Bereich vorbehalten. Nutze stattdessen Schließen.';
+
+  @override
   String get deleteChatConfirmTitle => 'Chat löschen?';
 
   @override

@@ -4,10 +4,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
+
+typedef CreateCaptainPickupToken = Future<Object?> Function(String rideId);
+
+final createCaptainPickupTokenProvider = Provider<CreateCaptainPickupToken>((
+  ref,
+) {
+  final client = ref.watch(supabaseClientProvider);
+  return (rideId) async => await client.rpc(
+    'captain_create_pickup_token',
+    params: {'p_ride_id': rideId},
+  );
+});
 
 /// Captain side of the till pickup (1375): the captain shows a short-lived
 /// single-use QR, the shop cashier scans it, and the server starts the
@@ -42,6 +55,7 @@ class _CaptainPickupQrPageState extends ConsumerState<CaptainPickupQrPage> {
   bool _busy = false;
   String? _token;
   String? _error;
+  bool _retryable = false;
   bool _expired = false;
   DateTime? _deadline;
   Duration _remaining = Duration.zero;
@@ -79,17 +93,15 @@ class _CaptainPickupQrPageState extends ConsumerState<CaptainPickupQrPage> {
     setState(() {
       _busy = true;
       _error = null;
+      _retryable = false;
       _token = null;
       _expired = false;
       _deadline = null;
     });
     try {
-      final res = await ref
-          .read(supabaseClientProvider)
-          .rpc(
-            'captain_create_pickup_token',
-            params: {'p_ride_id': widget.rideId},
-          );
+      final res = await ref.read(createCaptainPickupTokenProvider)(
+        widget.rideId,
+      );
       if (!mounted) return;
       final map = res is Map ? Map<String, dynamic>.from(res) : const {};
       if (map['ok'] == true && map['token'] is String) {
@@ -104,14 +116,20 @@ class _CaptainPickupQrPageState extends ConsumerState<CaptainPickupQrPage> {
         _pollTimer = Timer.periodic(CaptainPickupQrPage.pollInterval, _poll);
       } else {
         final l10n = AppLocalizations.of(context);
-        setState(() => _error = pickupQrErrorText(l10n, map['code']));
+        setState(() {
+          _error = pickupQrErrorText(l10n, map['code']);
+          _retryable = false;
+        });
         // The ride has no pickup to hand over any more: a scan may already
         // have started it, so look once before leaving the refusal up.
         if (map['code'] == 'NO_ACTIVE_RIDE') unawaited(_checkStarted());
       }
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _error = AppLocalizations.of(context).error);
+      setState(() {
+        _error = appErrorText(context, error);
+        _retryable = true;
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -185,50 +203,55 @@ class _CaptainPickupQrPageState extends ConsumerState<CaptainPickupQrPage> {
     final l10n = AppLocalizations.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(l10n.pickupQrTitle)),
-      body: Padding(
+      body: ListView(
         padding: const EdgeInsets.all(AppSpacing.d16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(l10n.pickupQrHint),
+        children: [
+          Text(l10n.pickupQrHint),
+          const SizedBox(height: AppSpacing.d16),
+          FilledButton(
+            onPressed: _busy ? null : _create,
+            child: Text(l10n.pickupQrCreate),
+          ),
+          if (_busy) ...[
             const SizedBox(height: AppSpacing.d16),
-            FilledButton(
-              onPressed: _busy ? null : _create,
-              child: Text(l10n.pickupQrCreate),
-            ),
-            if (_busy) ...[
-              const SizedBox(height: AppSpacing.d16),
-              const Center(child: CircularProgressIndicator()),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: AppSpacing.d16),
-              Text(_error!, textAlign: TextAlign.center),
-            ],
-            if (_expired && !_busy) ...[
-              const SizedBox(height: AppSpacing.d16),
-              Text(l10n.pickupQrExpired, textAlign: TextAlign.center),
-            ],
-            if (_token != null) ...[
-              const SizedBox(height: AppSpacing.d24),
-              Center(
-                child: QrImageView(
-                  data: _token!,
-                  size: 220,
-                  backgroundColor: Colors.white,
-                ),
-              ),
+            const Center(child: CircularProgressIndicator()),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: AppSpacing.d16),
+            Text(_error!, textAlign: TextAlign.center),
+            if (_retryable) ...[
               const SizedBox(height: AppSpacing.d12),
-              Text(
-                l10n.pickupQrExpiresIn(formatPickupQrCountdown(_remaining)),
-                textAlign: TextAlign.center,
+              FilledButton.tonalIcon(
+                onPressed: _busy ? null : _create,
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(l10n.retry),
               ),
-              const SizedBox(height: AppSpacing.d8),
-              Text(l10n.pickupQrValidHint, textAlign: TextAlign.center),
-              const SizedBox(height: AppSpacing.d8),
-              SelectableText(_token!, textAlign: TextAlign.center),
             ],
           ],
-        ),
+          if (_expired && !_busy) ...[
+            const SizedBox(height: AppSpacing.d16),
+            Text(l10n.pickupQrExpired, textAlign: TextAlign.center),
+          ],
+          if (_token != null) ...[
+            const SizedBox(height: AppSpacing.d24),
+            Center(
+              child: QrImageView(
+                data: _token!,
+                size: 220,
+                backgroundColor: Colors.white,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.d12),
+            Text(
+              l10n.pickupQrExpiresIn(formatPickupQrCountdown(_remaining)),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: AppSpacing.d8),
+            Text(l10n.pickupQrValidHint, textAlign: TextAlign.center),
+            const SizedBox(height: AppSpacing.d8),
+            SelectableText(_token!, textAlign: TextAlign.center),
+          ],
+        ],
       ),
     );
   }

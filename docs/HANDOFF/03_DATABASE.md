@@ -1,5 +1,11 @@
 # Delwaqty - Database Report
 
+> **This is a snapshot, not a description of the current database.** Everything in it is as the
+> database stood on 2026-07-16: every figure below is a figure from that date, none of it has been
+> re-measured since, and it must not be read as current. The schema as it stands is
+> `supabase/migrations/`; what has actually been applied to the database, and in what order, is the
+> `supabase_migrations.schema_migrations` table on the database.
+
 **Generated:** 2026-07-16
 **Engine:** PostgreSQL 14.5 (Supabase)
 **Schema Location:** `supabase/migrations/001_initial_schema.sql`

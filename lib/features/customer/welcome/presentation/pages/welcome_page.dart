@@ -19,16 +19,19 @@ class WelcomePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final m = AuthCompactMetrics.of(context);
 
     return AuthBackdrop(
       child: AuthColumn(
         children: [
-          const SizedBox(height: 12),
+          SizedBox(height: m.gap(12, 6)),
           AnimatedFadeIn(
             duration: const Duration(milliseconds: 900),
-            child: const AuthLogo(height: 230),
+            child: AuthLogo(
+              height: m.logo(full: 230, factor: 0.335, shrinkPerScale: 50),
+            ),
           ),
-          const SizedBox(height: 14),
+          SizedBox(height: m.gap(14, 8)),
           AnimatedSlideIn(
             delay: const Duration(milliseconds: 200),
             child: Text(
@@ -41,7 +44,7 @@ class WelcomePage extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: m.gap(8, 4)),
           AnimatedSlideIn(
             delay: const Duration(milliseconds: 350),
             child: Text(
@@ -54,7 +57,7 @@ class WelcomePage extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: 30),
+          SizedBox(height: m.gap(30, 12)),
           AnimatedSlideIn(
             delay: const Duration(milliseconds: 500),
             child: AuthGradientButton(
@@ -62,7 +65,7 @@ class WelcomePage extends ConsumerWidget {
               onPressed: () => context.pushNamed('login'),
             ),
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: m.gap(12, 10)),
           AnimatedSlideIn(
             delay: const Duration(milliseconds: 600),
             child: AuthWhiteButton(
@@ -70,7 +73,7 @@ class WelcomePage extends ConsumerWidget {
               onPressed: () => context.pushNamed('register'),
             ),
           ),
-          const SizedBox(height: 18),
+          SizedBox(height: m.gap(18, 14)),
           AnimatedSlideIn(
             delay: const Duration(milliseconds: 700),
             child: SocialAuthButtons(

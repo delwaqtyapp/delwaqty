@@ -104,6 +104,53 @@ class AuthKit {
   static const double buttonHeight = 58;
 }
 
+/// Compact metrics for short screens and large system text.
+///
+/// The approved auth look is sized for a tall phone: a 210-230 genie, fixed
+/// gaps, fixed field padding. On a short phone (320x568) or at 2x text the
+/// primary button falls below the fold with nothing saying "scroll" - the
+/// first screen a new user meets reads as broken. Compact mode only engages
+/// when the available height is at most 640 or the text scale is above 1.3;
+/// on a normal phone every number below is exactly the approved one, so the
+/// goldens and the approved look do not move. Shape, order and destinations
+/// never change - only the logo height and the gaps shrink.
+class AuthCompactMetrics {
+  const AuthCompactMetrics({
+    required this.active,
+    required this.availHeight,
+    required this.textScale,
+  });
+
+  final bool active;
+  final double availHeight;
+  final double textScale;
+
+  static AuthCompactMetrics of(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final avail = mq.size.height - mq.padding.top - mq.padding.bottom;
+    final scale = mq.textScaler.scale(1);
+    return AuthCompactMetrics(
+      active: avail <= 640 || scale > 1.3,
+      availHeight: avail,
+      textScale: scale,
+    );
+  }
+
+  /// Logo height: [full] normally; in compact mode a share of the available
+  /// height, shrinking further as text grows, never below 72.
+  double logo({
+    required double full,
+    required double factor,
+    required double shrinkPerScale,
+  }) {
+    if (!active) return full;
+    final h = availHeight * factor - (textScale - 1) * shrinkPerScale;
+    return h.clamp(72.0, full).toDouble();
+  }
+
+  double gap(double full, double compact) => active ? compact : full;
+}
+
 /// Text tones for whatever sits directly on the scene (not inside cards or
 /// white fields). Follows the active theme's scene set.
 class AuthTone extends InheritedWidget {
@@ -264,40 +311,108 @@ class AuthBackdrop extends StatelessWidget {
 }
 
 /// Scroll body that keeps the auth column centred, 440 wide at most.
-class AuthColumn extends StatelessWidget {
+///
+/// When the content is taller than the screen (short phone, large text) a
+/// small glass chevron sits at the bottom until the user reaches the end, so
+/// a button below the fold is discoverable instead of a guess. It never
+/// shows when everything fits, so normal screens render exactly as before.
+class AuthColumn extends StatefulWidget {
   const AuthColumn({super.key, required this.children, this.onBack});
 
   final List<Widget> children;
   final VoidCallback? onBack;
 
   @override
+  State<AuthColumn> createState() => _AuthColumnState();
+}
+
+class _AuthColumnState extends State<AuthColumn> {
+  final _controller = ScrollController();
+  bool _moreBelow = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_check);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _check() {
+    if (!_controller.hasClients) return;
+    final pos = _controller.position;
+    final more =
+        pos.maxScrollExtent > 0 && pos.pixels < pos.maxScrollExtent - 4;
+    if (more != _moreBelow && mounted) setState(() => _moreBelow = more);
+  }
+
+  @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
-      builder: (context, box) => SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: box.maxHeight),
-          child: Align(
-            alignment: Alignment.topCenter,
+      builder: (context, box) => Stack(
+        fit: StackFit.expand,
+        children: [
+          SingleChildScrollView(
+            controller: _controller,
+            padding: const EdgeInsets.symmetric(horizontal: 24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (onBack != null)
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: AuthBackButton(onTap: onBack!),
-                      ),
-                    ),
-                  ...children,
-                ],
+              constraints: BoxConstraints(minHeight: box.maxHeight),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (widget.onBack != null)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: AuthBackButton(onTap: widget.onBack!),
+                          ),
+                        ),
+                      ...widget.children,
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
-        ),
+          if (_moreBelow)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 10,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.6),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.expand_more_rounded,
+                      size: 20,
+                      color: AuthKit.ink,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -401,6 +516,7 @@ class AuthField extends StatelessWidget {
     this.onSubmitted,
     this.autofillHints,
     this.ltr = false,
+    this.compact = false,
   });
 
   final TextEditingController controller;
@@ -417,6 +533,10 @@ class AuthField extends StatelessWidget {
 
   /// Latin input (email, phone, password) is typed left to right.
   final bool ltr;
+
+  /// Short-screen mode: tighter vertical padding so the form's button stays
+  /// on screen. Only the login page passes this; other screens unchanged.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -479,9 +599,9 @@ class AuthField extends StatelessWidget {
             width: 1.6,
           ),
         ),
-        contentPadding: const EdgeInsets.symmetric(
+        contentPadding: EdgeInsets.symmetric(
           horizontal: 18,
-          vertical: 20,
+          vertical: compact ? 14 : 20,
         ),
       ),
     );
@@ -530,30 +650,33 @@ class AuthGradientButton extends StatelessWidget {
                         color: Colors.white,
                       ),
                     )
-                  : FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            label,
-                            style: const TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              label,
+                              style: const TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
                             ),
-                          ),
-                          if (icon != null) ...[
-                            const SizedBox(width: 14),
-                            Container(
-                              width: 1,
-                              height: 26,
-                              color: Colors.white.withValues(alpha: 0.4),
-                            ),
-                            const SizedBox(width: 14),
-                            Icon(icon, color: Colors.white, size: 26),
+                            if (icon != null) ...[
+                              const SizedBox(width: 14),
+                              Container(
+                                width: 1,
+                                height: 26,
+                                color: Colors.white.withValues(alpha: 0.4),
+                              ),
+                              const SizedBox(width: 14),
+                              Icon(icon, color: Colors.white, size: 26),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
             ),
@@ -622,16 +745,21 @@ class AuthWhiteButton extends StatelessWidget {
         child: Container(
           height: 54,
           alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (leading != null) ...[leading!, const SizedBox(width: 12)],
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: AuthKit.ink,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: AuthKit.ink,
+                  ),
                 ),
               ),
             ],

@@ -14281,4 +14281,30 @@ class AppLocalizationsAr extends AppLocalizations {
   String unitApproxGrams(int count) {
     return '≈ $count جرام';
   }
+
+  @override
+  String get ramadanModeTitle => 'وضع رمضان';
+
+  @override
+  String get ramadanModeDesc =>
+      'شغّله وحدد تواريخ رمضان ومواعيد الفطار والسحور. وهو مقفول، مفيش حاجة بتتغير فى المنصة.';
+
+  @override
+  String get ramadanStartDate => 'أول يوم رمضان';
+
+  @override
+  String get ramadanEndDate => 'آخر يوم رمضان';
+
+  @override
+  String get ramadanIftarTime => 'ميعاد الفطار';
+
+  @override
+  String get ramadanSuhoorTime => 'ميعاد السحور';
+
+  @override
+  String get ramadanNotSet => 'لسه ما اتحددش';
+
+  @override
+  String get ramadanEndBeforeStart =>
+      'آخر يوم لازم يكون فى نفس يوم أول يوم أو بعده';
 }

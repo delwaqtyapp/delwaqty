@@ -6425,5 +6425,13 @@
         "type": "int"
       }
     }
-  }
+  },
+  "ramadanModeTitle": "Tryb Ramadanu",
+  "ramadanModeDesc": "Włącz go i ustaw daty Ramadanu oraz godziny iftaru i suhooru. Gdy jest wyłączony, nic na platformie się nie zmienia.",
+  "ramadanStartDate": "Pierwszy dzień Ramadanu",
+  "ramadanEndDate": "Ostatni dzień Ramadanu",
+  "ramadanIftarTime": "Godzina iftaru",
+  "ramadanSuhoorTime": "Godzina suhooru",
+  "ramadanNotSet": "Jeszcze nie ustawiono",
+  "ramadanEndBeforeStart": "Ostatni dzień musi przypadać na pierwszy dzień lub po nim"
 }

@@ -5675,5 +5675,13 @@
   "unitApproxKilo": "≈ {count} كيلو",
   "@unitApproxKilo": {"placeholders": {"count": {"type": "String"}}},
   "unitApproxGrams": "≈ {count} جرام",
-  "@unitApproxGrams": {"placeholders": {"count": {"type": "int"}}}
+  "@unitApproxGrams": {"placeholders": {"count": {"type": "int"}}},
+  "ramadanModeTitle": "وضع رمضان",
+  "ramadanModeDesc": "شغّله وحدد تواريخ رمضان ومواعيد الفطار والسحور. وهو مقفول، مفيش حاجة بتتغير فى المنصة.",
+  "ramadanStartDate": "أول يوم رمضان",
+  "ramadanEndDate": "آخر يوم رمضان",
+  "ramadanIftarTime": "ميعاد الفطار",
+  "ramadanSuhoorTime": "ميعاد السحور",
+  "ramadanNotSet": "لسه ما اتحددش",
+  "ramadanEndBeforeStart": "آخر يوم لازم يكون فى نفس يوم أول يوم أو بعده"
 }

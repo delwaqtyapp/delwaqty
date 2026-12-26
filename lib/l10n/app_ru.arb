@@ -6425,5 +6425,13 @@
         "type": "int"
       }
     }
-  }
+  },
+  "ramadanModeTitle": "Режим Рамадана",
+  "ramadanModeDesc": "Включите его и задайте даты Рамадана и время ифтара и сухура. Пока он выключен, на платформе ничего не меняется.",
+  "ramadanStartDate": "Первый день Рамадана",
+  "ramadanEndDate": "Последний день Рамадана",
+  "ramadanIftarTime": "Время ифтара",
+  "ramadanSuhoorTime": "Время сухура",
+  "ramadanNotSet": "Пока не задано",
+  "ramadanEndBeforeStart": "Последний день должен быть не раньше первого"
 }

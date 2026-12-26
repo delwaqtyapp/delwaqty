@@ -1,5 +1,15 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
+Version v261. Cut 2026-12-26 09:07 EET by Zizo lane (Batch 12, Lane B). Supersedes v260; **v260 is not to be
+shipped**. v261 adds one row to section 2, 1431, in the same PR that carries its migration (Ramadan mode
+platform settings, default off), and moves every figure that counts that section with it - nothing else
+changed.
+**The split is 122 numbers on master and 203 only on refs**, where the only change since v260 is 1431's row:
+the migration file rides on `muse/ramadan-admin-settings-1431` and its ledger row rides in the same PR, so
+the number and the row land together. 1431 was verified free live before allocation: no row here, no file on
+any ref, and the claims above the mark ran to 1430.
+Nothing else in this cut moves, and no figure below is restated here: the sections carry their own numbers
+and the checker derives them.
 Version v260. Cut 2026-12-26 07:50 EET by the keeper. Supersedes v259; **v259 is not to be shipped**. v260
 corrects what the previous cut left behind: a migration landed on master with its claim row and nothing else moved with
 it, so the heading counts, THE LINE and the file count all disagreed with the tree. This cut moves that row from the
@@ -222,16 +232,16 @@ measured at a named head rather than inherited, and the commands above are what 
 The production half - the high-water of 1406 over 721 rows - is a read, not a derivation, and it is dated where
 it is quoted: the 2026-12-22 09:53 EET session, read-only on `bttnlkmwhorjamzemwda`.
 
-The consequence belongs on this line rather than in a footnote. **191 of the 202 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **191 of the 203 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1406**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1406 or it
-never runs there. 1416, 1417, 1418, 1420, 1423, 1424, 1426, 1427, 1428, 1429 and 1430 sit above the mark today as claims, 1425 has landed, and 1409 is claimed by nobody.
+never runs there. 1416, 1417, 1418, 1420, 1423, 1424, 1426, 1427, 1428, 1429, 1430 and 1431 sit above the mark today as claims, 1425 has landed, and 1409 is claimed by nobody.
 
 ## Parity, second half
 
-**202** numbers at or above 1002 exist only on pushed refs and never on master. **11** of them are above
-production's high-water of 1406 - 1416, 1417, 1418, 1420, 1423, 1424, 1426, 1427, 1428, 1429 and 1430 - and the remaining **191** are at or below it, which is the consequence
+**203** numbers at or above 1002 exist only on pushed refs and never on master. **12** of them are above
+production's high-water of 1406 - 1416, 1417, 1418, 1420, 1423, 1424, 1426, 1427, 1428, 1429, 1430 and 1431 - and the remaining **191** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
@@ -370,7 +380,7 @@ them.
 | 1422 | 1422_is_admin_execute_revoked_again.sql | LANDED |
 | 1425 | 1425_topup_request_rejects_unrounded_amount.sql | LANDED - merged with #2219 |
 
-## 2. CLAIMED on pushed refs, not on master (202 numbers)
+## 2. CLAIMED on pushed refs, not on master (203 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
 master's tree: `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
@@ -583,6 +593,7 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1428 | 1428_carried_shortfall_message_ar.sql | muse/1428-carried-shortfall-message-ar | claim stands |
 | 1429 | 1429_settlement_topup_doors_reject_unrounded_amount.sql | muse/settlement-topup-doors-reject | claim stands |
 | 1430 | 1430_admin_direct_topup_rejects_unrounded_amount.sql | muse/admin-direct-topup-reject | claim stands |
+| 1431 | 1431_ramadan_mode_platform_settings.sql | muse/ramadan-admin-settings-1431 | claim stands |
 | 1424 | 1424_authority_reads_verified_region.sql | db/1424-authority-reads-verified-region<br>db/1424-authority-reads-verified-region-v2 | claim stands - one number, one file: -v2 is the re-cut of the first pass, whose PR (#2201) is closed, and both are held for v4. Nothing merged. |
 
 ## 3. ALLOCATED, no file on any ref (1)

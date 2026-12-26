@@ -1,5 +1,16 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
+Version v262. Cut 2026-12-26 11:25 EET by the keeper. Supersedes v261, whose content this file already carries and whose
+version block was never written into the artefact that merged. This block records the cut the body below it already is:
+production's registry high-water was corrected from 1406 to 1422 on a read-only session of 2026-12-26 at 09:15 EET over
+731 rows on `bttnlkmwhorjamzemwda`, and every figure derived from that mark was re-derived - THE LINE, the parity
+sentence, section 10's populations, the lane view and the two-mark identity paragraph. That content landed on master as
+#2248. **The record of it did not:** the patch handed over carried the correction without a version block, so the
+document has been describing a cut it does not name. This block names it after the fact rather than inserting a v261
+block that would read as though it had been there when the merge happened. Two figures are deliberately carried rather
+than measured at the new mark and both say so in place: the 215 in the 516 identity is a 1406-mark figure named as
+carried, and section 10's 37 sits at the 1406 mark marked HISTORY with the 1422 answer owed by the next production
+session.
 Version v260. Cut 2026-12-26 07:50 EET by the keeper. Supersedes v259; **v259 is not to be shipped**. v260
 corrects what the previous cut left behind: a migration landed on master with its claim row and nothing else moved with
 it, so the heading counts, THE LINE and the file count all disagreed with the tree. This cut moves that row from the

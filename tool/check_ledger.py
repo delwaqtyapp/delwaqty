@@ -872,6 +872,8 @@ KNOWN_PATTERNS = [
 # Figures this checker cannot re-derive because they are READS - a production query, or a sum a person
 # made once. Each is printed by every run with its reason, so an exemption is never invisible.
 EXEMPT = (
+    ('This block records the cut the body below it already is',
+     'the v262 block sentence only: a production read dated 2026-12-26 09:15 EET in the same sentence, whose two figures are the before and after of that read rather than a derivation'),
     ('**The right side is owed**',
      'the owed count is the one figure no session has measured; the 731 is a production read dated in its sentence and the 553/552 are derived by section 10'),
     ('**the 215 is a 1406-mark',

@@ -33,12 +33,12 @@
 /// total-changed dialog (#1054). So the rounding here is done on the decimal
 /// the number prints as, not on the binary under it.
 ///
-/// Thousands are not grouped: `1234567` renders `1234567.00`. The one grouped
-/// money formatter in the app is `financeMoney` in the admin finance tables,
-/// where columns of large figures are scanned rather than read one at a time.
-/// Grouping here would lengthen every customer figure by a character per
-/// thousand on screens measured at 320dp, so it is a separate change with its
-/// own before/after rather than a difference two formatters keep by accident.
+/// Thousands are not grouped by [formatMoney] itself: `1234567` renders
+/// `1234567`. Grouping every customer figure would lengthen it by a character
+/// per thousand on screens measured at 320dp. Admin tables that scan columns
+/// of large figures opt in explicitly with [groupThousands] on the formatted
+/// text (or `financeMoney` in the admin finance tables), so the grouping is a
+/// choice a screen makes, not a difference two formatters keep by accident.
 library;
 
 /// How many decimals a currency has: EGP is pounds and piastres, so two.
@@ -65,6 +65,30 @@ String formatMoney(
   // A negative zero is a rounding artefact, not a figure anyone reads.
   if (value == 0) return '0';
   return _wholeAmountsPrintWhole(_fixedHalfAwayFromZero(value, decimals));
+}
+
+/// [formatted] with its thousands grouped: `1234567.50` becomes
+/// `1,234,567.50`, and `-12345` becomes `-12,345`.
+///
+/// This takes text [formatMoney] already produced, so the decimals rule stays
+/// in one place: a whole amount stays whole, a fraction keeps both piastres,
+/// and only commas are added. Anything that is not a plain signed number
+/// (an empty string for a missing figure, say) comes back unchanged rather
+/// than being dressed up as a figure nobody measured. Display only, like
+/// [formatMoney]: never parse the result back into a value.
+String groupThousands(String formatted) {
+  final match = RegExp(r'^(-?)(\d+)(\.\d+)?$').firstMatch(formatted);
+  if (match == null) return formatted;
+  final sign = match.group(1)!;
+  final whole = match.group(2)!;
+  final fraction = match.group(3) ?? '';
+  final buffer = StringBuffer(sign);
+  for (var i = 0; i < whole.length; i++) {
+    if (i > 0 && (whole.length - i) % 3 == 0) buffer.write(',');
+    buffer.write(whole[i]);
+  }
+  buffer.write(fraction);
+  return buffer.toString();
 }
 
 /// Drops a fractional part that rounded to nothing: `12.00` becomes `12`, and

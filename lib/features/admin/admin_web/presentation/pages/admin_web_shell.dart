@@ -7,11 +7,39 @@ import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_overv
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_region_scope_page.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_role_matrix_page.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_users_page.dart';
-import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/features/admin_management/presentation/pages/admin_management_list_page.dart';
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_verifications_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+
+/// 1433: which web section a viewer may open, in the rule the server applies.
+///
+/// Admin Management (2) is `get_all_admins`, which opens with
+/// `_is_country_admin_uid` - owner or a descendants assignment on a top-level
+/// region. Region Scope (5) is owner-only: 534 made every region-assignment
+/// write owner-only and its trigger refuses non-owner writes at the table, so
+/// a non-owner page would be a read-only view of something they cannot change.
+///
+/// `null` means the lookup has not resolved (loading, or it failed): show
+/// everything, because the server still refuses what the viewer may not have
+/// and a blank rail for the owner is the worse failure.
+bool adminWebSectionVisible({
+  required int index,
+  required bool? isOwner,
+  required bool? isCountryAdmin,
+  required Set<String>? permissions,
+}) {
+  if (isOwner == null || isCountryAdmin == null || permissions == null) {
+    return true;
+  }
+  if (isOwner) return true;
+  return switch (index) {
+    1 => permissions.contains('MEMBER_VIEW'),
+    2 => isCountryAdmin,
+    5 => false,
+    _ => true,
+  };
+}
 
 class AdminWebShell extends ConsumerStatefulWidget {
   const AdminWebShell({super.key});
@@ -43,25 +71,21 @@ class _AdminWebShellState extends ConsumerState<AdminWebShell> {
     (Icons.rule_rounded, l10n.rolesMatrixTitle),
   ];
 
-  /// UI only: hides sections an admin has no permission for. The server
+  /// UI only: hides sections an admin has no authority for. The server
   /// (RLS / SECURITY DEFINER RPCs) stays the authority. While the owner or
   /// permission lookup is loading or failed, nothing is hidden (fail open
   /// on the UI, never on the server) so the owner is never locked out.
   List<int> _visibleIndices() {
-    final isOwner = ref.watch(adminIsOwnerProvider).value;
+    final authority = ref.watch(myAdminAuthorityProvider).value;
     final perms = ref.watch(myAdminPermissionsProvider).value;
-    if (isOwner == null || isOwner || perms == null) {
-      return [for (var i = 0; i < _pages.length; i++) i];
-    }
-    bool any(bool Function(String) f) => perms.any(f);
     return [
       for (var i = 0; i < _pages.length; i++)
-        if (switch (i) {
-          1 => perms.contains('MEMBER_VIEW'),
-          2 => any((p) => p.startsWith('ADMIN_')),
-          5 => perms.contains('ADMIN_REGION_ASSIGN'),
-          _ => true,
-        })
+        if (adminWebSectionVisible(
+          index: i,
+          isOwner: authority?.isOwner,
+          isCountryAdmin: authority?.isCountryAdmin,
+          permissions: perms,
+        ))
           i,
     ];
   }

@@ -117,6 +117,16 @@ const Map<String, String> kAdminPermissionGatesNothing = {
   // stays owner-only (a granted admin minting admins is privilege escalation),
   // so no guard reads the code.
   'ADMIN_CREATE': 'creation stays owner-only (885); no guard reads this code',
+  // 1433: the rest of the family. The one site that ever read ADMIN_ROLE_ASSIGN
+  // was admin_apply_role_template, now _legacy_ and revoked from authenticated
+  // by 534; every delegation RPC is owner-only there. 1433 drops them from the
+  // default set and refuses them in grant_admin_permission.
+  'ADMIN_ROLE_ASSIGN': 'the only reader was admin_apply_role_template, legacy and revoked by 534',
+  'ADMIN_REGION_ASSIGN':
+      'region assignment is owner-only since 534; no guard reads this code',
+  'ADMIN_SUPERVISOR_ASSIGN':
+      'supervisor changes are owner-only since 534; no guard reads this code',
+  'ADMIN_SUSPEND': 'deactivate and reactivate are owner-only since 534; no guard reads this code',
 };
 
 /// True when [code] is in the catalogue but gates nothing on the server.

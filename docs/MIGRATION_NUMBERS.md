@@ -565,7 +565,7 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1418 | 1418_wallet_lock_takes_the_account_row.sql | pr/2106 | withdrawn - the PR was closed unmerged; the v6 patch is held, not pushed |
 | 1423 | 1423_pos_stock_numeric_stock_quantity.sql | db/1423-stock-numeric | claim stands |
 | 1420 | 1420_merchants_table_read_closed_and_three_helper_revokes.sql | db/1420-merchants-read-closed | claim stands |
-| 1424 | 1424_authority_reads_verified_region.sql | db/1424-authority-reads-verified-region<br>db/1424-authority-reads-verified-region-v2 | claim stands - one number, one file: -v2 is the re-cut of the first pass, whose PR (#2201) is closed, and both are held for v4. Nothing merged. |
+| 1424 | 1424_authority_reads_verified_region.sql | muse/recut-2207-region-1424 | claim stands - one number, one file: re-cut of #2207 (v4) onto current master by Zizo lane, superseding #2207 and the earlier #2202/#2201 passes. Nothing merged. |
 
 ## 3. ALLOCATED, no file on any ref (1)
 

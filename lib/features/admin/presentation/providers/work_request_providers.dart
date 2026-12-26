@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:delwaqty/features/admin/presentation/providers/admin_read_response.dart';
+import 'package:delwaqty/services/supabase/supabase_service.dart';
+
 /// Work-request (application) inbox providers, backed by migration 555.
 ///
 /// list/get/detail are gated server-side by _can_review_applications:
@@ -11,18 +14,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// 'rejected' or 'all'.
 final workRequestsProvider = FutureProvider.autoDispose
     .family<List<Map<String, dynamic>>, String>((ref, status) async {
-      final res = await Supabase.instance.client.rpc(
+      final client = ref.watch(supabaseClientProvider);
+      final res = await client.rpc(
         'list_work_requests',
         params: {'p_status': status},
       );
-      if (res is List) {
-        return res
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-      }
-      return const [];
-    });
+      return decodeAdminRpcRows(res);
+    }, retry: retryUnlessRefused);
 
 /// One application with every submitted field and every document path.
 /// Null when the request no longer exists or the viewer may not see it.

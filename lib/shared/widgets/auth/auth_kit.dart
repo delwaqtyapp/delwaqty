@@ -346,7 +346,8 @@ class _AuthColumnState extends State<AuthColumn> {
   void _check() {
     if (!_controller.hasClients) return;
     final pos = _controller.position;
-    final more = pos.maxScrollExtent > 0 && pos.pixels < pos.maxScrollExtent - 4;
+    final more =
+        pos.maxScrollExtent > 0 && pos.pixels < pos.maxScrollExtent - 4;
     if (more != _moreBelow && mounted) setState(() => _moreBelow = more);
   }
 

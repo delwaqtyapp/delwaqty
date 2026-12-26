@@ -12,6 +12,12 @@
 # one that returns nothing because nothing has drifted, so the clean run is what makes the drop
 # run mean anything.
 #
+# The third case is the population. The read compares the list it was given, so a list that has
+# lost a cell inspects less than the file claims and prints the all-clear in the same shape as a
+# clean production - and no other check in the repository reads this list, so nothing else would
+# notice. Case 3 runs a doctored copy with one cell removed and requires exactly one row saying the
+# count is short. The copy is edited in the temp dir; the file under test is never modified.
+#
 # Usage: tool/prove_acl_drift_read.sh [database-url]
 # The default is the local chain database the pgTAP job builds. It never touches production and
 # holds no production credential.
@@ -85,6 +91,39 @@ if [ -s "$tmp/dropped.out" ]; then
 else
   echo "FAIL: the dropped-function run was empty, so the job would have reported the all-clear" >&2
   fail=1
+fi
+
+# 4. The population assertion, on a doctored copy with one pinned cell removed. Twelve is the
+#    number of VALUES rows the doctored list holds, not "fewer than thirteen": the copy is made by
+#    deleting exactly the _is_country_admin_uid cell, so a different count means the doctoring
+#    itself went wrong and this case is testing something other than a short list.
+SHORT=12
+sed "/('public\._is_country_admin_uid(uuid)', *'authenticated', true)/d" "$READ" > "$tmp/short.sql"
+rows_in_copy=$(grep -c "^  ('public\." "$tmp/short.sql" || true)
+if [ "$rows_in_copy" -ne "$SHORT" ]; then
+  echo "FAIL: the doctored copy holds $rows_in_copy pinned cell(s), expected $SHORT - the sed did not" >&2
+  echo "      remove exactly the one cell this case removes, so the population case is not being run:" >&2
+  fail=1
+else
+  psql "$DB" -At -F'|' -v ON_ERROR_STOP=1 -f "$tmp/short.sql" > "$tmp/short.out" 2> "$tmp/short.err"
+  rc=$?
+  cat "$tmp/short.err" >&2
+  if [ "$rc" -ne 0 ]; then
+    echo "FAIL: the doctored copy did not run (psql exit $rc):" >&2
+    cat "$tmp/short.out" >&2
+    fail=1
+  elif [ "$(wc -l < "$tmp/short.out")" -ne 1 ]; then
+    echo "FAIL: expected exactly one row from the population assertion on a $SHORT-cell list, got:" >&2
+    cat "$tmp/short.out" >&2
+    fail=1
+  elif ! grep -qxF "POPULATION|cells_inspected|expected 13|$SHORT" "$tmp/short.out"; then
+    echo "FAIL: the population assertion did not report the short list; it printed:" >&2
+    cat "$tmp/short.out" >&2
+    fail=1
+  else
+    echo "ok: a $SHORT-cell list emits the population row, so a short list cannot pass as clean"
+    sed 's/^/    /' "$tmp/short.out"
+  fi
 fi
 
 exit "$fail"

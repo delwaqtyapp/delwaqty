@@ -391,6 +391,13 @@ jobs:
               # clearing path.
               1391_cashier_refusal_clearing.sql)
                 echo "case when to_regclass('public.cashier_refusal_clearing') is not null and (select count(*) from public.cashier_refusal_clearing where entry = 'pos_create_sale') = 15 then 'the refusal list names a clearing path for all fifteen pos_create_sale codes' end" ;;
+              # 1427's claim is that a shop cannot make itself a pharmacy on
+              # the server: the creation door refuses the type by name and
+              # the merchants guard trigger backstops every other write.
+              # Certified by both: if either is missing, the file ran and
+              # a side door around the license decision stayed open.
+              1427_pharmacy_shop_type_server_gate.sql)
+                echo "case when position('PHARMACY_LICENSE_REQUIRED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.cashier_create_shop(text,text)')), '')) > 0 and exists (select 1 from pg_trigger where tgname = 'trg_guard_merchants_pharmacy_type' and not tgisinternal) then 'a shop cannot make itself a pharmacy on the server' end" ;;
               # 1393's claim is that the recipient gate stands certified on today's
               # bodies and the sign-up number no longer reaches the ride: dispatch
               # puts the stored order number on rides.recipient_phone and never the

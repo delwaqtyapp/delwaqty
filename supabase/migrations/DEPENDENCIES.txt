@@ -628,3 +628,9 @@
 # stronger check, and this line states the dependency where the other dependencies are stated, so
 # the next reader does not have to read the pin to find it.
 1262 requires 907
+
+# 1427 splices the 1387 bodies of cashier_create_shop and
+# admin_decide_shop_type_request (pinned on their 1387 prosrc) and its
+# trigger reads the license table 1355 created; on a target without
+# either, the pins and the preflight refuse rather than guess.
+1427 requires 1355 1387

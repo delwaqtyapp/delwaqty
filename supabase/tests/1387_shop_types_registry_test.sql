@@ -298,7 +298,10 @@ DECLARE
   r jsonb;
   t record;
 BEGIN
-  FOR t IN SELECT type, uid FROM zz1387_types ORDER BY type LOOP
+  -- 1427: pharmacy is refused at this door (license proof first);
+  -- its refusal is asserted in the 1427 test, creation here covers
+  -- every other cashier type.
+  FOR t IN SELECT type, uid FROM zz1387_types WHERE type <> 'pharmacy' ORDER BY type LOOP
     PERFORM set_config('request.jwt.claim.sub', t.uid::text, true);
     PERFORM set_config('request.jwt.claims',
       jsonb_build_object('sub', t.uid, 'role', 'authenticated')::text, true);
@@ -317,7 +320,7 @@ BEGIN
   SELECT string_agg(tt.type || ' stored as ' || coalesce(m.type, 'null'), ', ')
     INTO bad
     FROM zz1387_types tt LEFT JOIN public.merchants m ON m.id = tt.shop
-   WHERE m.type IS DISTINCT FROM tt.type;
+   WHERE tt.type <> 'pharmacy' AND m.type IS DISTINCT FROM tt.type;
   ASSERT bad IS NULL, 'T2: shops stored under the wrong type: ' || bad;
   ASSERT (SELECT bool_and(public.is_cashier_type(m.type))
             FROM zz1387_types tt JOIN public.merchants m ON m.id = tt.shop),
@@ -682,6 +685,10 @@ END $$;
 RESET ROLE;
 
 -- ─── T5: registry flags cannot open the pharmacy surfaces ────────────
+-- 1427: plant the pharmacy as a server write (claims cleared);
+-- with a caller's claims set the guard trigger refuses it.
+SELECT set_config('request.jwt.claims', '{}', true);
+SELECT set_config('request.jwt.claim.sub', '', true);
 INSERT INTO public.merchants(id, owner_user_id, name, type, status, is_open)
   SELECT ph_merchant, ph_owner, 'zz1387 pharmacy', 'pharmacy', 'active', true FROM zz1387;
 INSERT INTO storage.objects(bucket_id, name, metadata)
@@ -1048,6 +1055,10 @@ UPDATE public.shop_types SET preset_key = NULL WHERE key = 'sugarcane_juice';
 DELETE FROM public.shop_types WHERE key = 'sugarcane_juice';
 DELETE FROM public.catalog_categories WHERE merchant_type = 'sugarcane_juice';
 
+-- 1427 spliced the two bodies the 1387 rollback pins, so it is undone
+-- first, in reverse order; this test's world ends rolled back either
+-- way, and the outer transaction restores the chain afterwards.
+\ir ../rollback/1427_pharmacy_shop_type_server_gate_rollback.sql
 \ir ../rollback/1387_shop_types_registry_rollback.sql
 
 DO $$

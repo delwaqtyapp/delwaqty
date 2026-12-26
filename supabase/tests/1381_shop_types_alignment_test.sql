@@ -14,9 +14,13 @@
 -- What this file pins, once the migration is in:
 --   A. the four functions exist with the right execute grants, and the
 --      request table has row security on.
---   B. every one of the 29 cashier types creates a shop stored as exactly
---      that type, and passes is_cashier_type - the predicate the 445 staff
---      gates call before any staff sale or shift.
+--   B. every one of the 28 non-gated cashier types creates a shop stored
+--      as exactly that type, and passes is_cashier_type - the predicate
+--      the 445 staff gates call before any staff sale or shift. The 29th,
+--      'pharmacy', is refused at creation since 1427 (a shop becomes a
+--      pharmacy only through the license decision, 1355); that refusal
+--      is pinned in supabase/tests/1427_pharmacy_shop_type_server_gate_test.sql,
+--      and section J still counts pharmacy among the 29 cashier types.
 --   C. 'fruits' stores as 'fruits' and 'vegetables' as 'vegetables': two
 --      types, two shops, no merged label.
 --   D. 'petShop' keeps its camelCase spelling; 'petshop' is refused.
@@ -114,14 +118,15 @@ BEGIN
     'A: shop_type_requests must have row security on';
 END $$;
 
--- B: every cashier type creates a shop stored as exactly that type
+-- B: every non-gated cashier type creates a shop stored as exactly that type
+-- ('pharmacy' is excluded: 1427 refuses it at this door)
 SET LOCAL ROLE authenticated;
 DO $$
 DECLARE
   r jsonb;
   t record;
 BEGIN
-  FOR t IN SELECT type, uid FROM ttypes ORDER BY type LOOP
+  FOR t IN SELECT type, uid FROM ttypes WHERE type <> 'pharmacy' ORDER BY type LOOP
     PERFORM set_config('request.jwt.claim.sub', t.uid::text, true);
     r := public.cashier_create_shop('محل ' || t.type, t.type);
     ASSERT (r->>'ok')::boolean, 'B: create refused for ' || t.type || ': ' || r::text;
@@ -138,13 +143,13 @@ BEGIN
   SELECT string_agg(tt.type || ' stored as ' || coalesce(m.type, 'null'), ', ')
     INTO bad
     FROM ttypes tt LEFT JOIN public.merchants m ON m.id = tt.shop
-   WHERE m.type IS DISTINCT FROM tt.type;
+   WHERE tt.type <> 'pharmacy' AND m.type IS DISTINCT FROM tt.type;
   ASSERT bad IS NULL, 'B: shops stored under the wrong type: ' || bad;
   ASSERT (SELECT bool_and(public.is_cashier_type(m.type))
             FROM ttypes tt JOIN public.merchants m ON m.id = tt.shop),
     'B: a created shop fails is_cashier_type, so the 445 staff gates would refuse it';
-  ASSERT (SELECT count(*) FROM ttypes WHERE shop IS NOT NULL) = 29,
-    'B: expected 29 created shops';
+  ASSERT (SELECT count(*) FROM ttypes WHERE shop IS NOT NULL) = 28,
+    'B: expected 28 created shops (29 cashier types minus pharmacy, refused since 1427)';
 END $$;
 
 -- C: fruits and vegetables are two types, not one label

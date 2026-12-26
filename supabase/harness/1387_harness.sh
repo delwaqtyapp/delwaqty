@@ -131,6 +131,14 @@ assert_eq "petShop cashier" "t" "select public.is_cashier_type('petShop')"
 assert_eq "petshop not cashier" "f" "select public.is_cashier_type('petshop')"
 assert_eq "other simple" "t" "select public.is_simple_service_type('other')"
 
+# 1427 spliced the two bodies this rollback pins, so its rollback runs
+# first - undoing in reverse order is the only order either file
+# accepts. It is re-applied after case 3, on the restored registry.
+echo "== undo 1427 first (it spliced the bodies 1387's rollback pins)"
+psql "$URL" -X -q -1 -v ON_ERROR_STOP=1 -f "$HERE/../rollback/1427_pharmacy_shop_type_server_gate_rollback.sql" >/tmp/zz1387_rb1427.log 2>&1 \
+  || { cat /tmp/zz1387_rb1427.log >&2; fail_case "1427 rollback failed before the 1387 cases"; }
+echo "ok: 1427 undone"
+
 echo "== case 1: rollback refuses over a post-registry shop"
 OWNER="$(q "select gen_random_uuid()")"
 SHOP="$(q "select gen_random_uuid()")"
@@ -178,5 +186,12 @@ echo "ok: re-applied"
 assert_eq "registry back" "46" "select count(*) from public.shop_types"
 assert_eq "FK back" "1" \
   "select count(*) from pg_constraint where conname='merchants_type_fkey' and conrelid='public.merchants'::regclass and contype='f'"
+
+echo "== case 4: 1427 re-applies on the restored registry"
+psql "$URL" -X -q -1 -v ON_ERROR_STOP=1 -f "$MIG/1427_pharmacy_shop_type_server_gate.sql" >/tmp/zz1387_reapply1427.log 2>&1 \
+  || { cat /tmp/zz1387_reapply1427.log >&2; fail_case "1427 did not re-apply after the 1387 rollback cycle"; }
+assert_eq "pharmacy gate back" "t" \
+  "select exists (select 1 from pg_trigger where tgname='trg_guard_merchants_pharmacy_type' and not tgisinternal)"
+echo "ok: 1427 re-applied"
 
 echo "1387 harness: all cases pass"

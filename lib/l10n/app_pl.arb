@@ -3815,6 +3815,7 @@
   "workRequestTypeAreaAdmin": "Administrator obszaru",
   "workRequestFieldFullName": "Pełna nazwa",
   "workRequestFieldService": "Usługa",
+  "workRequestFieldWhy": "Dlaczego chce z nami pracować",
   "workRequestDocuments": "Dokumenty",
   "adminUrgentInbox": "Potrzebuje teraz uwagi.",
   "workRequestTypeMerchant": "Sprzedawca",
@@ -3918,6 +3919,15 @@
   "workWithUsErrRate": "Zbyt wiele próśb dzisiaj. Spróbuj jutro.",
   "workWithUsErrUpload": "Nie można przesłać pliku. Spróbuj jeszcze raz.",
   "workWithUsErrNotEligible": "Tylko aktywne konta klientów mogą wysłać ten wniosek.",
+  "workWithUsAreaAdminRole": "Admin obszaru: opiekujesz się całym obszarem - odwiedzasz sklepy, rejestrujesz je, pokazujesz im aplikację i zgłaszasz problemy ze swojego obszaru. Zgłoszenie trafia do biura, które kontaktuje się z Tobą bezpośrednio.",
+  "workWithUsAreaAdminRegion": "Obszar, którym będziesz się opiekować",
+  "workWithUsAreaAdminWhy": "Dlaczego chcesz z nami pracować?",
+  "workWithUsAreaAdminWhyRequired": "Napisz, dlaczego się zgłaszasz.",
+  "workWithUsAreaAdminTermsAccept": "Akceptuję warunki roli",
+  "workWithUsAreaAdminTermsRequired": "Najpierw zaakceptuj warunki.",
+  "workWithUsAreaAdminTermsClosed": "Zgłoszenia na stanowisko admina obszaru nie są teraz otwarte. Spróbuj wkrótce.",
+  "workWithUsAreaAdminRegionRequired": "Najpierw wybierz obszar.",
+  "workWithUsAreaAdminAlready": "Jesteś już adminem obszaru.",
   "workWithUsRejectedReason": "Uzasadnienie: {reason}",
   "@workWithUsRejectedReason": {
     "placeholders": {

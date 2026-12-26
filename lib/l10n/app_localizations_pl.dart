@@ -588,7 +588,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get orderPlaced => 'Zamów miejsce!';
 
   @override
-  String get orderTracking => 'Namierzanie zamówień';
+  String get orderTracking => 'Śledzenie zamówień';
 
   @override
   String get orderHistory => 'Historia zamówień';
@@ -647,14 +647,14 @@ class AppLocalizationsPl extends AppLocalizations {
       'Nie udało się znaleźć tych adresów. Proszę podać bardziej szczegółowe adresatów. pl';
 
   @override
-  String get loginRequired => 'Proszę zalogować się pierwszy';
+  String get loginRequired => 'Najpierw się zaloguj';
 
   @override
   String get thisDevice => 'To urządzenie';
 
   @override
   String get accountDeletionInfo =>
-      'Zostaliście wypisani. W przypadku awarii usunięcia konta, skontaktuj się z nami pod adresem delwaqty.app@gmail.com';
+      'Zostałeś wylogowany. Jeśli usunięcie konta się nie powiedzie, napisz do nas na delwaqty.app@gmail.com';
 
   @override
   String get emptyCart => 'Twój koszyk jest pusty';
@@ -673,10 +673,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get proceedToCheckout => 'Proszę przystąpić do odprawy';
 
   @override
-  String get noOrders => 'Nie ma jeszcze rozkazów.';
+  String get noOrders => 'Nie ma jeszcze zamówień';
 
   @override
-  String get noOrdersMessage => 'Tutaj pojawi się historia twojego porządku.';
+  String get noOrdersMessage => 'Tutaj pojawi się historia Twoich zamówień.';
 
   @override
   String get categoriesTitle => 'Kategorie';
@@ -789,7 +789,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get orderSuccessMessage =>
-      'Twoje zamówienie zostało złożone pomyślnie. Możesz go namierzyć w czasie rzeczywistym.';
+      'Twoje zamówienie zostało złożone. Możesz je śledzić na bieżąco.';
 
   @override
   String get backToHome => 'Powrót do domu';
@@ -1954,7 +1954,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noFavoritesMessage =>
-      'Stuknij ikonę serca na każdym kupcu lub produkcie, aby zapisać ją tutaj.';
+      'Stuknij ikonę serca przy dowolnym sklepie lub produkcie, aby zapisać go tutaj.';
 
   @override
   String get noFavoriteProvidersMessage =>
@@ -1988,7 +1988,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get orderCompletedMessage =>
-      'Twoje zamówienie zostało złożone pomyślnie. Możesz go namierzyć w czasie rzeczywistym.';
+      'Twoje zamówienie zostało złożone. Możesz je śledzić na bieżąco.';
 
   @override
   String estimatedArrivalTime(Object minutes) {
@@ -3388,7 +3388,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get revenueChart => 'Wykres dochodów';
 
   @override
-  String get orderTrends => 'Trendy porządkowe';
+  String get orderTrends => 'Trendy zamówień';
 
   @override
   String get zeroOrdersToday => '0 zamówień dzisiaj';
@@ -3906,35 +3906,35 @@ class AppLocalizationsPl extends AppLocalizations {
   String get servicesSection => 'Usługi';
 
   @override
-  String get servicesDirectorySubtitle => 'Services that make your day easier';
+  String get servicesDirectorySubtitle => 'Usługi, które ułatwiają dzień';
 
   @override
-  String get servicesDirectorySearchHint => 'Search for a service...';
+  String get servicesDirectorySearchHint => 'Szukaj usługi...';
 
   @override
-  String get servicesOpenNow => 'Open now';
+  String get servicesOpenNow => 'Otwarte teraz';
 
   @override
-  String get servicesClosedNow => 'Closed';
+  String get servicesClosedNow => 'Zamknięte';
 
   @override
-  String get servicesDirections => 'Directions';
+  String get servicesDirections => 'Trasa';
 
   @override
-  String get servicesCall => 'Call';
+  String get servicesCall => 'Zadzwoń';
 
   @override
   String servicesCallWithNumber(String number) {
-    return 'Call · $number';
+    return 'Zadzwoń · $number';
   }
 
   @override
   String get servicesPharmacyPhoneNote =>
-      'Prices and ordering are with the pharmacy by phone';
+      'Ceny i zamówienia ustalasz z apteką telefonicznie';
 
   @override
   String get servicesMapNote =>
-      'The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.';
+      'Mapa jest tylko na karcie apteki. Cała reszta to pinezka i adres, lżej dla słabego telefonu.';
 
   @override
   String get allServices => 'Wszystkie usługi';
@@ -7842,7 +7842,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get acquiringHighAccuracyGps =>
-      'Namierzanie wysokiej precyzji sygnału satelitarnego';
+      'Ustalanie pozycji GPS z wysoką dokładnością';
 
   @override
   String gpsLockedWithinMeters(String meters) {
@@ -7994,7 +7994,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get productImagesHint =>
-      'Długoprasa i przeciągnięcie do porządku. Pierwsze zdjęcie jest główne.';
+      'Przeciągnij, aby zmienić kolejność. Pierwsze zdjęcie jest główne.';
 
   @override
   String get productImagesLoadFailed =>
@@ -10815,7 +10815,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get adminDeliveryMsgLinkedToOrder =>
-      'Ta dostawa należy do sanitariusza. Zmień to z porządkiem.';
+      'Ta dostawa należy do zamówienia. Zmień to w zamówieniu.';
 
   @override
   String get adminDeliveryMsgNotDelivery => 'To nie jest wybawienie.';
@@ -11061,7 +11061,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get dailyTargetEdit => 'Docelowy dzienny';
 
   @override
-  String get dailyTargetReached => 'Cel namierzony. Świetna robota!';
+  String get dailyTargetReached => 'Cel osiągnięty';
 
   @override
   String dailyTargetProgress(String earned, String target) {
@@ -13481,7 +13481,7 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
-  String get appointmentRevoked => 'W porządku, odwołany.';
+  String get appointmentRevoked => 'W porządku, odwołano.';
 
   @override
   String get appointmentAllRegions => 'Każdy region';

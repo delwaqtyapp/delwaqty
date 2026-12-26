@@ -1389,7 +1389,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get reservationConfirmed => 'Reservierung bestätigt!';
 
   @override
-  String get reservationPending => 'Vorbehalt noch ausstehend';
+  String get reservationPending => 'Reservierung noch ausstehend';
 
   @override
   String get reservationCancelled => 'Reservierung abgesagt';
@@ -1416,10 +1416,10 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get myReservations => 'Meine Vorbehalte';
+  String get myReservations => 'Meine Reservierungen';
 
   @override
-  String get noReservations => 'Noch keine Vorbehalte';
+  String get noReservations => 'Noch keine Reservierungen';
 
   @override
   String get noReservationsMessage =>
@@ -1744,7 +1744,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get accept => 'Akzeptieren';
 
   @override
-  String get reject => 'Ablehnung';
+  String get reject => 'Ablehnen';
 
   @override
   String get startPreparing => 'Beginn der Vorbereitung';
@@ -2509,7 +2509,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get verificationPending => 'Ausstehend';
 
   @override
-  String get rejected => 'abgelehnt';
+  String get rejected => 'Abgelehnt';
 
   @override
   String get deliveryHub => 'Liefer-Hub';
@@ -3927,35 +3927,36 @@ class AppLocalizationsDe extends AppLocalizations {
   String get servicesSection => 'Dienstleistungen';
 
   @override
-  String get servicesDirectorySubtitle => 'Services that make your day easier';
+  String get servicesDirectorySubtitle =>
+      'Dienstleistungen, die Ihren Tag leichter machen';
 
   @override
-  String get servicesDirectorySearchHint => 'Search for a service...';
+  String get servicesDirectorySearchHint => 'Dienstleistung suchen...';
 
   @override
-  String get servicesOpenNow => 'Open now';
+  String get servicesOpenNow => 'Jetzt geöffnet';
 
   @override
-  String get servicesClosedNow => 'Closed';
+  String get servicesClosedNow => 'Geschlossen';
 
   @override
-  String get servicesDirections => 'Directions';
+  String get servicesDirections => 'Route';
 
   @override
-  String get servicesCall => 'Call';
+  String get servicesCall => 'Anrufen';
 
   @override
   String servicesCallWithNumber(String number) {
-    return 'Call · $number';
+    return 'Anrufen · $number';
   }
 
   @override
   String get servicesPharmacyPhoneNote =>
-      'Prices and ordering are with the pharmacy by phone';
+      'Preise und Bestellung laufen telefonisch über die Apotheke';
 
   @override
   String get servicesMapNote =>
-      'The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.';
+      'Die Karte gibt es nur auf der Apotheken-Kachel. Alles andere sind Pin und Adresse, das schont schwache Geräte.';
 
   @override
   String get allServices => 'Alle Dienstleistungen';
@@ -5026,7 +5027,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get verificationApproved => 'Zugelassen';
 
   @override
-  String get verificationRejected => 'abgelehnt';
+  String get verificationRejected => 'Abgelehnt';
 
   @override
   String get adminVerifications => 'Überprüfungen';
@@ -6722,7 +6723,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Es ist ein Fehler aufgetreten. Bitte versuchen Sie es noch einmal.';
 
   @override
-  String get reservations => 'Vorbehalte';
+  String get reservations => 'Reservierungen';
 
   @override
   String get reset => 'Zurücksetzen';

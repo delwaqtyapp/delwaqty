@@ -1396,5 +1396,59 @@ def _walk(suite):
             yield item
 
 
+class LACallExpressionInsideAReplacePairIsNotAnInstall(unittest.TestCase):
+    """Group L: an anchor that mentions a function is not a function being installed.
+
+    1423's products_stock_accounting block carries the anchor 'round(v_shelf + v_store)::int'
+    before its to_regprocedure call. The sweep reported an install of a function named `round`
+    - a name invented from the anchor's first token - beside the install the block really
+    performs, and the count looked plausible because one of the two was real.
+
+    Both directions are asserted: the real target still reports, and the call expression inside
+    the pair does not. A fix that only stopped naming `round` could have done it by naming
+    nothing at all.
+    """
+
+    # The argument is the DO block's CONTENT, which is what the sweep passes: the body of the
+    # dollar literal, not the DO statement around it.
+    BLOCK = """
+DECLARE
+  v_oid oid := to_regprocedure('public.products_stock_accounting()');
+  v_def text;
+  v_old text := $o$round(v_shelf + v_store)::int$o$;
+  v_new text := $o$round(v_shelf + v_store, 3)$o$;
+BEGIN
+  v_def := pg_get_functiondef(v_oid);
+  v_def := replace(v_def, v_old, v_new);
+  EXECUTE v_def;
+END
+"""
+
+    def test_the_real_target_still_reports(self):
+        self.assertEqual(("products_stock_accounting",), sb.do_block_targets(self.BLOCK))
+
+    def test_the_call_expression_is_not_a_target(self):
+        self.assertNotIn("round", sb.do_block_targets(self.BLOCK))
+
+    def test_a_literal_cast_to_regprocedure_still_names(self):
+        block = """
+DECLARE v_oid oid := 'public.products_stock_accounting()'::regprocedure;
+BEGIN
+  EXECUTE pg_get_functiondef(v_oid);
+END
+"""
+        self.assertEqual(("products_stock_accounting",), sb.do_block_targets(block))
+
+    def test_a_message_holding_a_call_is_not_a_target(self):
+        block = """
+DECLARE v_oid oid := to_regprocedure('public.products_stock_accounting()');
+BEGIN
+  RAISE NOTICE 'rewriting products_stock_accounting (round(v_shelf)::int)';
+  EXECUTE pg_get_functiondef(v_oid);
+END
+"""
+        self.assertEqual(("products_stock_accounting",), sb.do_block_targets(block))
+
+
 if __name__ == "__main__":
     sys.exit(main())

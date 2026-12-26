@@ -646,14 +646,14 @@ class AppLocalizationsUk extends AppLocalizations {
       'Не знайшовши цю адресу. Будь ласка, введіть більш конкретну адресу.';
 
   @override
-  String get loginRequired => 'Будь ласка, ввійти';
+  String get loginRequired => 'Спочатку увійдіть';
 
   @override
   String get thisDevice => 'Пристрої';
 
   @override
   String get accountDeletionInfo =>
-      'Ви підписалися. Якщо відмова в рахунку, зв\'яжіться з нами delwaqty.app@gmail.com';
+      'Ви вийшли з облікового запису. Якщо видалення облікового запису не вдалося, напишіть нам на delwaqty.app@gmail.com';
 
   @override
   String get emptyCart => 'Ваш кошик порожній';
@@ -674,7 +674,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get noOrders => 'Немає замовлень';
 
   @override
-  String get noOrdersMessage => 'Історія замовлення з\'явиться тут.';
+  String get noOrdersMessage => 'Історія ваших замовлень з\'явиться тут.';
 
   @override
   String get categoriesTitle => 'Категорії';
@@ -787,7 +787,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get orderSuccessMessage =>
-      'Ваше замовлення було доставлено успішно. Ви можете відстежити його в режимі реального часу.';
+      'Ваше замовлення успішно оформлено. Ви можете відстежувати його в реальному часі.';
 
   @override
   String get backToHome => 'Додому';
@@ -1008,7 +1008,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get resolved => 'Запобігання';
 
   @override
-  String get pending => 'Закінчення';
+  String get pending => 'В очікуванні';
 
   @override
   String get confirmed => 'Підтверджений';
@@ -1027,10 +1027,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'Від крупи до електроніки, моди до меблів — магазин від сотні магазинів і отримати швидку доставку.';
 
   @override
-  String get loginWithGoogle => 'Продовжити роботу з Google';
+  String get loginWithGoogle => 'Продовжити з Google';
 
   @override
-  String get loginWithApple => 'Продовжити з яблуком';
+  String get loginWithApple => 'Продовжити з Apple';
 
   @override
   String get loginWithFacebook => 'Продовжити з Facebook';
@@ -1291,7 +1291,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get settingsFailed => 'Не вдалося зберегти налаштування';
 
   @override
-  String get account => 'Бухгалтерія';
+  String get account => 'Обліковий запис';
 
   @override
   String get privacySecurity => 'Конфіденційність та безпека';
@@ -1417,7 +1417,7 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get myReservations => 'Наші Бронювання';
+  String get myReservations => 'Мої бронювання';
 
   @override
   String get noReservations => 'Немає бронювань';
@@ -1935,13 +1935,13 @@ class AppLocalizationsUk extends AppLocalizations {
   String get perGuest => 'за гість';
 
   @override
-  String get myFavorites => 'Моя любов';
+  String get myFavorites => 'Обране';
 
   @override
   String get favoriteMerchants => 'Продавці';
 
   @override
-  String get favoriteProviders => 'Мерчі (послуги)';
+  String get favoriteProviders => 'Постачальники послуг';
 
   @override
   String get favoriteProducts => 'Продукція';
@@ -1951,7 +1951,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get noFavoritesMessage =>
-      'Натисніть значок серця на будь-який купець або продукт, щоб зберегти його тут.';
+      'Натисніть значок серця на будь-якому товарі чи магазині, щоб зберегти його тут.';
 
   @override
   String get noFavoriteProvidersMessage =>
@@ -2135,7 +2135,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get todayRevenue => 'Сьогоднішні події';
 
   @override
-  String get pendingOrders => 'Закінчення замовлень';
+  String get pendingOrders => 'Замовлення в очікуванні';
 
   @override
   String get inProgress => 'Прогрес';
@@ -2493,7 +2493,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get uploadDocument => 'Завантажити документ';
 
   @override
-  String get verificationPending => 'Закінчення';
+  String get verificationPending => 'В очікуванні';
 
   @override
   String get rejected => 'Відхилено';
@@ -2734,7 +2734,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get acceptanceRate => 'Нормативна ставка';
 
   @override
-  String get pendingWithdrawals => 'Закінчення виведення';
+  String get pendingWithdrawals => 'Виведення в очікуванні';
 
   @override
   String get withdrawFunds => 'Зняття коштів';
@@ -3906,35 +3906,35 @@ class AppLocalizationsUk extends AppLocalizations {
   String get servicesSection => 'Послуги';
 
   @override
-  String get servicesDirectorySubtitle => 'Services that make your day easier';
+  String get servicesDirectorySubtitle => 'Послуги, які спрощують ваш день';
 
   @override
-  String get servicesDirectorySearchHint => 'Search for a service...';
+  String get servicesDirectorySearchHint => 'Знайдіть послугу...';
 
   @override
-  String get servicesOpenNow => 'Open now';
+  String get servicesOpenNow => 'Зараз відчинено';
 
   @override
-  String get servicesClosedNow => 'Closed';
+  String get servicesClosedNow => 'Зачинено';
 
   @override
-  String get servicesDirections => 'Directions';
+  String get servicesDirections => 'Маршрут';
 
   @override
-  String get servicesCall => 'Call';
+  String get servicesCall => 'Зателефонувати';
 
   @override
   String servicesCallWithNumber(String number) {
-    return 'Call · $number';
+    return 'Зателефонувати · $number';
   }
 
   @override
   String get servicesPharmacyPhoneNote =>
-      'Prices and ordering are with the pharmacy by phone';
+      'Ціни та замовлення узгоджуються з аптекою телефоном';
 
   @override
   String get servicesMapNote =>
-      'The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.';
+      'Карта є лише на картці аптеки. Усе інше — мітка й адреса, так легше слабкому телефону.';
 
   @override
   String get allServices => 'Всі послуги';
@@ -5460,7 +5460,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get approvalRejected => 'Відхилено';
 
   @override
-  String get approvalPending => 'Закінчення';
+  String get approvalPending => 'В очікуванні';
 
   @override
   String get approvalRequestApproved => 'Затверджений запит';
@@ -5561,7 +5561,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get kpiOnlineDrivers => 'Онлайн драйвери';
 
   @override
-  String get kpiPendingVerification => 'Закінчення перевірок';
+  String get kpiPendingVerification => 'Перевірки в очікуванні';
 
   @override
   String get kpiTotalOrders => 'Всього замовлень';
@@ -5585,13 +5585,13 @@ class AppLocalizationsUk extends AppLocalizations {
   String get kpiPaymentFailures => 'Платіжні збої';
 
   @override
-  String get kpiPendingWithdrawals => 'Закінчення виведення';
+  String get kpiPendingWithdrawals => 'Виведення в очікуванні';
 
   @override
   String get kpiCancelledOrders => 'Скасовані замовлення';
 
   @override
-  String get kpiPendingOrders => 'Закінчення замовлень';
+  String get kpiPendingOrders => 'Замовлення в очікуванні';
 
   @override
   String get revenueGmv => 'Всього GMV';
@@ -5887,7 +5887,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String actionAccountTitle(Object action) {
-    return '$action Бухгалтерія';
+    return '$action облікового запису';
   }
 
   @override
@@ -5904,7 +5904,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String accountActionCompleted(Object action) {
-    return 'Бухгалтерія $action Закінчення';
+    return 'Дію «$action» виконано для облікового запису';
   }
 
   @override
@@ -6037,7 +6037,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get completedDeliveries => 'Виконані поставки';
 
   @override
-  String get pendingDeliveries => 'Закінчення поставок';
+  String get pendingDeliveries => 'Доставки в очікуванні';
 
   @override
   String get cancelledDeliveries => 'Скасовані поставки';
@@ -6087,7 +6087,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get onlineStat => 'Онлайн';
 
   @override
-  String get pendingStat => 'Закінчення';
+  String get pendingStat => 'В очікуванні';
 
   @override
   String get unverified => 'Неперевершений';
@@ -6306,7 +6306,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get deletionRejected => 'Видалення відхилено';
 
   @override
-  String get pendingDeletions => 'Закінчення видалень';
+  String get pendingDeletions => 'Видалення в очікуванні';
 
   @override
   String get ownerFullAccess => 'Повний доступ (Owner)';
@@ -7004,7 +7004,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get submitRequest => 'Надіслати запит';
 
   @override
-  String get pendingTopups => 'Закінчення топ-ап';
+  String get pendingTopups => 'Поповнення в очікуванні';
 
   @override
   String get graceLabel => 'Пільговий період';
@@ -7078,7 +7078,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminStartReview => 'Старт відгуки';
 
   @override
-  String get statusPending => 'Закінчення';
+  String get statusPending => 'В очікуванні';
 
   @override
   String get statusReviewing => 'Огляди';
@@ -11158,7 +11158,7 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get problemRadarStatusPending => 'Закінчення';
+  String get problemRadarStatusPending => 'В очікуванні';
 
   @override
   String get problemRadarStatusConfirmed => 'Підтверджений';

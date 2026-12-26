@@ -1,4 +1,4 @@
--- Run after 749, 853 and 1429. Fixtures roll back.
+-- Run after 749, 853, 1227 and 1429. Fixtures roll back.
 -- Fails on the pre-1429 bodies: 10.999 was stored as 11.00 instead of refused,
 -- on each of the three doors.
 BEGIN;
@@ -21,7 +21,8 @@ BEGIN
   -- the amount guard, so the fixture opens both gates inside the rollback.
   INSERT INTO public.insurance_settings(id) VALUES (1) ON CONFLICT(id) DO NOTHING;
   UPDATE public.insurance_settings
-     SET insurance_enabled = true, captain_insurance_minimum = 0, merchant_insurance_minimum = 0
+     SET insurance_enabled = true, merchant_insurance_enabled = true,
+         captain_insurance_minimum = 0, merchant_insurance_minimum = 0
    WHERE id = 1;
 
   -- ── driver_request_commission_topup ──────────────────────────────────────

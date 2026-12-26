@@ -45,18 +45,24 @@ class SocialAuthButtons extends StatelessWidget {
         Row(
           children: [
             Expanded(child: Divider(color: effectiveDividerColor)),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-              child: Text(
-                l10n.orContinueWith,
-                textHeightBehavior: const TextHeightBehavior(
-                  applyHeightToFirstAscent: false,
-                  applyHeightToLastDescent: false,
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
                 ),
-                style: AppTextStyles.labelMedium.copyWith(
-                  color: effectiveDividerColor,
-                  letterSpacing: 0,
-                  height: 1.8,
+                child: Text(
+                  l10n.orContinueWith,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textHeightBehavior: const TextHeightBehavior(
+                    applyHeightToFirstAscent: false,
+                    applyHeightToLastDescent: false,
+                  ),
+                  style: AppTextStyles.labelMedium.copyWith(
+                    color: effectiveDividerColor,
+                    letterSpacing: 0,
+                    height: 1.8,
+                  ),
                 ),
               ),
             ),

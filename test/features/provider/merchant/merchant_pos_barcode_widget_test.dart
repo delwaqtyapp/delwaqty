@@ -114,6 +114,33 @@ void main() {
     );
   });
 
+  testWidgets('POS 320x568 Arabic at 2x with cart and total bar', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      buildApp(
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: const MerchantPosPage(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('شاي ليبتون 25 كيس'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byKey(const ValueKey('capture')),
+      matchesGoldenFile('goldens/merchant_pos_320_ar_2x.png'),
+    );
+  });
+
   testWidgets('submitting a typed barcode adds the product to the cart', (
     tester,
   ) async {

@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
-import 'package:delwaqty/core/utils/bidi_text.dart' show isolateLtr;
+import 'package:delwaqty/core/utils/bidi_text.dart'
+    show isolateLtr, quantityItemLine;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_order_card.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/order_transfer_flow.dart';
@@ -571,7 +572,7 @@ class _OrderDetailsCard extends StatelessWidget {
                       Expanded(
                         flex: 3,
                         child: Text(
-                          '${item.quantity}x ${item.productName}',
+                          quantityItemLine(item.quantity, item.productName),
                           style: textTheme.bodyMedium,
                         ),
                       ),

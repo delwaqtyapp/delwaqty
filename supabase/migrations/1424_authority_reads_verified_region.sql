@@ -200,7 +200,7 @@ DECLARE
     'f6081a37c3f1f5a0378854e6b9ed1f45',
     '72dfc425381826b7ccc22d205ef37a24',
     '86e3ee0d5b4ff2fec7ec2089da09f070',
-    '00000000000000000000000000000000',
+    '9068a0c3fd481be755847f438faa5c33',
     '00000000000000000000000000000000'
   ];
   v_policy_tables text[] := ARRAY['drivers','rides','member_events','member_rewards'];

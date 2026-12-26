@@ -521,9 +521,8 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
                             subtitle: Text(
                               _ramadan.startDate == null
                                   ? l10n.ramadanNotSet
-                                  : MaterialLocalizations.of(
-                                      context,
-                                    ).formatMediumDate(_ramadan.startDate!),
+                                  : MaterialLocalizations.of(context)
+                                        .formatMediumDate(_ramadan.startDate!),
                             ),
                             trailing: _ramadan.startDate == null || !isOwner
                                 ? null
@@ -545,9 +544,8 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
                             subtitle: Text(
                               _ramadan.endDate == null
                                   ? l10n.ramadanNotSet
-                                  : MaterialLocalizations.of(
-                                      context,
-                                    ).formatMediumDate(_ramadan.endDate!),
+                                  : MaterialLocalizations.of(context)
+                                        .formatMediumDate(_ramadan.endDate!),
                             ),
                             trailing: _ramadan.endDate == null || !isOwner
                                 ? null

@@ -61,10 +61,7 @@ void main() {
     });
 
     test('payload round-trips through the settings row shape', () {
-      const settings = RamadanSettings(
-        enabled: true,
-        startDate: null,
-      );
+      const settings = RamadanSettings(enabled: true);
       final withDates = settings.copyWith(
         startDate: DateTime(2027, 2, 18),
         endDate: DateTime(2027, 3, 19),
@@ -78,10 +75,7 @@ void main() {
         'ramadan_iftar_time': '17:58:00',
         'ramadan_suhoor_time': '04:12:00',
       });
-      expect(
-        RamadanSettings.fromSettingsMap(withDates.toPayload()),
-        withDates,
-      );
+      expect(RamadanSettings.fromSettingsMap(withDates.toPayload()), withDates);
     });
 
     test('unset values are sent as null so clearing works', () {

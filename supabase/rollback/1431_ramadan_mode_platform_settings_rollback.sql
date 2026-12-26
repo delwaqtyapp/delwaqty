@@ -31,6 +31,18 @@ BEGIN
         RAISE EXCEPTION 'Only the platform owner can change driver licence requirements';
       END IF;
     END IF;
+    -- 1378: which payment methods a customer order may use is owner-only,
+    -- same pattern. NULL (no restriction) is the column default, so an INSERT
+    -- that sets any list is an owner write.
+    IF TG_OP = 'UPDATE' AND NEW.order_payment_methods IS DISTINCT FROM OLD.order_payment_methods THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change the order payment methods';
+      END IF;
+    ELSIF TG_OP = 'INSERT' AND NEW.order_payment_methods IS NOT NULL THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change the order payment methods';
+      END IF;
+    END IF;
     -- 393: cancellation/refusal suspension durations are owner-only.
     IF NEW.cancel_suspension_days IS DISTINCT FROM OLD.cancel_suspension_days THEN
       IF NOT public._is_owner_uid(auth.uid()) THEN

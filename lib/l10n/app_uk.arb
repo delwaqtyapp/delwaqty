@@ -537,6 +537,7 @@
   "inStock": "В наявності",
   "writeReview": "Напишіть відгук",
   "ratingBreakdown": "Рейтинг Відхилення",
+  "ratingBreakdownIncludesProducts": "Містить оцінки ресторану та товарів ({count})",
   "basedOnReviews": "На основі {count} Відгуки",
   "noReviewsYet": "Немає відгуків",
   "noComment": "Немає коментарів",

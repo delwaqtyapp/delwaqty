@@ -376,25 +376,39 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
             const SizedBox(height: 12),
             AnimatedFadeIn(
               delay: const Duration(milliseconds: 150),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _DateTimeButton(
-                      icon: Icons.calendar_today_rounded,
-                      label:
-                          '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}',
-                      onTap: _pickDate,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _DateTimeButton(
-                      icon: Icons.access_time_rounded,
-                      label: _selectedTime.format(context),
-                      onTap: _pickTime,
-                    ),
-                  ),
-                ],
+              child: Builder(
+                builder: (context) {
+                  final dateButton = _DateTimeButton(
+                    icon: Icons.calendar_today_rounded,
+                    label:
+                        '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}',
+                    onTap: _pickDate,
+                  );
+                  final timeButton = _DateTimeButton(
+                    icon: Icons.access_time_rounded,
+                    label: _selectedTime.format(context),
+                    onTap: _pickTime,
+                  );
+                  final scaledText =
+                      MediaQuery.textScalerOf(context).scale(1) > 1;
+                  if (scaledText) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        dateButton,
+                        const SizedBox(height: 12),
+                        timeButton,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: dateButton),
+                      const SizedBox(width: 12),
+                      Expanded(child: timeButton),
+                    ],
+                  );
+                },
               ),
             ),
             const SizedBox(height: 24),
@@ -522,7 +536,7 @@ class _DateTimeButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surfaceContainerHighest
               .withValues(alpha: 0.35),
@@ -535,10 +549,12 @@ class _DateTimeButton extends StatelessWidget {
         child: Row(
           children: [
             Icon(icon, size: 20, color: AppColors.brandPurple),
-            const SizedBox(width: 10),
+            const SizedBox(width: 6),
             Expanded(
               child: Text(
                 label,
+                maxLines: 1,
+                softWrap: false,
                 style: AppTextStyles.bodyMedium.copyWith(
                   fontWeight: FontWeight.w600,
                 ),

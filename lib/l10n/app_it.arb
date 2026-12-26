@@ -537,6 +537,7 @@
   "inStock": "In magazzino",
   "writeReview": "Scrivi una recensione",
   "ratingBreakdown": "Ripartizione della valutazione",
+  "ratingBreakdownIncludesProducts": "Include le recensioni del ristorante e dei prodotti ({count})",
   "basedOnReviews": "Sulla base di {count} recensioni",
   "noReviewsYet": "Nessuna recensione",
   "noComment": "Nessun commento",

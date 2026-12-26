@@ -1535,6 +1535,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ratingBreakdown => 'Rating Breakdown';
 
   @override
+  String ratingBreakdownIncludesProducts(Object count) {
+    return 'Includes restaurant and product reviews ($count)';
+  }
+
+  @override
   String basedOnReviews(Object count) {
     return 'Based on $count reviews';
   }

@@ -88,7 +88,7 @@ Future<List<FlutterErrorDetails>> _pump(
 }
 
 void main() {
-  group('pharmacy card at 296dp (a 320dp page minus its padding)', () {
+  group('pharmacy card at 280dp (a 320dp page minus its 20dp padding)', () {
     for (final locale in const [Locale('ar'), Locale('en')]) {
       for (final scale in const [1.0, 1.3]) {
         testWidgets(
@@ -99,7 +99,7 @@ void main() {
               tester,
               _host(
                 entry: _pharmacy(),
-                width: 296,
+                width: 280,
                 locale: locale,
                 textScale: scale,
               ),
@@ -126,14 +126,14 @@ void main() {
   testWidgets('the number is on the call button, not hidden behind it', (
     tester,
   ) async {
-    await _pump(tester, _host(entry: _pharmacy(), width: 296));
+    await _pump(tester, _host(entry: _pharmacy(), width: 280));
     expect(find.textContaining('01001234567'), findsOneWidget);
   });
 
   testWidgets('the map thumbnail is gone; the pin and Directions stay', (
     tester,
   ) async {
-    await _pump(tester, _host(entry: _pharmacy(), width: 296));
+    await _pump(tester, _host(entry: _pharmacy(), width: 280));
     expect(find.byType(Image), findsNothing);
     expect(find.byIcon(Icons.place_outlined), findsOneWidget);
     expect(find.text('اتجاهات'), findsOneWidget);
@@ -144,7 +144,7 @@ void main() {
   ) async {
     await _pump(
       tester,
-      _host(entry: _pharmacy(latitude: null, longitude: null), width: 296),
+      _host(entry: _pharmacy(latitude: null, longitude: null), width: 280),
     );
     final button = tester.widget<TextButton>(
       find.ancestor(
@@ -158,7 +158,7 @@ void main() {
   testWidgets('a pharmacy with no number shows the plain call label', (
     tester,
   ) async {
-    await _pump(tester, _host(entry: _pharmacy(phone: null), width: 296));
+    await _pump(tester, _host(entry: _pharmacy(phone: null), width: 280));
     expect(find.text('اتصال'), findsOneWidget);
     expect(find.textContaining('·'), findsNothing);
   });

@@ -309,7 +309,10 @@ Future<void> _case(
   final l10n = AppLocalizations.of(
     tester.element(find.byType(DriverDeliveryDetailPage)),
   );
-  if (status == 'inTrip') {
+  // At 320dp/2x the status chip sits below the fold of the lazy ListView and
+  // is not built yet; the completion-visible cases pin the fixed CTA instead.
+  // The Arabic status label stays asserted by the other inTrip cases.
+  if (status == 'inTrip' && !assertCompletionVisible) {
     expect(find.text(l10n.inTransit), findsOneWidget);
     expect(find.text('inTrip'), findsNothing);
   }

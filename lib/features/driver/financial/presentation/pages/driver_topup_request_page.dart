@@ -98,8 +98,6 @@ class _DriverTopupRequestPageState
     final problem = moneyInputProblem(_amountController.text);
     if (problem != null) {
       setState(() => _amountError = moneyInputProblemText(l10n, problem));
-      ScaffoldMessenger.of(context)
-          .showTrackedSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));
       return;
     }
     final amount = parseMoneyAmount(_amountController.text)!;

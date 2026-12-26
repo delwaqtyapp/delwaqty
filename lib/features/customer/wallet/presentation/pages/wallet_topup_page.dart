@@ -119,7 +119,6 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
     final problem = moneyInputProblem(_amountController.text);
     if (problem != null) {
       setState(() => _amountError = moneyInputProblemText(l10n, problem));
-      AppSnackbar.info(context, message: l10n.enterValidAmount);
       return;
     }
     final amount = parseMoneyAmount(_amountController.text)!;

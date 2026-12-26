@@ -8537,11 +8537,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get pickupHandoffHint =>
-      'Geben Sie diesen Code dem Fahrer nur bei der Übergabe der Artikel.';
+      'Gib diesen Code dem Fahrer erst, wenn er dir die Bestellung übergibt.';
 
   @override
   String get recipientHandoffHint =>
-      'Geben Sie diesen Code dem Fahrer erst nach Erhalt der Artikel. Für einen anderen Empfänger, teilen Sie es mit ihnen, nicht der Fahrer.';
+      'Gib diesen Code dem Fahrer erst, wenn du die Bestellung erhalten hast. Wenn jemand anderes die Bestellung annimmt, schick den Code an diese Person und nicht an den Fahrer.';
 
   @override
   String get showHandoffCode => 'Handoff-Code anzeigen';

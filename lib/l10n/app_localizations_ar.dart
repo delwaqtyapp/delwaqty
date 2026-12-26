@@ -8357,12 +8357,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get recipientHandoffCode => 'كود تسليم الطلب';
 
   @override
-  String get pickupHandoffHint =>
-      'قل الكود للمندوب فقط عند تسليمه الطلب فعليًا.';
+  String get pickupHandoffHint => 'قل الكود للمندوب بس لما يسلّمك الطلب.';
 
   @override
   String get recipientHandoffHint =>
-      'قل الكود للكابتن فقط بعد استلام الطلب. لو المستلم شخص تاني، ابعتله الكود هو مش الكابتن.';
+      'قل الكود للكابتن بعد ما تستلم الطلب بس. ولو المستلم شخص تاني، ابعتله الكود، ومتبعتوش للكابتن.';
 
   @override
   String get showHandoffCode => 'عرض كود التسليم';

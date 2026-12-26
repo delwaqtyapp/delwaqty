@@ -8500,11 +8500,11 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get pickupHandoffHint =>
-      'Podaj ten kod kierowcy tylko wtedy, gdy przekażesz mu informacje.';
+      'Podaj ten kod kurierowi dopiero, gdy przekazuje ci zamówienie.';
 
   @override
   String get recipientHandoffHint =>
-      'Podaj ten kod kierowcy dopiero po otrzymaniu informacji. Dla innego recydywisty, podziel się nim z nimi, a nie z kierowcą.';
+      'Podaj ten kod kurierowi dopiero po otrzymaniu zamówienia. Jeśli zamówienie odbiera ktoś inny, wyślij kod tej osobie, a nie kurierowi.';
 
   @override
   String get showHandoffCode => 'Pokaż kod przekazania';

@@ -26,10 +26,22 @@ class ProviderPricingPager {
 
   void _notify() => onChanged?.call();
 
-  List<Map<String, dynamic>> _decode(Map<String, dynamic> data) =>
-      (data['items'] as List? ?? [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
+  List<Map<String, dynamic>> _decode(Map<String, dynamic> data) {
+    final rawItems = data['items'];
+    if (data['ok'] == false || rawItems is! List) {
+      throw const FormatException(
+        'The server returned an invalid pricing response.',
+      );
+    }
+    return rawItems.map((item) {
+      if (item is! Map) {
+        throw const FormatException(
+          'The server returned an invalid pricing row.',
+        );
+      }
+      return Map<String, dynamic>.from(item);
+    }).toList();
+  }
 
   Future<void> reload() async {
     final seq = ++_seq;

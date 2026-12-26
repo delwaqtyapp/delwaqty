@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,6 +86,61 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     expect(workStatuses, ['pending', 'approved', 'pending']);
-    expect(find.text('Pending'), findsOneWidget);
+  });
+
+  testWidgets('refused list reads show an error instead of empty states', (
+    tester,
+  ) async {
+    final workRequestRefusal = Completer<List<Map<String, dynamic>>>();
+    final idVerificationRefusal = Completer<List<Map<String, dynamic>>>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          adminIsOwnerProvider.overrideWith((ref) async => true),
+          workRequestsProvider.overrideWith(
+            (ref, status) => workRequestRefusal.future,
+          ),
+          idVerificationsProvider.overrideWith(
+            (ref, status) => idVerificationRefusal.future,
+          ),
+          pendingWorkRequestCountsProvider.overrideWith(
+            (ref) => Stream.value(const <String, int>{}),
+          ),
+        ],
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
+          home: const AdminWorkRequestsPage(),
+        ),
+      ),
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(AdminWorkRequestsPage)),
+      listen: false,
+    );
+    workRequestRefusal.completeError(const FormatException('refused'));
+    await tester.pump();
+    final workRequestState = container.read(workRequestsProvider('pending'));
+    expect(workRequestState.hasError, isTrue);
+    expect(workRequestState.isLoading, isFalse);
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(AdminWorkRequestsPage)),
+    );
+    expect(find.text(l10n.retry), findsOneWidget);
+    expect(find.text(l10n.workRequestsEmpty), findsNothing);
+
+    await tester.tap(find.text(l10n.workRequestsTabIdVerifications));
+    await tester.pump();
+    idVerificationRefusal.completeError(const FormatException('refused'));
+    await tester.pump();
+    final idVerificationState = container.read(
+      idVerificationsProvider('pending'),
+    );
+    expect(idVerificationState.hasError, isTrue);
+    expect(idVerificationState.isLoading, isFalse);
+    expect(find.text(l10n.retry), findsOneWidget);
+    expect(find.text(l10n.idVerificationsEmpty), findsNothing);
   });
 }

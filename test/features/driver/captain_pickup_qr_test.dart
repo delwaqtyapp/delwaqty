@@ -12,16 +12,20 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/customer/delivery/data/datasources/remote/supabase_delivery_data_source.dart';
 import 'package:delwaqty/features/customer/delivery/domain/entities/delivery_order.dart';
 import 'package:delwaqty/features/customer/delivery/domain/repositories/delivery_repository.dart';
+import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
 import 'package:delwaqty/features/driver/presentation/pages/captain_pickup_qr_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 
+import '../../helpers/golden_harness.dart';
+
 /// Records every RPC call and answers each with [result].
 class _PickupClient extends Fake implements SupabaseClient {
-  _PickupClient(this.result);
+  _PickupClient(this.result, {this.error});
 
   final Map<String, dynamic> result;
+  final Object? error;
   final List<({String fn, Map<String, dynamic>? params})> rpcCalls = [];
 
   @override
@@ -31,6 +35,7 @@ class _PickupClient extends Fake implements SupabaseClient {
     get = false,
   }) {
     rpcCalls.add((fn: fn, params: params));
+    if (error != null) throw error!;
     return _CompletedRpc<T>(result);
   }
 }
@@ -111,29 +116,44 @@ Map<String, dynamic> _issued() {
 Widget _host(
   _PickupClient client,
   DeliveryRepository repo,
-  void Function(bool? result) onResult,
-) {
+  void Function(bool? result) onResult, {
+  Locale locale = const Locale('en'),
+  double textScale = 1,
+  CreateCaptainPickupToken? createPickupToken,
+}) {
   return ProviderScope(
     overrides: [
       supabaseClientProvider.overrideWithValue(client),
       deliveryRepositoryProvider.overrideWithValue(repo),
+      if (createPickupToken != null)
+        createCaptainPickupTokenProvider.overrideWithValue(createPickupToken),
     ],
-    child: MaterialApp(
-      locale: const Locale('en'),
-      supportedLocales: AppLocalizations.supportedLocales,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: TextButton(
-            onPressed: () async {
-              final result = await Navigator.of(context).push<bool>(
-                MaterialPageRoute(
-                  builder: (_) => const CaptainPickupQrPage(rideId: 'ride-1'),
-                ),
-              );
-              onResult(result);
-            },
-            child: const Text('open'),
+    child: RepaintBoundary(
+      key: const ValueKey('capture'),
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        locale: locale,
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                final result = await Navigator.of(context).push<bool>(
+                  MaterialPageRoute(
+                    builder: (_) => const CaptainPickupQrPage(rideId: 'ride-1'),
+                  ),
+                );
+                onResult(result);
+              },
+              child: const Text('open'),
+            ),
           ),
         ),
       ),
@@ -149,7 +169,66 @@ Future<void> _open(WidgetTester tester) async {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // Hide Flutter's debug ribbon so it cannot become part of the UI golden.
+  setUpAll(() async {
+    await loadGoldenFonts(
+      cairoWeights: const [300, 400, 500, 600, 700, 800, 900],
+      materialIcons: true,
+    );
+  });
+
   final en = lookupAppLocalizations(const Locale('en'));
+
+  testWidgets('pickup QR failure at 320 ar 2x offers retry', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ar = lookupAppLocalizations(const Locale('ar'));
+    await tester.pumpWidget(
+      _host(
+        _PickupClient(_issued(), error: Exception('network connection failed')),
+        _RideRepo(['arrived']),
+        (_) {},
+        locale: const Locale('ar'),
+        textScale: 2,
+      ),
+    );
+    await _open(tester);
+    expect(find.text(ar.noConnection), findsOneWidget);
+    expect(find.text(ar.retry), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('network failure can retry through the injected creator', (
+    tester,
+  ) async {
+    var calls = 0;
+    await tester.pumpWidget(
+      _host(
+        _PickupClient(_issued()),
+        _RideRepo(['arrived']),
+        (_) {},
+        locale: const Locale('ar'),
+        createPickupToken: (rideId) async {
+          expect(rideId, 'ride-1');
+          calls++;
+          if (calls == 1) throw Exception('network connection failed');
+          return _issued();
+        },
+      ),
+    );
+    await _open(tester);
+    final ar = lookupAppLocalizations(const Locale('ar'));
+    expect(find.text(ar.noConnection), findsOneWidget);
+    await tester.tap(find.text(ar.retry));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(calls, 2);
+    expect(find.byType(QrImageView), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets(
     'the QR is made on open, and the page closes with true once the cashier '

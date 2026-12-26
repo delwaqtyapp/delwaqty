@@ -6,7 +6,9 @@ BEGIN
 --
 -- Bodies restored verbatim from 651 (_default_admin_permissions and
 -- get_admin_permissions) and 610 (grant_admin_permission), which are the
--- definitions 1433 replaced. Nothing else in the tree references the family.
+-- definitions 1433 replaced. Each one runs through EXECUTE because a CREATE
+-- FUNCTION cannot be a bare statement inside a DO block; the $sql$ tag keeps
+-- the $function$ bodies intact.
 --
 -- Note for whoever runs this: restoring the grants does NOT restore the
 -- authority the codes never carried. The web nav keeps gating on
@@ -14,6 +16,7 @@ BEGIN
 -- reverting this file alone leaves the nav reading a payload field that no
 -- longer exists - revert the client half in the same change or not at all.
 
+EXECUTE $sql$
 CREATE OR REPLACE FUNCTION public._default_admin_permissions()
  RETURNS text[]
  LANGUAGE sql
@@ -30,8 +33,10 @@ AS $function$
     'ORDER_VIEW', 'MERCHANT_VIEW', 'DRIVER_VIEW',
     'ANALYTICS_VIEW', 'AUDIT_LOG_VIEW'
   ]::text[];
-$function$
+$function$;
+$sql$;
 
+EXECUTE $sql$
 CREATE OR REPLACE FUNCTION public.get_admin_permissions(p_admin_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -94,8 +99,10 @@ BEGIN
     'effective', to_jsonb(v_effective)
   );
 END;
-$function$
+$function$;
+$sql$;
 
+EXECUTE $sql$
 CREATE OR REPLACE FUNCTION public.grant_admin_permission(p_admin_id uuid, p_permission text, p_region_id uuid DEFAULT NULL::uuid)
  RETURNS void
  LANGUAGE plpgsql
@@ -175,6 +182,8 @@ BEGIN
     jsonb_build_object('actor', v_actor::text, 'permission', p_permission,
                        'region_id', p_region_id, 'delegated', NOT v_owner));
 END;
-$function$
+$function$;
+$sql$;
+
 END
 $rollback$;

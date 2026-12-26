@@ -1,10 +1,11 @@
 -- Migration 1433: retire the ADMIN_* permission family.
 --
--- FINDING (admin panel measurement, 2026-12-26): the six ADMIN_* codes
--- (ADMIN_CREATE, ADMIN_ASSIGN, ADMIN_ROLE_ASSIGN, ADMIN_REGION_ASSIGN,
--- ADMIN_SUPERVISOR_ASSIGN, ADMIN_SUSPEND) are validated by _valid_permission,
--- handed to every active admin by _default_admin_permissions, rendered in the
--- permission picker, and consulted by no live guard anywhere. The one place
+-- FINDING (admin panel measurement, 2026-12-26): the ADMIN_ prefix is a
+-- retired family. Its six members today - ADMIN_CREATE, ADMIN_ASSIGN,
+-- ADMIN_ROLE_ASSIGN, ADMIN_REGION_ASSIGN, ADMIN_SUPERVISOR_ASSIGN,
+-- ADMIN_SUSPEND - are validated by _valid_permission, handed to every active
+-- admin by _default_admin_permissions, rendered in the permission picker, and
+-- consulted by no live guard anywhere. The one place
 -- that ever read one - admin_apply_role_template's has_permission(
 -- 'ADMIN_ROLE_ASSIGN') - is now _legacy_admin_apply_role_template, revoked
 -- from authenticated by 534. Admin authority on the server is the owner plus
@@ -21,15 +22,28 @@
 --   1. get_admin_permissions reports is_owner / is_country_admin so the web
 --      shell can gate its nav on the rule the server actually applies.
 --   2. the five codes leave the default set (this migration).
---   3. grant_admin_permission refuses them (this migration).
+--   3. grant_admin_permission refuses them by PREFIX (this migration). The
+--      check is LIKE 'ADMIN\_%', not a list of six, so a future code under
+--      this prefix is refused without anyone choosing it - which is the
+--      intent: the prefix names a kind of authority the server does not read,
+--      so nothing under it may be granted.
 -- Without part 1 the web nav's "holds any ADMIN_*" rule would go from always
 -- true to always false and hide Admin Management and Region Scope from every
 -- admin, including the owner.
 --
+-- DEPLOY ORDER: the admin web build ships before or together with this
+-- migration, never after. The old web build gates two of its sections on the
+-- ADMIN_* codes this migration stops handing out, so while an old build is
+-- live against a migrated database a country admin loses Admin Management and
+-- every admin loses Region Scope, until the new build lands. The reverse
+-- window is harmless: a new build against an old server reads is_owner and
+-- is_country_admin as absent, treats the lookup as unresolved, and shows every
+-- section - which is exactly today's behaviour. Only one direction of that
+-- window bites, which is why the order is not optional.
+--
 -- Rollback: supabase/rollback/1433_admin_vestigial_codes_rollback.sql
 -- Security reviewer GO is required before this is applied to prod.
 
-BEGIN;
 
 CREATE OR REPLACE FUNCTION public._default_admin_permissions()
  RETURNS text[]
@@ -49,8 +63,7 @@ AS $function$
     'ORDER_VIEW', 'MERCHANT_VIEW', 'DRIVER_VIEW',
     'ANALYTICS_VIEW', 'AUDIT_LOG_VIEW'
   ]::text[];
-$function$
-
+$function$;
 CREATE OR REPLACE FUNCTION public.get_admin_permissions(p_admin_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -118,8 +131,7 @@ BEGIN
     'is_country_admin', public._is_country_admin_uid(v_actor)
   );
 END;
-$function$
-
+$function$;
 CREATE OR REPLACE FUNCTION public.grant_admin_permission(p_admin_id uuid, p_permission text, p_region_id uuid DEFAULT NULL::uuid)
  RETURNS void
  LANGUAGE plpgsql
@@ -207,6 +219,4 @@ BEGIN
     jsonb_build_object('actor', v_actor::text, 'permission', p_permission,
                        'region_id', p_region_id, 'delegated', NOT v_owner));
 END;
-$function$
-
-COMMIT;
+$function$;

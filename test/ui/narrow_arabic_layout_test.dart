@@ -17,8 +17,10 @@ import 'package:delwaqty/features/customer/home_services/presentation/pages/serv
 import 'package:delwaqty/features/customer/home_services/presentation/pages/service_reviews_page.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
+import 'package:delwaqty/features/customer/commerce/domain/repositories/merchant_repository.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/order_repository.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/order_tracking_page.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/orders_page.dart';
@@ -171,6 +173,9 @@ void main() {
             textScale: textScale,
             const RestaurantReviewsPage(merchantId: 'm1'),
             overrides: [
+              merchantRepositoryProvider.overrideWithValue(
+                _FakeMerchantRepository(),
+              ),
               reviewRepositoryProvider.overrideWithValue(
                 _FakeReviewRepository(),
               ),
@@ -486,6 +491,23 @@ void main() {
       );
     });
   }
+}
+
+class _FakeMerchantRepository implements MerchantRepository {
+  @override
+  Future<Merchant?> getMerchantById(String id) async => Merchant(
+    id: id,
+    name: 'مطعم تجريبي',
+    type: MerchantType.restaurant,
+    latitude: 30.0,
+    longitude: 31.0,
+    rating: 4.8,
+    ratingCount: 1234,
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not used here');
 }
 
 class _FakeReviewRepository implements ReviewRepository {

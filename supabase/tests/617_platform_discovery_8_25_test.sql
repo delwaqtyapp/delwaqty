@@ -606,9 +606,9 @@ DO $$ DECLARE t record; v jsonb; v_pid uuid; BEGIN
   ASSERT v->>'code' = 'FORBIDDEN', '19: non-owner cannot adjust stock';
   PERFORM set_config('request.jwt.claim.sub', t.owner_id::text, true);
   v := public.set_stock_absolute(v_pid, 10);
-  ASSERT (v->>'stock_quantity')::int = 10, '19: absolute set returns 10';
+  ASSERT (v->>'stock_quantity')::numeric = 10, '19: absolute set returns 10';
   v := public.adjust_stock(v_pid, -3);
-  ASSERT (v->>'stock_quantity')::int = 7, '19: delta -3 lands on 7, not a stale-client value';
+  ASSERT (v->>'stock_quantity')::numeric = 7, '19: delta -3 lands on 7, not a stale-client value';
 END $$;
 RESET ROLE;
 -- Read back as the table owner: authenticated has no SELECT on these columns.

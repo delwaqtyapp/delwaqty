@@ -46,6 +46,9 @@ class _RadarPageState extends ConsumerState<RadarPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final isOwner = ref.watch(adminIsOwnerProvider);
+    // The owner check fails closed to false; this flag is what tells
+    // "could not check" apart from "checked, not the owner" (#1583).
+    final ownerCheckFailed = ref.watch(adminOwnerCheckFailedProvider);
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.problemRadarTitle),
@@ -65,9 +68,19 @@ class _RadarPageState extends ConsumerState<RadarPage> {
       body: isOwner.when(
         loading: () => const Center(child: AppLoaderCircular()),
         error: (e, _) => AdminErrorState(message: appErrorText(context, e)),
-        data: (owner) => owner
-            ? _body(context, l10n)
-            : AdminEmptyState(message: l10n.problemRadarOwnerOnly),
+        data: (owner) {
+          if (owner) return _body(context, l10n);
+          // A failed check is an error, not a permission verdict:
+          // saying "owner only" here sends the owner hunting for a
+          // permissions problem that does not exist.
+          if (ownerCheckFailed) {
+            return AdminErrorState(
+              message: l10n.adminOwnerCheckFailed,
+              onRetry: () => ref.invalidate(adminIsOwnerProvider),
+            );
+          }
+          return AdminEmptyState(message: l10n.problemRadarOwnerOnly);
+        },
       ),
     );
   }

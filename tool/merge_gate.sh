@@ -569,9 +569,67 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
 # comments.json [{ "author": "login", "body": "HEAD: ...\nVERDICT: ...\n...", "at": 1 }]
 # checks.json  [{ "name": "...", "status": "completed", "conclusion": "success", "app": "github-actions" }]
 gate() {
-  local dir=$1 produced=$2 approved=${3:-} produced_raw=${4:-$2}
+  local dir=$1 produced=$2 approved=${3:-} produced_raw=${4:-$2} from_winners=${5:-0}
   local head; head=$(jq -r .head "$dir/pr.json")
   local files=(); mapfile -t files < <(jq -r '.files[]?' "$dir/pr.json")
+  local -A win_id=() win_seq=() win_kind=() win_prod=()
+  local wi wtotal wb wv wh wl wid wkey vseq vat vup
+  wtotal=$(jq 'length' "$dir/comments.json")
+  # One parse of the verdicts, written once and read by every rule below. The HOLD path used to run
+  # its own regexes over raw bodies, so a GO quoted inside a fence answered a HOLD and a verdict
+  # written through the web form kept a trailing carriage return on its lane. One reader, one set
+  # of lessons: verdict_of, field_of and names_tree are the only things that decide what a comment
+  # says.
+  : > "$dir/verdicts.tsv"
+  for ((wi=0; wi<wtotal; wi++)); do
+    wb=$(jq -r --argjson i "$wi" '.[$i].body // ""' "$dir/comments.json")
+    wv=$(verdict_of "$wb")
+    [ "$wv" = "OTHER" ] && continue
+    vat=$(jq -r --argjson i "$wi" '.[$i].at // 1' "$dir/comments.json")
+    vup=$(jq -r --argjson i "$wi" '(.[$i].up // .[$i].at) // 1' "$dir/comments.json")
+    if [ "$MUTANT" = "order_by_created" ]; then vseq=$vat; elif [ "$vat" -gt "$vup" ]; then vseq=$vat; else vseq=$vup; fi
+    wh=$(field_of "$wb" "HEAD" | tr -d ' ')
+    wl=$(norm "$(field_of "$wb" "APPROVED BY")")
+    wkey=$(lane_canon "$wl")
+    wid=$(jq -r --argjson i "$wi" '(.[$i].id // ($i + 1))' "$dir/comments.json")
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$vseq" "$wid" "$wv" "$wkey" "$wh" "$(field_of "$wb" "PRODUCED BY")" >> "$dir/verdicts.tsv"
+  done
+  while IFS=$'\t' read -r vseq wid wv wkey wh _wp; do
+    [ -n "$wkey" ] || continue
+    if [ "$MUTANT" != "global_supersede" ]; then
+      names_tree "$wh" "$head" || continue
+    fi
+    if [ -z "${win_id[$wkey]:-}" ] || newer "$vseq" "$wid" "${win_seq[$wkey]}" "${win_id[$wkey]}"; then
+      win_id[$wkey]=$wid; win_seq[$wkey]=$vseq; win_kind[$wkey]=$wv; win_prod[$wkey]=$_wp
+    fi
+  done < "$dir/verdicts.tsv"
+  if [ "${#win_id[@]}" -gt 0 ]; then
+    echo "winning verdict per lane at this head (lane | comment id | order | verdict | PRODUCED BY):"
+    while IFS= read -r wkey; do
+      printf '  %s | %s | %s | %s | %s\n' "$wkey" "${win_id[$wkey]}" "${win_seq[$wkey]}" "${win_kind[$wkey]}" "${win_prod[$wkey]:-not stated}"
+    done < <(printf '%s\n' "${!win_id[@]}" | sort)
+  fi
+  # The producer set is read from the winning verdict per lane - the same table every rule below
+  # reads - instead of reducing the raw comments a second time. The second reduction disagreed with
+  # the gate in two ways that both matter: it ordered by comment id where the winner is newer() on
+  # (at, up) with the id breaking a tie, so a correction made by EDITING a verdict read as the loser;
+  # and it grouped on a lowercase-and-squeeze where the gate groups on lane_canon, so one lane
+  # spelling itself two ways became two lanes and the withdrawn producer came back. The first is the
+  # stuck head this change exists to remove; the second is fail-open - a producer the gate counts and
+  # this scan misses is never subtracted, and a money path passes on a change its own winning verdict
+  # says that lane produced.
+  # from_winners is set by judge_head, which is production. run_case drives gate() with an explicit
+  # producer, and a fixture that names one is testing a rule about that name - recomputing it there
+  # would replace the case's own subject with the table it is meant to be compared against.
+  if [ "$from_winners" = 1 ] && [ "$MUTANT" != "producer_from_any_head" ]; then
+    produced_raw=$(
+      for wkey in "${!win_id[@]}"; do
+        [ "${win_kind[$wkey]}" = "GO" ] || continue
+        printf '%s\n' "${win_prod[$wkey]}"
+      done | sed '/^[[:space:]]*$/d' | awk '!seen[$0]++' | paste -sd'|' - | sed 's/|/ | /g'
+    )
+    produced=$(canon_set "$produced_raw")
+  fi
   # The producer is keyed the same way an approver is. Keying it with norm() made `Delwaqty CI`
   # produce as `delwaqty ci` and approve as `ci`, so the producing lane was never subtracted and its
   # own GO counted as one of the two lanes a money path needs.
@@ -769,43 +827,6 @@ gate() {
   # answerable afterwards. It also makes the one unsafe direction visible: deleting a comment can
   # only remove the newest verdict, so a lane that deletes its latest GO reverts to an older one, and
   # a log naming the comment ids makes that a deliberate, visible act rather than a silent one.
-  local -A win_id=() win_seq=() win_kind=() win_prod=()
-  local wi wtotal wb wv wh wl wid wkey vseq vat vup
-  wtotal=$(jq 'length' "$dir/comments.json")
-  # One parse of the verdicts, written once and read by every rule below. The HOLD path used to run
-  # its own regexes over raw bodies, so a GO quoted inside a fence answered a HOLD and a verdict
-  # written through the web form kept a trailing carriage return on its lane. One reader, one set
-  # of lessons: verdict_of, field_of and names_tree are the only things that decide what a comment
-  # says.
-  : > "$dir/verdicts.tsv"
-  for ((wi=0; wi<wtotal; wi++)); do
-    wb=$(jq -r --argjson i "$wi" '.[$i].body // ""' "$dir/comments.json")
-    wv=$(verdict_of "$wb")
-    [ "$wv" = "OTHER" ] && continue
-    vat=$(jq -r --argjson i "$wi" '.[$i].at // 1' "$dir/comments.json")
-    vup=$(jq -r --argjson i "$wi" '(.[$i].up // .[$i].at) // 1' "$dir/comments.json")
-    if [ "$MUTANT" = "order_by_created" ]; then vseq=$vat; elif [ "$vat" -gt "$vup" ]; then vseq=$vat; else vseq=$vup; fi
-    wh=$(field_of "$wb" "HEAD" | tr -d ' ')
-    wl=$(norm "$(field_of "$wb" "APPROVED BY")")
-    wkey=$(lane_canon "$wl")
-    wid=$(jq -r --argjson i "$wi" '(.[$i].id // ($i + 1))' "$dir/comments.json")
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$vseq" "$wid" "$wv" "$wkey" "$wh" "$(field_of "$wb" "PRODUCED BY")" >> "$dir/verdicts.tsv"
-  done
-  while IFS=$'\t' read -r vseq wid wv wkey wh _wp; do
-    [ -n "$wkey" ] || continue
-    if [ "$MUTANT" != "global_supersede" ]; then
-      names_tree "$wh" "$head" || continue
-    fi
-    if [ -z "${win_id[$wkey]:-}" ] || newer "$vseq" "$wid" "${win_seq[$wkey]}" "${win_id[$wkey]}"; then
-      win_id[$wkey]=$wid; win_seq[$wkey]=$vseq; win_kind[$wkey]=$wv; win_prod[$wkey]=$_wp
-    fi
-  done < "$dir/verdicts.tsv"
-  if [ "${#win_id[@]}" -gt 0 ]; then
-    echo "winning verdict per lane at this head (lane | comment id | order | verdict | PRODUCED BY):"
-    while IFS= read -r wkey; do
-      printf '  %s | %s | %s | %s | %s\n' "$wkey" "${win_id[$wkey]}" "${win_seq[$wkey]}" "${win_kind[$wkey]}" "${win_prod[$wkey]:-not stated}"
-    done < <(printf '%s\n' "${!win_id[@]}" | sort)
-  fi
 
   # 2. verdicts naming this head
   local idx n total go_lanes=() hold_lanes=() l
@@ -2337,6 +2358,69 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  znet1 the self-test reached the network ($netcalls): a case is not stubbing api(), and a suite that makes live calls is one that gets read as green when it is only flaky"
   fi
+  # A superseded verdict cannot refuse a head on a field the gate says it no longer counts. The code
+  # lane posted a GO naming an unregistered producer, corrected it at the same head, and the gate
+  # named the correction the winner - "so this GO approves nothing and its PRODUCED BY is not
+  # subtracted from anyone" - and then refused the head on the superseded name anyway.
+  supd=$(mktemp -d)
+  jq -n --arg h "$head" '{head:$h, files:["lib/x.dart"]}' > "$supd/pr.json"
+  jq -nc --argjson names "$(printf '%s\n' "${REQUIRED_CONTEXTS[@]}" | grep -vxF 'Harness suites' | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$supd/checks.json"
+  # The fixture carries the harness's own comment shape - id, at, up, author, body - because the
+  # verdict scan orders by (at, up) and a fixture without them is not a verdict at all.
+  svcm() { jq -nc --arg h "$head" --arg l "$3" --arg p "$4" --arg v "${5:-GO}" --argjson i "$1" --argjson at "$2" '{id:$i, at:$at, up:$at, author:"delwaqtyapp", body:("HEAD: "+$h+"\nVERDICT: "+$v+"\nAPPROVED BY: "+$l+"\nPRODUCED BY: "+$p)}'; }
+  jq -n --argjson a "$(svcm 100 1 'code reviewer' 'POS lane')" --argjson b "$(svcm 101 2 'code reviewer' 'cashier-lane')" --argjson c "$(svcm 102 3 'security reviewer' 'cashier-lane')" '[$a,$b,$c]' > "$supd/comments.json"
+  supo=$( judge_head "$supd" "" "" "" 2>&1 ); suprc=$?
+  if [ "$suprc" = 0 ] && ! grep -qF 'REFUSED: PRODUCED BY' <<<"$supo"; then
+    pass=$((pass+1)); echo "PASS  zsup1 a superseded verdict naming an unregistered producer does not refuse the head"
+  else
+    failn=$((failn+1)); echo "FAIL  zsup1 superseded producer refused the head (exit $suprc): $(grep -F 'REFUSED: PRODUCED BY' <<<"$supo" | head -1)"
+  fi
+  jq -n --argjson a "$(svcm 100 1 'code reviewer' 'POS lane')" --argjson c "$(svcm 102 3 'security reviewer' 'cashier-lane')" '[$a,$c]' > "$supd/comments.json"
+  supo=$( judge_head "$supd" "" "" "" 2>&1 ); suprc=$?
+  if [ "$suprc" = 2 ] && grep -qF "REFUSED: PRODUCED BY names 'POS lane'" <<<"$supo"; then
+    pass=$((pass+1)); echo "PASS  zsup2 the control: a live verdict naming an unregistered producer still refuses"
+  else
+    failn=$((failn+1)); echo "FAIL  zsup2 the control did not refuse (exit $suprc)"
+  fi
+  # The withdrawal shape: a lane GOes with a mistyped producer and withdraws with a NO-GO naming the
+  # corrected one. Every verdict at the head has to enter the grouping, or the older GO wins by
+  # default and the head is refused on the name the lane already corrected.
+  jq -n --argjson a "$(svcm 100 1 'code reviewer' 'POS lane')" --argjson d "$(svcm 105 2 'code reviewer' 'cashier-lane' NO-GO)" --argjson c "$(svcm 102 3 'security reviewer' 'cashier-lane')" '[$a,$d,$c]' > "$supd/comments.json"
+  supo=$( judge_head "$supd" "" "" "" 2>&1 ); suprc=$?
+  if [ "$suprc" = 2 ] && ! grep -qF 'REFUSED: PRODUCED BY' <<<"$supo" && grep -qF 'REFUSED: a lane posted VERDICT: NO-GO' <<<"$supo"; then
+    pass=$((pass+1)); echo "PASS  zsup3 a withdrawal naming the corrected producer does not revive the superseded one"
+  else
+    failn=$((failn+1)); echo "FAIL  zsup3 the withdrawal revived the old producer (exit $suprc): $(grep -F 'REFUSED: PRODUCED BY' <<<"$supo" | head -1)"
+  fi
+  rm -rf "$supd"
+
+  # A correction made by EDITING a verdict, not by posting another. The winner is newer() on
+  # (at, up) with the id breaking a tie, so the edited comment - older id, later updated_at - wins.
+  # A reader that ordered by id picked the older text and refused the head on the producer the lane
+  # had already corrected: the stuck head, reachable by editing instead of re-posting.
+  ed=$(mktemp -d)
+  jq -n --arg h "$head" '{head:$h, files:["lib/x.dart"]}' > "$ed/pr.json"
+  jq -nc --argjson names "$(printf '%s\n' "${REQUIRED_CONTEXTS[@]}" | grep -vxF 'Harness suites' | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$ed/checks.json"
+  edcm() { jq -nc --arg h "$head" --arg l "$3" --arg p "$4" --argjson i "$1" --argjson at "$2" --argjson up "$5" '{id:$i, at:$at, up:$up, author:"delwaqtyapp", body:("HEAD: "+$h+"\nVERDICT: GO\nAPPROVED BY: "+$l+"\nPRODUCED BY: "+$p)}'; }
+  jq -n --argjson a "$(edcm 100 1 'code reviewer' 'cashier-lane' 9)" --argjson b "$(edcm 101 2 'code reviewer' 'POS lane' 2)" '[$a,$b]' > "$ed/comments.json"
+  edo=$( judge_head "$ed" "" "" "" 2>&1 ); edrc=$?
+  if [ "$edrc" = 0 ] && ! grep -qF 'REFUSED: PRODUCED BY' <<<"$edo"; then
+    pass=$((pass+1)); echo "PASS  zsup4 a correction made by editing a verdict is the winner, not the id"
+  else
+    failn=$((failn+1)); echo "FAIL  zsup4 the edited correction lost to the newer id (exit $edrc): $(grep -F 'REFUSED: PRODUCED BY' <<<"$edo" | head -1)"
+  fi
+  # One lane spelling itself two ways at one head is one lane. The gate keys on lane_canon, which
+  # folds "Delwaqty CI" and "ci lane" together; a reader that only lowercases sees two lanes, keeps
+  # the withdrawn producer alive and refuses the head on it.
+  jq -n --argjson a "$(edcm 100 1 'ci lane' 'POS lane' 1)" --argjson b "$(edcm 101 2 'Delwaqty CI' 'cashier-lane' 2)" '[$a,$b]' > "$ed/comments.json"
+  edo=$( judge_head "$ed" "" "" "" 2>&1 ); edrc=$?
+  if [ "$edrc" = 0 ] && ! grep -qF 'REFUSED: PRODUCED BY' <<<"$edo"; then
+    pass=$((pass+1)); echo "PASS  zsup5 one lane under two spellings is one lane, so the withdrawn producer does not return"
+  else
+    failn=$((failn+1)); echo "FAIL  zsup5 two spellings were read as two lanes (exit $edrc): $(grep -F 'REFUSED: PRODUCED BY' <<<"$edo" | head -1)"
+  fi
+  rm -rf "$ed"
+
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -3067,7 +3151,13 @@ judge_head() { # <dir> [approved] [produced_raw]
     echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
     return 4
   fi
-  gate "$gate_dir" "$produced" "$approved" "$produced_raw"
+  # from_winners is 1 only when no caller supplied a producer. run_case drives this function with
+  # an explicit PRODUCED BY to test a rule about that name; recomputing it there replaces the case's
+  # own subject with the table it exists to be compared against, and the case then passes while
+  # testing nothing. z4 is the case that caught it: "anyone at all" was replaced by the table's
+  # registered lane, so the unregistered-producer refusal never fired and a money path passed.
+  if [ -n "${3:-}" ]; then gate "$gate_dir" "$produced" "$approved" "$produced_raw" 0
+  else gate "$gate_dir" "$produced" "$approved" "$produced_raw" 1; fi
 }
 
 # carry_evidence <api base url> <head> <carry head> -> the carry block, one JSON line.

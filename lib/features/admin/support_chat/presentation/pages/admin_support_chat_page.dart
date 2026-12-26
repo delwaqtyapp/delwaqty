@@ -436,9 +436,8 @@ class _AdminSupportChatPageState extends ConsumerState<AdminSupportChatPage> {
     final room = ref.read(chatRoomProvider(roomId)).value;
     if (room?.roomType == 'order') {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showTrackedSnackBar(
-        SnackBar(content: Text(l10n.deleteChatRefused)),
-      );
+      ScaffoldMessenger.of(context)
+          .showTrackedSnackBar(SnackBar(content: Text(l10n.deleteChatRefused)));
       return;
     }
     final repo = ref.read(chatRepositoryProvider);
@@ -448,7 +447,8 @@ class _AdminSupportChatPageState extends ConsumerState<AdminSupportChatPage> {
     } catch (e) {
       if (!mounted) return;
       final refused =
-          e is PostgrestException && e.message.toLowerCase().contains('forbidden');
+          e is PostgrestException &&
+          e.message.toLowerCase().contains('forbidden');
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(

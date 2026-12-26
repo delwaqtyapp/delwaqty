@@ -1732,9 +1732,9 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
     final room = ref.read(chatRoomProvider(widget.roomId)).value;
     if (room?.roomType == 'order') {
       if (mounted) {
-        ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(l10n.deleteChatRefused)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showTrackedSnackBar(SnackBar(content: Text(l10n.deleteChatRefused)));
       }
       return;
     }
@@ -1747,7 +1747,8 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
-        final refused = e is PostgrestException &&
+        final refused =
+            e is PostgrestException &&
             e.message.toLowerCase().contains('forbidden');
         ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(

@@ -8,7 +8,7 @@
 -- Base: master 2996af42 (23 Dec 2026). Every pin below was taken on that tree.
 --
 -- DEPENDENCIES.txt line:
---   1423 requires 1239 1240 1241 1242 1243 1244 1245 1247 1248 1249 1252 1311 1363 1366
+--   1423 requires 1239 1240 1241 1242 1243 1244 1245 1247 1248 1249 1252 1311 1355 1363 1366
 -- (1239-1252 installed the batch machinery, the board and the wrappers this file rewrites;
 -- 1244 dropped product_inventory, which is why one column is widened and not two; 1311 and
 -- 1366 re-emitted two of the bodies; 1363 composes cashier_sync_push through EXECUTE, which
@@ -426,7 +426,9 @@ BEGIN
 END
 $cashier_add_product$;
 
--- 2g. pos_create_sale (1000:1, md5 d4bd3e12..., 14953 chars). The legacy 365 sale path. It
+-- 2g. pos_create_sale (1000's body as 1355 and 1366 spliced it, md5 59b184dc..., 16205
+-- chars; the pin first written here measured 1000's literal alone and the chain refused
+-- it). The legacy 365 sale path. It
 -- cannot produce a fraction today - its line quantity is an int - but it stamps
 -- stock_applied, which _pos_void_core restores, so leaving it integer while the restore
 -- becomes numeric would be the same two-doors defect one layer down.
@@ -446,8 +448,8 @@ BEGIN
     RAISE NOTICE '1423: pos_create_sale already reads a numeric quantity, skipped';
     RETURN;
   END IF;
-  IF md5(v_src) <> 'd4bd3e12a688b55a440a47eca1c7f9ed' OR length(v_src) <> 14953 THEN
-    RAISE EXCEPTION '1423: pos_create_sale is % / %, not the 1000 body this file was written against (d4bd3e12a688b55a440a47eca1c7f9ed / 14953) - re-pin before rewriting', md5(v_src), length(v_src);
+  IF md5(v_src) <> '59b184dcae52a38144801c6cccab41ad' OR length(v_src) <> 16205 THEN
+    RAISE EXCEPTION '1423: pos_create_sale is % / %, not the 1000+1355+1366 body this file was written against (59b184dcae52a38144801c6cccab41ad / 16205) - re-pin before rewriting', md5(v_src), length(v_src);
   END IF;
   ASSERT (length(v_src) - length(replace(v_src, v_old1, ''))) = length(v_old1), '1423: pos_create_sale anchor 1 is not present exactly once';
   ASSERT position(v_old2 IN v_src) > 0, '1423: pos_create_sale anchor 2 is not present';

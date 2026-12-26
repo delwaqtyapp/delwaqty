@@ -401,6 +401,18 @@ jobs:
           python3 -m pip install --quiet 'pglast==8.9'
           python3 tool/check_sql_parse.py
 
+      - name: SQL parse check self-test
+        # The checker's own cases, run here so they cannot rot: a self-test no workflow invokes is
+        # a test that stops being true without anyone noticing. It covers the shapes the checker
+        # must read (a folded body, a body across a comment), the shapes it must not invent a pass
+        # for, and the one it exists for - a function body inside a folded EXECUTE that will not
+        # run. It also pins the excusal: a typo'd variable produces the same message as the one
+        # pinned entry, and the case asserts the words alone do not excuse it.
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet 'pglast==8.9'
+          python3 tool/check_sql_parse.py --self-test
+
       - name: The body sweep reads every migration, and names the ones it cannot
         # The sweep counts files and bodies, and used to call a file green when it found no body in
         # it: a file that installs its body with EXECUTE inside a DO block contributes nothing to

@@ -496,9 +496,9 @@ void main() {
     }
   });
 
-  testWidgets(
-    '320x568 ar 2x, in-trip completion stays visible',
-    (tester) async {
+  testWidgets('320x568 ar 2x, in-trip completion stays visible', (
+    tester,
+  ) async {
       await _case(
         tester,
         'captain_delivery_320x568_ar_2x_in_trip',
@@ -511,9 +511,9 @@ void main() {
     },
   );
 
-  testWidgets(
-    'share prompt body can scroll clear of the fixed completion CTA',
-    (tester) async {
+  testWidgets('share prompt body can scroll clear of the fixed completion CTA', (
+    tester,
+  ) async {
       await _case(
         tester,
         'captain_delivery_320x568_ar_2x_share_clearance',

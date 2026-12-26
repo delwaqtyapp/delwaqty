@@ -2387,11 +2387,21 @@ PRODUCED BY: |" 2)" \
   # verdict scan orders by (at, up) and a fixture without them is not a verdict at all.
   svcm() { jq -nc --arg h "$head" --arg l "$3" --arg p "$4" --arg v "${5:-GO}" --argjson i "$1" --argjson at "$2" '{id:$i, at:$at, up:$at, author:"delwaqtyapp", body:("HEAD: "+$h+"\nVERDICT: "+$v+"\nAPPROVED BY: "+$l+"\nPRODUCED BY: "+$p)}'; }
   jq -n --argjson a "$(svcm 100 1 'code reviewer' 'POS lane')" --argjson b "$(svcm 101 2 'code reviewer' 'cashier-lane')" --argjson c "$(svcm 102 3 'security reviewer' 'cashier-lane')" '[$a,$b,$c]' > "$supd/comments.json"
+  # WHY a case failed, not only that it did. These checks used to print the first "REFUSED: PRODUCED
+  # BY" line and nothing else, so a refusal for any other reason - a missing context, a PENDING
+  # check, a HOLD - printed "(exit 2): " and stopped, and the reader of a sweep log had to guess.
+  # The same defect as a nightly that fails into a log nobody opens, one layer down.
+  why() {
+    local w
+    w=$(printf '%s\n' "$1" | grep -E '^(REFUSED|PENDING|MISSING|NOT MERGEABLE|NO VERDICT)' | head -1)
+    [ -n "$w" ] || w=$(printf '%s\n' "$1" | grep -v '^[[:space:]]*$' | tail -1)
+    printf '%s' "$w"
+  }
   supo=$( judge_head "$supd" "" "" "" 2>&1 ); suprc=$?
   if [ "$suprc" = 0 ] && ! grep -qF 'REFUSED: PRODUCED BY' <<<"$supo"; then
     pass=$((pass+1)); echo "PASS  zsup1 a superseded verdict naming an unregistered producer does not refuse the head"
   else
-    failn=$((failn+1)); echo "FAIL  zsup1 superseded producer refused the head (exit $suprc): $(grep -F 'REFUSED: PRODUCED BY' <<<"$supo" | head -1)"
+    failn=$((failn+1)); echo "FAIL  zsup1 superseded producer refused the head (exit $suprc): $(why "$supo")"
   fi
   jq -n --argjson a "$(svcm 100 1 'code reviewer' 'POS lane')" --argjson c "$(svcm 102 3 'security reviewer' 'cashier-lane')" '[$a,$c]' > "$supd/comments.json"
   supo=$( judge_head "$supd" "" "" "" 2>&1 ); suprc=$?
@@ -2408,7 +2418,7 @@ PRODUCED BY: |" 2)" \
   if [ "$suprc" = 2 ] && ! grep -qF 'REFUSED: PRODUCED BY' <<<"$supo" && grep -qF 'REFUSED: a lane posted VERDICT: NO-GO' <<<"$supo"; then
     pass=$((pass+1)); echo "PASS  zsup3 a withdrawal naming the corrected producer does not revive the superseded one"
   else
-    failn=$((failn+1)); echo "FAIL  zsup3 the withdrawal revived the old producer (exit $suprc): $(grep -F 'REFUSED: PRODUCED BY' <<<"$supo" | head -1)"
+    failn=$((failn+1)); echo "FAIL  zsup3 the withdrawal revived the old producer (exit $suprc): $(why "$supo")"
   fi
   rm -rf "$supd"
 
@@ -2418,14 +2428,18 @@ PRODUCED BY: |" 2)" \
   # had already corrected: the stuck head, reachable by editing instead of re-posting.
   ed=$(mktemp -d)
   jq -n --arg h "$head" '{head:$h, files:["lib/x.dart"]}' > "$ed/pr.json"
-  jq -nc --argjson names "$(printf '%s\n' "${REQUIRED_CONTEXTS[@]}" | grep -vxF 'Harness suites' | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$ed/checks.json"
+  # The same list as the block above, and for the same reason. This fixture kept the short one, so
+  # zsup4 and zsup5 - the only two cases that use it - were still red under harness_always_required
+  # after the first three were fixed: the rule was not about them, their head simply had no Harness
+  # suites run on a night the harness was required.
+  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$ed/checks.json"
   edcm() { jq -nc --arg h "$head" --arg l "$3" --arg p "$4" --argjson i "$1" --argjson at "$2" --argjson up "$5" '{id:$i, at:$at, up:$up, author:"delwaqtyapp", body:("HEAD: "+$h+"\nVERDICT: GO\nAPPROVED BY: "+$l+"\nPRODUCED BY: "+$p)}'; }
   jq -n --argjson a "$(edcm 100 1 'code reviewer' 'cashier-lane' 9)" --argjson b "$(edcm 101 2 'code reviewer' 'POS lane' 2)" '[$a,$b]' > "$ed/comments.json"
   edo=$( judge_head "$ed" "" "" "" 2>&1 ); edrc=$?
   if [ "$edrc" = 0 ] && ! grep -qF 'REFUSED: PRODUCED BY' <<<"$edo"; then
     pass=$((pass+1)); echo "PASS  zsup4 a correction made by editing a verdict is the winner, not the id"
   else
-    failn=$((failn+1)); echo "FAIL  zsup4 the edited correction lost to the newer id (exit $edrc): $(grep -F 'REFUSED: PRODUCED BY' <<<"$edo" | head -1)"
+    failn=$((failn+1)); echo "FAIL  zsup4 the edited correction lost to the newer id (exit $edrc): $(why "$edo")"
   fi
   # One lane spelling itself two ways at one head is one lane. The gate keys on lane_canon, which
   # folds "Delwaqty CI" and "ci lane" together; a reader that only lowercases sees two lanes, keeps
@@ -2435,7 +2449,7 @@ PRODUCED BY: |" 2)" \
   if [ "$edrc" = 0 ] && ! grep -qF 'REFUSED: PRODUCED BY' <<<"$edo"; then
     pass=$((pass+1)); echo "PASS  zsup5 one lane under two spellings is one lane, so the withdrawn producer does not return"
   else
-    failn=$((failn+1)); echo "FAIL  zsup5 two spellings were read as two lanes (exit $edrc): $(grep -F 'REFUSED: PRODUCED BY' <<<"$edo" | head -1)"
+    failn=$((failn+1)); echo "FAIL  zsup5 two spellings were read as two lanes (exit $edrc): $(why "$edo")"
   fi
   rm -rf "$ed"
 

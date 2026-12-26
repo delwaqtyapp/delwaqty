@@ -73,13 +73,6 @@ class ServiceCard extends StatelessWidget {
         color: HomeGlass.premiumCardSurface(dark),
         borderRadius: AppSpacing.borderRadiusXxl,
         border: Border.all(color: HomeGlass.premiumCardBorder(dark)),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.brandPurple.withValues(alpha: dark ? 0.28 : 0.12),
-            blurRadius: 22,
-            offset: const Offset(0, 9),
-          ),
-        ],
       ),
       padding: const EdgeInsets.symmetric(
         horizontal: ServiceCardMetrics.padding,

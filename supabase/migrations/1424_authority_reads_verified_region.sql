@@ -95,6 +95,14 @@
 -- THREE PINS MATCHED NO DEFINITION IN THE TREE, and the three were not one problem
 -- but two. `admin_list_payout_requests` is a site in the chain: the tree's own body
 -- at 610 calls the discovery helper, and its pin is re-measured here like the rest.
+-- That re-measurement was itself wrong once: it was taken from the 610 definition
+-- alone and missed 1022's in-place owner-only patch of the same body, so the chain
+-- aborted on this pin (actual 5a0f8377, pinned 5b24f6c3) in pgTAP, returns-chain
+-- and Harness alike. The pin below is the chain-measured composite, re-pinned only
+-- after reading the installed body end to end: 610's definition (the two discovery
+-- calls sit in the region-scope predicate beside _region_in_scope) with 1022's
+-- gate line patched to _is_owner_uid. A pin measured from the last CREATE alone
+-- is not a pin of the installed body where a later file patches in place.
 -- `admin_lookup_wallet_holder` and `wallet_adjust` are NOT sites in the chain - no
 -- definition of either at or below 1423 calls the discovery helper, so there is
 -- nothing here to repoint. They have been removed from the target list rather than
@@ -158,7 +166,7 @@ DECLARE
     'ea25fe3ec438d48ffcc5629266a44128',
     '5fddd5b52c7c3278acacff3c6d8071c4',
     '35c4622f71b5880fde1aea4d8c18368b',
-    '5b24f6c37bd08611eecc4f34a58f383b',
+    '5a0f8377af26baf6fc12e9045ecd6687',
     '4b4c2e2836d0b82b36350e0f4f43b9e2',
     '1c280c136ec8b2b50ced783743e8613d',
     '3e452dc831ba148294f9eb840504ecd9',
@@ -397,10 +405,13 @@ BEGIN
   SELECT string_agg(c.relname || '.' || pol.polname, ', ') INTO v_remaining
     FROM pg_policy pol JOIN pg_class c ON c.oid = pol.polrelid
    WHERE c.relnamespace = 'public'::regnamespace
-     AND (position('_member_verified_region_id(' in coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || ' ' ||
-             coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '')) > 0
-          OR position('_member_scoped_region(' in coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || ' ' ||
-             coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '')) = 0);
+     -- A direct authority-helper call is the failure, full stop: the scoped
+     -- helper's name does not contain the verified token, so any policy whose
+     -- expression still carries the verified token calls it unwrapped. (An
+     -- earlier cut OR-ed in "scoped token absent", which flagged every policy
+     -- that never called either helper - the whole catalogue, not the defect.)
+     AND position('_member_verified_region_id(' in coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || ' ' ||
+             coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '')) > 0;
   IF v_remaining IS NOT NULL THEN
     RAISE EXCEPTION '1424 post: these policies call the authority helper outside _ops_scope_region: %', v_remaining;
   END IF;

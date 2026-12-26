@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/provider/financial/presentation/providers/financial_providers.dart';
+import 'package:delwaqty/core/utils/money_input.dart';
 import 'package:delwaqty/core/utils/money_parse.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -19,6 +20,8 @@ class TopupRequestPage extends ConsumerStatefulWidget {
 
 class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
   final _amountController = TextEditingController();
+  late final _amountFocusNode = FocusNode()..addListener(_onAmountFocusChange);
+  String? _amountError;
   final _referenceController = TextEditingController();
   final _messageController = TextEditingController();
   String _method = 'bank_transfer';
@@ -50,10 +53,25 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
 
   @override
   void dispose() {
+    _amountFocusNode.removeListener(_onAmountFocusChange);
+    _amountFocusNode.dispose();
     _amountController.dispose();
     _referenceController.dispose();
     _messageController.dispose();
     super.dispose();
+  }
+
+  /// On blur, flag a non-empty amount that cannot be sent under the
+  /// field itself; an empty field flags nothing yet (see
+  /// [moneyInputBlurProblem]).
+  void _onAmountFocusChange() {
+    if (_amountFocusNode.hasFocus || !mounted) return;
+    final problem = moneyInputBlurProblem(_amountController.text);
+    setState(() {
+      _amountError = problem == null
+          ? null
+          : moneyInputProblemText(AppLocalizations.of(context), problem);
+    });
   }
 
   Future<void> _pickProof() async {
@@ -73,15 +91,14 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
 
   Future<void> _submit() async {
     final l10n = AppLocalizations.of(context);
-    // parseMoneyAmount refuses empty, non-numeric and non-finite
-    // spellings (NaN, Infinity), zero and negatives with null, so
-    // nothing invalid reaches the dialog or the RPC (#1342).
-    final amount = parseMoneyAmount(_amountController.text);
-    if (amount == null || !amount.isFinite || amount <= 0) {
+    final problem = moneyInputProblem(_amountController.text);
+    if (problem != null) {
+      setState(() => _amountError = moneyInputProblemText(l10n, problem));
       ScaffoldMessenger.of(context)
           .showTrackedSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));
       return;
     }
+    final amount = parseMoneyAmount(_amountController.text)!;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -254,9 +271,16 @@ class _TopupRequestPageState extends ConsumerState<TopupRequestPage> {
           _buildReceivingAccountCard(l10n),
           TextField(
             controller: _amountController,
-            keyboardType: TextInputType.number,
+            focusNode: _amountFocusNode,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) {
+              if (_amountError != null) {
+                setState(() => _amountError = null);
+              }
+            },
             decoration: InputDecoration(
               labelText: l10n.amount,
+              errorText: _amountError,
               border: const OutlineInputBorder(),
             ),
           ),

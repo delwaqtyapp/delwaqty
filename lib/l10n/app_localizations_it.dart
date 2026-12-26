@@ -7755,22 +7755,10 @@ class AppLocalizationsIt extends AppLocalizations {
       'Utilizzare il numero di telefono e la verifica WhatsApp, o continuare con Google.';
 
   @override
-  String get whatsappOtpTitle => 'Verifica account WhatsApp';
-
-  @override
-  String get whatsappOtpSubtitle =>
-      'Apri WhatsApp e invia il messaggio di verifica dal numero che hai inserito. Lo confermeremo automaticamente.';
-
-  @override
   String get sendCodeViaWhatsApp => 'Invia la verifica tramite WhatsApp';
 
   @override
   String get openWhatsAppToVerify => 'Aprire WhatsApp per attivare';
-
-  @override
-  String whatsappCodeSentBanner(String code) {
-    return 'Codice del messaggio di verifica: $code';
-  }
 
   @override
   String get enterOtpCode => 'Inserisci il codice di verifica a 6 cifre';
@@ -7782,17 +7770,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get resendWhatsAppCode => 'Rimandare il codice';
 
   @override
-  String get whatsappYourCodeLabel => 'Il tuo codice di verifica';
-
-  @override
   String get copyOtpCode => 'Codice copia';
 
   @override
   String get otpCodeCopied => 'Codice copiato';
-
-  @override
-  String get whatsappWaitingAuto =>
-      'Aspettando la conferma di WhatsApp. Questa schermata si aggiorna automaticamente una volta che il messaggio arriva.';
 
   @override
   String otpExpiresIn(String time) {
@@ -7835,10 +7816,6 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get phoneOptionalEmailHint =>
       'E-mail (opzionale - auto-generato dal telefono se lasciato vuoto)';
-
-  @override
-  String get whatsappVerifiedSuccess =>
-      'Numero di telefono verificato tramite WhatsApp con successo!';
 
   @override
   String get invalidOtpCode => 'Codice di verifica non valido o scaduto.';
@@ -7911,9 +7888,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get callMerchant => 'Negozio di chiamate';
-
-  @override
-  String get whatsappMerchant => 'Negozio WhatsApp';
 
   @override
   String get liveDeliveryMapTitle =>
@@ -9350,18 +9324,6 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get minVersionNoBuild =>
       'La nuova versione non è ancora pronta. Riprova in un momento.';
-
-  @override
-  String get whatsappLaunchUnavailable =>
-      'WhatsApp non poteva aprire. Copiare il codice e inviarlo manualmente.';
-
-  @override
-  String get whatsappOtpRateLimited =>
-      'Troppe richieste. Per favore riprovate più tardi.';
-
-  @override
-  String get whatsappNotConfigured =>
-      'La verifica di WhatsApp non è ancora disponibile. È ancora possibile accedere con Google.';
 
   @override
   String get approved => 'Approvazione';

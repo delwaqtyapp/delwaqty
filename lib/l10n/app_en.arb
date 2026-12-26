@@ -2529,25 +2529,13 @@
   "phoneAlreadyRegistered": "This phone number is already registered. Sign in or reset your password.",
   "phoneIdentityMismatch": "The verified number does not match this registration. Check your number and verify it again.",
   "phoneSignupRequired": "Use your phone number and WhatsApp verification, or continue with Google.",
-  "whatsappOtpTitle": "WhatsApp Account Verification",
-  "whatsappOtpSubtitle": "Open WhatsApp and send the verification message from the number you entered. We will confirm it automatically.",
   "sendCodeViaWhatsApp": "Send Verification via WhatsApp",
   "openWhatsAppToVerify": "Open WhatsApp to Activate",
-  "whatsappCodeSentBanner": "Verification message code: {code}",
-  "@whatsappCodeSentBanner": {
-    "placeholders": {
-      "code": {
-        "type": "String"
-      }
-    }
-  },
   "enterOtpCode": "Enter 6-digit verification code",
   "verifyAndActivateAccount": "Verify & Activate Account",
   "resendWhatsAppCode": "Resend Code",
-  "whatsappYourCodeLabel": "Your verification code",
   "copyOtpCode": "Copy code",
   "otpCodeCopied": "Code copied",
-  "whatsappWaitingAuto": "Waiting for WhatsApp confirmation. This screen updates automatically once your message arrives.",
   "otpExpiresIn": "Code expires in {time}",
   "@otpExpiresIn": {
     "placeholders": {
@@ -2580,7 +2568,6 @@
   "iSentItCheckNow": "I've sent it - check now",
   "phoneOrEmailOrUsername": "Phone Number or Username",
   "phoneOptionalEmailHint": "Email (Optional - auto-generated from phone if left blank)",
-  "whatsappVerifiedSuccess": "Phone number verified via WhatsApp successfully!",
   "invalidOtpCode": "Invalid or expired verification code.",
   "pickLocationOnMap": "Pick Exact Location on Map",
   "exactLocationRequired": "Pick your exact location on the map so the courier can find you.",
@@ -2609,7 +2596,6 @@
   "callCustomer": "Call Customer",
   "whatsappCustomer": "WhatsApp Customer",
   "callMerchant": "Call Store",
-  "whatsappMerchant": "WhatsApp Store",
   "liveDeliveryMapTitle": "Live Route & Customer Map",
   "pickupPointLabel": "Pickup Point (Store)",
   "dropoffPointLabel": "Dropoff Point (Customer)",
@@ -3434,9 +3420,6 @@
   "minVersionTitle": "Please update the app",
   "minVersionBody": "This version is too old to keep working. Update now to continue.",
   "minVersionNoBuild": "The new version is not ready yet. Try again in a moment.",
-  "whatsappLaunchUnavailable": "WhatsApp could not open. Copy the code and send it manually.",
-  "whatsappOtpRateLimited": "Too many requests. Please try again later.",
-  "whatsappNotConfigured": "WhatsApp verification is not available yet. You can still sign in with Google.",
   "approved": "Approved",
   "settled": "Settled",
   "collected": "Collected",

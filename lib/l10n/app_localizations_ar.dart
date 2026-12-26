@@ -7618,22 +7618,10 @@ class AppLocalizationsAr extends AppLocalizations {
       'استخدم رقم هاتفك وتأكيد واتساب، أو تابع باستخدام جوجل.';
 
   @override
-  String get whatsappOtpTitle => 'تفعيل الحساب عبر واتساب';
-
-  @override
-  String get whatsappOtpSubtitle =>
-      'افتح واتساب وابعت رسالة التأكيد من نفس الرقم. هنأكد وصولها لوحدنا.';
-
-  @override
   String get sendCodeViaWhatsApp => 'إرسال كود التفعيل عبر واتساب';
 
   @override
   String get openWhatsAppToVerify => 'فتح واتساب للتفعيل الفوري';
-
-  @override
-  String whatsappCodeSentBanner(String code) {
-    return 'رمز رسالة التأكيد: $code';
-  }
 
   @override
   String get enterOtpCode => 'أدخل كود التفعيل المكون من 6 أرقام';
@@ -7645,17 +7633,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get resendWhatsAppCode => 'إعادة إرسال الكود';
 
   @override
-  String get whatsappYourCodeLabel => 'رمز التحقق بتاعك';
-
-  @override
   String get copyOtpCode => 'نسخ الرمز';
 
   @override
   String get otpCodeCopied => 'الرمز اتنسخ';
-
-  @override
-  String get whatsappWaitingAuto =>
-      'مستنيين تأكيد واتساب. الشاشة هتتحدّث لوحدها.';
 
   @override
   String otpExpiresIn(String time) {
@@ -7697,9 +7678,6 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get phoneOptionalEmailHint =>
       'البريد الإلكتروني (اختياري - يتم توليده تلقائيًا من رقم الهاتف)';
-
-  @override
-  String get whatsappVerifiedSuccess => 'رقمك اتأكد عن طريق واتساب!';
 
   @override
   String get invalidOtpCode => 'كود التفعيل غير صحيح أو منتهي الصلاحية.';
@@ -7771,9 +7749,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get callMerchant => 'اتصال بالمتجر';
-
-  @override
-  String get whatsappMerchant => 'واتساب المتجر';
 
   @override
   String get liveDeliveryMapTitle => 'خريطة المسار وموقع العميل المباشر';
@@ -9157,17 +9132,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get minVersionNoBuild => 'مفيش نسخة جديدة جاهزة لسه. جرّب كمان شوية.';
-
-  @override
-  String get whatsappLaunchUnavailable =>
-      'مقدرناش نفتح واتساب. انسخ الرمز وابعته بإيدك.';
-
-  @override
-  String get whatsappOtpRateLimited => 'طلبات كتير. جرّب تاني بعد شين';
-
-  @override
-  String get whatsappNotConfigured =>
-      'تفعيل واتساب مش متاح دلوقتي. تقدر تسجّل دخول بحساب جوجل.';
 
   @override
   String get approved => 'معتمدة';

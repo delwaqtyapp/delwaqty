@@ -2535,25 +2535,13 @@
   "phoneAlreadyRegistered": "Этот номер телефона уже зарегистрирован. Войдите или сбросьте пароль.",
   "phoneIdentityMismatch": "Проверенный номер не соответствует этой регистрации. Проверьте свой номер и проверьте его еще раз.",
   "phoneSignupRequired": "Используйте свой номер телефона и проверку WhatsApp или продолжайте работу с Google.",
-  "whatsappOtpTitle": "Проверка аккаунта WhatsApp",
-  "whatsappOtpSubtitle": "Откройте WhatsApp и отправьте сообщение о проверке с введенного вами номера. Мы подтвердим это автоматически.",
   "sendCodeViaWhatsApp": "Отправьте проверку через WhatsApp",
   "openWhatsAppToVerify": "Откройте WhatsApp для активации",
-  "whatsappCodeSentBanner": "Код сообщения проверки: {code}",
-  "@whatsappCodeSentBanner": {
-    "placeholders": {
-      "code": {
-        "type": "String"
-      }
-    }
-  },
   "enterOtpCode": "Введите 6-значный код проверки",
   "verifyAndActivateAccount": "Проверить и активировать аккаунт",
   "resendWhatsAppCode": "Отправить код",
-  "whatsappYourCodeLabel": "Ваш код проверки",
   "copyOtpCode": "Код копирования",
   "otpCodeCopied": "Код копировался",
-  "whatsappWaitingAuto": "В ожидании подтверждения WhatsApp. Этот экран обновляется автоматически, как только приходит ваше сообщение.",
   "otpExpiresIn": "Срок действия кода истекает в {time}",
   "@otpExpiresIn": {
     "placeholders": {
@@ -2586,7 +2574,6 @@
   "iSentItCheckNow": "Я послал его - проверьте сейчас",
   "phoneOrEmailOrUsername": "Номер телефона или имя пользователя",
   "phoneOptionalEmailHint": "Электронная почта (опционально - автогенерируется с телефона, если оставлена пустой)",
-  "whatsappVerifiedSuccess": "Успешно проверяем номер телефона через WhatsApp!",
   "invalidOtpCode": "Недействительный или просроченный код проверки.",
   "pickLocationOnMap": "Выберите точное местоположение на карте",
   "exactLocationRequired": "Выберите свое точное местоположение на карте, чтобы курьер мог найти вас.",
@@ -2615,7 +2602,6 @@
   "callCustomer": "Позвоните клиенту",
   "whatsappCustomer": "WhatsApp клиент",
   "callMerchant": "Магазин звонков",
-  "whatsappMerchant": "Магазин WhatsApp",
   "liveDeliveryMapTitle": "Live Route и карта клиентов",
   "pickupPointLabel": "Пойнт Пикап (Store)",
   "dropoffPointLabel": "Dropoff Point (Клиент)",
@@ -3515,9 +3501,6 @@
   "minVersionTitle": "Пожалуйста, обновите приложение",
   "minVersionBody": "Эта версия слишком стара, чтобы продолжать работать. Обновление продолжается.",
   "minVersionNoBuild": "Новая версия пока не готова. Попробуй еще раз через минуту.",
-  "whatsappLaunchUnavailable": "WhatsApp не может открыться Скопируйте код и отправьте его вручную.",
-  "whatsappOtpRateLimited": "Слишком много запросов. Пожалуйста, попробуйте еще раз позже.",
-  "whatsappNotConfigured": "Проверка WhatsApp пока не доступна. Вы все еще можете войти с Google.",
   "approved": "Утвержденный",
   "settled": "Рассчитано",
   "collected": "собранный",

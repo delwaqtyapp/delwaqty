@@ -7730,22 +7730,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'Використайте номер телефону та підтвердження WhatsApp або продовжте через Google.';
 
   @override
-  String get whatsappOtpTitle => 'Перевірка облікового запису WhatsApp';
-
-  @override
-  String get whatsappOtpSubtitle =>
-      'Відкрийте WhatsApp і відправте повідомлення про перевірку з номеру, який ви вводили. Ми підтвердимо її автоматично.';
-
-  @override
   String get sendCodeViaWhatsApp => 'Перевірити Перевірку через WhatsApp';
 
   @override
   String get openWhatsAppToVerify => 'Відкрийте WhatsApp для активації';
-
-  @override
-  String whatsappCodeSentBanner(String code) {
-    return 'Перевірити код повідомлення: $code';
-  }
 
   @override
   String get enterOtpCode => 'Введіть 6-цифровий код перевірки';
@@ -7758,17 +7746,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get resendWhatsAppCode => 'Код дії';
 
   @override
-  String get whatsappYourCodeLabel => 'Ваш код перевірки';
-
-  @override
   String get copyOtpCode => 'Копіювати код';
 
   @override
   String get otpCodeCopied => 'Код скопійований';
-
-  @override
-  String get whatsappWaitingAuto =>
-      'Зачекайте підтвердження WhatsApp. Цей екран автоматично оновлюється один раз, коли прийде повідомлення.';
 
   @override
   String otpExpiresIn(String time) {
@@ -7811,10 +7792,6 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get phoneOptionalEmailHint =>
       'Електронна пошта (обов\'язково - автоматично сформований з телефону, якщо ліва заготовка)';
-
-  @override
-  String get whatsappVerifiedSuccess =>
-      'Номер телефону, перевірений через WhatsApp, успішно!';
 
   @override
   String get invalidOtpCode => 'Недійсний або прострочений код підтвердження.';
@@ -7888,9 +7865,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get callMerchant => 'Зателефонувати в магазин';
-
-  @override
-  String get whatsappMerchant => 'Магазин WhatsApp';
 
   @override
   String get liveDeliveryMapTitle => 'Живий маршрут та Карта клієнтів';
@@ -9309,18 +9283,6 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get minVersionNoBuild =>
       'Нова версія ще не готова. Намагайтеся знову в момент.';
-
-  @override
-  String get whatsappLaunchUnavailable =>
-      'Не вдалося відкрити для себе. Скопіюйте код і відправте його вручну.';
-
-  @override
-  String get whatsappOtpRateLimited =>
-      'Занадто багато запитів. Будь ласка, спробуйте ще раз.';
-
-  @override
-  String get whatsappNotConfigured =>
-      'Перевірка WhatsApp ще не доступний. Ви ще можете зареєструватися в Google.';
 
   @override
   String get approved => 'Затверджено';

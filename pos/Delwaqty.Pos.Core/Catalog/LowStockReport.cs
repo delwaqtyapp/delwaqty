@@ -92,6 +92,56 @@ namespace Delwaqty.Pos.Core.Catalog
             return (p.Name ?? "").Trim();
         }
 
+        /// <summary>
+        /// The products this board cannot show because nobody counted them: Stock is null,
+        /// which the schema defines as untracked and which 1239 gives to the merchant to
+        /// switch on. They are NOT out of stock - an untracked item sells freely and the till
+        /// knows nothing about its shelf - so putting them in the reorder list would send the
+        /// merchant to buy goods he may already have.
+        ///
+        /// They used to disappear without a word. An import with a blank count creates exactly
+        /// these (a blank cell on a new row means "not counted", never zero), so a shop that
+        /// imported a sheet at night could have a dozen products in its catalogue and none of
+        /// them on this board, with nothing anywhere saying why. This is the line that says
+        /// why, with a count and a way to act on it.
+        /// </summary>
+        public sealed class Untracked
+        {
+            public List<RetailProduct> Products;
+            /// <summary>The sentence the board shows, or null when there is nothing to say.</summary>
+            public string Sentence;
+            public int Count { get { return Products == null ? 0 : Products.Count; } }
+        }
+
+        /// <summary>
+        /// The untracked products and the one line that names them. The sentence says what it
+        /// is and that it is a choice, in that order: a merchant who reads it as an error goes
+        /// looking for what he broke, and he broke nothing.
+        /// </summary>
+        public static Untracked UntrackedProducts(IEnumerable<RetailProduct> products)
+        {
+            var list = (products ?? Enumerable.Empty<RetailProduct>())
+                .Where(p => p != null && !p.Stock.HasValue)
+                .OrderBy(DisplayName, StringComparer.Ordinal)
+                .ToList();
+            return new Untracked { Products = list, Sentence = UntrackedSentence(list.Count) };
+        }
+
+        /// <summary>
+        /// The line for a count, or null for none. "مش بنتبع مخزونها" is a choice, not a fault -
+        /// 1239 makes the merchant the owner of that switch - and the last clause says how to
+        /// reverse it, because a line that only states a number is a notice he cannot act on.
+        /// </summary>
+        public static string UntrackedSentence(int count)
+        {
+            if (count <= 0) return null;
+            if (count == 1)
+                return "صنف واحد مش بنتبع مخزونه، فمش ظاهر في القائمة. ده اختيار مش خطأ، "
+                     + "وتقدر تبدأ تتبعه في أي وقت من شاشة الأصناف.";
+            return count + " صنف مش بنتبع مخزونهم، فمش ظاهرين في القائمة. ده اختيار مش خطأ، "
+                 + "وتقدر تبدأ تتبعهم في أي وقت من شاشة الأصناف.";
+        }
+
         /// <summary>Quantity the way a merchant writes it: whole when whole, Latin digits.</summary>
         public static string Qty(decimal v)
         {

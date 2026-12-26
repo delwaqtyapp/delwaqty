@@ -3815,6 +3815,7 @@
   "workRequestTypeAreaAdmin": "Административный центр",
   "workRequestFieldFullName": "Полное имя",
   "workRequestFieldService": "Услуга",
+  "workRequestFieldWhy": "Почему хочет работать с нами",
   "workRequestDocuments": "Документы",
   "adminUrgentInbox": "Теперь нужно внимание",
   "workRequestTypeMerchant": "продавец",
@@ -3918,6 +3919,15 @@
   "workWithUsErrRate": "Слишком много запросов сегодня. Попробуй завтра.",
   "workWithUsErrUpload": "Не удалось загрузить файл. Попробуй еще раз.",
   "workWithUsErrNotEligible": "Только активные учетные записи клиентов могут отправить этот запрос.",
+  "workWithUsAreaAdminRole": "Администратор района: вы отвечаете за целый район - посещаете магазины, регистрируете их, показываете им приложение и сообщаете о проблемах в вашем районе. Заявка уходит в офис, и с вами связываются напрямую.",
+  "workWithUsAreaAdminRegion": "Район, за который вы будете отвечать",
+  "workWithUsAreaAdminWhy": "Почему вы хотите работать с нами?",
+  "workWithUsAreaAdminWhyRequired": "Напишите, почему вы подаёте заявку.",
+  "workWithUsAreaAdminTermsAccept": "Я принимаю условия роли",
+  "workWithUsAreaAdminTermsRequired": "Сначала примите условия.",
+  "workWithUsAreaAdminTermsClosed": "Приём заявок на роль администратора района сейчас закрыт. Попробуйте позже.",
+  "workWithUsAreaAdminRegionRequired": "Сначала выберите район.",
+  "workWithUsAreaAdminAlready": "Вы уже администратор района.",
   "workWithUsRejectedReason": "Причина: {reason}",
   "@workWithUsRejectedReason": {
     "placeholders": {

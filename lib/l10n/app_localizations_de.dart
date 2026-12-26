@@ -10159,6 +10159,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get workRequestFieldService => 'Dienstleistungen';
 
   @override
+  String get workRequestFieldWhy =>
+      'Warum diese Person mit uns arbeiten möchte';
+
+  @override
   String get workRequestDocuments => 'Dokumente';
 
   @override
@@ -10471,6 +10475,39 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get workWithUsErrNotEligible =>
       'Nur aktive Kundenkonten können diese Anfrage senden.';
+
+  @override
+  String get workWithUsAreaAdminRole =>
+      'Gebietsadmin: Sie betreuen ein ganzes Gebiet - besuchen Geschäfte, nehmen sie auf, zeigen ihnen die App und melden Probleme aus Ihrem Gebiet. Der Antrag geht an das Büro, das Sie direkt kontaktiert.';
+
+  @override
+  String get workWithUsAreaAdminRegion => 'Das Gebiet, das Sie betreuen';
+
+  @override
+  String get workWithUsAreaAdminWhy => 'Warum möchten Sie mit uns arbeiten?';
+
+  @override
+  String get workWithUsAreaAdminWhyRequired =>
+      'Bitte begründen Sie Ihre Bewerbung.';
+
+  @override
+  String get workWithUsAreaAdminTermsAccept =>
+      'Ich akzeptiere die Bedingungen der Rolle';
+
+  @override
+  String get workWithUsAreaAdminTermsRequired =>
+      'Bitte akzeptieren Sie zuerst die Bedingungen.';
+
+  @override
+  String get workWithUsAreaAdminTermsClosed =>
+      'Bewerbungen für die Rolle als Gebietsadmin sind derzeit nicht offen. Versuchen Sie es bald erneut.';
+
+  @override
+  String get workWithUsAreaAdminRegionRequired =>
+      'Bitte wählen Sie zuerst das Gebiet.';
+
+  @override
+  String get workWithUsAreaAdminAlready => 'Sie sind bereits Gebietsadmin.';
 
   @override
   String workWithUsRejectedReason(String reason) {

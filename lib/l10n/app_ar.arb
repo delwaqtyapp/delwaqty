@@ -534,6 +534,7 @@
   "contactInfo": "معلومات الاتصال",
   "phone": "الهاتف",
   "directions": "الاتجاهات",
+  "directionsUnavailableReason": "اختَر فرعًا له موقع على الخريطة أو عنوان للحصول على الاتجاهات.",
   "shareRestaurant": "مشاركة المطعم",
   "reportRestaurant": "إبلاغ",
   "merchantDashboard": "لوحة التحكم",

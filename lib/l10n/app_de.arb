@@ -558,6 +558,7 @@
   "allReviews": "Alle Reviews",
   "contactInfo": "Kontaktinformationen",
   "directions": "Richtungen",
+  "directionsUnavailableReason": "Wähle eine Filiale mit Kartenmarkierung oder Adresse für die Wegbeschreibung aus.",
   "shareRestaurant": "Aktienrestaurant",
   "reportRestaurant": "Bericht",
   "merchantDashboard": "Dashboard",

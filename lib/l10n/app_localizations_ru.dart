@@ -1610,6 +1610,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get directions => 'Направления';
 
   @override
+  String get directionsUnavailableReason =>
+      'Выберите филиал с меткой на карте или адресом, чтобы построить маршрут.';
+
+  @override
   String get shareRestaurant => 'Ресторан Share';
 
   @override

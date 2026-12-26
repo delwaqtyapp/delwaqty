@@ -549,6 +549,7 @@
   "allReviews": "All Reviews",
   "contactInfo": "Contact Info",
   "directions": "Directions",
+  "directionsUnavailableReason": "Select a branch with a map pin or address to get directions.",
   "shareRestaurant": "Share Restaurant",
   "reportRestaurant": "Report",
   "merchantDashboard": "Dashboard",

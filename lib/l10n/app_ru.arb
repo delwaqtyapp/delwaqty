@@ -558,6 +558,7 @@
   "allReviews": "Все отзывы",
   "contactInfo": "Контактная информация",
   "directions": "Направления",
+  "directionsUnavailableReason": "Выберите филиал с меткой на карте или адресом, чтобы построить маршрут.",
   "shareRestaurant": "Ресторан Share",
   "reportRestaurant": "Доклад",
   "merchantDashboard": "Панель продавца",

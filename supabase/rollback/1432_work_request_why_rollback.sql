@@ -232,3 +232,17 @@ BEGIN
   END IF;
 END
 $post$;
+
+-- ------------------------------------------------------------------- record
+-- The registry row for 1432 stays after this rollback, so this table is the only
+-- place that says the change is gone. why_text stays on purpose (see the header).
+DO $record$
+BEGIN
+  IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN
+    INSERT INTO supabase_migrations.rollback_records (version, reason)
+    VALUES ('1432', 'rolled back 1432: the three pre-1432 function signatures are restored, and work_requests.why_text with its two constraints is kept on purpose so no applicant text is destroyed')
+    ON CONFLICT (version) DO UPDATE
+      SET rolled_back_at = now(), reason = excluded.reason, operator = current_user;
+  END IF;
+END
+$record$;

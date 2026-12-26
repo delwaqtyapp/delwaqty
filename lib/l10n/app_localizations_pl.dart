@@ -1611,6 +1611,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get directions => 'Kierunki';
 
   @override
+  String get directionsUnavailableReason =>
+      'Wybierz oddział z pinezką na mapie lub adresem, aby wyznaczyć trasę.';
+
+  @override
   String get shareRestaurant => 'Podziel się restauracją';
 
   @override

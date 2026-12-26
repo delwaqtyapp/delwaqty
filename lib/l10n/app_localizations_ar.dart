@@ -1596,6 +1596,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get directions => 'الاتجاهات';
 
   @override
+  String get directionsUnavailableReason =>
+      'اختَر فرعًا له موقع على الخريطة أو عنوان للحصول على الاتجاهات.';
+
+  @override
   String get shareRestaurant => 'مشاركة المطعم';
 
   @override

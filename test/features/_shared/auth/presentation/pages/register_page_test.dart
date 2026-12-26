@@ -211,10 +211,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(calls, isEmpty);
-    expect(
-      find.text('Password must be at least 8 characters'),
-      findsOneWidget,
-    );
+    expect(find.text('Password must be at least 8 characters'), findsOneWidget);
     expect(find.text('This field is required'), findsOneWidget);
   });
 

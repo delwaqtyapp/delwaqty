@@ -5,6 +5,7 @@ import 'package:delwaqty/core/utils/avatar_initial.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/chat_providers.dart';
 import 'package:delwaqty/features/admin/support_chat/presentation/chat_origin_helpers.dart';
 import 'package:delwaqty/features/admin/support_chat/domain/entities/chat_room.dart';
@@ -429,15 +430,32 @@ class _AdminSupportChatPageState extends ConsumerState<AdminSupportChatPage> {
       ),
     );
     if (confirmed != true) return;
+    // Same guard as the room screen: an order chat is never deleted (621 keeps
+    // it for the retention window) and a region-scoped admin is refused. Say
+    // which one it is instead of a generic error (owner report 2026-12-26).
+    final room = ref.read(chatRoomProvider(roomId)).value;
+    if (room?.roomType == 'order') {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(content: Text(l10n.deleteChatRefused)),
+      );
+      return;
+    }
     final repo = ref.read(chatRepositoryProvider);
     try {
       await repo.deleteChatRoom(roomId);
       ref.invalidate(adminAllRoomsProvider);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showTrackedSnackBar(SnackBar(content: Text(appErrorText(context, e))));
+      final refused =
+          e is PostgrestException && e.message.toLowerCase().contains('forbidden');
+      ScaffoldMessenger.of(context).showTrackedSnackBar(
+        SnackBar(
+          content: Text(
+            refused ? l10n.deleteChatRefused : appErrorText(context, e),
+          ),
+        ),
+      );
     }
   }
 }

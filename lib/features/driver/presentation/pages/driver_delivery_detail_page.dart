@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:delwaqty/features/admin/support_chat/presentation/open_order_chat.dart';
 
 import 'package:flutter/material.dart';
+import 'package:delwaqty/features/driver/presentation/widgets/captain_signed_out_gate.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -383,7 +384,7 @@ class _DriverDeliveryDetailPageState
     if (userId == null) {
       return Scaffold(
         appBar: AppBar(title: Text(l10n.deliveryDetails)),
-        body: Center(child: Text(l10n.pleaseLogIn)),
+        body: CaptainSignedOutGate(l10n: l10n),
       );
     }
 

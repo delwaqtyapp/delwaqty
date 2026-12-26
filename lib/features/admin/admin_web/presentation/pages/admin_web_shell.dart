@@ -20,9 +20,15 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 /// write owner-only and its trigger refuses non-owner writes at the table, so
 /// a non-owner page would be a read-only view of something they cannot change.
 ///
-/// `null` means the lookup has not resolved (loading, or it failed): show
-/// everything, because the server still refuses what the viewer may not have
-/// and a blank rail for the owner is the worse failure.
+/// `null` means the lookup has NOT RESOLVED YET - loading, or it failed. That
+/// is the only state that shows everything, and it costs a moment of visible
+/// nav while the first read is in flight.
+///
+/// A loaded answer with a missing field is a refusal, not an unknown: the
+/// provider maps anything other than a literal true to false (see
+/// adminAuthorityFrom). Defaulting to "show" on an unknown answer is what made
+/// this gate pass for every admin once already, while its comment claimed it
+/// was gating.
 bool adminWebSectionVisible({
   required int index,
   required bool? isOwner,

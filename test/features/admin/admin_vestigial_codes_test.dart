@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:delwaqty/core/auth/admin_permission_catalog.dart';
 import 'package:delwaqty/features/admin/admin_web/presentation/pages/admin_web_shell.dart';
+import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 
 /// 1433 retires the ADMIN_* permission family. Three parts land together and
 /// any two of them is worse than none, so the guard checks all three: the
@@ -60,28 +61,97 @@ String _sqlCode(String text) => text
     .join('\n');
 
 void main() {
-  test('the ADMIN_* family is out of the default set and refused on grant', () {
+  test('the ADMIN_* family is out of the default set', () {
     final defaults = _sqlCode(_latest('_default_admin_permissions'));
     expect(defaults, isNot(contains('ADMIN_')), reason: 'default set');
+  });
 
-    final grant = _sqlCode(_latest('grant_admin_permission'));
-    expect(grant, contains("p_permission LIKE 'ADMIN\\_%'"));
-    expect(grant, contains('not delegable'));
-
-    // Recognised, not deleted: an old client sending the code must get a
-    // refusal it can read, not "Unknown permission".
-    final valid = _sqlCode(_latest('_valid_permission'));
-    expect(valid, contains('ADMIN_CREATE'));
+  test('the grant refusal patches the installed body, it does not rewrite it', () {
+    // grant_admin_permission carries patches from 744, 1353 and 876. A
+    // CREATE OR REPLACE from any one file's text silently reverts every patch
+    // after it - the first cut of this migration did exactly that and the 1353
+    // and 878 pgTAP suites caught it.
+    final file = File('supabase/migrations/1433_admin_vestigial_codes.sql')
+        .readAsStringSync();
+    expect(
+      file,
+      isNot(
+        contains('CREATE OR REPLACE FUNCTION public.grant_admin_permission'),
+      ),
+      reason: 'a rewrite would drop the 1353 level check and the 876 denials',
+    );
+    expect(file, contains('pg_get_functiondef'));
+    expect(file, contains('/* 1433 ADMIN_PREFIX */'));
+    expect(file, contains("p_permission LIKE 'ADMIN\\_%'"));
+    // The postcheck is what makes the patch safe to apply blind: it refuses to
+    // finish if the 1353 level check is no longer in the body it just wrote.
+    expect(file, contains('APPOINT_NOT_BELOW'), reason: 'postcheck keeps 1353');
   });
 
   test(
-    'get_admin_permissions reports the caller authority the nav gates on',
+    'the codes stay recognised so an old client gets a refusal it can read',
     () {
-      final def = _sqlCode(_latest('get_admin_permissions'));
-      expect(def, contains("'is_owner'"));
-      expect(def, contains("'is_country_admin'"));
+      final valid = _sqlCode(_latest('_valid_permission'));
+      expect(valid, contains('ADMIN_CREATE'));
     },
   );
+
+  test('the caller authority the nav gates on is its own function', () {
+    // Not two more fields on get_admin_permissions: 876 patches that body in
+    // place for denials, so redefining it to add fields reverts them.
+    final def = _sqlCode(_latest('admin_caller_authority'));
+    expect(def, contains("'is_owner'"));
+    expect(def, contains("'is_country_admin'"));
+  });
+
+  test('a missing authority field is a refusal, never a permission', () {
+    // The bug this pins: the nav read is_owner off a payload that does not
+    // emit it, got null, treated null as "show everything", and gated nothing
+    // while its comment said it was gating.
+    expect(adminAuthorityFrom({'is_owner': true, 'is_country_admin': false}), (
+      isOwner: true,
+      isCountryAdmin: false,
+    ));
+    expect(adminAuthorityFrom({'is_country_admin': true}), (
+      isOwner: false,
+      isCountryAdmin: true,
+    ));
+    // The payload get_admin_permissions actually emits.
+    expect(
+      adminAuthorityFrom({
+        'authorized': true,
+        'grants': [],
+        'effective': [],
+        'denied': [],
+      }),
+      (isOwner: false, isCountryAdmin: false),
+      reason: 'keys that are not there must not read as authority',
+    );
+    expect(adminAuthorityFrom(null), (isOwner: false, isCountryAdmin: false));
+    expect(adminAuthorityFrom('nope'), (isOwner: false, isCountryAdmin: false));
+    // And the string 'true' is not a boolean true.
+    expect(adminAuthorityFrom({'is_owner': 'true'}), (
+      isOwner: false,
+      isCountryAdmin: false,
+    ));
+  });
+
+  test('the authority provider reads the function that emits it', () {
+    // A payload read and a payload that does not carry the keys is how the
+    // gate passed for everyone while claiming to gate. Pin the call, not just
+    // the mapping.
+    final code = _sqlCode(
+      File(
+        'lib/features/admin_management/presentation/providers/admin_management_providers.dart',
+      ).readAsStringSync(),
+    );
+    expect(code, contains("rpc('admin_caller_authority')"));
+    expect(
+      code,
+      isNot(contains("perms['is_owner']")),
+      reason: 'get_admin_permissions does not emit is_owner',
+    );
+  });
 
   test('the picker stops offering every ADMIN_* code', () {
     for (final code in [

@@ -101,6 +101,9 @@ BoxDecoration _memberTileDecoration(WidgetTester tester, String name) {
   throw StateError('No bordered member tile contains $name');
 }
 
+Color _memberEmailTextColor(WidgetTester tester, String email) =>
+    tester.widget<Text>(find.text(email).first).style!.color!;
+
 void main() {
   setUpAll(() async {
     await loadGoldenFonts(
@@ -179,17 +182,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('Ava Member'), findsOneWidget);
       expect(find.text('Ben Member'), findsOneWidget);
-      final selectedColor = Theme.of(
+      final theme = Theme.of(
         tester.element(find.byType(MemberOperationsCenter)),
-      ).listTileTheme.selectedTileColor!;
-      expect(
-        _memberTileDecoration(tester, 'Ava Member').color,
-        isNot(selectedColor),
       );
-      expect(
-        _memberTileDecoration(tester, 'Ben Member').color,
-        isNot(selectedColor),
-      );
+      final selectedColor = theme.listTileTheme.selectedTileColor!;
+      final cardColor = theme.cardTheme.color!;
+      final emailColor = theme.colorScheme.onSurfaceVariant;
+      expect(_memberTileDecoration(tester, 'Ava Member').color, cardColor);
+      expect(_memberTileDecoration(tester, 'Ben Member').color, cardColor);
+      expect(_memberEmailTextColor(tester, 'ava@example.test'), emailColor);
+      expect(_memberEmailTextColor(tester, 'ben@example.test'), emailColor);
 
       // The initial mount is the only parent build in this test. Taps exercise
       // the selection notifier while the desktop list remains on screen.
@@ -201,18 +203,16 @@ void main() {
         _memberTileDecoration(tester, 'Ava Member').border!.top.width,
         1.6,
       );
-      expect(
-        _memberTileDecoration(tester, 'Ben Member').color,
-        isNot(selectedColor),
-      );
+      expect(_memberTileDecoration(tester, 'Ben Member').color, cardColor);
+      expect(_memberEmailTextColor(tester, 'ava@example.test'), emailColor);
+      expect(_memberEmailTextColor(tester, 'ben@example.test'), emailColor);
 
       await tester.tap(find.text('Ben Member').first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(
-        _memberTileDecoration(tester, 'Ava Member').color,
-        isNot(selectedColor),
-      );
+      expect(_memberTileDecoration(tester, 'Ava Member').color, cardColor);
+      expect(_memberEmailTextColor(tester, 'ava@example.test'), emailColor);
+      expect(_memberEmailTextColor(tester, 'ben@example.test'), emailColor);
       expect(_memberTileDecoration(tester, 'Ben Member').color, selectedColor);
       expect(
         _memberTileDecoration(tester, 'Ben Member').border!.top.width,

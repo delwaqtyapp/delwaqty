@@ -724,7 +724,7 @@ class _MemberTileWidget extends StatelessWidget {
         color: isSelected
             ? (Theme.of(context).listTileTheme.selectedTileColor ??
                   cs.primaryContainer)
-            : Colors.white,
+            : (Theme.of(context).cardTheme.color ?? cs.surface),
         borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         border: Border.all(
           color: isSelected

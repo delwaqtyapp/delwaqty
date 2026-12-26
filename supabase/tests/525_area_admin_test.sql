@@ -43,19 +43,34 @@ BEGIN
   BEGIN PERFORM public.submit_work_request('area_admin', 'x', 'Name One'); v_err := NULL;
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   IF v_err IS DISTINCT FROM 'INVALID_ACCOUNT_TYPE' THEN RAISE EXCEPTION 'old entry point: %', v_err; END IF;
+  -- the reason is required (1432), and checked before the region and the terms
+  BEGIN PERFORM public.submit_area_admin_request(p_display_name => 'Ahmed Ali', p_id_card_path => v_path,
+                                                  p_region_id => reg, p_terms_version => '1'); v_err := NULL;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  IF v_err IS DISTINCT FROM 'WHY_REQUIRED' THEN RAISE EXCEPTION 'why missing: %', v_err; END IF;
+  BEGIN PERFORM public.submit_area_admin_request(p_display_name => 'Ahmed Ali', p_id_card_path => v_path,
+                                                  p_region_id => reg, p_terms_version => '1',
+                                                  p_why => repeat('س', 1001)); v_err := NULL;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  IF v_err IS DISTINCT FROM 'WHY_TOO_LONG' THEN RAISE EXCEPTION 'why too long: %', v_err; END IF;
+  BEGIN PERFORM public.submit_area_admin_request(p_display_name => 'Ahmed Ali', p_id_card_path => v_path,
+                                                  p_region_id => reg, p_terms_version => '1',
+                                                  p_why => '   '); v_err := NULL;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  IF v_err IS DISTINCT FROM 'WHY_REQUIRED' THEN RAISE EXCEPTION 'why blank: %', v_err; END IF;
   -- terms required, region validated
-  BEGIN PERFORM public.submit_area_admin_request('Ahmed Ali', v_path, reg, ''); v_err := NULL;
+  BEGIN PERFORM public.submit_area_admin_request(p_display_name => 'Ahmed Ali', p_id_card_path => v_path, p_region_id => reg, p_terms_version => '', p_why => 'عشان أشتغل معاكم'); v_err := NULL;
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   IF v_err IS DISTINCT FROM 'TERMS_REQUIRED' THEN RAISE EXCEPTION 'terms: %', v_err; END IF;
-  BEGIN PERFORM public.submit_area_admin_request('Ahmed Ali', v_path, root, '1'); v_err := NULL;
+  BEGIN PERFORM public.submit_area_admin_request(p_display_name => 'Ahmed Ali', p_id_card_path => v_path, p_region_id => root, p_terms_version => '1', p_why => 'عشان أشتغل معاكم'); v_err := NULL;
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   IF v_err IS DISTINCT FROM 'INVALID_REGION' THEN RAISE EXCEPTION 'region: %', v_err; END IF;
-  BEGIN PERFORM public.submit_area_admin_request('Ahmed Ali', c2::text || '/x/idcard-0000000000000000.jpg', reg, '1'); v_err := NULL;
+  BEGIN PERFORM public.submit_area_admin_request(p_display_name => 'Ahmed Ali', p_id_card_path => c2::text || '/x/idcard-0000000000000000.jpg', p_region_id => reg, p_terms_version => '1', p_why => 'عشان أشتغل معاكم'); v_err := NULL;
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   IF v_err IS DISTINCT FROM 'ID_CARD_REQUIRED' THEN RAISE EXCEPTION 'path: %', v_err; END IF;
-  req := public.submit_area_admin_request('Ahmed Ali', v_path, reg, '1');
+  req := public.submit_area_admin_request(p_display_name => 'Ahmed Ali', p_id_card_path => v_path, p_region_id => reg, p_terms_version => '1', p_why => 'عشان أشتغل معاكم');
   IF req IS NULL THEN RAISE EXCEPTION 'submit failed'; END IF;
-  BEGIN PERFORM public.submit_area_admin_request('Ahmed Ali', v_path, reg, '1'); v_err := NULL;
+  BEGIN PERFORM public.submit_area_admin_request(p_display_name => 'Ahmed Ali', p_id_card_path => v_path, p_region_id => reg, p_terms_version => '1', p_why => 'عشان أشتغل معاكم'); v_err := NULL;
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   IF v_err IS DISTINCT FROM 'REQUEST_ALREADY_PENDING' THEN RAISE EXCEPTION 'pending: %', v_err; END IF;
   -- applicants cannot decide, set the region or list
@@ -96,7 +111,7 @@ BEGIN
   IF (public.decide_appeal(gen_random_uuid(), true, 'x')->>'ok') IS DISTINCT FROM 'false' THEN
     RAISE EXCEPTION 'area admin decided an appeal';
   END IF;
-  BEGIN PERFORM public.submit_area_admin_request('Ahmed Ali', v_path, reg, '1'); v_err := NULL;
+  BEGIN PERFORM public.submit_area_admin_request(p_display_name => 'Ahmed Ali', p_id_card_path => v_path, p_region_id => reg, p_terms_version => '1', p_why => 'عشان أشتغل معاكم'); v_err := NULL;
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
   IF v_err IS DISTINCT FROM 'ALREADY_AREA_ADMIN' THEN RAISE EXCEPTION 'resubmit: %', v_err; END IF;
 

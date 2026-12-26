@@ -28,8 +28,11 @@ on:
         required: true
         type: string
 
+# contents: write exists for ONE write: the run manifest this workflow records on the evidence branch
+# so the merge gate can check which files a run wrote. Nothing else is written - not the checked-out
+# ref, not the pull request, not a branch anyone merges. See the manifest step's comment.
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   # One regeneration per commit. Never cancel: a cancelled run that had already
@@ -186,6 +189,53 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Record what this run wrote, on the evidence branch
+        id: manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        # The merge gate's RESTORES-ON-PURPOSE route has to know which files a run actually wrote. The
+        # run object does not carry the dispatch input, and an artifact expires after 14 days, so the
+        # answer is a file in git: tool/restore_paths/<run-id>.txt on `evidence/golden-runs`, one line
+        # per file, "<blob sha>\t<path>", sorted.
+        #
+        # evidence/golden-runs is a WRITE-ONLY EVIDENCE SURFACE. Nothing deploys from it, nothing
+        # merges it, and it is not a pull request base. Do not protect it: this job pushes to it with
+        # its own token, and a protection rule would block the one push it exists for. Do not prune it
+        # either - one small file per regeneration dispatch, and a regeneration is rare and deliberate.
+        # Its growth is a known, accepted limit rather than something a pruner should guess at.
+        #
+        # The blob sha is what the gate compares against the file the base head carries, so a manifest
+        # that is wrong about a file is a manifest the gate refuses. That is the point: paths alone
+        # would only narrow the hole to "the workflow misreports what it wrote".
+        run: |
+          set -euo pipefail
+          manifest=$(mktemp)
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            sha=$(git hash-object "$f")
+            printf '%s\t%s\n' "$sha" "$f" >> "$manifest"
+          done <<< "${{ steps.changed.outputs.files }}"
+          sort -o "$manifest" "$manifest"
+          if [ ! -s "$manifest" ]; then
+            echo "::error::no files to record; the regeneration step already refuses an empty change, so this is a bug in this step, not a result"
+            exit 1
+          fi
+          cat "$manifest"
+          body=$(jq -Rs . < "$manifest")
+          url="https://api.github.com/repos/$REPO/contents/tool/restore_paths/$RUN_ID.txt"
+          payload=$(jq -nc --arg m "golden run $RUN_ID: record the files it wrote" --arg c "$(printf '%s' "$body" | jq -r . | base64 -w0)" \
+            '{message:$m, content:$c, branch:"evidence/golden-runs"}')
+          code=$(curl -sS -o /tmp/put.json -w '%{http_code}' -X PUT \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            -d "$payload" "$url")
+          if [ "$code" != "201" ]; then
+            echo "::error::could not record the manifest for run $RUN_ID (HTTP $code): $(cat /tmp/put.json)"
+            exit 1
+          fi
+          echo "recorded tool/restore_paths/$RUN_ID.txt on evidence/golden-runs"
+
       - name: Upload the regenerated PNGs
         uses: actions/upload-artifact@v4
         with:
@@ -204,6 +254,8 @@ jobs:
           fi
           {
             echo "## What this run did not do"
-            echo "Nothing was committed, pushed or opened as a pull request. HEAD is still \`$REF\`."
-            echo "A lane reviews the uploaded images and commits the ones it accepts."
+            echo "Nothing was committed to \`$REF\`, and no pull request was opened. HEAD is still \`$REF\`."
+            echo "The one write is the run manifest on \`evidence/golden-runs\`, which records which files"
+            echo "this run wrote so the merge gate can check it. A lane reviews the uploaded images and"
+            echo "commits the ones it accepts."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -543,7 +543,7 @@ verdict_of() {
         return ;;
       HEAD:*|APPROVED\ BY:*|PRODUCED\ BY:*|SCOPE:*|COVERS:*)
         # The old rule, as a mutant: only a HEAD line may precede the VERDICT line.
-        if [ "$MUTANT" = "verdict_field_order" ]; then
+        if [ "$MUTANT" = "verdict_field_order no_manifest_route" ]; then
           case "$line" in HEAD:*) [ "$seen" -eq 1 ] || { echo OTHER; return; } ;; *) echo OTHER; return ;; esac
         fi ;;
       *) echo OTHER; return ;;
@@ -1514,8 +1514,13 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   local rp_b="test/features/admin/work_requests/goldens/work_requests_page_en_light.png"
   printf '%s\n' "$rp_a" "$rp_b" | jq -R . | jq -s . > "$tmp/rp_paths.json"
   local rp_good
-  rp_good=$(jq -nc --slurpfile p "$tmp/rp_paths.json" --arg r "$rp_run" --arg b "$rp_base" \
-    '{block:true, paths:$p[0], run:$r, run_head:$b, run_at_base:true, run_status:"completed", run_conclusion:"success", run_path:".github/workflows/golden-regenerate.yml", unreadable:""}')
+  # The manifest is part of the evidence: the run object proves a regeneration ran at the base, the
+  # manifest proves which files it wrote and what they hashed to. rp_good carries one that covers both
+  # refused paths, and each rp case below breaks exactly one element.
+  rp_mfdig=$(jq -nc --slurpfile p "$tmp/rp_paths.json" '$p[0] | map({key:., value:"0123456789abcdef0123456789abcdef01234567"}) | from_entries')
+  rp_good=$(jq -nc --slurpfile p "$tmp/rp_paths.json" --arg r "$rp_run" --arg b "$rp_base" --argjson d "$rp_mfdig" \
+    '{block:true, paths:$p[0], run:$r, run_head:$b, run_at_base:true, run_status:"completed", run_conclusion:"success", run_path:".github/workflows/golden-regenerate.yml", unreadable:"",
+      manifest:("tool/restore_paths/" + $r + ".txt"), manifest_entries:($p[0] | length), manifest_digests:$d}')
   # rp_pr <out> <restores json> -> a pr.json whose head is refused on both paths, with that block.
   rp_pr() {
     jq -nc --slurpfile p "$tmp/rp_paths.json" --argjson rs "$2" --arg h "$head" \
@@ -1555,6 +1560,17 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   w "$(cmt "$(bodyr "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/rp_runonly.json"
   run_case "rp17 a GO that quotes the run but omits a refused path clears nothing" 2 "$tmp/rp17.json" "CI lane" "" "$tmp/rp_runonly.json" "" "no lane GO names"
   run_case "rp18 a lookalike workflow path is not a golden regeneration" 2 "$tmp/rp18.json" "CI lane" "" "$tmp/rp_quote.json" "" "not a golden regeneration run"
+  # The manifest half. rp19 is the empty case and rp20 the missing-path case, both of which pass a
+  # check written the wrong way round: "no path is absent" is satisfied by an empty list, and "every
+  # path we looked for matched" by a list that never contained the path.
+  rp_pr "$tmp/rp19.json" "$(rp_mk '.manifest_entries = 0 | .manifest_digests = {}')"
+  rp_pr "$tmp/rp20.json" "$(rp_mk '.manifest_digests = {}')"
+  rp_pr "$tmp/rp21.json" "$(rp_mk '.manifest = "" | .manifest_entries = 0 | .manifest_digests = {}')"
+  run_case "rp19 a manifest with no entries proves nothing" 2 "$tmp/rp19.json" "CI lane" "" "$tmp/rp_quote.json" "" "the run manifest lists no files"
+  run_case "rp20 a refused path the manifest does not name proves nothing" 2 "$tmp/rp20.json" "CI lane" "" "$tmp/rp_quote.json" "" "not in the run manifest"
+  run_case "rp21 no manifest at all proves nothing" 2 "$tmp/rp21.json" "CI lane" "" "$tmp/rp_quote.json" "" "no run manifest"
+  rp_pr "$tmp/rp22.json" "$(rp_mk '.manifest_mismatches = [{path:"lib/core/theme/home_glass.dart", manifest:"0123456789abcdef0123456789abcdef01234567", head:"89abcdef0123456789abcdef0123456789abcdef"}]')"
+  run_case "rp22 a manifest digest the head does not match proves nothing" 2 "$tmp/rp22.json" "CI lane" "" "$tmp/rp_quote.json" "" "the base head carries"
   run_case "rp2 with no block the refusal is the one it always printed" 2 "$tmp/rp2.json" "CI lane" "" "$tmp/a.json" "" "restores the previous version"
   run_case "rp3 a block that names no paths clears nothing" 2 "$tmp/rp3.json" "CI lane" "" "$tmp/a.json" "" "names no paths"
   run_case "rp4 a block naming a path the refusal did not name clears nothing" 2 "$tmp/rp4.json" "CI lane" "" "$tmp/a.json" "" "lists a path the refusal did not name"
@@ -2797,6 +2813,60 @@ restore_run() { # <block on stdin> -> the run id it names, or nothing
       } }'
 }
 
+# restore_run_files <api base url> <base sha> <run id> -> JSON about the run's manifest.
+#
+# The run object proves a golden regeneration ran at the base. It does not prove which files that run
+# wrote, and the artifact does not either for longer than 14 days - a gate that fails closed on
+# retention refuses a pull request for a reason nobody can act on. So the regeneration workflow
+# commits what it wrote to tool/restore_paths/<run-id>.txt on the evidence branch, and the gate reads
+# that file at the base head.
+#
+# The manifest is lines of "<git blob sha>\t<path>". The digests are the point: a manifest written by
+# the workflow that regenerated the files is still the workflow vouching for itself, so paths alone
+# only narrow the hole from "a lane quotes a run id" to "the workflow misreports what it wrote". A
+# digest lets the gate compare the file the head actually carries against the one the run recorded.
+#
+# Fields: manifest (its path), entries (how many), digests ({path: blob sha}), unreadable (why it
+# cannot be judged - empty when it can). An absent manifest is a refusal, not an absence of evidence:
+# the route claims the run wrote these paths, and the file that says so is missing.
+restore_run_files() {
+  local api=$1 base=$2 run=$3 mf body text entries digests
+  mf="tool/restore_paths/$run.txt"
+  if [ "$MUTANT" = "no_manifest_route" ]; then
+    jq -nc --arg m "$mf" '{manifest:$m, entries:0, digests:{}, unreadable:""}'; return 0
+  fi
+  body=$(api "$api/contents/$mf?ref=$base" 2>/dev/null) || body=''
+  if [ -z "$body" ]; then
+    jq -nc --arg m "$mf" '{manifest:$m, entries:0, digests:{}, unreadable:("the run manifest " + $m + " could not be read at the base head, so nothing proves which files the run wrote")}'
+    return 0
+  fi
+  # A 404 is the manifest being absent, which is different from the read failing: one says the run
+  # recorded nothing, the other says we could not look.
+  if printf '%s' "$body" | jq -e '.message' >/dev/null 2>&1 && ! printf '%s' "$body" | jq -e '.content' >/dev/null 2>&1; then
+    jq -nc --arg m "$mf" '{manifest:$m, entries:0, digests:{}, unreadable:("the run manifest " + $m + " is absent at the base head; the RESTORES-ON-PURPOSE route requires it")}'
+    return 0
+  fi
+  text=$(printf '%s' "$body" | jq -r '.content // ""' | tr -d '\n' | base64 -d 2>/dev/null)
+  entries=$(printf '%s\n' "$text" | sed '/^[[:space:]]*$/d' | sed '/^#/d' | wc -l | tr -d ' ')
+  digests=$(printf '%s\n' "$text" | sed '/^[[:space:]]*$/d' | sed '/^#/d' | awk -F'\t' 'NF>=2 {print $2"\t"$1}' | jq -R -s 'split("\n") | map(select(length>0)) | map(split("\t")) | map({key:.[0], value:.[1]}) | from_entries' 2>/dev/null || echo '{}')
+  # The digests have to be compared or they are decoration. The base head is where the manifest lives
+  # and where the run wrote, so its blob sha is what a recorded digest must equal: a manifest that
+  # records a hash for a file the base does not carry at that hash is the workflow misreporting what
+  # it wrote, which is exactly the hole paths alone leave open.
+  local mism="" pth want got
+  while IFS= read -r pth; do
+    [ -n "$pth" ] || continue
+    want=$(printf '%s' "${digests:-{\}}" | jq -r --arg p "$pth" '.[$p] // ""')
+    [ -n "$want" ] || continue
+    got=$(api "$api/contents/$pth?ref=$base" 2>/dev/null | jq -r '.sha // ""' 2>/dev/null)
+    if [ -n "$got" ] && [ "$got" != "$want" ]; then
+      mism=$(printf '%s%s{"path":"%s","manifest":"%s","head":"%s"}' "$mism" "${mism:+,}" "$pth" "$want" "$got")
+    fi
+  done < <(printf '%s' "${digests:-{\}}" | jq -r 'keys[]' 2>/dev/null)
+  jq -nc --arg m "$mf" --argjson n "${entries:-0}" --argjson d "${digests:-{\}}" --argjson mm "[${mism:-}]" \
+    '{manifest:$m, entries:$n, digests:$d, mismatches:$mm, unreadable:""}'
+}
+
 # restore_evidence <api base url> <base sha> <body file> -> the block, one JSON object.
 # Fields: block (whether the header line is there at all), paths, run, and what the API says about
 # that run - run_head, run_status, run_conclusion, run_path - plus run_at_base (the run's head equals
@@ -2822,10 +2892,16 @@ restore_evidence() {
   rstatus=$(printf '%s' "$body" | jq -r '.status // ""')
   rconcl=$(printf '%s' "$body" | jq -r '.conclusion // ""')
   rpath=$(printf '%s' "$body" | jq -r '.path // ""')
+  # Only now, with a run that resolved: the manifest is addressed by run id, so there is nothing to
+  # look up before one does.
+  local mfj
+  mfj=$(restore_run_files "$api" "$base" "$run")
   jq -nc --argjson p "$pj" --arg r "$run" --arg rh "$rhead" --arg st "$rstatus" --arg co "$rconcl" \
-     --arg pa "$rpath" --arg base "$base" \
+     --arg pa "$rpath" --arg base "$base" --argjson mf "$mfj" \
     '{block:true, paths:$p, run:$r, run_head:$rh, run_status:$st, run_conclusion:$co, run_path:$pa,
-      run_at_base:($rh != "" and $rh == $base), unreadable:""}'
+      run_at_base:($rh != "" and $rh == $base), manifest:$mf.manifest, manifest_entries:$mf.entries,
+      manifest_digests:$mf.digests, manifest_mismatches:($mf.mismatches // []),
+      unreadable:(if $mf.unreadable != "" then $mf.unreadable else "" end)}'
 }
 
 # lane_go_at_head <comments.json> <head> -> 0 when a GO naming that head names a registered APPROVER.
@@ -2924,6 +3000,32 @@ restore_refusal() {
     esac
   elif [ "$(jq -r '.restores.run_path // ""' "$c")" != ".github/workflows/golden-regenerate.yml" ]; then
     echo "run $run is not a golden regeneration run"; return 0
+  fi
+  # The evidence the run produced. Paths alone only narrow the hole to "the workflow misreports what
+  # it wrote"; the manifest's digests are what let a reader check the head against the run.
+  local mf entries mdigests
+  mf=$(jq -r '.restores.manifest // ""' "$c")
+  if [ "$MUTANT" != "no_manifest_route" ]; then
+    if [ -z "$mf" ]; then
+      echo "the block cites run $run but there is no run manifest: the route requires tool/restore_paths/$run.txt at the base head"; return 0
+    fi
+    entries=$(jq -r '.restores.manifest_entries // 0' "$c")
+    if [ "${entries:-0}" -eq 0 ] 2>/dev/null; then
+      echo "the run manifest $mf lists no files, so it proves nothing about which paths the run wrote"; return 0
+    fi
+    mdigests=$(jq -c '.restores.manifest_digests // {}' "$c")
+    while IFS= read -r p; do
+      [ -z "$p" ] && continue
+      if [ "$(printf '%s' "$mdigests" | jq -r --arg p "$p" 'has($p)')" != "true" ]; then
+        echo "the run manifest $mf does not name $p, so it does not prove the run wrote it"; return 0
+      fi
+    done < "$dir/refused_paths.txt"
+    local mm
+    mm=$(jq -c '.restores.manifest_mismatches // []' "$c")
+    if [ "$(printf '%s' "$mm" | jq 'length')" != "0" ]; then
+      printf '%s' "$mm" | jq -r '.[] | "the run manifest records \(.manifest) for \(.path) and the base head carries \(.head): the manifest does not describe what this head holds"' | head -3
+      return 0
+    fi
   fi
   if ! lane_go_at_head "$dir/comments.json" "$head" "$run" "$dir/refused_paths.txt"; then
     echo "no lane GO names $head: a GO clears nothing unless its APPROVED BY names a registered approver lane and its body quotes this run and every refused path"; return 0

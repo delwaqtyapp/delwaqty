@@ -849,7 +849,6 @@ class _EstimatedArrivalSection extends ConsumerWidget {
       ),
     );
   }
-
 }
 
 /// Captain card: real name, photo, vehicle and call button from the live

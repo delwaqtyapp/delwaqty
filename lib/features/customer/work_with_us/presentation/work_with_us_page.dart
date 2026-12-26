@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
+import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
 import 'package:delwaqty/features/customer/work_with_us/data/work_request_repository.dart';
 import 'package:delwaqty/features/customer/work_with_us/presentation/work_with_us_options.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -24,10 +26,13 @@ class _Doc {
 /// "اعمل معنا": a customer asks to become a captain, merchant or provider.
 /// The owner approves in the admin app; nothing here changes the account.
 class WorkWithUsPage extends ConsumerStatefulWidget {
-  const WorkWithUsPage({super.key, this.pickImage});
+  const WorkWithUsPage({super.key, this.pickImage, this.pickRegion});
 
   /// Test seam for the gallery picker.
   final Future<({Uint8List bytes, String name})?> Function()? pickImage;
+
+  /// Test seam for the region picker sheet.
+  final Future<Region?> Function()? pickRegion;
 
   @override
   ConsumerState<WorkWithUsPage> createState() => _WorkWithUsPageState();
@@ -36,7 +41,10 @@ class WorkWithUsPage extends ConsumerStatefulWidget {
 class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
   WorkAccountType? _type;
   String? _service;
+  Region? _region;
+  bool _termsAccepted = false;
   final _name = TextEditingController();
+  final _why = TextEditingController();
   final Map<String, _Doc> _docs = {};
   bool _busy = false;
   String? _error;
@@ -44,6 +52,7 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
   @override
   void dispose() {
     _name.dispose();
+    _why.dispose();
     super.dispose();
   }
 
@@ -73,6 +82,10 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
     WorkRequestFailure.notEligible => l.workWithUsErrNotEligible,
     WorkRequestFailure.upload => l.workWithUsErrUpload,
     WorkRequestFailure.other => l.workWithUsErrUpload,
+    WorkRequestFailure.termsRequired => l.workWithUsAreaAdminTermsClosed,
+    WorkRequestFailure.invalidRegion => l.workWithUsAreaAdminRegionRequired,
+    WorkRequestFailure.whyRequired => l.workWithUsAreaAdminWhyRequired,
+    WorkRequestFailure.alreadyAreaAdmin => l.workWithUsAreaAdminAlready,
   };
 
   Future<void> _submit(AppLocalizations l) async {
@@ -80,17 +93,29 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
     if (type == null) return;
     final name = _name.text.trim();
     String? err;
-    if (_service == null) {
+    if (type.needsService && _service == null) {
       err = l.workWithUsServiceRequired;
     } else if (name.length < 2) {
-      err = type == WorkAccountType.driver
+      err = type == WorkAccountType.driver || type == WorkAccountType.areaAdmin
           ? l.workWithUsFullNameRequired
           : l.workWithUsNameRequired;
     } else if (type.needsIdCard && !_docs.containsKey('id_card')) {
       err = l.workWithUsIdRequired;
+    } else if (type == WorkAccountType.areaAdmin) {
+      if (_region == null) {
+        err = l.workWithUsAreaAdminRegionRequired;
+      } else if (_why.text.trim().length < 2) {
+        err = l.workWithUsAreaAdminWhyRequired;
+      } else if (!_termsAccepted) {
+        err = l.workWithUsAreaAdminTermsRequired;
+      }
     }
     if (err != null) {
       setState(() => _error = err);
+      return;
+    }
+    if (type == WorkAccountType.areaAdmin) {
+      await _submitAreaAdmin(l, name);
       return;
     }
     setState(() {
@@ -138,6 +163,222 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
       if (!saved) await repo.removeDocuments(paths.values.toList());
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Area admin goes through submit_area_admin_request (525 + 1432): region
+  /// instead of a service, the accepted terms version, and the reason. When the
+  /// owner has published no terms the RPC returns zero rows and there is
+  /// nothing to accept, so the form refuses here in its own words.
+  Future<void> _submitAreaAdmin(AppLocalizations l, String name) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final repo = ref.read(workRequestRepositoryProvider);
+    final paths = <String, String>{};
+    var saved = false;
+    try {
+      final terms = await ref.read(areaAdminTermsProvider.future);
+      if (terms == null) {
+        if (mounted) {
+          setState(() {
+            _error = l.workWithUsAreaAdminTermsClosed;
+            _termsAccepted = false;
+          });
+        }
+        return;
+      }
+      for (final e in _docs.entries) {
+        paths[e.key] = await repo.uploadDocument(
+          kind: e.key,
+          bytes: e.value.bytes,
+          fileName: e.value.name,
+        );
+      }
+      await repo.submitAreaAdmin(
+        displayName: name,
+        idCardPath: paths['id_card']!,
+        regionId: _region!.id,
+        termsVersion: terms.termsVersion,
+        why: _why.text.trim(),
+      );
+      saved = true;
+      if (!mounted) return;
+      ref.invalidate(latestWorkRequestProvider);
+      ScaffoldMessenger.of(context)
+          .showTrackedSnackBar(SnackBar(content: Text(l.workWithUsSent)));
+    } on WorkRequestException catch (e) {
+      final hint = e.hint;
+      if (mounted) {
+        setState(
+          () => _error = (hint != null && hint.isNotEmpty)
+              ? hint
+              : _failureText(l, e.failure),
+        );
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = l.workWithUsErrUpload);
+    } finally {
+      if (!saved) await repo.removeDocuments(paths.values.toList());
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _regionTile(AppLocalizations l) {
+    final lang = Localizations.localeOf(context).languageCode;
+    final region = _region;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: InkWell(
+        key: const ValueKey('region_tile'),
+        borderRadius: BorderRadius.circular(22),
+        onTap: _busy
+            ? null
+            : () async {
+                final picked = widget.pickRegion != null
+                    ? await widget.pickRegion!()
+                    : await RegionPickerSheet.show(
+                        context,
+                        selectedRegionId: region?.id,
+                      );
+                if (picked != null && mounted) {
+                  setState(() {
+                    _region = picked;
+                    _error = null;
+                  });
+                }
+              },
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: _glass(selected: region != null),
+          child: Row(
+            children: [
+              Icon(
+                Icons.place_outlined,
+                color: region == null ? AuthKit.hint : AppColors.brandPurple,
+                size: 26,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l.workWithUsAreaAdminRegion,
+                      style: const TextStyle(
+                        color: AuthKit.ink,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (region != null)
+                      Text(
+                        region.displayName(lang),
+                        style: const TextStyle(
+                          color: AuthKit.hint,
+                          fontSize: 12,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.expand_more_rounded, color: AuthKit.hint),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _whyField(AppLocalizations l) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+    decoration: _glass(selected: _why.text.trim().isNotEmpty),
+    child: TextField(
+      key: const ValueKey('why_field'),
+      controller: _why,
+      enabled: !_busy,
+      minLines: 3,
+      maxLines: 6,
+      maxLength: 1000,
+      textInputAction: TextInputAction.newline,
+      onChanged: (_) => setState(() => _error = null),
+      style: const TextStyle(color: AuthKit.ink, fontWeight: FontWeight.w600),
+      decoration: InputDecoration(
+        border: InputBorder.none,
+        hintText: l.workWithUsAreaAdminWhy,
+        hintStyle: const TextStyle(
+          color: AuthKit.hint,
+          fontWeight: FontWeight.w600,
+        ),
+        counterText: '',
+      ),
+    ),
+  );
+
+  Widget _termsClosed(AppLocalizations l) => Container(
+    key: const ValueKey('area_admin_terms_closed'),
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(18),
+      color: const Color(0x26B3261E),
+    ),
+    child: Text(
+      l.workWithUsAreaAdminTermsClosed,
+      style: TextStyle(
+        color: AuthTone.of(context).dark
+            ? const Color(0xFFFFDAD6)
+            : const Color(0xFF7A1812),
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+
+  Widget _termsCard(AppLocalizations l, AreaAdminTerms terms) {
+    final notes = terms.notesAr;
+    return Container(
+      key: const ValueKey('area_admin_terms'),
+      padding: const EdgeInsets.all(14),
+      decoration: _glass(selected: _termsAccepted),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (notes != null && notes.isNotEmpty) ...[
+            Text(
+              notes,
+              style: const TextStyle(color: AuthKit.ink, fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+          ],
+          InkWell(
+            onTap: _busy
+                ? null
+                : () => setState(() {
+                    _termsAccepted = !_termsAccepted;
+                    _error = null;
+                  }),
+            child: Row(
+              children: [
+                Icon(
+                  _termsAccepted
+                      ? Icons.check_box_rounded
+                      : Icons.check_box_outline_blank_rounded,
+                  color: _termsAccepted ? AppColors.brandPurple : AuthKit.hint,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    l.workWithUsAreaAdminTermsAccept,
+                    style: const TextStyle(
+                      color: AuthKit.ink,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _cancel(AppLocalizations l, String id) async {
@@ -419,52 +660,86 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
         _typeCard(l, WorkAccountType.driver, Icons.two_wheeler_rounded),
         _typeCard(l, WorkAccountType.merchant, Icons.storefront_rounded),
         _typeCard(l, WorkAccountType.provider, Icons.handyman_rounded),
-        if (type != null) ...[
-          const SizedBox(height: 4),
+        // The owner asked for the area-admin option to come LAST.
+        _typeCard(l, WorkAccountType.areaAdmin, Icons.map_outlined),
+        if (type == WorkAccountType.areaAdmin) ...[
+          const SizedBox(height: 2),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 12),
             decoration: _glass(),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                key: ValueKey('svc_${type.code}'),
-                isExpanded: true,
-                value: _service,
-                hint: Text(
-                  type == WorkAccountType.driver
-                      ? l.workWithUsChooseVehicle
-                      : l.workWithUsChooseService,
-                  style: const TextStyle(
-                    color: AuthKit.hint,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                style: const TextStyle(
-                  color: AuthKit.ink,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
-                ),
-                dropdownColor: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                items: [
-                  for (final s in workServicesFor(type))
-                    DropdownMenuItem(
-                      value: s,
-                      child: Text(workServiceLabel(l, s)),
-                    ),
-                ],
-                onChanged: (v) => setState(() => _service = v),
-              ),
+            child: Text(
+              l.workWithUsAreaAdminRole,
+              style: const TextStyle(color: AuthKit.ink, fontSize: 13),
             ),
           ),
+        ],
+        if (type != null) ...[
+          const SizedBox(height: 4),
+          if (type.needsService)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              decoration: _glass(),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  key: ValueKey('svc_${type.code}'),
+                  isExpanded: true,
+                  value: _service,
+                  hint: Text(
+                    type == WorkAccountType.driver
+                        ? l.workWithUsChooseVehicle
+                        : l.workWithUsChooseService,
+                    style: const TextStyle(
+                      color: AuthKit.hint,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  style: const TextStyle(
+                    color: AuthKit.ink,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                  ),
+                  dropdownColor: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  items: [
+                    for (final s in workServicesFor(type))
+                      DropdownMenuItem(
+                        value: s,
+                        child: Text(workServiceLabel(l, s)),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _service = v),
+                ),
+              ),
+            ),
           const SizedBox(height: 12),
           AuthField(
             controller: _name,
-            hint: type == WorkAccountType.driver
+            hint:
+                type == WorkAccountType.driver ||
+                    type == WorkAccountType.areaAdmin
                 ? l.workWithUsFullName
                 : l.workWithUsBusinessName,
             icon: Icons.badge_outlined,
           ),
           const SizedBox(height: 12),
+          if (type == WorkAccountType.areaAdmin) ...[
+            _regionTile(l),
+            _whyField(l),
+            const SizedBox(height: 10),
+            ref
+                .watch(areaAdminTermsProvider)
+                .when(
+                  loading: () => const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                  error: (_, _) => _termsClosed(l),
+                  data: (terms) =>
+                      terms == null ? _termsClosed(l) : _termsCard(l, terms),
+                ),
+            const SizedBox(height: 12),
+          ],
           if (type.needsIdCard)
             _docTile(l, 'id_card', l.workWithUsIdPhoto, required: true),
           if (type == WorkAccountType.driver)
@@ -488,7 +763,8 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
               required: false,
             ),
           ],
-          if (type != WorkAccountType.provider)
+          if (type != WorkAccountType.provider &&
+              type != WorkAccountType.areaAdmin)
             Padding(
               padding: const EdgeInsets.only(bottom: 6, top: 2),
               child: Text(

@@ -4352,6 +4352,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deleteChat => 'Delete Chat';
 
   @override
+  String get deleteChatRefused =>
+      'This conversation cannot be deleted: order chats are kept 30 days after closing, and deletion is limited to the owner or an admin inside their own scope. Use close instead.';
+
+  @override
   String get deleteChatConfirmTitle => 'Delete chat?';
 
   @override
@@ -10030,6 +10034,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get workRequestFieldService => 'Service';
 
   @override
+  String get workRequestFieldWhy => 'Why they want to work with us';
+
+  @override
   String get workRequestDocuments => 'Documents';
 
   @override
@@ -10335,6 +10342,35 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get workWithUsErrNotEligible =>
       'Only active customer accounts can send this request.';
+
+  @override
+  String get workWithUsAreaAdminRole =>
+      'Area admin: you look after a whole area - visit shops, sign them up, show them how to use the app, and raise any problem in your area. The request goes to the office, and they contact you directly.';
+
+  @override
+  String get workWithUsAreaAdminRegion => 'The area you will look after';
+
+  @override
+  String get workWithUsAreaAdminWhy => 'Why do you want to work with us?';
+
+  @override
+  String get workWithUsAreaAdminWhyRequired => 'Say why you are applying.';
+
+  @override
+  String get workWithUsAreaAdminTermsAccept => 'I accept the role terms';
+
+  @override
+  String get workWithUsAreaAdminTermsRequired => 'Accept the terms first.';
+
+  @override
+  String get workWithUsAreaAdminTermsClosed =>
+      'Applications for the area-admin role are not open right now. Try again soon.';
+
+  @override
+  String get workWithUsAreaAdminRegionRequired => 'Choose the area first.';
+
+  @override
+  String get workWithUsAreaAdminAlready => 'You are already an area admin.';
 
   @override
   String workWithUsRejectedReason(String reason) {

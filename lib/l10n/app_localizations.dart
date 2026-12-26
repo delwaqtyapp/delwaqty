@@ -8316,6 +8316,12 @@ abstract class AppLocalizations {
   /// **'Delete Chat'**
   String get deleteChat;
 
+  /// No description provided for @deleteChatRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'This conversation cannot be deleted: order chats are kept 30 days after closing, and deletion is limited to the owner or an admin inside their own scope. Use close instead.'**
+  String get deleteChatRefused;
+
   /// No description provided for @deleteChatConfirmTitle.
   ///
   /// In en, this message translates to:
@@ -18762,6 +18768,12 @@ abstract class AppLocalizations {
   /// **'Service'**
   String get workRequestFieldService;
 
+  /// No description provided for @workRequestFieldWhy.
+  ///
+  /// In en, this message translates to:
+  /// **'Why they want to work with us'**
+  String get workRequestFieldWhy;
+
   /// No description provided for @workRequestDocuments.
   ///
   /// In en, this message translates to:
@@ -19337,6 +19349,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Only active customer accounts can send this request.'**
   String get workWithUsErrNotEligible;
+
+  /// No description provided for @workWithUsAreaAdminRole.
+  ///
+  /// In en, this message translates to:
+  /// **'Area admin: you look after a whole area - visit shops, sign them up, show them how to use the app, and raise any problem in your area. The request goes to the office, and they contact you directly.'**
+  String get workWithUsAreaAdminRole;
+
+  /// No description provided for @workWithUsAreaAdminRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'The area you will look after'**
+  String get workWithUsAreaAdminRegion;
+
+  /// No description provided for @workWithUsAreaAdminWhy.
+  ///
+  /// In en, this message translates to:
+  /// **'Why do you want to work with us?'**
+  String get workWithUsAreaAdminWhy;
+
+  /// No description provided for @workWithUsAreaAdminWhyRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Say why you are applying.'**
+  String get workWithUsAreaAdminWhyRequired;
+
+  /// No description provided for @workWithUsAreaAdminTermsAccept.
+  ///
+  /// In en, this message translates to:
+  /// **'I accept the role terms'**
+  String get workWithUsAreaAdminTermsAccept;
+
+  /// No description provided for @workWithUsAreaAdminTermsRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept the terms first.'**
+  String get workWithUsAreaAdminTermsRequired;
+
+  /// No description provided for @workWithUsAreaAdminTermsClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Applications for the area-admin role are not open right now. Try again soon.'**
+  String get workWithUsAreaAdminTermsClosed;
+
+  /// No description provided for @workWithUsAreaAdminRegionRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the area first.'**
+  String get workWithUsAreaAdminRegionRequired;
+
+  /// No description provided for @workWithUsAreaAdminAlready.
+  ///
+  /// In en, this message translates to:
+  /// **'You are already an area admin.'**
+  String get workWithUsAreaAdminAlready;
 
   /// No description provided for @workWithUsRejectedReason.
   ///

@@ -4377,6 +4377,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get deleteChat => 'Удалить чат';
 
   @override
+  String get deleteChatRefused =>
+      'Этот чат нельзя удалить: чаты заказов хранятся 30 дней после закрытия, а удаление доступно владельцу или администратору в его регионе. Используйте закрытие.';
+
+  @override
   String get deleteChatConfirmTitle => 'Удалить чат?';
 
   @override
@@ -10102,6 +10106,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get workRequestFieldService => 'Услуга';
 
   @override
+  String get workRequestFieldWhy => 'Почему хочет работать с нами';
+
+  @override
   String get workRequestDocuments => 'Документы';
 
   @override
@@ -10414,6 +10421,37 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get workWithUsErrNotEligible =>
       'Только активные учетные записи клиентов могут отправить этот запрос.';
+
+  @override
+  String get workWithUsAreaAdminRole =>
+      'Администратор района: вы отвечаете за целый район - посещаете магазины, регистрируете их, показываете им приложение и сообщаете о проблемах в вашем районе. Заявка уходит в офис, и с вами связываются напрямую.';
+
+  @override
+  String get workWithUsAreaAdminRegion =>
+      'Район, за который вы будете отвечать';
+
+  @override
+  String get workWithUsAreaAdminWhy => 'Почему вы хотите работать с нами?';
+
+  @override
+  String get workWithUsAreaAdminWhyRequired =>
+      'Напишите, почему вы подаёте заявку.';
+
+  @override
+  String get workWithUsAreaAdminTermsAccept => 'Я принимаю условия роли';
+
+  @override
+  String get workWithUsAreaAdminTermsRequired => 'Сначала примите условия.';
+
+  @override
+  String get workWithUsAreaAdminTermsClosed =>
+      'Приём заявок на роль администратора района сейчас закрыт. Попробуйте позже.';
+
+  @override
+  String get workWithUsAreaAdminRegionRequired => 'Сначала выберите район.';
+
+  @override
+  String get workWithUsAreaAdminAlready => 'Вы уже администратор района.';
 
   @override
   String workWithUsRejectedReason(String reason) {

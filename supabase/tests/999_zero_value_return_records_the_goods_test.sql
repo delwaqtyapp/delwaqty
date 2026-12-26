@@ -40,7 +40,7 @@ DECLARE
   p_gap   uuid := gen_random_uuid();   -- stock_quantity NULL, so a restore finds no row
   s_gap   uuid := gen_random_uuid();   -- four units at 10.00
   r jsonb; r2 jsonb;
-  v_ret int; v_moves int; v_stock int; v_total numeric; v_cash numeric;
+  v_ret int; v_moves int; v_stock numeric; v_total numeric; v_cash numeric;
   v_id uuid; v_num bigint; v_err text; v_restored numeric;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (own, 'z999.owner@example.invalid'), (oth, 'z999.other@example.invalid');
@@ -204,11 +204,11 @@ BEGIN
   UPDATE public.pos_sales SET status = 'voided', voided_at = now() WHERE id = s_penny;
   ASSERT (SELECT status FROM public.pos_sales WHERE id = s_penny) = 'voided',
     'E2: a sale whose only return has been undone must be voidable';
-  -- ============ I. half a unit must not put a whole one back ============
+  -- ============ I. half a unit puts exactly half a unit back ============
   -- The transient overstatement this file exists to close: a 1-unit line, half returned. Rounding
   -- would restore a whole unit here and the shelf would claim goods the shop does not have until the
-  -- other half comes back. The target is the proportional share (0.5), and a whole-number column can
-  -- only hold 0 of it.
+  -- other half comes back. The target is the proportional share (0.5), and since 1423 the column
+  -- holds it as itself.
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
     VALUES (p_w, mer, 'weighed', 10, 100, true);
   INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, discount, total_amount,
@@ -221,19 +221,19 @@ BEGIN
   ASSERT r->>'ok' = 'true', 'I: half a unit must be returnable, got ' || r::text;
   ASSERT (r->>'total_refund')::numeric = 5, 'I: half of a 10.00 line is 5.00, got ' || r->>'total_refund';
   SELECT stock_quantity INTO v_stock FROM public.products WHERE id = p_w;
-  ASSERT v_stock = 100, 'I: half a unit must not put a whole one back, stock is ' || v_stock;
+  ASSERT v_stock = 100.5, 'I: half a unit must put exactly half back, stock is ' || v_stock;
   SELECT stock_restored INTO v_restored FROM public.pos_return_lines
    WHERE return_id = (r->>'return_id')::uuid AND line_index = 0;
-  ASSERT v_restored = 0, 'I: the line must record no restore yet, it recorded ' || v_restored;
-  ASSERT NOT EXISTS (SELECT 1 FROM public.pos_stock_moves WHERE sale_id = s_w AND kind = 'return'),
-    'I: a zero restore must write no stock move';
+  ASSERT v_restored = 0.5, 'I: the line must record the half restored, it recorded ' || v_restored;
+  ASSERT EXISTS (SELECT 1 FROM public.pos_stock_moves WHERE sale_id = s_w AND kind = 'return'),
+    'I: a fractional restore must write its stock move';
   r := public.cashier_return_sale(mer, 's999-w', '[{"line_index":0,"qty":0.5}]'::jsonb, 'other half', gen_random_uuid());
   ASSERT r->>'ok' = 'true', 'I: the other half must be returnable, got ' || r::text;
   SELECT stock_quantity INTO v_stock FROM public.products WHERE id = p_w;
   ASSERT v_stock = 101, 'I: the unit must be back once the line is fully returned, stock is ' || v_stock;
   SELECT stock_restored INTO v_restored FROM public.pos_return_lines
    WHERE return_id = (r->>'return_id')::uuid AND line_index = 0;
-  ASSERT v_restored = 1, 'I: the completing return must restore the unit, it restored ' || v_restored;
+  ASSERT v_restored = 0.5, 'I: the completing return must restore the other half, it restored ' || v_restored;
 
   -- ============ J. a restore that found no row is made up on the next return ============
   -- The reconciliation: stock_restored stays 0 when the products UPDATE finds no row, and recalculating

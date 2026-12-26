@@ -92,7 +92,7 @@ DECLARE
   prd uuid := gen_random_uuid();
   s_sale uuid := gen_random_uuid();
   r jsonb;
-  v_shelf int;
+  v_shelf numeric;
   v_restored numeric;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (own, 'z984.restore@example.invalid');
@@ -120,13 +120,14 @@ BEGIN
             10, 0, 10, 'cash', 'completed', 'z984-restore', shf);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', own, 'role', 'authenticated')::text, true);
 
-  -- half the line back: the shelf must not move
+  -- half the line back: since 1423 the shelf holds the fraction, so it gains exactly
+  -- the half that came back - not nothing (the integer column) and not a whole unit
   SELECT public.cashier_return_sale(mer, s_sale::text,
     jsonb_build_array(jsonb_build_object('line_index',0,'qty',0.5)), 'z984 half', gen_random_uuid()) INTO r;
   ASSERT (r->>'ok')::boolean, 'the fractional return must be accepted, got ' || coalesce(r::text,'null');
   SELECT stock_quantity INTO v_shelf FROM public.products WHERE id = prd;
-  ASSERT v_shelf = 1,
-    'half of a one-unit line must restore NOTHING, so the shelf stays 1; it moved to ' || coalesce(v_shelf::text,'null') || ' (round() puts a whole unit back)';
+  ASSERT v_shelf = 1.5,
+    'half of a one-unit line must restore exactly half, so the shelf is 1.5; it moved to ' || coalesce(v_shelf::text,'null');
 
   -- the other half: the shelf gains exactly the one unit that was taken
   SELECT public.cashier_return_sale(mer, s_sale::text,
@@ -156,7 +157,7 @@ DECLARE
   prd uuid := gen_random_uuid();
   s_sale uuid := gen_random_uuid();
   r jsonb; r1 uuid;
-  v_shelf int;
+  v_shelf numeric;
   v_net numeric;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (own, 'z984.undo@example.invalid');

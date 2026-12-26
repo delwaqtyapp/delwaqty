@@ -55,7 +55,7 @@ BEGIN
   SELECT count(*) INTO v_n0 FROM public.pos_stock_moves WHERE product_id = v_p;
   v_res := public.adjust_stock(v_p, -2, NULL);
   ASSERT (v_res->>'ok')::boolean, format('967p: adjust_stock refused: %s', v_res);
-  ASSERT (v_res->>'stock_quantity')::int = 3, format('967p: adjust_stock reported %s not 3', v_res->>'stock_quantity');
+  ASSERT (v_res->>'stock_quantity')::numeric = 3, format('967p: adjust_stock reported %s not 3', v_res->>'stock_quantity');
   SELECT count(*) INTO v_n1 FROM public.pos_stock_moves WHERE product_id = v_p;
   ASSERT v_n1 = v_n0 + 1, format('967p: adjust_stock wrote %s ledger rows, expected 1', v_n1 - v_n0);
   SELECT batch_id, qty INTO v_batch, v_qty FROM public.pos_stock_moves
@@ -67,7 +67,7 @@ BEGIN
   SELECT count(*) INTO v_n0 FROM public.pos_stock_moves WHERE product_id = v_p;
   v_res := public.set_stock_absolute(v_p, 9, NULL);
   ASSERT (v_res->>'ok')::boolean, format('967p: set_stock_absolute refused: %s', v_res);
-  ASSERT (v_res->>'stock_quantity')::int = 9, format('967p: set_stock_absolute reported %s not 9', v_res->>'stock_quantity');
+  ASSERT (v_res->>'stock_quantity')::numeric = 9, format('967p: set_stock_absolute reported %s not 9', v_res->>'stock_quantity');
   SELECT count(*) INTO v_n1 FROM public.pos_stock_moves
    WHERE product_id = v_p AND kind = 'count_adjustment';
   ASSERT v_n1 = 1, format('967p: set_stock_absolute must book exactly one count_adjustment, got %%', v_n1);
@@ -93,7 +93,7 @@ BEGIN
   ASSERT NOT EXISTS (
     SELECT 1 FROM public.products p
      WHERE p.merchant_id = v_mer AND p.stock_quantity IS NOT NULL
-       AND p.stock_quantity <> round(p.shelf_qty + p.store_qty)::int),
+       AND p.stock_quantity <> round(p.shelf_qty + p.store_qty, 3)),
     '967p: stock_quantity must equal shelf_qty + store_qty on every tracked product';
 END $$;
 

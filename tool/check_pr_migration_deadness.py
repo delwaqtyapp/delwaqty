@@ -35,6 +35,28 @@ What it checks, in the order it reports them:
            are named;
        B2. later files pin an object this file defines by exact definition, and
            are named with what to do about it.
+
+     B's one exception, and it is computed rather than declared: a MODIFIED file
+     whose number is ABOVE the applied high-water has not been applied to the
+     environment that high-water describes, so there is no database it has run on
+     and swapping it swaps nothing. The edit is allowed and PRINTED, in the shape
+     of the other counted exceptions here: "exempt: 1 - <file> (1419) edited in
+     place, above the applied high-water of 1406". It is printed on every run,
+     including "exempt: 0", so a silent exemption is not a thing this file can
+     produce. The exemption does not survive B1 or B2: if a later file re-emits
+     what this one defines, or pins an object it defines, the edit is dead on a
+     fresh database whatever the mark is, and it is refused with those reasons.
+     There is no list of blessed files: the moment production reaches the number,
+     the exemption stops applying on its own.
+
+     THE MARK ITSELF IS NOT PART OF A CHANGE. tool/data/prod_high_water.txt is a
+     dated read of production, so it is read at the PR's base as well as at its
+     head, the two must agree, and the exemption is computed from the BASE mark
+     whatever the head says. Without that the exemption would be self-certifying:
+     lower the mark in the same commit as the edit and a file production has run
+     becomes exempt. A moved mark is therefore a finding, in both directions -
+     moving it up is refused too, because a re-read belongs in its own change,
+     where its date and provenance can be seen on their own.
   C. A modification whose every changed line sits inside a pin assertion is
      reported as PIN UPDATE and does NOT fail. That is the remedy B2 prescribes -
      "revisit the pin in the same change" - and a check that prescribed a fix and
@@ -59,12 +81,25 @@ What it does NOT do, stated so nobody reads more into a pass than is there:
   * It cannot see a file's effect on production. A file at or below the mark is
     refused because the applier refuses it - not because this check read the
     registry.
+  * The exemption is about ONE population: the database the high-water was read
+    from. A file above that mark may still have been applied to another
+    environment - staging, a customer database - and this check cannot see that.
+    It allows the edit and prints it; whether the file has run elsewhere is a
+    review question, and the dated read is what makes it answerable.
 
 Where the high-water comes from, in order: --high-water, then
 DELWAQTY_PROD_HIGH_WATER, then tool/data/prod_high_water.txt. That file is a
 claim with a date, not a reading: this check cannot read production, so the file
 carries the date it was read and the check REFUSES when the claim is older than
-45 days rather than answering with a stale mark. A stale mark would silently
+45 days rather than answering with a stale mark, and REFUSES separately when the
+date is in the future, because a future date never ages and would pass that
+limit for ever.
+
+Stated because it is a hole a person can open by hand: --high-water and
+DELWAQTY_PROD_HIGH_WATER both skip the age gate by design - a caller who supplies
+the mark has stated its provenance - and no workflow sets either, so CI is gated
+by the dated file. Passing one of them on a machine is a decision to be trusted
+rather than aged. A stale mark would silently
 under-report every file numbered between the real mark and the stale one, which is
 the failure this whole file exists to catch, one layer down.
 
@@ -109,10 +144,14 @@ REMEDY = (
 PIN_PRIMITIVES = ('pg_get_indexdef', 'pg_get_constraintdef', 'pg_get_expr', 'prosrc', 'md5(',
                   'indexdef', 'pg_indexes', 'pg_constraint')
 
-RE_FUNCTION = re.compile(r'CREATE\s+OR\s+REPLACE\s+FUNCTION\s+(?:public\.)?([a-z_][a-z_0-9]*)', re.I)
-RE_INDEX = re.compile(r'CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?([a-z_][a-z_0-9]*)', re.I)
-RE_CONSTRAINT = re.compile(r'ADD\s+CONSTRAINT\s+([a-z_][a-z_0-9]*)', re.I)
-RE_TABLE = re.compile(r'CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?([a-z_][a-z_0-9]*)', re.I)
+RE_IDENT = r'(?:"[^"]+"|[a-z_][a-z_0-9]*)'
+RE_FUNCTION = re.compile(r'CREATE\s+OR\s+REPLACE\s+FUNCTION\s+(?:%s\s*\.\s*)?(%s)'
+                         % (RE_IDENT, RE_IDENT), re.I)
+RE_INDEX = re.compile(r'CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:%s\s*\.\s*)?(%s)'
+                      % (RE_IDENT, RE_IDENT), re.I)
+RE_CONSTRAINT = re.compile(r'ADD\s+CONSTRAINT\s+(%s)' % RE_IDENT, re.I)
+RE_TABLE = re.compile(r'CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:%s\s*\.\s*)?(%s)'
+                      % (RE_IDENT, RE_IDENT), re.I)
 RE_LITERAL = re.compile(r"'([a-z][a-z_0-9]{2,})'")
 RE_MD5 = re.compile(r'\b[0-9a-f]{32}\b')
 RE_NUMBER = re.compile(r'^(\d+)')
@@ -156,13 +195,20 @@ def read_at(root, ref, rel):
     return proc.stdout if proc.returncode == 0 else ''
 
 
+def bare(name):
+    """The identifier without its quotes: "public"."g" and public.g are the same function."""
+    return name.strip().strip('"')
+
+
 def defined_functions(text):
-    return set(RE_FUNCTION.findall(text))
+    return {bare(n) for n in RE_FUNCTION.findall(text)}
 
 
 def defined_objects(text):
-    return (set(RE_FUNCTION.findall(text)) | set(RE_INDEX.findall(text))
-            | set(RE_CONSTRAINT.findall(text)) | set(RE_TABLE.findall(text)))
+    return ({bare(n) for n in RE_FUNCTION.findall(text)}
+            | {bare(n) for n in RE_INDEX.findall(text)}
+            | {bare(n) for n in RE_CONSTRAINT.findall(text)}
+            | {bare(n) for n in RE_TABLE.findall(text)})
 
 
 def pinned_names(text):
@@ -206,6 +252,19 @@ def build_indexes(root):
     return pins, reemits, numbers, files
 
 
+def parse_mark(text):
+    """(number, date) from a high-water file's first data line, or (None, None) when absent."""
+    for line in (text or '').splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        m = re.match(r'^(\d+)\b', line)
+        if m:
+            d = re.search(r'(\d{4}-\d{2}-\d{2})', line)
+            return int(m.group(1)), (d.group(1) if d else None)
+    return None, None
+
+
 def resolve_high_water(root, flag, today=None):
     """(high_water, source) or raise ValueError with the reason it cannot answer."""
     if flag is not None:
@@ -220,17 +279,7 @@ def resolve_high_water(root, flag, today=None):
     if not os.path.isfile(path):
         raise ValueError('no high-water: %s is not there. %s' % (HIGH_WATER_FILE, REMEDY))
     text = open(path, encoding='utf-8').read()
-    number, seen = None, None
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith('#'):
-            continue
-        m = re.match(r'^(\d+)\b', line)
-        d = re.search(r'(\d{4}-\d{2}-\d{2})', line)
-        if m:
-            number = int(m.group(1))
-            seen = d.group(1) if d else None
-            break
+    number, seen = parse_mark(text)
     if number is None:
         raise ValueError('%s carries no number, so the applied mark is unknown' % HIGH_WATER_FILE)
     if seen is None:
@@ -238,6 +287,17 @@ def resolve_high_water(root, flag, today=None):
                          'in the form # read YYYY-MM-DD' % HIGH_WATER_FILE)
     today = today or datetime.date.today()
     age = (today - datetime.date.fromisoformat(seen)).days
+    if age < 0:
+        # A future date never ages, so the limit below would never fire and the above-the-mark
+        # exemption - which exists only because it expires by itself - would be switched off for
+        # good. Refused separately from staleness because the two are different mistakes and an
+        # operator needs to be told which one they made.
+        raise ValueError(
+            'the applied mark in %s is dated %s, which is %d day(s) in the FUTURE (today is %s). '
+            'A future date never ages, so it would pass the %d-day limit for ever and switch off '
+            'both the staleness refusal and the exemption for a file above the mark, which exists '
+            'only because it expires by itself. Correct the date on that line. %s'
+            % (HIGH_WATER_FILE, seen, -age, today.isoformat(), MAX_CLAIM_AGE_DAYS, REMEDY))
     if age > MAX_CLAIM_AGE_DAYS:
         raise ValueError(
             'the applied mark in %s was read %d days ago (limit %d), so it may already be wrong '
@@ -288,7 +348,25 @@ def analyse(root, base, high_water):
     pins, reemits, numbers, files = build_indexes(root)
     base_top = max((n for n, _ in files), default=0)
     next_free = max(high_water, base_top) + 1
-    findings, notes = [], []
+    findings, notes, exemptions = [], [], []
+
+    # The mark is a dated read of production, not part of any change. A PR that can move it holds
+    # the expiry of its own exemption - lower the mark and an applied file becomes exempt - so it is
+    # read at the base as well as at the head, the two must agree, and the exemption is computed
+    # from the BASE mark whatever the head says.
+    head_mark = parse_mark(read(root, HIGH_WATER_FILE))
+    base_mark = parse_mark(read_at(root, base, HIGH_WATER_FILE))
+    exemption_mark = base_mark[0] if base_mark[0] is not None else high_water
+    if head_mark != base_mark:
+        findings.append(
+            'this PR moves the applied mark in %s: %s at %s, %s at HEAD. That file is a dated read '
+            'of production rather than part of a change, and a PR that can move it holds the expiry '
+            'of its own exemption: lower the mark and a file production has run becomes exempt. '
+            'Restore it, and if the mark is genuinely wrong, re-read production in its own change.'
+            % (HIGH_WATER_FILE,
+               ('%d read %s' % base_mark) if base_mark[0] is not None else 'absent',
+               base,
+               ('%d read %s' % head_mark) if head_mark[0] is not None else 'absent'))
 
     for status, rel in changed_migrations(root, base):
         n = migration_number(rel)
@@ -324,6 +402,13 @@ def analyse(root, base, high_water):
                 return ', '.join(paths)
             return '%s and %d more' % (', '.join(paths[:limit]), len(paths) - limit)
 
+        # B's one exception: a file above the applied mark has not been applied to the database
+        # that mark describes, so editing it swaps nothing any database has run. Computed from the
+        # mark read in this run rather than declared, and refused where B1 or B2 still holds.
+        if status == 'M' and n > exemption_mark and not dead_by and not pin_files:
+            exemptions.append((rel, n, exemption_mark))
+            continue
+
         self_pins = bool(objs & pinned_names(text))
         if status == 'M' and (pin_files or self_pins) and changed_lines_are_pins(root, base, rel, text):
             notes.append(
@@ -346,7 +431,7 @@ def analyse(root, base, high_water):
                        % (brief(pin_files), ', '.join(sorted(objs & set(pins))[:4]), n))
         findings.append(' '.join(why))
 
-    return findings, notes, high_water, base_top, next_free
+    return findings, notes, exemptions, high_water, base_top, next_free
 
 
 def self_test():
@@ -422,6 +507,85 @@ def self_test():
         proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp, '--base', 'HEAD~1'], tmp)
         cases.append(('missing high-water refuses', proc.returncode, 2))
 
+    # case 6: a file above the applied mark edited in place is allowed, and says so
+    with tempfile.TemporaryDirectory() as tmp:
+        make_repo(tmp, {'supabase/migrations/1419_fix.sql': 'select 2;\n'},
+                  {'supabase/migrations/1406_old.sql': 'select 1;\n',
+                   'supabase/migrations/1419_fix.sql': 'select 1;\n'})
+        proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp,
+                    '--base', 'HEAD~1', '--high-water', '1406'], tmp)
+        cases.append(('file above the mark edited in place passes', proc.returncode, 0))
+        cases.append(('the exemption is printed', 0 if 'exempt: 1' in proc.stdout else 1, 0))
+
+    # case 7: the same edit at or below the mark still refuses
+    with tempfile.TemporaryDirectory() as tmp:
+        make_repo(tmp, {'supabase/migrations/1400_old.sql': 'select 2;\n'},
+                  {'supabase/migrations/1400_old.sql': 'select 1;\n',
+                   'supabase/migrations/1419_fix.sql': 'select 1;\n'})
+        proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp,
+                    '--base', 'HEAD~1', '--high-water', '1406'], tmp)
+        cases.append(('file at or below the mark edited refuses', proc.returncode, 1))
+        cases.append(('refusal keeps its reason',
+                      0 if 'superseded, never swapped' in proc.stdout else 1, 0))
+
+    # case 8: above the mark, but a later file re-emits it - the exemption does not cover that
+    with tempfile.TemporaryDirectory() as tmp:
+        make_repo(tmp,
+                  {'supabase/migrations/1419_fix.sql': 'CREATE OR REPLACE FUNCTION public.g() RETURNS int LANGUAGE sql AS $$ select 2 $$;\n'},
+                  {'supabase/migrations/1419_fix.sql': 'CREATE OR REPLACE FUNCTION public.g() RETURNS int LANGUAGE sql AS $$ select 1 $$;\n',
+                   'supabase/migrations/1420_late.sql': 'CREATE OR REPLACE FUNCTION public.g() RETURNS int LANGUAGE sql AS $$ select 3 $$;\n'})
+        proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp,
+                    '--base', 'HEAD~1', '--high-water', '1406'], tmp)
+        cases.append(('exemption refused when a later file re-emits it', proc.returncode, 1))
+
+    # case 9: a future-dated read refuses - a future date never ages, so the limit cannot fire
+    with tempfile.TemporaryDirectory() as tmp:
+        make_repo(tmp, {'supabase/migrations/1419_fix.sql': 'select 2;\n',
+                        'tool/data/prod_high_water.txt': '1406  # read 2099-01-01\n'},
+                  {'supabase/migrations/1419_fix.sql': 'select 1;\n'})
+        proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp, '--base', 'HEAD~1'], tmp)
+        cases.append(('future-dated high-water refuses', proc.returncode, 2))
+        cases.append(('future date applies no exemption',
+                      0 if 'exempt: 1' not in proc.stdout else 1, 0))
+
+    # case 11: the mark moved down in the same PR as the edit it would widen - refused
+    with tempfile.TemporaryDirectory() as tmp:
+        make_repo(tmp, {'supabase/migrations/1406_applied.sql': 'select 2;\n',
+                        'tool/data/prod_high_water.txt': '1300  # read 2026-12-22\n'},
+                  {'supabase/migrations/1406_applied.sql': 'select 1;\n',
+                   'tool/data/prod_high_water.txt': '1406  # read 2026-12-22\n'})
+        proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp, '--base', 'HEAD~1'], tmp)
+        cases.append(('a PR that lowers the mark is refused', proc.returncode, 1))
+        cases.append(('a lowered mark exempts nothing',
+                      0 if 'exempt: 1' not in proc.stdout else 1, 0))
+
+    # case 12: the mark moved up in the same PR - refused too, the file is not part of a change
+    with tempfile.TemporaryDirectory() as tmp:
+        make_repo(tmp, {'supabase/migrations/1419_fix.sql': 'select 2;\n',
+                        'tool/data/prod_high_water.txt': '1500  # read 2026-12-22\n'},
+                  {'supabase/migrations/1419_fix.sql': 'select 1;\n',
+                   'tool/data/prod_high_water.txt': '1406  # read 2026-12-22\n'})
+        proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp, '--base', 'HEAD~1'], tmp)
+        cases.append(('a PR that raises the mark is refused', proc.returncode, 1))
+
+    # case 13: a quoted identifier in a later file still counts as re-emitting the edited function
+    with tempfile.TemporaryDirectory() as tmp:
+        make_repo(tmp,
+                  {'supabase/migrations/1419_fix.sql': 'CREATE OR REPLACE FUNCTION "public"."g"() RETURNS int LANGUAGE sql AS $$ select 2 $$;\n'},
+                  {'supabase/migrations/1419_fix.sql': 'CREATE OR REPLACE FUNCTION "public"."g"() RETURNS int LANGUAGE sql AS $$ select 1 $$;\n',
+                   'supabase/migrations/1420_late.sql': 'CREATE OR REPLACE FUNCTION "public"."g"() RETURNS int LANGUAGE sql AS $$ select 3 $$;\n'})
+        proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp,
+                    '--base', 'HEAD~1', '--high-water', '1406'], tmp)
+        cases.append(('quoted identifier counts as a re-emit', proc.returncode, 1))
+
+    # case 10: a stale dated read refuses rather than exempting on a mark it cannot trust
+    with tempfile.TemporaryDirectory() as tmp:
+        make_repo(tmp, {'supabase/migrations/1419_fix.sql': 'select 2;\n',
+                        'tool/data/prod_high_water.txt': '1406  # read 2020-01-01\n'},
+                  {'supabase/migrations/1419_fix.sql': 'select 1;\n'})
+        proc = run([sys.executable, os.path.abspath(__file__), '--root', tmp, '--base', 'HEAD~1'], tmp)
+        cases.append(('stale high-water refuses', proc.returncode, 2))
+
     bad = [(name, got, want) for name, got, want in cases if got != want]
     for name, got, want in cases:
         print('%s %-40s got %s want %s' % ('ok  ' if got == want else 'FAIL', name, got, want))
@@ -475,15 +639,20 @@ def main():
         print('cannot answer: %s' % exc, file=sys.stderr)
         return 2
 
-    findings, notes, high_water, base_top, next_free = analyse(root, base, high_water)
+    findings, notes, exemptions, high_water, base_top, next_free = analyse(root, base, high_water)
 
     if args.json:
         print(json.dumps({'base': base, 'high_water': high_water, 'high_water_source': source,
                           'base_top': base_top, 'next_free': next_free,
+                          'exemptions': [{'file': rel, 'number': n, 'mark': mark}
+                                         for rel, n, mark in exemptions],
                           'findings': findings, 'notes': notes}, indent=2))
     else:
         print('pr migration deadness: base %s, applied high-water %d (%s), base tree top %d, '
               'next free %d' % (base, high_water, source, base_top, next_free))
+        print('exempt: %d%s' % (len(exemptions), '' if not exemptions else ' - ' + '; '.join(
+            '%s (%d) edited in place, above the applied high-water of %d' % (rel, n, mark)
+            for rel, n, mark in exemptions)))
         for note in notes:
             print('note: %s' % note)
         for f in findings:

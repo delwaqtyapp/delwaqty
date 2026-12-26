@@ -198,21 +198,21 @@ $f$;
 REVOKE ALL ON FUNCTION public.get_work_request_detail(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_work_request_detail(uuid) TO authenticated, service_role;
 
+-- Resolved through regprocedure, which matches on argument TYPES: identity
+-- arguments carry parameter names ('p_status text') and omit defaults, so a
+-- predicate against the bare type string never matches - it failed closed on
+-- the from-scratch chain job, refusing a function that was in fact correct.
 DO $post2$
+DECLARE
+  v_result text;
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_proc p
-     WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'list_work_requests'
-       AND pg_get_function_identity_arguments(p.oid) = 'text'
-       AND pg_get_function_result(p.oid) LIKE '%why_text%') THEN
-    RAISE EXCEPTION '1432 postcheck: list_work_requests does not return why_text';
+  v_result := pg_get_function_result('public.list_work_requests(text)'::regprocedure);
+  IF position('why_text' in v_result) = 0 THEN
+    RAISE EXCEPTION '1432 postcheck: list_work_requests does not return why_text (result: %)', v_result;
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_proc p
-     WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'get_work_request_detail'
-       AND pg_get_function_identity_arguments(p.oid) = 'uuid'
-       AND pg_get_function_result(p.oid) LIKE '%why_text%') THEN
-    RAISE EXCEPTION '1432 postcheck: get_work_request_detail does not return why_text';
+  v_result := pg_get_function_result('public.get_work_request_detail(uuid)'::regprocedure);
+  IF position('why_text' in v_result) = 0 THEN
+    RAISE EXCEPTION '1432 postcheck: get_work_request_detail does not return why_text (result: %)', v_result;
   END IF;
 END
 $post2$;

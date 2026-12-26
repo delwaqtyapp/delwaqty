@@ -33,6 +33,32 @@ BEGIN
 END
 $a0$;
 
+-- --------------------------------------------- does anything still call them?
+-- docs/DEFINITION_DRIFT.md section 5: PostgreSQL does not record a PL/pgSQL body's
+-- dependency on another function (pg_proc.prosrc is text), so a DROP has nothing to
+-- check against and a body outside this file would survive it and break at runtime.
+-- A dependency check by name is the only check available; it reads comments as code,
+-- so a false positive means reading the caller rather than trusting this line.
+DO $callers$
+DECLARE
+  v_callers text;
+BEGIN
+  SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text)
+    INTO v_callers
+    FROM pg_proc p
+   WHERE p.pronamespace = 'public'::regnamespace
+     AND p.proname NOT IN ('submit_area_admin_request', 'list_work_requests', 'get_work_request_detail')
+     AND (p.prosrc ILIKE '%submit_area_admin_request%'
+       OR p.prosrc ILIKE '%list_work_requests%'
+       OR p.prosrc ILIKE '%get_work_request_detail%');
+  IF v_callers IS NOT NULL THEN
+    RAISE EXCEPTION 'rollback 1432 refused: these functions still name one this rollback drops: %. '
+      'Nothing records that dependency in pg_proc, so they would break at runtime after the drop. '
+      'The migration that created them has to be rolled back first.', v_callers;
+  END IF;
+END
+$callers$;
+
 -- --------------------------------------------------- submit_area_admin_request
 DO $a1$
 BEGIN

@@ -82,7 +82,10 @@ def tree_facts(root, ref):
     if not files:
         raise Refused('no migration file at %s - refusing rather than reporting clean' % ref)
     numbered = [(f, number(f)) for f in files if number(f) is not None]
-    high_water = int(os.environ.get('LEDGER_HIGH_WATER', '1406'))
+    # Production's registry high-water, defaulted here because the gate must derive the same mark the
+    # document states. 1406 was the value from the 2026-12-22 read; the read-only session of 2026-12-26
+    # found 1422 over 731 rows, so the default moved with the measurement. LEDGER_HIGH_WATER still overrides.
+    high_water = int(os.environ.get('LEDGER_HIGH_WATER', '1422'))
     at_or_below = [(f, n) for f, n in numbered if n <= high_water]
     below_no_baseline = [(f, n) for f, n in at_or_below if not f.startswith('000_baseline')]
     scan_population = [(f, n) for f, n in at_or_below if re.match(r'^\d+_', f)]
@@ -222,7 +225,7 @@ def parse_counts(text):
                              'section 2\'s count'))
     stated['sec9'] = int(one(r'^## 9\. RETIRED ROWS - asserted, then withdrawn \((\d+)\)',
                              'section 9\'s count'))
-    m = re.search(r'\*\*(\d+) migrations in the tree above production\'s high-water of (\d+):\s*([^*]+)\*\*', text)
+    m = re.search(r'\*\*(\d+) migrations? in the tree above production\'s high-water of (\d+):\s*([^*]+)\*\*', text)
     if not m:
         raise Refused('THE LINE no longer states the migrations above the high-water')
     stated['above_n'] = int(m.group(1))
@@ -610,7 +613,7 @@ def compare(text, stated, facts):
     check('THE LINE: migrations above the high-water',
           stated['above_n'], len(stated['above_list']), 'the numbers listed in that sentence')
     check('THE LINE: the high-water it names', stated['above_hw'], facts['high_water'],
-          'the high-water this run was given (LEDGER_HIGH_WATER, default 1406)')
+          'the high-water this run was given (LEDGER_HIGH_WATER, default 1422)')
     if stated['above_list'] != facts['above_high_water']:
         findings.append('THE LINE lists %s above the high-water; the tree has %s'
                         % (stated['above_list'], facts['above_high_water']))
@@ -839,7 +842,7 @@ KNOWN_PATTERNS = [
     r'^## 1\. LANDED on master \(\d+ numbers at or above 1002\)',
     r'^## 2\. CLAIMED on pushed refs, not on master \(\d+ numbers\)',
     r'^## 9\. RETIRED ROWS - asserted, then withdrawn \(\d+\)',
-    r'\*\*\d+ migrations in the tree above production',
+    r'\*\*\d+ migrations? in the tree above production',
     r'\*\*\d+\s+of the\s+\d+\s+pushed-ref claims',
     r'\*\*(?:The split is )?\d+ numbers on master and \d+ only on refs\*\*',
     r'\*\*\d+\*\*\s+numbers at or above 1002 exist only on pushed refs',
@@ -860,15 +863,19 @@ KNOWN_PATTERNS = [
     r'\*\*Total: \d+ distinct numbers across \d+ lane families - \d+ lane-number pairs\*\*',
     r"production's own registry high-water - \d+ rows",
     r'\d+ tree files at or below \d+ with no registry row',
-    r'at or below 1406 and the highest of them',
+    r'at or below \d+ and the highest of them',
     r'object-presence pass \(\d+ numbers\)',
     r'\*\*A further \d+ numbers are\s+claimed only on `pr/` refs\*\*',
-    r'the count of distinct numbers the lane holds at or below 1406',
+    r'the count of distinct numbers the lane holds at or below \d+',
 ]
 
 # Figures this checker cannot re-derive because they are READS - a production query, or a sum a person
 # made once. Each is printed by every run with its reason, so an exemption is never invisible.
 EXEMPT = (
+    ('**The right side is owed**',
+     'the owed count is the one figure no session has measured; the 731 is a production read dated in its sentence and the 553/552 are derived by section 10'),
+    ('**the 215 is a 1406-mark',
+     'a carried figure named as carried in the sentence, with the reason it cannot be assumed to hold'),
     ('Both figures are re-derived by the two commands below',
      'methodology: the figures it names are inside a code span and are derived by the checks above'),
     ('**A figure on this line changes on every merge',

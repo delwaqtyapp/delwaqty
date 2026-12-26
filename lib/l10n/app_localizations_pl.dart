@@ -4378,6 +4378,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get deleteChat => 'Usuń czat';
 
   @override
+  String get deleteChatRefused =>
+      'Tej rozmowy nie można usunąć: czaty zamówień są przechowywane 30 dni po zamknięciu, a usuwanie jest zarezerwowane dla właściciela lub administratora w jego obszarze. Użyj zamknięcia.';
+
+  @override
   String get deleteChatConfirmTitle => 'Usunąć czat?';
 
   @override

@@ -1426,6 +1426,7 @@
   "callDeclinedLabel": "Anruf abgelehnt",
   "callEndedLabel": "Anruf beendet",
   "deleteChat": "Chat löschen",
+  "deleteChatRefused": "Diese Unterhaltung kann nicht gelöscht werden: Bestell-Chats bleiben 30 Tage nach dem Schließen erhalten, und Löschen ist dem Inhaber oder einem Admin in seinem Bereich vorbehalten. Nutze stattdessen Schließen.",
   "deleteChatConfirmTitle": "Chat löschen?",
   "deleteChatConfirm": "Dieser chat und alle seine nachrichten werden dauerhaft gelöscht.",
   "someoneIsTyping": "Typisierung ...",

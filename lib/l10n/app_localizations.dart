@@ -8316,6 +8316,12 @@ abstract class AppLocalizations {
   /// **'Delete Chat'**
   String get deleteChat;
 
+  /// No description provided for @deleteChatRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'This conversation cannot be deleted: order chats are kept 30 days after closing, and deletion is limited to the owner or an admin inside their own scope. Use close instead.'**
+  String get deleteChatRefused;
+
   /// No description provided for @deleteChatConfirmTitle.
   ///
   /// In en, this message translates to:

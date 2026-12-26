@@ -187,3 +187,34 @@ $sql$;
 
 END
 $rollback$;
+
+-- ------------------------------------------------------------------- record
+-- The registry row for 1433 stays after this rollback, so this table is the
+-- only place that says the revocation is gone.
+--
+-- Two things about this block are load-bearing rather than boilerplate:
+--
+--   * the to_regclass guard, because a database older than 1038 has no table
+--     and this rollback must still undo the permission changes there instead
+--     of refusing over a missing table;
+--   * the ON CONFLICT, because a bare INSERT is the one statement in this file
+--     that cannot survive a second run - the second run hits the primary key
+--     and the rollback is refused by its own record. A rollback refused during
+--     an incident is worse than an unrecorded one.
+--
+-- And the inner test: the record is written only when the restore actually
+-- landed, checked against the restored body itself. If the block above raised
+-- and something continued past it, the record stays absent, which is the true
+-- statement - the fix is still installed.
+DO $record$
+BEGIN
+  IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL
+     AND public._default_admin_permissions() @> ARRAY['ADMIN_ASSIGN']::text[]
+  THEN
+    INSERT INTO supabase_migrations.rollback_records (version, reason)
+    VALUES ('1433', 'rolled back 1433: the ADMIN_* family is back in _default_admin_permissions and in the owner set, and grant_admin_permission no longer refuses the prefix. The authority fields is_owner / is_country_admin stay in get_admin_permissions, because the web nav reads them - reverting the client half is a separate change and this file does not do it')
+    ON CONFLICT (version) DO UPDATE
+      SET rolled_back_at = now(), reason = excluded.reason, operator = current_user;
+  END IF;
+END
+$record$;

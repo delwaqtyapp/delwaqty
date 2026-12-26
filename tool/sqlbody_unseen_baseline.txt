@@ -398,6 +398,7 @@
 1424_authority_reads_verified_region.sql | surgery | _storage_doc_admin_scope | 1
 1424_authority_reads_verified_region.sql | surgery | admin_delete_service_review | 1
 1424_authority_reads_verified_region.sql | surgery | admin_list_payout_requests | 1
+1424_authority_reads_verified_region.sql | surgery | admin_lookup_wallet_holder | 1
 1424_authority_reads_verified_region.sql | surgery | assign_complaint | 1
 1424_authority_reads_verified_region.sql | surgery | delete_member_account | 1
 1424_authority_reads_verified_region.sql | surgery | escalate_complaint | 1
@@ -415,3 +416,4 @@
 1424_authority_reads_verified_region.sql | surgery | run_member_engines | 1
 1424_authority_reads_verified_region.sql | surgery | set_commission_rate | 1
 1424_authority_reads_verified_region.sql | surgery | submit_appeal | 1
+1424_authority_reads_verified_region.sql | surgery | wallet_adjust | 1

@@ -5,7 +5,7 @@
 -- 971 made that explicit, added `public._member_verified_region_id(uuid)` as the
 -- AUTHORITY answer (the latest row with `source = 'verified'`, which a member
 -- cannot write), and repointed six money exits. It did not sweep the rest, and a
--- value the member controls still decides what an admin may do in twenty-one
+-- value the member controls still decides what an admin may do in twenty-three
 -- functions and four row-level policies - including who may sanction a member,
 -- who may delete an account, which admin is shown a payout request that a
 -- different admin will be allowed to approve, and which admin may read a
@@ -45,7 +45,7 @@
 -- campaigns to display) and `notify_campaign_events` (a user's region, choosing
 -- who is notified). Each was read at the call site, not inferred from its name.
 --
--- OF THE TWENTY-ONE REPOINTED, NINETEEN ARE ALSO WRAPPED and two are not, and
+-- OF THE TWENTY-THREE REPOINTED, TWENTY-ONE ARE ALSO WRAPPED and two are not, and
 -- the two are named in `v_must_not_wrap` rather than left to a comment:
 -- `set_commission_rate` is already closed at its call site: its own body gates on
 -- `_admin_write_scope(_member_region_id(p_actor))` and then on
@@ -73,7 +73,7 @@
 -- WHAT A CHAIN-SHAPED REHEARSAL CAUGHT, because a reader six months from now should
 -- know what to look for. Six defects, each invisible to the nine-step fixture and each
 -- visible to one run of a local rehearsal that is NOT in this repository - it builds
--- the 21 bodies from the tree at or below 1423, installs them, and runs this file
+-- the 23 bodies from the tree at or below 1423, installs them, and runs this file
 -- unchanged with its own pins. Until that instrument is committed, treat the list as a
 -- record of what was found rather than as a check anyone can re-run here: the pins were md5(prosrc) while the check compared a composite; the wrap
 -- matched the helper's argument and so skipped a subquery argument; the postcheck
@@ -119,18 +119,16 @@
 -- was the same shape one step later (actual 57d72584, pinned 4056cff7; baseline
 -- text has_permission('MEMBER_VIEW', _member_region_id(user_id)), no later
 -- redefinition) and is re-pinned the same way.
--- `admin_lookup_wallet_holder` and `wallet_adjust` are NOT sites in the chain - no
--- definition of either at or below 1423 calls the discovery helper, so there is
--- nothing here to repoint. They have been removed from the target list rather than
--- carried, and this file does not touch them.
---
--- THAT REMOVAL IS A FINDING, NOT A TIDY-UP. Both functions call the discovery helper
--- in production, which is why they were in the census of twenty-three; the tree's
--- versions of both do not. Production is running a body for each of them that no
--- migration at or below 1423 produces, and until that is reconciled those two sites
--- stay on the NULL-region answer in production. It is reported separately as a
--- divergence; it is not fixed here, because the fix is a body this tree does not
--- have and this file may only repoint what the chain installs.
+-- `admin_lookup_wallet_holder` and `wallet_adjust` ARE sites in the chain, and an
+-- earlier cut of this file wrongly removed them: no CREATE definition of either
+-- calls the discovery helper, but 687 anchor-patches both bodies to gate on
+-- has_permission('FINANCIAL_WALLET_MANAGE',
+-- _ops_scope_region(_member_region_id(p_account_id))) - the same patch shape that
+-- put the call into admin_direct_topup, which 971 then repointed. The production
+-- census of twenty-three was right and the definition-based inventory was wrong;
+-- this file's own class scan caught the omission on the chain, naming exactly
+-- these two, and they are targets here like the rest. Their pins are measured
+-- from the chain like every other pin in this file.
 --
 -- WHAT WAS REHEARSED, and what was not. The nine-step fixture ran on a real
 -- PostgreSQL against bodies built from the tree: the guards fire, the pins pass,
@@ -176,7 +174,9 @@ DECLARE
     'set_commission_rate(text,text,numeric,date,text)',
     'submit_appeal(uuid,text)',
     'notify_complaint_notifications()',
-    'run_member_engines(date)'
+    'run_member_engines(date)',
+    'admin_lookup_wallet_holder(uuid)',
+    'wallet_adjust(uuid,numeric,text)'
   ];
   v_pins text[] := ARRAY[
     'ea25fe3ec438d48ffcc5629266a44128',
@@ -199,7 +199,9 @@ DECLARE
     '18675d71cf52412434e8c510c857e745',
     'f6081a37c3f1f5a0378854e6b9ed1f45',
     '72dfc425381826b7ccc22d205ef37a24',
-    '86e3ee0d5b4ff2fec7ec2089da09f070'
+    '86e3ee0d5b4ff2fec7ec2089da09f070',
+    '00000000000000000000000000000000',
+    '00000000000000000000000000000000'
   ];
   v_policy_tables text[] := ARRAY['drivers','rides','member_events','member_rewards'];
   v_policy_names  text[] := ARRAY['Admins can update any driver','Admins can update any ride',
@@ -236,7 +238,9 @@ DECLARE
     'revoke_sanction(uuid,text)',
     'request_member_deletion(uuid,text,text)',
     'submit_appeal(uuid,text)',
-    'notify_complaint_notifications()'
+    'notify_complaint_notifications()',
+    'admin_lookup_wallet_holder(uuid)',
+    'wallet_adjust(uuid,numeric,text)'
   ];
   v_must_not_wrap text[] := ARRAY['set_commission_rate(text,text,numeric,date,text)', 'run_member_engines(date)'];
   v_def text;
@@ -432,7 +436,7 @@ BEGIN
     RAISE EXCEPTION '1424 post: these policies call the authority helper outside _ops_scope_region: %', v_remaining;
   END IF;
 
-  -- 8. The class scan. Not a list of the twenty-one names: any public function
+  -- 8. The class scan. Not a list of the twenty-three names: any public function
   --    that still calls the discovery helper and is not one of the four named
   --    above fails this migration, so the twenty-second site cannot ship quietly.
   SELECT string_agg(p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', ', ' ORDER BY p.proname)

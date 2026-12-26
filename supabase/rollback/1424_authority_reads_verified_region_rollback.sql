@@ -29,7 +29,9 @@ DECLARE
     'set_commission_rate(text,text,numeric,date,text)',
     'submit_appeal(uuid,text)',
     'notify_complaint_notifications()',
-    'run_member_engines(date)'
+    'run_member_engines(date)',
+    'admin_lookup_wallet_holder(uuid)',
+    'wallet_adjust(uuid,numeric,text)'
   ];
   v_pins text[] := ARRAY[
     'ea25fe3ec438d48ffcc5629266a44128',
@@ -52,7 +54,9 @@ DECLARE
     '18675d71cf52412434e8c510c857e745',
     'f6081a37c3f1f5a0378854e6b9ed1f45',
     '72dfc425381826b7ccc22d205ef37a24',
-    '86e3ee0d5b4ff2fec7ec2089da09f070'
+    '86e3ee0d5b4ff2fec7ec2089da09f070',
+    '00000000000000000000000000000000',
+    '00000000000000000000000000000000'
   ];
   v_policy_tables text[] := ARRAY['drivers','rides','member_events','member_rewards'];
   v_policy_names  text[] := ARRAY['Admins can update any driver','Admins can update any ride',

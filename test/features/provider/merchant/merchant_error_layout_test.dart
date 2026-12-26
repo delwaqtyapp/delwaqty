@@ -280,7 +280,7 @@ void main() {
     expect(find.byType(AppEmptyState), findsOneWidget);
     expect(find.byType(GenieArt), findsOneWidget);
     expect(find.text(l10n.error), findsOneWidget);
-    expect(find.text(l10n.errorLoading), findsOneWidget);
+    expect(find.text(l10n.somethingWentWrong), findsOneWidget);
     expect(find.widgetWithText(FilledButton, l10n.retry), findsOneWidget);
     expectEveryGlyphHasALoadedFont(
       tester,

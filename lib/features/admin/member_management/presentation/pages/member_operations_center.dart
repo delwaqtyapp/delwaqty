@@ -507,6 +507,9 @@ class _MemberListPanelState extends ConsumerState<_MemberListPanel> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
           child: DropdownButtonFormField<String>(
+            // #2169: without isExpanded the button sizes to its widest
+            // item, overflowing by 56px at 360dp/3x Arabic.
+            isExpanded: true,
             initialValue: _sortBy,
             decoration: InputDecoration(
               labelText: l10n.sortBy,
@@ -776,37 +779,57 @@ class _MemberTileWidget extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              member.fullName ?? l10n.unnamed,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: roleColor.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              _roleLabel(l10n, member.role ?? ''),
-                              style: TextStyle(
-                                color: roleColor,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 10,
+                      // #2169: the role badge is intrinsic-width text; cap
+                      // it to the row width left after a 40dp minimum name
+                      // so it ellipsizes at large text scales instead of
+                      // overflowing. No text-scale cap is added: the 1.25x
+                      // cap question on the quick-action labels stays with
+                      // the design lane.
+                      LayoutBuilder(
+                        builder: (context, rowConstraints) {
+                          final roleMaxWidth =
+                              (rowConstraints.maxWidth - 6 - 40).clamp(
+                                0.0,
+                                double.infinity,
+                              );
+                          return Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  member.fullName ?? l10n.unnamed,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodyMedium
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
                               ),
-                            ),
-                          ),
-                        ],
+                              const SizedBox(width: 6),
+                              Container(
+                                constraints: BoxConstraints(
+                                  maxWidth: roleMaxWidth,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: roleColor.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  _roleLabel(l10n, member.role ?? ''),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: roleColor,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: 3),
                       Text(
@@ -826,6 +849,11 @@ class _MemberTileWidget extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Container(
+                      // #2169: cap the badge so a long status label at a
+                      // large text scale ellipsizes instead of overflowing
+                      // the tile row (56px at 360dp/3x). 140 leaves the
+                      // name column at least 64dp at 320dp wide.
+                      constraints: const BoxConstraints(maxWidth: 140),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 7,
                         vertical: 3,
@@ -839,6 +867,8 @@ class _MemberTileWidget extends StatelessWidget {
                           l10n,
                           member.accountStatus ?? 'active',
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: statusColor,
                           fontWeight: FontWeight.w700,

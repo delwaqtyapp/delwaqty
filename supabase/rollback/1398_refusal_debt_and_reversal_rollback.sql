@@ -155,8 +155,15 @@ BEGIN
   END IF;
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public._refusal_reason_effects(uuid)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '0247caa529d5c735a3220ad0b2ee6c72' OR v_len IS DISTINCT FROM 9098 THEN
-    RAISE EXCEPTION '1398 rollback: the shared reason effects are % / %, not the body 1398 wrote (9098/0247caa529d5c735a3220ad0b2ee6c72); refusing to drop them', v_len, v_md5;
+  -- TWO BODIES ARE LEGITIMATE HERE, and both are pinned: the body 1398 wrote, and the body 1426
+  -- leaves in its place. 1426 adds one statement - a FOR UPDATE on the customer's users row, before the
+  -- debt insert - so the function it hands to a later rollback is 1426's, not 1398's, and a guard that
+  -- accepted only 1398's would make this rollback unrunnable the moment 1426 lands. Accepting both and
+  -- dropping the function is still the right reverse: this rollback removes the function entirely, and
+  -- which of the two bodies is standing at the time does not change what has to go.
+  IF NOT ((v_md5 = '0247caa529d5c735a3220ad0b2ee6c72' AND v_len = 9098)
+       OR (v_md5 = 'a6512876e38035ae2ae0d4c6138b51e8' AND v_len = 9169)) THEN
+    RAISE EXCEPTION '1398 rollback: the shared reason effects are % / %, neither the body 1398 wrote (9098/0247caa529d5c735a3220ad0b2ee6c72) nor the body 1426 leaves in its place (9169/a6512876e38035ae2ae0d4c6138b51e8); refusing to drop them', v_len, v_md5;
   END IF;
   DROP FUNCTION public.captain_report_customer_refused(uuid, text, text, boolean);
   DROP FUNCTION public._merchant_fault_refund(uuid);
@@ -715,3 +722,15 @@ BEGIN
   END IF;
 END
 $rb1398_post$;
+
+-- Record that this rollback ran, so the registry can say 1398 is gone.
+DO $record$
+BEGIN
+  IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN
+    INSERT INTO supabase_migrations.rollback_records (version, reason)
+    VALUES ('1398', 'the refusal reason, the customer debt, the order block, the merchant charge, the reversal and the grace-clock change all come out')
+    ON CONFLICT (version) DO UPDATE
+      SET rolled_back_at = now(), reason = excluded.reason, operator = current_user;
+  END IF;
+END
+$record$;

@@ -239,6 +239,10 @@ def main():
           '%d missing an entry'
           % (len(checkers), counts.get('refused', 0), counts.get('passed', 0),
              counts.get('crashed', 0), len(missing)))
+    print('zero-input: the population is tool/check_*.py - %d Python checkers. Runners outside '
+          'that set are NOT covered here: a workflow job, a .sql read or a shell script that '
+          'asserts nothing still passes, and this count is not evidence about any of them.'
+          % len(checkers))
     print('zero-input: this proves a checker does not pass on nothing. It does not prove a '
           'nonzero count is the right count: nothing outside a checker can know its '
           'denominator, so that half is discipline.')

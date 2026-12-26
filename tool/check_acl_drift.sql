@@ -1,5 +1,15 @@
 -- The ACL cells 880 and 1422 pin, read from production. Zero rows means every cell is where it
--- should be; any row is a deviation and names it. Read-only: this file contains one SELECT.
+-- should be; any row is a deviation and names it. Read-only: this file contains one statement and
+-- writes nothing.
+--
+-- AND ZERO ROWS ALSO MEANS NOTHING IF THE READ INSPECTED NOTHING. That is not hypothetical here:
+-- the nightly job's only failure condition is "this file printed a row", so a pinned list that
+-- lost its cells - by an edit, by a merge, by a resolution - prints the all-clear in exactly the
+-- same shape as a clean production. The last branch below is the population assertion: it states
+-- how many cells this read claims to inspect, and emits a row when the list it actually compared
+-- is any other size. The number is written twice on purpose - once as the list, once as the claim
+-- about it - because a list asserting its own length is the one thing that cannot catch a short
+-- list. Eleven, twelve or fourteen cells are all failures; so is zero.
 --
 -- Why a scheduled production read exists at all, given supabase/tests/1422_acl_drift_880.sql:
 -- that test runs against the chain-built database in CI, so it catches a migration, a rollback or a
@@ -40,7 +50,8 @@ WITH pinned(fn, role_name, should_execute) AS (VALUES
   ('public._storage_doc_admin_scope(uuid,text)',   'anon',          false),
   ('public._storage_doc_admin_scope(uuid,text)',   'authenticated', true),
   ('public._is_country_admin_uid(uuid)',           'authenticated', true)
-)
+),
+drift AS (
 SELECT p.fn,
        p.role_name,
        p.should_execute AS should_hold_execute,
@@ -64,4 +75,23 @@ SELECT p.fn,
  -- in production returned zero rows and printed the all-clear.
  WHERE pg_catalog.to_regprocedure(p.fn) IS NULL
     OR COALESCE(g.holds, false) <> p.should_execute
- ORDER BY p.fn, p.role_name;
+)
+-- THE POPULATION. Thirteen is the claim; count(*) is what this run compared. Text on both arms so
+-- the union types agree; the nightly job's message line stays fn|role|should|holds.
+--
+-- WHAT THIS PROTECTS AND WHAT IT DOES NOT. It catches a list that lost or gained a cell while the
+-- claim of 13 stood still: an accidental deletion, a bad merge, a resolution that dropped a line.
+-- It does NOT catch a coordinated edit. Delete a cell and change 13 to 12 in the same commit and
+-- the two agree, this query inspects twelve cells, and the job stays green - the number is a guard
+-- against the list and the claim disagreeing, not a guarantee that the list is right. Nothing here
+-- compares this list to the one supabase/tests/1422_acl_drift_880.sql asserts with
+-- has_function_privilege; they are two hand-maintained copies of one set, and a change to either
+-- has to change the other in the same commit. A shared source or a set-equality check between them
+-- is its own ticket.
+SELECT fn, role_name, should_hold_execute::text, holds_execute::text
+  FROM drift
+UNION ALL
+SELECT 'POPULATION', 'cells_inspected', 'expected 13', n::text
+  FROM (SELECT count(*) AS n FROM pinned) c
+ WHERE c.n <> 13
+ ORDER BY 1, 2;

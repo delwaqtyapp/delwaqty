@@ -221,6 +221,45 @@ who produced it. The review of the image is the control; the artifact and the
 run summary are the record. `docs/FLUTTER_RENDER_HARNESS.md` states the hole in
 full.
 
+## The pinned Flutter, and generated l10n
+
+`.flutter-version` names the toolchain every context uses. Where a patch is cut,
+get that exact release and no other: 1.5 GB compressed, 2.4 GB unpacked, from
+`https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_<version>-stable.tar.xz`.
+It is fetched on demand rather than kept resident, because the workspace that
+cuts patches has a 1 GB budget.
+
+```bash
+version="$(cat .flutter-version)"
+curl -fL -o "/tmp/flutter_$version.tar.xz" \
+  "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${version}-stable.tar.xz"
+mkdir -p "/tmp/flutter-$version"
+tar -xf "/tmp/flutter_$version.tar.xz" -C "/tmp/flutter-$version" --strip-components=1
+export PATH="/tmp/flutter-$version/bin:$PATH"
+
+# Generate, then prove the committed file is the generator's output, with the
+# gate's own check. It must print nothing: tracked changes, untracked files and
+# ignored files all count, because a new locale's generated file is untracked on
+# the day it is created.
+flutter gen-l10n
+changed="$(git status --porcelain --ignored -- lib/l10n)"
+if [ -n "$changed" ]; then printf '%s\n' "$changed"; exit 1; fi
+```
+
+`lib/l10n/app_localizations*.dart` is generator output. An ARB edit is not
+finished until that check prints nothing with the generated output committed in
+the same patch.
+
+The check that enforces it is the l10n step of Analyze & Format: it runs
+`flutter gen-l10n` at the pinned version and fails on a dirty `lib/l10n` with
+the annotation "lib/l10n disagrees with its ARB". That is the red a lane will
+actually meet, so the failure is predictable rather than mysterious.
+
+If the SDK cannot be fetched, the answer is to leave the ARB change out of the
+patch and say so. Writing the generated getter by hand is the one outcome that
+must not happen: it looks right, it survives a reading of the diff, and it cost
+four reds on one branch before anyone found it.
+
 ## Freshness is a property of the code at the head
 
 A `cmp` proving two trees byte-identical proves they agree and nothing else.

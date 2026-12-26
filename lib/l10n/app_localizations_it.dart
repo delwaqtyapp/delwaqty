@@ -646,14 +646,14 @@ class AppLocalizationsIt extends AppLocalizations {
       'Non ho trovato questo indirizzo. Si prega di inserire un indirizzo più specifico.';
 
   @override
-  String get loginRequired => 'Si prega di accedere al primo';
+  String get loginRequired => 'Accedi prima';
 
   @override
   String get thisDevice => 'Questo dispositivo';
 
   @override
   String get accountDeletionInfo =>
-      'Sei stato firmato. Se la cancellazione dell\'account fallisce, contattaci all\'indirizzo delwaqty.app@gmail.com';
+      'Hai effettuato l\'uscita. Se l\'eliminazione dell\'account non va a buon fine, scrivici a delwaqty.app@gmail.com';
 
   @override
   String get emptyCart => 'Il tuo carrello è vuoto';
@@ -788,7 +788,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get orderSuccessMessage =>
-      'Il vostro ordine è stato effettuato con successo. Puoi rintracciarlo in tempo reale.';
+      'Il tuo ordine è stato effettuato. Puoi seguirlo in tempo reale.';
 
   @override
   String get backToHome => 'Torna a casa';
@@ -1007,7 +1007,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get resolved => 'Risolto';
 
   @override
-  String get pending => 'Finanziamenti';
+  String get pending => 'In attesa';
 
   @override
   String get confirmed => 'Confermato';
@@ -1289,7 +1289,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get settingsFailed => 'Non riuscito a salvare le impostazioni';
 
   @override
-  String get account => 'Conto';
+  String get account => 'Account';
 
   @override
   String get privacySecurity => 'Privacy e sicurezza';
@@ -1940,7 +1940,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get favoriteMerchants => 'Venditori';
 
   @override
-  String get favoriteProviders => 'Prodotti (servizi)';
+  String get favoriteProviders => 'Fornitori (servizi)';
 
   @override
   String get favoriteProducts => 'Prodotti';
@@ -1950,7 +1950,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get noFavoritesMessage =>
-      'Toccare l\'icona del cuore su qualsiasi commerciante o prodotto per salvarlo qui.';
+      'Tocca l\'icona del cuore su un negozio o un prodotto per salvarlo qui.';
 
   @override
   String get noFavoriteProvidersMessage =>
@@ -2495,7 +2495,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get uploadDocument => 'Documento di caricamento';
 
   @override
-  String get verificationPending => 'Finanziamenti';
+  String get verificationPending => 'In attesa';
 
   @override
   String get rejected => 'Rifiutato';
@@ -3915,35 +3915,36 @@ class AppLocalizationsIt extends AppLocalizations {
   String get servicesSection => 'Servizi';
 
   @override
-  String get servicesDirectorySubtitle => 'Services that make your day easier';
+  String get servicesDirectorySubtitle =>
+      'Servizi che ti semplificano la giornata';
 
   @override
-  String get servicesDirectorySearchHint => 'Search for a service...';
+  String get servicesDirectorySearchHint => 'Cerca un servizio...';
 
   @override
-  String get servicesOpenNow => 'Open now';
+  String get servicesOpenNow => 'Aperto ora';
 
   @override
-  String get servicesClosedNow => 'Closed';
+  String get servicesClosedNow => 'Chiuso';
 
   @override
-  String get servicesDirections => 'Directions';
+  String get servicesDirections => 'Indicazioni';
 
   @override
-  String get servicesCall => 'Call';
+  String get servicesCall => 'Chiama';
 
   @override
   String servicesCallWithNumber(String number) {
-    return 'Call · $number';
+    return 'Chiama · $number';
   }
 
   @override
   String get servicesPharmacyPhoneNote =>
-      'Prices and ordering are with the pharmacy by phone';
+      'Prezzi e ordini si gestiscono con la farmacia per telefono';
 
   @override
   String get servicesMapNote =>
-      'The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.';
+      'La mappa c\'è solo sulla scheda della farmacia. Tutto il resto è un pin e un indirizzo, più leggero su un telefono lento.';
 
   @override
   String get allServices => 'Tutti i servizi';
@@ -4382,6 +4383,10 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get deleteChat => 'Cancellare la chat';
+
+  @override
+  String get deleteChatRefused =>
+      'Questa conversazione non può essere eliminata: le chat degli ordini restano 30 giorni dopo la chiusura e l\'eliminazione è riservata al titolare o a un admin nel proprio ambito. Usa la chiusura.';
 
   @override
   String get deleteChatConfirmTitle => 'Eliminare la chat?';
@@ -5005,7 +5010,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'Il tuo account è in revisione dall\'amministrazione, si prega di attendere.';
 
   @override
-  String get verificationApproved => 'Approvazione';
+  String get verificationApproved => 'Approvato';
 
   @override
   String get verificationRejected => 'Rifiutato';
@@ -5465,13 +5470,13 @@ class AppLocalizationsIt extends AppLocalizations {
   String get rejectionReasonHint => 'La reiezione richiede un motivo';
 
   @override
-  String get approvalApproved => 'Approvazione';
+  String get approvalApproved => 'Approvato';
 
   @override
   String get approvalRejected => 'Rifiutato';
 
   @override
-  String get approvalPending => 'Finanziamenti';
+  String get approvalPending => 'In attesa';
 
   @override
   String get approvalRequestApproved => 'Richiesta approvata';
@@ -6100,7 +6105,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get onlineStat => 'Online';
 
   @override
-  String get pendingStat => 'Finanziamenti';
+  String get pendingStat => 'In attesa';
 
   @override
   String get unverified => 'Non verificato';
@@ -7093,13 +7098,13 @@ class AppLocalizationsIt extends AppLocalizations {
   String get adminStartReview => 'Avviare la recensione';
 
   @override
-  String get statusPending => 'Finanziamenti';
+  String get statusPending => 'In attesa';
 
   @override
   String get statusReviewing => 'Recensione';
 
   @override
-  String get statusApproved => 'Approvazione';
+  String get statusApproved => 'Approvato';
 
   @override
   String get statusRejected => 'Rifiutato';
@@ -9364,7 +9369,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'La verifica di WhatsApp non è ancora disponibile. È ancora possibile accedere con Google.';
 
   @override
-  String get approved => 'Approvazione';
+  String get approved => 'Approvato';
 
   @override
   String get settled => 'Liquidato';
@@ -9801,7 +9806,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get payoutLedgerEmpty => 'Nessuna registrazione del registro';
 
   @override
-  String get payoutStatusApproved => 'Approvazione';
+  String get payoutStatusApproved => 'Approvato';
 
   @override
   String get payoutErrorBalance => 'L\'importo è più del saldo disponibile.';
@@ -10127,6 +10132,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get workRequestFieldService => 'Servizio';
 
   @override
+  String get workRequestFieldWhy => 'Perché vuole lavorare con noi';
+
+  @override
   String get workRequestDocuments => 'Documenti';
 
   @override
@@ -10438,6 +10446,36 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get workWithUsErrNotEligible =>
       'Solo i clienti attivi possono inviare questa richiesta.';
+
+  @override
+  String get workWithUsAreaAdminRole =>
+      'Admin di zona: segui un\'intera zona - visiti i negozi, li registri, mostri loro l\'app e segnali i problemi della tua zona. La richiesta va all\'ufficio, che ti contatta direttamente.';
+
+  @override
+  String get workWithUsAreaAdminRegion => 'La zona che seguirai';
+
+  @override
+  String get workWithUsAreaAdminWhy => 'Perché vuoi lavorare con noi?';
+
+  @override
+  String get workWithUsAreaAdminWhyRequired => 'Scrivi perché ti candidi.';
+
+  @override
+  String get workWithUsAreaAdminTermsAccept =>
+      'Accetto le condizioni del ruolo';
+
+  @override
+  String get workWithUsAreaAdminTermsRequired => 'Accetta prima le condizioni.';
+
+  @override
+  String get workWithUsAreaAdminTermsClosed =>
+      'Le candidature per il ruolo di admin di zona non sono aperte in questo momento. Riprova presto.';
+
+  @override
+  String get workWithUsAreaAdminRegionRequired => 'Scegli prima la zona.';
+
+  @override
+  String get workWithUsAreaAdminAlready => 'Sei già un admin di zona.';
 
   @override
   String workWithUsRejectedReason(String reason) {
@@ -11166,7 +11204,7 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get problemRadarStatusPending => 'Finanziamenti';
+  String get problemRadarStatusPending => 'In attesa';
 
   @override
   String get problemRadarStatusConfirmed => 'Confermato';
@@ -13093,7 +13131,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get insUnderReview => 'In rassegna';
 
   @override
-  String get insApproved => 'Approvazione';
+  String get insApproved => 'Approvato';
 
   @override
   String get insRejected => 'Rifiutato';

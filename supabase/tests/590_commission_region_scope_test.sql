@@ -1,4 +1,6 @@
 -- 590: set_commission_rate region scope. Synthetic fixtures, fully rolled back.
+-- 1424: authority reads the verified region, so the fixture places its members
+-- with source='verified' (the admin assertion), not 'manual' (discovery).
 BEGIN;
 CREATE TEMP TABLE t590r AS SELECT gen_random_uuid() owner_id, gen_random_uuid() admin_id, gen_random_uuid() in_id, gen_random_uuid() out_id, gen_random_uuid() none_id, gen_random_uuid() region_a, gen_random_uuid() region_b;
 INSERT INTO auth.users(id,email,raw_user_meta_data)
@@ -14,7 +16,7 @@ SELECT region_a,'ZZ590A','city','590A','zz590A' FROM t590r UNION ALL SELECT regi
 INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) SELECT admin_id,owner_id,true FROM t590r;
 INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) SELECT admin_id,region_a,'self' FROM t590r;
 INSERT INTO public.user_region_preferences(user_id,region_id,source)
-SELECT in_id,region_a,'manual' FROM t590r UNION ALL SELECT out_id,region_b,'manual' FROM t590r;
+SELECT in_id,region_a,'verified' FROM t590r UNION ALL SELECT out_id,region_b,'verified' FROM t590r;
 INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) SELECT admin_id,'PLATFORM_REVENUE',owner_id FROM t590r;
 GRANT SELECT ON t590r TO authenticated;
 SET LOCAL ROLE authenticated;

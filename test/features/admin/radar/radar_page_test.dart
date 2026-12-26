@@ -116,4 +116,62 @@ void main() {
     expect(find.byIcon(Icons.error_rounded), findsWidgets);
     await tester.pumpWidget(const SizedBox());
   });
+
+  // #1583: an owner-check failure must offer a retry that re-runs the
+  // owner check itself, and the app-bar refresh must do the same.
+  // On the pre-fix code there is no Retry button and refresh only
+  // invalidates the overview, so both tests fail there.
+  Widget appWithFlakyOwner(void Function() onAttempt) {
+    var attempts = 0;
+    return ProviderScope(
+      overrides: [
+        adminIsOwnerProvider.overrideWith((ref) async {
+          attempts++;
+          onAttempt();
+          if (attempts == 1) throw StateError('owner check failed');
+          return true;
+        }),
+        radarOverviewProvider.overrideWith(
+          (ref) async =>
+              const RadarOverview(overall: RadarLevel.green, signals: []),
+        ),
+      ],
+      child: MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: const RadarPage(),
+      ),
+    );
+  }
+
+  testWidgets('owner-check failure shows Retry and retry recovers', (
+    tester,
+  ) async {
+    var attempts = 0;
+    await tester.pumpWidget(appWithFlakyOwner(() => attempts++));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Retry'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    await tester.pump();
+    expect(attempts, 2);
+    expect(find.text('Retry'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('app-bar refresh re-runs a failed owner check', (tester) async {
+    var attempts = 0;
+    await tester.pumpWidget(appWithFlakyOwner(() => attempts++));
+    await tester.pump();
+    await tester.pump();
+    expect(attempts, 1);
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pump();
+    await tester.pump();
+    expect(attempts, 2);
+    expect(find.text('Retry'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

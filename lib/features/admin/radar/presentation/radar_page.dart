@@ -58,13 +58,22 @@ class _RadarPageState extends ConsumerState<RadarPage> {
           IconButton(
             tooltip: l10n.refresh,
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: () => ref.invalidate(radarOverviewProvider),
+            onPressed: () {
+              // Refresh must re-run the owner check too: when that check
+              // is the one that failed, invalidating only the overview
+              // leaves the failed state on screen (#1583).
+              ref.invalidate(adminIsOwnerProvider);
+              ref.invalidate(radarOverviewProvider);
+            },
           ),
         ],
       ),
       body: isOwner.when(
         loading: () => const Center(child: AppLoaderCircular()),
-        error: (e, _) => AdminErrorState(message: appErrorText(context, e)),
+        error: (e, _) => AdminErrorState(
+          message: appErrorText(context, e),
+          onRetry: () => ref.invalidate(adminIsOwnerProvider),
+        ),
         data: (owner) => owner
             ? _body(context, l10n)
             : AdminEmptyState(message: l10n.problemRadarOwnerOnly),

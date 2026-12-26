@@ -1,0 +1,270 @@
+# Run every rollback in the tree, once a night, and publish the list of ones that cannot run.
+#
+# Measured 2026-12-26 on master c869451e: 320 rollback files, 23 of them named in a test or tool, and the
+# DB job executes none of them - the chain applies supabase/migrations and nothing else. So 297 rollbacks
+# had never been run once. A rollback is what someone reaches for when production is broken; one that has
+# never run is a plan, not a tool.
+#
+# Both figures are re-derivable, and the command is the definition - the same two lines as
+# tool/sweep_rollbacks.sh, so the script and this file cannot disagree:
+#   ls supabase/rollback/*.sql | wc -l
+#   and, for each of those basenames, whether the name appears in any test/**, tool/**, scripts/**,
+#   supabase/tests/** or .github/workflows/* file. A figure without its command is a rumour.
+#
+# THIS JOB GATES NOTHING. It is not a required context, it does not run on pull requests, and it exits
+# green whenever the sweep itself ran, whatever the rollbacks did. A sweep that reddens forty rollbacks
+# on its first night must not be able to block tomorrow's queue: the list is the triage input, each
+# failing rollback becomes a ticket, and only once that list is empty or deliberately accounted for does
+# anything gate on it.
+#
+# THE DESCENT, AND WHY NOTHING IS PUT BACK IN IT. Rollbacks run newest first with no reapply between
+# them, so each file meets the database exactly as it stood right after its own migration ran. The
+# first version reapplied each migration immediately after rolling it back, which judged every file in
+# a state nobody is ever in: 1408's rollback drops a helper that 1415's forward migration calls from a
+# trigger, so the drop met a dependent the harness had just put back, and a correct rollback would have
+# been reported as broken.
+#
+# THEN ONE ASCENT: build the chain from empty into a fresh database and require it to succeed. That is
+# the property the next deploy depends on, and it is one operation rather than one per file.
+#
+# A CLEAN NIGHT MEANS ALL FOUR. Every rollback ran, no rollback was left with no forward migration in
+# the tree, the descent was not stopped part way, and the ascent passed. The first version published
+# a clean sweep from the ROLLBACKS line alone, so a night on which every reapply was refused still read
+# as clean.
+#
+# WHAT WENT WRONG FOUR TIMES, written down because it is the same thing each time: the reapply
+# machinery, the clean-on-rollbacks-only sentence, a publish that never ran when the sweep job failed,
+# and a range fallback that could call a rollback with no forward migration fine. Every one of them was
+# a report that could say something ran when it did not, or stay silent when it should have spoken.
+# When this job is changed, that is the question to ask of the change.
+#
+# WHAT THE PUBLISHING TOKEN CAN DO, said plainly: publishing is a separate job, and it is the only job
+# with issues: write. workflow_dispatch can run ANY branch's copy of this workflow with that token, so
+# it is not confined to master's script - the absence of a pull_request trigger keeps it off forks, and
+# nothing more than that.
+name: Rollback sweep
+
+on:
+  schedule:
+    # 02:20 UTC, off the hour so it does not compete with the jobs that fire at 02:00.
+    - cron: '20 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  # Nothing at workflow level. The sweep job reads the repository; the publish job is the only one
+  # that can write, and only issues.
+  contents: read
+
+concurrency:
+  group: rollback-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: Sweep every rollback
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      failed: ${{ steps.counts.outputs.failed }}
+      swept: ${{ steps.counts.outputs.swept }}
+      gaps: ${{ steps.counts.outputs.gaps }}
+      not_swept: ${{ steps.counts.outputs.not_swept }}
+      stopped: ${{ steps.counts.outputs.stopped }}
+      ascent: ${{ steps.counts.outputs.ascent }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The sweep runs this repository's own scripts and none of them pushes. The token does not
+          # belong in .git/config, where every one of them can read it.
+          persist-credentials: false
+
+      - uses: supabase/setup-cli@v1
+        with:
+          # Not pinned by SHA because no workflow in this repository pins this action; when they do,
+          # this one follows. The version of the CLI is pinned.
+          version: 3.2.0
+
+      - name: Install the SQL parser
+        # tool/apply_migration_chain.py refuses to run without pglast, and this job builds the same
+        # chain database the pgTAP job does. Same pin as everywhere else.
+        run: python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+
+      - name: Start local database and apply the chain
+        # The chain database is what a rollback is swept against: a disposable Postgres at the state
+        # every migration leaves behind, which is the state a rollback would meet in production.
+        run: tool/start_local_db.sh --debug
+
+      - name: Sweep every rollback
+        id: counts
+        env:
+          ROLLBACK_DB_URL: postgresql://postgres:postgres@localhost:54322/postgres
+          ASCENT_ADMIN_URL: postgresql://postgres:postgres@localhost:54322/postgres
+          ASCENT_URL: postgresql://postgres:postgres@localhost:54322/chain_ascent
+          # The ascent: the chain, from empty, once. A fresh database so it proves the chain builds
+          # from nothing rather than that it can be layered onto a descended one.
+          ASCENT_CMD: |
+            psql "$ASCENT_ADMIN_URL" -X -q -v ON_ERROR_STOP=1 -c 'DROP DATABASE IF EXISTS chain_ascent' -c 'CREATE DATABASE chain_ascent' && python3 tool/apply_migration_chain.py --target "$ASCENT_URL"
+        run: |
+          set -uo pipefail
+          tool/sweep_rollbacks.sh --report /tmp/rollback-sweep.tsv --ascend "$ASCENT_CMD" | tee /tmp/rollback-sweep.log
+          # Each number comes from its own line. The ROLLBACKS line is not the answer on its own: a
+          # night where every rollback ran and the chain no longer builds is not a clean night.
+          num() { sed -n "$1" /tmp/rollback-sweep.log | tail -1; }
+          swept=$(num 's/^ROLLBACKS: \([0-9]*\) file(s) swept,.*/\1/p')
+          failed=$(num 's/^ROLLBACKS: .*, \([0-9]*\) failed$/\1/p')
+          gaps=$(num 's/^GAPS: \([0-9]*\) rollback(s).*/\1/p')
+          not_swept=$(num 's/^NOT SWEPT: \([0-9]*\) of .*/\1/p')
+          stopped=0
+          grep -q '^SWEEP: stopped' /tmp/rollback-sweep.log && stopped=1
+          ascent=$(num 's/^ASCENT: \([a-z]*\).*/\1/p')
+          {
+            echo "failed=${failed:-0}"
+            echo "swept=${swept:-0}"
+            echo "gaps=${gaps:-0}"
+            echo "not_swept=${not_swept:-0}"
+            echo "stopped=$stopped"
+            echo "ascent=${ascent:-unknown}"
+          } >> "$GITHUB_OUTPUT"
+          # The fence is longer than any run of backticks in the log, because a filename or a message
+          # containing a fence would close the block and let the rest of the log render as prose. The
+          # character is built from an octal escape so this run block contains no backtick at all:
+          # a backtick in a run: block is command substitution.
+          bt=$(printf '\140')
+          runs=$(awk -v c="$bt" '{ n=0; for (i=1;i<=length($0);i++) { if (substr($0,i,1)==c) { n++; if (n>m) m=n } else n=0 } } END { print m+0 }' /tmp/rollback-sweep.log)
+          fence=$((runs+3))
+          bars=$(printf '%*s' "$fence" '' | tr ' ' "$bt")
+          {
+            echo "## Rollback sweep: ${failed:-0} rollback(s) failed, ascent ${ascent:-unknown}"
+            echo "$bars"
+            cat /tmp/rollback-sweep.log
+            echo "$bars"
+            echo
+            echo "A clean night means all four: every rollback ran, none was left without a forward"
+            echo "migration, the descent was not stopped part way, and the chain still builds from"
+            echo "empty. This is a report, not a gate."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the sweep
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rollback-sweep
+          path: |
+            /tmp/rollback-sweep.log
+            /tmp/rollback-sweep.tsv
+          if-no-files-found: warn
+          retention-days: 30
+
+  publish:
+    name: Publish the sweep result
+    needs: sweep
+    # if: always() because the default is success(): a night on which the SWEEP JOB itself failed -
+    # the database would not start, pglast would not install, checkout failed - would then publish
+    # nothing at all, and a night where the sweep did not run is the worst of the outcomes because it
+    # looks like a quiet night. With always(), empty outputs give ascent=unknown, the clean branch is
+    # false, and the issue is opened saying what is unknown.
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      # actions: read is what downloading this run's own artifact takes; issues: write is the only
+      # write in this workflow, and this is the only job that has it.
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rollback-sweep
+          path: /tmp
+        # A sweep job that failed before uploading has no artifact, and that must not turn this job
+        # into a second red X with no issue: it reports the absence instead.
+        continue-on-error: true
+
+      - name: Put the failures where a person will see them
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          FAILED: ${{ needs.sweep.outputs.failed }}
+          SWEPT: ${{ needs.sweep.outputs.swept }}
+          GAPS: ${{ needs.sweep.outputs.gaps }}
+          NOT_SWEPT: ${{ needs.sweep.outputs.not_swept }}
+          ASCENT: ${{ needs.sweep.outputs.ascent }}
+          SWEEP_JOB: ${{ needs.sweep.result }}
+        # A TSV artifact and a step summary are only seen by someone who already suspects there is
+        # something to see. So a night with anything wrong opens ONE issue and later nights update it;
+        # a nightly job that opens a fresh issue every night is a job everyone mutes by Thursday. A
+        # clean night closes it. Nothing wrong means nothing is opened.
+        run: |
+          set -euo pipefail
+          failed=${FAILED:-0}; swept=${SWEPT:-0}; gaps=${GAPS:-0}
+          not_swept=${NOT_SWEPT:-0}; ascent=${ASCENT:-unknown}; job=${SWEEP_JOB:-unknown}
+          # No log means the sweep job did not get far enough to write one. An empty file keeps the
+          # fence arithmetic below honest and the body says why it is empty.
+          [ -f /tmp/rollback-sweep.log ] || : > /tmp/rollback-sweep.log
+          if [ "$job" != "success" ]; then
+            echo "the sweep job did not succeed: $job" >&2
+          fi
+          open_issue=$(gh issue list --repo "$REPO" --state open --search 'in:title "rollback sweep:"' --json number --jq '.[0].number // empty')
+          if [ "$job" = success ] && [ "$failed" -eq 0 ] && [ "$gaps" -eq 0 ] && [ "$not_swept" -eq 0 ] && [ "$ascent" = ok ]; then
+            if [ -n "$open_issue" ]; then
+              gh issue close "$open_issue" --repo "$REPO" --comment "Clean sweep: all ${swept} rollback(s) ran, and the chain still builds from empty. Closing this."
+            fi
+            echo "clean sweep: 0 of ${swept} failed, 0 gaps, ascent ok"
+            exit 0
+          fi
+          # The title says which part went wrong: a failed rollback, a rollback with no forward
+          # migration, a descent that stopped early and a chain that no longer builds are four
+          # different jobs for four different people.
+          title="rollback sweep:"
+          [ "$job" = success ] || title="$title the sweep job did not succeed ($job),"
+          [ "$failed" -eq 0 ] || title="$title $failed rollback(s) failed,"
+          [ "$gaps" -eq 0 ] || title="$title $gaps with no forward migration,"
+          [ "$not_swept" -eq 0 ] || title="$title $not_swept not swept,"
+          [ "$ascent" = ok ] || title="$title ascent $ascent,"
+          title="${title%,}"
+          bt=$(printf '\140')
+          runs=$(awk -v c="$bt" '{ n=0; for (i=1;i<=length($0);i++) { if (substr($0,i,1)==c) { n++; if (n>m) m=n } else n=0 } } END { print m+0 }' /tmp/rollback-sweep.log)
+          fence=$((runs+3))
+          bars=$(printf '%*s' "$fence" '' | tr ' ' "$bt")
+          {
+            # No backticks in these echoes: in a run: block they are command substitution, and a
+            # backticked ${{ ... }} is a bad substitution at run time. Caught by running this step
+            # locally with a stub gh before it ever reached CI.
+            echo "Sweep of ${{ github.sha }} (run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}): **$failed of $swept rollback(s) failed, $gaps with no forward migration, $not_swept not swept, ascent $ascent.**"
+            echo
+            if [ "$job" != success ]; then
+              echo "**The sweep job itself did not succeed (result: $job).** Nothing below is a"
+              echo "measurement of the rollbacks: the job stopped before the sweep could finish, and"
+              echo "the log is whatever it had written at that point. This issue exists so that a night"
+              echo "like that does not read as a quiet one."
+              echo
+            fi
+            echo "$bars"
+            grep -E '^ROLLBACK [0-9]+ ' /tmp/rollback-sweep.log | grep -vE '^ROLLBACK [0-9]+ applied$' || true
+            echo "$bars"
+            echo
+            echo "Each line names the file's number and the first error it gave. This is a report, not a gate -"
+            echo "the rollbacks are swept nightly and nothing blocks a pull request on them."
+            echo
+            echo "**How to read a failure.** The descent runs newest first with nothing put back between"
+            echo "files, so each rollback meets the database exactly as it stood right after its own"
+            echo "migration ran. A rollback that fails here is failing in the state it was written for -"
+            echo "check the file and the objects it drops before assuming the chain is at fault."
+            echo
+            echo "**Why the descent stops.** A failed rollback ends the descent: past that point the next"
+            echo "file meets a database that is not the state its migration left, and every number after"
+            echo "it would be a measurement of the wrong thing."
+            echo
+            echo "**The ascent.** When the descent completes, the chain is rebuilt from empty into a fresh"
+            echo "database. A failed ascent means the migrations no longer build a database from scratch,"
+            echo "which blocks the next deploy and is not about rollbacks at all."
+          } > /tmp/issue-body.md
+          if [ -n "$open_issue" ]; then
+            gh issue comment "$open_issue" --repo "$REPO" --body-file /tmp/issue-body.md
+            echo "updated issue #$open_issue"
+          else
+            gh issue create --repo "$REPO" --title "$title" --body-file /tmp/issue-body.md
+            echo "opened the failure issue"
+          fi

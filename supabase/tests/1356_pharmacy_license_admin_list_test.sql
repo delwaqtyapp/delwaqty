@@ -72,6 +72,10 @@ BEGIN
   PERFORM set_config('role', 'authenticated', true);
   PERFORM public.grant_admin_permission(v_delegate, 'PHARMACY_LICENSE_APPROVE', NULL);
   PERFORM set_config('role', 'none', true);
+  -- 1427: the approved-pharmacy fixture row is a server write; with
+  -- the owner's claims still set the guard trigger would (rightly)
+  -- refuse planting a pharmacy with no approved proof yet.
+  PERFORM set_config('request.jwt.claims', '{}', true);
 
   INSERT INTO public.merchants(id, owner_user_id, name, type, status)
     VALUES (v_mer, v_shop, '1356 test shop', 'grocery', 'active'),

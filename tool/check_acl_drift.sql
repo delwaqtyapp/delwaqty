@@ -76,11 +76,18 @@ SELECT p.fn,
  WHERE pg_catalog.to_regprocedure(p.fn) IS NULL
     OR COALESCE(g.holds, false) <> p.should_execute
 )
--- THE POPULATION. Thirteen is the claim; count(*) is what this run compared. They differ only when
--- someone edits the list above, and that is the edit no other check in this repository can see: the
--- chain test asserts the same thirteen cells in supabase/tests/1422_acl_drift_880.sql and reads its
--- own copy of the list, so a short list here is silent everywhere else. Text on both arms so the
--- union types agree; the nightly job's message line stays fn|role|should|holds.
+-- THE POPULATION. Thirteen is the claim; count(*) is what this run compared. Text on both arms so
+-- the union types agree; the nightly job's message line stays fn|role|should|holds.
+--
+-- WHAT THIS PROTECTS AND WHAT IT DOES NOT. It catches a list that lost or gained a cell while the
+-- claim of 13 stood still: an accidental deletion, a bad merge, a resolution that dropped a line.
+-- It does NOT catch a coordinated edit. Delete a cell and change 13 to 12 in the same commit and
+-- the two agree, this query inspects twelve cells, and the job stays green - the number is a guard
+-- against the list and the claim disagreeing, not a guarantee that the list is right. Nothing here
+-- compares this list to the one supabase/tests/1422_acl_drift_880.sql asserts with
+-- has_function_privilege; they are two hand-maintained copies of one set, and a change to either
+-- has to change the other in the same commit. A shared source or a set-equality check between them
+-- is its own ticket.
 SELECT fn, role_name, should_hold_execute::text, holds_execute::text
   FROM drift
 UNION ALL

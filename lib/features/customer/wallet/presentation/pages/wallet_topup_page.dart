@@ -2,7 +2,6 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +17,7 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/utils/money_input.dart';
 import 'package:delwaqty/core/utils/money_parse.dart';
 
 class WalletTopUpPage extends ConsumerStatefulWidget {
@@ -29,6 +29,8 @@ class WalletTopUpPage extends ConsumerStatefulWidget {
 
 class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
   final _amountController = TextEditingController();
+  late final _amountFocusNode = FocusNode()..addListener(_onAmountFocusChange);
+  String? _amountError;
   final _referenceController = TextEditingController();
   XFile? _proof;
   Uint8List? _proofBytes;
@@ -40,9 +42,24 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
 
   @override
   void dispose() {
+    _amountFocusNode.removeListener(_onAmountFocusChange);
+    _amountFocusNode.dispose();
     _amountController.dispose();
     _referenceController.dispose();
     super.dispose();
+  }
+
+  /// On blur, flag a non-empty amount that cannot be sent under the
+  /// field itself; an empty field flags nothing yet (see
+  /// [moneyInputBlurProblem]).
+  void _onAmountFocusChange() {
+    if (_amountFocusNode.hasFocus || !mounted) return;
+    final problem = moneyInputBlurProblem(_amountController.text);
+    setState(() {
+      _amountError = problem == null
+          ? null
+          : moneyInputProblemText(AppLocalizations.of(context), problem);
+    });
   }
 
   Future<void> _pickProof() async {
@@ -99,14 +116,12 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
       return;
     }
 
-    // parseMoneyAmount refuses empty, non-numeric and non-finite
-    // spellings (NaN, Infinity), zero and negatives with null, so
-    // nothing invalid reaches the dialog or the RPC (#1342).
-    final amount = parseMoneyAmount(_amountController.text);
-    if (amount == null || !amount.isFinite || amount <= 0) {
-      AppSnackbar.info(context, message: l10n.enterValidAmount);
+    final problem = moneyInputProblem(_amountController.text);
+    if (problem != null) {
+      setState(() => _amountError = moneyInputProblemText(l10n, problem));
       return;
     }
+    final amount = parseMoneyAmount(_amountController.text)!;
 
     final amountStr = formatGroupedMoney(amount);
     final confirmed = await showDialog<bool>(
@@ -196,6 +211,7 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
                 onSelected: (_) {
                   setState(() {
                     _amountController.text = amount.toStringAsFixed(0);
+                    _amountError = null;
                     _pendingIdempotencyKey = null;
                   });
                 },
@@ -205,10 +221,15 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
           const SizedBox(height: 16),
           TextField(
             controller: _amountController,
-            keyboardType: TextInputType.number,
-            onChanged: (_) => setState(() => _pendingIdempotencyKey = null),
+            focusNode: _amountFocusNode,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {
+              _pendingIdempotencyKey = null;
+              _amountError = null;
+            }),
             decoration: InputDecoration(
               labelText: l10n.selectAmount,
+              errorText: _amountError,
               prefixText: '${l10n.currencySymbol} ',
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),

@@ -1426,6 +1426,7 @@
   "callDeclinedLabel": "Chiamata declinata",
   "callEndedLabel": "Chiamata terminata",
   "deleteChat": "Cancellare la chat",
+  "deleteChatRefused": "Questa conversazione non può essere eliminata: le chat degli ordini restano 30 giorni dopo la chiusura e l'eliminazione è riservata al titolare o a un admin nel proprio ambito. Usa la chiusura.",
   "deleteChatConfirmTitle": "Eliminare la chat?",
   "deleteChatConfirm": "Questa chat e tutti i suoi messaggi verranno eliminati in modo permanente.",
   "someoneIsTyping": "Sto scrivendo...",

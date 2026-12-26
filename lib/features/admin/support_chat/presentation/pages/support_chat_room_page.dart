@@ -1723,6 +1723,18 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       ),
     );
     if (confirmed != true) return;
+    // An order chat is never deleted: 621 keeps it for the retention window,
+    // and a region-scoped admin is refused outright. Say which one it is
+    // instead of the generic error the owner reported (2026-12-26).
+    final room = ref.read(chatRoomProvider(widget.roomId)).value;
+    if (room?.roomType == 'order') {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(content: Text(l10n.deleteChatRefused)),
+        );
+      }
+      return;
+    }
     final repo = ref.read(chatRepositoryProvider);
     try {
       await repo.deleteChatRoom(widget.roomId);
@@ -1732,8 +1744,14 @@ class _SupportChatRoomPageState extends ConsumerState<SupportChatRoomPage> {
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
+        final refused = e is PostgrestException &&
+            e.message.toLowerCase().contains('forbidden');
         ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(content: Text(appErrorText(context, e))),
+          SnackBar(
+            content: Text(
+              refused ? l10n.deleteChatRefused : appErrorText(context, e),
+            ),
+          ),
         );
       }
     }

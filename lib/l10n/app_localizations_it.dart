@@ -4382,6 +4382,8 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get deleteChat => 'Cancellare la chat';
+  @override
+  String get deleteChatRefused => "Questa conversazione non può essere eliminata: le chat degli ordini restano 30 giorni dopo la chiusura e l'eliminazione è riservata al titolare o a un admin nel proprio ambito. Usa la chiusura.";
 
   @override
   String get deleteChatConfirmTitle => 'Eliminare la chat?';

@@ -1,5 +1,9 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
+Version v262. Cut 2026-12-26 06:58 EET by Zizo lane. Supersedes v259 on master; **v259 is not to be shipped**. v262 adds four rows to section 2, 1426, 1427, 1428 and 1429. The first three rows are repeated from the cuts that carry them (the debt-lock re-cut of #2105 for 1426, the pharmacy gate's v260 for 1427, and the carried-shortfall message's v261 for 1428) because the checker reads every pushed ref and a ledger without them is red against branches that already exist; 1429's row rides in the same PR that carries its migration. Whichever PR merges second rebases and drops the duplicate rows and version block.
+**The split is 121 numbers on master and 202 only on refs**, where the only change since v259 is the section 2 rows this cut adds: each migration file rides on its own branch and its ledger row rides in the same PR, so the number and the row land together. 1423 and 1424 are untouched, already recorded.
+Nothing else in this cut moves, and no figure below is restated here: the sections carry their own numbers and the checker derives them.
+
 Version v259. Cut 2026-12-26 04:15 EET by Zizo lane. Supersedes v258; **v258 is not to be shipped**. v259 adds one row to section 2, 1425, in the same PR that carries its migration (#2219), and moves every figure that counts that section with it - nothing else changed.
 **The split is 121 numbers on master and 198 only on refs**, where the only change since v258 is 1425's row: the migration file rides on `muse/topup-rounding-reject` and its ledger row now rides in the same PR, so the number and the row land together. 1423 and 1424 are untouched, already recorded.
 Nothing else in this cut moves, and no figure below is restated here: the sections carry their own numbers and the checker derives them.
@@ -214,16 +218,16 @@ measured at a named head rather than inherited, and the commands above are what 
 The production half - the high-water of 1406 over 721 rows - is a read, not a derivation, and it is dated where
 it is quoted: the 2026-12-22 09:53 EET session, read-only on `bttnlkmwhorjamzemwda`.
 
-The consequence belongs on this line rather than in a footnote. **191 of the 198 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **191 of the 202 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1406**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1406 or it
-never runs there. 1416, 1417, 1418, 1420, 1423, 1424 and 1425 sit above the mark today as claims, and 1409 is claimed by nobody.
+never runs there. 1416, 1417, 1418, 1420, 1423, 1424, 1425, 1426, 1427, 1428 and 1429 sit above the mark today as claims, and 1409 is claimed by nobody.
 
 ## Parity, second half
 
-**198** numbers at or above 1002 exist only on pushed refs and never on master. **7** of them are above
-production's high-water of 1406 - 1416, 1417, 1418, 1420, 1423, 1424 and 1425 - and the remaining **191** are at or below it, which is the consequence
+**202** numbers at or above 1002 exist only on pushed refs and never on master. **11** of them are above
+production's high-water of 1406 - 1416, 1417, 1418, 1420, 1423, 1424, 1425, 1426, 1427, 1428 and 1429 - and the remaining **191** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
@@ -361,7 +365,7 @@ them.
 | 1415 | 1415_merchants_fulfillment_change_cannot_strand.sql | LANDED |
 | 1422 | 1422_is_admin_execute_revoked_again.sql | LANDED |
 
-## 2. CLAIMED on pushed refs, not on master (198 numbers)
+## 2. CLAIMED on pushed refs, not on master (202 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
 master's tree: `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
@@ -571,6 +575,10 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1420 | 1420_merchants_table_read_closed_and_three_helper_revokes.sql | db/1420-merchants-read-closed | claim stands |
 | 1424 | 1424_authority_reads_verified_region.sql | db/1424-authority-reads-verified-region<br>db/1424-authority-reads-verified-region-v2 | claim stands - one number, one file: -v2 is the re-cut of the first pass, whose PR (#2201) is closed, and both are held for v4. Nothing merged. |
 | 1425 | 1425_topup_request_rejects_unrounded_amount.sql | muse/topup-rounding-reject | claim stands |
+| 1426 | 1426_orders_debt_block_takes_the_users_row.sql | muse/recut-2105-debt-lock-1426 | claim stands |
+| 1427 | 1427_pharmacy_shop_type_server_gate.sql | muse/1427-pharmacy-shop-type-server-gate | claim stands |
+| 1428 | 1428_carried_shortfall_message_ar.sql | muse/1428-carried-shortfall-message-ar | claim stands |
+| 1429 | 1429_settlement_topup_doors_reject_unrounded_amount.sql | muse/settlement-topup-doors-reject | claim stands |
 
 ## 3. ALLOCATED, no file on any ref (1)
 
@@ -881,7 +889,7 @@ not carried from the cut that first printed it.
 **Total: 191 distinct numbers across 32 lane families - 205 lane-number pairs**, because a number claimed by more
 than one family is counted once under each - every one of them at or below 1406. **A further 13 numbers are
 claimed only on `pr/` refs** (1193, 1194, 1195, 1196, 1197, 1198, 1199, 1200, 1201, 1202, 1203, 1204, 1205): they are real claims and they are in the total, but no lane is behind them, so
-they appear here rather than in a family. The claims above the mark are 1423, 1424 and 1425, and 1416, 1417, 1418 and 1420 in their families. v239 printed a distinct total and left
+they appear here rather than in a family. The claims above the mark are 1423, 1424, 1425, 1426, 1427, 1428 and 1429, and 1416, 1417, 1418 and 1420 in their families. v239 printed a distinct total and left
 the family column to be added up; they are two different questions and both are printed here. This table said 180
 across 32 families and 206 pairs for several cuts after section 2 had moved past it, and named 1410 as the only
 claim above the mark when there were two - the checker found all three on its first run, which is the argument for

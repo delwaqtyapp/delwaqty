@@ -1426,6 +1426,7 @@
   "callDeclinedLabel": "Rozmowa odrzucona",
   "callEndedLabel": "Rozmowa zakończona",
   "deleteChat": "Usuń czat",
+  "deleteChatRefused": "Tej rozmowy nie można usunąć: czaty zamówień są przechowywane 30 dni po zamknięciu, a usuwanie jest zarezerwowane dla właściciela lub administratora w jego obszarze. Użyj zamknięcia.",
   "deleteChatConfirmTitle": "Usunąć czat?",
   "deleteChatConfirm": "Ten czat i wszystkie jego wiadomości zostaną trwale usunięte.",
   "someoneIsTyping": "Pisanie...",

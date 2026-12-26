@@ -388,6 +388,7 @@
   "noResults": "Результаты не найдены",
   "errorLoading": "Что-то пошло не так. Пожалуйста, попробуйте еще раз.",
   "nearbyEmptyHint": "Торговцев поблизости не нашлось. Попробуйте расширить свой поиск.",
+  "nearbyServiceEmptyHint": "Рядом нет исполнителей услуг. Попробуйте расширить поиск.",
   "homeDistanceKm": "{km} км.",
   "@homeDistanceKm": {
     "placeholders": {
@@ -703,6 +704,11 @@
   "bankTransfer": "Банковский перевод",
   "confirmTopUp": "Подтвердить Top Up",
   "loginToViewWallet": "Пожалуйста, войдите, чтобы просмотреть ваш кошелек",
+  "loginToViewFavorites": "Войдите, чтобы увидеть избранное",
+  "loginToViewReservations": "Войдите, чтобы увидеть ваши бронирования",
+  "loginToViewServiceBookings": "Войдите, чтобы увидеть ваши записи на услуги",
+  "loginToViewOrders": "Войдите, чтобы увидеть ваши заказы",
+  "loginToViewAddresses": "Войдите, чтобы увидеть ваши сохранённые адреса",
   "driverDashboard": "Панель курьера",
   "deliveryAccess": "Ваш доступ",
   "deliveryAccessSubtitle": "Оперативный профиль доставки",

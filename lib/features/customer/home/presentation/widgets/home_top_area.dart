@@ -1284,7 +1284,6 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
         blurAmount: 40,
         // No card shadow here, by design: this panel's depth is the backdrop
         // blur plus a surface lighter than what is behind it, never a halo.
-        boxShadow: AppElevation.shadowNone,
         // Dark panel: deep purple at 0.85, not white. Raising the white
         // tint would lighten the panel (simulated #C4B5FD 1.09-1.44:1);
         // the dark tint at 0.85 simulates worst #C4B5FD 4.64:1 (EN) /

@@ -57,8 +57,10 @@ class ProviderServicesPage extends ConsumerWidget {
               child: PremiumEmptyState(
                 art: GenieKind.adminSettings,
                 icon: Icons.handyman_outlined,
-                title: t(ProviderLabel.myServicesTitle),
+                title: t(ProviderLabel.tabServices),
                 message: t(ProviderLabel.emptyServices),
+                actionLabel: l10n.refresh,
+                onAction: () => ref.invalidate(providerServiceInfoProvider),
               ),
             );
           }

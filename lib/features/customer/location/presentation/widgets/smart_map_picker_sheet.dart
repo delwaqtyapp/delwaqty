@@ -747,12 +747,9 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                             decoration: BoxDecoration(
                               color: cs.surface.withValues(alpha: 0.92),
                               borderRadius: BorderRadius.circular(20),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x22000000),
-                                  blurRadius: 8,
-                                ),
-                              ],
+                              border: Border.all(
+                                color: cs.outlineVariant.withValues(alpha: 0.5),
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,

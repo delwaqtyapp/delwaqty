@@ -182,7 +182,7 @@ class _HomeServicesPageState extends ConsumerState<HomeServicesPage> {
         art: GenieKind.trackSearching,
         icon: Icons.home_repair_service_outlined,
         title: l10n.noResults,
-        message: l10n.nearbyEmptyHint,
+        message: l10n.nearbyServiceEmptyHint,
       );
     }
 
@@ -241,7 +241,7 @@ class _HomeServicesPageState extends ConsumerState<HomeServicesPage> {
         art: GenieKind.trackSearching,
         icon: Icons.home_repair_service_outlined,
         title: l10n.noResults,
-        message: l10n.nearbyEmptyHint,
+        message: l10n.nearbyServiceEmptyHint,
       );
     }
     final textScale = MediaQuery.textScalerOf(context)

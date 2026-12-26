@@ -430,6 +430,6 @@ to know a later file exists.
   inside it). 1408 guards the two RPCs and keeps that trap deliberately, at `1408:49-52`. The
   third door is closed by `1415_merchants_fulfillment_change_cannot_strand.sql`, which puts
   the check in a `BEFORE UPDATE OF fulfillment_type` trigger on `public.merchants` with no
-  role test at all, so every path passes through it. That file is not on master yet: it is
-  carried by PR #2082, and this line is here so that the day it lands the reader of 1408 can
-  find it, and so that the reader of 1408 today knows the enumeration is short by one.
+  role test at all, so every path passes through it. That file landed on master on 2026-12-23, in
+  the merge of PR #2082 (`702d033c4`), and this line is here so that a reader of 1408 knows the
+  enumeration is short by one and where the third door is closed.

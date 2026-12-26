@@ -207,9 +207,6 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
           : Colors.white.withValues(alpha: 0.9),
       width: selected ? 2 : 1,
     ),
-    boxShadow: const [
-      BoxShadow(color: Color(0x1F5B3DF0), blurRadius: 18, offset: Offset(0, 6)),
-    ],
   );
 
   Widget _pending(AppLocalizations l, WorkRequest req) {

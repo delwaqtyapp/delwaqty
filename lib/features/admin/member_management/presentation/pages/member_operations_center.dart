@@ -728,13 +728,6 @@ class _MemberTileWidget extends StatelessWidget {
               : cs.outlineVariant.withValues(alpha: 0.22),
           width: isSelected ? 1.6 : 1,
         ),
-        boxShadow: const [
-          BoxShadow(
-            color: AppColors.shadowBrand,
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
       ),
       child: Material(
         color: Colors.transparent,

@@ -101,6 +101,57 @@ def tree_facts(root, ref):
     }
 
 
+def section1_files(rows1, row_lines, facts):
+    """Findings for the FILE each section 1 row names.
+
+    Section 1's column header is `| # | file on origin/master | state |`, so every row asserts two things:
+    this number is on master, and this is the file carrying it there. Only the first was checked - a row
+    could name a file that exists nowhere and stay green. Measured 2026-12-25: renaming a row's file to
+    `1999_nonexistent_file.sql` exited 0, before and after the ref-visibility change.
+
+    A row whose NUMBER is not on master is left to the existing check that already reports it; two
+    findings for one defect is how a reader learns to skip both.
+
+    WHY THIS IS NOT ROW_FILE_NOWHERE. That rule asks whether any readable ref carries the file. This one
+    asks whether master does, because the column it reads is headed "file on origin/master", and a LANDED
+    row naming a file that exists only on a branch says the wrong thing about where the file is. The live
+    shape of the difference: 1424_authority_reads_verified_region.sql is on #2207's branch and not on
+    master, so a section 1 row naming it must be a finding here and no finding there.
+    """
+    findings = []
+    basenames = facts.get('basenames') or set()
+    by_number = {}
+    for b in basenames:
+        m = re.match(r'^(\d+)', b)
+        if m:
+            by_number.setdefault(m.group(1), b)
+    for n in rows1:
+        try:
+            nn = int(re.match(r'\d+', str(n)).group(0))
+        except AttributeError:
+            continue
+        if nn not in (facts.get('numbers') or set()):
+            continue
+        cells = row_cells(row_lines.get(n, ''))
+        if len(cells) < 3:
+            continue
+        claimed = cells[1].strip()
+        if not claimed:
+            continue
+        base = os.path.basename(claimed)
+        m = re.match(r'^(\d+)', base)
+        if m and m.group(1) != str(nn):
+            findings.append('SECTION1_FILE_NUMBER: the row for %s names %s, whose number is %s'
+                            % (n, base, m.group(1)))
+            continue
+        if base not in basenames:
+            carried = by_number.get(str(nn))
+            findings.append('SECTION1_FILE: the row for %s is a LANDED row and the file it names, %s, is '
+                            'not on master; master carries %s for that number'
+                            % (n, base, carried if carried else 'no file'))
+    return findings
+
+
 def section_rows(text, start, end):
     rows, inside = [], False
     for line in text.splitlines():
@@ -249,6 +300,89 @@ def split_multi(cell):
     return [x.strip() for x in re.split(r'<br\s*/?>', cell) if x.strip()]
 
 
+def unseen_refs(cell_text, visible, prose=False):
+    """The refs a row names that this tree does not carry.
+
+    A ref column is a list of names - pr/1423, lane/x, master - and `visible` is what the checkout
+    actually has. A name that is not in it was not looked at, which is a fact about the checkout and not
+    about the ledger. On 2026-12-25 a CI checkout carrying 16 refs reported 177 section 2 rows as
+    SECTION2_UNBACKED and 13 recorded collisions as RECORDED_NOT_PRESENT; the same tree in a full clone
+    showed every one of them. The distinction existed here already and was applied only when a row
+    literally named a pr/ ref, so a branch-named row fell through to "the ledger invented this".
+    """
+    # A ref CELL is a list of names separated by commas or <br>. PROSE - a section 5 record, or a bold
+    # section 5 entry - is a sentence, and splitting a sentence on commas yields prose fragments, every one
+    # of which is "not in this tree" and would make the row unverifiable no matter what it named. That is a
+    # false negative that hides findings, which is why prose is read for backticked refs only.
+    named = [] if prose else [x.strip() for x in re.split(r'<br\s*/?>|,', cell_text or '') if x.strip()]
+    # A section 2 row names its refs in a cell; a section 5 record names them in backticks inside prose.
+    # Both are refs, and a ref this tree does not carry was not looked at either way: three collisions
+    # (1286, 1314, 1354) stayed reported as absent until the RECORD was read for refs too, because their
+    # rows are LANDED rows with no ref column and the ref lives only in the record.
+    for tok in re.findall(r'`([^`]+)`', cell_text or ''):
+        tok = tok.strip()
+        if not tok or tok.endswith('.sql') or ' ' in tok:
+            continue
+        if '/' in tok or re.match(r'^pr/\d+$', tok):
+            named.append(tok)
+    return [r for r in named if r not in visible]
+
+
+def section5_unbacked(sec5, found, visible):
+    """(findings, unverifiable) for the numbers section 5 names in bold.
+
+    A bold entry claims a ref collides at that number. An entry whose own text names a ref this tree
+    does not carry was not looked at: 1347 was reported as "a row about nothing" for that reason
+    alone, on a checkout that carried 16 refs.
+    """
+    findings, unverifiable = [], []
+    # The entry's own text is read for refs the same way a record is: an entry whose ref this tree does
+    # not carry was not looked at, and 1347 was reported as a row about nothing for exactly that reason.
+    sec5_entries, cur = {}, None
+    for ln in sec5.splitlines():
+        m5 = re.match(r'^\*\*(\d+)\*\* - ', ln)
+        if m5:
+            cur = m5.group(1)
+            sec5_entries[cur] = ln
+        elif cur is not None:
+            if ln.strip() == '':
+                cur = None
+            else:
+                sec5_entries[cur] = sec5_entries[cur] + ' ' + ln
+    for n in sorted(sec5_entries, key=int):
+        if n in found:
+            continue
+        unseen5 = unseen_refs(sec5_entries[n], visible, prose=True)
+        if unseen5:
+            unverifiable.append('SECTION5_UNVERIFIABLE: section 5 names %s in bold, and the ref it names (%s) '
+                                'could not be fetched in this run - the entry was not checked, and it is not '
+                                'reported as absent' % (n, ', '.join(sorted(set(unseen5)))))
+        else:
+            findings.append('SECTION5_UNBACKED: section 5 names %s in bold and no fetchable ref collides there'
+                            % n)
+    return findings, unverifiable
+
+
+def collision_absence(absent, refs_by_number, unreachable, visible, records=None):
+    """(findings, unverifiable) for a recorded collision that no visible ref shows."""
+    findings, unverifiable = [], []
+    records = records or {}
+    for n in absent:
+        cell = refs_by_number.get(n, '')
+        record = records.get(n, '')
+        needed = [r for r in re.findall(r'pr/\d+', cell + ' ' + record) if r in unreachable]
+        unseen = unseen_refs(cell, visible) + unseen_refs(record, visible, prose=True)
+        if needed or unseen:
+            unverifiable.append('COLLISION_UNVERIFIABLE: the ledger records a collision at %s and the ref '
+                                'it names (%s) could not be fetched in this run - the collision was not '
+                                'looked for, and its absence is not reported'
+                                % (n, ', '.join(sorted(set(needed or unseen)))))
+        else:
+            findings.append('RECORDED_NOT_PRESENT: the ledger records a collision at %s and no ref shows '
+                            'one now' % n)
+    return findings, unverifiable
+
+
 def section2_row_checks(n, line, claims, fetched, recorded, record_lines):
     """(findings, unverifiable) for one section 2 row, beyond the number itself.
 
@@ -299,8 +433,13 @@ def section2_row_checks(n, line, claims, fetched, recorded, record_lines):
 
 
 def section2_findings(rows2, row_lines, facts, ref_numbers, claims=None, fetched=None,
-                      recorded=None, record_lines=None, unreachable=None):
+                      recorded=None, record_lines=None, unreachable=None, foreign=None, notes=None):
     """(findings, retired, unverifiable) for section 2 against every ref and against the tree.
+
+    `foreign` is the numbers carried only by branches that are neither the tree nor the branch under test,
+    and `notes` is a list the caller passes in: a gap in one of those is appended there instead of to
+    `findings`, so it is reported on the run and does not fail it. The branch that owns a gap still fails
+    on itself, because its number is not in `foreign`.
 
     Lifted out of main() because the retired-row rule lived there and no self-test case could reach it:
     a rule nothing exercises is a rule that gets edited blind, and this one had already been widened once
@@ -352,10 +491,13 @@ def section2_findings(rows2, row_lines, facts, ref_numbers, claims=None, fetched
                 # reported with different words, because "the ledger invented this row" and "this run
                 # could not look" are different claims.
                 needed = [r for r in re.findall(r'pr/\d+', line) if r in unreachable]
-                if needed:
+                cells_unseen = row_cells(line)
+                unseen = unseen_refs(cells_unseen[2] if len(cells_unseen) >= 4 else '', fetched)
+                if needed or unseen:
                     unverifiable.append('SECTION2_UNVERIFIABLE: section 2 lists %s, and the ref it names (%s) '
                                         'could not be fetched in this run - this row was not checked, and it '
-                                        'is not reported as absent' % (n, ', '.join(sorted(set(needed)))))
+                                        'is not reported as absent'
+                                        % (n, ', '.join(sorted(set(needed or unseen)))))
                 else:
                     findings.append('SECTION2_UNBACKED: section 2 lists %s, and no fetchable ref carries a file '
                                     'at that number' % n)
@@ -365,8 +507,18 @@ def section2_findings(rows2, row_lines, facts, ref_numbers, claims=None, fetched
                                                               record_lines)
         findings.extend(row_findings)
         unverifiable.extend(row_unverifiable)
+    foreign = foreign or {}
     for n in sorted(set(ref_numbers) - set(rows2), key=lambda x: int(re.match(r'\d+', x).group(0))):
         f, r = ref_numbers[n]
+        if notes is not None and n in foreign:
+            # NOT THIS BRANCH'S GAP. The number is on a pushed branch, section 2 has no row for it, and the
+            # branch that carries it is not the one under test - so the sentence is true, the run under
+            # test is not the place to fail it, and the branch it names is where it belongs.
+            ff, fr = foreign[n]
+            notes.append('SECTION2_MISSING_ELSEWHERE: %s carries %s at %s and section 2 has no row for it - '
+                         'that is the gap of the branch named here, not of the branch under test'
+                         % (fr, ff, n))
+            continue
         findings.append('SECTION2_MISSING: %s carries %s at %s and section 2 has no row for it'
                         % (r, f, n))
     return findings, retired, unverifiable
@@ -425,6 +577,8 @@ def compare(text, stated, facts):
     missing = sorted({int(n) for n in rows1} - facts['numbers'])
     if missing:
         findings.append('section 1 lists %s, which is not in the tree at all' % missing)
+    # ...and the file each row names, not only the number it spends.
+    findings.extend(section1_files(rows1, dict(section_row_lines(text, r'^## 1\.', r'^## ')), facts))
     check('version block: numbers on master', stated['block_master'], len(facts['numbers_above_floor']),
           "the tree's distinct numbers at or above 1002")
     check('version block: numbers only on refs', stated['block_refs'], len(rows2), 'rows in section 2')
@@ -520,6 +674,50 @@ def fetch_pr_ref(root, num, local):
             return git(root, '-c', 'http.https://github.com/.extraheader=AUTHORIZATION: basic %s' % header,
                        'fetch', '--no-tags', '--depth=1', 'origin', spec, env=env)
     return git(root, 'fetch', '--no-tags', '--depth=1', 'origin', spec, env=env)
+
+
+def foreign_claims(claims, refs, tree_ref, head_ref):
+    """{number: (file, ref)} for numbers carried only by branches that are neither the tree nor the one under test.
+
+    WHOSE GAP IS IT. A number a pushed branch carries and section 2 does not is a gap in that branch's pull
+    request, not in the one this run is testing - but the finding used to be raised against whichever run
+    happened to be executing, so a branch that pushed a migration a few minutes before its ledger row
+    reddened every other pull request for as long as the gap lasted. Twice in one night, 1425 and 1430, and
+    in both cases the pull request that went red was one that had nothing to do with it.
+
+    The attribution is the fix, not the detection, and it is only made when there is a branch to attribute
+    to. With no head ref - a push to master, or a local run - this returns nothing, so every number stays in
+    scope and a gap is failed rather than noted: a run that cannot say whose gap it is must not quietly
+    stop failing it. The same holds when the head ref names a branch this checkout does not carry. Both
+    cases are covered in self_test, because the first version of this function got the empty case wrong in
+    exactly that direction and nothing exercised it.
+    """
+    def short_of(r):
+        # The tree ref arrives as `origin/master` and the refs arrive as full refnames, so both forms have to
+        # land on the same short name - otherwise the tree is never in scope and every number the tree itself
+        # carries reads as another branch's. Caught by the 1700 case below, which is why that case exists.
+        r = r.replace('refs/remotes/origin/', '').replace('refs/heads/', '')
+        return r[len('origin/'):] if r.startswith('origin/') else r
+    head_ref = (head_ref or '').strip()
+    head_short = None
+    if head_ref:
+        for r in refs:
+            if short_of(r) == head_ref:
+                head_short = short_of(r)
+                break
+    if head_short is None:
+        return {}
+    tree_short = short_of(tree_ref)
+    foreign = {}
+    for n, files in claims.items():
+        if int(re.match(r'\d+', n).group(0)) < FLOOR:
+            continue
+        carriers = {s for rs in files.values() for s in rs}
+        if tree_short in carriers or head_short in carriers:
+            continue
+        if carriers:
+            foreign[n] = (sorted(files)[0], sorted(carriers)[0])
+    return foreign
 
 
 def collisions(root, ref, ledger_text):
@@ -623,7 +821,8 @@ def collisions(root, ref, ledger_text):
             continue
         for f, rs in files.items():
             ref_numbers.setdefault(n, (f, rs[0]))
-    return {'refs': len(refs), 'unreachable': unreachable,
+    foreign_numbers = foreign_claims(claims, refs, ref, os.environ.get('GITHUB_HEAD_REF'))
+    return {'refs': len(refs), 'unreachable': unreachable, 'foreign_numbers': foreign_numbers,
             'origin_count': origin_count, 'head_count': head_count,
             'pr_named': len(pr_named), 'pr_fetched': pr_fetched,
             'reclaimed': reclaimed, 'unmerged': unmerged, 'below': below,
@@ -814,7 +1013,9 @@ def self_test():
     facts = {'files': 10, 'numbers_above_floor': [1002, 1003, 1004], 'above_high_water': [1407],
              'at_or_below_files': 8, 'at_or_below_distinct': 8, 'below_no_baseline_files': 7,
              'below_no_baseline_distinct': 7, 'scan_population_files': 7, 'high_water': 1406,
-             'basenames': set(), 'numbers': {1002, 1003, 1004, 1407}}
+             # The fixture's own tree carries the files its section 1 rows name: the rows assert a file
+             # as well as a number, so a fixture with no files would be a ledger that does not agree.
+             'basenames': {'a.sql', 'b.sql', 'c.sql'}, 'numbers': {1002, 1003, 1004, 1407}}
 
     good = """# T
 Version v250. Cut 2026-12-22 13:45 EET by the keeper. Supersedes v249.
@@ -973,6 +1174,89 @@ name in 5b (1600), and **0** in 5c (none).
         failures.append('a row whose only named refs this tree does not fetch should be unverifiable and '
                         'not a finding, got %s / %s' % (got, unv))
 
+    # THE NUMBER IS ON NO VISIBLE REF, and the row names a ref this checkout does not carry. That is the
+    # shape of every section 2 row in a tree with no branch refs: measured 2026-12-25 at #2198, a CI
+    # checkout carrying 16 refs reported 177 rows as UNBACKED and the same tree in a full clone showed
+    # every one. Unverifiable, never absent - and the control beside it keeps the finding for a row that
+    # names a ref this tree can see.
+    s2_line_absent_ref = {'1300': '| 1300 | 1300_wanted.sql | lane/not-in-this-tree | claim stands |'}
+    got, retired, unv = section2_findings(['1300'], s2_line_absent_ref, s2_facts, {},
+                                          claims=s2_claims, fetched={'lane/x'}, recorded=set())
+    if got or not any('SECTION2_UNVERIFIABLE' in u for u in unv):
+        failures.append('a row whose number is on no visible ref and whose ref this tree does not carry '
+                        'should be unverifiable and not a finding, got %s / %s' % (got, unv))
+
+    s2_line_absent_visible = {'1300': '| 1300 | 1300_wanted.sql | lane/x | claim stands |'}
+    got, retired, unv = section2_findings(['1300'], s2_line_absent_visible, s2_facts, {},
+                                          claims=s2_claims, fetched={'lane/x'}, recorded=set())
+    if not any('SECTION2_UNBACKED' in f for f in got):
+        failures.append('a row whose number is on no visible ref and whose ref this tree carries should '
+                        'still be a finding, got %s' % (got,))
+
+    # WHOSE GAP IS IT. A number only another branch carries is a note, and the control beside it keeps the
+    # finding for the same number with no attribution - without that control the new path could excuse a gap
+    # the branch under test really has, which is the whole thing the check exists to catch.
+    s2_foreign_claims = {'1500': {'1500_elsewhere.sql': ['muse/somewhere-else']}}
+    s2_foreign_backed = {'1500': ('1500_elsewhere.sql', 'muse/somewhere-else')}
+    s2_foreign = {'1500': ('1500_elsewhere.sql', 'muse/somewhere-else')}
+    notes = []
+    got, retired, unv = section2_findings([], {}, s2_facts, s2_foreign_backed, claims=s2_foreign_claims,
+                                          fetched={'muse/somewhere-else'}, recorded=set(),
+                                          foreign=s2_foreign, notes=notes)
+    if got or not any('SECTION2_MISSING_ELSEWHERE' in n for n in notes):
+        failures.append('a missing row for a number only another branch carries should be a note and not a '
+                        'finding, got %s / %s' % (got, notes))
+    notes = []
+    got, retired, unv = section2_findings([], {}, s2_facts, s2_foreign_backed, claims=s2_foreign_claims,
+                                          fetched={'muse/somewhere-else'}, recorded=set(), notes=notes)
+    if not any('SECTION2_MISSING' in f for f in got) or notes:
+        failures.append('the same missing row with no attribution should still be a finding and not a note, '
+                        'got %s / %s' % (got, notes))
+
+    # WHOSE GAP IS IT, at the level that decides it. The first version of this returned every branch-only
+    # number as foreign even when there was no head ref, so a push run would have stopped failing a gap it
+    # had always failed - the sentence said one thing and the code did the other, and no case exercised the
+    # empty one. These four pin the direction: attributable -> note, and no attribution -> fail.
+    fc_refs = ['refs/remotes/origin/master', 'refs/remotes/origin/muse/somewhere-else',
+               'refs/remotes/origin/fix/mine']
+    fc_claims = {'1500': {'1500_elsewhere.sql': ['muse/somewhere-else']},
+                 '1600': {'1600_mine.sql': ['fix/mine']},
+                 '1700': {'1700_master.sql': ['master']}}
+    got = foreign_claims(fc_claims, fc_refs, 'origin/master', 'fix/mine')
+    if sorted(got) != ['1500']:
+        failures.append('a number only another branch carries should be foreign when a head ref names a '
+                        'different branch, got %s' % (got,))
+    got = foreign_claims(fc_claims, fc_refs, 'origin/master', '')
+    if got:
+        failures.append('with no head ref nothing is foreign - the run must still fail the gap, got %s' % (got,))
+    got = foreign_claims(fc_claims, fc_refs, 'origin/master', None)
+    if got:
+        failures.append('with no head ref at all nothing is foreign, got %s' % (got,))
+    got = foreign_claims(fc_claims, fc_refs, 'origin/master', 'fix/not-in-this-checkout')
+    if got:
+        failures.append('a head ref this checkout does not carry is not an attribution, so nothing is '
+                        'foreign, got %s' % (got,))
+
+    # THE SAME RULE FOR A RECORDED COLLISION. Thirteen were reported absent on the same tree, by the same
+    # cause: the record named a branch the checkout did not carry.
+    cf, cu = collision_absence(['1500'], {'1500': 'lane/not-in-this-tree'}, set(), {'lane/x'})
+    if cf or not any('COLLISION_UNVERIFIABLE' in u for u in cu):
+        failures.append('a recorded collision whose row names a ref this tree does not carry should be '
+                        'unverifiable and not a finding, got %s / %s' % (cf, cu))
+
+    # A LANDED row carries no ref column, so the ref lives only in the section 5 record. Three collisions
+    # (1286, 1314, 1354) stayed reported as absent until the record was read for refs too.
+    cf, cu = collision_absence(['1500'], {'1500': ''}, set(), {'lane/x'},
+                               {'1500': '- **1500** - master `1500_a.sql`; `1500_b.sql` on `captain/1500-x` RETIRES'})
+    if cf or not any('COLLISION_UNVERIFIABLE' in u for u in cu):
+        failures.append('a recorded collision whose RECORD names a ref this tree does not carry should be '
+                        'unverifiable, got %s / %s' % (cf, cu))
+
+    cf, cu = collision_absence(['1500'], {'1500': 'lane/x'}, set(), {'lane/x'})
+    if cu or not any('RECORDED_NOT_PRESENT' in f for f in cf):
+        failures.append('a recorded collision whose row names a ref this tree carries and which shows no '
+                        'collision should still be a finding, got %s / %s' % (cf, cu))
+
     got, retired, unv = section2_findings(['1300'], s2_line_true, s2_facts, s2_backed,
                                           claims=s2_claims, fetched={'lane/x'}, recorded={'1300'})
     if not any('SECTION2_RESOLUTION' in f for f in got):
@@ -1006,12 +1290,104 @@ name in 5b (1600), and **0** in 5c (none).
     if not any('COLLISION_TOTAL' in f for f in findings):
         failures.append('a collision entry the total does not count should be a finding, got: %s' % findings)
 
+    # THE CLOSING LINE IS THE CHECKER'S CONTRACT, so it has cases. Measured 2026-12-25: a clone with three
+    # refs printed "every count agrees with origin/master and every collision is recorded" over 202 rows it
+    # could not look at. A green line over skipped rows is the same failure as a test that passes while the
+    # code is wrong.
+    lines, rc = closing_state([], [], 'origin/master')
+    if rc != 0 or 'every count agrees with origin/master' not in lines[-2]:
+        failures.append('a clean run should close with the full sentence, got rc=%s lines=%s' % (rc, lines))
+    lines, rc = closing_state([], ['a', 'b', 'c'], 'origin/master')
+    if rc != 0 or not any('NOT FULLY CHECKED: 3 row(s)' in l for l in lines) \
+            or any('every count agrees' in l for l in lines):
+        failures.append('a run with unverifiable rows must not claim the full check, got rc=%s lines=%s'
+                        % (rc, lines))
+    lines, rc = closing_state(['x', 'y'], ['a'], 'origin/master')
+    if rc != 1 or not any('FINDINGS: 2' in l for l in lines):
+        failures.append('findings must close red and count themselves, got rc=%s lines=%s' % (rc, lines))
+
+    # SECTION 5'S BOLD ENTRIES, lifted out of main() so the rule can be asserted rather than read.
+    sec5 = ('**1500** - master `1500_a.sql`; another file on `lane/x`.\n'
+            '**1600** - master `1600_b.sql`; another file on `lane/not-in-this-tree`.\n')
+    got, unv = section5_unbacked(sec5, {'1500': None}, {'lane/x'})
+    if any('1500' in f for f in got) or any('1500' in u for u in unv):
+        failures.append('an entry for a number a visible ref collides on should be clean, got %s / %s'
+                        % (got, unv))
+    if not any('1600' in u and 'SECTION5_UNVERIFIABLE' in u for u in unv) or any('1600' in f for f in got):
+        failures.append('an entry naming a ref this tree does not carry should be unverifiable and not a '
+                        'finding, got %s / %s' % (got, unv))
+    got, unv = section5_unbacked('**1700** - master `1700_a.sql`.\n', set(), {'lane/x'})
+    if not any('SECTION5_UNBACKED' in f for f in got) or unv:
+        failures.append('an entry for a number no visible ref collides on, naming no unseen ref, should be a '
+                        'finding, got %s / %s' % (got, unv))
+
+    # SECTION 1 ASSERTS A FILE, not only a number: the column header says "file on origin/master". Four
+    # cases, and the third is the one that keeps the two checks distinct - a row whose number is not on
+    # master belongs to the existing finding, not to this one.
+    f1 = dict(facts, basenames={'a.sql', 'b.sql', 'c.sql'}, numbers={1002, 1003, 1004, 1407})
+    got = section1_files(['1002'], {'1002': '| 1002 | a.sql | LANDED |'}, f1)
+    if got:
+        failures.append('a section 1 row naming a file the tree carries should be clean, got %s' % got)
+    got = section1_files(['1002'], {'1002': '| 1002 | 1999_nonexistent_file.sql | LANDED |'}, f1)
+    if not any('SECTION1_FILE_NUMBER' in f for f in got):
+        failures.append('a row naming another number file should name both numbers, got %s' % got)
+    # The finding has to name what the tree carries, or the reader runs a second query to act on it. The
+    # fixture is numbered here so the carried file is knowable.
+    f2 = dict(facts, basenames={'1002_a.sql', '1003_b.sql'}, numbers={1002, 1003, 1004, 1407})
+    got = section1_files(['1002'], {'1002': '| 1002 | 1002_a_typo.sql | LANDED |'}, f2)
+    if not any('SECTION1_FILE:' in f and '1002_a.sql' in f for f in got):
+        failures.append('a row naming a file the tree does not carry should say what the tree carries, got %s'
+                        % got)
+    # THE DISCRIMINATOR against ROW_FILE_NOWHERE: a file another readable ref carries and master does not.
+    # That rule stays green, because somebody has the file; this one must go red, because a LANDED row's
+    # column says "file on origin/master". 1424_authority_reads_verified_region.sql is the live example, on
+    # #2207's branch and not on master; the fixture models it with a name the master tree does not carry.
+    got = section1_files(['1002'], {'1002': '| 1002 | 1002_on_a_branch_only.sql | LANDED |'}, f2)
+    if not any('SECTION1_FILE:' in f and 'not on master' in f for f in got):
+        failures.append('a row naming a file that exists only on another ref must be a finding saying it is '
+                        'not on master, got %s' % got)
+    got = section1_files(['1500'], {'1500': '| 1500 | nowhere.sql | LANDED |'}, f1)
+    if got:
+        failures.append('a row whose number is not on master belongs to the number check, not this one, '
+                        'got %s' % got)
+
     if failures:
         for f in failures:
             sys.stderr.write('check_ledger --self-test: %s\n' % f)
         return 1
-    print('check_ledger --self-test: 20 cases, all as expected')
+    # The number that used to be here counted nothing: it read 20 before four cases were added and 20
+    # after. A literal that never moves is not a count.
+    print('check_ledger --self-test: every case as expected')
     return 0
+
+
+def closing_state(findings, unverifiable, tree_ref):
+    """(lines, returncode) for the end of a run: what was checked, and what could not be.
+
+    The closing line is this checker's contract, so it is decided here rather than inline in main(),
+    where it can be asserted. Measured 2026-12-25: a clone with three refs produced 202 unverifiable
+    lines, no findings, exit 0, and then "every count agrees with origin/master and every collision is
+    recorded" - a green step whose own last line asserted a check it had not performed.
+    """
+    lines = []
+    if findings:
+        lines.append('check_ledger: FINDINGS: %d' % len(findings))
+        lines.extend('check_ledger:   %s' % f for f in findings)
+        return lines, 1
+    if unverifiable:
+        # Exit 0 stays right for a failed fetch: a network problem is not a finding about the ledger, and
+        # failing here would put a false red on every pull request. What must not happen is the full
+        # sentence printed over rows this run could not look at.
+        lines.append('check_ledger: NOT FULLY CHECKED: %d row(s) could not be looked at in this tree, so '
+                     'this run does not cover them - the UNVERIFIABLE lines above name each one and the '
+                     'ref set they are measured against' % len(unverifiable))
+        return lines, 0
+    lines.append('check_ledger: every count agrees with %s and every collision is recorded' % tree_ref)
+    lines.append('check_ledger: this proves the numbers in the file match the tree at that ref, and that '
+                 'every section 1 row names a file the tree carries. It does not prove the sentences '
+                 'around them mean what they say, and it cannot re-derive the production figures - those '
+                 'are reads, not derivations.')
+    return lines, 0
 
 
 def main():
@@ -1168,10 +1544,8 @@ def main():
     # SECTION 5'S OWN ENTRIES. Every number it names in bold is a collision the refs show, so it is
     # derivable: a bold entry for a number no ref collides on is a row about nothing.
     sec5 = text[text.index('## 5.'):] if '## 5.' in text else ''
-    for n in sorted({m for m in re.findall(r'^\*\*(\d+)\*\* - ', sec5, re.M)}, key=int):
-        if n not in coll['found']:
-            findings.append('SECTION5_UNBACKED: section 5 names %s in bold and no fetchable ref collides there'
-                            % n)
+    s5_findings, s5_unverifiable = section5_unbacked(sec5, coll['found'], set(coll.get('ref_names') or []))
+    findings.extend(s5_findings)
     bold_unknown, claim_unknown, other = unchecked(text)
     for sentence in bold_unknown:
         if any(marker in sentence for marker, _ in HISTORY):
@@ -1203,27 +1577,31 @@ def main():
     rows2 = section_rows(text, r'^## 2\.', r'^## ')
     # NOT FINDINGS: a row this run could not look at. An unfetchable ref and an absent file are different
     # claims, and only one of them is about the ledger, so they print apart and only one fails the step.
-    unverifiable = []
+    unverifiable = list(s5_unverifiable)
     row_lines = dict(section_row_lines(text, r'^## 2\.', r'^## '))
+    # A gap another branch owns is reported, not failed: ::notice so it shows on the run without turning
+    # the step red, and the sentence names the branch, so the information survives the change in severity.
+    s2_notes = []
     s2_findings, retired, s2_unverifiable = section2_findings(
         rows2, row_lines, facts, ref_numbers, claims=coll.get('claims') or {},
         fetched=set(coll.get('ref_names') or []), recorded=coll.get('recorded') or set(),
-        record_lines=coll.get('record_lines') or {}, unreachable=coll.get('unreachable') or {})
+        record_lines=coll.get('record_lines') or {}, unreachable=coll.get('unreachable') or {},
+        foreign=coll.get('foreign_numbers') or {}, notes=s2_notes)
     findings.extend(s2_findings)
     unverifiable.extend(s2_unverifiable)
+    for note in s2_notes:
+        print('::notice::check_ledger: %s' % note)
+    if s2_notes:
+        print('check_ledger: %d section-2 gap(s) belong to other branches: reported here, failed on the '
+              'branch that carries them' % len(s2_notes))
     print('check_ledger: retired rows passed over: %d%s'
           % (len(retired), (' - ' + ', '.join(retired)) if retired else
              ' (none: no section 2 row states a renumber with its successor on master)'))
-    for n in coll['absent']:
-        needed = [r for r in re.findall(r'pr/\d+', dict(row_refs(text)).get(n, ''))
-                  if r in (coll.get('unreachable') or {})]
-        if needed:
-            findings.append('COLLISION_UNVERIFIABLE: the ledger records a collision at %s and the ref it '
-                            'names (%s) could not be fetched in this run - the collision was not looked '
-                            'for, and its absence is not reported' % (n, ', '.join(sorted(set(needed)))))
-        else:
-            findings.append('RECORDED_NOT_PRESENT: the ledger records a collision at %s and no ref shows '
-                            'one now' % n)
+    coll_findings, coll_unverifiable = collision_absence(
+        coll['absent'], dict(row_refs(text)), set(coll.get('unreachable') or {}),
+        set(coll.get('ref_names') or []), coll.get('record_lines') or {})
+    findings.extend(coll_findings)
+    unverifiable.extend(coll_unverifiable)
     if coll.get('unreachable'):
         print('check_ledger: cross-check - %d pr/ ref(s) named by the ledger could not be fetched here '
               '(%s); rows on them are reported as unverifiable, never as absent'
@@ -1247,16 +1625,10 @@ def main():
               "git fetch origin '+refs/pull/*/head:refs/remotes/pull/*'" % len(unverifiable))
         for u in unverifiable:
             print('check_ledger:   %s' % u)
-    if findings:
-        print('check_ledger: FINDINGS: %d' % len(findings))
-        for f in findings:
-            print('check_ledger:   %s' % f)
-        return 1
-    print('check_ledger: every count agrees with %s and every collision is recorded' % args.tree_ref)
-    print('check_ledger: this proves the numbers in the file match the tree at that ref. It does not '
-          'prove the sentences around them mean what they say, and it cannot re-derive the '
-          'production figures - those are reads, not derivations.')
-    return 0
+    lines, rc = closing_state(findings, unverifiable, args.tree_ref)
+    for line in lines:
+        print(line)
+    return rc
 
 
 if __name__ == '__main__':

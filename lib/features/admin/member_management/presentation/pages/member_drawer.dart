@@ -3713,6 +3713,7 @@ class MemberAdminRoleAndPermissionsSectionState
                         : const Icon(Icons.location_on_rounded, size: 18),
                     label: Text(
                       regionLabel ?? l10n.adminMgmtSelectRegion,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),

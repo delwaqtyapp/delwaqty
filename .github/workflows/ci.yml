@@ -413,6 +413,22 @@ jobs:
           python3 -m pip install --quiet 'pglast==8.9'
           python3 tool/check_sql_parse.py --self-test
 
+      - name: The removed-text pattern lists match the arrays that mirror them
+        # A migration's tripwire runs once, at its own position, and can never see a later re-emit.
+        # The pgTAP test that carries the same list is the standing check that runs on every CI run,
+        # and on 2026-12-26 that copy held twelve of the fourteen texts while its header called them
+        # "the thirteen texts" - three things wrong and each invisible to the other two. This
+        # compares the two lists as sets, both directions, and checks a stated count against the
+        # array in the file that states it.
+        #
+        # It refuses rather than passes when there is nothing to compare: a checker whose population
+        # is empty has compared nothing, and "compared nothing" reported as a pass is the defect
+        # class it exists to catch.
+        run: |
+          set -euo pipefail
+          python3 tool/check_pattern_lists.py --self-test
+          python3 tool/check_pattern_lists.py
+
       - name: The body sweep reads every migration, and names the ones it cannot
         # The sweep counts files and bodies, and used to call a file green when it found no body in
         # it: a file that installs its body with EXECUTE inside a DO block contributes nothing to

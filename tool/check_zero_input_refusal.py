@@ -111,6 +111,11 @@ TABLE = {
     # ASSERT over zero files: "no .sql file was found under <dir>, so nothing was checked",
     # exit 2.
     'tool/check_no_assert.py': ['--dir', '{root}'],
+    # Compares a migration's removed-text pattern list with the array that mirrors it in its pgTAP
+    # test. Pointed at a tree with no supabase/migrations it refuses rather than comparing two
+    # absent lists: "REFUSED: no supabase/migrations under ..., so there is nothing to compare",
+    # exit 2. An empty population is the defect it exists to catch, so it is never a pass.
+    'tool/check_pattern_lists.py': ['--root', '{root}'],
     # Compares the staging edge-function inventory with the repository.
     # Pointed at an inventory file that is not there (in a tree with no
     # functions either) it refuses rather than passing over nothing:

@@ -1326,4 +1326,66 @@ void main() {
       expect(platformAccountLabel(acc('other', ''), l), 'other');
     },
   );
+
+  // OrderTrackingPage embeds OrderTransferFlow to choose between the direct
+  // transfer card and the legacy payments card. When that context read failed,
+  // the flow rendered the bare sentence "This action could not be completed.
+  // Refresh and try again." with a Retry button, loose in the page under an
+  // order that had loaded fine - no label, nothing saying which part failed, so
+  // a working order read as a broken one. The failure is real and the flow is
+  // right to fail closed; what was wrong is that it did not say what failed.
+  group('OrderTransferFlow says which part failed', () {
+    Widget flow(DirectPaymentsApi api) => directTestApp(
+      const Scaffold(
+        body: OrderTransferFlow(
+          orderId: 'ord-1',
+          actor: DirectActor.customer,
+          legacy: Text('legacy payments card'),
+        ),
+      ),
+      api,
+      locale: 'en',
+    );
+
+    testWidgets('a loaded order with a loaded context shows no error', (
+      tester,
+    ) async {
+      final api = DirectPaymentsApi(
+        userId: () => 'u1',
+        call: (name, params) async => {
+          'ok': true,
+          'direct': false,
+          'methods': <Map<String, dynamic>>[],
+        },
+      );
+      await tester.pumpWidget(flow(api));
+      await tester.pumpAndSettle();
+      expect(find.text('legacy payments card'), findsOneWidget);
+      expect(
+        find.text('This action could not be completed. Refresh and try again.'),
+        findsNothing,
+      );
+      expect(find.text('Retry'), findsNothing);
+    });
+
+    testWidgets('a failed context read is labelled, not loose', (tester) async {
+      final api = DirectPaymentsApi(
+        userId: () => 'u1',
+        call: (name, params) async => throw Exception('offline'),
+      );
+      await tester.pumpWidget(flow(api));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('This action could not be completed. Refresh and try again.'),
+        findsOneWidget,
+      );
+      // The label is the whole point: the customer has to know that the
+      // payment method section is what could not be read.
+      expect(find.text('Payment method'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      // It still fails closed - the legacy form must not appear on a failed
+      // read, or two transfer flows could be offered at once.
+      expect(find.text('legacy payments card'), findsNothing);
+    });
+  });
 }

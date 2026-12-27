@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 import 'package:delwaqty/features/customer/search/domain/entities/geo_point.dart';
@@ -93,6 +94,7 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
   final Completer<GoogleMapController> _mapController = Completer();
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _mapContentScrollController = ScrollController();
+  final PageController _searchResultsPageController = PageController();
   bool _hasMapContentOverflow = false;
   final SearchSession _searchSession = SearchSession.generate();
   Timer? _searchDebounce;
@@ -157,6 +159,7 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
     _searchDebounce?.cancel();
     _searchController.dispose();
     _mapContentScrollController.dispose();
+    _searchResultsPageController.dispose();
     super.dispose();
   }
 
@@ -417,15 +420,19 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
     // Subtract the keyboard inset: with the keyboard open the sheet must
     // shrink into the space above it instead of running off the top of the
     // screen (#149 keyboard-open coverage).
-    final height =
-        (MediaQuery.sizeOf(context).height -
-            MediaQuery.viewInsetsOf(context).bottom) *
-        0.90;
     final textScale = MediaQuery.textScalerOf(context).scale(1);
     // At large text scales the overlays (status banner, GPS action) must not
     // eat the map: the banner moves out of the map into a slim strip and the
     // GPS action compacts to a small circular button (#149).
     final compactOverlays = textScale > 1.3;
+    final compactNarrowSheet =
+        compactOverlays && MediaQuery.sizeOf(context).width < 360;
+    final availableHeight =
+        MediaQuery.sizeOf(context).height -
+        MediaQuery.viewInsetsOf(context).bottom;
+    final height = compactNarrowSheet
+        ? availableHeight
+        : availableHeight * 0.90;
     final isLockingGps = SmartMapPickerSheet.debugLockingGps ?? _isLockingGps;
     final resolvedAddress =
         SmartMapPickerSheet.debugResolvedAddress ?? _resolvedAddress;
@@ -441,6 +448,39 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(
         builder: (context, constraints) {
+          final compactNarrowLayout =
+              compactOverlays && constraints.maxWidth < 360;
+          final hasSearchResults =
+              _searchHits.isNotEmpty ||
+              SmartMapPickerSheet.debugSearchHits?.isNotEmpty == true;
+          final searchResultCount =
+              SmartMapPickerSheet.debugSearchHits?.length ?? _searchHits.length;
+          Widget searchResultTile(int index) {
+            final debugHit = SmartMapPickerSheet.debugSearchHits != null
+                ? SmartMapPickerSheet.debugSearchHits![index]
+                : null;
+            final hit = debugHit == null ? _searchHits[index] : null;
+            final title = debugHit?.title ?? hit!.title;
+            final subtitle = debugHit?.subtitle ?? hit!.subtitle;
+            return ListTile(
+              dense: true,
+              leading: const Icon(
+                Icons.place_rounded,
+                color: AppColors.brandPurple,
+                size: 20,
+              ),
+              title: Text(
+                title,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: subtitle.isNotEmpty ? Text(subtitle) : null,
+              onTap: hit == null ? null : () => _selectSearchHit(hit),
+            );
+          }
+
+          final mapViewportHeight = compactNarrowLayout
+              ? MediaQuery.sizeOf(context).height * 0.47
+              : 160.0;
           // With the keyboard open on a small phone the sheet is very
           // short: fixed sections can no longer share the space, so
           // everything scrolls and the map keeps a usable fixed height.
@@ -451,46 +491,79 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
             mainAxisSize: MainAxisSize.min,
             children: [
               // Top bar
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 12, 0),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.satellite_alt_rounded,
-                      color: AppColors.brandPurple,
-                      size: 22,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        l10n.pickLocationOnMap,
-                        style:
-                            (compactOverlays
-                                    ? AppTextStyles.titleSmall
-                                    : AppTextStyles.titleMedium)
-                                .copyWith(fontWeight: FontWeight.w800),
+              if (!compactNarrowLayout || !hasSearchResults)
+                Padding(
+                  padding: EdgeInsetsDirectional.fromSTEB(
+                    compactNarrowLayout ? 12 : 20,
+                    compactNarrowLayout ? 0 : 12,
+                    compactNarrowLayout ? 8 : 12,
+                    0,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.satellite_alt_rounded,
+                        color: AppColors.brandPurple,
+                        size: 22,
                       ),
-                    ),
-                    IconButton(
-                      tooltip: l10n.close,
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
-                child: Text(
-                  kIsWeb ? l10n.webMapSearchHint : l10n.dragMapToRefineLocation,
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: cs.onSurfaceVariant,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          compactNarrowLayout
+                              ? l10n.pickLocationOnMapCompact
+                              : l10n.pickLocationOnMap,
+                          style:
+                              (compactOverlays
+                                      ? AppTextStyles.titleSmall
+                                      : AppTextStyles.titleMedium)
+                                  .copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      SizedBox(
+                        height: compactNarrowLayout ? 40 : kToolbarHeight,
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: BoxConstraints.tightFor(
+                            width: compactNarrowLayout ? 40 : kToolbarHeight,
+                            height: compactNarrowLayout ? 40 : kToolbarHeight,
+                          ),
+                          tooltip: l10n.close,
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
+              if (!compactNarrowLayout || !hasSearchResults)
+                Padding(
+                  padding: EdgeInsetsDirectional.fromSTEB(
+                    16,
+                    0,
+                    16,
+                    compactNarrowLayout ? 4 : 8,
+                  ),
+                  child: Text(
+                    kIsWeb
+                        ? l10n.webMapSearchHint
+                        : compactNarrowLayout
+                        ? l10n.dragMapToRefineLocationCompact
+                        : l10n.dragMapToRefineLocation,
+                    style:
+                        (compactNarrowLayout
+                                ? AppTextStyles.labelSmall
+                                : AppTextStyles.bodySmall)
+                            .copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ),
               // Live Search Bar
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  0,
+                  16,
+                  compactNarrowLayout ? (hasSearchResults ? 0 : 4) : 8,
+                ),
                 child: TextField(
                   controller: _searchController,
                   onChanged: _onSearchChanged,
@@ -499,7 +572,13 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                   decoration: InputDecoration(
                     hintText: '${l10n.search}…',
                     prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon: _isSearching
+                    suffixIcon: compactNarrowLayout && hasSearchResults
+                        ? IconButton(
+                            tooltip: l10n.close,
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                            onPressed: () => Navigator.of(context).pop(),
+                          )
+                        : _isSearching
                         ? const Padding(
                             padding: EdgeInsets.all(12),
                             child: SizedBox(
@@ -524,6 +603,18 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                           )
                         : null,
                     isDense: true,
+                    contentPadding: compactNarrowLayout
+                        ? const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          )
+                        : null,
+                    prefixIconConstraints: compactNarrowLayout
+                        ? const BoxConstraints(minWidth: 44, minHeight: 44)
+                        : null,
+                    suffixIconConstraints: compactNarrowLayout
+                        ? const BoxConstraints(minWidth: 44, minHeight: 44)
+                        : null,
                     filled: true,
                     fillColor: cs.surfaceContainerHighest.withValues(
                       alpha: 0.45,
@@ -535,11 +626,14 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                   ),
                 ),
               ),
-              if (_searchHits.isNotEmpty ||
-                  SmartMapPickerSheet.debugSearchHits?.isNotEmpty == true)
+              if (hasSearchResults)
                 Container(
-                  constraints: const BoxConstraints(maxHeight: 190),
-                  margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  margin: EdgeInsets.fromLTRB(
+                    16,
+                    0,
+                    16,
+                    compactNarrowLayout ? 0 : 8,
+                  ),
                   decoration: BoxDecoration(
                     color: cs.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(14),
@@ -547,38 +641,36 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                   ),
                   child: Material(
                     type: MaterialType.transparency,
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount:
-                          SmartMapPickerSheet.debugSearchHits?.length ??
-                          _searchHits.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (_, idx) {
-                        final debugHit =
-                            SmartMapPickerSheet.debugSearchHits != null
-                            ? SmartMapPickerSheet.debugSearchHits![idx]
-                            : null;
-                        final hit = debugHit == null ? _searchHits[idx] : null;
-                        final title = debugHit?.title ?? hit!.title;
-                        final subtitle = debugHit?.subtitle ?? hit!.subtitle;
-                        return ListTile(
-                          dense: true,
-                          leading: const Icon(
-                            Icons.place_rounded,
-                            color: AppColors.brandPurple,
-                            size: 20,
+                    child: compactNarrowLayout
+                        ? SizedBox(
+                            height: 97,
+                            child: Scrollbar(
+                              controller: _searchResultsPageController,
+                              thumbVisibility: searchResultCount > 1,
+                              trackVisibility: searchResultCount > 1,
+                              thickness: 4,
+                              radius: const Radius.circular(4),
+                              child: PageView.builder(
+                                controller: _searchResultsPageController,
+                                scrollDirection: Axis.vertical,
+                                physics: const PageScrollPhysics(),
+                                itemCount: searchResultCount,
+                                itemBuilder: (_, index) =>
+                                    Center(child: searchResultTile(index)),
+                              ),
+                            ),
+                          )
+                        : ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 190),
+                            child: ListView.separated(
+                              shrinkWrap: true,
+                              itemCount: searchResultCount,
+                              separatorBuilder: (_, _) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (_, index) =>
+                                  searchResultTile(index),
+                            ),
                           ),
-                          title: Text(
-                            title,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: subtitle.isNotEmpty ? Text(subtitle) : null,
-                          onTap: hit == null
-                              ? null
-                              : () => _selectSearchHit(hit),
-                        );
-                      },
-                    ),
                   ),
                 ),
               if (_searchFailed)
@@ -730,6 +822,40 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                   ],
                 ),
               ),
+              if (compactNarrowLayout &&
+                  (isLockingGps || accuracyMeters != null))
+                Positioned(
+                  top: 4,
+                  left: 8,
+                  right: 8,
+                  child: Center(
+                    child: Container(
+                      key: const Key('map-picker-compact-status'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cs.surface.withValues(alpha: 0.94),
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusButton,
+                        ),
+                        border: Border.all(color: cs.outlineVariant),
+                      ),
+                      child: Text(
+                        isLockingGps
+                            ? l10n.acquiringLocationCompact
+                            : l10n.gpsAccuracyCompact(
+                                accuracyMeters!.toStringAsFixed(1),
+                              ),
+                        style: AppTextStyles.labelSmall.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                ),
               // Accuracy or locking status chip at top of map. At large
               // text scales it moves out of the map (see the slim strip
               // below the map) so it cannot blanket the pin area.
@@ -842,7 +968,9 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
               ),
             ],
           );
-          final stripSection = compactOverlays
+          final stripSection = compactNarrowLayout
+              ? const SizedBox.shrink()
+              : compactOverlays
               ? Padding(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
                   child: Center(
@@ -885,13 +1013,21 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
           final bottomCard = SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+              padding: EdgeInsets.fromLTRB(
+                compactNarrowLayout ? 12 : 20,
+                compactNarrowLayout ? 0 : 14,
+                compactNarrowLayout ? 12 : 20,
+                compactNarrowLayout ? 4 : 16,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(14),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: compactNarrowLayout ? 8 : 14,
+                      vertical: compactNarrowLayout ? 5 : 14,
+                    ),
                     decoration: BoxDecoration(
                       color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
                       borderRadius: BorderRadius.circular(16),
@@ -899,8 +1035,8 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                     child: Row(
                       children: [
                         Container(
-                          width: 40,
-                          height: 40,
+                          width: compactNarrowLayout ? 32 : 40,
+                          height: compactNarrowLayout ? 32 : 40,
                           decoration: BoxDecoration(
                             color: AppColors.brandPurple.withValues(
                               alpha: 0.12,
@@ -940,9 +1076,9 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  SizedBox(height: compactNarrowLayout ? 0 : 12),
                   SizedBox(
-                    height: 52,
+                    height: compactNarrowLayout ? 56 : 52,
                     child: FilledButton.icon(
                       onPressed:
                           _isConfirming ||
@@ -1002,7 +1138,7 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                   child: Column(
                     children: [
                       topSection,
-                      SizedBox(height: 160, child: mapSection),
+                      SizedBox(height: mapViewportHeight, child: mapSection),
                       stripSection,
                     ],
                   ),
@@ -1027,7 +1163,7 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
               child: Column(
                 children: [
                   topSection,
-                  SizedBox(height: 160, child: mapSection),
+                  SizedBox(height: mapViewportHeight, child: mapSection),
                   stripSection,
                   bottomCard,
                 ],

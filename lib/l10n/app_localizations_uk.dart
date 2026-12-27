@@ -7825,6 +7825,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get pickLocationOnMap => 'Виберіть Exact Місцезнаходження на мапі';
 
   @override
+  String get pickLocationOnMapCompact => 'Pick location';
+
+  @override
   String get exactLocationRequired =>
       'Підберіть своє точне розташування на карті, щоб кур\'єр міг знайти вас.';
 
@@ -7839,13 +7842,25 @@ class AppLocalizationsUk extends AppLocalizations {
       'блокування на високоточні супутникові сигнали …';
 
   @override
+  String get acquiringLocationCompact => 'Finding location';
+
+  @override
   String gpsLockedWithinMeters(String meters) {
     return 'Високоточний GPS-фіксатор (±$metersм)';
   }
 
   @override
+  String gpsAccuracyCompact(String meters) {
+    return '±${meters}m accuracy';
+  }
+
+  @override
   String get dragMapToRefineLocation =>
       'Перемістіть карту, щоб розмістити шпильку на вашому точному дверцят';
+
+  @override
+  String get dragMapToRefineLocationCompact =>
+      'Drag the map to choose the location';
 
   @override
   String get confirmSelectedLocation => 'Підтвердження Exact Місцезнаходження';

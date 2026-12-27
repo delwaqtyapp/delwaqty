@@ -7852,6 +7852,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get pickLocationOnMap => 'Scegli la posizione esatta sulla mappa';
 
   @override
+  String get pickLocationOnMapCompact => 'Pick location';
+
+  @override
   String get exactLocationRequired =>
       'Scegli la tua posizione esatta sulla mappa in modo che il corriere possa trovarti.';
 
@@ -7866,13 +7869,25 @@ class AppLocalizationsIt extends AppLocalizations {
       'Bloccaggio sul segnale satellitare ad alta precisione...';
 
   @override
+  String get acquiringLocationCompact => 'Finding location';
+
+  @override
   String gpsLockedWithinMeters(String meters) {
     return 'GPS ad alta precisione bloccato (±${meters}m)';
   }
 
   @override
+  String gpsAccuracyCompact(String meters) {
+    return '±${meters}m accuracy';
+  }
+
+  @override
   String get dragMapToRefineLocation =>
       'Spostare la mappa per posizionare il perno a portata di mano';
+
+  @override
+  String get dragMapToRefineLocationCompact =>
+      'Drag the map to choose the location';
 
   @override
   String get confirmSelectedLocation => 'Confermare la posizione esatta';

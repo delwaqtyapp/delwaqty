@@ -2537,12 +2537,23 @@
   "whatsappVerifiedSuccess": "رقمك اتأكد عن طريق واتساب!",
   "invalidOtpCode": "كود التفعيل غير صحيح أو منتهي الصلاحية.",
   "pickLocationOnMap": "تحديد الموقع الدقيق على الخريطة",
+  "pickLocationOnMapCompact": "تحديد الموقع",
   "exactLocationRequired": "حدّد موقعك الدقيق على الخريطة عشان الكابتن يقدر يوصلك.",
   "pickOnMap": "حدّد على الخريطة",
   "smartGpsHighPrecision": "تحديد ذكي فائق الدقة (GPS)",
   "acquiringHighAccuracyGps": "بندوّر على إشارة أقمار صناعية دقيقة…",
+  "acquiringLocationCompact": "جارٍ تحديد الموقع",
   "gpsLockedWithinMeters": "الموقع اتحدد بدقة (±{meters} متر)",
+  "gpsAccuracyCompact": "دقة ±{meters} متر",
+  "@gpsAccuracyCompact": {
+    "placeholders": {
+      "meters": {
+        "type": "String"
+      }
+    }
+  },
   "dragMapToRefineLocation": "حرّك الخريطة عشان تحط العلامة قصاد بابك بالظبط",
+  "dragMapToRefineLocationCompact": "حرّك الخريطة عشان تحدد المكان",
   "confirmSelectedLocation": "تأكيد الموقع المحدد",
   "selectedAddressLabel": "العنوان المحدد",
   "useSmartGpsLocation": "تحديد موقعي الذكي بدقة عالية",

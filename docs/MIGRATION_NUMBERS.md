@@ -273,7 +273,7 @@ never runs there. 1424, 1426, 1427, 1428, 1429, 1430 and 1431 sit above the mark
 
 ## Parity, second half
 
-**202** numbers at or above 1002 exist only on pushed refs and never on master. **7** of them are above
+**202** numbers at or above 1002 exist only on pushed refs and never in the tree. **7** of them are above
 production's high-water of 1422 - 1424, 1426, 1427, 1428, 1429, 1430 and 1431 - and the remaining **195** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
@@ -420,7 +420,7 @@ them.
 ## 2. CLAIMED on pushed refs, not in the tree (202 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
-master's tree: `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
+the tree: `git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
 crossed against this section's first column must print nothing. Two rows failed that test until v245 - 1262, which
 landed with #1387 at `a2ea6f91` on 2026-12-22, and 1369, which had been on master since `40713c123` (#2016,
 2026-12-20) while this table called it a claim. Both are in section 1 now.

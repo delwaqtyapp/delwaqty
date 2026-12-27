@@ -150,7 +150,7 @@ def section1_files(rows1, row_lines, facts):
         if base not in basenames:
             carried = by_number.get(str(nn))
             findings.append('SECTION1_FILE: the row for %s is a LANDED row and the file it names, %s, is '
-                            'not on master; master carries %s for that number'
+                            'not in the tree; the tree carries %s for that number'
                             % (n, base, carried if carried else 'no file'))
     return findings
 
@@ -557,9 +557,13 @@ def collision_total(text):
     return total, parts, sec5
 
 
-def compare(text, stated, facts):
+def compare(text, stated, facts, tree_ref='origin/master'):
     """Every comparison, with the command that derives it. Returns (checks, findings)."""
     checks, findings = [], []
+    # The ref these figures were derived from, named as it was read. A default run reads origin/master
+    # and the CI step reads HEAD, so a label hardcoded to either one names a tree the other run did not
+    # read - the same defect with the polarity flipped.
+    tree_label = 'master' if tree_ref in ('origin/master', 'master') else tree_ref
 
     def check(name, stated_value, derived, command):
         ok = stated_value == derived
@@ -582,7 +586,7 @@ def compare(text, stated, facts):
         findings.append('section 1 lists %s, which is not in the tree at all' % missing)
     # ...and the file each row names, not only the number it spends.
     findings.extend(section1_files(rows1, dict(section_row_lines(text, r'^## 1\.', r'^## ')), facts))
-    check('version block: numbers on master', stated['block_master'], len(facts['numbers_above_floor']),
+    check('version block: numbers on %s' % tree_label, stated['block_master'], len(facts['numbers_above_floor']),
           "the tree's distinct numbers at or above 1002")
     check('version block: numbers only on refs', stated['block_refs'], len(rows2), 'rows in section 2')
     check('section 2 heading vs its rows', stated['sec2'], len(rows2), 'rows in section 2')
@@ -1365,7 +1369,7 @@ name in 5b (1600), and **0** in 5c (none).
     # column says "file in the tree". 1424_authority_reads_verified_region.sql is the live example, on
     # #2207's branch and not on master; the fixture models it with a name the master tree does not carry.
     got = section1_files(['1002'], {'1002': '| 1002 | 1002_on_a_branch_only.sql | LANDED |'}, f2)
-    if not any('SECTION1_FILE:' in f and 'not on master' in f for f in got):
+    if not any('SECTION1_FILE:' in f and 'not in the tree' in f for f in got):
         failures.append('a row naming a file that exists only on another ref must be a finding saying it is '
                         'not on master, got %s' % got)
     got = section1_files(['1500'], {'1500': '| 1500 | nowhere.sql | LANDED |'}, f1)
@@ -1438,7 +1442,7 @@ def main():
         facts = tree_facts(root, args.tree_ref)
         stated = parse_counts(text)
         expected_version = args.version
-        checks, findings = compare(text, stated, facts)
+        checks, findings = compare(text, stated, facts, args.tree_ref)
         coll = collisions(root, args.tree_ref, text)
     except Refused as refusal:
         sys.stderr.write('check_ledger: REFUSED: %s\n' % refusal)

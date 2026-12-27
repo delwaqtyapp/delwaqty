@@ -69,6 +69,14 @@ TABLE = {
     'tool/check_pr_verdict.py': ['--pr', '0'],
     'tool/check_rollback_coverage.py': ['{root}/none.sql'],
     'tool/check_rollback_file.py': ['{root}/none.sql'],
+    # Not a path: this checker's input is a diff plus a database, and with no migration named there
+    # is nothing for it to run a rollback of. Its own rule is that an empty list is a refusal rather
+    # than a pass - "an empty list here would assert nothing while reading as a pass" - so the probe
+    # passes a database URL it never reaches and no files, and requires that refusal.
+    'tool/check_rollback_restores.py': ['--db-url', 'postgresql://postgres@127.0.0.1:1/none'],
+    # Not a path: its input is a gitleaks report plus a register, and with neither it refuses rather
+    # than reporting a history it never read.
+    'tool/check_secret_history.py': [],
     'tool/check_rollback_sql.py': ['{root}/none.sql'],
     'tool/check_rule_table.py': ['--file', '{root}/AGENTS.md'],
     'tool/check_self_test_coverage.py': ['--root', '{root}'],
@@ -244,6 +252,10 @@ def main():
           '%d missing an entry'
           % (len(checkers), counts.get('refused', 0), counts.get('passed', 0),
              counts.get('crashed', 0), len(missing)))
+    print('zero-input: the population is tool/check_*.py - %d Python checkers. Runners outside '
+          'that set are NOT covered here: a workflow job, a .sql read or a shell script that '
+          'asserts nothing still passes, and this count is not evidence about any of them.'
+          % len(checkers))
     print('zero-input: this proves a checker does not pass on nothing. It does not prove a '
           'nonzero count is the right count: nothing outside a checker can know its '
           'denominator, so that half is discipline.')

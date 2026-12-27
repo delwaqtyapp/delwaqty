@@ -1,5 +1,40 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
+Version v269. Cut 2026-12-27 09:20 EET by the keeper. 1434 lands with this cut: the zero-hold insurance release, ported from
+1262, which production never applied and which sits below the 1422 high-water and so cannot land as itself. The number was
+allocated by main at 09:12 and the file exists with this patch, so 1434 is spent; the migration, its rollback, its test and
+this row arrive in one commit, which is the rule the v268 block below put in place.
+**The split is 126 numbers in the tree and 202 only on refs**, derived by `tool/check_ledger.py` at this cut and
+not restated by hand.
+Version v268. Cut 2026-12-27 03:40 EET by the keeper. The check now reads the tree the pull request becomes,
+so section 1's and section 2's headings say which tree they count and THE LINE's figures are re-measured at `fb1a0b734`,
+where they were true. Nothing landed, nothing was retired and no number moved: this cut changes what the
+document is measured against, not what it says about the numbers.
+**The split is 125 numbers in the tree and 202 only on refs**, derived by `tool/check_ledger.py` at this cut and
+not restated by hand.
+Version v267. Cut 2026-12-26 19:11 EET by the keeper. 1433 landed with #2265: its row moves out of section 2 and
+into section 1, so one number moves from refs to master and both counts move with it. This is the merge-up commit, and
+it carries the ledger only - the migration and its rollback are the branch's, unchanged. The v266 block below is the
+one #2269 landed and it said 1433 was a claim; that was true at 18:40 and is not true now, and a past cut stays true
+about its own day rather than being edited to describe this one.
+**The split is 125 numbers on master and 202 only on refs**, derived by `tool/check_ledger.py` at this cut and not
+restated by hand.
+Version v266. Cut 2026-12-26 18:40 EET by the keeper. Two causes, and this cut fixes both because neither of them
+needs the migration they arrived with. 1423 landed: #2239 merged at `c869451e`, so its row moves out of section 2 and
+into section 1. And 1433 is claimed on a branch that master had no row for: `db/retire-admin-vestigial-codes` carries
+`1433_admin_vestigial_codes.sql`, so it joins section 2 as a claim. Every figure below is the one
+`tool/check_ledger.py` derives at this head rather than typed - v264 was true when it was cut at 15:26 and the tree
+moved at 17:54, which is the failure this document exists to make visible.
+**The split is 124 numbers on master and 203 only on refs**, derived by `tool/check_ledger.py` at this cut and not
+restated by hand.
+This block will be superseded by #2265's own commit when that migration lands: the same 1433 row moves from section 2
+to section 1 there, and a reader who sees the row move twice should read that as the rule working, not as a mistake.
+Version v265. Cut 2026-12-26 17:07 EET by the keeper. One row added: 1433 is claimed by
+`db/retire-admin-vestigial-codes`, which carries `1433_admin_vestigial_codes.sql` and has not merged, so the number
+joins section 2 rather than section 1 and every figure that counts section 2 moves with it. The v264 block below is
+not edited: a past cut stays true about its own day.
+**The split is 123 numbers on master and 204 only on refs**, derived by `tool/check_ledger.py` at this cut and not
+restated by hand.
 Version v264. Cut 2026-12-26 15:26 EET by the keeper. 1432 landed: #2251 merged at `224e945bf`, so the number moves
 out of section 2 and into section 1, and every figure that counts either section moves with it. This block exists
 because the count it moves lives in the v263 block, and a past cut stays true about its own day rather than being
@@ -224,7 +259,7 @@ a patch sitting in a lane's /downloads is invisible to every scan of this reposi
 
 ## THE LINE, ON ONE LINE
 
-**2 migrations in the tree above production's high-water of 1422: 1425 and 1432.** Measured at `425422fd8`; the tree's highest number is 1432. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); if (n + 0 > 1422) print n }' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); print n + 0 }' | sort -n | tail -1`` prints the top. Both commands compare the digits before the underscore as a number, not the stem as text: a stem that carries letters IS its digits, so `424a_hardening_acl_and_helpers.sql` is 424, which is below the mark and is excluded by its number rather than by sort order. The earlier form compared `$1` as a string and printed `424a` among the numbers above the mark, a figure the sentence never meant; corrected in its own commit, with the count unchanged.
+**5 migrations in the tree above production's high-water of 1422: 1423, 1425, 1432, 1433 and 1434.** Measured at `88434151`; the tree's highest number is 1434. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); if (n + 0 > 1422) print n }' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); print n + 0 }' | sort -n | tail -1`` prints the top. Both commands compare the digits before the underscore as a number, not the stem as text: a stem that carries letters IS its digits, so `424a_hardening_acl_and_helpers.sql` is 424, which is below the mark and is excluded by its number rather than by sort order. The earlier form compared `$1` as a string and printed `424a` among the numbers above the mark, a figure the sentence never meant; corrected in its own commit, with the count unchanged.
 
 Both halves, with their sources, and the earlier figure came from production's own registry as it stood that day, read in the 09:00
 session of 2026-12-22 (config-h lease, `max(substring(version::text from '^[0-9]+')::bigint)`, never
@@ -236,30 +271,31 @@ The production half - the high-water of 1422 over 731 rows - is a read, not a de
 quoted: **2026-12-26, 09:15 EET**, read-only on `bttnlkmwhorjamzemwda`. The 2026-12-22 09:53 EET session of the same
 project is the earlier read, the one whose figure this line carried until today.
 
-The consequence belongs on this line rather than in a footnote. **195 of the 203 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **195 of the 202 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1422**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1422 or it
-never runs there. 1423, 1424, 1426, 1427, 1428, 1429, 1430 and 1431 sit above the mark today as claims, 1425 has landed, and 1409 is claimed by nobody.
+never runs there. 1424, 1426, 1427, 1428, 1429, 1430 and 1431 sit above the mark today as claims, 1423, 1425, 1432 and 1433 have landed, and 1409 is claimed by nobody.
 
 ## Parity, second half
 
-**203** numbers at or above 1002 exist only on pushed refs and never on master. **8** of them are above
-production's high-water of 1422 - 1423, 1424, 1426, 1427, 1428, 1429, 1430 and 1431 - and the remaining **195** are at or below it, which is the consequence
+**202** numbers at or above 1002 exist only on pushed refs and never in the tree. **7** of them are above
+production's high-water of 1422 - 1424, 1426, 1427, 1428, 1429, 1430 and 1431 - and the remaining **195** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
 pushed, is invisible here. So is a patch in a lane's /downloads.
 
-## 1. LANDED on master (123 numbers at or above 1002)
+## 1. IN THE TREE at or above 1002 (126 numbers)
 
+**What this heading claims.** At a pull request head, the tree is the tree that pull request becomes, not master - so a migration and its row have to arrive in the same commit, and what reads them is `tool/check_ledger.py --tree-ref HEAD` in CI.
 **The count is derived, not remembered.** The tree's distinct numbers at or above 1002 are printed by
-`git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | awk '$1>=1002' | sort -n -u | wc -l`
+`git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | awk '$1>=1002' | sort -n -u | wc -l`
 and this section must equal it, row for row. Measured at `fb95088c`: 115. Two numbers arrived here in v245 that
 had been listed in section 2 while already being on master - 1262 and 1369 - and the command above is what found
 them.
 
-| # | file on origin/master | state |
+| # | file in the tree | state |
 |---|---|---|
 | 1014 | 1014_admin_clear_merchant_delivery_policy_fields.sql | LANDED |
 | 1022 | 1022_admin_payout_owner_only.sql | LANDED |
@@ -337,7 +373,7 @@ them.
 | 1366 | 1366_pharmacy_license_gaps.sql | LANDED |
 | 1367 | 1367_referral_rpcs_revoke_authenticated.sql | LANDED |
 | 1372 | 1372_tip_recording_server_closure.sql | LANDED |
-| 1374 | 1374_create_order_merchant_location_refusal.sql | LANDED |
+| 1374 | 1374_create_order_merchant_location_refusal.sql | LANDED - CONDITION: production carries one merchant with no coordinates, id 4c497133-129c-4047-bf65-2b334f552009 (name "owner", the owner's own row, 0 products, 0 orders). This refusal is what a customer meets there. That row must be closed or pinned BEFORE it gets its first product: the day it does, a customer can reach a shop that refuses them. Read on production 2026-12-27, not from the tree |
 | 1375 | 1375_cashier_order_status_authority.sql | LANDED |
 | 1376 | 1376_invoker_plpgsql_search_path.sql | LANDED |
 | 1377 | 1377_order_payment_methods_switch.sql | LANDED |
@@ -382,13 +418,16 @@ them.
 | 1419 | 1419_money_table_truncate_and_pos_ledger_client_writes.sql | LANDED |
 | 1415 | 1415_merchants_fulfillment_change_cannot_strand.sql | LANDED |
 | 1422 | 1422_is_admin_execute_revoked_again.sql | LANDED |
+| 1423 | 1423_pos_stock_numeric_stock_quantity.sql | LANDED |
 | 1425 | 1425_topup_request_rejects_unrounded_amount.sql | LANDED - merged with #2219 |
 | 1432 | 1432_work_request_why.sql | LANDED - merged with #2251 |
+| 1433 | 1433_admin_vestigial_codes.sql | LANDED |
+| 1434 | 1434_insurance_zero_hold_release.sql | LANDED |
 
-## 2. CLAIMED on pushed refs, not on master (203 numbers)
+## 2. CLAIMED on pushed refs, not in the tree (202 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
-master's tree: `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
+the tree: `git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
 crossed against this section's first column must print nothing. Two rows failed that test until v245 - 1262, which
 landed with #1387 at `a2ea6f91` on 2026-12-22, and 1369, which had been on master since `40713c123` (#2016,
 2026-12-20) while this table called it a claim. Both are in section 1 now.
@@ -591,7 +630,6 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1416 | 1416_pharmacies_public_comment_attribution.sql | db/1416-pharmacies-public-comment-attribution | claim stands, cannot land as numbered - it is below the current high-water; it needs a recut above 1425 or it never runs on production |
 | 1417 | 1417_orders_debt_block_takes_the_users_row.sql | db/1417-orders-debt-block | superseded - recut as 1426 on muse/recut-2105-debt-lock-1426; this number stays spent and the branch is not to be shipped |
 | 1418 | 1418_wallet_lock_takes_the_account_row.sql | pr/2106 | withdrawn - the PR was closed unmerged; the v6 patch is held, not pushed |
-| 1423 | 1423_pos_stock_numeric_stock_quantity.sql | db/1423-stock-numeric | claim stands |
 | 1420 | 1420_merchants_table_read_closed_and_three_helper_revokes.sql | db/1420-merchants-read-closed | claim stands, cannot land as numbered - below the current high-water; needs a recut above 1425 |
 | 1426 | 1426_orders_debt_block_takes_the_users_row.sql | muse/recut-2105-debt-lock-1426 | claim stands - the recut of 1417 above the high-water |
 | 1427 | 1427_pharmacy_shop_type_server_gate.sql | muse/1427-pharmacy-shop-type-server-gate | claim stands |
@@ -619,10 +657,11 @@ derivable from the tree, and this section is the record that it was asked for.**
 | 1422 | DB keeper | 2026-12-23 10:05 EET | `1422_is_admin_execute_revoked_again.sql` - restores 880's revoke of authenticated EXECUTE on `public.is_admin(uuid)`, plus `supabase/tests/1422_acl_drift_880.sql` as the drift detector | LANDED on master with #2118 at `2dfef7f90` (`1422_is_admin_execute_revoked_again.sql`) |
 
 1422 is no longer a claim: it landed with #2118 at `2dfef7f90`, and the row above is kept here as its record
-rather than as an allocation. The next free number is 1423, and it is not free: `db/1423-stock-numeric`
-carries `1423_pos_stock_numeric_stock_quantity.sql`, and section 2 holds its row. 1424 is the number after
-it, and nothing on any ref carries 1424. That is the rule this section exists to enforce: a number is spent
-by the ref that carries the file, not by the paragraph that allocates it.
+rather than as an allocation. 1423 is no longer a claim either: it landed with #2239 at `c869451e`, and its row
+has moved to section 1. 1433 is no longer a claim either: it landed with #2265, and its row has moved to section 1.
+The next free number is 1435, and nothing on the tree or on any ref carries it - the tree's highest number is 1434,
+which this cut spent, so 1435 is the first number above it. That is the rule this section exists to enforce: a
+number is spent by the ref that carries the file, not by the paragraph that allocates it.
 
 **1408 graduated at 2026-12-19 22:12** - the money chain lane pushed
 `1408_fulfillment_change_cannot_strand_a_basket.sql` on `db/fulfillment-change-guard` - and **1369 graduated at
@@ -941,7 +980,7 @@ The question 55 and 56 argued about, answered by measurement rather than by choo
 figures. Measured on 2026-12-23 against origin/master `92b077b43` (tree top 1419, production high-water of that day); the counts at or below the mark are unchanged by 1419 landing above it.
 
 **THE POPULATION, STATED, because v242 stated it twice and called both of them 542.** At that head
-`supabase/migrations` holds **556** `.sql` files. **554** of them carry a number at or below 1422 across **553**
+`supabase/migrations` holds **559** `.sql` files. **554** of them carry a number at or below 1422 across **553**
 distinct numbers - the extra file is 424, which has two, `424a_hardening_acl_and_helpers.sql` and
 `424b_prod_backports.sql`. Excluding `000_baseline.sql`, which carries number 000 and is the baseline rather than a
 migration, that is **553 files over 552 distinct numbers**, and that is the population every count below uses.

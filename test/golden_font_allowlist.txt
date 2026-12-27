@@ -1,0 +1,55 @@
+# Files that pin a golden image without calling expectEveryGlyphHasALoadedFont.
+# Generated from the test's own first run on af583d0d, 2026-12-26: 47 files.
+#
+# This is a debt register, not a permission slip. Adding a line here means a golden
+# can go green while drawing the wrong font; removing one means the file asserts its
+# font. Do not hand-edit an entry to make a failure go away - fix the test, or say in
+# the pull request why this file cannot.
+#
+test/breakit/breakit_captain_delivery_test.dart
+test/breakit/breakit_restaurant_header_layout_test.dart
+test/core/theme/card_depth_golden_test.dart
+test/features/admin/admin_handoff_followups_page_test.dart
+test/features/admin/member_management/member_capability_editor_test.dart
+test/features/admin/member_management/member_drawer_owner_check_failed_golden_test.dart
+test/features/admin/member_management/member_drawer_permission_hint_golden_test.dart
+test/features/admin/member_management/member_drawer_verification_decided_golden_test.dart
+test/features/admin/member_management/member_permission_chip_golden_test.dart
+test/features/admin/shop_type_requests/shop_type_requests_golden_test.dart
+test/features/admin/support_chat/voice_recording_bar_golden_test.dart
+test/features/admin/work_requests/work_requests_golden_test.dart
+test/features/auth/presentation/pages/facebook_signin_hidden_golden_test.dart
+test/features/commerce/presentation/driver_rating_bar_test.dart
+test/features/commerce/presentation/driver_rating_card_golden_test.dart
+test/features/customer/commerce/premium_merchant_card_test.dart
+test/features/customer/commerce/presentation/pages/merchant_store_share_golden_test.dart
+test/features/customer/commerce/presentation/widgets/glass_dialogs_golden_test.dart
+test/features/customer/commerce/presentation/widgets/product_card_320_golden_test.dart
+test/features/customer/home/home_body_golden_test.dart
+test/features/customer/home/home_header_pin_golden_test.dart
+test/features/customer/home/home_search_panel_golden_test.dart
+test/features/customer/restaurant/presentation/pages/restaurant_menu_page_golden_test.dart
+test/features/driver/cash_collection_card_test.dart
+test/features/driver/delivery_handoff_dialog_test.dart
+test/features/driver/driver_not_operational_error_test.dart
+test/features/feature_tour/feature_tour_test.dart
+test/features/id_verification/id_verification_golden_test.dart
+test/features/provider/merchant/merchant_pos_barcode_widget_test.dart
+test/features/provider/merchant/merchant_wallet_page_golden_test.dart
+test/features/provider/merchant/pending_handoffs_scope_golden_test.dart
+test/features/provider/merchant/remittance_extension_golden_test.dart
+test/features/provider/merchant/supply_receipts_golden_test.dart
+test/features/provider/profile/provider_shell_nav_test.dart
+test/features/restaurant/presentation/arabic_hours_golden_test.dart
+test/features/restaurant/presentation/delivery_zone_banner_golden_test.dart
+test/features/sanctions/penalties_policy_page_golden_test.dart
+test/features/suggestions/presentation/pages/admin_suggestions_page_test.dart
+test/features/text_scale/text_scale_layouts_test.dart
+test/l10n/language_goldens_test.dart
+test/services/ota/min_version_gate_test.dart
+test/shared/widgets/app_shell_founder_nav_test.dart
+test/shared/widgets/empty_state_test.dart
+test/shared/widgets/founder_bottom_nav_test.dart
+test/shared/widgets/founder_glass_nav_golden_test.dart
+test/theme/unified_design_golden_test.dart
+test/ui/intro_scene_golden_test.dart

@@ -144,6 +144,18 @@ class _ClientSupportPageState extends ConsumerState<ClientSupportPage> {
       createdAt: DateTime.now(),
     );
 
+    // One open support conversation at a time (owner report 2026-12-26): the
+    // button used to create a brand-new room on every tap, so a customer
+    // piled up open rooms and the admin saw the same person many times.
+    final existing =
+        ref.read(customerMyRoomsProvider).asData?.value ?? const <ChatRoom>[];
+    for (final open in existing) {
+      if (open.isActive && open.roomType == 'support') {
+        unawaited(context.push('/support/room/${open.id}'));
+        return;
+      }
+    }
+
     final repo = ref.read(chatRepositoryProvider);
     try {
       final created = await repo.createRoom(room);

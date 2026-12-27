@@ -27,6 +27,13 @@ class _LocaleCopy {
 
 const _locales = <_LocaleCopy>[
   _LocaleCopy(
+    locale: Locale('ar'),
+    pick: 'اختار موقعك',
+    acquiring: 'بنحمّل موقعك',
+    accuracy: 'دقة ±12.4 متر',
+    drag: 'حرّك الخريطة عشان تحدد المكان',
+  ),
+  _LocaleCopy(
     locale: Locale('de'),
     pick: 'Ort wählen',
     acquiring: 'Standortsuche läuft',

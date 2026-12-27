@@ -7712,7 +7712,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get pickLocationOnMap => 'تحديد الموقع الدقيق على الخريطة';
 
   @override
-  String get pickLocationOnMapCompact => 'تحديد الموقع';
+  String get pickLocationOnMapCompact => 'اختار موقعك';
 
   @override
   String get exactLocationRequired =>
@@ -7728,7 +7728,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get acquiringHighAccuracyGps => 'بندوّر على إشارة أقمار صناعية دقيقة…';
 
   @override
-  String get acquiringLocationCompact => 'جارٍ تحديد الموقع';
+  String get acquiringLocationCompact => 'بنحمّل موقعك';
 
   @override
   String gpsLockedWithinMeters(String meters) {

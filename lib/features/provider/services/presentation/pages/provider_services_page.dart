@@ -8,7 +8,7 @@ import 'package:delwaqty/features/provider/capability/presentation/providers/pro
 import 'package:delwaqty/features/provider/services/domain/provider_service_info.dart';
 import 'package:delwaqty/features/provider/services/presentation/providers/provider_service_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
-import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
+import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
 
@@ -42,11 +42,12 @@ class ProviderServicesPage extends ConsumerWidget {
           children: const [ShimmerCard(), SizedBox(height: 12), ShimmerCard()],
         ),
         error: (e, _) => Center(
-          child: PremiumEmptyState(
+          child: AppEmptyState(
             art: GenieKind.error,
             icon: Icons.error_outline_rounded,
             title: l10n.error,
-            message: l10n.errorLoading,
+            // The real failure, mapped - not the fixed "could not load" line.
+            message: appErrorText(context, e),
             actionLabel: l10n.retry,
             onAction: () => ref.invalidate(providerServiceInfoProvider),
           ),
@@ -54,7 +55,9 @@ class ProviderServicesPage extends ConsumerWidget {
         data: (items) {
           if (items.isEmpty) {
             return Center(
-              child: PremiumEmptyState(
+              // AppEmptyState is the name new code uses; PremiumEmptyState is
+              // the deprecated alias this page still reached through.
+              child: AppEmptyState(
                 art: GenieKind.adminSettings,
                 icon: Icons.handyman_outlined,
                 title: t(ProviderLabel.tabServices),

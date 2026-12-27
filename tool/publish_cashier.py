@@ -101,8 +101,15 @@ def check_monotonic(manifest, build):
 RETIRED_CHANNELS = ('cashier-net48', 'cashier')
 
 
-def merge(manifest, build, assets):
-    """assets: {channel: (versioned_asset_name, sha256)}. Preserves everything else."""
+def merge(manifest, build, assets, source_commit):
+    """assets: {channel: (versioned_asset_name, sha256)}. Preserves everything else.
+
+    source_commit is the resolved commit this build came from, written into the
+    cashier channel itself. The top-level sourceCommit belongs to the Flutter
+    publish and is left exactly as it was: it is the only place the Flutter
+    channels record their commit, and a cashier publish must not overwrite it
+    with a commit the Flutter build never ran.
+    """
     merged = copy.deepcopy(manifest)
     # A retired channel must not be carried forward forever: an install that
     # still points at cashier-net48 would keep resolving to a frozen build.
@@ -116,6 +123,11 @@ def merge(manifest, build, assets):
             'apk': asset_name,
             'notes': NOTES,
             'sha256': sha,
+            # Provenance for this channel. A till reads the fields it knows and
+            # ignores the rest, so the extra key is inert there - and without it
+            # the only record of which commit built this installer is the run's
+            # build-provenance.json, which expires.
+            'sourceCommit': source_commit,
         }
     return validate_manifest(merged)
 
@@ -174,7 +186,7 @@ def main():
     # build-provenance.json downloads to the workspace root; the installer sits
     # under installer-output/. The check reads the ROOT, not the installer's
     # directory, or every publish would fail closed.
-    check_provenance('.', build)
+    build_sha = check_provenance('.', build)
     installers = {'cashier-net8': verify_installer(net8_path, build)}
     paths = {'cashier-net8': Path(net8_path)}
     existing = {a['name'] for a in json.loads(
@@ -202,7 +214,7 @@ def main():
         # round trip. Every failure above left the manifest alone.
         manifest = fetch_manifest(root)
         check_monotonic(manifest, build)
-        merged = merge(manifest, build, installers)
+        merged = merge(manifest, build, installers, build_sha)
         merged_path = root / 'versions.json'
         # Explicit utf-8: the manifest carries Arabic notes, and the default
         # locale encoding on the Windows runner (cp1252) cannot encode them.

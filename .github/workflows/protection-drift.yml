@@ -1,0 +1,58 @@
+name: Protection drift
+
+# A PROTECTION EDIT IS INVISIBLE AFTERWARDS.
+#
+# On 2026-12-20 the required-context list on master was edited twice to land two reviewed
+# pull requests, because GitHub's merge endpoint refused them over a check it could not see
+# in the newest suite. The edit was deliberate and documented in the merge commits - and the
+# only evidence that it happened, and that it was undone, was a handful of API reads taken by
+# hand at the time. Nothing in this repository would have shown the change. Nothing would have
+# shown a restore that failed.
+#
+# So this workflow asks one question on a schedule: is the live protection on master what
+# tool/protection_expected.json says it is? Green means yes. Red means a context was added or
+# removed, renamed, or strict was turned off - and the job prints both lists so the difference
+# is readable without an API call.
+#
+# IT DOES NOT JUDGE WHETHER THE CHANGE WAS RIGHT. A protection change is sometimes correct; it
+# is never invisible again. If the change was wanted, change tool/protection_expected.json in
+# the same pull request that changes the protection and say why in the commit.
+#
+# READING PROTECTION NEEDS ADMIN SCOPE, WHICH THE WORKFLOW TOKEN DOES NOT HAVE. `GET
+# /branches/{branch}/protection` is an admin-only read, so this job uses PROTECTION_READ_TOKEN,
+# a fine-grained token with Administration: read on this repository. When that secret is absent
+# the job goes red and says so: a check that cannot read the configuration is not a check that
+# passed, which is the same rule the merge gate applies to a run that dies before publishing.
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Per workflow and per ref, so one branch cannot cancel another's run. This workflow publishes
+  # no required context, so cancelling it can never leave a cancelled required check on a pull
+  # request.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drift:
+    name: the live protection is what the repository says it is
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare the live protection with tool/protection_expected.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.PROTECTION_READ_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -eu
+          if [ -z "${GITHUB_TOKEN:-}" ]; then
+            echo "::error::PROTECTION_READ_TOKEN is not set. Reading branch protection needs admin scope, which this workflow's own token does not have. Add a fine-grained token with Administration: read on this repository as PROTECTION_READ_TOKEN. Until then this check cannot answer, and an unanswerable check is not a passing one."
+            exit 1
+          fi
+          python3 tool/check_protection_drift.py

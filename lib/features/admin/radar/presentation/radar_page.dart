@@ -61,13 +61,27 @@ class _RadarPageState extends ConsumerState<RadarPage> {
           IconButton(
             tooltip: l10n.refresh,
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: () => ref.invalidate(radarOverviewProvider),
+            onPressed: () {
+              // Refresh re-runs the owner check as well: when that check is
+              // what failed, invalidating only the overview leaves the failed
+              // state on screen with the button appearing to do nothing
+              // (#1583). This is the half of #2226 that this change dropped.
+              ref.invalidate(adminIsOwnerProvider);
+              ref.invalidate(radarOverviewProvider);
+            },
           ),
         ],
       ),
       body: isOwner.when(
         loading: () => const Center(child: AppLoaderCircular()),
-        error: (e, _) => AdminErrorState(message: appErrorText(context, e)),
+        // The provider threw, which is a different failure from the owner
+        // check answering false: the retry is what #2226 added and this keeps
+        // it, because an error state with no action is a dead end even when the
+        // message is the right one.
+        error: (e, _) => AdminErrorState(
+          message: appErrorText(context, e),
+          onRetry: () => ref.invalidate(adminIsOwnerProvider),
+        ),
         data: (owner) {
           if (owner) return _body(context, l10n);
           // A failed check is an error, not a permission verdict:

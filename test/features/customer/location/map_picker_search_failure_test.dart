@@ -395,7 +395,12 @@ void main() {
     final outerScroll = find
         .ancestor(of: retryLabel, matching: find.byType(SingleChildScrollView))
         .first;
-    final outerScrollbar = tester.widget<Scrollbar>(
+    // The tight sheet draws a RawScrollbar, not a Scrollbar: the sheet needs the
+    // raw one to keep the retry reachable while the outer scroll is pinned, and
+    // a cast to the wrapper's type throws before any assertion runs. This file
+    // was the second of the two that named the old type; the layout test next
+    // to it was moved and this one was missed.
+    final outerScrollbar = tester.widget<RawScrollbar>(
       find.byKey(const Key('map-picker-tight-scrollbar')),
     );
     expect(outerScrollbar.thumbVisibility, isTrue);

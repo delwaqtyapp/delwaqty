@@ -1,6 +1,28 @@
+import 'package:delwaqty/features/admin/domain/admin_rpc_rows.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../domain/entities/admin_account.dart';
+
+Map<String, dynamic> parseAdminPermissionsResponse(Object? response) {
+  const operation = 'get_admin_permissions';
+  final data = parseAdminRpcObject(response, operation: operation);
+  if (data['authorized'] is! bool) {
+    throw const FormatException(
+      'get_admin_permissions returned no authorization decision.',
+    );
+  }
+  final grants = parseAdminRpcStringList(
+    data['grants'],
+    operation: operation,
+    field: 'grants',
+  );
+  final effective = parseAdminRpcStringList(
+    data['effective'],
+    operation: operation,
+    field: 'effective',
+  );
+  return {...data, 'grants': grants, 'effective': effective};
+}
 
 /// Remote data source for the Modern Admin Management Center.
 /// Talks only to the modern, authorized RPCs. Never touches admin_users.
@@ -30,9 +52,7 @@ class AdminManagementDataSource {
       'get_admin_permissions',
       params: {'p_admin_id': adminId},
     );
-    if (res == null)
-      return {'authorized': false, 'grants': [], 'effective': []};
-    return Map<String, dynamic>.from(res as Map);
+    return parseAdminPermissionsResponse(res);
   }
 
   Future<List<AdminAuditEntry>> fetchAuditHistory(String adminId) async {

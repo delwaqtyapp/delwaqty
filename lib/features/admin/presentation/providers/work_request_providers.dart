@@ -1,3 +1,5 @@
+import 'package:delwaqty/features/admin/domain/admin_rpc_rows.dart';
+import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -11,18 +13,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// 'rejected' or 'all'.
 final workRequestsProvider = FutureProvider.autoDispose
     .family<List<Map<String, dynamic>>, String>((ref, status) async {
-      final res = await Supabase.instance.client.rpc(
-        'list_work_requests',
-        params: {'p_status': status},
-      );
-      if (res is List) {
-        return res
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-      }
-      return const [];
-    });
+      final res = await ref
+          .watch(supabaseClientProvider)
+          .rpc('list_work_requests', params: {'p_status': status});
+      return parseAdminRpcRows(res, operation: 'list_work_requests');
+    }, retry: (_, _) => null);
 
 /// One application with every submitted field and every document path.
 /// Null when the request no longer exists or the viewer may not see it.

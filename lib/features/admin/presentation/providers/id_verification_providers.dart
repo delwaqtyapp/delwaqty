@@ -1,3 +1,5 @@
+import 'package:delwaqty/features/admin/domain/admin_rpc_rows.dart';
+import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -10,18 +12,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// 'verified', 'rejected' or 'all'.
 final idVerificationsProvider = FutureProvider.autoDispose
     .family<List<Map<String, dynamic>>, String>((ref, status) async {
-      final res = await Supabase.instance.client.rpc(
-        'list_id_verifications',
-        params: {'p_status': status},
-      );
-      if (res is List) {
-        return res
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-      }
-      return const [];
-    });
+      final res = await ref
+          .watch(supabaseClientProvider)
+          .rpc('list_id_verifications', params: {'p_status': status});
+      return parseAdminRpcRows(res, operation: 'list_id_verifications');
+    }, retry: (_, _) => null);
 
 /// One verification request with the customer fields and the ID photo path.
 /// Null when the request no longer exists or the viewer may not see it.

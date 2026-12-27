@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/admin/domain/admin_rpc_rows.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -12,15 +13,36 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 final permissionMatrixProvider =
     FutureProvider.autoDispose<Map<String, Set<String>>>((ref) async {
       final res = await Supabase.instance.client.rpc('get_permission_matrix');
-      final map = Map<String, dynamic>.from(res as Map);
-      Set<String> set(String k) =>
-          (map[k] as List? ?? const []).map((e) => e.toString()).toSet();
-      return {
-        'all': set('all'),
-        'defaults': set('defaults'),
-        'owner_only': set('owner_only'),
-      };
-    });
+      return parsePermissionMatrixResponse(res);
+    }, retry: (_, _) => null);
+
+Map<String, Set<String>> parsePermissionMatrixResponse(Object? response) {
+  const operation = 'get_permission_matrix';
+  final map = parseAdminRpcObject(response, operation: operation);
+  return {
+    for (final field in ['all', 'defaults', 'owner_only'])
+      field: parseAdminRpcStringList(
+        map[field],
+        operation: operation,
+        field: field,
+      ).toSet(),
+  };
+}
+
+Set<String> parseViewerEffectivePermissionsResponse(Object? response) {
+  const operation = 'get_admin_permissions';
+  final map = parseAdminRpcObject(response, operation: operation);
+  if (map['authorized'] != true) {
+    throw const FormatException(
+      'get_admin_permissions did not authorize this read.',
+    );
+  }
+  return parseAdminRpcStringList(
+    map['effective'],
+    operation: operation,
+    field: 'effective',
+  ).toSet();
+}
 
 /// The effective set of the admin reading this page (get_admin_permissions,
 /// 651). Separate from the matrix because the matrix is about the vocabulary
@@ -35,11 +57,8 @@ final viewerEffectivePermissionsProvider =
         'get_admin_permissions',
         params: {'p_admin_id': uid},
       );
-      final map = res is Map ? Map<String, dynamic>.from(res) : const {};
-      return ((map['effective'] as List?) ?? const [])
-          .map((e) => e.toString())
-          .toSet();
-    });
+      return parseViewerEffectivePermissionsResponse(res);
+    }, retry: (_, _) => null);
 
 /// Read-only table: every permission, whether the owner holds it, whether it is
 /// a default for the reader's own level, whether the reader holds it right now,

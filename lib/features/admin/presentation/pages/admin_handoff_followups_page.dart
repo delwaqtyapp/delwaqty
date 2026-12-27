@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:delwaqty/features/admin/domain/admin_rpc_rows.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart';
@@ -88,12 +89,21 @@ class HandoffFollowupsApi {
   /// 1395's sweep announces this list; the function is what defines it.
   Future<List<HandoffFollowup>> list() async {
     final res = await _call('admin_list_handoff_followups', {'p_limit': 200});
-    final body = Map<String, dynamic>.from(res as Map);
-    final items = (body['items'] as List?) ?? const [];
+    final body = parseAdminRpcObject(
+      res,
+      operation: 'admin_list_handoff_followups',
+    );
+    if (body['ok'] != true) {
+      throw const FormatException(
+        'admin_list_handoff_followups did not confirm success.',
+      );
+    }
+    final items = parseAdminRpcRows(
+      body['items'],
+      operation: 'admin_list_handoff_followups.items',
+    );
     return items
-        .map(
-          (e) => HandoffFollowup.fromJson(Map<String, dynamic>.from(e as Map)),
-        )
+        .map((row) => HandoffFollowup.fromJson(row))
         .toList(growable: false);
   }
 
@@ -120,9 +130,10 @@ final handoffFollowupsApiProvider = Provider<HandoffFollowupsApi>(
 );
 
 final handoffFollowupsProvider =
-    FutureProvider.autoDispose<List<HandoffFollowup>>((ref) async {
-      return ref.watch(handoffFollowupsApiProvider).list();
-    });
+    FutureProvider.autoDispose<List<HandoffFollowup>>(
+      (ref) async => ref.watch(handoffFollowupsApiProvider).list(),
+      retry: (_, _) => null,
+    );
 
 /// The server's state names are ours, not the owner's. He reads a sentence.
 /// Who complained, as a sentence. Null when there is no complaint to

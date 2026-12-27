@@ -1,11 +1,38 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:delwaqty/features/admin/domain/admin_rpc_rows.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
+
+Map<String, dynamic> parseAdminProfileResponse(Object? response) {
+  const operation = 'get_admin_profile';
+  final profile = parseAdminRpcObject(response, operation: operation);
+  // The fields the function actually returns, from its one live definition
+  // (000_baseline.sql, get_admin_profile): email, role, is_owner, region_name
+  // and total_earnings. Nothing redefines or patches it since.
+  //
+  // This used to require `id` and `is_active` as well, and the server sends
+  // neither, so every successful call threw "incomplete profile" and the page
+  // sat in its error branch on every visit - a page that rendered before this
+  // patch. The page reads none of the fields that were removed here; a parser
+  // demanding a field nobody consumes is a field that was assumed rather than
+  // read from the contract. region_name is in the response and may be null,
+  // which is data, not a malformed answer.
+  if (profile['email'] is! String ||
+      profile['role'] is! String ||
+      profile['is_owner'] is! bool ||
+      profile['total_earnings'] is! num ||
+      (profile['region_name'] != null && profile['region_name'] is! String)) {
+    throw const FormatException(
+      'get_admin_profile returned an incomplete profile.',
+    );
+  }
+  return profile;
+}
 
 class AdminProfilePage extends ConsumerStatefulWidget {
   const AdminProfilePage({super.key});
@@ -40,13 +67,11 @@ class _AdminProfilePageState extends ConsumerState<AdminProfilePage> {
         params: {'p_email': email},
       );
 
+      final profile = parseAdminProfileResponse(result);
+
       if (mounted) {
         setState(() {
-          _profile = {
-            'email': email,
-            'is_owner': isOwner,
-            ...((result as Map<String, dynamic>?) ?? {}),
-          };
+          _profile = {'email': email, 'is_owner': isOwner, ...profile};
           _isLoading = false;
         });
       }

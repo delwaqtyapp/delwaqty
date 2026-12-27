@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/admin/domain/admin_rpc_rows.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:delwaqty/shared/widgets/genie_art.dart';
@@ -12,6 +13,19 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+
+Map<String, dynamic> parseProviderPricingPageResponse(Object? response) {
+  const operation = 'admin_list_provider_pricing';
+  final data = parseAdminRpcObject(response, operation: operation);
+  final items = parseAdminRpcRows(data['items'], operation: '$operation.items');
+  final total = data['total'];
+  if (data['ok'] == false || total is! num) {
+    throw const FormatException(
+      'admin_list_provider_pricing returned an incomplete response.',
+    );
+  }
+  return {...data, 'items': items, 'total': total};
+}
 
 /// Admin editor for home-service provider pricing (migration 397).
 /// Provider custom rates and platform-wide category defaults. Writes go
@@ -56,7 +70,7 @@ class _AdminProviderPricingPageState
         'p_offset': offset,
       },
     );
-    return Map<String, dynamic>.from(response as Map);
+    return parseProviderPricingPageResponse(response);
   }
 
   Future<void> _reload() => _pager.reload();

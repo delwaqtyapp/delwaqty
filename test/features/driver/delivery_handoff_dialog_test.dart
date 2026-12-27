@@ -19,23 +19,20 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         await tester.pumpWidget(
-          RepaintBoundary(
-            key: const ValueKey('capture'),
-            child: MaterialApp(
-              debugShowCheckedModeBanner: false,
-              locale: const Locale('ar'),
-              supportedLocales: AppLocalizations.supportedLocales,
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              theme: ThemeData(fontFamily: 'Cairo'),
-              home: Scaffold(
-                body: Builder(
-                  builder: (context) => TextButton(
-                    child: const Text('Open'),
-                    onPressed: () => showDialog<void>(
-                      context: context,
-                      builder: (_) =>
-                          DeliveryHandoffDialog(pickup: pickup, code: '012345'),
-                    ),
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            locale: const Locale('ar'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            theme: ThemeData(fontFamily: 'Cairo'),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  child: const Text('Open'),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) =>
+                        DeliveryHandoffDialog(pickup: pickup, code: '012345'),
                   ),
                 ),
               ),
@@ -51,8 +48,11 @@ void main() {
               .textDirection,
           TextDirection.ltr,
         );
+        // Capture the dialog, not the whole app: the harness button that
+        // opens it used to sit in the frame and its "Open" label ended up in
+        // the golden.
         await expectLater(
-          find.byKey(const ValueKey('capture')),
+          find.byType(DeliveryHandoffDialog),
           matchesGoldenFile(
             'goldens/handoff_${pickup ? 'pickup' : 'recipient'}_ar.png',
           ),

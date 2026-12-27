@@ -1680,3 +1680,34 @@ jobs:
             # covers the one legitimate miss, a role dropped by an earlier run.
             psql "$DB" -q -v ON_ERROR_STOP=1 -c "drop role if exists \"$r\";"
           done
+      - name: A touched migration's rollback runs, and restores what it claims
+        if: ${{ needs.changes.outputs.db != 'false' }}
+        # The three rollback checks above read the files. This one RUNS them. On 2026-12-27 five
+        # migrations whose rollbacks had never executed anywhere were about to be applied to
+        # production, and 1432's rollback is why reading is not enough: the constraint it has to
+        # remove is one a script can report success without touching, because a rollback that exits
+        # 0 has proved only that psql did not fail.
+        #
+        # It runs here, on the chain database this job already built, because the chain apply is the
+        # expensive half and this must not pay for it twice. It is scoped to the migrations the diff
+        # touches, so a pull request that changes no migration runs nothing and pays nothing.
+        #
+        # LAST IN THE JOB, on purpose: it takes the chain database backwards, and every step above
+        # expects it fully applied. A migration that creates or replaces nothing - 129 of 559 in the
+        # tree are that shape - gets its own EXECUTION ONLY line saying nothing was asserted about
+        # it, rather than a success sentence it did not earn.
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          python3 tool/check_rollback_restores.py --self-test
+          # The EVENT decides the range, and the decision lives in the tool rather than here so the
+          # self-test can drive it. Three shapes: pull_request reads the base ref, push reads the
+          # before commit, and merge_group reads HEAD^1 - github.base_ref and github.event.before
+          # are both empty on a merge queue run, so a two-arm resolution takes its error branch
+          # there and reds a required check on every pull request that reaches the queue. That arm
+          # has a case in the self-test above, so the next person to touch this finds out from a
+          # test rather than from a wedged queue.
+          python3 tool/check_rollback_restores.py --db-url "$DB" \
+            --event "${{ github.event_name }}" \
+            --base-ref "${{ github.base_ref }}" \
+            --before "${{ github.event.before }}"

@@ -763,6 +763,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get outForDelivery => 'Fuori per la consegna';
 
   @override
+  String get captainPickedUpOrder => 'Il corriere ha ritirato il tuo ordine';
+
+  @override
+  String get onTheWayToYou => 'In arrivo da te';
+
+  @override
   String get delivered => 'Consegnato';
 
   @override

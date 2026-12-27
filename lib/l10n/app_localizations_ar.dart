@@ -756,6 +756,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get outForDelivery => 'في الطريق';
 
   @override
+  String get captainPickedUpOrder => 'الكابتن استلم طلبك';
+
+  @override
+  String get onTheWayToYou => 'في الطريق إليك';
+
+  @override
   String get delivered => 'اتسلّم';
 
   @override

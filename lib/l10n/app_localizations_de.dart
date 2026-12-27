@@ -764,6 +764,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String get outForDelivery => 'In Zustellung';
 
   @override
+  String get captainPickedUpOrder => 'Der Fahrer hat deine Bestellung abgeholt';
+
+  @override
+  String get onTheWayToYou => 'Auf dem Weg zu dir';
+
+  @override
   String get delivered => 'Geliefert';
 
   @override

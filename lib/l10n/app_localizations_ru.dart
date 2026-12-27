@@ -764,6 +764,12 @@ class AppLocalizationsRu extends AppLocalizations {
   String get outForDelivery => 'Выйти для доставки';
 
   @override
+  String get captainPickedUpOrder => 'Курьер забрал ваш заказ';
+
+  @override
+  String get onTheWayToYou => 'Уже едет к вам';
+
+  @override
   String get delivered => 'доставленный';
 
   @override

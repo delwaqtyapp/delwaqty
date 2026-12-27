@@ -1548,6 +1548,18 @@ abstract class AppLocalizations {
   /// **'Out for Delivery'**
   String get outForDelivery;
 
+  /// No description provided for @captainPickedUpOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'The captain picked up your order'**
+  String get captainPickedUpOrder;
+
+  /// No description provided for @onTheWayToYou.
+  ///
+  /// In en, this message translates to:
+  /// **'On the way to you'**
+  String get onTheWayToYou;
+
   /// No description provided for @delivered.
   ///
   /// In en, this message translates to:

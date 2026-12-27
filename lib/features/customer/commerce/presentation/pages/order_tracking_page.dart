@@ -59,6 +59,23 @@ bool orderTrackingShowsDriver(OrderStatus status) => const {
 bool orderTrackingShowsHandoffAndPhoneShare(OrderStatus status) =>
     status == OrderStatus.pickedUp || status == OrderStatus.inTransit;
 
+/// Headline label per status. pickedUp and inTransit must read
+/// differently: the captain collecting the order and the order being on
+/// its way to the customer are two moments, and one shared label made
+/// the second look like nothing had happened (#1534).
+String orderTrackingStatusLabel(AppLocalizations l10n, OrderStatus status) {
+  return switch (status) {
+    OrderStatus.pending => l10n.pending,
+    OrderStatus.confirmed => l10n.orderConfirmed,
+    OrderStatus.preparing => l10n.preparing,
+    OrderStatus.ready => l10n.ready,
+    OrderStatus.pickedUp => l10n.captainPickedUpOrder,
+    OrderStatus.inTransit => l10n.onTheWayToYou,
+    OrderStatus.delivered => l10n.delivered,
+    OrderStatus.cancelled => l10n.cancelled,
+  };
+}
+
 /// When the out-for-delivery step happened. The orders row the customer
 /// reads carries no picked-up stamp; the server stamps the linked ride's
 /// started_at and picked_up_at in the same update when the captain takes
@@ -690,7 +707,7 @@ class _EstimatedArrivalSection extends ConsumerWidget {
         ? l10n.estimatedDeliveryTime('$etaMinutes')
         : l10n.estimatedDeliveryTime('30-40');
 
-    final statusLabel = _statusLabel(l10n, order.status);
+    final statusLabel = orderTrackingStatusLabel(l10n, order.status);
     final IconData statusIcon;
     switch (order.status) {
       case OrderStatus.delivered:
@@ -831,19 +848,6 @@ class _EstimatedArrivalSection extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  String _statusLabel(AppLocalizations l10n, OrderStatus status) {
-    return switch (status) {
-      OrderStatus.pending => l10n.pending,
-      OrderStatus.confirmed => l10n.orderConfirmed,
-      OrderStatus.preparing => l10n.preparing,
-      OrderStatus.ready => l10n.ready,
-      OrderStatus.pickedUp => l10n.outForDelivery,
-      OrderStatus.inTransit => l10n.outForDelivery,
-      OrderStatus.delivered => l10n.delivered,
-      OrderStatus.cancelled => l10n.cancelled,
-    };
   }
 }
 

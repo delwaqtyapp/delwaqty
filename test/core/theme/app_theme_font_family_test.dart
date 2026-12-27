@@ -97,8 +97,12 @@ void main() {
   };
 
   themes.forEach((name, theme) {
-    test('$name: the app bar title carries the theme family', () {
+    test('$name: the app bar title carries the theme family and fallback', () {
       expect(theme.appBarTheme.titleTextStyle?.fontFamily, 'Cairo');
+      expect(
+        theme.appBarTheme.titleTextStyle?.fontFamilyFallback,
+        theme.textTheme.titleLarge?.fontFamilyFallback,
+      );
     });
 
     test('$name: both chip label styles carry the theme family', () {

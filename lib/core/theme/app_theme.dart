@@ -75,7 +75,7 @@ abstract final class AppTheme {
           // Cairo has no Cyrillic glyphs (measured: 0/256). The subset
           // Noto Sans fallback renders Russian/Ukrainian text while
           // Arabic and Latin keep the Cairo identity untouched.
-          fontFamilyFallback: const [AppFontFamily.notoSansCyrillic],
+          fontFamilyFallback: AppFontFamily.fallbacks,
         );
 
     return ThemeData(
@@ -95,6 +95,7 @@ abstract final class AppTheme {
           color: colorScheme.onSurface,
           fontWeight: FontWeight.w800,
           fontFamily: resolvedFamily,
+          fontFamilyFallback: AppFontFamily.fallbacks,
         ),
       ),
       scaffoldBackgroundColor: colorScheme.surface,
@@ -380,6 +381,7 @@ abstract final class AppElevationValues {
 /// typeface with Latin support, improving legibility for both locales.
 abstract final class AppFontFamily {
   static const String notoSansCyrillic = 'NotoSansCyrillic';
+  static const List<String> fallbacks = [notoSansCyrillic];
   static const String cairo = AppTextStyles.defaultFontFamily;
 }
 

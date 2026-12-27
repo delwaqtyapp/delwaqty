@@ -1680,3 +1680,46 @@ jobs:
             # covers the one legitimate miss, a role dropped by an earlier run.
             psql "$DB" -q -v ON_ERROR_STOP=1 -c "drop role if exists \"$r\";"
           done
+      - name: A touched migration's rollback runs, and restores what it claims
+        if: ${{ needs.changes.outputs.db != 'false' }}
+        # The three rollback checks above read the files. This one RUNS them. On 2026-12-27 five
+        # migrations whose rollbacks had never executed anywhere were about to be applied to
+        # production, and 1432's rollback is why reading is not enough: the constraint it has to
+        # remove is one a script can report success without touching, because a rollback that exits
+        # 0 has proved only that psql did not fail.
+        #
+        # It runs here, on the chain database this job already built, because the chain apply is the
+        # expensive half and this must not pay for it twice. It is scoped to the migrations the diff
+        # touches, so a pull request that changes no migration runs nothing and pays nothing.
+        #
+        # LAST IN THE JOB, on purpose: it takes the chain database backwards, and every step above
+        # expects it fully applied. A migration that creates or replaces nothing - 129 of 559 in the
+        # tree are that shape - gets its own EXECUTION ONLY line saying nothing was asserted about
+        # it, rather than a success sentence it did not earn.
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          python3 tool/check_rollback_restores.py --self-test
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.base_ref }}"
+            git fetch --no-tags --depth=1 origin "+refs/heads/${base}:refs/remotes/origin/${base}"
+            changed=$(git diff --name-only --diff-filter=ACMR "origin/${base}" HEAD -- supabase/migrations/ | grep -E '^supabase/migrations/[0-9]+_.*\.sql$' || true)
+          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            before="${{ github.event.before }}"
+            git fetch --no-tags --depth=1 origin "$before"
+            changed=$(git diff --name-only --diff-filter=ACMR "$before" HEAD -- supabase/migrations/ | grep -E '^supabase/migrations/[0-9]+_.*\.sql$' || true)
+          else
+            # A base this step cannot resolve is not "no migrations changed". An empty list would
+            # read exactly like a clean run, which is the silent pass every guard here exists to end.
+            echo "::error::the base commit could not be resolved, so the touched migrations are unknown and no rollback can be claimed"
+            exit 1
+          fi
+          if [ -z "$changed" ]; then
+            echo "no migration changed in this run, so no rollback was run"
+            exit 0
+          fi
+          printf 'touched migrations:\n%s\n' "$changed"
+          # Word splitting is intended: these are paths from git, and git does not quote spaces into
+          # them in a way this repository's filenames use.
+          # shellcheck disable=SC2086
+          python3 tool/check_rollback_restores.py --db-url "$DB" $changed

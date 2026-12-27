@@ -690,8 +690,34 @@ jobs:
                 || echo "check_ledger: no token and the branch fetch failed, so rows naming branches are reported unverifiable rather than absent"
             fi
             python3 tool/check_ledger.py --self-test
+            # On failure this step says what it found. The job log needs admin; the step summary and the
+            # check-run annotations do not, and a red whose message nobody can read is why three lanes
+            # spent an afternoon guessing at this step's finding.
+            #
+            # No pipe between the checker and its status: it writes to a file and rc is the checker's own.
+            # Reading a status through a pipe produced three wrong facts on this repository today, one of
+            # them the keeper's.
             if [ -f docs/MIGRATION_NUMBERS.md ]; then
-              python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md --tree-ref HEAD
+              set +e
+              python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md --tree-ref HEAD > /tmp/check_ledger.out 2>&1
+              rc=$?
+              set -e
+              cat /tmp/check_ledger.out
+              if [ "$rc" -ne 0 ]; then
+                {
+                  echo "### check_ledger exited $rc: the ledger disagrees with the tree at HEAD"
+                  echo ""
+                  echo "The checker's last 20 lines:"
+                  echo ""
+                  tail -n 20 /tmp/check_ledger.out
+                } >> "$GITHUB_STEP_SUMMARY"
+                # The findings block and nothing else: the checker prints a line per figure it compared,
+                # and the ones that passed are not annotations. sed from the FINDINGS line to the end.
+                sed -n "/FINDINGS:/,$ p" /tmp/check_ledger.out | head -n 10 | while IFS= read -r line; do
+                  echo "::error::$line"
+                done
+                exit "$rc"
+              fi
             else
               echo "check_ledger: docs/MIGRATION_NUMBERS.md is not in this tree (it ships as a patch); the self-test above is all that can run here"
             fi'

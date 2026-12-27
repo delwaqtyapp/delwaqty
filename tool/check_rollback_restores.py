@@ -191,6 +191,58 @@ def plan_acls(sql):
     return out
 
 
+MIGRATION_PATH = re.compile(r'^supabase/migrations/[0-9]+_.*\.sql$')
+
+
+def touched_migrations(event, base_ref='', before='', git=None):
+    """The migrations this run touches, chosen by the shape of the event. Returns (files, error).
+
+    Three shapes, and the third is the one that has to exist: github.base_ref is empty on
+    merge_group, and github.event.before is empty there too, so a base resolution with only a
+    pull_request arm and a push arm takes its error branch on every pull request that reaches the
+    merge queue - and this step lives in a required check. The queue's run is the merge commit, and
+    its first parent is the base it merged onto.
+
+    It lives here rather than in the workflow's shell for one reason: so the self-test can drive it
+    with a merge_group-shaped payload and the arm is not left untested until a queue wedges.
+    """
+    run = git or subprocess.run
+
+    def gitrun(*args):
+        out = run(list(args), capture_output=True, text=True)
+        return out.returncode, (out.stdout or '') + (out.stderr or '')
+
+    if event == 'pull_request':
+        if not base_ref:
+            return [], 'a pull_request event with no base ref: the touched migrations are unknown'
+        rc, _ = gitrun('git', 'fetch', '--no-tags', '--depth=1', 'origin',
+                       f'+refs/heads/{base_ref}:refs/remotes/origin/{base_ref}')
+        if rc:
+            return [], f'the base ref {base_ref} could not be fetched, so the touched migrations are unknown'
+        rc, text = gitrun('git', 'diff', '--name-only', '--diff-filter=ACMR',
+                          f'origin/{base_ref}', 'HEAD', '--', 'supabase/migrations/')
+    elif event == 'push':
+        if not before or set(before) == {'0'}:
+            return [], 'a push event with no usable before commit: the touched migrations are unknown'
+        rc, _ = gitrun('git', 'fetch', '--no-tags', '--depth=1', 'origin', before)
+        rc, text = gitrun('git', 'diff', '--name-only', '--diff-filter=ACMR',
+                          before, 'HEAD', '--', 'supabase/migrations/')
+    elif event == 'merge_group':
+        # The queue's run is the merge commit; its first parent is the base it merged onto. The
+        # checkout is shallow, so the parent has to be fetched before it can be named.
+        gitrun('git', 'fetch', '--no-tags', '--depth=2', 'origin', 'HEAD')
+        rc, text = gitrun('git', 'diff', '--name-only', '--diff-filter=ACMR',
+                          'HEAD^1', 'HEAD', '--', 'supabase/migrations/')
+        if rc:
+            return [], ('the merge queue run has no readable first parent, so the touched '
+                        'migrations are unknown - this is a fetch problem, not an empty diff')
+    else:
+        return [], f'{event!r} is not an event this step knows how to scope'
+    if rc:
+        return [], 'the diff could not be read, so the touched migrations are unknown'
+    return [l for l in text.splitlines() if MIGRATION_PATH.match(l)], ''
+
+
 # --- the database, behind a seam the self-test can replace ---------------------
 
 class Db:
@@ -307,13 +359,18 @@ def exemptions(stem):
     return {k: kind for k in keys}, reason
 
 
-def check(paths, db, runner, out=print):
+def check(paths, db, runner, out=print, rollback_dir=None):
     """Run each migration's rollback and assert it restored what it claims.
 
     Returns a list of problems; empty means every assertion held. `db` and `runner` are
     injected so the self-test drives the whole decision path without a database.
     """
     problems = []
+    # Injected so the self-test writes its fixture rollbacks into its own temp directory. It used to
+    # write them into supabase/rollback/9999_selftest_rollback.sql and unlink them afterwards, so an
+    # interrupted self-test left a rollback with no migration beside it in a directory the rollback
+    # checkers scan: a test that can poison the tree it checks.
+    rbdir = Path(rollback_dir) if rollback_dir else ROLLBACK_DIR
     created_all, replaced_before, replaced_after = {}, {}, {}
     acl_all, execution_only = {}, []
     failed = {}
@@ -323,9 +380,15 @@ def check(paths, db, runner, out=print):
     for p in paths:
         path = Path(p)
         stem = path.stem
-        rb = ROLLBACK_DIR / f'{stem}_rollback.sql'
+        rb = rbdir / f'{stem}_rollback.sql'
         if not rb.exists():
-            problems.append(f'{stem}: no rollback file at {rb.relative_to(ROOT)}')
+            # A path outside the tree is shown as it is: the self-test's fixtures live in a temp
+            # directory, and relative_to() raises rather than answering for those.
+            try:
+                shown = rb.relative_to(ROOT)
+            except ValueError:
+                shown = rb
+            problems.append(f'{stem}: no rollback file at {shown}')
             continue
         text = path.read_text(encoding='utf-8')
         created, replaced = plan(text)
@@ -438,6 +501,15 @@ def self_test():
     failures = 0
     cases = 0
 
+    def chk(paths, db, runner, out=print):
+        """check(), with the fixture's rollbacks read from the fixture's own directory.
+
+        The self-test used to write supabase/rollback/9999_selftest_rollback.sql into the real tree
+        and unlink it afterwards, so an interrupted run left a rollback with no migration beside it
+        in a directory the rollback checkers scan.
+        """
+        return check(paths, db, runner, out=out, rollback_dir=Path(paths[0]).parent)
+
     def report(name, ok, detail=''):
         nonlocal failures, cases
         cases += 1
@@ -487,7 +559,7 @@ def self_test():
         tmp = Path(tempfile.mkdtemp())
         mig = tmp / f'{stem}.sql'
         mig.write_text(sql, encoding='utf-8')
-        rb = ROLLBACK_DIR / f'{stem}_rollback.sql'
+        rb = tmp / f'{stem}_rollback.sql'
         rb.write_text('-- fixture\n', encoding='utf-8')
         return mig, rb
 
@@ -515,7 +587,7 @@ def self_test():
     # The rollback puts back the definition the migration replaced: present, different.
     db = FakeDb({'function:f1': 'CREATE OR REPLACE FUNCTION public.f1() RETURNS int AS SELECT 2'},
                 after={'function:f1': 'CREATE OR REPLACE FUNCTION public.f1() RETURNS int AS SELECT 0'})
-    problems = check([mig], db, fake_runner(db=db))
+    problems = chk([mig], db, fake_runner(db=db))
     report('a rollback that restores everything passes', problems == [], problems)
     cleanup(rb)
 
@@ -523,7 +595,7 @@ def self_test():
     mig, rb = fixture(sql)
     db = FakeDb({'table:t1': 't1', 'function:f1': 'x'},
                 after={'table:t1': 't1', 'function:f1': 'y'})
-    problems = check([mig], db, fake_runner(db=db))
+    problems = chk([mig], db, fake_runner(db=db))
     report('a created table left in place fails, and is named',
            len(problems) == 1 and 'table:t1' in problems[0], problems)
     cleanup(rb)
@@ -532,7 +604,7 @@ def self_test():
     mig, rb = fixture(sql)
     same = 'CREATE OR REPLACE FUNCTION public.f1() RETURNS int AS SELECT 1'
     db = FakeDb({'function:f1': same}, after={'function:f1': same})
-    problems = check([mig], db, fake_runner(db=db))
+    problems = chk([mig], db, fake_runner(db=db))
     report('a replaced function left as the migration installed it fails',
            len(problems) == 1 and 'function:f1' in problems[0] and 'nothing it replaced is back' in problems[0],
            problems)
@@ -541,18 +613,18 @@ def self_test():
     # A replaced function the rollback dropped outright.
     mig, rb = fixture(sql)
     db = FakeDb({'function:f1': 'x'}, after={})
-    problems = check([mig], db, fake_runner(db=db))
+    problems = chk([mig], db, fake_runner(db=db))
     report('a replaced function the rollback dropped fails',
            len(problems) == 1 and 'removed' in problems[0], problems)
     cleanup(rb)
 
     # The rollback itself failing, and the ERROR line with a zero exit.
     mig, rb = fixture(sql)
-    problems = check([mig], FakeDb({'function:f1': 'x'}), fake_runner((False, '', 'the rollback exited 2')))
+    problems = chk([mig], FakeDb({'function:f1': 'x'}), fake_runner((False, '', 'the rollback exited 2')))
     report('a rollback that exits nonzero fails', len(problems) == 1 and 'exited 2' in problems[0], problems)
     cleanup(rb)
     mig, rb = fixture(sql)
-    problems = check([mig], FakeDb({'function:f1': 'x'}),
+    problems = chk([mig], FakeDb({'function:f1': 'x'}),
                      fake_runner((False, 'ERROR: boom', 'the rollback printed 1 ERROR line(s)')))
     report('a rollback that prints ERROR fails even at exit 0',
            len(problems) == 1 and 'ERROR' in problems[0], problems)
@@ -562,7 +634,7 @@ def self_test():
     tmp = Path(tempfile.mkdtemp())
     mig = tmp / '9998_norollback.sql'
     mig.write_text(sql, encoding='utf-8')
-    problems = check([mig], FakeDb({}), fake_runner())
+    problems = chk([mig], FakeDb({}), fake_runner())
     report('a migration with no rollback file fails',
            len(problems) == 1 and 'no rollback file' in problems[0], problems)
 
@@ -573,19 +645,23 @@ def self_test():
            'table:merchant_wallet_changes' in exempt and 'money history' in reason,
            f'{sorted(exempt)[:3]} / {reason[:60]}')
 
-    # Rollbacks run newest first.
-    seen = []
+    # Rollbacks run newest first. Both fixtures live in ONE directory, because check() is told
+    # which directory to read rollbacks from and a second temp directory would simply not be read.
+    order_dir = Path(tempfile.mkdtemp())
     migs = []
     for stem in ('9991_a', '9992_b'):
-        mig, rb = fixture(sql, stem=stem)
-        migs.append(mig)
+        m = order_dir / f'{stem}.sql'
+        m.write_text(sql, encoding='utf-8')
+        (order_dir / f'{stem}_rollback.sql').write_text('-- fixture\n', encoding='utf-8')
+        migs.append(m)
+    seen = []
+
     def order_runner(path):
         seen.append(path.name)
         return True, '', ''
-    check(migs, FakeDb({}), order_runner)
+
+    chk(migs, FakeDb({}), order_runner)
     report('rollbacks run newest first', seen == ['9992_b_rollback.sql', '9991_a_rollback.sql'], seen)
-    for stem in ('9991_a', '9992_b'):
-        cleanup(ROLLBACK_DIR / f'{stem}_rollback.sql')
 
     # An enum creates an object, and pglast names the field typeName: getting it wrong was a
     # traceback on 000_baseline.sql, not a missing assertion.
@@ -601,7 +677,7 @@ def self_test():
                      'grantee': 'alice'}], acls)
     db = FakeDb({}, acls={'t': False})
     lines = []
-    problems = check([mig], db, fake_runner(db=db), out=lines.append)
+    problems = chk([mig], db, fake_runner(db=db), out=lines.append)
     report('a grant the rollback removed passes, and is counted',
            problems == [] and any('1 ACL assertion' in l for l in lines), problems or lines)
     cleanup(rb)
@@ -609,7 +685,7 @@ def self_test():
     # The same grant left in place.
     mig, rb = fixture(grant_sql)
     db = FakeDb({}, acls={'t': True})
-    problems = check([mig], db, fake_runner(db=db), out=lambda _l: None)
+    problems = chk([mig], db, fake_runner(db=db), out=lambda _l: None)
     report('a grant the rollback left in place fails, and names the grantee',
            len(problems) == 1 and 'alice' in problems[0] and 'SELECT' in problems[0], problems)
     cleanup(rb)
@@ -618,23 +694,58 @@ def self_test():
     revoke_sql = "REVOKE SELECT ON TABLE public.t FROM alice;"
     mig, rb = fixture(revoke_sql)
     db = FakeDb({}, acls={'t': True})
-    problems = check([mig], db, fake_runner(db=db), out=lambda _l: None)
+    problems = chk([mig], db, fake_runner(db=db), out=lambda _l: None)
     report('a revoke the rollback restored passes', problems == [], problems)
     cleanup(rb)
     mig, rb = fixture(revoke_sql)
     db = FakeDb({}, acls={'t': False})
-    problems = check([mig], db, fake_runner(db=db), out=lambda _l: None)
+    problems = chk([mig], db, fake_runner(db=db), out=lambda _l: None)
     report('a revoke the rollback did not restore fails', len(problems) == 1, problems)
     cleanup(rb)
 
     # A migration with nothing this check can see says so, in its own line.
     mig, rb = fixture("-- a comment, and nothing else\n")
     lines = []
-    problems = check([mig], FakeDb({}), fake_runner(), out=lines.append)
+    problems = chk([mig], FakeDb({}), fake_runner(), out=lines.append)
     report('an execution-only migration is named as such and not counted as asserted',
            problems == [] and any(l.startswith('EXECUTION ONLY: 9999_selftest') for l in lines),
            lines)
     cleanup(rb)
+
+    # The base resolution, driven by an event shape rather than by a queue that has already wedged.
+    calls = []
+
+    class G:
+        def __init__(self, rc=0, out=''):
+            self.rc, self.out = rc, out
+
+        def __call__(self, args, capture_output=True, text=True):
+            calls.append(args)
+            class R:
+                returncode = self.rc
+                stdout = self.out
+                stderr = ''
+            return R()
+
+    calls.clear()
+    files, err = touched_migrations('merge_group', '', '', git=G())
+    report('a merge_group payload scopes the diff to HEAD^1 and does not refuse',
+           err == '' and ['git', 'diff', '--name-only', '--diff-filter=ACMR', 'HEAD^1', 'HEAD',
+                          '--', 'supabase/migrations/'] in calls, (err, calls))
+    files, err = touched_migrations('merge_group', '', '', git=G(rc=128, out='fatal: bad revision'))
+    report('a merge_group run whose first parent cannot be read refuses instead of reading as empty',
+           files == [] and 'fetch problem' in err, (files, err))
+    files, err = touched_migrations('push', '', '0' * 40, git=G())
+    report('a push with an all-zero before refuses', files == [] and 'before commit' in err, (files, err))
+    files, err = touched_migrations('workflow_dispatch', '', '', git=G())
+    report('an event this step cannot scope refuses', files == [] and 'not an event' in err, (files, err))
+    files, err = touched_migrations('pull_request', '', '', git=G())
+    report('a pull_request with no base ref refuses', files == [] and 'no base ref' in err, (files, err))
+    calls.clear()
+    files, err = touched_migrations('pull_request', 'master', '', git=G(out='supabase/migrations/1435_x.sql\nsupabase/tests/y.sql\n'))
+    report('a pull_request fetches the base and keeps only migration files',
+           err == '' and files == ['supabase/migrations/1435_x.sql']
+           and calls[0][:4] == ['git', 'fetch', '--no-tags', '--depth=1'], (files, err, calls))
 
     total = cases
     print(f'check_rollback_restores self-test: {total - failures} of {total} cases behaved as intended')
@@ -644,6 +755,9 @@ def self_test():
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--db-url', help='a disposable database the migration chain is applied to')
+    ap.add_argument('--event', help="github.event_name: pull_request, push or merge_group")
+    ap.add_argument('--base-ref', default='', help='github.base_ref (pull_request only)')
+    ap.add_argument('--before', default='', help='github.event.before (push only)')
     ap.add_argument('--self-test', action='store_true')
     ap.add_argument('migrations', nargs='*')
     args = ap.parse_args(argv[1:])
@@ -653,11 +767,23 @@ def main(argv):
         print('--db-url is required: this check runs rollbacks, and there is no default '
               'database to run them against', file=sys.stderr)
         return 2
-    if not args.migrations:
+    files = args.migrations
+    if args.event:
+        # The event decides the range, and a range that cannot be resolved is a refusal rather than
+        # an empty list: an empty list here would assert nothing while reading as a pass.
+        scoped, err = touched_migrations(args.event, args.base_ref, args.before)
+        if err:
+            print(f'::error::{err}', file=sys.stderr)
+            return 2
+        files = scoped
+        if not files:
+            print('no migration changed in this run, so no rollback was run')
+            return 0
+    if not files:
         print('no migration files given: the caller passes the ones the diff touches, and '
               'an empty list here would assert nothing while reading as a pass', file=sys.stderr)
         return 2
-    problems = check(args.migrations, Db(args.db_url), Runner(args.db_url))
+    problems = check(files, Db(args.db_url), Runner(args.db_url))
     for p in problems:
         print(f'::error::{p}')
     if problems:

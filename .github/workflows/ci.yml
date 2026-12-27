@@ -1700,26 +1700,14 @@ jobs:
           set -uo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
           python3 tool/check_rollback_restores.py --self-test
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            base="${{ github.base_ref }}"
-            git fetch --no-tags --depth=1 origin "+refs/heads/${base}:refs/remotes/origin/${base}"
-            changed=$(git diff --name-only --diff-filter=ACMR "origin/${base}" HEAD -- supabase/migrations/ | grep -E '^supabase/migrations/[0-9]+_.*\.sql$' || true)
-          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
-            before="${{ github.event.before }}"
-            git fetch --no-tags --depth=1 origin "$before"
-            changed=$(git diff --name-only --diff-filter=ACMR "$before" HEAD -- supabase/migrations/ | grep -E '^supabase/migrations/[0-9]+_.*\.sql$' || true)
-          else
-            # A base this step cannot resolve is not "no migrations changed". An empty list would
-            # read exactly like a clean run, which is the silent pass every guard here exists to end.
-            echo "::error::the base commit could not be resolved, so the touched migrations are unknown and no rollback can be claimed"
-            exit 1
-          fi
-          if [ -z "$changed" ]; then
-            echo "no migration changed in this run, so no rollback was run"
-            exit 0
-          fi
-          printf 'touched migrations:\n%s\n' "$changed"
-          # Word splitting is intended: these are paths from git, and git does not quote spaces into
-          # them in a way this repository's filenames use.
-          # shellcheck disable=SC2086
-          python3 tool/check_rollback_restores.py --db-url "$DB" $changed
+          # The EVENT decides the range, and the decision lives in the tool rather than here so the
+          # self-test can drive it. Three shapes: pull_request reads the base ref, push reads the
+          # before commit, and merge_group reads HEAD^1 - github.base_ref and github.event.before
+          # are both empty on a merge queue run, so a two-arm resolution takes its error branch
+          # there and reds a required check on every pull request that reaches the queue. That arm
+          # has a case in the self-test above, so the next person to touch this finds out from a
+          # test rather than from a wedged queue.
+          python3 tool/check_rollback_restores.py --db-url "$DB" \
+            --event "${{ github.event_name }}" \
+            --base-ref "${{ github.base_ref }}" \
+            --before "${{ github.event.before }}"

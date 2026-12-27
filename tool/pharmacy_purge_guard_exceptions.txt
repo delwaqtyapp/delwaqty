@@ -260,7 +260,8 @@ arb-live ^@?(pharmacyLicense[A-Za-z0-9]+)$
 # price, no cart, no catalogue and no order: the data source reads the narrow
 # `pharmacies_public` view (identity, address, coordinates, phone), the model
 # shape test asserts that no commerce field can appear in it, and the ordering
-# check below runs on every file in this block.
+# check below runs on every non-test file in this block - the test entries are
+# listed for their names and copy, and a test can only assert.
 #
 # The two locale keys are the card's own copy: the note that prices and
 # ordering are with the pharmacy by phone, and the note that the map is on the

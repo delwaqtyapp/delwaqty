@@ -255,6 +255,10 @@ ordering_hits() {
     # A comment cannot reach money, and the comments around these surfaces
     # tend to say what is absent ("no products and no prices"). The check is
     # about code paths, so comment-only lines are not a surface.
+    # Known and accepted false negative: a line that begins with // inside a
+    # multi-line string literal is skipped as if it were a comment. It is a
+    # string and not a code path, so the surface is still absent; telling the
+    # two apart means parsing Dart, which is a different tool and a worse guard.
     case "$(trim "$content")" in
       '//'*) continue ;;
     esac
@@ -567,7 +571,7 @@ run_guard() {
   fi
 
   echo "pharmacy purge guard: clean"
-  echo "  ${cleared_file} hit(s) inside ${#FILE_EXC[@]} named file exception(s) (no ordering surface found in any of them)"
+  echo "  ${cleared_file} hit(s) inside ${#FILE_EXC[@]} named file exception(s) (no ordering surface found in the files checked - test/ entries are skipped, because a test can only assert)"
   echo "  ${cleared_line} hit(s) on named wiring lines"
   echo "  ${cleared_arb} locale line(s) of pharmacy copy (${#ARB_KEY[@]} named key(s), ${#ARB_RE[@]} live-copy rule(s))"
   echo "  $((${#FILE_EXC[@]} + ${#LINE_PATH[@]} + ${#ARB_KEY[@]} + ${#ARB_RE[@]})) exception(s), each with a reason"

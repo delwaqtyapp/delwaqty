@@ -21,12 +21,16 @@ import 'package:flutter_test/flutter_test.dart';
 
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   if (autoUpdateGoldenFiles) {
-    final tz = Platform.environment['TZ'];
-    if (tz != 'UTC') {
+    // The offset, not the spelling: what the frame was drawn against is the wall clock, and
+    // Etc/UTC, GMT, UTC+0 and lowercase utc all name it. Refusing those was fail-closed but cost
+    // an afternoon for nothing.
+    final offset = DateTime.now().timeZoneOffset;
+    if (offset != Duration.zero) {
       throw StateError(
-        'Refusing to regenerate goldens with TZ=${tz ?? '<unset>'}: committed goldens come from the '
-        'UTC render, and a golden regenerated in ${tz ?? 'the local zone'} writes a variant that '
-        'fails in CI for ever for a reason no change caused. Re-run with TZ=UTC, e.g.\n'
+        'Refusing to regenerate goldens at a UTC offset of $offset '
+        '(TZ=${Platform.environment['TZ'] ?? '<unset>'}): committed goldens come from the UTC '
+        'render, and a golden regenerated in another zone writes a variant that fails in CI for '
+        'ever for a reason no change caused. Re-run with TZ=UTC, e.g.\n'
         '  TZ=UTC flutter test --update-goldens <path>',
       );
     }

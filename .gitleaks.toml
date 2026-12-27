@@ -13,9 +13,25 @@
 #     before this change, not secrets; the regex is anchored to that exact
 #     key-name shape only.
 # Any other secret, or any other JWT, still fails.
+# ---------------------------------------------------------------------------------------------
+# ONE addition with the weekly full-history sweep: the staging project's publishable anon key, as a
+# fourth value in the regexes array below. It is a value in THIS array rather than a [[allowlists]]
+# block of its own, and that is measured rather than preferred: a plural table carrying the same
+# literal did not excuse the finding when gitleaks 8.21.2 ran it against a fixture holding that key,
+# while a value in this array does. An entry that reads correctly and excuses nothing is worse than
+# no entry.
+#
+# It carries its own value, not a pattern borrowed from the entries beside it, so it stops excusing
+# anything the day the value changes. Public by design: role anon, the staging ref, expiry 2036.
+#
+# The age recipient in docs/backup-owner-check.md is NOT allowlisted here. Its finding is a
+# generic-api-key hit on a line of prose, the recipient is a public key, and it is accepted by name
+# in .gitleaks-history-baseline.txt instead - an allowlist entry that might not match is a worse
+# record than a register entry that says why.
+# ---------------------------------------------------------------------------------------------
 [extend]
 useDefault = true
 
 [allowlist]
 description = "Supabase publishable anon key, the m415/m623 pgTAP idempotency fixtures, and ARB faqQuestion key names (none is a secret)"
-regexes = ['''^faqQuestion[0-9]+$''', '''^m(415|623)[a-z0-9-]*$''', '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ0dG5sa213aG9yamFtemVtd2RhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQxODc4MzgsImV4cCI6MjA5OTc2MzgzOH0.IsksTaJz-k9Gbc-6f7Is6HxWd0wOZRhSGpYI00gYkH4''']
+regexes = ['''^faqQuestion[0-9]+$''', '''^m(415|623)[a-z0-9-]*$''', '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ0dG5sa213aG9yamFtemVtd2RhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQxODc4MzgsImV4cCI6MjA5OTc2MzgzOH0.IsksTaJz-k9Gbc-6f7Is6HxWd0wOZRhSGpYI00gYkH4''', '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFkY2dxb2NjcmdhdXFkb3Bsc2dnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUyNzI2ODgsImV4cCI6MjExMDg0ODY4OH0._m7-OvqWOhSW9mC4lFAHLpAHm7E-Fz7K2UoC3j-3UhY''']

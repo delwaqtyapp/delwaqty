@@ -69,6 +69,9 @@ TABLE = {
     'tool/check_pr_verdict.py': ['--pr', '0'],
     'tool/check_rollback_coverage.py': ['{root}/none.sql'],
     'tool/check_rollback_file.py': ['{root}/none.sql'],
+    # Not a path: its input is a gitleaks report plus a register, and with neither it refuses rather
+    # than reporting a history it never read.
+    'tool/check_secret_history.py': [],
     'tool/check_rollback_sql.py': ['{root}/none.sql'],
     'tool/check_rule_table.py': ['--file', '{root}/AGENTS.md'],
     'tool/check_self_test_coverage.py': ['--root', '{root}'],

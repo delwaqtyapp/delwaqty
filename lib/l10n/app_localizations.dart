@@ -2982,6 +2982,12 @@ abstract class AppLocalizations {
   /// **'Rating Breakdown'**
   String get ratingBreakdown;
 
+  /// No description provided for @ratingBreakdownIncludesProducts.
+  ///
+  /// In en, this message translates to:
+  /// **'Includes restaurant and product reviews ({count})'**
+  String ratingBreakdownIncludesProducts(Object count);
+
   /// No description provided for @basedOnReviews.
   ///
   /// In en, this message translates to:

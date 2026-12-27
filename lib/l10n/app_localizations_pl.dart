@@ -1544,6 +1544,11 @@ class AppLocalizationsPl extends AppLocalizations {
   String get ratingBreakdown => 'Podział ratingu';
 
   @override
+  String ratingBreakdownIncludesProducts(Object count) {
+    return 'Obejmuje oceny restauracji i produktów ($count)';
+  }
+
+  @override
   String basedOnReviews(Object count) {
     return 'Na podstawie $count przeglądy';
   }

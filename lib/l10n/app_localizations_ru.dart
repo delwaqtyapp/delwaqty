@@ -1543,6 +1543,11 @@ class AppLocalizationsRu extends AppLocalizations {
   String get ratingBreakdown => 'Разбивка рейтинга';
 
   @override
+  String ratingBreakdownIncludesProducts(Object count) {
+    return 'Включает оценки ресторана и товаров ($count)';
+  }
+
+  @override
   String basedOnReviews(Object count) {
     return 'На основе отзывов $count';
   }
@@ -3321,7 +3326,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get noDriversMatch =>
-      'Никакие драйверы не соответствуют вашим критериям поиска.';
+      'Ни один курьер не соответствует вашим критериям поиска.';
 
   @override
   String get suspended => 'Приостановил';
@@ -4257,7 +4262,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get noActiveDriversDescription =>
-      'Никаких драйверов с последними обновлениями местоположения.';
+      'Нет курьеров с недавними обновлениями местоположения.';
 
   @override
   String get mapView => 'Карта видения';

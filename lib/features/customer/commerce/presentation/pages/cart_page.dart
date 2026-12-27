@@ -177,24 +177,26 @@ class CartPage extends ConsumerWidget {
 
           final canCheckout = shortfallText == null;
 
-          return Column(
+          // Everything under the app bar scrolls, the totals block included: it
+          // is the last thing in the list, not a sibling of it. As a sibling it
+          // took its height out of the body first, so at 3x text the totals were
+          // taller than the body, the list collapsed to zero, and the confirm
+          // button was laid out below the bottom edge with no way to reach it.
+          // Last in the flow, the button is where a customer expects to pay and
+          // the page scrolls to it.
+          return ListView(
+            // The insets are the ones the page has always had: the list pads the
+            // top, each row carries the horizontal padding, and the totals keep
+            // the one-step-wider inset they had as a sibling.
+            padding: const EdgeInsets.only(top: AppSpacing.d16),
             children: [
-              // Loose + shrinkWrap: with few items the totals sit right under
-              // the list instead of a screen of empty space (batch 7 item 6);
-              // with many items the list still takes the room and scrolls.
-              Flexible(
-                fit: FlexFit.loose,
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.d20,
-                    AppSpacing.d16,
-                    AppSpacing.d20,
-                    AppSpacing.d0,
+              for (final child in children)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.d20,
                   ),
-                  children: children,
+                  child: child,
                 ),
-              ),
               SafeArea(
                 top: false,
                 child: Padding(
@@ -556,58 +558,32 @@ class _CartItemCard extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
-              Row(
-                children: [
-                  _QuantityButton(
-                    icon: Icons.remove,
-                    tooltip: AppLocalizations.of(context).decrease,
-                    onPressed: () async {
-                      if (item.quantity <= 1) {
-                        await ref
-                            .read(cartProvider.notifier)
-                            .removeItem(item.id);
-                      } else {
-                        await ref
-                            .read(cartProvider.notifier)
-                            .updateQuantity(
-                              cartItemId: item.id,
-                              quantity: item.quantity - 1,
-                            );
-                      }
-                    },
-                  ),
-                  const SizedBox(width: AppSpacing.d16),
-                  ExcludeSemantics(
-                    child: Text(
-                      '${item.quantity}',
-                      style: AppTextStyles.titleMedium.copyWith(
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.d16),
-                  _QuantityButton(
-                    icon: Icons.add,
-                    tooltip: AppLocalizations.of(context).increase,
-                    onPressed: () async {
-                      await ref
-                          .read(cartProvider.notifier)
-                          .updateQuantity(
-                            cartItemId: item.id,
-                            quantity: item.quantity + 1,
-                          );
-                    },
-                  ),
-                  const Spacer(),
-                  ExcludeSemantics(
-                    child: Text(
-                      '${formatMoney(lineTotal)} ${l10n.egp}',
-                      style: AppTextStyles.price.copyWith(
-                        color: colorScheme.primary,
-                      ),
-                    ),
-                  ),
-                ],
+              _QuantityAndTotal(
+                quantity: item.quantity,
+                totalLabel: '${formatMoney(lineTotal)} ${l10n.egp}',
+                totalColor: colorScheme.primary,
+                decreaseTooltip: l10n.decrease,
+                increaseTooltip: l10n.increase,
+                onDecrease: () async {
+                  if (item.quantity <= 1) {
+                    await ref.read(cartProvider.notifier).removeItem(item.id);
+                  } else {
+                    await ref
+                        .read(cartProvider.notifier)
+                        .updateQuantity(
+                          cartItemId: item.id,
+                          quantity: item.quantity - 1,
+                        );
+                  }
+                },
+                onIncrease: () async {
+                  await ref
+                      .read(cartProvider.notifier)
+                      .updateQuantity(
+                        cartItemId: item.id,
+                        quantity: item.quantity + 1,
+                      );
+                },
               ),
             ],
           ),
@@ -690,14 +666,19 @@ class _SummaryRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style:
-                (isBold ? AppTextStyles.titleMedium : AppTextStyles.bodyMedium)
-                    .copyWith(color: colorScheme.onSurface),
+          Expanded(
+            child: Text(
+              label,
+              style:
+                  (isBold
+                          ? AppTextStyles.titleMedium
+                          : AppTextStyles.bodyMedium)
+                      .copyWith(color: colorScheme.onSurface),
+            ),
           ),
+          const SizedBox(width: AppSpacing.sm),
           Text(
             value,
             style: (isBold ? AppTextStyles.price : AppTextStyles.bodyMedium)
@@ -706,5 +687,87 @@ class _SummaryRow extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// The quantity controls and the line total.
+///
+/// They share one line while they fit, and the total drops to its own line when
+/// the text scale makes one line impossible: at 320dp and 3x the controls and
+/// the figure need 304 points of the 238 the card gives them, and the row
+/// overflowed by 65. The figure is the one thing on the row that has to stay
+/// whole and legible, so the layout gives way, not the amount - the same rule
+/// the supply receipt card follows at the same threshold.
+class _QuantityAndTotal extends StatelessWidget {
+  const _QuantityAndTotal({
+    required this.quantity,
+    required this.totalLabel,
+    required this.totalColor,
+    required this.decreaseTooltip,
+    required this.increaseTooltip,
+    required this.onDecrease,
+    required this.onIncrease,
+  });
+
+  final int quantity;
+  final String totalLabel;
+  final Color totalColor;
+  final String decreaseTooltip;
+  final String increaseTooltip;
+  final VoidCallback onDecrease;
+  final VoidCallback onIncrease;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final stacked = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+
+    // One list of children, laid out two ways. The single-line case keeps the
+    // exact tree it had before the stacked case existed - the controls and the
+    // total as siblings of one Row - so nothing about the ordinary screen moves,
+    // down to the pixel: nesting them in a second Row was enough to shift the
+    // text by a fraction and turn eight goldens red.
+    final controls = <Widget>[
+      _QuantityButton(
+        icon: Icons.remove,
+        tooltip: decreaseTooltip,
+        onPressed: onDecrease,
+      ),
+      const SizedBox(width: AppSpacing.d16),
+      ExcludeSemantics(
+        child: Text(
+          '$quantity',
+          style: AppTextStyles.titleMedium.copyWith(
+            color: colorScheme.onSurface,
+          ),
+        ),
+      ),
+      const SizedBox(width: AppSpacing.d16),
+      _QuantityButton(
+        icon: Icons.add,
+        tooltip: increaseTooltip,
+        onPressed: onIncrease,
+      ),
+    ];
+
+    final total = ExcludeSemantics(
+      child: Text(
+        totalLabel,
+        style: AppTextStyles.price.copyWith(color: totalColor),
+      ),
+    );
+
+    if (stacked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: controls),
+          const SizedBox(height: AppSpacing.sm),
+          Align(alignment: AlignmentDirectional.centerEnd, child: total),
+        ],
+      );
+    }
+
+    return Row(children: [...controls, const Spacer(), total]);
   }
 }

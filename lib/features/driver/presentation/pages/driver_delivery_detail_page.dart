@@ -2,6 +2,7 @@ import 'package:delwaqty/features/_shared/delivery_proof/no_code_delivery_page.d
 import 'package:delwaqty/features/_shared/delivery_proof/delivery_proof_card.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
+import 'package:delwaqty/features/driver/presentation/widgets/captain_signed_out_gate.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/shared/widgets/delivery_handoff_button.dart';
 import 'package:delwaqty/shared/widgets/delivery_incident_dialog.dart';
@@ -383,7 +384,7 @@ class _DriverDeliveryDetailPageState
     if (userId == null) {
       return Scaffold(
         appBar: AppBar(title: Text(l10n.deliveryDetails)),
-        body: Center(child: Text(l10n.pleaseLogIn)),
+        body: CaptainSignedOutGate(l10n: l10n),
       );
     }
 

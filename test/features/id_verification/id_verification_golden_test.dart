@@ -16,6 +16,14 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 
 import '../../helpers/golden_harness.dart';
 
+/// Trap, not a defect: this file and
+/// `test/features/admin/work_requests/work_requests_golden_test.dart` both pump
+/// `AdminWorkRequestsPage`, and each overrides only its own tab's providers -
+/// this one overrides `idVerificationsProvider` and leaves `workRequestsProvider`
+/// and `workRequestDetailProvider` alone; that one does the reverse. Each frame
+/// builds one tab, so neither reads the other's data today. If the page ever
+/// pre-builds both tabs, or changes which tab it builds first, both frames start
+/// rendering an unseeded read and neither test will say so.
 /// Render-only goldens for the admin half of the ID-verification flow at
 /// 320 dp with text scale 2, EN/AR x light/dark: the id-verifications tab and
 /// the owner review sheet. RPCs never fire - every provider is overridden.

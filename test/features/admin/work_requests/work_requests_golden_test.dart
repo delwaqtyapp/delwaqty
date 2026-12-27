@@ -15,6 +15,14 @@ import 'package:delwaqty/shared/widgets/work_requests_pending_badge.dart';
 
 import '../../../helpers/golden_harness.dart';
 
+/// Trap, not a defect: this file and
+/// `test/features/id_verification/id_verification_golden_test.dart` both pump
+/// `AdminWorkRequestsPage`, and each overrides only its own tab's providers -
+/// this one overrides `workRequestsProvider` and leaves `idVerificationsProvider`
+/// alone; that one does the reverse. Each frame builds one tab, so neither reads
+/// the other's data today. If the page ever pre-builds both tabs, or changes
+/// which tab it builds first, both frames start rendering an unseeded read and
+/// neither test will say so - the picture will just quietly mean something else.
 /// Render-only goldens for PR2 at 320 dp with text scale 2 (#312 UI
 /// review): Applications page, detail sheet, rejection dialog (with the
 /// empty-reason hint showing), quick-actions urgent boxes and the

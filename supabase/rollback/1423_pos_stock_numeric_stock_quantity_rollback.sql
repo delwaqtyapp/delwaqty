@@ -12,15 +12,24 @@
 --
 -- WHAT PROVES THE RESTORATION, body by body - it is not one uniform proof, and a file that
 -- claimed it was would be the shape of a green check that asserted nothing:
---   * cashier_stock_reconcile_resolve - THE RE-APPLY proves it. 1423:318 pins that body's
+--   * cashier_stock_reconcile_resolve - THE RE-APPLY proves the whole body. 1423:318 pins its
 --     digest and length, so 1423 will not run on anything but the pre-1423 body; a reversal
---     that missed the declaration is refused by 1423 itself.
---   * cashier_sync_push - THE RE-APPLY proves it. 1423:588-594 requires all three pre-state
---     texts to be present, so a half-reversed body refuses there.
---   * _pos_void_core - THE RE-APPLY DOES NOT prove it. 1423 only requires the int form to
---     appear once, so a wrong body that carries the cast would pass it. What closes that is
---     this file's own pin, 28f41f42c63c7c30f8d10c24d4d5bf97 / 6111, asserted after the
---     reversal. The other two pins are belt and braces; this one is load-bearing.
+--     that missed the declaration is refused by 1423 itself. This is the one body where the
+--     pin below is belt and braces.
+--   * cashier_sync_push - THE RE-APPLY DOES NOT prove the whole body. 1423:587-594 refuses a
+--     body missing any of the three pre-state texts, so it proves those three sites and
+--     nothing else: 1423 carries no digest for this function (its seven pins are
+--     51d579c5/7485, b5a5ff17/2138, b6b7b7a8/3179, f3036730/18297, a9239208/8447,
+--     f167b332/2679 and 59b184dc/16205, none of them this body's). A restored body carrying
+--     all three texts and differing anywhere else passes the re-apply untouched, and only
+--     this file's pin 7be83e823d7bdfb540536744c0d02df6 / 48912 catches it. LOAD-BEARING:
+--     do not delete it as redundant.
+--   * _pos_void_core - THE RE-APPLY DOES NOT prove the whole body either. 1423 only requires
+--     the int form to appear once, so a wrong body that carries the cast would pass it. The
+--     pin 28f41f42c63c7c30f8d10c24d4d5bf97 / 6111 is what closes that, and it is
+--     LOAD-BEARING too.
+--
+-- So: one pin is belt and braces, two are the only whole-body check their function has.
 --
 -- This file REFUSES WHILE THE DATA NEEDS THE WIDER COLUMN. That is not a weakness and it is
 -- not a gap to be closed with a flag: a migration that widened a column because merchants now

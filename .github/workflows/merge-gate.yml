@@ -102,6 +102,12 @@ name: Merge gate
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+  # The merge queue. Without this entry a queued pull request runs no gate at all, so the only
+  # required context in this repository is never published at the commit the queue reads, and the
+  # queue waits on it forever. The event carries no pull request object: the number comes from
+  # head_ref (gh-readonly-queue/<base>/pr-<N>-<sha>) and the commit to publish at is head_sha, both
+  # resolved by tool/merge_group_target.py so each has cases.
+  merge_group:
   issue_comment:
     types: [created, edited, deleted]
   # An operator's entry point, and the only reason it exists: `github.event.pull_request.base.sha` is
@@ -179,7 +185,9 @@ jobs:
     # merge needed the gate-rerun label to manufacture a pull_request event. This path may only
     # UPDATE a run that already exists: a run it created would not be evaluated, so creation is
     # refused below when there is nothing to patch.
-    if: github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.event.issue.pull_request)
+    # merge_group is here because it is the event that decides a merge through the queue: a job
+    # that does not run on it publishes nothing at the queue's commit, and the queue waits.
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'issue_comment' && github.event.issue.pull_request)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -217,6 +225,12 @@ jobs:
             echo "This check is red because the rule is not present, not because the PR failed it."
             exit 1
           fi
+      - name: The merge queue's ref and publish target, as cases
+        # The only part of the merge_group wiring that can be tested without a queue existing: a ref
+        # string in and a pull request number out, two shas in and the publish target out. It runs
+        # on every event this workflow handles, so a later edit to either rule reds a normal pull
+        # request rather than waiting for the first queued one.
+        run: python3 tool/merge_group_target.py --self-test
       - name: Gate the head and set the required check
         id: gate
         env:
@@ -226,6 +240,10 @@ jobs:
           # the pull_request path wired, the comment path ran `merge_gate.sh --pr ""` and never
           # published anything - the one path this whole design exists for.
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          # A merge_group payload has neither a pull_request nor an issue object. These two are
+          # everything the queue event does carry that this step needs.
+          MG_REF: ${{ github.event.merge_group.head_ref }}
+          MG_HEAD: ${{ github.event.merge_group.head_sha }}
           # The head this run was created for, from the event rather than read live: a run that
           # reads the head at the end of its work can post a conclusion about a commit it never
           # looked at, which is the same defect in a new place. An issue_comment payload has no
@@ -295,6 +313,14 @@ jobs:
               echo "::error::publishing verdict-lanes ($1 $2) returned HTTP $http but the run does not verify (id/name/head_sha): $api_body"; return 1
             fi
           }
+          # A merge queue run names its pull request in the ref, not in a pull_request object. A
+          # number that cannot be read is a refusal: judging pull request "" would read an empty
+          # comment list and publish "no verdict names this head yet" about a head nobody asked
+          # about, which is silence wearing a status.
+          if [ -z "${PR_NUMBER:-}" ] && [ "$EVENT_NAME" = "merge_group" ]; then
+            PR_NUMBER=$(python3 tool/merge_group_target.py --ref "${MG_REF:-}") || exit 1
+            echo "pull request $PR_NUMBER, read from the merge queue ref ${MG_REF}"
+          fi
           # The number goes into a URL and curl normalises the path, so it is checked before use.
           case "${PR_NUMBER:-}" in
             ''|*[!0-9]*) echo "::error::no pull request number in the event payload"; exit 1 ;;
@@ -333,6 +359,18 @@ jobs:
             head=$(printf '%s' "$api_body" | jq -r '.head.sha // empty')
             if [ -z "$head" ]; then echo "::error::could not resolve the head of #$PR_NUMBER"; exit 1; fi
             echo "head resolved from the pull request at comment time: $head"
+          fi
+          # WHERE the run is published, which is not always the head that was judged. A merge queue
+          # reads its required contexts at merge_group.head_sha - the commit it built for the queue -
+          # and that is not the pull request's head. Publishing at the pull request head is the
+          # third blocker the queue has: the gate would judge the right commit and then put the
+          # answer where the queue is not looking. The rule lives in tool/merge_group_target.py so
+          # it has cases, and it refuses rather than falling back, because the fallback is the bug.
+          publish_head=$(python3 tool/merge_group_target.py --publish-target \
+            --event "$EVENT_NAME" --pr-head "$head" --merge-group-head "${MG_HEAD:-}") || {
+            echo "::error::could not resolve the sha to publish verdict-lanes at for a $EVENT_NAME run"; exit 1; }
+          if [ "$publish_head" != "$head" ]; then
+            echo "judging $head; publishing verdict-lanes at $publish_head, the commit this $EVENT_NAME run is evaluated at"
           fi
           # The comment path acts only on a comment that names this head. An ordinary reply on the
           # pull request must not complete the run either way - a chatty comment is not a refusal
@@ -404,8 +442,8 @@ jobs:
           # 136732998708, 136734607141, 136735022414, 136735429974, 136735430130 and 136735536064
           # all lacked it. Publishing a new run on each conclusion puts one in a new suite, which is
           # the suite the merge reads.
-          api_get_checked "check runs" "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" || exit 1
-          runs=$(printf '%s' "$api_body" | jq -r --arg h "$head" '[ (if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end)
+          api_get_checked "check runs" "$api/commits/$publish_head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" || exit 1
+          runs=$(printf '%s' "$api_body" | jq -r --arg h "$publish_head" '[ (if (.check_runs | type) == "array" then .check_runs[] else error("check_runs is not a list") end)
                 | select(.name=="verdict-lanes")
                 | select((.app.slug // "")=="github-actions")
                 | select(.head_sha==$h) ]
@@ -420,7 +458,7 @@ jobs:
             MANY*) echo "more than one verdict-lanes run exists at $head; addressing the newest ($existing), which is the run in the newest suite - the one the merge endpoint reads" ;;
           esac
 
-          short=$(printf '%s' "$head" | cut -c1-12)
+          short=$(printf '%s' "$publish_head" | cut -c1-12)
           refusal=""
           stale_success=0
           if [ "$newest_now" != "$newest_before" ] && [ "$rc" = 0 ]; then
@@ -458,8 +496,11 @@ jobs:
           # exists in the newest suite as well as in the one the push created - see the header for
           # what was seen and what is a reading. This guard is about creation at a head with no run,
           # not about who may conclude.
-          if [ -z "$existing" ] && [ "$EVENT_NAME" != "pull_request" ]; then
-            echo "no verdict-lanes run exists at $head and a $EVENT_NAME run may not create one; a push publishes it"
+          # merge_group joins pull_request as an event that may create the first run at a commit:
+          # the queue's commit has no push run and never will, so refusing to create there is the
+          # queue waiting on a context nothing is allowed to publish.
+          if [ -z "$existing" ] && [ "$EVENT_NAME" != "pull_request" ] && [ "$EVENT_NAME" != "merge_group" ]; then
+            echo "no verdict-lanes run exists at $publish_head and a $EVENT_NAME run may not create one; a push publishes it"
             exit 0
           fi
 
@@ -537,12 +578,12 @@ jobs:
           # every label, edit and comment.
           if [ -n "$existing" ] && [ "$state" != "completed" ]; then
             printf '%s' "$payload" > /tmp/check.json
-            publish_check PATCH "$api/check-runs/$existing" /tmp/check.json "$existing" "$head" || exit 1
-            echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head"
+            publish_check PATCH "$api/check-runs/$existing" /tmp/check.json "$existing" "$publish_head" || exit 1
+            echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $publish_head"
           else
-            printf '%s' "$payload" | jq --arg h "$head" '. + {name:"verdict-lanes", head_sha:$h}' > /tmp/check.json
-            publish_check POST "$api/check-runs" /tmp/check.json "" "$head" || exit 1
-            echo "verdict-lanes posted as a new run, $state${concl:+ $concl} at $head${existing:+ (previous run $existing left as it was)}"
+            printf '%s' "$payload" | jq --arg h "$publish_head" '. + {name:"verdict-lanes", head_sha:$h}' > /tmp/check.json
+            publish_check POST "$api/check-runs" /tmp/check.json "" "$publish_head" || exit 1
+            echo "verdict-lanes posted as a new run, $state${concl:+ $concl} at $publish_head${existing:+ (previous run $existing left as it was)}"
           fi
           # The job's own conclusion is not a required check, so it says only whether this script
           # ran and published: a rejected publish exits 1 above instead of leaving this job
@@ -579,7 +620,7 @@ jobs:
           GATE_OUTCOME: ${{ steps.gate.outcome }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
           set -eu

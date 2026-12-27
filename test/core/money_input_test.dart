@@ -67,6 +67,13 @@ void main() {
       expect(moneyInputProblem('12'), isNull);
       expect(moneyInputProblem('12.50'), isNull);
       expect(moneyInputProblem(' 0.01 '), isNull);
+      expect(moneyInputProblem('0,50'), isNull);
+      expect(moneyInputProblem('1,000'), isNull);
+      expect(moneyInputProblem('١٠٠'), isNull);
+    });
+
+    test('a bare comma is not a number', () {
+      expect(moneyInputProblem(','), MoneyInputProblem.notANumber);
     });
   });
 
@@ -74,6 +81,9 @@ void main() {
     test('returns the amount for a usable value', () {
       expect(parseMoneyInput('12.50'), 12.5);
       expect(parseMoneyInput(' 7 '), 7.0);
+      expect(parseMoneyInput('0,50'), 0.5);
+      expect(parseMoneyInput('1,000'), 1000.0);
+      expect(parseMoneyInput('١٠٠'), 100.0);
     });
 
     test('returns null for every refused value', () {

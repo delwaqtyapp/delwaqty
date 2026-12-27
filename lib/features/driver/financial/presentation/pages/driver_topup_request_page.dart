@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/provider/financial/presentation/providers/financial_providers.dart';
+import 'package:delwaqty/core/utils/money_input.dart';
 import 'package:delwaqty/core/utils/money_parse.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -77,15 +78,12 @@ class _DriverTopupRequestPageState
 
   Future<void> _submit() async {
     final l10n = AppLocalizations.of(context);
-    // parseMoneyAmount refuses empty, non-numeric and non-finite
-    // spellings (NaN, Infinity), zero and negatives with null, so
-    // nothing invalid reaches the dialog or the RPC (#1342).
-    final amount = parseMoneyAmount(_amountController.text);
-    if (amount == null || !amount.isFinite || amount <= 0) {
+    if (moneyInputProblem(_amountController.text) != null) {
       ScaffoldMessenger.of(context)
           .showTrackedSnackBar(SnackBar(content: Text(l10n.enterValidAmount)));
       return;
     }
+    final amount = parseMoneyAmount(_amountController.text)!;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

@@ -621,6 +621,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final m = AuthCompactMetrics.of(context);
     final authState = ref.watch(authStateProvider);
     final isAdminApp = ref.watch(isAdminAppProvider);
     final isLoading = authState is AuthLoading;
@@ -693,8 +694,19 @@ class _LoginPageState extends ConsumerState<LoginPage>
                     : null,
                 children: [
                   const SizedBox(height: 4),
-                  const AuthLogo(height: 210),
-                  const SizedBox(height: 20),
+                  // Compact logo factor 0.193 = mockup option B (105 on
+                  // 320x568): everything visible including the register
+                  // link. CEO decision 2026-12-26 per office instruction:
+                  // a visitor screen with no visible way to register is
+                  // the wrong screen however good the logo looks.
+                  AuthLogo(
+                    height: m.logo(
+                      full: 210,
+                      factor: 0.193,
+                      shrinkPerScale: 30,
+                    ),
+                  ),
+                  SizedBox(height: m.gap(20, 8)),
                   if (_showCard) ...[
                     SavedAccountCard(
                       account: _active!,
@@ -709,11 +721,11 @@ class _LoginPageState extends ConsumerState<LoginPage>
                     _buildRegisterLink(l10n),
                     const SizedBox(height: 24),
                   ] else ...[
-                    _buildForm(l10n, authState),
+                    _buildForm(l10n, authState, m),
                     if (!isAdminApp) ...[
-                      const SizedBox(height: 22),
-                      _buildSocial(l10n, isLoading),
-                      const SizedBox(height: 18),
+                      SizedBox(height: m.gap(22, 10)),
+                      _buildSocial(l10n, isLoading, m),
+                      SizedBox(height: m.gap(18, 10)),
                       _buildRegisterLink(l10n),
                       if (ref.watch(appFlavorProvider) !=
                           AppFlavor.customer) ...[
@@ -740,7 +752,11 @@ class _LoginPageState extends ConsumerState<LoginPage>
     );
   }
 
-  Widget _buildSocial(AppLocalizations l10n, bool isLoading) {
+  Widget _buildSocial(
+    AppLocalizations l10n,
+    bool isLoading,
+    AuthCompactMetrics m,
+  ) {
     final facebookOn =
         kFacebookSignInEnabled &&
         ref.watch(authMethodsProvider).asData?.value.facebook == true;
@@ -764,7 +780,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
             Expanded(child: Divider(color: AuthTone.of(context).soft)),
           ],
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: m.gap(16, 8)),
         AuthWhiteButton(
           label: l10n.authContinueWithGoogle,
           leading: Image.asset(
@@ -804,7 +820,11 @@ class _LoginPageState extends ConsumerState<LoginPage>
     );
   }
 
-  Widget _buildForm(AppLocalizations l10n, AuthState authState) {
+  Widget _buildForm(
+    AppLocalizations l10n,
+    AuthState authState,
+    AuthCompactMetrics m,
+  ) {
     final isLoading = authState is AuthLoading;
     return Form(
       key: _formKey,
@@ -817,11 +837,12 @@ class _LoginPageState extends ConsumerState<LoginPage>
             icon: Icons.person_outline_rounded,
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
+            compact: m.active,
             autofillHints: const [AutofillHints.username],
             onSubmitted: (_) => _passwordFocusNode.requestFocus(),
             validator: (v) => AppValidators.loginIdentifier(v),
           ),
-          const SizedBox(height: 14),
+          SizedBox(height: m.gap(14, 8)),
           AuthField(
             controller: _passwordController,
             hint: l10n.password,
@@ -829,13 +850,14 @@ class _LoginPageState extends ConsumerState<LoginPage>
             obscure: _obscurePassword,
             focusNode: _passwordFocusNode,
             textInputAction: TextInputAction.done,
+            compact: m.active,
             autofillHints: const [AutofillHints.password],
             onSubmitted: (_) => isLoading ? null : _onLogin(),
             validator: (v) => AppValidators.password(v),
             onToggleObscure: () =>
                 setState(() => _obscurePassword = !_obscurePassword),
           ),
-          const SizedBox(height: 10),
+          SizedBox(height: m.gap(10, 4)),
           Center(
             child: AuthLink(
               l10n.forgotPassword,
@@ -843,7 +865,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
             ),
           ),
           _buildSaveSwitch(l10n),
-          const SizedBox(height: 8),
+          SizedBox(height: m.gap(8, 4)),
           Row(
             children: [
               Expanded(

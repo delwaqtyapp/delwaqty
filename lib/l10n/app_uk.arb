@@ -6447,5 +6447,6 @@
         "type": "int"
       }
     }
-  }
+  },
+  "ratingBreakdownIncludesProducts": "Містить оцінки ресторану та товарів ({count})"
 }

@@ -528,6 +528,7 @@
   "inStock": "In Stock",
   "writeReview": "Write a Review",
   "ratingBreakdown": "Rating Breakdown",
+  "ratingBreakdownIncludesProducts": "Includes restaurant and product reviews ({count})",
   "basedOnReviews": "Based on {count} reviews",
   "noReviewsYet": "No reviews yet",
   "noComment": "No comment",

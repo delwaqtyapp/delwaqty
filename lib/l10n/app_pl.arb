@@ -537,6 +537,7 @@
   "inStock": "W stanie zapasów",
   "writeReview": "Napisz recenzję",
   "ratingBreakdown": "Podział ratingu",
+  "ratingBreakdownIncludesProducts": "Obejmuje oceny restauracji i produktów ({count})",
   "basedOnReviews": "Na podstawie {count} przeglądy",
   "noReviewsYet": "Brak jeszcze opinii",
   "noComment": "Bez komentarza",

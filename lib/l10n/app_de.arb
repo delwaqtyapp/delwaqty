@@ -537,6 +537,7 @@
   "inStock": "Vorratslager",
   "writeReview": "Schreibe einen Review",
   "ratingBreakdown": "Ratingaufgliederung",
+  "ratingBreakdownIncludesProducts": "Restaurant- und Produktbewertungen enthalten ({count})",
   "basedOnReviews": "Basierend auf {count} Bewertungen",
   "noReviewsYet": "Noch keine Reviews",
   "noComment": "Kein Kommentar",

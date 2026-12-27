@@ -203,6 +203,20 @@ def conclusion_is_red(conclusion):
     return conclusion != "success"
 
 
+def night_conclusion(race_conclusion, job_status=""):
+    """What to report for the night: the worse of the race step and the job it runs in.
+
+    The race step's own outcome is not the whole job. The reporter's self-test is a step above the
+    reporting step, and when it breaks the job goes red while `steps.race.outcome` is still
+    'success' - so a report that reads only the race conclusion closes the tracking issue on a night
+    that never ran properly, which is a green that measured less than it claimed in the one place
+    anyone reads. A red job therefore wins over a green race step; it never softens a red race.
+    """
+    if race_conclusion == "success" and job_status and job_status != "success":
+        return job_status
+    return race_conclusion
+
+
 def read_failing(path):
     """The race loop's lines, one per failing case. A missing file is an empty list.
 
@@ -292,6 +306,7 @@ def report(repo, conclusion, head, run_url, api_fn=api, author=TRACKER_AUTHOR, r
 
 def self_test():
     failures = 0
+    checked = 0
 
     class Fake:
         """Pages like the API does, so a case can put the tracker on a later page."""
@@ -323,7 +338,8 @@ def self_test():
 
     def case(name, issues, conclusion, want_posts, want_patches, want_text,
              tracker=APK_TRACKER, failing=()):
-        nonlocal failures
+        nonlocal failures, checked
+        checked += 1
         fake = Fake(issues)
         got = report("o/r", conclusion, "a" * 40, "https://example/run", api_fn=fake,
                      tracker=tracker, failing=failing)
@@ -352,6 +368,7 @@ def self_test():
     case("a failure with no tracker opens its own issue", [], "failure", 1, 0, "opened #900")
     fake = case("the issue it opens carries the label", [], "failure", 1, 0, "opened #900")
     created = [c for c in fake.posts() if c[1].endswith("/issues")]
+    checked += 1
     if created and created[0][2].get("labels") == [TRACKER_LABEL]:
         print("  self-test ok: the created issue carries the tracker label")
     else:
@@ -366,6 +383,7 @@ def self_test():
     fake.comments = {40: [{"created_at": "2026-12-06T04:00:00Z"}]}
     got = report("o/r", "success", "a" * 40, "https://example/run", api_fn=fake,
                  run_time="2026-12-06T03:00:00Z")
+    checked += 1
     if not fake.patches() and "left #40 open" in got:
         print("  self-test ok: an older success leaves a newer failure's tracker open")
     else:
@@ -376,6 +394,7 @@ def self_test():
     fake.comments = {40: [{"created_at": "2026-12-06T02:00:00Z"}]}
     got = report("o/r", "success", "a" * 40, "https://example/run", api_fn=fake,
                  run_time="2026-12-06T03:00:00Z")
+    checked += 1
     if len(fake.patches()) == 1 and "closed #40" in got:
         print("  self-test ok: a success newer than the last report closes the tracker")
     else:
@@ -402,6 +421,7 @@ def self_test():
     filler = [issue(100 + n, "closed", "nothing here") for n in range(100)]
     fake = Fake(filler + [open_tracker])
     got = report("o/r", "failure", "a" * 40, "https://example/run", api_fn=fake)
+    checked += 1
     if "sweep" not in got and "#40" in got:
         print("  self-test ok: a tracker past the first page is found")
     else:
@@ -409,6 +429,7 @@ def self_test():
         print(f"  SELF-TEST FAIL a tracker past the first page is found: {got!r}")
 
     # The scan refuses to guess rather than stopping early at a ceiling.
+    checked += 1
     try:
         report("o/r", "failure", "a" * 40, "https://example/run",
                api_fn=lambda path, method="GET", payload=None: [{}] * 100)
@@ -430,6 +451,7 @@ def self_test():
                 tracker=GATE_RACE_TRACKER, failing=race_lines)
     created = [c for c in fake.posts() if c[1].endswith("/issues")]
     body = created[0][2]["body"] if created else ""
+    checked += 1
     if (created and created[0][2].get("labels") == [GATE_RACE_LABEL]
             and created[0][2].get("title") == GATE_RACE_TITLE
             and "run 7 of 50: FAIL zq" in body):
@@ -442,6 +464,7 @@ def self_test():
     fake = case("a red gate race with no case list still opens its issue", [], "failure", 1, 0,
                 "opened #900", tracker=GATE_RACE_TRACKER)
     body = [c for c in fake.posts() if c[1].endswith("/issues")][0][2]["body"]
+    checked += 1
     if "cannot say which run failed" in body:
         print("  self-test ok: a red night with no case list says the input was missing")
     else:
@@ -452,6 +475,7 @@ def self_test():
     case("a green gate race does not close the APK build's issue", [open_tracker], "success",
          0, 0, "nothing to report", tracker=GATE_RACE_TRACKER)
     # The APK body refuses a case list rather than dropping it on the floor.
+    checked += 1
     try:
         body_for("failure", "a" * 40, "https://example/run", race_lines)
     except ValueError:
@@ -460,7 +484,24 @@ def self_test():
         failures += 1
         print("  SELF-TEST FAIL the APK body accepted a case list")
 
-    total = 23
+    # The night is the whole job, not the race step: the reporter's own self-test can red the job
+    # while the race step still says success, and that night must not be reported as a pass.
+    for race, job, want, why in (
+            ("success", "failure", "failure", "a red job with a green race step is reported red"),
+            ("success", "", "success", "no job status given leaves the race step's answer alone"),
+            ("failure", "success", "failure", "a red race is never softened by a green job"),
+            ("failure", "cancelled", "failure", "a red race stays red whatever the job says"),
+            ("success", "cancelled", "cancelled", "a cancelled job is named, not called a pass"),
+    ):
+        checked += 1
+        got = night_conclusion(race, job)
+        if got == want:
+            print(f"  self-test ok: {why}")
+        else:
+            failures += 1
+            print(f"  SELF-TEST FAIL {why}: got {got!r}, wanted {want!r}")
+
+    total = checked
     print(f"report_nightly_build self-test: {total - failures} of {total} cases behaved as intended")
     return failures
 
@@ -483,12 +524,18 @@ def main(argv):
         return 2
     tracker = trackers[kind]
     failing = read_failing(args.get("failing_file"))
-    if conclusion_is_red(args["conclusion"]) and tracker is GATE_RACE_TRACKER and not failing:
+    # --job-status is the job's own status, which the workflow passes from `job.status`. Absent, the
+    # race step's conclusion stands alone, which is what every existing caller gets.
+    conclusion = night_conclusion(args["conclusion"], args.get("job_status") or "")
+    if conclusion != args["conclusion"]:
+        print(f"the race step said {args['conclusion']!r} and the job is {args['job_status']!r}, "
+              f"so the night is reported {conclusion!r}", file=sys.stderr)
+    if conclusion_is_red(conclusion) and tracker is GATE_RACE_TRACKER and not failing:
         # Not a refusal - the issue still has to be opened. The body says the input was
         # missing, and this line puts the same thing in the step's own output.
         print("no failing case was written, so the issue will say the input was missing",
               file=sys.stderr)
-    print(report(args["repo"], args["conclusion"], args["head"], args["run_url"],
+    print(report(args["repo"], conclusion, args["head"], args["run_url"],
                  run_time=args.get("run_time"), tracker=tracker, failing=failing))
     return 0
 

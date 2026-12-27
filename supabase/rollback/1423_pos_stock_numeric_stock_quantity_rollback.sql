@@ -10,6 +10,18 @@
 --
 -- The guard is the point of the whole file, and the refusal is the feature.
 --
+-- WHAT PROVES THE RESTORATION, body by body - it is not one uniform proof, and a file that
+-- claimed it was would be the shape of a green check that asserted nothing:
+--   * cashier_stock_reconcile_resolve - THE RE-APPLY proves it. 1423:318 pins that body's
+--     digest and length, so 1423 will not run on anything but the pre-1423 body; a reversal
+--     that missed the declaration is refused by 1423 itself.
+--   * cashier_sync_push - THE RE-APPLY proves it. 1423:588-594 requires all three pre-state
+--     texts to be present, so a half-reversed body refuses there.
+--   * _pos_void_core - THE RE-APPLY DOES NOT prove it. 1423 only requires the int form to
+--     appear once, so a wrong body that carries the cast would pass it. What closes that is
+--     this file's own pin, 28f41f42c63c7c30f8d10c24d4d5bf97 / 6111, asserted after the
+--     reversal. The other two pins are belt and braces; this one is load-bearing.
+--
 -- This file REFUSES WHILE THE DATA NEEDS THE WIDER COLUMN. That is not a weakness and it is
 -- not a gap to be closed with a flag: a migration that widened a column because merchants now
 -- sell by weight cannot be undone once a butcher has 2.5 kg on the shelf. The way back is a
@@ -463,6 +475,13 @@ DECLARE
   v_old2 text := $o$UPDATE public.products SET stock_quantity = v_qty::int, updated_at = now()$o$;
   v_new3 text := $o$v_prev_stock numeric$o$;
   v_old3 text := $o$v_prev_stock integer$o$;
+  -- The digest is derived, not remembered: read-only on staging 2026-12-27 11:19 EET, on
+  -- the 1423 body as it stood there (md5 836b11ea9003eac2085aa67c654a0869 / 48912 - its
+  -- sale decrement and count write already reversed by an earlier pass, v_prev_stock numeric
+  -- still present), with this block's three reversals applied to it: md5
+  -- 7be83e823d7bdfb540536744c0d02df6 / 48912. The length does not move because `numeric`
+  -- and `integer` are both seven characters; only the digest can tell the two states apart,
+  -- which is the whole reason this pin exists.
   v_pin text := $o$7be83e823d7bdfb540536744c0d02df6$o$;
   v_pin_len int := 48912;
   v_n int;

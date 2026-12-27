@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/features/admin/presentation/providers/admin_read_response.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
@@ -88,9 +89,17 @@ class HandoffFollowupsApi {
   /// 1395's sweep announces this list; the function is what defines it.
   Future<List<HandoffFollowup>> list() async {
     final res = await _call('admin_list_handoff_followups', {'p_limit': 200});
-    final body = Map<String, dynamic>.from(res as Map);
-    final items = (body['items'] as List?) ?? const [];
-    return items
+    if (res is! Map) {
+      throw const FormatException(
+        'The server returned an invalid follow-up response.',
+      );
+    }
+    final body = Map<String, dynamic>.from(res);
+    final rawItems = body['items'];
+    if (body['ok'] != true || rawItems is! List) {
+      throw const FormatException('The server refused the follow-up request.');
+    }
+    return rawItems
         .map(
           (e) => HandoffFollowup.fromJson(Map<String, dynamic>.from(e as Map)),
         )
@@ -122,7 +131,7 @@ final handoffFollowupsApiProvider = Provider<HandoffFollowupsApi>(
 final handoffFollowupsProvider =
     FutureProvider.autoDispose<List<HandoffFollowup>>((ref) async {
       return ref.watch(handoffFollowupsApiProvider).list();
-    });
+    }, retry: retryUnlessRefused);
 
 /// The server's state names are ours, not the owner's. He reads a sentence.
 /// Who complained, as a sentence. Null when there is no complaint to

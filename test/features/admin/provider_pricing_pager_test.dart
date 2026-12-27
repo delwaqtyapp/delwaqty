@@ -85,6 +85,21 @@ void main() {
       },
     );
 
+    test(
+      'a refused response is an error, not an empty provider list',
+      () async {
+        final pager = ProviderPricingPager(
+          fetchPage: (_) async => {'ok': false, 'code': 'NOT_AUTHORIZED'},
+        );
+
+        await pager.reload();
+
+        expect(pager.error, isA<FormatException>());
+        expect(pager.items, isEmpty);
+        expect(pager.loading, isFalse);
+      },
+    );
+
     test('failed load-more clears its flag and reports failure', () async {
       final calls = <Completer<Map<String, dynamic>>>[];
       final pager = ProviderPricingPager(

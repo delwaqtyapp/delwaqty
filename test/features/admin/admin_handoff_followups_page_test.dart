@@ -1,5 +1,7 @@
 // The owner's follow-up screen: a row in each state the function can return,
 // and a close that actually calls the owner function.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -222,8 +224,30 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, 'تأكيد'));
     await tester.pumpAndSettle();
 
-    // The row is still there: a refusal does not close anything.
     expect(find.text('طلب aaaaaaaa'), findsOneWidget);
     expect(find.text('إغلاق المتابعة'), findsWidgets);
+  });
+
+  testWidgets('a refused list read shows retry, not an empty inbox', (
+    tester,
+  ) async {
+    final refusal = Completer<Object?>();
+    final api = HandoffFollowupsApi(call: (_, _) => refusal.future);
+    await tester.pumpWidget(_app(api));
+    await tester.pump();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(AdminHandoffFollowupsPage)),
+      listen: false,
+    );
+    refusal.complete({'ok': false, 'code': 'NOT_AUTHORIZED'});
+    await tester.pump();
+    final state = container.read(handoffFollowupsProvider);
+    expect(state.hasError, isTrue);
+    expect(state.isLoading, isFalse);
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(AdminHandoffFollowupsPage)),
+    );
+    expect(find.text(l10n.retry), findsOneWidget);
+    expect(find.text(l10n.handoffFollowupsEmpty), findsNothing);
   });
 }

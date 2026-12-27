@@ -92,6 +92,8 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
 
   final Completer<GoogleMapController> _mapController = Completer();
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _mapContentScrollController = ScrollController();
+  bool _hasMapContentOverflow = false;
   final SearchSession _searchSession = SearchSession.generate();
   Timer? _searchDebounce;
   late LatLng _center;
@@ -142,10 +144,19 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
     });
   }
 
+  bool _onMapScrollMetrics(ScrollMetricsNotification notification) {
+    final hasOverflow = notification.metrics.maxScrollExtent > 0;
+    if (_hasMapContentOverflow != hasOverflow) {
+      setState(() => _hasMapContentOverflow = hasOverflow);
+    }
+    return false;
+  }
+
   @override
   void dispose() {
     _searchDebounce?.cancel();
     _searchController.dispose();
+    _mapContentScrollController.dispose();
     super.dispose();
   }
 
@@ -433,13 +444,15 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
           // With the keyboard open on a small phone the sheet is very
           // short: fixed sections can no longer share the space, so
           // everything scrolls and the map keeps a usable fixed height.
-          final tight = constraints.maxHeight < 380;
+          final tight =
+              constraints.maxHeight < 380 ||
+              (compactOverlays && constraints.maxWidth < 360);
           final topColumn = Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               // Top bar
               Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 12, 6),
+                padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 12, 0),
                 child: Row(
                   children: [
                     const Icon(
@@ -449,26 +462,13 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l10n.pickLocationOnMap,
-                            style: AppTextStyles.titleMedium.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          Text(
-                            kIsWeb
-                                ? l10n.webMapSearchHint
-                                : l10n.dragMapToRefineLocation,
-                            style: AppTextStyles.bodySmall.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
+                      child: Text(
+                        l10n.pickLocationOnMap,
+                        style:
+                            (compactOverlays
+                                    ? AppTextStyles.titleSmall
+                                    : AppTextStyles.titleMedium)
+                                .copyWith(fontWeight: FontWeight.w800),
                       ),
                     ),
                     IconButton(
@@ -477,6 +477,15 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                       onPressed: () => Navigator.of(context).pop(),
                     ),
                   ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
+                child: Text(
+                  kIsWeb ? l10n.webMapSearchHint : l10n.dragMapToRefineLocation,
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
                 ),
               ),
               // Live Search Bar
@@ -561,17 +570,9 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                           ),
                           title: Text(
                             title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
-                          subtitle: subtitle.isNotEmpty
-                              ? Text(
-                                  subtitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                )
-                              : null,
+                          subtitle: subtitle.isNotEmpty ? Text(subtitle) : null,
                           onTap: hit == null
                               ? null
                               : () => _selectSearchHit(hit),
@@ -844,47 +845,40 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
           final stripSection = compactOverlays
               ? Padding(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                  child: SizedBox(
-                    height: 28 * textScale.clamp(1.0, 1.6).toDouble(),
-                    child: Center(
-                      child: isLockingGps
-                          ? Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
+                  child: Center(
+                    child: isLockingGps
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  l10n.acquiringHighAccuracyGps,
+                                  style: AppTextStyles.labelSmall.copyWith(
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  child: Text(
-                                    l10n.acquiringHighAccuracyGps,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTextStyles.labelSmall.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            )
-                          : accuracyMeters != null
-                          ? Text(
-                              l10n.gpsLockedWithinMeters(
-                                accuracyMeters!.toStringAsFixed(1),
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.labelSmall.copyWith(
-                                color: AppColors.successLight,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
+                            ],
+                          )
+                        : accuracyMeters != null
+                        ? Text(
+                            l10n.gpsLockedWithinMeters(
+                              accuracyMeters!.toStringAsFixed(1),
+                            ),
+                            style: AppTextStyles.labelSmall.copyWith(
+                              color: AppColors.successLight,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                 )
               : const SizedBox.shrink();
@@ -939,8 +933,6 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                                 style: AppTextStyles.bodyMedium.copyWith(
                                   fontWeight: FontWeight.w600,
                                 ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
                               ),
                             ],
                           ),
@@ -988,6 +980,48 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
               ),
             ),
           );
+          final pinAndSearchScroll = ScrollbarTheme(
+            data: ScrollbarThemeData(
+              thumbVisibility: WidgetStatePropertyAll(_hasMapContentOverflow),
+              trackVisibility: WidgetStatePropertyAll(_hasMapContentOverflow),
+              thickness: const WidgetStatePropertyAll(8),
+              radius: const Radius.circular(8),
+              thumbColor: WidgetStatePropertyAll(cs.primary),
+              trackColor: WidgetStatePropertyAll(cs.surfaceContainerHighest),
+            ),
+            child: Scrollbar(
+              controller: _mapContentScrollController,
+              thumbVisibility: _hasMapContentOverflow,
+              trackVisibility: _hasMapContentOverflow,
+              thickness: 8,
+              radius: const Radius.circular(8),
+              child: NotificationListener<ScrollMetricsNotification>(
+                onNotification: _onMapScrollMetrics,
+                child: SingleChildScrollView(
+                  controller: _mapContentScrollController,
+                  child: Column(
+                    children: [
+                      topSection,
+                      SizedBox(height: 160, child: mapSection),
+                      stripSection,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          final pinBottomAction =
+              compactOverlays &&
+              constraints.maxWidth < 360 &&
+              MediaQuery.viewInsetsOf(context).bottom == 0;
+          if (pinBottomAction) {
+            return Column(
+              children: [
+                Expanded(child: pinAndSearchScroll),
+                bottomCard,
+              ],
+            );
+          }
           if (tight) {
             return SingleChildScrollView(
               child: Column(

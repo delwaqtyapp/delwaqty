@@ -331,6 +331,88 @@ void main() {
     });
   }
 
+  group('ServiceBookingPage essential field hints', () {
+    for (final bookingTextScale in [1.0, 2.0]) {
+      testWidgets(
+        '320 / ${bookingTextScale}x Arabic keeps every booking hint whole',
+        (tester) async {
+          await pumpPage(
+            tester,
+            textScale: bookingTextScale,
+            const ServiceBookingPage(
+              categoryType: ServiceCategoryType.plumbing,
+            ),
+            overrides: [
+              serviceBookingRepositoryProvider.overrideWithValue(
+                _FakeBookingRepository(),
+              ),
+              userLocationProvider.overrideWith(_FakeUserLocationNotifier.new),
+            ],
+          );
+          expect(tester.takeException(), isNull);
+
+          for (final text in [
+            'اختر عنوان التوصيل',
+            'اشرح المشكلة بالتفصيل...',
+            'ملاحظات إضافية (اختياري)',
+            'محمد أحمد عبدالله السيد',
+          ]) {
+            expect(find.text(text), findsOneWidget);
+            expect(
+              tester
+                  .renderObject<RenderParagraph>(find.text(text))
+                  .didExceedMaxLines,
+              isFalse,
+              reason: '$text must not be ellipsized',
+            );
+          }
+          final dateLabel = find.byWidgetPredicate(
+            (widget) =>
+                widget is Text &&
+                RegExp(r'^\d{1,2}/\d{1,2}/\d{4}$').hasMatch(widget.data ?? ''),
+          );
+          expect(dateLabel, findsOneWidget);
+          expect(
+            tester.getSize(dateLabel).width,
+            greaterThan(tester.getSize(dateLabel).height),
+          );
+          final addressField = tester.widget<TextField>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is TextField &&
+                  widget.decoration?.hintText == 'اختر عنوان التوصيل',
+            ),
+          );
+          final notesField = tester.widget<TextField>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is TextField &&
+                  widget.decoration?.hintText == 'ملاحظات إضافية (اختياري)',
+            ),
+          );
+          expect(addressField.decoration?.hintMaxLines, 2);
+          expect(addressField.minLines, 2);
+          expect(notesField.decoration?.hintMaxLines, 3);
+          expect(notesField.minLines, 2);
+          await expectLater(
+            find.byType(ServiceBookingPage),
+            matchesGoldenFile(
+              'goldens/service_booking_overview_320_scale${bookingTextScale == 1.0 ? 10 : 20}.png',
+            ),
+          );
+          await tester.ensureVisible(find.text('ملاحظات إضافية (اختياري)'));
+          await tester.pumpAndSettle();
+          await expectLater(
+            find.byType(ServiceBookingPage),
+            matchesGoldenFile(
+              'goldens/service_booking_hints_320_scale${bookingTextScale == 1.0 ? 10 : 20}.png',
+            ),
+          );
+        },
+      );
+    }
+  });
+
   for (final textScale in kTextScales) {
     group('AdminDriversPage driver card', () {
       testWidgets(

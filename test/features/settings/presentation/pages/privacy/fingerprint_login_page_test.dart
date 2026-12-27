@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:delwaqty/domain/entities/user.dart';
+import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
@@ -97,17 +99,30 @@ final baseUser = User(
   createdAt: DateTime(2024, 1, 15),
 );
 
-Widget _app(_Store store, [_Service? svc]) => ProviderScope(
+Widget _app(
+  _Store store, {
+  _Service? service,
+  Locale locale = const Locale('en'),
+  double textScale = 1.0,
+}) => ProviderScope(
   overrides: [
     savedSessionStoreProvider.overrideWithValue(store),
-    savedSessionServiceProvider.overrideWithValue(svc ?? _Service()),
+    savedSessionServiceProvider.overrideWithValue(service ?? _Service()),
     authStateProvider.overrideWith(_FakeAuthNotifier.new),
   ],
-  child: const MaterialApp(
+  child: MaterialApp(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
-    locale: Locale('en'),
-    home: FingerprintLoginPage(),
+    locale: locale,
+    theme: locale.languageCode == 'ar'
+        ? AppTheme.lightTheme(fontFamily: 'Cairo')
+        : null,
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context)
+          .copyWith(textScaler: TextScaler.linear(textScale)),
+      child: child!,
+    ),
+    home: const FingerprintLoginPage(),
   ),
 );
 
@@ -137,10 +152,52 @@ bool _on(WidgetTester t) =>
     t.widget<SwitchListTile>(find.byType(SwitchListTile)).value;
 
 void main() {
+  setUpAll(() async {
+    final font = FontLoader('Cairo')
+      ..addFont(rootBundle.load('fonts/Cairo-400.ttf'))
+      ..addFont(rootBundle.load('fonts/Cairo-700.ttf'));
+    await font.load();
+  });
+
   setUp(() {
     authUser = baseUser;
     FlutterSecureStorage.setMockInitialValues(<String, String>{});
   });
+
+  for (final textScale in [1.0, 2.0]) {
+    testWidgets(
+      '320dp ${textScale}x Arabic keeps the fingerprint app-bar title whole',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          _app(_Store(), locale: const Locale('ar'), textScale: textScale),
+        );
+        await tester.pumpAndSettle();
+
+        final title = find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('تسجيل الدخول بالبصمة'),
+        );
+        expect(title, findsOneWidget);
+        final titleWidget = tester.widget<Text>(title);
+        expect(titleWidget.maxLines, 3);
+        expect(titleWidget.overflow, TextOverflow.visible);
+        final appBarRect = tester.getRect(find.byType(AppBar));
+        final titleRect = tester.getRect(title);
+        expect(titleRect.top, greaterThanOrEqualTo(appBarRect.top - 2));
+        expect(titleRect.bottom, lessThanOrEqualTo(appBarRect.bottom));
+        await expectLater(
+          find.byType(FingerprintLoginPage),
+          matchesGoldenFile(
+            'goldens/fingerprint_title_320_scale${textScale == 1.0 ? 10 : 20}.png',
+          ),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets('switch is off when no session is saved', (tester) async {
     await tester.pumpWidget(_app(_Store()));
@@ -217,7 +274,7 @@ void main() {
       'token on the server first', (tester) async {
     final store = _Store(others: [other]);
     final svc = _Service();
-    await tester.pumpWidget(_app(store, svc));
+    await tester.pumpWidget(_app(store, service: svc));
     await tester.pumpAndSettle();
     expect(find.text('ops-admin'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.delete_outline_rounded));
@@ -234,7 +291,7 @@ void main() {
     tester,
   ) async {
     final store = _Store(others: [other]);
-    await tester.pumpWidget(_app(store, _Service(revokeOk: false)));
+    await tester.pumpWidget(_app(store, service: _Service(revokeOk: false)));
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.delete_outline_rounded));
     await tester.pumpAndSettle();
@@ -248,7 +305,7 @@ void main() {
     final store = _Store(others: [other])
       ..unlockResult = const UnlockResult(UnlockStatus.canceled);
     final svc = _Service();
-    await tester.pumpWidget(_app(store, svc));
+    await tester.pumpWidget(_app(store, service: svc));
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.delete_outline_rounded));
     await tester.pumpAndSettle();

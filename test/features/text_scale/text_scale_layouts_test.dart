@@ -68,8 +68,8 @@ Widget _app(
   );
 }
 
-void _smallScreen(WidgetTester tester) {
-  tester.view.physicalSize = const Size(320, 568);
+void _smallScreen(WidgetTester tester, {Size size = const Size(320, 568)}) {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 }
@@ -111,6 +111,35 @@ void _forceResolvedGps() {
   SmartMapPickerSheet.debugLockingGps = false;
   SmartMapPickerSheet.debugAccuracyMeters = 12.4;
   SmartMapPickerSheet.debugResolvedAddress = 'وسط البلد، القاهرة';
+}
+
+void _expectMapPickerScrollCue(WidgetTester tester) {
+  final scrollbarFinder = find.byType(Scrollbar).first;
+  final scrollableFinder = find
+      .descendant(of: scrollbarFinder, matching: find.byType(Scrollable))
+      .first;
+  final position = tester.state<ScrollableState>(scrollableFinder).position;
+  final hasOverflow = position.maxScrollExtent > 0;
+  final scrollbar = tester.widget<Scrollbar>(scrollbarFinder);
+  expect(scrollbar.thumbVisibility, hasOverflow);
+  expect(scrollbar.trackVisibility, hasOverflow);
+  expect(scrollbar.thickness, 8);
+}
+
+void _expectMapPickerEssentialCopyVisible(WidgetTester tester) {
+  final context = tester.element(find.byType(SmartMapPickerSheet));
+  final l10n = AppLocalizations.of(context);
+  final title = find.text(l10n.pickLocationOnMap);
+  final instruction = find.text(l10n.dragMapToRefineLocation);
+  expect(title, findsOneWidget);
+  expect(instruction, findsOneWidget);
+  final titleRect = tester.getRect(title);
+  final instructionRect = tester.getRect(instruction);
+  final mapRect = tester.getRect(find.byKey(_mapKey));
+  expect(titleRect.top, greaterThanOrEqualTo(0));
+  expect(titleRect.bottom, lessThanOrEqualTo(instructionRect.top));
+  expect(instructionRect.bottom, lessThan(mapRect.top));
+  expect(tester.widget<Text>(instruction).maxLines, isNull);
 }
 
 Future<void> _settle(WidgetTester tester) async {
@@ -202,6 +231,8 @@ void main() {
 
     final mapRect = tester.getRect(find.byKey(_mapKey));
     expect(mapRect.height, greaterThan(120));
+    _expectMapPickerEssentialCopyVisible(tester);
+    _expectMapPickerScrollCue(tester);
 
     // GPS action stays inside the map's horizontal bounds...
     final fab = tester.getRect(find.byType(FloatingActionButton));
@@ -261,6 +292,17 @@ void main() {
 
     final mapRect = tester.getRect(find.byKey(_mapKey));
     expect(mapRect.height, greaterThan(120));
+    _expectMapPickerEssentialCopyVisible(tester);
+    _expectMapPickerScrollCue(tester);
+    final confirm = find.text(
+      AppLocalizations.of(tester.element(find.byType(SmartMapPickerSheet)))
+          .confirmSelectedLocation,
+    );
+    expect(confirm, findsOneWidget);
+    expect(
+      tester.getRect(confirm).bottom,
+      lessThanOrEqualTo(tester.view.physicalSize.height),
+    );
     final fab = tester.getRect(find.byType(FloatingActionButton));
     final pinZone = Rect.fromCenter(
       center: mapRect.center,
@@ -340,6 +382,27 @@ void main() {
       find.byType(SmartMapPickerSheet),
       matchesGoldenFile('goldens/map_picker_hits_320_scale20.png'),
     );
+  });
+
+  testWidgets('map picker hides scroll cue when compact content fits', (
+    tester,
+  ) async {
+    _smallScreen(tester, size: const Size(320, 1000));
+    _useMapPlaceholder();
+    await tester.pumpWidget(
+      _app(
+        const Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: SmartMapPickerSheet(),
+        ),
+        textScale: 2.0,
+        overrides: [userLocationProvider.overrideWith(_NoLocation.new)],
+      ),
+    );
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 21));
+    expect(tester.takeException(), isNull);
+    _expectMapPickerScrollCue(tester);
   });
 
   testWidgets('checkout saved-address chips at 2.0 narrow: no clipping', (

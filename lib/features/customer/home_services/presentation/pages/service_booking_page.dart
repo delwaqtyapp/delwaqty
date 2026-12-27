@@ -209,6 +209,47 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final providersAsync = ref.watch(_providersProvider(widget.categoryType));
+    final stackDateTimeFields =
+        MediaQuery.sizeOf(context).width < 360 &&
+        MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final dateTimeControls = stackDateTimeFields
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _DateTimeButton(
+                icon: Icons.calendar_today_rounded,
+                label:
+                    '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}',
+                onTap: _pickDate,
+              ),
+              const SizedBox(height: 12),
+              _DateTimeButton(
+                icon: Icons.access_time_rounded,
+                label: _selectedTime.format(context),
+                onTap: _pickTime,
+              ),
+            ],
+          )
+        : Row(
+            children: [
+              Expanded(
+                child: _DateTimeButton(
+                  icon: Icons.calendar_today_rounded,
+                  label:
+                      '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}',
+                  onTap: _pickDate,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _DateTimeButton(
+                  icon: Icons.access_time_rounded,
+                  label: _selectedTime.format(context),
+                  onTap: _pickTime,
+                ),
+              ),
+            ],
+          );
 
     return Scaffold(
       appBar: AppBar(
@@ -325,8 +366,6 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
                                                 fontWeight: FontWeight.w600,
                                               ),
                                           textAlign: TextAlign.center,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
                                         ),
                                         if (provider.rating > 0) ...[
                                           const SizedBox(height: 2),
@@ -376,26 +415,7 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
             const SizedBox(height: 12),
             AnimatedFadeIn(
               delay: const Duration(milliseconds: 150),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _DateTimeButton(
-                      icon: Icons.calendar_today_rounded,
-                      label:
-                          '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}',
-                      onTap: _pickDate,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _DateTimeButton(
-                      icon: Icons.access_time_rounded,
-                      label: _selectedTime.format(context),
-                      onTap: _pickTime,
-                    ),
-                  ),
-                ],
-              ),
+              child: dateTimeControls,
             ),
             const SizedBox(height: 24),
             AnimatedFadeIn(
@@ -412,8 +432,11 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
               delay: const Duration(milliseconds: 190),
               child: TextField(
                 controller: _addressController,
+                minLines: 2,
+                maxLines: null,
                 decoration: InputDecoration(
                   hintText: l10n.selectDeliveryAddress,
+                  hintMaxLines: 2,
                   prefixIcon: const Icon(Icons.location_on_outlined),
                   suffixIcon: IconButton(
                     tooltip: l10n.pickLocationOnMap,
@@ -444,6 +467,7 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
                 maxLines: 3,
                 decoration: InputDecoration(
                   hintText: l10n.problemDescriptionHint,
+                  hintMaxLines: 3,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
@@ -455,8 +479,11 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
               delay: const Duration(milliseconds: 300),
               child: TextField(
                 controller: _notesController,
+                minLines: 2,
+                maxLines: null,
                 decoration: InputDecoration(
                   hintText: l10n.additionalNotes,
+                  hintMaxLines: 3,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
@@ -522,7 +549,10 @@ class _DateTimeButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: EdgeInsets.symmetric(
+          horizontal: MediaQuery.sizeOf(context).width < 360 ? 8 : 16,
+          vertical: 14,
+        ),
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surfaceContainerHighest
               .withValues(alpha: 0.35),

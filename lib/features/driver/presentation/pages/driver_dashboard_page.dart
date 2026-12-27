@@ -2,6 +2,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:delwaqty/features/driver/presentation/widgets/captain_signed_out_gate.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:geolocator/geolocator.dart' as geolocator;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -59,7 +60,7 @@ class DriverDashboardPage extends ConsumerWidget {
     if (userId == null) {
       return Scaffold(
         appBar: AppBar(title: Text(l10n.driverDashboard)),
-        body: Center(child: Text(l10n.pleaseLogIn)),
+        body: CaptainSignedOutGate(l10n: l10n),
       );
     }
 

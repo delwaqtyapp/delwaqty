@@ -95,7 +95,7 @@ final adminDetailProvider = FutureProvider.family<AdminAccount?, String>((
 final adminPermissionsProvider =
     FutureProvider.family<Map<String, dynamic>, String>((ref, id) async {
       return ref.watch(adminManagementRepositoryProvider).fetchPermissions(id);
-    });
+    }, retry: (_, _) => null);
 
 final adminAuditProvider = FutureProvider.family<List<AdminAuditEntry>, String>(
   (ref, id) async {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:delwaqty/features/admin/domain/admin_rpc_rows.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/admin/domain/entities/admin_models.dart';
 import 'package:delwaqty/data/repositories/admin_repository.dart';
@@ -234,13 +235,27 @@ final adminAuthUidProvider = StreamProvider.autoDispose<String?>((ref) {
   );
 });
 
+Map<String, dynamic> parseCategoryPricingResponse(Object? response) {
+  const operation = 'admin_list_category_pricing';
+  final data = parseAdminRpcObject(response, operation: operation);
+  final items = parseAdminRpcRows(data['items'], operation: '$operation.items');
+  if (data['ok'] == false ||
+      data['can_edit'] is! bool ||
+      data['platform_default_hourly_rate'] is! num) {
+    throw const FormatException(
+      'admin_list_category_pricing returned an incomplete response.',
+    );
+  }
+  return {...data, 'items': items};
+}
+
 final categoryPricingProvider =
     FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
       ref.watch(adminAuthUidProvider);
       final client = ref.watch(supabaseClientProvider);
       final response = await client.rpc('admin_list_category_pricing');
-      return Map<String, dynamic>.from(response as Map);
-    });
+      return parseCategoryPricingResponse(response);
+    }, retry: (_, _) => null);
 
 // The paginated provider-pricing list is fetched imperatively by
 // AdminProviderPricingPage (fixed page size, increasing offset) and

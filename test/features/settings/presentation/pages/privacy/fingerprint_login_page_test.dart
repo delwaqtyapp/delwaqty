@@ -155,10 +155,7 @@ bool _on(WidgetTester t) =>
 
 void main() {
   setUpAll(() async {
-    final font = FontLoader('Cairo')
-      ..addFont(rootBundle.load('fonts/Cairo-400.ttf'))
-      ..addFont(rootBundle.load('fonts/Cairo-700.ttf'));
-    await font.load();
+    await loadGoldenFonts(cairoWeights: const [400, 700], materialIcons: true);
   });
 
   setUp(() {
@@ -176,6 +173,8 @@ void main() {
         await tester.pumpWidget(
           _app(_Store(), locale: const Locale('ar'), textScale: textScale),
         );
+        await tester.pumpAndSettle();
+        await drainSystemFontsChange(tester);
         await tester.pumpAndSettle();
 
         final title = find.descendant(

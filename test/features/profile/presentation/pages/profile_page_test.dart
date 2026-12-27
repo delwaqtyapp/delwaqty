@@ -8,7 +8,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:delwaqty/core/localization/locale_provider.dart';
 import 'package:delwaqty/core/theme/app_theme.dart';
-import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:delwaqty/core/theme/theme_mode_provider.dart';
 import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
 import 'package:delwaqty/domain/entities/user.dart';
@@ -100,10 +99,7 @@ Widget _buildTestAppWithBottomNav(
 
 void main() {
   setUpAll(() async {
-    final font = FontLoader('Cairo')
-      ..addFont(rootBundle.load('fonts/Cairo-400.ttf'))
-      ..addFont(rootBundle.load('fonts/Cairo-700.ttf'));
-    await font.load();
+    await loadGoldenFonts(cairoWeights: const [400, 700], materialIcons: true);
   });
 
   late _MockProfileRepository mockRepo;
@@ -153,6 +149,8 @@ void main() {
             textScale: textScale,
           ),
         );
+        await tester.pumpAndSettle();
+        await drainSystemFontsChange(tester);
         await tester.pumpAndSettle();
 
         final phoneFinder = find.text(phone);

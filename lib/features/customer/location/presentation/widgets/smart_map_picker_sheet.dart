@@ -1162,15 +1162,16 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
               ),
             ),
           );
+          final mapContentScrollbarTheme = ScrollbarThemeData(
+            thumbVisibility: WidgetStatePropertyAll(_hasMapContentOverflow),
+            trackVisibility: WidgetStatePropertyAll(_hasMapContentOverflow),
+            thickness: const WidgetStatePropertyAll(8),
+            radius: const Radius.circular(8),
+            thumbColor: WidgetStatePropertyAll(cs.primary),
+            trackColor: WidgetStatePropertyAll(cs.surfaceContainerHighest),
+          );
           final pinAndSearchScroll = ScrollbarTheme(
-            data: ScrollbarThemeData(
-              thumbVisibility: WidgetStatePropertyAll(_hasMapContentOverflow),
-              trackVisibility: WidgetStatePropertyAll(_hasMapContentOverflow),
-              thickness: const WidgetStatePropertyAll(8),
-              radius: const Radius.circular(8),
-              thumbColor: WidgetStatePropertyAll(cs.primary),
-              trackColor: WidgetStatePropertyAll(cs.surfaceContainerHighest),
-            ),
+            data: mapContentScrollbarTheme,
             child: Scrollbar(
               controller: _mapContentScrollController,
               thumbVisibility: _hasMapContentOverflow,
@@ -1192,6 +1193,35 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
               ),
             ),
           );
+          // Keyboard-constrained sheets scroll the full stack, including the
+          // confirm card. Keep a visible cue while any of that content is off
+          // screen so the bottom action is discoverable.
+          final tightContentScroll = RawScrollbar(
+            key: const Key('map-picker-tight-scrollbar'),
+            controller: _mapContentScrollController,
+            thumbVisibility: _hasMapContentOverflow,
+            trackVisibility: _hasMapContentOverflow,
+            thumbColor: cs.primary,
+            trackColor: cs.surfaceContainerHighest,
+            thickness: 8,
+            radius: const Radius.circular(8),
+            fadeDuration: Duration.zero,
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: _onMapScrollMetrics,
+              child: SingleChildScrollView(
+                key: const Key('map-picker-tight-scroll'),
+                controller: _mapContentScrollController,
+                child: Column(
+                  children: [
+                    topSection,
+                    SizedBox(height: mapViewportHeight, child: mapSection),
+                    stripSection,
+                    bottomCard,
+                  ],
+                ),
+              ),
+            ),
+          );
           final pinBottomAction =
               compactOverlays &&
               constraints.maxWidth < 360 &&
@@ -1205,16 +1235,7 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
             );
           }
           if (tight) {
-            return SingleChildScrollView(
-              child: Column(
-                children: [
-                  topSection,
-                  SizedBox(height: mapViewportHeight, child: mapSection),
-                  stripSection,
-                  bottomCard,
-                ],
-              ),
-            );
+            return tightContentScroll;
           }
           return Column(
             children: [

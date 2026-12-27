@@ -191,6 +191,14 @@ void main() {
   ) async {
     final places = _FailingPlaces();
     await pumpPicker(tester, places);
+    expect(
+      tester
+          .widget<Scrollbar>(
+            find.byKey(const Key('map-picker-search-scrollbar')),
+          )
+          .thumbVisibility,
+      isFalse,
+    );
     await search(tester, 'Nahia');
 
     expect(
@@ -367,5 +375,42 @@ void main() {
     );
     expect(find.text('Retry'), findsNothing);
     expect(find.text('No results found'), findsNothing);
+  });
+
+  testWidgets('tight sheet outer scroll keeps retry reachable', (tester) async {
+    tester.view.physicalSize = const Size(320, 180);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final places = _FailingPlaces();
+    await pumpPicker(tester, places);
+    await search(tester, 'Nahia');
+
+    final retryLabel = find.text('Retry');
+    expect(retryLabel, findsOneWidget);
+    final retryButton = find.ancestor(
+      of: retryLabel,
+      matching: find.byType(TextButton),
+    );
+    final outerScroll = find
+        .ancestor(of: retryLabel, matching: find.byType(SingleChildScrollView))
+        .first;
+    final outerScrollbar = tester.widget<Scrollbar>(
+      find.byKey(const Key('map-picker-tight-scrollbar')),
+    );
+    expect(outerScrollbar.thumbVisibility, isTrue);
+    final initialRetryRect = tester.getRect(retryButton);
+    final outerViewport = tester.getRect(outerScroll);
+    expect(initialRetryRect.bottom, greaterThan(outerViewport.bottom));
+
+    final callsBeforeRetry = places.autocompleteCalls;
+    await tester.ensureVisible(retryButton);
+    await tester.pump();
+    final visibleRetryRect = tester.getRect(retryButton);
+    expect(visibleRetryRect.bottom, lessThanOrEqualTo(outerViewport.bottom));
+    await tester.tap(retryLabel);
+    await tester.pumpAndSettle();
+    expect(places.autocompleteCalls, greaterThan(callsBeforeRetry));
+    expect(tester.takeException(), isNull);
   });
 }

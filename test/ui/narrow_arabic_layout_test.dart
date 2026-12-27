@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -78,9 +77,7 @@ const List<double> kTextScales = <double>[1.6, 2.0];
 /// assertions prove the layout survives.
 void main() {
   setUpAll(() async {
-    final font = FontLoader('Cairo')
-      ..addFont(rootBundle.load('fonts/Cairo-400.ttf'));
-    await font.load();
+    await loadGoldenFonts(cairoWeights: const [400], materialIcons: true);
   });
 
   Future<void> pumpPage(
@@ -356,6 +353,8 @@ void main() {
               userLocationProvider.overrideWith(_FakeUserLocationNotifier.new),
             ],
           );
+          await drainSystemFontsChange(tester);
+          await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
 
           for (final text in [

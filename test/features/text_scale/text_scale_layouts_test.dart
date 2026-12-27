@@ -392,12 +392,32 @@ void main() {
       );
     }
     expect(kbError, isNull);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
     final sheet = tester.getRect(find.byType(SmartMapPickerSheet));
     expect(sheet.bottom, lessThanOrEqualTo(568 - 240 + 1));
     _expectMapPickerVisibleMapFloor(tester, availableHeight: 328);
+    final tightScrollbar = tester.widget<RawScrollbar>(
+      find.byKey(const Key('map-picker-tight-scrollbar')),
+    );
+    expect(tightScrollbar.thumbVisibility, isTrue);
+    expect(tightScrollbar.thumbColor, const Color(0xFF5B3DF0));
+    final tightScroll = find.byKey(const Key('map-picker-tight-scroll'));
+    final tightViewportRect = tester.getRect(tightScroll);
+    expect(
+      tester.getRect(confirmButton).bottom,
+      greaterThan(tightViewportRect.bottom),
+    );
     await expectLater(
       find.byType(SmartMapPickerSheet),
       matchesGoldenFile('goldens/map_picker_keyboard_320_scale20.png'),
+    );
+    await tester.ensureVisible(confirmButton);
+    await tester.pump();
+    expect(
+      tester.getRect(confirmButton).bottom,
+      lessThanOrEqualTo(tightViewportRect.bottom),
     );
   });
 
@@ -472,6 +492,10 @@ void main() {
     await tester.pump(const Duration(seconds: 21));
     expect(tester.takeException(), isNull);
     _expectMapPickerScrollCue(tester);
+    expect(
+      tester.widget<Scrollbar>(find.byType(Scrollbar).first).thumbVisibility,
+      isFalse,
+    );
   });
 
   testWidgets('checkout saved-address chips at 2.0 narrow: no clipping', (

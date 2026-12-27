@@ -93,8 +93,10 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
 
   final Completer<GoogleMapController> _mapController = Completer();
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _searchPaneScrollController = ScrollController();
   final ScrollController _mapContentScrollController = ScrollController();
   final PageController _searchResultsPageController = PageController();
+  bool _hasSearchPaneOverflow = false;
   bool _hasMapContentOverflow = false;
   final SearchSession _searchSession = SearchSession.generate();
   Timer? _searchDebounce;
@@ -146,6 +148,14 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
     });
   }
 
+  bool _onSearchPaneScrollMetrics(ScrollMetricsNotification notification) {
+    final hasOverflow = notification.metrics.maxScrollExtent > 0;
+    if (_hasSearchPaneOverflow != hasOverflow) {
+      setState(() => _hasSearchPaneOverflow = hasOverflow);
+    }
+    return false;
+  }
+
   bool _onMapScrollMetrics(ScrollMetricsNotification notification) {
     final hasOverflow = notification.metrics.maxScrollExtent > 0;
     if (_hasMapContentOverflow != hasOverflow) {
@@ -158,6 +168,7 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
   void dispose() {
     _searchDebounce?.cancel();
     _searchController.dispose();
+    _searchPaneScrollController.dispose();
     _mapContentScrollController.dispose();
     _searchResultsPageController.dispose();
     super.dispose();
@@ -740,9 +751,44 @@ class _SmartMapPickerSheetState extends ConsumerState<SmartMapPickerSheet> {
                 ),
             ],
           );
+          // The search pane owns its scrolling. Show a scrollbar only when
+          // its allocated viewport cannot contain the current copy/results,
+          // so retry and result actions remain reachable without stealing
+          // height from the map.
           final topSection = tight
               ? topColumn
-              : SingleChildScrollView(child: topColumn);
+              : ScrollbarTheme(
+                  data: ScrollbarThemeData(
+                    thumbVisibility: WidgetStatePropertyAll(
+                      _hasSearchPaneOverflow,
+                    ),
+                    trackVisibility: WidgetStatePropertyAll(
+                      _hasSearchPaneOverflow,
+                    ),
+                    thickness: const WidgetStatePropertyAll(6),
+                    radius: const Radius.circular(6),
+                    thumbColor: WidgetStatePropertyAll(cs.primary),
+                    trackColor: WidgetStatePropertyAll(
+                      cs.surfaceContainerHighest,
+                    ),
+                  ),
+                  child: Scrollbar(
+                    key: const Key('map-picker-search-scrollbar'),
+                    controller: _searchPaneScrollController,
+                    thumbVisibility: _hasSearchPaneOverflow,
+                    trackVisibility: _hasSearchPaneOverflow,
+                    thickness: 6,
+                    radius: const Radius.circular(6),
+                    child: NotificationListener<ScrollMetricsNotification>(
+                      onNotification: _onSearchPaneScrollMetrics,
+                      child: SingleChildScrollView(
+                        key: const Key('map-picker-search-scroll'),
+                        controller: _searchPaneScrollController,
+                        child: topColumn,
+                      ),
+                    ),
+                  ),
+                );
           final mapSection = Stack(
             alignment: Alignment.center,
             children: [

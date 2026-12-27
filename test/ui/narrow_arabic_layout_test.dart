@@ -65,6 +65,8 @@ import 'package:delwaqty/services/admin/admin_providers.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/intelligence_stat_grid.dart';
 import 'package:delwaqty/features/admin/domain/entities/platform_intelligence.dart';
 
+import '../helpers/golden_harness.dart';
+
 /// The two scales this suite runs at: 1.6 is the original batch, 2.0 is the
 /// definition of done since the 2x pass found the date-chip clip at 320 dp.
 const List<double> kTextScales = <double>[1.6, 2.0];
@@ -399,6 +401,10 @@ void main() {
           expect(addressField.minLines, 2);
           expect(notesField.decoration?.hintMaxLines, 3);
           expect(notesField.minLines, 2);
+          expectEveryGlyphHasALoadedFont(
+            tester,
+            loadedFamilies: {'Cairo', 'MaterialIcons'},
+          );
           await expectLater(
             find.byType(ServiceBookingPage),
             matchesGoldenFile(
@@ -407,6 +413,10 @@ void main() {
           );
           await tester.ensureVisible(find.text('ملاحظات إضافية (اختياري)'));
           await tester.pumpAndSettle();
+          expectEveryGlyphHasALoadedFont(
+            tester,
+            loadedFamilies: {'Cairo', 'MaterialIcons'},
+          );
           await expectLater(
             find.byType(ServiceBookingPage),
             matchesGoldenFile(

@@ -198,9 +198,31 @@ void main() {
       findsOneWidget,
       reason: 'a failed search must say so, never stay silent',
     );
-    expect(find.text('Retry'), findsOneWidget);
+    final retryLabel = find.text('Retry');
+    expect(retryLabel, findsOneWidget);
+    final retryButton = find.ancestor(
+      of: retryLabel,
+      matching: find.byType(TextButton),
+    );
+    final searchViewport = find
+        .ancestor(of: retryLabel, matching: find.byType(SingleChildScrollView))
+        .first;
+    final searchScrollbar = tester.widget<Scrollbar>(
+      find.byKey(const Key('map-picker-search-scrollbar')),
+    );
+    expect(searchScrollbar.thumbVisibility, isTrue);
+    final hiddenRetryRect = tester.getRect(retryButton);
+    final searchViewportRect = tester.getRect(searchViewport);
+    expect(hiddenRetryRect.bottom, greaterThan(searchViewportRect.bottom));
+    await tester.drag(searchViewport, const Offset(0, -80));
+    await tester.pumpAndSettle();
+    final visibleRetryRect = tester.getRect(retryButton);
+    expect(
+      visibleRetryRect.bottom,
+      lessThanOrEqualTo(searchViewportRect.bottom),
+    );
     final callsBeforeRetry = places.autocompleteCalls;
-    await tester.tap(find.text('Retry'));
+    await tester.tap(retryLabel);
     await tester.pumpAndSettle();
     expect(
       places.autocompleteCalls,
@@ -310,7 +332,29 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
     expect(places.pending, hasLength(2));
-    await tester.tap(find.text('Nahia').first);
+    final selectedHit = find.text('Nahia').first;
+    final selectedHitTile = find.ancestor(
+      of: selectedHit,
+      matching: find.byType(ListTile),
+    );
+    final resultsViewport = find
+        .ancestor(of: selectedHit, matching: find.byType(SingleChildScrollView))
+        .first;
+    final resultsScrollbar = tester.widget<Scrollbar>(
+      find.byKey(const Key('map-picker-search-scrollbar')),
+    );
+    expect(resultsScrollbar.thumbVisibility, isTrue);
+    final hiddenHitRect = tester.getRect(selectedHitTile);
+    final resultsViewportRect = tester.getRect(resultsViewport);
+    expect(hiddenHitRect.bottom, greaterThan(resultsViewportRect.bottom));
+    await tester.dragFrom(const Offset(400, 150), const Offset(0, -80));
+    await tester.pump(const Duration(milliseconds: 100));
+    final visibleHitRect = tester.getRect(selectedHitTile);
+    expect(
+      visibleHitRect.bottom,
+      lessThanOrEqualTo(resultsViewportRect.bottom),
+    );
+    await tester.tap(selectedHit);
     await tester.pumpAndSettle();
 
     places.pending[1].completeError(Exception('places unavailable'));

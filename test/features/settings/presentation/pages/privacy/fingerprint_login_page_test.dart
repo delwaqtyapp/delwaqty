@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/services.dart' show FontLoader, rootBundle;
+
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
@@ -12,6 +12,8 @@ import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/settings/presentation/pages/privacy/fingerprint_login_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+
+import '../../../../../helpers/golden_harness.dart';
 
 class _FakeAuthNotifier extends AuthStateNotifier {
   @override
@@ -188,6 +190,10 @@ void main() {
         final titleRect = tester.getRect(title);
         expect(titleRect.top, greaterThanOrEqualTo(appBarRect.top - 2));
         expect(titleRect.bottom, lessThanOrEqualTo(appBarRect.bottom));
+        expectEveryGlyphHasALoadedFont(
+          tester,
+          loadedFamilies: {'Cairo', 'MaterialIcons'},
+        );
         await expectLater(
           find.byType(FingerprintLoginPage),
           matchesGoldenFile(

@@ -25,6 +25,8 @@ import 'package:delwaqty/shared/widgets/app_shell.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/shared/widgets/appearance_segmented.dart';
 
+import '../../../../helpers/golden_harness.dart';
+
 class _MockProfileRepository extends Mock implements ProfileRepository {}
 
 final _user = User(
@@ -165,6 +167,10 @@ void main() {
         expect(
           tester.getRect(phoneFinder).bottom,
           lessThanOrEqualTo(tester.getRect(walletFinder).top),
+        );
+        expectEveryGlyphHasALoadedFont(
+          tester,
+          loadedFamilies: {'Cairo', 'MaterialIcons'},
         );
         await expectLater(
           find.byType(ProfilePage),

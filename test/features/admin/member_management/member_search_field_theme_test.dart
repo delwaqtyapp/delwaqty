@@ -33,6 +33,14 @@ import '../../../helpers/input_field_fill.dart';
 /// against a pixel of the surface beside it, so a future override that comes
 /// back as `Colors.white.withValues(alpha: 0.9)` or a hardcoded hex is caught
 /// the same way the original was found.
+///
+/// The light painted case is NOT evidence on its own, and the numbers say why:
+/// in light the theme fills with #f9f9fb over white, and pure white differs from
+/// that by 0.024, 0.024 and 0.016 against the 0.04 tolerance. So that probe
+/// passes with the defect present. The mechanism probe is what catches it in
+/// light; the dark painted case is the one that shows the outcome. That is why
+/// both probes exist, and a reader who keeps only the painted one has kept the
+/// half that cannot see this defect in the mode it was reported in.
 class _FakeRepository implements MemberRepository {
   _FakeRepository(this.members);
   final List<Member> members;

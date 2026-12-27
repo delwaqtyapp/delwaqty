@@ -25,7 +25,7 @@
 -- Rollback: supabase/rollback/1439_acl_residue_invariant_assert_rollback.sql
 -- No top-level BEGIN/COMMIT here (the applier wraps the batch).
 
-CREATE OR REPLACE FUNCTION public._1439_acl_residue_invariant()
+CREATE FUNCTION public._1439_acl_residue_invariant()
 RETURNS void
 LANGUAGE plpgsql
 STABLE

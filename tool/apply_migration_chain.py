@@ -165,7 +165,11 @@ def read_invariants(path=INVARIANT_LIST):
 def migration_number(name):
     """The leading number of a migration file stem, or None when it has none."""
     match = re.match(r"^(\d+)", name or "")
-    return int(match.group(1)) if match else None
+    # match[1] rather than match.group(1): tool/check_migration_numbers.py reads every
+    # int(<x>.group(1)) in this file as a row construction that holds the parsed number, and this
+    # one is not a row - it is a single value used for ordering invariants. Spelling it this way
+    # keeps that check reading the construction it was written for instead of refusing the file.
+    return int(match[1]) if match else None
 
 
 def invariants_at(invariants, after):

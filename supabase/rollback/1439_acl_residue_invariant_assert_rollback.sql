@@ -12,3 +12,18 @@
 -- No top-level BEGIN/COMMIT here (the applier wraps the batch).
 
 DROP FUNCTION IF EXISTS public._1439_acl_residue_invariant();
+
+-- THE RECORD. 1038's table is the only place that can say this fix is gone: the registry row stays
+-- on purpose, so it cannot. Guarded by to_regclass() because a database that predates 1038 has no
+-- table and this rollback must still run there, and an upsert because this file is written to
+-- survive a second run - a bare INSERT would be the one statement in it that cannot.
+DO $record$
+BEGIN
+  IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN
+    INSERT INTO supabase_migrations.rollback_records (version, reason)
+    VALUES ('1439', 'rolled back 1439: the invariant assert _1439_acl_residue_invariant is dropped and 1412''s residue functions are untouched')
+    ON CONFLICT (version) DO UPDATE
+      SET rolled_back_at = now(), reason = excluded.reason, operator = current_user;
+  END IF;
+END
+$record$;

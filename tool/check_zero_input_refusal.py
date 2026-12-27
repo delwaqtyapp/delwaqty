@@ -69,6 +69,11 @@ TABLE = {
     'tool/check_pr_verdict.py': ['--pr', '0'],
     'tool/check_rollback_coverage.py': ['{root}/none.sql'],
     'tool/check_rollback_file.py': ['{root}/none.sql'],
+    # Not a path: this checker's input is a diff plus a database, and with no migration named there
+    # is nothing for it to run a rollback of. Its own rule is that an empty list is a refusal rather
+    # than a pass - "an empty list here would assert nothing while reading as a pass" - so the probe
+    # passes a database URL it never reaches and no files, and requires that refusal.
+    'tool/check_rollback_restores.py': ['--db-url', 'postgresql://postgres@127.0.0.1:1/none'],
     # Not a path: its input is a gitleaks report plus a register, and with neither it refuses rather
     # than reporting a history it never read.
     'tool/check_secret_history.py': [],

@@ -658,6 +658,14 @@ def prepare(tmp, real_gate=False):
         shutil.copytree(REAL_TOOL, os.path.join(tmp, "tool"))
     else:
         os.makedirs(os.path.join(tmp, "tool"))
+        # The extracted run block asks tool/merge_group_target.py which sha to publish at, so a
+        # stub sandbox without it dies on the missing file before it tests anything: 25 cases failed
+        # that way and every one of them reported only "Process completed with exit code 1". The
+        # module is copied on its own rather than the whole real tool/ tree, because a stub case
+        # must keep testing the stub gate - widening the real-tree copy would make these cases
+        # exercise the real one and the stub would stop being a stub.
+        shutil.copy(os.path.join(REAL_TOOL, "merge_group_target.py"),
+                    os.path.join(tmp, "tool", "merge_group_target.py"))
     with open(os.path.join(tmp, "bin", "curl"), "w") as fh:
         fh.write(STUB_CURL)
     os.chmod(os.path.join(tmp, "bin", "curl"), 0o755)
@@ -681,8 +689,12 @@ def fresh(tmp, tag, real_gate=False):
     return work
 
 
-def run_suite(step_script, tmp, tag, cases=None, real_gate=False):
-    """Run every case in its own directory; return the names that failed."""
+def run_suite(step_script, tmp, tag, cases=None, real_gate=False, annotate=True):
+    """Run every case in its own directory; return the names that failed.
+
+    annotate is False for the mutant runs, whose failures are the point: a green run that annotates
+    the case a mutant is supposed to kill hands the reader an error on a passing build.
+    """
     failures = []
     for index, c in enumerate(CASES if cases is None else cases):
         work = fresh(tmp, "%s-%02d" % (tag, index), real_gate=real_gate)
@@ -692,10 +704,18 @@ def run_suite(step_script, tmp, tag, cases=None, real_gate=False):
             ok = c["check"](work, p.stdout + p.stderr + "\n__RC__=%d" % p.returncode)
         except Exception as exc:  # a case that cannot even be evaluated is a failure
             print("  case %r raised %s" % (c["name"], exc))
+            # An annotation as well as a line: a red that arrives as an exit code with nothing in
+            # it cannot be acted on without reproducing it by hand, which is what a missing file in
+            # the sandbox cost before this existed.
+            if annotate:
+                print("::error::case %r could not be evaluated: %s" % (c["name"], exc))
         if not ok:
             failures.append(c["name"])
+            last = (p.stdout + p.stderr).strip().splitlines()[-1:] or ["no output"]
             print("FAIL  %s" % c["name"])
-            print("      rc=%s last: %s" % (p.returncode, (p.stdout + p.stderr).strip().splitlines()[-1:] or ""))
+            print("      rc=%s last: %s" % (p.returncode, last))
+            if annotate:
+                print("::error::case %r failed (rc=%s): %s" % (c["name"], p.returncode, last[0][:300]))
     return failures
 
 
@@ -759,19 +779,19 @@ def main():
         print("the dispatch step as written: %d cases" % len(DISPATCH_CASES))
         dispatch_bad = run_suite(dispatch, tmp, "dispatch", cases=DISPATCH_CASES)
         print("the dispatch step with the earliest-run read: the newest-run case must go red")
-        dispatch_mutant_bad = run_suite(dispatch_earliest, tmp, "dispatch-mutant", cases=DISPATCH_CASES)
+        dispatch_mutant_bad = run_suite(dispatch_earliest, tmp, "dispatch-mutant", cases=DISPATCH_CASES, annotate=False)
         print("the dispatch step that only ever PATCHes: the conclusion cases must go red")
-        dispatch_patch_bad = run_suite(dispatch_patch_only, tmp, "dispatch-patch", cases=DISPATCH_CASES)
+        dispatch_patch_bad = run_suite(dispatch_patch_only, tmp, "dispatch-patch", cases=DISPATCH_CASES, annotate=False)
         print("the step with the re-read removed: the race cases must go red")
-        mutant_bad = run_suite(mutant, tmp, "mutant")
+        mutant_bad = run_suite(mutant, tmp, "mutant", annotate=False)
         print("the step with the status check removed: the rejection cases must go red")
-        status_bad = run_suite(status_mutant, tmp, "status-mutant")
+        status_bad = run_suite(status_mutant, tmp, "status-mutant", annotate=False)
         print("the gate job's concluding step as written: %d cases" % len(CONCLUDE_CASES))
         conclude_gate_bad = run_suite(conclude_gate, tmp, "conclude-gate", cases=CONCLUDE_CASES, real_gate=True)
         print("the dispatch concluding step as written: %d cases" % len(CONCLUDE_CASES))
         conclude_bad = run_suite(conclude_dispatch, tmp, "conclude-dispatch", cases=CONCLUDE_CASES, real_gate=True)
         print("the concluding step with the SKIP branch removed: the cancelled case must go red")
-        conclude_mutant_bad = run_suite(conclude_no_skip, tmp, "conclude-mutant", cases=CONCLUDE_CASES, real_gate=True)
+        conclude_mutant_bad = run_suite(conclude_no_skip, tmp, "conclude-mutant", cases=CONCLUDE_CASES, real_gate=True, annotate=False)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

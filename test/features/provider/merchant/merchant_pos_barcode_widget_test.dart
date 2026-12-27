@@ -137,6 +137,32 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('شاي ليبتون 25 كيس'), findsWidgets);
     expect(find.textContaining('45.00'), findsWidgets);
+
+    // The fix is silent, so the assertions above cannot see it: a third line
+    // for the product name and a scaleDown FittedBox around the price both
+    // leave no exception and no missing text. Reverting either would keep the
+    // three assertions green while the tile clipped again, which is why these
+    // two contracts are here instead of a regenerated frame - a frame would
+    // photograph the regression and call it expected.
+    final names = tester
+        .widgetList<Text>(find.text('شاي ليبتون 25 كيس'))
+        .toList(growable: false);
+    expect(
+      names.any((t) => t.maxLines == 3),
+      isTrue,
+      reason: 'the product name is allowed three lines at large text',
+    );
+    final priceBoxes = find.ancestor(
+      of: find.textContaining('45.00').first,
+      matching: find.byType(FittedBox),
+    );
+    expect(
+      tester
+          .widgetList<FittedBox>(priceBoxes)
+          .any((f) => f.fit == BoxFit.scaleDown),
+      isTrue,
+      reason: 'the price scales down inside its tile rather than overflowing',
+    );
   });
 
   testWidgets('submitting a typed barcode adds the product to the cart', (

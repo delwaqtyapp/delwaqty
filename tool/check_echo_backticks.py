@@ -14,13 +14,18 @@ tool/merge_gate.sh (printf, no backticks); a fix with no guard is a fix that com
 
 COVERAGE, stated on every run because a check that hides its limits is a check you cannot trust:
 
-  * It reads tool/*.sh only, one line at a time. It does not read scripts/, .github/, or any other
-    directory.
+  * It reads tool/*.sh only, one line at a time, and only lines that contain the word echo. It does
+    not read scripts/, .github/, or any other directory.
+  * The echo filter narrows it more than the file pattern does: the same defect in an assignment
+    (`msg="`$v`"`) is out of scope, because there is no echo on the line. That is a real gap and it
+    is named here rather than left to be discovered.
   * Line at a time means a backtick pair split across two lines is not seen, and a heredoc body is
     read as ordinary lines - so a construct spanning lines can hide a pair.
   * Workflow `run:` blocks are NOT scanned. A backtick inside one is the same defect and this check
     says nothing about it. That gap is stated rather than silently skipped: closing it means parsing
     YAML and handing each run block to this same scan, which is a separate change.
+  * It is over-inclusive in one direction: a backtick pair in a trailing comment on a line that also
+    contains echo reads as a finding.
 
 Exit 0 clean, 1 when it finds something, 2 on a usage or IO error. --self-test proves the check
 fails on a planted backtick and stays quiet on a clean tree, including a single-quoted backtick that
@@ -36,9 +41,11 @@ import sys
 import tempfile
 
 COVERAGE = (
-    "coverage: tool/*.sh, one line at a time. NOT scanned: scripts/, .github/ workflow run: blocks, "
-    "and any backtick pair split across two lines or inside a heredoc. A backtick in a run: block is "
-    "the same defect and this check says nothing about it."
+    "coverage: tool/*.sh, one line at a time, and only a line that contains the word echo. NOT "
+    "scanned: scripts/, .github/ workflow run: blocks, any backtick pair split across two lines or "
+    "inside a heredoc, and the same defect in an assignment (msg=\"`$v`\") because that line has no "
+    "echo in it. Over-inclusive in one direction: a backtick pair in a trailing comment on a line "
+    "that also contains echo reads as a finding."
 )
 
 
@@ -104,12 +111,16 @@ def scan(root: pathlib.Path) -> list[tuple[str, int, str]]:
         # Nothing to read is not a clean tree. A checker that passes over an empty input is a checker
         # that reports green when it was pointed at the wrong place, which is the failure this
         # repository's zero-input rule exists to stop.
-        raise SystemExit(f"check_echo_backticks: no tool/*.sh under {root}, so nothing was checked")
+        print(f"check_echo_backticks: no tool/*.sh under {root}, so nothing was checked", file=sys.stderr)
+        # 2, not 1: a refusal to check is not a finding, and a consumer that cannot tell them apart
+        # reads "I could not look" as "I found something".
+        raise SystemExit(2)
     for path in paths:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError as exc:
-            raise SystemExit(f"check_echo_backticks: cannot read {path}: {exc}")
+            print(f"check_echo_backticks: cannot read {path}: {exc}", file=sys.stderr)
+            raise SystemExit(2)
         for number, line in enumerate(text.splitlines(), start=1):
             if findings_in_line(line):
                 found.append((str(path), number, line.strip()))

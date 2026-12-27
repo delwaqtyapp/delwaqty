@@ -205,6 +205,11 @@ def touched_migrations(event, base_ref='', before='', git=None):
 
     It lives here rather than in the workflow's shell for one reason: so the self-test can drive it
     with a merge_group-shaped payload and the arm is not left untested until a queue wedges.
+
+    Every arm fetches, and every fetch is retried once before it is allowed to refuse: this runs in
+    a required check, where a transient fetch failure reds the check and ejects the pull request
+    from the queue, and a refusal names which call failed - the fetch or the parent lookup - because
+    they are different problems with different fixes.
     """
     run = git or subprocess.run
 
@@ -212,30 +217,57 @@ def touched_migrations(event, base_ref='', before='', git=None):
         out = run(list(args), capture_output=True, text=True)
         return out.returncode, (out.stdout or '') + (out.stderr or '')
 
+    def fetch(*args):
+        """Fetch, and retry once. Returns (ok, rc).
+
+        A fetch on a required check is the one call here whose failure ejects a pull request from
+        the merge queue, so a transient blip must not be able to do it. Two attempts cost a few
+        seconds on a bad day and nothing on a good one.
+        """
+        rc = 1
+        for _ in range(2):
+            rc, _text = gitrun('git', 'fetch', '--no-tags', *args)
+            if rc == 0:
+                return True, rc
+        return False, rc
+
     if event == 'pull_request':
         if not base_ref:
             return [], 'a pull_request event with no base ref: the touched migrations are unknown'
-        rc, _ = gitrun('git', 'fetch', '--no-tags', '--depth=1', 'origin',
+        ok, rc = fetch('--depth=1', 'origin',
                        f'+refs/heads/{base_ref}:refs/remotes/origin/{base_ref}')
-        if rc:
-            return [], f'the base ref {base_ref} could not be fetched, so the touched migrations are unknown'
+        if not ok:
+            return [], (f'the fetch of the base ref {base_ref} failed on both attempts '
+                        f'(git fetch exit {rc}), so the touched migrations are unknown - '
+                        'this is a fetch problem, not an empty diff')
         rc, text = gitrun('git', 'diff', '--name-only', '--diff-filter=ACMR',
                           f'origin/{base_ref}', 'HEAD', '--', 'supabase/migrations/')
     elif event == 'push':
         if not before or set(before) == {'0'}:
             return [], 'a push event with no usable before commit: the touched migrations are unknown'
-        rc, _ = gitrun('git', 'fetch', '--no-tags', '--depth=1', 'origin', before)
+        ok, rc = fetch('--depth=1', 'origin', before)
+        if not ok:
+            return [], (f'the fetch of the pushed-from commit {before[:12]} failed on both attempts '
+                        f'(git fetch exit {rc}), so the touched migrations are unknown - '
+                        'this is a fetch problem, not an empty diff')
         rc, text = gitrun('git', 'diff', '--name-only', '--diff-filter=ACMR',
                           before, 'HEAD', '--', 'supabase/migrations/')
     elif event == 'merge_group':
         # The queue's run is the merge commit; its first parent is the base it merged onto. The
         # checkout is shallow, so the parent has to be fetched before it can be named.
-        gitrun('git', 'fetch', '--no-tags', '--depth=2', 'origin', 'HEAD')
+        ok, rc = fetch('--depth=2', 'origin', 'HEAD')
+        if not ok:
+            return [], ('the fetch of the merge commit history failed on both attempts '
+                        f'(git fetch exit {rc}), so the first parent cannot be read and the '
+                        'touched migrations are unknown - this is a fetch problem, not an empty diff')
         rc, text = gitrun('git', 'diff', '--name-only', '--diff-filter=ACMR',
                           'HEAD^1', 'HEAD', '--', 'supabase/migrations/')
         if rc:
-            return [], ('the merge queue run has no readable first parent, so the touched '
-                        'migrations are unknown - this is a fetch problem, not an empty diff')
+            # The fetch succeeded, so the two calls that could have failed are told apart here
+            # rather than in a message that names whichever one the author was thinking of.
+            return [], (f'the fetch succeeded and the merge commit still has no readable first '
+                        f'parent (git diff exit {rc}), so the touched migrations are unknown - '
+                        'this is a missing-parent problem, not a fetch problem')
     else:
         return [], f'{event!r} is not an event this step knows how to scope'
     if rc:
@@ -716,13 +748,24 @@ def self_test():
     calls = []
 
     class G:
-        def __init__(self, rc=0, out=''):
+        """A git stand-in that can answer each call differently.
+
+        A fake returning ONE return code for every call cannot tell a failing fetch from a failing
+        diff, and this suite was green while the merge_group arm discarded the fetch's code for
+        exactly that reason: it asserted that the code reached a branch, not that it reached the
+        right one. `rcs` gives one return code per call, in order.
+        """
+
+        def __init__(self, rc=0, out='', rcs=None):
             self.rc, self.out = rc, out
+            self.rcs = list(rcs or [])
 
         def __call__(self, args, capture_output=True, text=True):
             calls.append(args)
+            rc = self.rcs.pop(0) if self.rcs else self.rc
+
             class R:
-                returncode = self.rc
+                returncode = rc
                 stdout = self.out
                 stderr = ''
             return R()
@@ -732,11 +775,32 @@ def self_test():
     report('a merge_group payload scopes the diff to HEAD^1 and does not refuse',
            err == '' and ['git', 'diff', '--name-only', '--diff-filter=ACMR', 'HEAD^1', 'HEAD',
                           '--', 'supabase/migrations/'] in calls, (err, calls))
-    files, err = touched_migrations('merge_group', '', '', git=G(rc=128, out='fatal: bad revision'))
-    report('a merge_group run whose first parent cannot be read refuses instead of reading as empty',
-           files == [] and 'fetch problem' in err, (files, err))
+    # The fetch failed on both attempts: the refusal must name the fetch, because that is the call
+    # that failed and the one a person can retry.
+    calls.clear()
+    files, err = touched_migrations('merge_group', '', '', git=G(rcs=[128, 128]))
+    fetches = [c for c in calls if 'fetch' in c]
+    # 'git fetch exit' appears only in the fetch refusal; the parent refusal names a diff exit.
+    report('a merge_group run whose fetch fails refuses, and names the fetch',
+           files == [] and 'git fetch exit' in err and 'missing-parent problem' not in err, (files, err))
+    report('a failed fetch is retried once before it is allowed to refuse',
+           len(fetches) == 2, [c for c in calls if 'fetch' in c])
+    # The fetch succeeded and the parent is still absent: a different problem, named differently.
+    files, err = touched_migrations('merge_group', '', '', git=G(rcs=[0, 128]))
+    report('a merge_group run whose fetch succeeded and whose parent is absent names the parent lookup',
+           files == [] and 'missing-parent problem' in err and 'git fetch exit' not in err, (files, err))
+    # A blip on the first attempt must not refuse: the retry is the whole point, so the case that
+    # proves it exists drives one failure followed by success.
+    calls.clear()
+    files, err = touched_migrations('merge_group', '', '',
+                                    git=G(out='supabase/migrations/1435_x.sql\n', rcs=[128, 0, 0]))
+    report('a merge_group run whose first fetch fails and whose retry succeeds does not refuse',
+           err == '' and files == ['supabase/migrations/1435_x.sql'], (files, err))
     files, err = touched_migrations('push', '', '0' * 40, git=G())
     report('a push with an all-zero before refuses', files == [] and 'before commit' in err, (files, err))
+    files, err = touched_migrations('push', '', 'a' * 40, git=G(rcs=[128, 128]))
+    report('a push whose fetch fails refuses and names the fetch, rather than reading as an empty diff',
+           files == [] and 'git fetch exit' in err and 'diff could not be read' not in err, (files, err))
     files, err = touched_migrations('workflow_dispatch', '', '', git=G())
     report('an event this step cannot scope refuses', files == [] and 'not an event' in err, (files, err))
     files, err = touched_migrations('pull_request', '', '', git=G())

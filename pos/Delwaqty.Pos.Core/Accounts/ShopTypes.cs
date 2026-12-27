@@ -65,14 +65,53 @@ namespace Delwaqty.Pos.Core.Accounts
             new ShopType { Value = "general", Label = "محل عام" },
         };
 
-        /// <summary>What the screen shows: every cashier type, then the request entry.</summary>
-        public static IReadOnlyList<ShopType> All { get; } = BuildAll();
+        /// <summary>The pharmacy: the one cashier type a shop may not choose
+        /// for itself. Its type is written by the server's licence approval
+        /// (migration 1355) - "approval also sets merchants.type = 'pharmacy';
+        /// the type alone opens nothing" - so a shop that picked it from this
+        /// list would be a shop calling itself a pharmacy with no licence on
+        /// record. A pharmacy registers through "حاجة تانية": the written
+        /// activity becomes a type request and the admin approves it against
+        /// the licence.</summary>
+        public const string PharmacyType = "pharmacy";
 
-        private static IReadOnlyList<ShopType> BuildAll()
+        /// <summary>True for a type a shop may pick on the create-shop screen:
+        /// every cashier type except the pharmacy. CashierTypes stays the full
+        /// server mirror - IsCashierType and LabelFor answer for all 29,
+        /// because the server still classifies a pharmacy as a cashier type
+        /// and its label must still resolve once the approval writes it.</summary>
+        public static bool IsSelfAssignable(ShopType type)
         {
-            var all = new List<ShopType>(CashierTypes);
-            all.Add(TypeRequest);
-            return all;
+            if (type == null || type.IsTypeRequest) return false;
+            return !string.Equals(type.Value, PharmacyType, StringComparison.Ordinal);
+        }
+
+        /// <summary>The refusal a create-shop call answers before it reaches
+        /// the server when the type is not the shop's to pick, or null when it
+        /// is. Only the pharmacy is gated today. Ordinal: a spelling the server
+        /// would answer UNKNOWN_SHOP_TYPE for is not the pharmacy either.</summary>
+        public static string SelfAssignmentRefusal(string typeValue)
+        {
+            return string.Equals(typeValue, PharmacyType, StringComparison.Ordinal)
+                ? "PHARMACY_TYPE_LICENCE_ONLY"
+                : null;
+        }
+
+        /// <summary>What the create-shop screen shows: every cashier type a
+        /// shop may choose for itself, then the request entry. Deliberately
+        /// not CashierTypes - the pharmacy is in the server's list and not in
+        /// this one.</summary>
+        public static IReadOnlyList<ShopType> Offered { get; } = BuildOffered();
+
+        private static IReadOnlyList<ShopType> BuildOffered()
+        {
+            var offered = new List<ShopType>();
+            foreach (var type in CashierTypes)
+            {
+                if (IsSelfAssignable(type)) offered.Add(type);
+            }
+            offered.Add(TypeRequest);
+            return offered;
         }
 
         /// <summary>What the create-shop screen's current selection means.

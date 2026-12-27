@@ -298,20 +298,43 @@ DECLARE
   v_oid oid := to_regprocedure('public.cashier_stock_reconcile_resolve(uuid,uuid,text,numeric)');
   v_src text;
   v_def text;
-  v_new text := $o$SET stock_quantity = round(v_qty, 3), updated_at = now()$o$;
-  v_old text := $o$SET stock_quantity = round(v_qty)::int, updated_at = now()$o$;
+  -- 1423 makes TWO replacements in this body (1423:307-308) and both have to be
+  -- reversed: the rounding write, and the shelf variable's declaration. Reversing
+  -- only the first leaves `v_stock numeric;` in a body whose column is integer
+  -- again - the same length, a different digest, and a body 1423 itself refuses to
+  -- re-apply on top of (its pin is b6b7b7a8... / 3179). Found by rehearsing the
+  -- whole file on staging, not by reading it.
+  v_new1 text := $o$SET stock_quantity = round(v_qty, 3), updated_at = now()$o$;
+  v_old1 text := $o$SET stock_quantity = round(v_qty)::int, updated_at = now()$o$;
+  v_new2 text := $o$v_stock numeric;$o$;
+  v_old2 text := $o$v_stock integer;$o$;
+  -- The digest 1423's own pre-state pin names: the body this reversal must restore.
+  v_pin text := $o$b6b7b7a8f2e591d82b1f17a8e733a5dd$o$;
+  v_pin_len int := 3179;
+  v_n1 int;
+  v_n2 int;
 BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  IF position(v_new IN v_src) = 0 THEN
+  v_n1 := (length(v_src) - length(replace(v_src, v_new1, ''))) / length(v_new1);
+  v_n2 := (length(v_src) - length(replace(v_src, v_new2, ''))) / length(v_new2);
+  IF v_n1 = 0 AND v_n2 = 0 THEN
     RAISE NOTICE '1423 rollback: cashier_stock_reconcile_resolve already whole, skipped';
     RETURN;
   END IF;
-  IF (length(v_src) - length(replace(v_src, v_new, ''))) <> length(v_new) THEN
-    RAISE EXCEPTION '1423 rollback: cashier_stock_reconcile_resolve does not carry exactly one %', v_new;
+  IF v_n1 > 1 OR v_n2 > 1 THEN
+    RAISE EXCEPTION '1423 rollback: cashier_stock_reconcile_resolve carries the widened rounding write % time(s) and the numeric shelf variable % time(s), expected at most one of each', v_n1, v_n2;
   END IF;
   v_def := pg_get_functiondef(v_oid);
-  v_def := replace(v_def, v_new, v_old);
+  v_def := replace(v_def, v_new1, v_old1);
+  v_def := replace(v_def, v_new2, v_old2);
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '1423 rollback: cashier_stock_reconcile_resolve reversal produced nothing';
+  END IF;
   EXECUTE v_def;
+  SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
+  IF md5(v_src) <> v_pin OR length(v_src) <> v_pin_len THEN
+    RAISE EXCEPTION '1423 rollback: cashier_stock_reconcile_resolve restored to % / %, not the pre-1423 body 1423 pins at % / % - the reversal is incomplete', md5(v_src), length(v_src), v_pin, v_pin_len;
+  END IF;
 END
 $undo_cashier_stock_reconcile_resolve$;
 
@@ -429,26 +452,49 @@ DECLARE
   v_oid oid := to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
   v_src text;
   v_def text;
+  -- 1423 makes THREE replacements here (1423:566-576): the sale decrement, the count
+  -- write, and the previous-stock variable's declaration. The third has no counterpart
+  -- in the original rollback, so a "complete" reversal left `v_prev_stock numeric` in a
+  -- body whose column is integer again and 1423 refuses to re-apply on top of it. Found
+  -- by rehearsing the whole file, after the first two were already reversed.
   v_new1 text := $o$SET stock_quantity = GREATEST(0, stock_quantity - round(v_qty, 3)), updated_at = now()$o$;
   v_old1 text := $o$SET stock_quantity = GREATEST(0, stock_quantity - v_qty::int), updated_at = now()$o$;
   v_new2 text := $o$UPDATE public.products SET stock_quantity = round(v_qty, 3), updated_at = now()$o$;
   v_old2 text := $o$UPDATE public.products SET stock_quantity = v_qty::int, updated_at = now()$o$;
+  v_new3 text := $o$v_prev_stock numeric$o$;
+  v_old3 text := $o$v_prev_stock integer$o$;
+  v_pin text := $o$7be83e823d7bdfb540536744c0d02df6$o$;
+  v_pin_len int := 48912;
+  v_n int;
 BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  IF position(v_new1 IN v_src) = 0 AND position(v_new2 IN v_src) = 0 THEN
+  IF position(v_new1 IN v_src) = 0 AND position(v_new2 IN v_src) = 0 AND position(v_new3 IN v_src) = 0 THEN
     RAISE NOTICE '1423 rollback: cashier_sync_push already whole, skipped';
     RETURN;
   END IF;
-  IF (length(v_src) - length(replace(v_src, v_new1, ''))) <> length(v_new1) THEN
-    RAISE EXCEPTION '1423 rollback: cashier_sync_push does not carry exactly one numeric sale decrement to reverse';
+  -- Each of the three is reversed only if it is still there, because a half-reversed
+  -- body is the state this block has to be able to finish: the first pass reverses what
+  -- it finds, and a second pass picks up the rest. More than one of any is still a
+  -- refusal, and the digest at the end is what proves the reversal is complete.
+  IF (length(v_src) - length(replace(v_src, v_new1, ''))) / length(v_new1) > 1 THEN
+    RAISE EXCEPTION '1423 rollback: cashier_sync_push carries more than one numeric sale decrement to reverse';
   END IF;
-  IF (length(v_src) - length(replace(v_src, v_new2, ''))) <> length(v_new2) THEN
-    RAISE EXCEPTION '1423 rollback: cashier_sync_push does not carry exactly one numeric count write to reverse';
+  IF (length(v_src) - length(replace(v_src, v_new2, ''))) / length(v_new2) > 1 THEN
+    RAISE EXCEPTION '1423 rollback: cashier_sync_push carries more than one numeric count write to reverse';
+  END IF;
+  v_n := (length(v_src) - length(replace(v_src, v_new3, ''))) / length(v_new3);
+  IF v_n > 1 THEN
+    RAISE EXCEPTION '1423 rollback: cashier_sync_push carries % numeric previous-stock declarations, expected at most one', v_n;
   END IF;
   v_def := pg_get_functiondef(v_oid);
   v_def := replace(v_def, v_new1, v_old1);
   v_def := replace(v_def, v_new2, v_old2);
+  v_def := replace(v_def, v_new3, v_old3);
   EXECUTE v_def;
+  SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
+  IF md5(v_src) <> v_pin OR length(v_src) <> v_pin_len THEN
+    RAISE EXCEPTION '1423 rollback: cashier_sync_push restored to % / %, not the pre-1423 body pinned at % / % - the reversal is incomplete', md5(v_src), length(v_src), v_pin, v_pin_len;
+  END IF;
 END
 $undo_cashier_sync_push$;
 
@@ -457,20 +503,72 @@ DECLARE
   v_oid oid := to_regprocedure('public._pos_void_core(uuid,text,uuid)');
   v_src text;
   v_def text;
-  v_new text := $o$(v_line->>'qty')::numeric)$o$;
-  v_old text := $o$(v_line->>'qty')::numeric)::int$o$;
+  -- THE SITE, NOT THE TEXT. After 1423 the plain form `(v_line->>'qty')::numeric)`
+  -- appears twice in this body and the two occurrences are identical:
+  --   * the UPDATE arm's cast (985:588), which 1423 widened from ::numeric)::int and
+  --     which this block must narrow again, and
+  --   * the ledger INSERT's COALESCE (1246:89), which 1246 wrote plain because it was
+  --     written against a numeric-capable column and which must stay plain.
+  -- A text replace converts both: it would invent a ::int at 1246:89, and the ledger
+  -- INSERT would then write an int where it recorded a numeric - a fractional
+  -- quantity truncated on a row in pos_stock_moves. This block anchors on the
+  -- statement the widened cast sits in, and refuses rather than falling back to text.
+  --
+  -- Every pattern below is a REGULAR EXPRESSION and is escaped as one. The text forms
+  -- carry the bare parenthesis and are never handed to regexp_*: v_anchor_re and
+  -- v_reversed_re are patterns, v_replacement is text.
+  v_anchor_re text := $re$SET stock_quantity = stock_quantity \+ COALESCE\(\(v_line->>'stock_applied'\)::numeric,(\s*)\(v_line->>'qty'\)::numeric\),$re$;
+  v_reversed_re text := $re$SET stock_quantity = stock_quantity \+ COALESCE\(\(v_line->>'stock_applied'\)::numeric,\s*\(v_line->>'qty'\)::numeric\)::int,$re$;
+  v_replacement text := $rep$SET stock_quantity = stock_quantity + COALESCE((v_line->>'stock_applied')::numeric,\1(v_line->>'qty')::numeric)::int,$rep$;
+  -- The digest of the body this reversal restores. Derived, not guessed: read-only on
+  -- staging 2026-12-27 11:12 EET, on the 1423 body as it stands there
+  -- (md5 02203a80ae97546dc2beb6d97553a151 / 6106), with this exact anchored reversal
+  -- applied to it - md5 28f41f42c63c7c30f8d10c24d4d5bf97 / 6111. The arithmetic is the
+  -- check: 6106 + 5 is 6111, and the 5 characters are the ::int 1423 removed.
+  v_pin text := '28f41f42c63c7c30f8d10c24d4d5bf97';
+  v_anchor_n int;
+  v_reversed_n int;
+  v_new text;
+  v_new_n int;
+  v_new_rev int;
 BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  IF position(v_new IN v_src) = 0 THEN
-    RAISE NOTICE '1423 rollback: _pos_void_core already whole, skipped';
+  v_anchor_n := regexp_count(v_src, v_anchor_re);
+  v_reversed_n := regexp_count(v_src, v_reversed_re);
+  IF v_anchor_n = 0 AND v_reversed_n = 1 THEN
+    RAISE NOTICE '1423 rollback: _pos_void_core already carries the integer cast, skipped';
     RETURN;
   END IF;
-  IF (length(v_src) - length(replace(v_src, v_new, ''))) <> length(v_new) THEN
-    RAISE EXCEPTION '1423 rollback: _pos_void_core does not carry exactly one %', v_new;
+  IF v_anchor_n <> 1 THEN
+    RAISE EXCEPTION '1423 rollback: _pos_void_core carries % occurrence(s) of the widened UPDATE-arm cast, expected exactly 1 - refusing rather than replacing text that does not identify one site', v_anchor_n;
+  END IF;
+  IF v_reversed_n <> 0 THEN
+    RAISE EXCEPTION '1423 rollback: _pos_void_core already carries % occurrence(s) of the reversed cast alongside the widened one - the body is not one state', v_reversed_n;
   END IF;
   v_def := pg_get_functiondef(v_oid);
-  v_def := replace(v_def, v_new, v_old);
-  EXECUTE v_def;
+  IF regexp_count(v_def, v_anchor_re) <> 1 THEN
+    RAISE EXCEPTION '1423 rollback: the widened UPDATE-arm cast occurs % time(s) in pg_get_functiondef, expected exactly 1', regexp_count(v_def, v_anchor_re);
+  END IF;
+  v_new := regexp_replace(v_def, v_anchor_re, v_replacement);
+  IF v_new = v_def THEN
+    RAISE EXCEPTION '1423 rollback: the anchored reversal was a no-op';
+  END IF;
+  EXECUTE v_new;
+  -- The restoration assertion: the anchored site is reversed, the widened form is
+  -- gone, the ledger INSERT's plain form is untouched, and the body is the digest
+  -- this file names - not a spelling counted in the right number.
+  SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
+  v_new_rev := regexp_count(v_src, v_reversed_re);
+  IF v_new_rev <> 1 THEN
+    RAISE EXCEPTION '1423 rollback: _pos_void_core carries % occurrence(s) of the reversed UPDATE-arm cast after the reversal, expected 1', v_new_rev;
+  END IF;
+  v_new_n := regexp_count(v_src, $re$SELECT v_sale.merchant_id, p.id, 'void_restore',\s*COALESCE\(\(v_line->>'stock_applied'\)::numeric,\s*\(v_line->>'qty'\)::numeric\),$re$);
+  IF v_new_n <> 1 THEN
+    RAISE EXCEPTION '1423 rollback: the ledger INSERT''s plain COALESCE occurs % time(s) after the reversal, expected 1 and unchanged', v_new_n;
+  END IF;
+  IF md5(v_src) <> v_pin THEN
+    RAISE EXCEPTION '1423 rollback: _pos_void_core restored to md5 % (length %), not the pinned % - the body is not the one this file says it restored', md5(v_src), length(v_src), v_pin;
+  END IF;
 END
 $undo_pos_void_core$;
 

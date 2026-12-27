@@ -1,5 +1,11 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
+Version v268. Cut 2026-12-27 03:40 EET by the keeper. The check now reads the tree the pull request becomes,
+so section 1's and section 2's headings say which tree they count and THE LINE's figures are re-measured at `fb1a0b734`,
+where they were true. Nothing landed, nothing was retired and no number moved: this cut changes what the
+document is measured against, not what it says about the numbers.
+**The split is 125 numbers in the tree and 202 only on refs**, derived by `tool/check_ledger.py` at this cut and
+not restated by hand.
 Version v267. Cut 2026-12-26 19:11 EET by the keeper. 1433 landed with #2265: its row moves out of section 2 and
 into section 1, so one number moves from refs to master and both counts move with it. This is the merge-up commit, and
 it carries the ledger only - the migration and its rollback are the branch's, unchanged. The v266 block below is the
@@ -247,7 +253,7 @@ a patch sitting in a lane's /downloads is invisible to every scan of this reposi
 
 ## THE LINE, ON ONE LINE
 
-**4 migrations in the tree above production's high-water of 1422: 1423, 1425, 1432 and 1433.** Measured at `54f6550d`; the tree's highest number is 1433. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); if (n + 0 > 1422) print n }' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); print n + 0 }' | sort -n | tail -1`` prints the top. Both commands compare the digits before the underscore as a number, not the stem as text: a stem that carries letters IS its digits, so `424a_hardening_acl_and_helpers.sql` is 424, which is below the mark and is excluded by its number rather than by sort order. The earlier form compared `$1` as a string and printed `424a` among the numbers above the mark, a figure the sentence never meant; corrected in its own commit, with the count unchanged.
+**4 migrations in the tree above production's high-water of 1422: 1423, 1425, 1432 and 1433.** Measured at `fb1a0b734`; the tree's highest number is 1433. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); if (n + 0 > 1422) print n }' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); print n + 0 }' | sort -n | tail -1`` prints the top. Both commands compare the digits before the underscore as a number, not the stem as text: a stem that carries letters IS its digits, so `424a_hardening_acl_and_helpers.sql` is 424, which is below the mark and is excluded by its number rather than by sort order. The earlier form compared `$1` as a string and printed `424a` among the numbers above the mark, a figure the sentence never meant; corrected in its own commit, with the count unchanged.
 
 Both halves, with their sources, and the earlier figure came from production's own registry as it stood that day, read in the 09:00
 session of 2026-12-22 (config-h lease, `max(substring(version::text from '^[0-9]+')::bigint)`, never
@@ -274,15 +280,16 @@ figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
 pushed, is invisible here. So is a patch in a lane's /downloads.
 
-## 1. LANDED on master (125 numbers at or above 1002)
+## 1. IN THE TREE at or above 1002 (125 numbers)
 
+**What this heading claims.** At a pull request head, the tree is the tree that pull request becomes, not master - so a migration and its row have to arrive in the same commit, and what reads them is `tool/check_ledger.py --tree-ref HEAD` in CI.
 **The count is derived, not remembered.** The tree's distinct numbers at or above 1002 are printed by
-`git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | awk '$1>=1002' | sort -n -u | wc -l`
+`git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | awk '$1>=1002' | sort -n -u | wc -l`
 and this section must equal it, row for row. Measured at `fb95088c`: 115. Two numbers arrived here in v245 that
 had been listed in section 2 while already being on master - 1262 and 1369 - and the command above is what found
 them.
 
-| # | file on origin/master | state |
+| # | file in the tree | state |
 |---|---|---|
 | 1014 | 1014_admin_clear_merchant_delivery_policy_fields.sql | LANDED |
 | 1022 | 1022_admin_payout_owner_only.sql | LANDED |
@@ -410,7 +417,7 @@ them.
 | 1432 | 1432_work_request_why.sql | LANDED - merged with #2251 |
 | 1433 | 1433_admin_vestigial_codes.sql | LANDED |
 
-## 2. CLAIMED on pushed refs, not on master (202 numbers)
+## 2. CLAIMED on pushed refs, not in the tree (202 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
 master's tree: `git ls-tree -r --name-only origin/master supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`

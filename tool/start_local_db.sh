@@ -119,7 +119,12 @@ apply_chain() {
   # way (ci.yml, PGOPTIONS), and supabase/tests/000_check_asserts_control_test.sql
   # fails there if the forcing stops taking effect.
   export PGOPTIONS="${PGOPTIONS:+$PGOPTIONS }-c plpgsql.check_asserts=on"
-  python3 tool/apply_migration_chain.py --target "$DB_URL"
+  # --tree-total is the directory's real size, counted here rather than inside the
+  # tool: a file this script staged out of the way and has not put back yet is not a
+  # file the tool can count, and "551 of 551" would then be true about the tree it
+  # saw and false about the repository.
+  python3 tool/apply_migration_chain.py --target "$DB_URL" \
+    --tree-total "$(ls "$MIGRATIONS_DIR"/*.sql | wc -l)"
 }
 
 main() {

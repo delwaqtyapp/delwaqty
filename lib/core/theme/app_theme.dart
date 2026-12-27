@@ -66,7 +66,10 @@ abstract final class AppTheme {
   ) {
     final resolvedFamily = fontFamily ?? _defaultFontFamily;
     final baseTextTheme =
-        AppTextStyles.toTextTheme(arabicFirst: arabicFirstText).apply(
+        AppTextStyles.toTextTheme(
+          arabicFirst: arabicFirstText,
+          fontFamily: resolvedFamily,
+        ).apply(
           bodyColor: colorScheme.onSurface,
           displayColor: colorScheme.onSurface,
           // Cairo has no Cyrillic glyphs (measured: 0/256). The subset
@@ -91,6 +94,7 @@ abstract final class AppTheme {
         titleTextStyle: AppTextStyles.titleLarge.copyWith(
           color: colorScheme.onSurface,
           fontWeight: FontWeight.w800,
+          fontFamily: resolvedFamily,
         ),
       ),
       scaffoldBackgroundColor: colorScheme.surface,
@@ -376,7 +380,7 @@ abstract final class AppElevationValues {
 /// typeface with Latin support, improving legibility for both locales.
 abstract final class AppFontFamily {
   static const String notoSansCyrillic = 'NotoSansCyrillic';
-  static const String cairo = 'Cairo';
+  static const String cairo = AppTextStyles.defaultFontFamily;
 }
 
 const String _defaultFontFamily = AppFontFamily.cairo;

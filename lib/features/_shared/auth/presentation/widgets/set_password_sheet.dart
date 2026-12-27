@@ -56,8 +56,10 @@ Future<bool> showSetPasswordSheet(BuildContext context, WidgetRef ref) async {
                 obscureText: true,
                 textDirection: TextDirection.ltr,
                 decoration: InputDecoration(labelText: l10n.confirmPassword),
-                validator: (v) =>
-                    v != password.text ? l10n.passwordsDoNotMatch : null,
+                validator: (v) {
+                  if ((v ?? '').isEmpty) return l10n.fieldRequired;
+                  return v != password.text ? l10n.passwordsDoNotMatch : null;
+                },
               ),
               if (error != null) ...[
                 const SizedBox(height: 8),

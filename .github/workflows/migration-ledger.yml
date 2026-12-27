@@ -1,0 +1,82 @@
+name: migration-ledger
+
+# The ledger is a set of claims about the tree; this runs the checkers that read them back.
+# Both are money by path (tool/): a wrong number here is a migration that lands under someone else's.
+
+on:
+  pull_request:
+    paths:
+      - 'docs/MIGRATION_NUMBERS.md'
+      - 'supabase/migrations/**'
+      - 'tool/check_ledger_state.py'
+      - 'tool/check_duplicate_migration_numbers.py'
+      - '.github/workflows/migration-ledger.yml'
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  ledger:
+    runs-on: ubuntu-latest
+    # Reading the open pull request list needs pull-requests: read; nothing here needs write.
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: fetch every branch, so claims on unmerged refs can be read
+        run: git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+      - name: fetch every OPEN pull request head, so a claim that exists only on a PR is read
+        # fetch-depth: 0 covers the default branch, and the branch fetch above covers refs/heads/.
+        # Neither covers refs/pull/*/head, which is its own namespace: a migration that exists only
+        # on a pull request head is counted by nobody, and this checker's silence then reads as
+        # clean. The ledger's own rows for 1267 and 1271 name pr/1424 and pr/1423 - refs the job
+        # could not see. That is the failure this step removes.
+        #
+        # OPEN ONLY, and resolved from the API rather than fetched wholesale. refs/pull/N/head exists
+        # on origin for ever, including for PRs closed without merging: fetching the namespace
+        # imported 2072 refs on 2026-12-23, of which 1706 were closed PRs - a number claimed by a head
+        # that will never merge is a false positive, the mirror of the false negative this step is
+        # fixing. So the ref set is built from the open list instead.
+        #
+        # AND IT REFUSES RATHER THAN SHRINKING. If the API fails, or a page comes back short, or the
+        # fetch produces fewer refs than were asked for, this exits 1. A list shorter than it should
+        # be is indistinguishable from a list of fewer claims, which is exactly the fail-open the
+        # whole step exists to close. Do not replace the refusal with a fallback to fetching
+        # everything, and do not delete this step because it looks slow: deleting it leaves the
+        # check green, which is the problem.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pulls"
+          : > /tmp/open_prs.txt
+          page=1
+          while :; do
+            if ! body="$(curl -sS -f --retry 2 -H "Authorization: Bearer $GH_TOKEN" \
+                -H 'Accept: application/vnd.github+json' \
+                "$api?state=open&per_page=100&page=$page")"; then
+              echo "::error::could not read page $page of the open pull request list. Refusing: a partial list would read as fewer claims."
+              exit 1
+            fi
+            printf '%s' "$body" | jq -r '.[].number' >> /tmp/open_prs.txt
+            [ "$(printf '%s' "$body" | jq 'length')" -lt 100 ] && break
+            page=$((page+1))
+          done
+          mapfile -t refspecs < <(awk '{print "+refs/pull/"$1"/head:refs/remotes/pull/"$1}' /tmp/open_prs.txt)
+          echo "open pull requests: ${#refspecs[@]}"
+          if ! git fetch --no-tags origin "${refspecs[@]}"; then
+            echo "::error::the fetch of ${#refspecs[@]} open pull request heads failed. Refusing: a partial ref set is not a smaller answer."
+            exit 1
+          fi
+          got="$(git for-each-ref --format='%(refname)' refs/remotes/pull/ | wc -l)"
+          if [ "$got" != "${#refspecs[@]}" ]; then
+            echo "::error::asked for ${#refspecs[@]} pull request heads and the fetch produced $got. Refusing: a short ref set reads as fewer claims."
+            exit 1
+          fi
+      - name: ledger rows against the tree
+        run: python3 tool/check_ledger_state.py
+      - name: one number, one file
+        run: python3 tool/check_duplicate_migration_numbers.py

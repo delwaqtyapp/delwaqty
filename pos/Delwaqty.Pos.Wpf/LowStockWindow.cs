@@ -27,6 +27,21 @@ namespace Delwaqty.Pos.Wpf
         // edited (or mistyped) after the last refresh.
         private System.Collections.Generic.List<LowStockReport.Row> _displayed;
         private readonly TextBlock _status = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = System.Windows.Media.Brushes.DarkSlateGray };
+        // The products this board cannot show because nobody counted them. It is a button, not
+        // a TextBlock, because the line has to lead somewhere: a count the merchant cannot act
+        // on is the same dead end as the product that vanished from the board in the first place.
+        private readonly Button _untrackedLine = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Left,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Background = System.Windows.Media.Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0, 6, 0, 0),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            Foreground = System.Windows.Media.Brushes.SteelBlue,
+            Visibility = Visibility.Collapsed,
+        };
+        private LowStockReport.Untracked _untracked;
 
         public sealed class Row
         {
@@ -70,6 +85,12 @@ namespace Delwaqty.Pos.Wpf
             panel.Children.Add(_grid);
             panel.Children.Add(copy);
             panel.Children.Add(_status);
+            _untrackedLine.Click += (s, e) =>
+            {
+                if (_untracked == null || _untracked.Count == 0) return;
+                new UntrackedStockWindow(_untracked.Products) { Owner = this }.ShowDialog();
+            };
+            panel.Children.Add(_untrackedLine);
             Content = panel;
             Loaded += (s, e) => Reload();
         }
@@ -87,6 +108,11 @@ namespace Delwaqty.Pos.Wpf
             }
             var rows = LowStockReport.Build(_products.All(), threshold);
             _displayed = rows;
+            // Read once: the count and the sentence come from the same snapshot as the rows, so
+            // the line cannot name a number the list was not built from.
+            _untracked = LowStockReport.UntrackedProducts(_products.All());
+            _untrackedLine.Content = _untracked.Sentence;
+            _untrackedLine.Visibility = _untracked.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             var view = new System.Collections.Generic.List<Row>();
             foreach (var r in rows)
             {
@@ -101,7 +127,7 @@ namespace Delwaqty.Pos.Wpf
             _grid.ItemsSource = view;
             _status.Text = rows.Count == 0
                 ? "لا توجد نواقص: كل الأصناف المتتبعة فوق حد التنبيه."
-                : "عدد النواقص: " + rows.Count + " — الأصناف بلا عدّ مخزون لا تظهر هنا.";
+                : "عدد النواقص: " + rows.Count + ".";
         }
 
         private void CopyOrder()

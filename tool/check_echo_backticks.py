@@ -45,16 +45,29 @@ COVERAGE = (
 def findings_in_line(line: str) -> bool:
     """True when this line runs a variable through backticks inside an echo.
 
-    The scan walks the line once, tracking single quotes (where the shell does no substitution) and
-    pairing backticks. A pair whose body contains a `$` is the defect: the body is evaluated, so the
-    variable is expanded to its value and then run as a command.
+    The scan walks the line once, tracking single quotes and double quotes, and pairing backticks. A
+    pair whose body contains a `$` is the defect: the body is evaluated, so the variable is expanded
+    to its value and then run as a command.
+
+    Both quote characters matter, in opposite directions. Inside single quotes the shell substitutes
+    nothing, so a backtick there is not a defect. Inside double quotes it does substitute, and an
+    apostrophe there is an ordinary character - so a contraction in an English sentence must not be
+    read as opening a single-quoted region, which is how this missed the shape tool/ writes most.
+
+    A backslash-escaped backtick is a literal and starts no substitution. A line whose first
+    non-space character is a hash is a comment and cannot run anything.
     """
+    if line.lstrip().startswith("#"):
+        return False
     if "echo" not in line:
         return False
     in_single = False
+    in_double = False
     in_backtick = False
     body = []
-    for ch in line:
+    i = 0
+    while i < len(line):
+        ch = line[i]
         if in_backtick:
             if ch == "`":
                 if "$" in "".join(body):
@@ -63,13 +76,24 @@ def findings_in_line(line: str) -> bool:
                 body = []
             else:
                 body.append(ch)
+            i += 1
             continue
-        if ch == "'" and not in_backtick:
+        if ch == "\\" and i + 1 < len(line) and line[i + 1] == "`":
+            # An escaped backtick is a literal, wherever it sits.
+            i += 2
+            continue
+        if ch == "'" and not in_double:
             in_single = not in_single
+            i += 1
+            continue
+        if ch == '"' and not in_single:
+            in_double = not in_double
+            i += 1
             continue
         if ch == "`" and not in_single:
             in_backtick = True
             body = []
+        i += 1
     return False
 
 
@@ -112,6 +136,13 @@ def self_test() -> int:
         ('echo "ran `date`"', False, "a command in backticks is intended, not a variable"),
         ('echo "a `$x` and `$y`"', True, "the first offending pair is enough"),
         ('log=$(echo "`$v`")', True, "the echo does not have to be the whole line"),
+        (
+            "echo \"can't read `$file`\"",
+            True,
+            "an apostrophe inside a double-quoted echo does not open a single-quoted region",
+        ),
+        ('# echo "value is `$thing`"', False, "a comment line cannot run anything"),
+        ('echo "cost \\`$x\\`"', False, "an escaped backtick is a literal, not a substitution"),
     ]
     for line, want, name in cases:
         got = findings_in_line(line)

@@ -40,9 +40,12 @@ Exit 1 on the first migration whose rollback does not restore what it claims.
 """
 
 import argparse
+import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -255,7 +258,24 @@ def touched_migrations(event, base_ref='', before='', git=None):
     elif event == 'merge_group':
         # The queue's run is the merge commit; its first parent is the base it merged onto. The
         # checkout is shallow, so the parent has to be fetched before it can be named.
-        ok, rc = fetch('--depth=2', 'origin', 'HEAD')
+        #
+        # The fetch names the checked-out COMMIT, resolved first, and not the string 'HEAD'. A
+        # refspec of 'HEAD' is the remote's HEAD - its default branch - so on a queue run it
+        # fetched trunk at depth 2 and left the merge commit parentless while reporting success:
+        # `git fetch --depth=2 origin HEAD` -> rc 0, "* branch HEAD -> FETCH_HEAD", and then
+        # `git diff HEAD^1` -> "fatal: bad revision 'HEAD^1'" (rc 128). The arm then took its own
+        # refusal branch and reded a required check on every queued pull request, with a message
+        # blaming the merge commit for having no parent.
+        #
+        # The case that would have caught it drives a real repository shaped like the queue,
+        # because the fake in this file answers every diff with 0 and so cannot tell which object
+        # a fetch named. That is how the line shipped green.
+        rc, text = gitrun('git', 'rev-parse', 'HEAD')
+        head = text.strip()
+        if rc or not head:
+            return [], (f'the checked-out merge commit cannot be resolved (git rev-parse exit {rc}), '
+                        'so the touched migrations are unknown')
+        ok, rc = fetch('--depth=2', 'origin', head)
         if not ok:
             return [], ('the fetch of the merge commit history failed on both attempts '
                         f'(git fetch exit {rc}), so the first parent cannot be read and the '
@@ -763,10 +783,13 @@ def self_test():
         def __call__(self, args, capture_output=True, text=True):
             calls.append(args)
             rc = self.rcs.pop(0) if self.rcs else self.rc
+            # rev-parse answers with the checked-out commit, so the merge_group arm has a sha to
+            # fetch. Every other call answers with whatever the case set.
+            out = 'f' * 40 if 'rev-parse' in args else self.out
 
             class R:
                 returncode = rc
-                stdout = self.out
+                stdout = out
                 stderr = ''
             return R()
 
@@ -775,10 +798,14 @@ def self_test():
     report('a merge_group payload scopes the diff to HEAD^1 and does not refuse',
            err == '' and ['git', 'diff', '--name-only', '--diff-filter=ACMR', 'HEAD^1', 'HEAD',
                           '--', 'supabase/migrations/'] in calls, (err, calls))
+    # The refspec names the checked-out commit, not 'HEAD': a fetch of 'HEAD' is the REMOTE's
+    # default branch, which fetches nothing this run needs and still exits 0.
+    report('the merge_group fetch names the checked-out commit rather than the string HEAD',
+           any(c[:2] == ['git', 'fetch'] and c[-1] == 'f' * 40 for c in calls), calls)
     # The fetch failed on both attempts: the refusal must name the fetch, because that is the call
     # that failed and the one a person can retry.
     calls.clear()
-    files, err = touched_migrations('merge_group', '', '', git=G(rcs=[128, 128]))
+    files, err = touched_migrations('merge_group', '', '', git=G(rcs=[0, 128, 128]))
     fetches = [c for c in calls if 'fetch' in c]
     # 'git fetch exit' appears only in the fetch refusal; the parent refusal names a diff exit.
     report('a merge_group run whose fetch fails refuses, and names the fetch',
@@ -786,14 +813,14 @@ def self_test():
     report('a failed fetch is retried once before it is allowed to refuse',
            len(fetches) == 2, [c for c in calls if 'fetch' in c])
     # The fetch succeeded and the parent is still absent: a different problem, named differently.
-    files, err = touched_migrations('merge_group', '', '', git=G(rcs=[0, 128]))
+    files, err = touched_migrations('merge_group', '', '', git=G(rcs=[0, 0, 128]))
     report('a merge_group run whose fetch succeeded and whose parent is absent names the parent lookup',
            files == [] and 'missing-parent problem' in err and 'git fetch exit' not in err, (files, err))
     # A blip on the first attempt must not refuse: the retry is the whole point, so the case that
     # proves it exists drives one failure followed by success.
     calls.clear()
     files, err = touched_migrations('merge_group', '', '',
-                                    git=G(out='supabase/migrations/1435_x.sql\n', rcs=[128, 0, 0]))
+                                    git=G(out='supabase/migrations/1435_x.sql\n', rcs=[0, 128, 0, 0]))
     report('a merge_group run whose first fetch fails and whose retry succeeds does not refuse',
            err == '' and files == ['supabase/migrations/1435_x.sql'], (files, err))
     files, err = touched_migrations('push', '', '0' * 40, git=G())
@@ -810,6 +837,59 @@ def self_test():
     report('a pull_request fetches the base and keeps only migration files',
            err == '' and files == ['supabase/migrations/1435_x.sql']
            and calls[0][:4] == ['git', 'fetch', '--no-tags', '--depth=1'], (files, err, calls))
+
+    # --- the fetch names the right object, in a real repository --------------------------------
+    # The fake above answers `git diff` with whatever the case tells it to, so it cannot tell a
+    # fetch that named the checked-out commit from one that named the remote's default branch - and
+    # that is exactly how `git fetch --depth=2 origin HEAD` shipped green. This case builds the
+    # queue's shape for real: a bare origin whose default branch is `trunk`, a `queue` branch whose
+    # tip is a merge commit, and a depth-1 clone of it. Fetching 'HEAD' there fetches trunk and
+    # leaves the merge commit parentless; fetching its sha makes the diff run.
+    if not shutil.which('git'):
+        report('a real depth-1 clone of a merge commit resolves its parent and scopes the diff',
+               False, 'git is not on PATH, so this case could not run')
+    else:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            genv = dict(os.environ,
+                        GIT_AUTHOR_NAME='selftest', GIT_AUTHOR_EMAIL='selftest@example.invalid',
+                        GIT_COMMITTER_NAME='selftest', GIT_COMMITTER_EMAIL='selftest@example.invalid',
+                        GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
+
+            def gx(*args, cwd):
+                done = subprocess.run(['git', *args], cwd=str(cwd), env=genv,
+                                      capture_output=True, text=True)
+                if done.returncode:
+                    raise RuntimeError(f'git {args[0]} failed: {(done.stderr or done.stdout)[:300]}')
+                return done.stdout.strip()
+
+            origin, work, clone = root / 'origin.git', root / 'work', root / 'clone'
+            gx('init', '-q', '--bare', '-b', 'trunk', str(origin), cwd=root)
+            gx('init', '-q', '-b', 'trunk', str(work), cwd=root)
+            (work / 'supabase' / 'migrations').mkdir(parents=True)
+            (work / 'supabase' / 'migrations' / '1400_base.sql').write_text('select 1;\n', encoding='utf-8')
+            gx('add', '-A', cwd=work)
+            gx('commit', '-qm', 'base', cwd=work)
+            base = gx('rev-parse', 'HEAD', cwd=work)
+            gx('checkout', '-q', '-b', 'pr', cwd=work)
+            (work / 'supabase' / 'migrations' / '1435_merge.sql').write_text('select 2;\n', encoding='utf-8')
+            gx('add', '-A', cwd=work)
+            gx('commit', '-qm', 'pr', cwd=work)
+            gx('checkout', '-q', 'trunk', cwd=work)
+            gx('merge', '-q', '--no-ff', 'pr', '-m', 'queue merge', cwd=work)
+            merge = gx('rev-parse', 'HEAD', cwd=work)
+            gx('branch', 'queue', merge, cwd=work)
+            gx('reset', '-q', '--hard', base, cwd=work)
+            gx('push', '-q', str(origin), 'trunk', 'queue', cwd=work)
+            gx('clone', '-q', '--depth=1', '--branch', 'queue', f'file://{origin}', str(clone), cwd=root)
+            was = os.getcwd()
+            try:
+                os.chdir(clone)
+                files, err = touched_migrations('merge_group', '')
+            finally:
+                os.chdir(was)
+            report('a real depth-1 clone of a merge commit resolves its parent and scopes the diff',
+                   err == '' and files == ['supabase/migrations/1435_merge.sql'], (files, err))
 
     total = cases
     print(f'check_rollback_restores self-test: {total - failures} of {total} cases behaved as intended')

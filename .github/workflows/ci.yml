@@ -401,6 +401,34 @@ jobs:
           python3 -m pip install --quiet 'pglast==8.9'
           python3 tool/check_sql_parse.py
 
+      - name: SQL parse check self-test
+        # The checker's own cases, run here so they cannot rot: a self-test no workflow invokes is
+        # a test that stops being true without anyone noticing. It covers the shapes the checker
+        # must read (a folded body, a body across a comment), the shapes it must not invent a pass
+        # for, and the one it exists for - a function body inside a folded EXECUTE that will not
+        # run. It also pins the excusal: a typo'd variable produces the same message as the one
+        # pinned entry, and the case asserts the words alone do not excuse it.
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet 'pglast==8.9'
+          python3 tool/check_sql_parse.py --self-test
+
+      - name: The removed-text pattern lists match the arrays that mirror them
+        # A migration's tripwire runs once, at its own position, and can never see a later re-emit.
+        # The pgTAP test that carries the same list is the standing check that runs on every CI run,
+        # and on 2026-12-26 that copy held twelve of the fourteen texts while its header called them
+        # "the thirteen texts" - three things wrong and each invisible to the other two. This
+        # compares the two lists as sets, both directions, and checks a stated count against the
+        # array in the file that states it.
+        #
+        # It refuses rather than passes when there is nothing to compare: a checker whose population
+        # is empty has compared nothing, and "compared nothing" reported as a pass is the defect
+        # class it exists to catch.
+        run: |
+          set -euo pipefail
+          python3 tool/check_pattern_lists.py --self-test
+          python3 tool/check_pattern_lists.py
+
       - name: The body sweep reads every migration, and names the ones it cannot
         # The sweep counts files and bodies, and used to call a file green when it found no body in
         # it: a file that installs its body with EXECUTE inside a DO block contributes nothing to
@@ -605,6 +633,13 @@ jobs:
         #
         # The ledger ships as a patch, so on a tree that does not carry it there is nothing
         # to check and this says so rather than passing. The self-test always runs.
+        #
+        # THE TREE THIS READS. `--tree-ref HEAD`, so the counts are checked against the tree the pull
+        # request becomes rather than against master. Until now a migration could land with its row
+        # promised for a later cut: the check compared the document with master, master did not yet
+        # carry the migration, and the promise read as green. On 2026-12-26 that shape cost three holds
+        # on one pull request. At a pull request head the migration and its row now have to arrive in
+        # the same commit; on a push to master HEAD is master, so that run checks what it always did.
         env:
           # The cross-check reads the refs the ledger's own rows name, and some of them are pr/ refs that
           # the checkout above cannot see. The token is used by exactly one shallow fetch per named ref,
@@ -656,7 +691,7 @@ jobs:
             fi
             python3 tool/check_ledger.py --self-test
             if [ -f docs/MIGRATION_NUMBERS.md ]; then
-              python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md
+              python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md --tree-ref HEAD
             else
               echo "check_ledger: docs/MIGRATION_NUMBERS.md is not in this tree (it ships as a patch); the self-test above is all that can run here"
             fi'
@@ -1645,3 +1680,34 @@ jobs:
             # covers the one legitimate miss, a role dropped by an earlier run.
             psql "$DB" -q -v ON_ERROR_STOP=1 -c "drop role if exists \"$r\";"
           done
+      - name: A touched migration's rollback runs, and restores what it claims
+        if: ${{ needs.changes.outputs.db != 'false' }}
+        # The three rollback checks above read the files. This one RUNS them. On 2026-12-27 five
+        # migrations whose rollbacks had never executed anywhere were about to be applied to
+        # production, and 1432's rollback is why reading is not enough: the constraint it has to
+        # remove is one a script can report success without touching, because a rollback that exits
+        # 0 has proved only that psql did not fail.
+        #
+        # It runs here, on the chain database this job already built, because the chain apply is the
+        # expensive half and this must not pay for it twice. It is scoped to the migrations the diff
+        # touches, so a pull request that changes no migration runs nothing and pays nothing.
+        #
+        # LAST IN THE JOB, on purpose: it takes the chain database backwards, and every step above
+        # expects it fully applied. A migration that creates or replaces nothing - 129 of 559 in the
+        # tree are that shape - gets its own EXECUTION ONLY line saying nothing was asserted about
+        # it, rather than a success sentence it did not earn.
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          python3 tool/check_rollback_restores.py --self-test
+          # The EVENT decides the range, and the decision lives in the tool rather than here so the
+          # self-test can drive it. Three shapes: pull_request reads the base ref, push reads the
+          # before commit, and merge_group reads HEAD^1 - github.base_ref and github.event.before
+          # are both empty on a merge queue run, so a two-arm resolution takes its error branch
+          # there and reds a required check on every pull request that reaches the queue. That arm
+          # has a case in the self-test above, so the next person to touch this finds out from a
+          # test rather than from a wedged queue.
+          python3 tool/check_rollback_restores.py --db-url "$DB" \
+            --event "${{ github.event_name }}" \
+            --base-ref "${{ github.base_ref }}" \
+            --before "${{ github.event.before }}"

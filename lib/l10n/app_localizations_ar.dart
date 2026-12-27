@@ -1529,6 +1529,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get ratingBreakdown => 'توزيع التقييمات';
 
   @override
+  String ratingBreakdownIncludesProducts(Object count) {
+    return 'يشمل تقييمات المطعم والمنتجات ($count)';
+  }
+
+  @override
   String basedOnReviews(Object count) {
     return 'على أساس تقييمات العملاء ($count)';
   }

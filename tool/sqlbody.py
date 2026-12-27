@@ -1441,13 +1441,63 @@ def _apply_stages(body: str, pairs: Iterable[Pair]) -> Tuple[List[Stage], str]:
     return stages, current
 
 
-def _function_named_by(do_block: str) -> Optional[str]:
-    """The function a DO block operates on, from its to_regprocedure/regprocedure argument."""
-    for region in lex(do_block):
-        if region.kind != STRING:
+def _function_literals(do_block: str) -> List[str]:
+    """Every literal in the block that NAMES a function for the database.
+
+    Two contexts count, and only two: the argument of to_regprocedure(...) / to_regproc(...),
+    and a literal cast to ::regprocedure. Everything else - an anchor in a replace() pair, a
+    message, a value assigned to v_old - mentions a function without naming one for the
+    catalog, and reading those as targets invented an install of `round` in 1423 from the
+    anchor 'round(v_shelf + v_store)::int'.
+    """
+    toks = tokens(do_block)
+    out: List[str] = []
+    for index, token in enumerate(toks):
+        if token.kind != STRING_TOKEN:
             continue
-        value = unquote_string(region.text)
-        match = re.match(r"\s*(?:public\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(", value)
+        if (index >= 2 and toks[index - 1].kind == PUNCT and toks[index - 1].value == "("
+                and toks[index - 2].kind == WORD
+                and toks[index - 2].value.lower() in ("to_regprocedure", "to_regproc")):
+            out.append(token.value)
+        elif (index + 2 < len(toks)
+                and toks[index + 1].kind == PUNCT and toks[index + 1].value == "::"
+                and toks[index + 2].kind == WORD
+                and toks[index + 2].value.lower() == "regprocedure"):
+            out.append(token.value)
+    return out
+
+
+def _function_named_by(do_block: str) -> Optional[str]:
+    """The function a DO block operates on, from a literal that NAMES one.
+
+    Only a literal the database resolves to a function counts: the argument of
+    to_regprocedure(...) / to_regproc(...), or a literal cast to ::regprocedure. A string that
+    merely contains a call - the anchor of a replace() pair, a value assigned to v_old, a
+    message - mentions a function, it does not install one.
+
+    Before this rule, the first such string in the block won: 1423's block for
+    products_stock_accounting carries the anchor 'round(v_shelf + v_store)::int' before its
+    to_regprocedure call, and the sweep reported an install of a function named `round`. The
+    install that block really performs was reported as well, which is why the count looked
+    plausible: one real, one invented.
+    """
+    toks = tokens(do_block)
+    for index, token in enumerate(toks):
+        if token.kind != STRING_TOKEN:
+            continue
+        named = False
+        if (index >= 2 and toks[index - 1].kind == PUNCT and toks[index - 1].value == "("
+                and toks[index - 2].kind == WORD
+                and toks[index - 2].value.lower() in ("to_regprocedure", "to_regproc")):
+            named = True
+        if (not named and index + 2 < len(toks)
+                and toks[index + 1].kind == PUNCT and toks[index + 1].value == "::"
+                and toks[index + 2].kind == WORD
+                and toks[index + 2].value.lower() == "regprocedure"):
+            named = True
+        if not named:
+            continue
+        match = re.match(r"\s*(?:public\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(", token.value)
         if match:
             return match.group(1).lower()
     return None

@@ -14,6 +14,14 @@ on:
   pull_request:
   push:
     branches: [master]
+  schedule:
+    # The fifty-repeat race pass, nightly on master and nowhere else. It used to run on every
+    # gate-touching pull request and on every push to master, which charged each gate fix hours for a
+    # race it cannot plausibly have - that cost is what caps the queue at one gate pull request per two
+    # and a half hours. The mutant sweep is the substantive proof and it stays on the pull request;
+    # the repeats answer a question about flakiness, and flakiness does not have to block a merge to be
+    # found. 03:10 UTC, off the hour so it does not compete with the jobs that fire at 03:00.
+    - cron: '10 3 * * *'
 
 permissions:
   contents: read
@@ -29,9 +37,9 @@ jobs:
       - name: The cases
         run: bash tool/merge_gate.sh --self-test
       - name: Does this change touch the gate's own files?
-        # The scope for the two expensive steps below, and ONLY for them: the cases above always run.
-        # The mutant sweep took 1h 10m 43s at run 51421201099 and the loop runs the suite fifty times,
-        # so on a docs-only pull request they cannot change their own answer and buy nothing. This is
+        # The scope for the expensive step below, and ONLY for it: the cases above always run.
+        # The mutant sweep took 1h 10m 43s at run 51421201099, so on a docs-only pull request it
+        # cannot change its own answer and buys nothing. This is
         # the opposite of the path filter that was removed from this workflow: that one skipped the
         # guard on the changes it was built to check; this one runs the guard on everything and
         # reserves the expensive half for changes that can move it.
@@ -67,15 +75,95 @@ jobs:
         # twice more with the read deleted and with the read moved, and requires the case to go
         # red both times.
         run: python3 tool/merge_pr_test.py
+      - name: The nightly reporter, case by case
+        # On every event, not only on the night. A reporter's self-test that runs once a day at 03:10
+        # is tested at a time nobody is looking, and the pull request that breaks it is the one that
+        # should fail. It drives the reporting logic against a fake API, so it needs no token and
+        # writes nothing.
+        run: python3 tool/report_nightly_build.py --self-test
       - name: Every rule has a case that goes red without it
         if: github.event_name == 'push' || steps.scope.outputs.gate_changed == 'true'
         run: bash tool/merge_gate.sh --self-test --mutants
+
+  race:
+    name: The cases, fifty times
+    # Nightly only. The fifty repeats answer a question about flakiness, not about whether a rule is
+    # enforced - the mutant sweep above answers that, and it runs on every gate-touching pull request.
+    # Keeping the repeats in the merge path charged every gate fix hours for a race it cannot plausibly
+    # have: the fifty full suites plus the mutant sweep are what made a gate pull request a two and a
+    # half hour wait, and the queue behind it pays for that.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    # issues: write is for the reporter step at the bottom of this job and nothing else: a red night
+    # opens an issue and a green one closes it. Everything above it reads the checkout.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: The cases, fifty times - a race shows as a red on some run and not others
-        if: github.event_name == 'push' || steps.scope.outputs.gate_changed == 'true'
+        id: race
         run: |
+          # WHICH case failed, not only that one did. A red night that says "one of fifty runs
+          # failed" hands whoever reads it a bisect, and the fifty-run log is not where anybody
+          # starts. Each failing run contributes one line per FAIL to /tmp/race-failures.txt,
+          # prefixed with the run number, and the reporter puts them in the issue.
+          #
+          # A run that dies before printing a FAIL line writes that instead. "No case failed" and
+          # "this run never got far enough to name one" are different findings, and only one of them
+          # is about the gate.
+          : > /tmp/race-failures.txt
           red=0
           for i in $(seq 1 50); do
-            bash tool/merge_gate.sh --self-test >/tmp/st.out 2>&1 || { red=$((red+1)); grep -E '^(FAIL|self-test)' /tmp/st.out; }
+            if bash tool/merge_gate.sh --self-test >/tmp/st.out 2>&1; then
+              continue
+            fi
+            red=$((red+1))
+            named=$(grep -E '^(FAIL|self-test)' /tmp/st.out || true)
+            if [ -n "$named" ]; then
+              printf '%s\n' "$named" | sed "s|^|run $i of 50: |" | tee -a /tmp/race-failures.txt
+            else
+              echo "run $i of 50: the run failed with no FAIL line - last output: $(tail -1 /tmp/st.out)" \
+                | tee -a /tmp/race-failures.txt
+            fi
           done
           echo "self-test loop: $red red of 50 runs"
           [ "$red" = 0 ]
+      - name: The reporter's own cases
+        # NOT continue-on-error, and that is the whole point of it being a step of its own. It used to
+        # run inside the tolerant step below, so a broken reporter left the step green, the job green
+        # and the nightly silent - the same silence this job exists to end, one level in. A reporter
+        # that cannot report its own failure is not a reporter, so this step turns the job red and
+        # somebody sees it.
+        #
+        # It also runs in the always-on self-test job above, on every pull request. This copy is here
+        # because the race job must be able to fail on its own terms: a night is the only time this
+        # job runs, and it should not depend on another job's earlier verdict to notice that its
+        # reporter is broken.
+        if: ${{ always() && github.event_name == 'schedule' }}
+        run: python3 tool/report_nightly_build.py --self-test
+      - name: Report the night
+        # A nightly that fails into a log nobody opens is the same silence this repository spent the
+        # day removing from its guards - the reason tool/report_nightly_build.py exists for the APK
+        # build. This is that mechanism, second tracker: label `nightly-gate-race`, its own issue, so
+        # the two nightlies can never comment on or close each other's.
+        #
+        # `always()` because the interesting night is the one where the step above failed, and
+        # `continue-on-error` because a reporting outage must not decide whether the race was green:
+        # the step above still fails the job, and this step still annotates itself red when the API
+        # refuses. Nothing here can turn a red night green.
+        if: ${{ always() && github.event_name == 'schedule' }}
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CONCLUSION: ${{ steps.race.outcome }}
+          HEAD: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_TIME: ${{ github.run_started_at }}
+        run: |
+          python3 tool/report_nightly_build.py --kind gate-race \
+            --repo "$GITHUB_REPOSITORY" --conclusion "$CONCLUSION" \
+            --head "$HEAD" --run-url "$RUN_URL" --run-time "$RUN_TIME" \
+            --failing-file /tmp/race-failures.txt

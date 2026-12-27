@@ -7,6 +7,7 @@ import 'package:delwaqty/features/provider/merchant/presentation/widgets/pos_cus
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -135,7 +136,13 @@ class _MerchantCustomersPageState extends ConsumerState<MerchantCustomersPage> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null) {
+      // The merchant surface draws one failure one way: the genie, the
+      // heading, the mapped sentence and a retry. This page had the sentence
+      // and the retry but not the other two, which is what made it read as a
+      // different kind of screen for the same failure.
       return ErrorState(
+        art: GenieKind.error,
+        title: l10n.error,
         message: posCustomerErrorText(l10n, _error!),
         onRetry: _load,
         retryLabel: l10n.retry,

@@ -673,7 +673,12 @@ class _PermissionChooserDialog extends StatelessWidget {
                   style: theme.textTheme.titleSmall,
                 ),
               ),
-              for (final code in entry.value)
+              // 1433: the same filter the picker applies. A code that gates
+              // nothing is refused by grant_admin_permission now, so offering
+              // it here would produce a refusal the admin cannot act on.
+              for (final code in entry.value.where(
+                (c) => !adminPermissionGatesNothing(c),
+              ))
                 ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,

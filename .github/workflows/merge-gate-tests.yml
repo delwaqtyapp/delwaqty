@@ -158,12 +158,18 @@ jobs:
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # The race step's own outcome is not the whole night. The reporter's self-test is a step
+          # of this job too, and when it breaks the job goes red while this value is still
+          # 'success' - so the issue would be closed as a passed night that never ran properly, which
+          # is the one place anyone reads. JOB_STATUS is the worse of everything above this step,
+          # and the script reports the worse of the two.
           CONCLUSION: ${{ steps.race.outcome }}
+          JOB_STATUS: ${{ job.status }}
           HEAD: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_TIME: ${{ github.run_started_at }}
         run: |
           python3 tool/report_nightly_build.py --kind gate-race \
-            --repo "$GITHUB_REPOSITORY" --conclusion "$CONCLUSION" \
+            --repo "$GITHUB_REPOSITORY" --conclusion "$CONCLUSION" --job-status "$JOB_STATUS" \
             --head "$HEAD" --run-url "$RUN_URL" --run-time "$RUN_TIME" \
             --failing-file /tmp/race-failures.txt

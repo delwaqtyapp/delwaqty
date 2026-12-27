@@ -419,9 +419,32 @@ class _DriverDeliveryDetailPageState
         }
         final driverId = profile.id;
         final livePosition = ref.watch(driverLivePositionProvider(driverId));
+        final activeOrder = orderAsync.asData?.value;
+        final completionClearance = activeOrder?.status == 'inTrip'
+            ? 92.0 + MediaQuery.viewPaddingOf(context).bottom
+            : 16.0;
 
         return Scaffold(
           appBar: AppBar(title: Text(l10n.deliveryDetails)),
+          bottomNavigationBar: activeOrder?.status == 'inTrip'
+              ? SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(56),
+                      ),
+                      onPressed: _busy
+                          ? null
+                          : () => _confirmAndComplete(activeOrder!, driverId),
+                      child: Text(
+                        l10n.completeDelivery,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                )
+              : null,
           body: orderAsync.when(
             loading: () => ListView(
               padding: const EdgeInsets.all(16),
@@ -459,6 +482,10 @@ class _DriverDeliveryDetailPageState
                 );
               }
               final status = order.status;
+              final mapHeight = (MediaQuery.sizeOf(context).width * 0.42).clamp(
+                128.0,
+                220.0,
+              );
               final fare = order.fare;
               final canCancel = driverCanCancelDelivery(status);
               final customerPhone = _resolveCustomerPhone(order);
@@ -501,25 +528,18 @@ class _DriverDeliveryDetailPageState
                   : null;
 
               return ListView(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.fromLTRB(16, 16, 16, completionClearance),
                 children: [
-                  // Number sharing (644): the captain chooses too, one order
-                  // at a time, exactly like the customer's prompt.
-                  if (orderNumberShareIsLive(order.status))
-                    PhoneSharePrompt(
-                      orderId: order.id,
-                      audience: PhoneShareAudience.captain,
-                    ),
                   // Live Delivery Map Section
                   Text(
                     l10n.liveDeliveryMapTitle,
-                    style: theme.textTheme.titleMedium?.copyWith(
+                    style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 8),
                   Container(
-                    height: 240,
+                    height: mapHeight,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(
@@ -531,10 +551,17 @@ class _DriverDeliveryDetailPageState
                       pickup: pickupLatLng,
                       dropoff: dropoffLatLng,
                       driver: driverLatLng,
-                      height: 240,
+                      height: mapHeight,
                       webFallbackText: l10n.mapUnavailableOnWebRide,
                     ),
                   ),
+                  // Number sharing (644): the captain chooses too, one order
+                  // at a time, exactly like the customer's prompt.
+                  if (orderNumberShareIsLive(order.status))
+                    PhoneSharePrompt(
+                      orderId: order.id,
+                      audience: PhoneShareAudience.captain,
+                    ),
                   const SizedBox(height: 12),
                   // 1-Tap Navigation Buttons
                   Row(
@@ -718,13 +745,6 @@ class _DriverDeliveryDetailPageState
                     FilledButton(
                       onPressed: _busy ? null : () => _openPickupQr(order.id),
                       child: Text(l10n.pickupQrShow),
-                    ),
-                  if (status == 'inTrip')
-                    FilledButton(
-                      onPressed: _busy
-                          ? null
-                          : () => _confirmAndComplete(order, driverId),
-                      child: Text(l10n.completeDelivery),
                     ),
                   if (status == 'inTrip')
                     TextButton(

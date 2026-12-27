@@ -115,16 +115,18 @@ class _PhoneSharePromptState extends ConsumerState<PhoneSharePrompt> {
             ),
           ),
           const SizedBox(height: 4),
-          Row(
-            children: [
-              TextButton(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final stackActions =
+                  constraints.maxWidth < 320 ||
+                  MediaQuery.textScalerOf(context).scale(1) > 1.5;
+              final decline = TextButton(
                 onPressed: _saving
                     ? null
                     : () => _answer(OrderShareChoice.decline),
                 child: Text(l10n.phoneShareNotNow),
-              ),
-              const Spacer(),
-              FilledButton(
+              );
+              final share = FilledButton(
                 onPressed: _saving
                     ? null
                     : () => _answer(OrderShareChoice.share),
@@ -135,8 +137,15 @@ class _PhoneSharePromptState extends ConsumerState<PhoneSharePrompt> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : Text(l10n.phoneShareAction),
-              ),
-            ],
+              );
+              if (stackActions) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [share, decline],
+                );
+              }
+              return Row(children: [decline, const Spacer(), share]);
+            },
           ),
         ],
       ),

@@ -13034,8 +13034,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String insAccountRequestedTime(String p1, String p2) {
-    return 'Account: $p1
-Tempo richiesto: $p2';
+    return 'Account: $p1\nTempo richiesto: $p2';
   }
 
   @override
@@ -13062,8 +13061,7 @@ Tempo richiesto: $p2';
 
   @override
   String insAccountPromisedTime(String p1, String p2) {
-    return 'Account: $p1
-Tempo previsto: $p2';
+    return 'Account: $p1\nTempo previsto: $p2';
   }
 
   @override

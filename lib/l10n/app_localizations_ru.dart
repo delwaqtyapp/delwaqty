@@ -13863,7 +13863,8 @@ class AppLocalizationsRu extends AppLocalizations {
       'Это больше, чем открытое обязательство. Расскажи про продавца.';
 
   @override
-  String get remittanceNotDriver => 'Этот аккаунт не является аккаунтом курьера.';
+  String get remittanceNotDriver =>
+      'Этот аккаунт не является аккаунтом курьера.';
 
   @override
   String get remittanceMerchantTitle => 'Получить наличные от курьера';

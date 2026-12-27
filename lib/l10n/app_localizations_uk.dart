@@ -3318,8 +3318,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get noAdminDriversFound => 'Кур’єрів не знайдено';
 
   @override
-  String get noDriversMatch =>
-      'Немає кур’єрів за вашими критеріями пошуку.';
+  String get noDriversMatch => 'Немає кур’єрів за вашими критеріями пошуку.';
 
   @override
   String get suspended => 'Підвіска';
@@ -7613,7 +7612,8 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminDashboardOverview => 'Огляд Dashboard';
 
   @override
-  String get adminDashboardOverviewSubtitle => 'Живі показники платформи з першого погляду';
+  String get adminDashboardOverviewSubtitle =>
+      'Живі показники платформи з першого погляду';
 
   @override
   String get adminLoadingLiveStats => 'Завантаження живих стат…';
@@ -8042,8 +8042,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get driverDispatchedSuccess => 'Відправка водія, яка вимагається!';
 
   @override
-  String get storeOpenStatus =>
-      'Магазин відкрито й приймає замовлення';
+  String get storeOpenStatus => 'Магазин відкрито й приймає замовлення';
 
   @override
   String get storeClosedStatus => 'Магазин зараз зачинено';
@@ -10544,12 +10543,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get workApprovedDownloadDriver => 'Завантажити додаток кур\'єра';
 
   @override
-  String get workApprovedDownloadMerchant =>
-      'Завантажити застосунок продавця';
+  String get workApprovedDownloadMerchant => 'Завантажити застосунок продавця';
 
   @override
-  String get workApprovedDownloadProvider =>
-      'Завантажити застосунок продавця';
+  String get workApprovedDownloadProvider => 'Завантажити застосунок продавця';
 
   @override
   String get saveAccountPromptTitle =>
@@ -14354,8 +14351,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminMpEmpty => 'Немає відгуків';
 
   @override
-  String get adminMpEmptyHint =>
-      'Немає штрафів продавців за цим фільтром.';
+  String get adminMpEmptyHint => 'Немає штрафів продавців за цим фільтром.';
 
   @override
   String get adminMpAccept => 'Потрібні дрібні';
@@ -14489,8 +14485,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminMpEvidenceEscalatedAt => 'Ескортований на';
 
   @override
-  String get adminMpEvidenceNotifications =>
-      'Сповіщення, надіслані продавцю';
+  String get adminMpEvidenceNotifications => 'Сповіщення, надіслані продавцю';
 
   @override
   String adminMpEvidenceDistanceKm(String value) {

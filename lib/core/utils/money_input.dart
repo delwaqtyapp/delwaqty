@@ -1,23 +1,11 @@
 /// Whether a typed amount is one the app may send as money.
 ///
-/// The guard this replaces was `amount == null || amount <= 0` on the client
-/// and `IF p_amount IS NULL OR p_amount <= 0` on the server. Both are the same
-/// shape and both let a non-finite value through: every comparison with NaN is
-/// false, so `double.nan <= 0` is false, and `double.infinity <= 0` is false
-/// too. In Postgres `'NaN'::numeric <= 0` is likewise false, so neither side
-/// refused it, and the column would have been the first thing to object.
-///
-/// The refusal belongs where the person types the number, and it belongs to a
-/// named problem rather than to whatever exception the value provokes further
-/// down. Dart's JSON encoder throws on NaN and Infinity, so before this the
-/// path ended in an encoding error, which tells the person nothing about the
-/// amount they typed.
-///
-/// A whole number of piastres is not required here: the amount is a double on
-/// its way to a `numeric(10,2)`, and rounding it is [formatMoney]'s and the
-/// server's job, not this check's.
+/// Top-up fields accept the localized shapes handled by [parseMoneyAmount],
+/// including comma decimals, thousands groups and Arabic-Indic digits. The
+/// non-finite check comes first so NaN and infinities keep their own reason.
 library;
 
+import 'package:delwaqty/core/utils/money_parse.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Why a typed amount cannot be sent.
@@ -44,16 +32,32 @@ MoneyInputProblem? moneyInputProblem(String raw) {
   final String text = raw.trim();
   if (text.isEmpty) return MoneyInputProblem.empty;
   final double? value = double.tryParse(text);
-  if (value == null) return MoneyInputProblem.notANumber;
-  if (!value.isFinite) return MoneyInputProblem.notFinite;
-  if (value <= 0) return MoneyInputProblem.notPositive;
+  if (value != null && !value.isFinite) return MoneyInputProblem.notFinite;
+  if (value != null && value <= 0) return MoneyInputProblem.notPositive;
+  final double? parsed = parseMoneyAmount(text, allowZero: true);
+  if (parsed == null) return MoneyInputProblem.notANumber;
+  if (parsed <= 0) return MoneyInputProblem.notPositive;
   return null;
 }
 
 /// [raw] as a positive, finite amount, or null when it has a problem.
 double? parseMoneyInput(String raw) {
   if (moneyInputProblem(raw) != null) return null;
-  return double.parse(raw.trim());
+  return parseMoneyAmount(raw);
+}
+
+/// The problem to flag inline when an amount field loses focus, or null
+/// when nothing should be flagged yet.
+///
+/// An empty field flags nothing on blur: the person may be on their way
+/// to a preset amount or another field, and submit still refuses empty
+/// with its own message. A non-empty amount that cannot be sent - `12.`
+/// with the fraction never typed, `0`, a refused grouping - is flagged
+/// where it was typed, on leaving the field, instead of reading at
+/// submit exactly like an empty field does.
+MoneyInputProblem? moneyInputBlurProblem(String raw) {
+  if (raw.trim().isEmpty) return null;
+  return moneyInputProblem(raw);
 }
 
 /// The sentence to show for [problem].

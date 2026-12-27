@@ -108,7 +108,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get documentsAttached => 'Документи прикріплено';
 
   @override
-  String get noDocumentsRequired => 'Немає необхідних документів';
+  String get noDocumentsRequired => 'Документи не потрібні';
 
   @override
   String get email => 'Електронна пошта';
@@ -160,7 +160,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get merchantDeliveryPolicyFailed =>
-      'Чи не можна оновити умови доставки';
+      'Не вдалося оновити умови доставки';
 
   @override
   String merchantDeliveryPolicyOpenGroup(int otherStoreCount) {
@@ -298,7 +298,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get onboardingDesc4 =>
-      'Відстеження в режимі реального часу, карта в реальному часі, драйвер ETA та миттєві повідомлення для кожного замовлення.';
+      'Відстеження в реальному часі, жива карта, час прибуття кур’єра та миттєві сповіщення для кожного замовлення.';
 
   @override
   String get onboardingTitle5 => 'Почати зараз';
@@ -384,12 +384,12 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String rewardPeriodBirthday(int year) {
-    return 'Подарунок День Народження $year';
+    return 'Подарунок на день народження $year';
   }
 
   @override
   String rewardPeriodAnniversary(int years) {
-    return 'З нами $years роки';
+    return 'З нами $years р.';
   }
 
   @override
@@ -635,7 +635,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get driverAssignedPending => 'Водій буде присвоєно найближчим часом';
 
   @override
-  String get driverSearchRetried => 'Пошук драйвера знову';
+  String get driverSearchRetried => 'Шукаємо кур’єра ще раз';
 
   @override
   String get dispatchStuckMessage =>
@@ -774,7 +774,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get reorder => 'Замовити знову';
 
   @override
-  String get callDriver => 'Дзвоните до драйвера';
+  String get callDriver => 'Подзвонити кур’єру';
 
   @override
   String get chatDriver => 'Чат з водієм';
@@ -992,7 +992,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String addMoreToReachMinOrder(String amount, String currency) {
-    return 'Подати заявку $amount $currency більше, ніж мінімальне замовлення';
+    return 'Додайте ще на $amount $currency, щоб досягти мінімального замовлення';
   }
 
   @override
@@ -1176,7 +1176,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get revenue => 'Виноград';
 
   @override
-  String get activeDrivers => 'Активні драйвери';
+  String get activeDrivers => 'Активні кур’єри';
 
   @override
   String get recentActivity => 'Недавня діяльність';
@@ -1236,7 +1236,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get markInTransit => 'Марка в переїзді';
 
   @override
-  String get markDelivered => 'Марка, що здійснила';
+  String get markDelivered => 'Позначити як доставлене';
 
   @override
   String get cancelOrder => 'Замовити дзвінок';
@@ -1269,7 +1269,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get supportEmail => 'Підтримка електронної пошти';
 
   @override
-  String get maxDriversPerZone => 'Max Драйвери за зони';
+  String get maxDriversPerZone => 'Максимум кур’єрів на зону';
 
   @override
   String get defaultDeliveryRadiusKm =>
@@ -1312,7 +1312,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get verified => 'Перевірено';
 
   @override
-  String get riyadhSaudiArabia => 'Riyadh, Саудівська Аравія';
+  String get riyadhSaudiArabia => 'Ер-Ріяд, Саудівська Аравія';
 
   @override
   String get searchingForLocation => 'Пошук по місцезнаходження...';
@@ -1346,17 +1346,17 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String avgPrepTime(Object minutes) {
-    return 'Ауг. $minutes хв';
+    return 'Сер. $minutes хв';
   }
 
   @override
   String opensAt(Object time) {
-    return 'Відкрито $time';
+    return 'Відчиняється $time';
   }
 
   @override
   String closesAt(Object time) {
-    return 'Закрити $time';
+    return 'Зачиняється $time';
   }
 
   @override
@@ -1445,7 +1445,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String minOrderRequired(Object amount, Object currency) {
-    return 'Мін. Замовити $amount $currency';
+    return 'Мін. замовлення $amount $currency';
   }
 
   @override
@@ -1484,12 +1484,12 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String zoneMinOrder(Object amount, Object currency) {
-    return 'Мін. Замовити: $amount $currency';
+    return 'Мін. замовлення: $amount $currency';
   }
 
   @override
   String estimatedDeliveryTime(Object minutes) {
-    return 'до$minutes хв';
+    return 'до $minutes хв';
   }
 
   @override
@@ -1506,7 +1506,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String selectUpTo(Object count) {
-    return 'Виберіть $count';
+    return 'Виберіть до $count';
   }
 
   @override
@@ -1543,7 +1543,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String basedOnReviews(Object count) {
-    return 'На основі $count Відгуки';
+    return 'На основі відгуків: $count';
   }
 
   @override
@@ -2152,7 +2152,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get emailInvalid => 'Введіть дійсну адресу електронної пошти';
 
   @override
-  String get phoneRequired => 'Номер телефону необхідний';
+  String get phoneRequired => 'Вкажіть номер телефону';
 
   @override
   String get phoneInvalid => 'Введіть дійсний номер телефону';
@@ -2292,7 +2292,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get arrived => 'Прибув';
 
   @override
-  String get driverEnRoute => 'Драйвер за маршрутом';
+  String get driverEnRoute => 'Кур’єр у дорозі';
 
   @override
   String get cancelReasonWrongAddress => 'Вхід на адресу Wrong';
@@ -2301,7 +2301,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get cancelReasonChangedMind => 'Змінений мій розум';
 
   @override
-  String get cancelReasonDriverDelay => 'Драйвер дуже довго';
+  String get cancelReasonDriverDelay => 'Кур’єр їде надто довго';
 
   @override
   String get cancelReasonOther => 'Інші причини';
@@ -2328,7 +2328,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get destination => 'Напрямок';
 
   @override
-  String get matched => 'Драйвер збігається';
+  String get matched => 'Кур’єра знайдено';
 
   @override
   String get pleaseLogIn => 'Будь ласка, ввійти';
@@ -2422,7 +2422,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get user => 'Користувач';
 
   @override
-  String get justNow => 'В даний час';
+  String get justNow => 'Щойно';
 
   @override
   String get currencySymbol => 'EGP';
@@ -2520,7 +2520,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get searchingForDriver => 'Шукаємо найближчого кур’єра…';
 
   @override
-  String get driverOnTheWay => 'Драйвер на шляху';
+  String get driverOnTheWay => 'Кур’єр уже в дорозі';
 
   @override
   String get driverArrived => 'Ваш водій прибув';
@@ -2586,7 +2586,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get card => 'Карта сайту';
 
   @override
-  String get rateYourDriver => 'Оцініть драйвера';
+  String get rateYourDriver => 'Оцініть кур’єра';
 
   @override
   String get complaint => 'Скарга';
@@ -2598,7 +2598,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get support => 'Підтримка';
 
   @override
-  String get favoriteDrivers => 'Вибрані драйвери';
+  String get favoriteDrivers => 'Обрані кур’єри';
 
   @override
   String daysAgo(Object count) {
@@ -2657,7 +2657,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get noDriversFound =>
-      'Поблизу немає драйверів. Будь ласка, спробуйте ще раз.';
+      'Поблизу немає вільних кур’єрів. Спробуйте трохи згодом.';
 
   @override
   String get pickupCode => 'Код купона';
@@ -2678,11 +2678,11 @@ class AppLocalizationsUk extends AppLocalizations {
   String get confirmDestination => 'Підтвердити призначення';
 
   @override
-  String get waitingForAcceptance => 'Зв\'язатися з драйверами';
+  String get waitingForAcceptance => 'Зв’язуємося з кур’єрами поблизу…';
 
   @override
   String driversNearby(Object count) {
-    return '$count Драйвери';
+    return 'Кур’єрів поблизу: $count';
   }
 
   @override
@@ -3315,11 +3315,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get searchDrivers => 'Пошук по назві або телефону...';
 
   @override
-  String get noAdminDriversFound => 'Не знайдено драйверів';
+  String get noAdminDriversFound => 'Кур’єрів не знайдено';
 
   @override
-  String get noDriversMatch =>
-      'Без драйверів, які відповідають критеріям пошуку.';
+  String get noDriversMatch => 'Немає кур’єрів за вашими критеріями пошуку.';
 
   @override
   String get suspended => 'Підвіска';
@@ -3510,7 +3509,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get tosSection5Body =>
-      'Заявки про доставку та обслуговування надаються незалежними драйверами та торговими марками. Delwaqty полегшує підключення, але не несе відповідальності за якість, безпеку або юридичність послуг, що надаються. Орієнтовна доставка і час прибуття приблизні і не гарантується. Користувачі повинні забезпечити точне пікапування та скидання.';
+      'Заявки на доставку та обслуговування виконують незалежні кур’єри та продавці. Delwaqty лише з’єднує сторони й не відповідає за якість, безпеку чи законність наданих послуг. Орієнтовний час доставки та прибуття приблизний і не гарантується. Користувачі мають вказувати точні місця отримання й доставки.';
 
   @override
   String get tosSection6Title => '6. Жнівень Конфіденційність';
@@ -3555,7 +3554,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get ppSection4Body =>
-      'Ми ділимося інформацією з драйверами та торговими компаніями тільки для виконання Ваших замовлень (наприклад, Ваше ім\'я та адреса доставки для доставки). Ми можемо поділитися даними з платіжними процесорами, постачальниками хмарних сервісів та аналітичними послугами. Ми не продаємо Вашу персональну інформацію третім особам для своїх маркетингових цілей.';
+      'Ми передаємо інформацію кур’єрам і продавцям лише настільки, наскільки це потрібно для виконання ваших замовлень (наприклад, ім’я та адресу доставки). Ми можемо передавати дані платіжним провайдерам, хмарним сервісам та аналітиці. Ми не продаємо вашу особисту інформацію третім особам для їхнього маркетингу.';
 
   @override
   String get ppSection5Title => '5. Умань Безпека даних';
@@ -3828,7 +3827,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get dataSharingInfo =>
-      'Ваші дані поділяться з торговими марками, як це потрібно';
+      'Ваші дані передаються продавцям лише за потреби';
 
   @override
   String get shareWithDriver => 'Поділитися з водієм';
@@ -3842,7 +3841,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get shareWithMerchantDescription =>
-      'Дозвольте торговцям бачити Ваше місце для доставки';
+      'Дозволити продавцям бачити ваше місце для доставки';
 
   @override
   String get backgroundLocation => 'Розташування фону';
@@ -4158,7 +4157,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Потрібні. Скарга, чому ця скарга повинна бути ескалована.';
 
   @override
-  String get escalationRequired => 'Причина необхідно ескалувати';
+  String get escalationRequired => 'Щоб ескалувати, вкажіть причину';
 
   @override
   String get escalationFailed => 'Ескорт не вдалося';
@@ -4247,11 +4246,11 @@ class AppLocalizationsUk extends AppLocalizations {
   String get notes => 'Нотатки';
 
   @override
-  String get noActiveDrivers => 'Не активні драйвери';
+  String get noActiveDrivers => 'Немає активних кур’єрів';
 
   @override
   String get noActiveDriversDescription =>
-      'Не драйвери з останніми оновленнями розташування.';
+      'Немає кур’єрів з недавнім оновленням місця.';
 
   @override
   String get mapView => 'Карта Переглянути';
@@ -4260,7 +4259,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get mapApiKeyRequired => 'Карта API ключ обов\'язковий';
 
   @override
-  String get activeDriversList => 'Активні драйвери';
+  String get activeDriversList => 'Активні кур’єри';
 
   @override
   String get supportChat => 'Підтримка чату';
@@ -4403,7 +4402,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get chatUnmuteNotifications => 'Немитні повідомлення оповіщення';
 
   @override
-  String get chatSwipeToCancel => 'Свічка зліва для скасування';
+  String get chatSwipeToCancel => 'Свайпніть ліворуч, щоб скасувати';
 
   @override
   String get chatSwipeToCancelRtl => 'Право на скасування';
@@ -4677,7 +4676,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get opSubmitted => 'Сент. Про це засвідчить купець.';
 
   @override
-  String get opStatusPending => 'Офіціантка для торговця';
+  String get opStatusPending => 'Чекаємо на продавця';
 
   @override
   String get opStatusConfirmed => 'Підтверджений';
@@ -4949,7 +4948,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get userTypeMerchantDesc => 'Продати товари з Delwaqty';
 
   @override
-  String get userTypeDriver => 'Драйвер для доставки';
+  String get userTypeDriver => 'Кур’єр';
 
   @override
   String get userTypeDriverDesc =>
@@ -4971,7 +4970,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get uploadTradeLicense => 'Завантаження ліцензії';
 
   @override
-  String get uploadTradeLicenseHint => 'Яскраві фото вашої торгової ліцензії';
+  String get uploadTradeLicenseHint => 'Чітке фото вашої торгової ліцензії';
 
   @override
   String get uploadDrivingLicenseHint => 'Яскраві фото ліцензії на водіння';
@@ -4987,7 +4986,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get documentsRequired =>
-      'Ідентифікатор та персональне фото необхідно для даного типу облікового запису';
+      'Для цього типу акаунта потрібні ID і особисте фото';
 
   @override
   String get verificationPendingTitle => 'Обліковий запис Під огляд';
@@ -5012,8 +5011,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get approve => 'Затвердити';
 
   @override
-  String get noVerificationRequests =>
-      'Відсутність запитань про закінчення перевірки';
+  String get noVerificationRequests => 'Немає запитів на перевірку';
 
   @override
   String get viewDocument => 'Переглянути документ';
@@ -5488,8 +5486,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get reason => 'Причина';
 
   @override
-  String get noPendingApprovals =>
-      'Відсутність запитань про затвердження за попереднім записом';
+  String get noPendingApprovals => 'Немає запитів на затвердження';
 
   @override
   String get reqTypeAdminCreate => 'Створення адміністратора';
@@ -5555,10 +5552,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get kpiTotalUsers => 'Всього користувачів';
 
   @override
-  String get kpiActiveMerchants => 'Активні торговці';
+  String get kpiActiveMerchants => 'Активні продавці';
 
   @override
-  String get kpiOnlineDrivers => 'Онлайн драйвери';
+  String get kpiOnlineDrivers => 'Кур’єри онлайн';
 
   @override
   String get kpiPendingVerification => 'Перевірки в очікуванні';
@@ -5669,7 +5666,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get approveVerification => 'Затвердження Верифікація';
 
   @override
-  String get rejectVerification => 'Перевірка об\'єкта';
+  String get rejectVerification => 'Відхилити перевірку';
 
   @override
   String get approvalNote => 'Додаткова затвердження';
@@ -5705,7 +5702,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get deliveriesSection => 'Делівери';
 
   @override
-  String get merchantOrdersSection => 'Замовлення торгової марки';
+  String get merchantOrdersSection => 'Замовлення продавця';
 
   @override
   String get jobsSection => 'Вакансії';
@@ -5917,7 +5914,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get deletionRequestSubmitted =>
-      'Заява про визнання, подана за погодження';
+      'Запит на видалення надіслано на затвердження';
 
   @override
   String get deleteAccountMessage =>
@@ -5959,7 +5956,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get driversSection => 'Кур\'єри';
 
   @override
-  String get totalDrivers => 'Всього драйверів';
+  String get totalDrivers => 'Усього кур’єрів';
 
   @override
   String get verifiedStat => 'Перевірено';
@@ -6192,7 +6189,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get bookingErrorTryAgain => 'Помилка, спробуйте знову';
 
   @override
-  String get chooseServiceProvider => 'Оберіть торговий';
+  String get chooseServiceProvider => 'Оберіть продавця';
 
   @override
   String get errorTitle => 'Помилка';
@@ -6285,7 +6282,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get permissionGrantNeedsAdminRoleHint =>
-      'Надання нового дозволу необхідної ролі адміністратора першим (стежка 1). Запобігання, які вже надані, можуть бути відкликані.';
+      'Щоб надати новий дозвіл, спершу потрібна роль адміністратора (крок 1). Уже надані дозволи можна відкликати.';
 
   @override
   String get permissionDelegation => 'Знезараження';
@@ -6790,10 +6787,10 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get adminVerificationsSubtitle =>
-      'Огляд і затвердження або відмова від реєстрації продавців і драйверів';
+      'Перегляд і затвердження або відхилення реєстрацій продавців і кур’єрів';
 
   @override
-  String get adminVerificationsEmpty => 'Немає запитань про закінчення';
+  String get adminVerificationsEmpty => 'Немає нових запитів';
 
   @override
   String adminPendingCount(Object count) {
@@ -6891,7 +6888,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get availabilityHint =>
-      'Вимкніть, щоб застосувати тимчасове закриття. Закінчення залишається джерелом правди.';
+      'Вимкніть, щоб застосувати тимчасове закриття. Остаточні дані задаються на сервері.';
 
   @override
   String get weeklySchedule => 'Графік роботи';
@@ -6901,7 +6898,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get configureWorkingHours =>
-      'Налаштуйте робочі години з налаштуваннями торговця.';
+      'Налаштуйте робочі години в налаштуваннях продавця.';
 
   @override
   String get pendingReview => 'Попередній перегляд';
@@ -6987,7 +6984,7 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get accountIdRequired => 'Ідентифікатор облікового запису необхідний';
+  String get accountIdRequired => 'Вкажіть ID акаунта';
 
   @override
   String get requestTopUp => 'Запит верхнього плану';
@@ -7137,7 +7134,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Переглянути розташування автомобіля водія на карті';
 
   @override
-  String get fillRequiredFields => 'Будь ласка, заповніть всі необхідні поля';
+  String get fillRequiredFields => 'Заповніть усі обов’язкові поля';
 
   @override
   String get enterPickupHint => 'напр. 15 Talaat Harb St, Downtown';
@@ -7187,7 +7184,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get confirmDeleteMerchant =>
-      'Видалення торговця постійно видаляє всі свої продукти та відгуки. Продовжити?';
+      'Видалення продавця назавжди прибере всі його товари та відгуки. Продовжити?';
 
   @override
   String get demoShop => 'Демонстрація';
@@ -7327,11 +7324,11 @@ class AppLocalizationsUk extends AppLocalizations {
   String get availableLabel => 'Зручності';
 
   @override
-  String get noMerchantAccount => 'Ні торговий рахунок';
+  String get noMerchantAccount => 'Немає акаунта продавця';
 
   @override
   String get noMerchantAccountDescription =>
-      'Цей обліковий запис не пов\'язаний з торговим магазином.';
+      'Цей акаунт ще не пов’язаний із магазином продавця.';
 
   @override
   String get refresh => 'Оновити';
@@ -7430,7 +7427,7 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get selectServiceProvider => 'Оберіть торговий магазин';
+  String get selectServiceProvider => 'Оберіть продавця';
 
   @override
   String get noProvidersDescription => 'Для цієї категорії не знайдено купців.';
@@ -7615,7 +7612,8 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminDashboardOverview => 'Огляд Dashboard';
 
   @override
-  String get adminDashboardOverviewSubtitle => 'Торгові стійки на погляді';
+  String get adminDashboardOverviewSubtitle =>
+      'Живі показники платформи з першого погляду';
 
   @override
   String get adminLoadingLiveStats => 'Завантаження живих стат…';
@@ -7630,7 +7628,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminTotalOrders => 'Всього замовлень';
 
   @override
-  String get adminActiveDrivers => 'Активні драйвери';
+  String get adminActiveDrivers => 'Активні кур’єри';
 
   @override
   String get adminServiceBookings => 'Сервісні книги';
@@ -7864,7 +7862,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get requireProviderDocumentsSubtitle =>
-      'При відключенні, ресторанах і торговцях можуть зареєструватися і працювати відразу, не завантажуючи паперові папери.';
+      'Якщо вимкнути, ресторани й продавці зможуть зареєструватися і працювати одразу, без завантаження документів магазину.';
 
   @override
   String get ownerExclusiveControlBadge =>
@@ -8038,17 +8036,16 @@ class AppLocalizationsUk extends AppLocalizations {
   String get autoProvisionedStoreReady => 'Профіль магазину активний і готовий';
 
   @override
-  String get dispatchDeliveryDriver => 'Драйвер для доставки сміття';
+  String get dispatchDeliveryDriver => 'Призначити кур’єра на доставку';
 
   @override
   String get driverDispatchedSuccess => 'Відправка водія, яка вимагається!';
 
   @override
-  String get storeOpenStatus =>
-      'Торговельний магазин Open & Receiving Замовлення';
+  String get storeOpenStatus => 'Магазин відкрито й приймає замовлення';
 
   @override
-  String get storeClosedStatus => 'В даний час закритий';
+  String get storeClosedStatus => 'Магазин зараз зачинено';
 
   @override
   String get uploadStoreLogo => 'Логотип ВТС';
@@ -8126,8 +8123,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get multiServiceRequestsTitle => 'Multi-Service Expansion Запити';
 
   @override
-  String get noMultiServiceRequests =>
-      'Відсутність запитань про багатосервісне обслуговування';
+  String get noMultiServiceRequests => 'Немає запитів на кілька послуг';
 
   @override
   String minutesAgoShort(int minutes) {
@@ -8266,10 +8262,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get orderCancelled => 'Відміна замовлення';
 
   @override
-  String get rateDriver => 'Оцініть драйвера';
+  String get rateDriver => 'Оцініть кур’єра';
 
   @override
-  String get deliveryDriver => 'Драйвер для доставки';
+  String get deliveryDriver => 'Кур’єр';
 
   @override
   String get serviceProvider => 'Продавець';
@@ -8407,7 +8403,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Використовуйте негативну кількість дебету (наприклад, -750)';
 
   @override
-  String get reviewDriverDocuments => 'Огляд документів драйвера';
+  String get reviewDriverDocuments => 'Перегляд документів кур’єра';
 
   @override
   String get driverDocumentsReviewedIdOnly =>
@@ -8510,7 +8506,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get askPickupHandoff =>
-      'Задайте торговець або відправник для свого коду при зборі предметів.';
+      'Попросіть у продавця або відправника його код, коли забираєте товар.';
 
   @override
   String get adminUsersPageSubtitle =>
@@ -8735,7 +8731,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get noDriversYetAutoRetry =>
-      'Немає драйверів безкоштовно. Ми зберігаємо переробку автоматично; відправляємо на переробку зараз.';
+      'Вільних кур’єрів ще немає. Ми повторюємо спробу автоматично; натисніть «Призначити», щоб спробувати зараз.';
 
   @override
   String get posModifierRequired => 'Потрібні';
@@ -9135,7 +9131,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Завантаження програми не дає ролі. Доступ до затвердження поточного рахунку. Дозвіл на встановлення Android може бути обов\'язковим.';
 
   @override
-  String get adminProviderPricing => 'Торговельні марки';
+  String get adminProviderPricing => 'Ціни продавців';
 
   @override
   String get adminProviderPricingDesc =>
@@ -9726,7 +9722,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminRefundRequests => 'Запити на повернення коштів';
 
   @override
-  String get adminRefundNone => 'Відсутність запитань про повернення коштів';
+  String get adminRefundNone => 'Немає запитів на повернення коштів';
 
   @override
   String get adminRefundApproveBody => 'Кредитна сума на гаманець замовника:';
@@ -9785,7 +9781,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminPayoutRequests => 'Запити на виплату';
 
   @override
-  String get adminPayoutNone => 'Відсутність запитань про виплату коштів';
+  String get adminPayoutNone => 'Немає запитів на виплату';
 
   @override
   String get adminPayoutApproveBody =>
@@ -9803,7 +9799,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get adminPayoutManualNote =>
-      'Затвердження тільки записів дебету в торговому приводі. Поточний переказ (InstaPay, Vodafone Cash або готівку) здійснюється вручну співробітниками.';
+      'Затвердження лише фіксує списання в реєстрі продавця. Сам переказ (InstaPay, Vodafone Cash або готівкою) виконує персонал вручну.';
 
   @override
   String get adminWithdrawalApproveBody =>
@@ -9834,7 +9830,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminWithdrawalRejectHint => 'Причина показана водієм';
 
   @override
-  String get adminWithdrawalNone => 'Відсутність запитань про виведення коштів';
+  String get adminWithdrawalNone => 'Немає запитів на виведення коштів';
 
   @override
   String get adminPayoutReverse => 'Зворотна виплата';
@@ -10039,7 +10035,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminWorkRequests => 'Запити на роботу';
 
   @override
-  String get workRequestsEmpty => 'Немає запитань про закінчення роботи';
+  String get workRequestsEmpty => 'Немає нових запитів на роботу';
 
   @override
   String get workRequestsEmptyApproved => 'Не затверджені заявки';
@@ -10538,21 +10534,19 @@ class AppLocalizationsUk extends AppLocalizations {
   String get workRoleDriver => 'кур\'єр з доставкою';
 
   @override
-  String get workRoleMerchant => 'торговий центр';
+  String get workRoleMerchant => 'продавець';
 
   @override
-  String get workRoleProvider => 'торговий центр';
+  String get workRoleProvider => 'продавець';
 
   @override
   String get workApprovedDownloadDriver => 'Завантажити додаток кур\'єра';
 
   @override
-  String get workApprovedDownloadMerchant =>
-      'Завантажити додаток торгової марки';
+  String get workApprovedDownloadMerchant => 'Завантажити застосунок продавця';
 
   @override
-  String get workApprovedDownloadProvider =>
-      'Завантажити додаток торгової марки';
+  String get workApprovedDownloadProvider => 'Завантажити застосунок продавця';
 
   @override
   String get saveAccountPromptTitle =>
@@ -10617,7 +10611,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get opProofVisible => 'Прикріпіть зображення, яке ви побачите.';
 
   @override
-  String get opOwnerOnly => 'Тільки власник торговця може керувати виплатами.';
+  String get opOwnerOnly => 'Керувати виплатами може лише власник продавця.';
 
   @override
   String get adminNotifUnreadTab => 'Непрочитане';
@@ -10748,7 +10742,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminFinanceTools => 'Фінансові інструменти';
 
   @override
-  String get financeMerchantCommission => 'Торгова комісія';
+  String get financeMerchantCommission => 'Комісія продавця';
 
   @override
   String get commissionSpecificAccount => 'Спеціальний рахунок';
@@ -11195,10 +11189,10 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get problemRadarWhereMerchantConfirm =>
-      'Замовлення: очікування торговця для підтвердження';
+      'Замовлення: чекаємо на підтвердження продавця';
 
   @override
-  String get problemRadarWhereDispatch => 'Дискапт: знайти драйвера';
+  String get problemRadarWhereDispatch => 'Призначення: шукаємо кур’єра';
 
   @override
   String get problemRadarWhereRedispatch => 'Дискапт: відправка знову';
@@ -11268,7 +11262,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get problemRadarSignalOrderPendingUnconfirmed =>
-      'Замовлення чекаю на торговий';
+      'Замовлення, що чекають на продавця';
 
   @override
   String get problemRadarSignalOrderReadyNoDriver =>
@@ -11514,7 +11508,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Статус оплати недоступний. Оновіть, перш ніж діяти.';
 
   @override
-  String get directNoOffers => 'Відсутність прямих трансферних замовлень';
+  String get directNoOffers => 'Немає прямих замовлень на переказ';
 
   @override
   String get directDriverQueue => 'Плата за доставку магазинів';
@@ -11597,7 +11591,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get podReason => 'Чому не було використаного коду?';
 
   @override
-  String get podAbsent => 'Відсутність клієнтів';
+  String get podAbsent => 'Клієнта немає';
 
   @override
   String get podCodeFailed => 'Код не працює';
@@ -12012,7 +12006,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get handoffScopeUnknown =>
-      'Оновлено підтвердження оплати доставки. Порада в даний момент.';
+      'Підтвердження оплати доставки оновлюються. Спробуйте за мить.';
 
   @override
   String get walletAmountInvalid =>
@@ -12171,13 +12165,13 @@ class AppLocalizationsUk extends AppLocalizations {
   String get permOrderManage => 'Управління замовленнями';
 
   @override
-  String get permOrderDispatch => 'Відправити замовлення на драйвери';
+  String get permOrderDispatch => 'Надсилати замовлення кур’єрам';
 
   @override
   String get permOrderCancel => 'Скасування замовлень';
 
   @override
-  String get permMerchantView => 'Дивитися торговці';
+  String get permMerchantView => 'Бачити продавців';
 
   @override
   String get permMerchantEdit => 'Редагування продавців';
@@ -12186,19 +12180,19 @@ class AppLocalizationsUk extends AppLocalizations {
   String get permMerchantApprove => 'Затвердження продавців';
 
   @override
-  String get permMerchantSuspend => 'Підвісні торговці';
+  String get permMerchantSuspend => 'Призупиняти продавців';
 
   @override
   String get permPharmacyLicenseApprove => 'Затвердити аптечні ліцензії';
 
   @override
-  String get permDriverView => 'Дивитися драйвери';
+  String get permDriverView => 'Бачити кур’єрів';
 
   @override
-  String get permDriverApprove => 'Затвердження драйверів';
+  String get permDriverApprove => 'Затверджувати кур’єрів';
 
   @override
-  String get permDriverVerify => 'Перевірити драйвери';
+  String get permDriverVerify => 'Перевіряти кур’єрів';
 
   @override
   String get permDriverSuspend => 'Призупинити кур\'єрів';
@@ -12461,7 +12455,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get workRequestsTabIdVerifications => 'Перевірка посвідчення особи';
 
   @override
-  String get idVerificationsEmpty => 'Немає запитань про перевірку';
+  String get idVerificationsEmpty => 'Тут немає запитів на перевірку';
 
   @override
   String get idVerificationRejectReasonHint => 'Напишіть причину відмови тут';
@@ -12512,7 +12506,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get permissionReachReplaceEverywhere =>
-      'Цей дозвіл на даний момент діє всюди. Додавання регіону замінює, що: адміністратор зберігає його в цій області тільки, але не всюди.';
+      'Цей дозвіл зараз діє всюди. Додавання регіону це змінює: адміністратор зберігає його лише в цьому регіоні, а не всюди.';
 
   @override
   String get permissionReachReplaceFailedRestored =>
@@ -12675,7 +12669,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get notAcceptingDeliveries => 'Ви не приймаєте нові поставки';
 
   @override
-  String get driverApplicationTitle => 'Додаток драйвера';
+  String get driverApplicationTitle => 'Заявка кур’єра';
 
   @override
   String get plateOnRegistration => 'Тарілка на реєстрацію';
@@ -12769,8 +12763,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get insuranceExpired => 'Страхові витрати';
 
   @override
-  String get readyToApproveHint =>
-      'Заява про відсутність необхідних документів';
+  String get readyToApproveHint => 'У заяві немає потрібних документів';
 
   @override
   String get activeVehicleRequired => 'Необхідний активний транспортний засіб';
@@ -12904,7 +12897,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Це замовлення всередині партії. Прийміть його з пакетного екрану.';
 
   @override
-  String get insNotAMerchant => 'Цей обліковий запис не є торговцем.';
+  String get insNotAMerchant => 'Цей акаунт не є продавцем.';
 
   @override
   String get insNotACaptain => 'Цей рахунок не є кур\'єром.';
@@ -13066,7 +13059,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get insHoldReleased => 'Випущено';
 
   @override
-  String get insGuaranteePaidToTheMerchant => 'Гарантії, сплачені торговцям';
+  String get insGuaranteePaidToTheMerchant => 'Гарантія, сплачена продавцю';
 
   @override
   String get insRefundToACustomer => 'Повернення до клієнта';
@@ -13312,7 +13305,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String pswitchMerchantsHoldEgp(String p1, String p2) {
-    return '$p1 торгові марки $p2 ЕГП';
+    return '$p1 продавців тримають $p2 EGP';
   }
 
   @override
@@ -13675,7 +13668,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get remittanceExtOverdueRefusal =>
-      'Термін вже пропущений, тому розширення неможливе. Покупка готівки в магазин якомога швидше.';
+      'Термін уже минув, тому продовжити його неможливо. Здайте готівку магазину якнайшвидше.';
 
   @override
   String get remittanceExtAlreadyRequestedToday =>
@@ -13732,7 +13725,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get remittanceExtRequestConfirmBody =>
-      'Магазин вирішує, і термін не переходить без його затвердження. Один запит на день, і тільки до закінчення строку.';
+      'Магазин вирішує, і термін не переноситься без його згоди. Один запит на день, і лише до закінчення строку.';
 
   @override
   String get remittanceExtGranted =>
@@ -13754,11 +13747,11 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get remittanceCashMerchantHint =>
-      'кур\'єр рукує готівку протягом двох годин. Якщо він просить ще одну годину, ви надаєте його до закінчення строку.';
+      'Кур’єр передає готівку протягом двох годин. Якщо він просить ще одну годину, ви погоджуєте до закінчення строку.';
 
   @override
   String get remittanceCashDriverHint =>
-      'Покупка магазину готівкою протягом двох годин. Якщо вам потрібно більше години, запитайте магазин до закінчення строку.';
+      'Здайте готівку магазину протягом двох годин. Якщо потрібна ще година, попросіть магазин до закінчення строку.';
 
   @override
   String remittanceCaptainName(String name) {
@@ -13788,7 +13781,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get remittanceExtCaptainAsked =>
-      'На даний момент кур\'єр запросив ще одну годину.';
+      'Кур’єр просить ще одну годину до цього терміну.';
 
   @override
   String get remittanceExtGrantButton => 'Пожертвувати ще раз';
@@ -13797,7 +13790,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get remittanceExtRequestButton => 'Поставити магазин на одну годину';
 
   @override
-  String get remittanceQrTitle => 'Рука готівку до торговця';
+  String get remittanceQrTitle => 'Передайте готівку продавцю';
 
   @override
   String get remittanceScanHint =>
@@ -13812,11 +13805,11 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get remittanceTokenInvalid =>
-      'Цей код не є дійсним. Задайте торговець, щоб показати новий QR.';
+      'Цей код недійсний. Попросіть продавця показати новий QR.';
 
   @override
   String get remittanceTokenExpired =>
-      'Що QR розширився. Задайте торговець, щоб показати новий.';
+      'Термін дії QR минув. Попросіть продавця показати новий.';
 
   @override
   String get remittanceNoObligations =>
@@ -13853,7 +13846,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get pickupQrHint =>
-      'Покажіть цей QR в магазин. Касира, або торговець від торгового додатку, відсканує його і починається доставка.';
+      'Покажіть цей QR магазину. Касир або продавець із застосунку продавця сканує його, і доставка починається.';
 
   @override
   String get pickupQrValidHint => 'QR діє протягом 5 хвилин і одноразово.';
@@ -13873,7 +13866,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get pickupQrUseCashierScan =>
-      'У цьому магазині доставка починається, коли магазин сканує ваш пікап QR, на касірі або від торгового додатку. Покажіть QR в магазин.';
+      'У цьому магазині доставка починається, коли магазин сканує ваш QR для отримання, на касі або із застосунку продавця. Покажіть QR магазину.';
 
   @override
   String get pickupQrOrderNotFound => 'Замовити доставку не знайдено.';
@@ -13912,7 +13905,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get merchantPickupNotAllowed =>
-      'Цей обліковий запис не може бути переданий капітанам в цьому магазині.';
+      'Цей акаунт не може передавати замовлення кур’єрам у цьому магазині.';
 
   @override
   String get merchantPickupTokenInvalid =>
@@ -14193,7 +14186,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get shopTypeRejectedDone => 'Запит відхилений';
 
   @override
-  String get shopTypeEmptyPending => 'Відсутність запитань про тип магазину';
+  String get shopTypeEmptyPending => 'Немає запитів на тип магазину';
 
   @override
   String get shopTypeEmptyApproved =>
@@ -14240,11 +14233,11 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get merchantPenaltiesSubtitle =>
-      'Штрафи за замовлення, скасовані після приїзду кур\'єра. Підтвердження або об’єкт до закінчення строку.';
+      'Штрафи за замовлення, скасовані після прибуття кур’єра. Підтвердьте або оскаржте до закінчення терміну.';
 
   @override
   String get merchantPenaltiesEntryHint =>
-      'Огляд штрафів і підтвердження або об\'єкта до закінчення терміну';
+      'Перегляд штрафів і підтвердження або оскарження до закінчення терміну';
 
   @override
   String get merchantPenaltiesEmpty => 'Немає штрафів';
@@ -14262,7 +14255,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get mpStateEscalated =>
-      'Під час перевірки адміністратора після закінчення терміну підтвердження';
+      'На розгляді адміністратора після закінчення терміну підтвердження';
 
   @override
   String get mpStateOutstanding => 'Зовсім — ще не зібрано';
@@ -14293,18 +14286,18 @@ class AppLocalizationsUk extends AppLocalizations {
       'Підтверджуючи виконання штрафу з вашого гаманця. Якщо ви не погоджуєтесь.';
 
   @override
-  String get mpObjectTitle => 'Об\'єкт до цього штрафу';
+  String get mpObjectTitle => 'Заперечення щодо цього штрафу';
 
   @override
   String get mpObjectNoteHint =>
-      'Чому ви об\'єкті? (станом на перегляд адміністратора)';
+      'Чому ви заперечуєте? (надішлемо адміністратору на розгляд)';
 
   @override
   String get mpObjectSubmit => 'Надіслати заперечення';
 
   @override
   String mpDeadlineRemaining(Object hours, Object minutes) {
-    return '$hoursпн ${minutes}m зліва на підтвердження або об\'єкт';
+    return '$hours год $minutes хв до кінця підтвердження або заперечення';
   }
 
   @override
@@ -14358,8 +14351,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminMpEmpty => 'Немає відгуків';
 
   @override
-  String get adminMpEmptyHint =>
-      'Немає торгових штрафів, що відповідають цим фільтром.';
+  String get adminMpEmptyHint => 'Немає штрафів продавців за цим фільтром.';
 
   @override
   String get adminMpAccept => 'Потрібні дрібні';
@@ -14387,7 +14379,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminMpPlatformShare => 'Частка платформи';
 
   @override
-  String get adminMpObjectionNote => 'Замітка об\'єкта';
+  String get adminMpObjectionNote => 'Причина заперечення';
 
   @override
   String get adminMpEscalationEvidence => 'Свідчення ескорту';
@@ -14403,7 +14395,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get adminMpAckTimeoutLabel =>
-      'Термін підтвердження торгової марки (години)';
+      'Термін підтвердження продавцем (години)';
 
   @override
   String adminMpAckTimeoutCurrent(Object hours) {
@@ -14435,14 +14427,14 @@ class AppLocalizationsUk extends AppLocalizations {
       'Ніяких компенсацій. Після того, як ви приїжджаєте, ваша компенсація з\'являється тут.';
 
   @override
-  String get capStatePendingAck => 'Очікується підтвердження торгової марки';
+  String get capStatePendingAck => 'Чекаємо на підтвердження продавця';
 
   @override
   String get capStateDisputed => 'Під рецензією адміністратора';
 
   @override
   String get capStateEscalated =>
-      'Під час перегляду адміністратора після закінчення терміну торгів';
+      'На розгляді адміністратора після закінчення терміну оскарження';
 
   @override
   String get capStateOutstanding => 'Підтверджено — чек на збір';
@@ -14493,8 +14485,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get adminMpEvidenceEscalatedAt => 'Ескортований на';
 
   @override
-  String get adminMpEvidenceNotifications =>
-      'Повідомлення відправлено в торговий';
+  String get adminMpEvidenceNotifications => 'Сповіщення, надіслані продавцю';
 
   @override
   String adminMpEvidenceDistanceKm(String value) {

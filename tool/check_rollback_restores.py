@@ -45,6 +45,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tempfile
 from pathlib import Path
 
@@ -196,8 +197,14 @@ def plan_acls(sql):
 
 MIGRATION_PATH = re.compile(r'^supabase/migrations/[0-9]+_.*\.sql$')
 
+# The wait between two fetch attempts. Two fetches inside the same second catch a connection reset
+# and nothing else; a blip that lasts a second or two is the thing the retry exists for, so the
+# second attempt has to be far enough away from the first to outlive it. Paid only on the failure
+# path - a run whose first fetch works never sleeps.
+RETRY_DELAY_SECONDS = 2
 
-def touched_migrations(event, base_ref='', before='', git=None):
+
+def touched_migrations(event, base_ref='', before='', git=None, sleep=None):
     """The migrations this run touches, chosen by the shape of the event. Returns (files, error).
 
     Three shapes, and the third is the one that has to exist: github.base_ref is empty on
@@ -215,6 +222,7 @@ def touched_migrations(event, base_ref='', before='', git=None):
     they are different problems with different fixes.
     """
     run = git or subprocess.run
+    nap = sleep or time.sleep
 
     def gitrun(*args):
         out = run(list(args), capture_output=True, text=True)
@@ -226,9 +234,15 @@ def touched_migrations(event, base_ref='', before='', git=None):
         A fetch on a required check is the one call here whose failure ejects a pull request from
         the merge queue, so a transient blip must not be able to do it. Two attempts cost a few
         seconds on a bad day and nothing on a good one.
+
+        The wait sits between the attempts and nowhere else. Without it the two fetches land in the
+        same second, which catches a connection reset and not a blip that lasts a second or two -
+        the case the retry was written for. A run whose first fetch works pays nothing.
         """
         rc = 1
-        for _ in range(2):
+        for attempt in range(2):
+            if attempt:
+                nap(RETRY_DELAY_SECONDS)
             rc, _text = gitrun('git', 'fetch', '--no-tags', *args)
             if rc == 0:
                 return True, rc
@@ -793,8 +807,15 @@ def self_test():
                 stderr = ''
             return R()
 
+    # The self-test records the waits rather than taking them, so the suite stays fast and a case
+    # can assert exactly where a wait did and did not happen.
+    naps = []
+
+    def nap(seconds):
+        naps.append(seconds)
+
     calls.clear()
-    files, err = touched_migrations('merge_group', '', '', git=G())
+    files, err = touched_migrations('merge_group', '', '', git=G(), sleep=nap)
     report('a merge_group payload scopes the diff to HEAD^1 and does not refuse',
            err == '' and ['git', 'diff', '--name-only', '--diff-filter=ACMR', 'HEAD^1', 'HEAD',
                           '--', 'supabase/migrations/'] in calls, (err, calls))
@@ -805,7 +826,7 @@ def self_test():
     # The fetch failed on both attempts: the refusal must name the fetch, because that is the call
     # that failed and the one a person can retry.
     calls.clear()
-    files, err = touched_migrations('merge_group', '', '', git=G(rcs=[0, 128, 128]))
+    files, err = touched_migrations('merge_group', '', '', git=G(rcs=[0, 128, 128]), sleep=nap)
     fetches = [c for c in calls if 'fetch' in c]
     # 'git fetch exit' appears only in the fetch refusal; the parent refusal names a diff exit.
     report('a merge_group run whose fetch fails refuses, and names the fetch',
@@ -813,30 +834,60 @@ def self_test():
     report('a failed fetch is retried once before it is allowed to refuse',
            len(fetches) == 2, [c for c in calls if 'fetch' in c])
     # The fetch succeeded and the parent is still absent: a different problem, named differently.
-    files, err = touched_migrations('merge_group', '', '', git=G(rcs=[0, 0, 128]))
+    files, err = touched_migrations('merge_group', '', '', git=G(rcs=[0, 0, 128]), sleep=nap)
     report('a merge_group run whose fetch succeeded and whose parent is absent names the parent lookup',
            files == [] and 'missing-parent problem' in err and 'git fetch exit' not in err, (files, err))
     # A blip on the first attempt must not refuse: the retry is the whole point, so the case that
     # proves it exists drives one failure followed by success.
     calls.clear()
     files, err = touched_migrations('merge_group', '', '',
-                                    git=G(out='supabase/migrations/1435_x.sql\n', rcs=[0, 128, 0, 0]))
+                                    git=G(out='supabase/migrations/1435_x.sql\n', rcs=[0, 128, 0, 0]), sleep=nap)
     report('a merge_group run whose first fetch fails and whose retry succeeds does not refuse',
            err == '' and files == ['supabase/migrations/1435_x.sql'], (files, err))
-    files, err = touched_migrations('push', '', '0' * 40, git=G())
+    files, err = touched_migrations('push', '', '0' * 40, git=G(), sleep=nap)
     report('a push with an all-zero before refuses', files == [] and 'before commit' in err, (files, err))
-    files, err = touched_migrations('push', '', 'a' * 40, git=G(rcs=[128, 128]))
+    files, err = touched_migrations('push', '', 'a' * 40, git=G(rcs=[128, 128]), sleep=nap)
     report('a push whose fetch fails refuses and names the fetch, rather than reading as an empty diff',
            files == [] and 'git fetch exit' in err and 'diff could not be read' not in err, (files, err))
-    files, err = touched_migrations('workflow_dispatch', '', '', git=G())
+    files, err = touched_migrations('workflow_dispatch', '', '', git=G(), sleep=nap)
     report('an event this step cannot scope refuses', files == [] and 'not an event' in err, (files, err))
-    files, err = touched_migrations('pull_request', '', '', git=G())
+    files, err = touched_migrations('pull_request', '', '', git=G(), sleep=nap)
     report('a pull_request with no base ref refuses', files == [] and 'no base ref' in err, (files, err))
     calls.clear()
-    files, err = touched_migrations('pull_request', 'master', '', git=G(out='supabase/migrations/1435_x.sql\nsupabase/tests/y.sql\n'))
+    files, err = touched_migrations('pull_request', 'master', '', git=G(out='supabase/migrations/1435_x.sql\nsupabase/tests/y.sql\n'), sleep=nap)
     report('a pull_request fetches the base and keeps only migration files',
            err == '' and files == ['supabase/migrations/1435_x.sql']
            and calls[0][:4] == ['git', 'fetch', '--no-tags', '--depth=1'], (files, err, calls))
+
+    # The rev-parse refusal: without a case, an edit that dropped the check would stay green.
+    calls.clear()
+    files, err = touched_migrations('merge_group', '', '', git=G(rcs=[128]), sleep=nap)
+    report('a merge_group run whose checked-out commit cannot be resolved refuses, and says so',
+           files == [] and 'rev-parse' in err and not [c for c in calls if 'fetch' in c],
+           (files, err, calls))
+
+    # The pull_request arm carries the same retry and the same named refusal as the other two, and
+    # nothing above tests either: forcing ok=True in that arm left the suite at 27 of 27.
+    calls.clear()
+    files, err = touched_migrations('pull_request', 'master', '', git=G(rcs=[128, 128]), sleep=nap)
+    fetches = [c for c in calls if 'fetch' in c]
+    report('a pull_request whose fetch fails twice refuses, and names the fetch',
+           files == [] and 'git fetch exit' in err and 'diff could not be read' not in err,
+           (files, err))
+    report('a pull_request whose fetch fails twice is retried once, so the retry is not merge_group-only',
+           len(fetches) == 2, [c for c in calls if 'fetch' in c])
+
+    # The wait. Without a case for it, the retry is two fetches in the same second.
+    naps.clear()
+    touched_migrations('pull_request', 'master', '', git=G(rcs=[128, 0, 0]), sleep=nap)
+    report('a failed attempt is followed by a wait, and the wait is the declared one',
+           naps == [RETRY_DELAY_SECONDS], naps)
+    naps.clear()
+    touched_migrations('pull_request', 'master', '', git=G(rcs=[0, 0]), sleep=nap)
+    report('a run whose first fetch works never waits', naps == [], naps)
+    naps.clear()
+    touched_migrations('merge_group', '', '', git=G(rcs=[0, 128, 128]), sleep=nap)
+    report('two failed attempts wait once, not twice', naps == [RETRY_DELAY_SECONDS], naps)
 
     # --- the fetch names the right object, in a real repository --------------------------------
     # The fake above answers `git diff` with whatever the case tells it to, so it cannot tell a

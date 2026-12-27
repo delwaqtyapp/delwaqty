@@ -149,6 +149,60 @@ supposed to block a merge is not being enforced. A context that appears live but
 the baseline is also a refusal: a new required check changes what every open PR must satisfy, and
 that should be a commit rather than a setting someone flipped.
 
+Five things will refuse a merge that has nothing wrong with it, and all five are properties of
+where the head, the checks and the merge stand rather than of the change. **A head that is behind
+the base cannot merge however many signatures it carries**, so merge master into the branch before
+the last signature and not after it: a verdict belongs to a sha, a merge-up moves the sha, and doing
+it afterwards costs both signatures to buy the same currency - unless the merge-up only brings the
+base branch in and the gate is asked to carry, which is the case described further down. **A head
+whose `verdict-lanes` run predates its last signature cannot merge either**, because GitHub reads the check run and not the
+script: the script re-judged the head and passed, and the merge endpoint still answered `405
+Required status check "verdict-lanes" is failing`. And **a dispatch is undone by the next verdict**,
+because every verdict comment starts a fresh run of its own: dispatch before the last signature
+and the last signature puts the check back to `in progress`, and the merge is refused with
+`verdict-lanes is in progress` - the opposite refusal from the same cause. And **a GO that
+names an unregistered `PRODUCED BY` poisons that sha permanently**: the gate unions the producer
+lines of every GO naming the head, superseded ones included, and refuses if any single one of them
+is not in `tool/lanes.txt`, so a second verdict beside the bad one does not clear it and re-posting
+is not a fix. The remedies are a new head or a registration, never another comment at the same sha.
+The name is the string in that file and not the description of the lane - `ci lane` is registered,
+and `GitHub, CI and releases`, which is how the same team is named in every task description, is
+not - so grep `tool/lanes.txt` for the exact name a verdict is about to write before writing it.
+
+So the order before the merge is three steps: **merge up, collect every signature, then dispatch if
+the run is stale** - and after that, merge without touching the branch again. One property of the dispatch is worth
+knowing before you use it twice: two dispatches for the same pull request cancel each other and the
+newest wins, so a second one to "make sure" the first took is the way to end up with no run at all.
+
+The remedy for the stale run is the gate's own dispatch, which judges the same head with the same
+`merge_gate.sh --pr` call and relaxes nothing:
+`gh workflow run merge-gate.yml --ref master -f pr=<n> -f head=<40-character sha>`. Three of the
+five were found on 2026-12-23; the behind-base shape was found on 22 December, on #2069, in the hour
+three lanes spent looking for a missing check that was never missing. All five are routine from here.
+
+The stale run has a cause worth knowing, because it decides what the remedy has to be: a run created
+by a comment after the check run concluded cannot patch it. The comment path may only update a run
+that already exists and is refused permission to create one, so a GO posted after the last run
+concluded leaves that run's failure standing however right the GO is. That is why the dispatch is not
+a convenience - for a stale run it is the only way to get a fresh judgement at the head.
+
+**A merge run from the pull request's own worktree refuses** with `REFUSED: this working tree's
+tool/merge_gate.sh differs from origin/master's` when the change touches
+`tool/check_required_contexts.py`, `tool/required_contexts_baseline.txt`, `tool/merge_gate.sh` or
+`tool/lanes.txt`, because `merge_pr.sh` compares the tree it is running in against the branch it is
+merging into and will not decide by a copy. Run the merge from a checkout of the base branch; the
+refusal is correct and says nothing about the change.
+
+**And a signature can survive a merge-up, which is the one thing every lane gets wrong by habit.**
+The gate carries a verdict from an earlier head when four things hold: the carry head is an ancestor
+of the head being merged, the head is a merge of it with the carry head as its **first parent**, a GO
+names the carry head, and **every path the pull request touches has the same blob at both heads**.
+Then the verdicts are read at the carry head and judged by the same rules. It is not automatic - the
+merge must ask for it, `--carry-from <signed head>` on both `merge_gate.sh` and `merge_pr.sh` - and it
+does not survive new content on top of the merge, because that content is what no signature read. So
+a merge-up that only brings the base branch in can keep its signatures; a merge-up with a fix on top
+of it cannot, and that boundary is the point rather than a gap.
+
 A hold on merges is a file, `tool/MERGE_HOLD`, not a message. It carries an owner, a reason and a
 date, and while it exists `tool/merge_pr.sh` refuses and prints all three. Imposing a hold is a
 commit and lifting it is a commit, so both are visible in the history. This exists because on

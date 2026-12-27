@@ -7866,7 +7866,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Wählen Sie den genauen Standort auf der Karte';
 
   @override
-  String get pickLocationOnMapCompact => 'Pick location';
+  String get pickLocationOnMapCompact => 'Ort wählen';
 
   @override
   String get exactLocationRequired =>
@@ -7883,7 +7883,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Sperren auf hochpräzise Satellitensignal ...';
 
   @override
-  String get acquiringLocationCompact => 'Finding location';
+  String get acquiringLocationCompact => 'Standortsuche läuft';
 
   @override
   String gpsLockedWithinMeters(String meters) {
@@ -7892,7 +7892,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String gpsAccuracyCompact(String meters) {
-    return '±${meters}m accuracy';
+    return 'Genauigkeit ±$meters m';
   }
 
   @override
@@ -7900,8 +7900,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Bewegen Sie die Karte, um den Pin genau an Ihrer Haustür zu platzieren';
 
   @override
-  String get dragMapToRefineLocationCompact =>
-      'Drag the map to choose the location';
+  String get dragMapToRefineLocationCompact => 'Ziehen, um Ort zu wählen';
 
   @override
   String get confirmSelectedLocation => 'Bestätigen Sie genauen Standort';

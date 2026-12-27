@@ -7834,7 +7834,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get pickLocationOnMap => 'Выберите точное местоположение на карте';
 
   @override
-  String get pickLocationOnMapCompact => 'Pick location';
+  String get pickLocationOnMapCompact => 'Выберите место';
 
   @override
   String get exactLocationRequired =>
@@ -7851,7 +7851,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Привязка к высокоточному спутниковому сигналу';
 
   @override
-  String get acquiringLocationCompact => 'Finding location';
+  String get acquiringLocationCompact => 'Определяем место…';
 
   @override
   String gpsLockedWithinMeters(String meters) {
@@ -7860,7 +7860,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String gpsAccuracyCompact(String meters) {
-    return '±${meters}m accuracy';
+    return 'Точность ±$meters м';
   }
 
   @override
@@ -7868,8 +7868,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Переместите карту, чтобы разместить булавку у вашего точного порога';
 
   @override
-  String get dragMapToRefineLocationCompact =>
-      'Drag the map to choose the location';
+  String get dragMapToRefineLocationCompact => 'Перетащите для выбора';
 
   @override
   String get confirmSelectedLocation => 'Подтвердить точное местоположение';

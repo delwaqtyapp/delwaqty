@@ -2590,10 +2590,12 @@
   "whatsappVerifiedSuccess": "Номер телефону, перевірений через WhatsApp, успішно!",
   "invalidOtpCode": "Недійсний або прострочений код підтвердження.",
   "pickLocationOnMap": "Виберіть Exact Місцезнаходження на мапі",
+  "pickLocationOnMapCompact": "Виберіть місце",
   "exactLocationRequired": "Підберіть своє точне розташування на карті, щоб кур'єр міг знайти вас.",
   "pickOnMap": "Підберіть на карті",
   "smartGpsHighPrecision": "Ultra-Precise Смарт GPS",
   "acquiringHighAccuracyGps": "блокування на високоточні супутникові сигнали …",
+  "acquiringLocationCompact": "Визначаємо місце…",
   "gpsLockedWithinMeters": "Високоточний GPS-фіксатор (±{meters}м)",
   "@gpsLockedWithinMeters": {
     "placeholders": {
@@ -2602,7 +2604,16 @@
       }
     }
   },
+  "gpsAccuracyCompact": "Точність ±{meters} м",
+  "@gpsAccuracyCompact": {
+    "placeholders": {
+      "meters": {
+        "type": "String"
+      }
+    }
+  },
   "dragMapToRefineLocation": "Перемістіть карту, щоб розмістити шпильку на вашому точному дверцят",
+  "dragMapToRefineLocationCompact": "Перетягніть, щоб вибрати",
   "confirmSelectedLocation": "Підтвердження Exact Місцезнаходження",
   "selectedAddressLabel": "Вибране місце",
   "useSmartGpsLocation": "Видалити мій Місцезнаходження Точно",

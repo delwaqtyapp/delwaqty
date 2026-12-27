@@ -30,6 +30,9 @@ Future<void> _loadCairo() async {
   await loader.load();
 }
 
+// Widget tests don't register Geolocator. `_determinePosition` catches its
+// MissingPluginException and returns null; the map-picker layout tests below use
+// the debug map placeholder and assert UI geometry, not native GPS behavior.
 class _NoLocation extends UserLocationNotifier {
   @override
   Future<UserLocation?> build() async => null;

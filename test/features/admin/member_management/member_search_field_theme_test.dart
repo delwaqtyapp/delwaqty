@@ -1,7 +1,4 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +14,7 @@ import 'package:delwaqty/features/admin/presentation/providers/work_request_prov
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 import '../../../helpers/golden_harness.dart';
+import '../../../helpers/input_field_fill.dart';
 
 /// The member list's search field painted a white pill in dark mode.
 ///
@@ -165,35 +163,6 @@ Future<void> _pumpPage(WidgetTester tester, {required bool dark}) async {
   await tester.pump(const Duration(milliseconds: 500));
 }
 
-InputDecoration _resolvedDecoration(WidgetTester tester) {
-  final field = find.byType(TextField);
-  expect(field, findsOneWidget, reason: 'the list search field');
-  final decorator = find.descendant(
-    of: field,
-    matching: find.byType(InputDecorator),
-  );
-  return tester.widget<InputDecorator>(decorator).decoration;
-}
-
-/// The colour one logical pixel of the painted frame, at [at].
-Future<Color> _paintedPixel(
-  WidgetTester tester,
-  ui.Image image,
-  Offset at,
-) async {
-  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-  const ratio = 2;
-  final x = (at.dx * ratio).round().clamp(0, image.width - 1);
-  final y = (at.dy * ratio).round().clamp(0, image.height - 1);
-  final i = (y * image.width + x) * 4;
-  return Color.fromARGB(
-    data!.getUint8(i + 3),
-    data.getUint8(i),
-    data.getUint8(i + 1),
-    data.getUint8(i + 2),
-  );
-}
-
 void main() {
   setUpAll(() async {
     await loadGoldenFonts(
@@ -207,28 +176,7 @@ void main() {
       tester,
     ) async {
       await _pumpPage(tester, dark: dark);
-      final theme = Theme.of(
-        tester.element(find.byType(MemberOperationsCenter)),
-      );
-      final token = theme.inputDecorationTheme.fillColor;
-      expect(token, isNotNull, reason: 'the theme must say what a field is');
-      expect(token, isNot(Colors.white));
-
-      final decoration = _resolvedDecoration(tester);
-      expect(
-        decoration.fillColor,
-        token,
-        reason:
-            'the field must paint the theme token, not a colour of its own - '
-            'a local fill is how the white pill got in',
-      );
-      expect(decoration.filled, isTrue);
-      // The border comes from the theme too: borderless until focused.
-      expect(decoration.border, theme.inputDecorationTheme.border);
-      expect(
-        decoration.enabledBorder,
-        theme.inputDecorationTheme.enabledBorder,
-      );
+      expectResolvedFillIsThemeToken(tester, dark: dark);
       expect(tester.takeException(), isNull);
     });
 
@@ -236,60 +184,11 @@ void main() {
       tester,
     ) async {
       await _pumpPage(tester, dark: dark);
-      final theme = Theme.of(
-        tester.element(find.byType(MemberOperationsCenter)),
+      await expectPaintedFillIsTokenOverSurface(
+        tester,
+        dark: dark,
+        captureKey: const ValueKey('capture'),
       );
-      final token = theme.inputDecorationTheme.fillColor!;
-      final rect = tester.getRect(find.byType(TextField));
-
-      final boundary = tester.renderObject<RenderRepaintBoundary>(
-        find.byKey(const ValueKey('capture')),
-      );
-      ui.Image image = await tester.runAsync(
-        () => boundary.toImage(pixelRatio: 2),
-      ) as ui.Image;
-      // Inside the field, past the text and clear of the prefix icon.
-      final inside = await tester.runAsync(
-        () => _paintedPixel(
-          tester,
-          image,
-          Offset(rect.right - 28, rect.center.dy),
-        ),
-      );
-      // The same row, just outside the field's edge: what the field sits on.
-      final beside = await tester.runAsync(
-        () => _paintedPixel(
-          tester,
-          image,
-          Offset(rect.right + 5, rect.center.dy),
-        ),
-      );
-      image.dispose();
-
-      final expected = Color.alphaBlend(token, beside!);
-      for (final (name, got, want) in [
-        ('red', inside!.r, expected.r),
-        ('green', inside.g, expected.g),
-        ('blue', inside.b, expected.b),
-      ]) {
-        expect(
-          (got - want).abs(),
-          lessThan(0.04),
-          reason:
-              'the painted field is not the theme token over its own surface '
-              '($name: got $got, want $want); beside=$beside inside=$inside',
-        );
-      }
-      // And the thing that was wrong: in dark mode the field must not be a
-      // white pill. Beside it the page is dark, so a near-white field is the
-      // defect regardless of which constant produced it.
-      if (dark) {
-        expect(
-          inside.computeLuminance(),
-          lessThan(0.5),
-          reason: 'a white search field on a dark member list',
-        );
-      }
     });
   }
 }

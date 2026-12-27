@@ -11,6 +11,7 @@ import 'package:delwaqty/features/customer/location/presentation/widgets/smart_m
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_empty_state.dart';
+import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart'
     show kFloatingNavClearance;
 
@@ -214,7 +215,15 @@ class MyAddressesPage extends ConsumerWidget {
         child: async.when(
           loading: () =>
               const Center(child: GenieLoader(kind: GenieKind.loaderLamp)),
-          error: (e, _) => Center(child: Text(appErrorText(context, e))),
+          // A failed read is not an empty address book, and a bare error
+          // line gives the customer nothing to press.
+          error: (e, _) => ErrorState(
+            art: GenieKind.error,
+            title: l10n.error,
+            message: appErrorText(context, e),
+            onRetry: () => ref.invalidate(myAddressesProvider),
+            retryLabel: l10n.retry,
+          ),
           data: (rows) {
             if (rows.isEmpty) {
               return AppEmptyState(

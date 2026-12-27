@@ -74,17 +74,37 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
     final productRepo = ref.read(productRepositoryProvider);
     final reviewRepo = ref.read(reviewRepositoryProvider);
 
-    _merchantFuture = merchantRepo.getMerchantById(widget.merchantId);
-    _allProductsFuture = productRepo.getProducts(merchantId: widget.merchantId);
-    _categoriesFuture = _loadCategories();
-    _filteredProductsFuture = productRepo.getProducts(
-      merchantId: widget.merchantId,
-      categoryId: _selectedCategoryId,
+    _merchantFuture = _observed(
+      merchantRepo.getMerchantById(widget.merchantId),
     );
-    _reviewsFuture = reviewRepo.getMerchantReviews(
-      widget.merchantId,
-      limit: 10,
+    _allProductsFuture = _observed(
+      productRepo.getProducts(merchantId: widget.merchantId),
     );
+    _categoriesFuture = _observed(_loadCategories());
+    _filteredProductsFuture = _observed(
+      productRepo.getProducts(
+        merchantId: widget.merchantId,
+        categoryId: _selectedCategoryId,
+      ),
+    );
+    _reviewsFuture = _observed(
+      reviewRepo.getMerchantReviews(widget.merchantId, limit: 10),
+    );
+  }
+
+  /// Marks a future's failure as observed without changing what it delivers.
+  ///
+  /// The futures below the merchant are only attached to a FutureBuilder
+  /// inside the loaded-shop branch, so a products/categories/reviews read
+  /// that rejects before the merchant resolves (or when the merchant itself
+  /// fails and that branch never builds) rejects with nobody listening and
+  /// reaches the zone as an unhandled exception on a page that did render
+  /// (#1528). Attaching a listener here makes the failure observed; the
+  /// future is returned unchanged, so its FutureBuilder still receives the
+  /// error, still shows the error state, and retry still re-runs the call.
+  Future<T> _observed<T>(Future<T> future) {
+    future.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return future;
   }
 
   /// 721 (R4-09): the chips come from the merchant's full distinct category
@@ -608,9 +628,11 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
               art: GenieKind.error,
               message: appErrorMessage(l10n, snap.error),
               onRetry: () => setState(() {
-                _allProductsFuture = ref
-                    .read(productRepositoryProvider)
-                    .getProducts(merchantId: widget.merchantId);
+                _allProductsFuture = _observed(
+                  ref
+                      .read(productRepositoryProvider)
+                      .getProducts(merchantId: widget.merchantId),
+                );
               }),
             ),
           );
@@ -719,7 +741,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                   art: GenieKind.error,
                   message: appErrorMessage(l10n, catSnap.error),
                   onRetry: () => setState(() {
-                    _categoriesFuture = _loadCategories();
+                    _categoriesFuture = _observed(_loadCategories());
                   }),
                 ),
               );
@@ -741,9 +763,11 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                       isSelected: isSelected,
                       onTap: () => setState(() {
                         _selectedCategoryId = null;
-                        _filteredProductsFuture = ref
-                            .read(productRepositoryProvider)
-                            .getProducts(merchantId: widget.merchantId);
+                        _filteredProductsFuture = _observed(
+                          ref
+                              .read(productRepositoryProvider)
+                              .getProducts(merchantId: widget.merchantId),
+                        );
                       }),
                     );
                   }
@@ -754,12 +778,14 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                     isSelected: isSelected,
                     onTap: () => setState(() {
                       _selectedCategoryId = isSelected ? null : category;
-                      _filteredProductsFuture = ref
-                          .read(productRepositoryProvider)
-                          .getProducts(
-                            merchantId: widget.merchantId,
-                            categoryId: _selectedCategoryId,
-                          );
+                      _filteredProductsFuture = _observed(
+                        ref
+                            .read(productRepositoryProvider)
+                            .getProducts(
+                              merchantId: widget.merchantId,
+                              categoryId: _selectedCategoryId,
+                            ),
+                      );
                     }),
                   );
                 },
@@ -807,12 +833,14 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                 art: GenieKind.error,
                 message: appErrorMessage(l10n, prodSnap.error),
                 onRetry: () => setState(() {
-                  _filteredProductsFuture = ref
-                      .read(productRepositoryProvider)
-                      .getProducts(
-                        merchantId: widget.merchantId,
-                        categoryId: _selectedCategoryId,
-                      );
+                  _filteredProductsFuture = _observed(
+                    ref
+                        .read(productRepositoryProvider)
+                        .getProducts(
+                          merchantId: widget.merchantId,
+                          categoryId: _selectedCategoryId,
+                        ),
+                  );
                 }),
               ),
             );
@@ -914,9 +942,11 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
               art: GenieKind.error,
               message: appErrorMessage(l10n, snap.error),
               onRetry: () => setState(() {
-                _reviewsFuture = ref
-                    .read(reviewRepositoryProvider)
-                    .getMerchantReviews(widget.merchantId, limit: 10);
+                _reviewsFuture = _observed(
+                  ref
+                      .read(reviewRepositoryProvider)
+                      .getMerchantReviews(widget.merchantId, limit: 10),
+                );
               }),
             ),
           );
@@ -1200,9 +1230,11 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
   }
 
   Widget _buildSimilarMerchants(Merchant merchant, AppLocalizations l10n) {
-    _similarMerchantsFuture ??= ref
-        .read(merchantRepositoryProvider)
-        .getMerchants(type: merchant.type, limit: 10);
+    _similarMerchantsFuture ??= _observed(
+      ref
+          .read(merchantRepositoryProvider)
+          .getMerchants(type: merchant.type, limit: 10),
+    );
     return FutureBuilder<List<Merchant>>(
       future: _similarMerchantsFuture,
       builder: (context, snap) {
@@ -1213,9 +1245,11 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
               art: GenieKind.error,
               message: appErrorMessage(l10n, snap.error),
               onRetry: () => setState(() {
-                _similarMerchantsFuture = ref
-                    .read(merchantRepositoryProvider)
-                    .getMerchants(type: merchant.type, limit: 10);
+                _similarMerchantsFuture = _observed(
+                  ref
+                      .read(merchantRepositoryProvider)
+                      .getMerchants(type: merchant.type, limit: 10),
+                );
               }),
             ),
           );

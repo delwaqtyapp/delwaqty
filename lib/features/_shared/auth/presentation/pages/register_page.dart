@@ -199,9 +199,12 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                         setState(() => _obscureConfirm = !_obscureConfirm),
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) => isLoading ? null : _onRegister(),
-                    validator: (v) => v != _passwordController.text
-                        ? l10n.passwordsDoNotMatch
-                        : null,
+                    validator: (v) {
+                      if ((v ?? '').isEmpty) return l10n.fieldRequired;
+                      return v != _passwordController.text
+                          ? l10n.passwordsDoNotMatch
+                          : null;
+                    },
                   ),
                   const SizedBox(height: 12),
                   _TermsRow(

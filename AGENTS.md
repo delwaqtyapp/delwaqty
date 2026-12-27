@@ -540,3 +540,38 @@ Do not conclude that a head was never tested from the checks API alone. Read the
 line: it prints how many runs it read, what each concluded, and when a run was superseded. If that
 still does not settle it, read the jobs endpoint rather than the run object - the run object's
 `updated_at` lags its jobs by minutes, and a lane that reports from the run object reports the past.
+
+## What a change to the merge gate costs, before you start
+
+Touching any file in this list costs a pull request hours, not minutes:
+
+`tool/merge_gate.sh`, `tool/lanes.txt`, `tool/gate_dispatch_guard.sh`, `tool/merge_gate_publish_test.py`,
+`tool/merge_pr.sh`, `tool/merge_pr_test.py`, `tool/check_required_contexts.py`,
+`tool/required_contexts_baseline.txt`, `tool/mutant_red_baseline.txt`,
+`.github/workflows/merge-gate-tests.yml`, `.github/workflows/merge-gate.yml`
+
+`.github/workflows/merge-gate-tests.yml` decides that list, in the step "Does this change touch the gate's
+own files?" - read it there rather than here, because this paragraph is a copy.
+
+On such a pull request the job `Merge gate self-test` runs, in order: the self-test cases (seconds), the
+dispatch guard, the publication test, the protection-read test, and then **the mutant sweep**, which
+removes one rule at a time and requires the cases that depend on it to go red. The mutant sweep took
+**1h 10m 43s** at run 51421201099 on 23 Dec 2026. That is the price of the substantive proof, and it is
+deliberate: each rule in the gate has a case that goes red without it, and a rule whose case has never
+been red is a rule nobody has tested.
+
+The same run measures the premise of this whole section, so it can be checked rather than believed: the
+step `The cases, fifty times` took 1h 4m 31s, the mutant sweep 1h 10m 43s, and the job 2h 16m 46s. Two
+hours fifteen of a two-hour-sixteen job are exactly the two steps this change moves and keeps.
+
+**The fifty-repeat race pass is not in that path any more.** It ran on every gate-touching pull request
+and on every push to master until 26 Dec 2026, adding fifty full suites on top of the sweep, and it
+charged every gate fix hours for a race it cannot plausibly have - which is what capped the queue at one
+gate pull request per two and a half hours. It now runs in the job `The cases, fifty times`, nightly at
+03:10 UTC on master and nowhere else. It still answers the same question: a race shows as a red on some
+run and not others.
+
+What that means for a lane: **do not cancel a gate pull request's run because it is slow.** A cancelled
+run at 26 minutes on 25 Dec 2026 was a legitimate run stopped by a lane that had not been told the price,
+and it cost an afternoon. If a run looks stuck, read `CONTEXTS` in the gate's output and the jobs
+endpoint, as the section above says, before concluding anything.

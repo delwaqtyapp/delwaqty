@@ -227,9 +227,12 @@ class _DesktopLayout extends ConsumerWidget {
       children: [
         Expanded(
           flex: 2,
-          child: _MemberListPanel(
-            selectedMemberId: selectedMemberId.value,
-            onSelectMember: onSelectMember,
+          child: ValueListenableBuilder<String?>(
+            valueListenable: selectedMemberId,
+            builder: (context, memberId, _) => _MemberListPanel(
+              selectedMemberId: memberId,
+              onSelectMember: onSelectMember,
+            ),
           ),
         ),
         Container(width: 1, color: cs.outlineVariant.withValues(alpha: 0.3)),
@@ -378,16 +381,12 @@ class _MemberListPanelState extends ConsumerState<_MemberListPanel> {
                       },
                     )
                   : null,
-              filled: true,
-              fillColor: Colors.white,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-                borderSide: const BorderSide(color: AppColors.brandLavender),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-                borderSide: const BorderSide(color: AppColors.brandLavender),
-              ),
+              // No local fill and no local border: the theme's
+              // InputDecorationTheme carries both (surfaceContainerHighest at
+              // 0.35, borderless with a primary focus ring) and it is the only
+              // version that is right in two modes. The white fill that used to
+              // be here was written for light and turned the field into a
+              // bright pill on the dark member list.
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.lg,
                 vertical: AppSpacing.md,
@@ -719,8 +718,9 @@ class _MemberTileWidget extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         color: isSelected
-            ? cs.primaryContainer.withValues(alpha: 0.25)
-            : Colors.white,
+            ? (Theme.of(context).listTileTheme.selectedTileColor ??
+                  cs.primaryContainer)
+            : (Theme.of(context).cardTheme.color ?? cs.surface),
         borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         border: Border.all(
           color: isSelected

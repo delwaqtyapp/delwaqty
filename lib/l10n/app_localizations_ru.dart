@@ -3321,7 +3321,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get noDriversMatch =>
-      'Никакие драйверы не соответствуют вашим критериям поиска.';
+      'Ни один курьер не соответствует вашим критериям поиска.';
 
   @override
   String get suspended => 'Приостановил';
@@ -4257,7 +4257,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get noActiveDriversDescription =>
-      'Никаких драйверов с последними обновлениями местоположения.';
+      'Нет курьеров с недавними обновлениями местоположения.';
 
   @override
   String get mapView => 'Карта видения';

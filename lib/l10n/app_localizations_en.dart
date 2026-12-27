@@ -13556,6 +13556,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'The last refresh failed. What you see is the last successful read.';
 
   @override
+  String get supplyReceiptsAmountUnspecified => 'Not specified';
+
+  @override
   String get supplyReceiptsPayerCounter => 'Cashier';
 
   @override

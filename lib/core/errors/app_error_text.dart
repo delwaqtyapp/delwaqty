@@ -148,6 +148,12 @@ dynamic _readStringField(Object? error, String name) {
   }
 }
 
+/// True when [text] carries Arabic script. A database hint is written for the
+/// Arabic reader only if it is actually in Arabic: a hint that arrives in
+/// English (a Postgres-generated one, or a future trigger) must not be shown
+/// verbatim to a person whose UI is Arabic.
+bool _containsArabic(String text) => RegExp(r'[\u0600-\u06FF]').hasMatch(text);
+
 /// Captain onboarding guards (migration 790). A duplicate phone or national ID
 /// arrives as a unique violation whose HINT is the Arabic sentence the captain
 /// should read, and the identity guard raises IDENTITY_DOCUMENT_REQUIRED with
@@ -164,7 +170,10 @@ String? captainOnboardingErrorText(AppLocalizations l10n, Object? error) {
       (message.contains('DUPLICATE_DRIVER_PHONE') ||
           message.contains('DUPLICATE_DRIVER_NATIONAL_ID'));
   final usableHint =
-      (hint != null && hint.isNotEmpty && l10n.localeName == 'ar')
+      (hint != null &&
+          hint.isNotEmpty &&
+          l10n.localeName == 'ar' &&
+          _containsArabic(hint))
       ? hint
       : null;
   if (duplicate) {

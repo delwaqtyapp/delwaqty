@@ -791,7 +791,12 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
       child: FutureBuilder<List<Product>>(
         future: _filteredProductsFuture,
         builder: (context, prodSnap) {
-          if (prodSnap.connectionState == ConnectionState.waiting) {
+          // Spinner only when there is nothing to show yet. On a category
+          // tap the snapshot keeps the previous list while waiting;
+          // replacing it with a spinner collapsed the scroll extent and
+          // threw the customer back to the top (#1554).
+          if (prodSnap.connectionState == ConnectionState.waiting &&
+              !prodSnap.hasData) {
             return const Center(
               child: Padding(
                 padding: EdgeInsets.all(32),

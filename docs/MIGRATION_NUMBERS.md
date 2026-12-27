@@ -659,8 +659,8 @@ derivable from the tree, and this section is the record that it was asked for.**
 1422 is no longer a claim: it landed with #2118 at `2dfef7f90`, and the row above is kept here as its record
 rather than as an allocation. 1423 is no longer a claim either: it landed with #2239 at `c869451e`, and its row
 has moved to section 1. 1433 is no longer a claim either: it landed with #2265, and its row has moved to section 1.
-The next free number is 1434, and nothing on the tree or on any ref carries it - the tree's highest number is 1433, so
-1434 is the first number above it. That is the rule this section exists to enforce: a
+The next free number is 1435, and nothing on the tree or on any ref carries it - the tree's highest number is 1434,
+which this cut spent, so 1435 is the first number above it. That is the rule this section exists to enforce: a
 number is spent by the ref that carries the file, not by the paragraph that allocates it.
 
 **1408 graduated at 2026-12-19 22:12** - the money chain lane pushed

@@ -537,6 +537,7 @@
   "inStock": "В запасе",
   "writeReview": "Написать рецензию",
   "ratingBreakdown": "Разбивка рейтинга",
+  "ratingBreakdownIncludesProducts": "Включает оценки ресторана и товаров ({count})",
   "basedOnReviews": "На основе отзывов {count}",
   "noReviewsYet": "Пока нет отзывов",
   "noComment": "Нет комментариев",

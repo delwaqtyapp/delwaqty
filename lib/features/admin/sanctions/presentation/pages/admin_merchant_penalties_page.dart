@@ -248,7 +248,10 @@ List<(String, String)> _evidenceRows(
   String currency,
 ) {
   String money(Object? v) => v is num
-      ? l10n.amountWithCurrency(formatMoney(v, currency: currency), currency)
+      ? l10n.amountWithCurrency(
+          groupThousands(formatMoney(v, currency: currency)),
+          currency,
+        )
       : '$v';
   String time(Object? v) {
     final parsed = v is String ? DateTime.tryParse(v)?.toLocal() : null;
@@ -462,21 +465,25 @@ class _AdminPenaltyCardState extends ConsumerState<_AdminPenaltyCard> {
             _row(
               l10n.adminMpTotalAmount,
               l10n.amountWithCurrency(
-                formatMoney(p.amount, currency: p.currency),
+                groupThousands(formatMoney(p.amount, currency: p.currency)),
                 p.currency,
               ),
             ),
             _row(
               l10n.adminMpCaptainShare,
               l10n.amountWithCurrency(
-                formatMoney(p.captainShare, currency: p.currency),
+                groupThousands(
+                  formatMoney(p.captainShare, currency: p.currency),
+                ),
                 p.currency,
               ),
             ),
             _row(
               l10n.adminMpPlatformShare,
               l10n.amountWithCurrency(
-                formatMoney(p.platformShare, currency: p.currency),
+                groupThousands(
+                  formatMoney(p.platformShare, currency: p.currency),
+                ),
                 p.currency,
               ),
             ),

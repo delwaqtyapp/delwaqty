@@ -166,24 +166,41 @@ void main() {
     });
 
     test('profile refusal cannot populate an empty-looking profile', () {
+      // The shape get_admin_profile returns, and nothing else: its one live
+      // definition in 000_baseline.sql builds email, role, is_owner,
+      // region_name and total_earnings. The fixture here used to carry id,
+      // is_active, full_name and region_id, which no RPC in this repository
+      // returns - a fixture written from the parser's expectation, so it
+      // agreed with the parser and not with the server.
       final profile = parseAdminProfileResponse({
-        'id': 'member-id',
         'email': 'admin@example.test',
         'role': 'admin',
         'is_owner': false,
-        'is_active': true,
-        'total_earnings': 0,
-        'full_name': null,
-        'region_id': null,
         'region_name': null,
+        'total_earnings': 0,
       });
       expect(profile['total_earnings'], 0);
+
       expect(
         () => parseAdminProfileResponse({
           'code': '42501',
           'message': 'Not authorized',
         }),
         throwsA(isA<FormatException>()),
+      );
+
+      // A field the server does send, missing, is still a refusal: the point of
+      // the parser is to refuse malformed answers, not to accept anything that
+      // is not a refusal object.
+      expect(
+        () => parseAdminProfileResponse({
+          'email': 'admin@example.test',
+          'role': 'admin',
+          'is_owner': false,
+        }),
+        throwsA(isA<FormatException>()),
+        reason:
+            'total_earnings is in the response; without it the read is wrong',
       );
     });
   });

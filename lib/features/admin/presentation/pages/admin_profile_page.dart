@@ -11,12 +11,22 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 Map<String, dynamic> parseAdminProfileResponse(Object? response) {
   const operation = 'get_admin_profile';
   final profile = parseAdminRpcObject(response, operation: operation);
-  if (profile['id'] is! String ||
-      profile['email'] is! String ||
+  // The fields the function actually returns, from its one live definition
+  // (000_baseline.sql, get_admin_profile): email, role, is_owner, region_name
+  // and total_earnings. Nothing redefines or patches it since.
+  //
+  // This used to require `id` and `is_active` as well, and the server sends
+  // neither, so every successful call threw "incomplete profile" and the page
+  // sat in its error branch on every visit - a page that rendered before this
+  // patch. The page reads none of the fields that were removed here; a parser
+  // demanding a field nobody consumes is a field that was assumed rather than
+  // read from the contract. region_name is in the response and may be null,
+  // which is data, not a malformed answer.
+  if (profile['email'] is! String ||
       profile['role'] is! String ||
       profile['is_owner'] is! bool ||
-      profile['is_active'] is! bool ||
-      profile['total_earnings'] is! num) {
+      profile['total_earnings'] is! num ||
+      (profile['region_name'] != null && profile['region_name'] is! String)) {
     throw const FormatException(
       'get_admin_profile returned an incomplete profile.',
     );

@@ -14,9 +14,17 @@ name: Branch hygiene
 # that landed and work that was thrown away, so a branch that disappears from the list is reported too:
 # a pull request exists for its head now, or the branch is gone.
 #
+# THIS JOB FAILS LOUDLY ON ANY API ERROR AND NEVER REPORTS A STATE IT DID NOT WRITE. Every request
+# checks its status code, prints the response body when it is not 2xx, and stops the run, and the write
+# is read back before the run is called good. A nightly job that cannot tell "I wrote the list" from
+# "I wrote nothing" will look fine for months while it lies.
+#
 # State lives in one issue's body rather than in an artifact, because artifacts expire and a cache can be
-# evicted, and a report whose memory resets re-reports the same ninety-six branches every morning. If the
-# issue is missing this says so and treats every branch as new rather than pretending the list is short.
+# evicted, and a report whose memory resets re-reports the same ninety-six branches every morning. The
+# issue is found by its exact title, so nothing outside this job can disable it by not existing: the
+# branch-hygiene label is applied when it is there and created best-effort when it is not, and a run
+# without the label still finds its state. If no state issue exists at all this says so and treats every
+# branch as new rather than pretending the list is short.
 
 on:
   schedule:
@@ -48,13 +56,40 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          # No apostrophes below: this block is expanded by bash and one stray quote ends it early.
-          api="https://api.github.com/repos/$REPO"
+          # No apostrophes in the comments below.
+          api_root="https://api.github.com"
           hdr=(-H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json")
 
+          # One request, one status check. Anything that is not 2xx prints the response body and stops
+          # the run, so no later step can act on a state that was never written.
+          api() {
+            local method="$1" path="$2" data="${3:-}" out code body
+            if [ -n "$data" ]; then
+              out=$(curl -sS -X "$method" "${hdr[@]}" -H "Content-Type: application/json" -d "$data" \
+                -w '\n%{http_code}' "$api_root/repos/$REPO$path") || {
+                echo "::error::curl failed for $method $path" >&2; exit 1; }
+            else
+              out=$(curl -sS -X "$method" "${hdr[@]}" \
+                -w '\n%{http_code}' "$api_root/repos/$REPO$path") || {
+                echo "::error::curl failed for $method $path" >&2; exit 1; }
+            fi
+            code="${out##*$'\n'}"
+            body="${out%$'\n'*}"
+            case "$code" in
+              2??) printf '%s\n' "$body" ;;
+              *)
+                echo "::error::$method $path returned HTTP $code" >&2
+                printf '%s\n' "$body" >&2
+                exit 1
+                ;;
+            esac
+          }
+
           # Every branch tip, without downloading blobs. Commits only, so this stays cheap at 2,000+ branches.
-          git fetch --no-tags --filter=blob:none origin '+refs/heads/*:refs/remotes/origin/*' >/dev/null 2>&1
-          git ls-remote origin 'refs/pull/*/head' | awk '{print $1}' | sort -u > /tmp/pr_heads.txt
+          git fetch --no-tags --filter=blob:none origin '+refs/heads/*:refs/remotes/origin/*' \
+            || { echo "::error::git fetch of origin heads failed" >&2; exit 1; }
+          git ls-remote origin 'refs/pull/*/head' | awk '{print $1}' | sort -u > /tmp/pr_heads.txt \
+            || { echo "::error::git ls-remote of pull request heads failed" >&2; exit 1; }
 
           now=$(date -u +%s)
           : > /tmp/current.txt
@@ -75,14 +110,27 @@ jobs:
           sort -o /tmp/current.txt /tmp/current.txt
           echo "candidates: $(wc -l < /tmp/current.txt)"
 
+          # The state issue, by exact title. Titles are unique enough here and a title cannot fail to
+          # exist the way a label can; pages of 100 newest-first are walked until it turns up.
+          state_title="Branch hygiene: the list the nightly report compares against"
+          issue=""
+          page=1
+          while [ "$page" -le 10 ]; do
+            listing=$(api GET "/issues?state=all&per_page=100&page=$page")
+            issue=$(printf '%s' "$listing" | jq -r --arg t "$state_title" \
+              '[.[] | select(.title == $t and (has("pull_request") | not))] | .[0].number // empty')
+            if [ -n "$issue" ]; then break; fi
+            count=$(printf '%s' "$listing" | jq 'length')
+            if [ "$count" -lt 100 ]; then break; fi
+            page=$((page + 1))
+          done
+
           # The previous list, from the state issue body. Absent means every branch is new, and that is said
           # out loud rather than reported as a quiet zero.
-          issue=$(curl -sS "${hdr[@]}" "$api/issues?state=all&labels=branch-hygiene&per_page=5" \
-            | jq -r '[.[] | select(.title == "Branch hygiene: the list the nightly report compares against")][0].number // empty')
           previous=/tmp/previous.txt
           : > "$previous"
           if [ -n "$issue" ]; then
-            curl -sS "${hdr[@]}" "$api/issues/$issue" | jq -r '.body // ""' \
+            api GET "/issues/$issue" | jq -r '.body // ""' \
               | sed -n '/^```$/,$p' | grep -v '^```' | cut -f1,2 > "$previous" || true
             sort -o "$previous" "$previous"
           else
@@ -137,13 +185,46 @@ jobs:
             echo '```'
           } >> /tmp/report.md
 
+          # The label is for humans reading the issue list, not for finding the issue. A run without it
+          # still works, so a failure here is a warning and not a reason to lose the report.
+          label="branch-hygiene"
+          label_code=$(curl -sS -o /dev/null -w '%{http_code}' "${hdr[@]}" \
+            "$api_root/repos/$REPO/labels/$label" || true)
+          if [ "$label_code" = "404" ]; then
+            created=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${hdr[@]}" \
+              -H "Content-Type: application/json" \
+              -d '{"name":"branch-hygiene","color":"fbca04","description":"Nightly branch hygiene report state"}' \
+              "$api_root/repos/$REPO/labels" || true)
+            case "$created" in
+              2??) echo "created label $label" ;;
+              *)
+                echo "::warning::could not create label $label (HTTP $created), continuing without it"
+                label=""
+                ;;
+            esac
+          elif [ "${label_code:0:1}" != "2" ]; then
+            echo "::warning::label lookup for $label returned HTTP $label_code, continuing without it"
+            label=""
+          fi
+
+          # Write, then read the response back: the run is only good if the state it reports carries the
+          # report it just built.
           if [ -n "$issue" ]; then
-            curl -sS -X PATCH "${hdr[@]}" -H 'Content-Type: application/json' \
-              -d "$(jq -Rs '{body: .}' < /tmp/report.md)" "$api/issues/$issue" > /dev/null
+            resp=$(api PATCH "/issues/$issue" "$(jq -Rs '{body: .}' < /tmp/report.md)")
+            printf '%s' "$resp" | jq -e '.body != null and (.body | contains("Branch hygiene, "))' > /dev/null \
+              || { echo "::error::state issue $issue was patched but the response does not carry the report" >&2; exit 1; }
             echo "state issue $issue updated"
           else
-            curl -sS -X POST "${hdr[@]}" -H 'Content-Type: application/json' \
-              -d "$(jq -Rs --arg t 'Branch hygiene: the list the nightly report compares against' '{title: $t, labels: ["branch-hygiene"], body: .}' < /tmp/report.md)" \
-              "$api/issues" > /dev/null
-            echo "state issue created"
+            payload=$(jq -Rs --arg t "$state_title" --arg l "$label" \
+              'if $l == "" then {title: $t, body: .} else {title: $t, labels: [$l], body: .} end' \
+              < /tmp/report.md)
+            resp=$(api POST "/issues" "$payload")
+            issue=$(printf '%s' "$resp" | jq -r '.number // empty')
+            if [ -z "$issue" ]; then
+              echo "::error::the state issue POST returned no number" >&2
+              exit 1
+            fi
+            printf '%s' "$resp" | jq -e '.body != null and (.body | contains("Branch hygiene, "))' > /dev/null \
+              || { echo "::error::state issue $issue was created but the response does not carry the report" >&2; exit 1; }
+            echo "state issue $issue created"
           fi

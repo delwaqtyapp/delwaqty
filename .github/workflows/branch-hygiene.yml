@@ -1,0 +1,149 @@
+name: Branch hygiene
+
+# A branch carrying a finished change that nobody opened a pull request for is a place work goes to be
+# forgotten. Measured on 2026-12-28 at master 5a622dec: 96 branches carried commits that were not on
+# master and had never had a pull request, 65 of them touching money paths, and 75 of those were already
+# there on 11 December. None of that backlog had closed in seventeen days. The population does not drain
+# on its own, so this reports the arrivals rather than the stock: a list of 96 every morning is noise,
+# and the two or three that appeared since yesterday is a decision.
+#
+# IT REPORTS AND IT NEVER OPENS ANYTHING. Opening a pull request for someone else's branch would put
+# their work up for review without them, and a report that acts is a report nobody trusts.
+#
+# AND IT NAMES WHAT LEFT, with the reason. A count that falls on its own cannot be told apart from work
+# that landed and work that was thrown away, so a branch that disappears from the list is reported too:
+# a pull request exists for its head now, or the branch is gone.
+#
+# State lives in one issue's body rather than in an artifact, because artifacts expire and a cache can be
+# evicted, and a report whose memory resets re-reports the same ninety-six branches every morning. If the
+# issue is missing this says so and treats every branch as new rather than pretending the list is short.
+
+on:
+  schedule:
+    - cron: '40 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: branch-hygiene
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Branches carrying work with no pull request
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout master with its history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: List the arrivals since the last run
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # No apostrophes below: this block is expanded by bash and one stray quote ends it early.
+          api="https://api.github.com/repos/$REPO"
+          hdr=(-H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json")
+
+          # Every branch tip, without downloading blobs. Commits only, so this stays cheap at 2,000+ branches.
+          git fetch --no-tags --filter=blob:none origin '+refs/heads/*:refs/remotes/origin/*' >/dev/null 2>&1
+          git ls-remote origin 'refs/pull/*/head' | awk '{print $1}' | sort -u > /tmp/pr_heads.txt
+
+          now=$(date -u +%s)
+          : > /tmp/current.txt
+          for ref in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin); do
+            case "$ref" in */HEAD) continue ;; esac
+            name=${ref#origin/}
+            case "$name" in MUTANT*|PROBE*|THROWAWAY*|mutant*|probe*|throwaway*) continue ;; esac
+            sha=$(git rev-parse "$ref")
+            if git merge-base --is-ancestor "$sha" origin/master 2>/dev/null; then continue; fi
+            if grep -qxF "$sha" /tmp/pr_heads.txt; then continue; fi
+            ct=$(git log -1 --format=%ct "$sha" 2>/dev/null || echo "$now")
+            subj=$(git log -1 --format=%s "$sha" 2>/dev/null || echo "")
+            case "$subj" in Merge*) continue ;; esac
+            age=$(( (now - ct) / 3600 ))
+            if [ "$age" -lt 24 ]; then continue; fi
+            printf '%s\t%s\t%s\t%s\n' "$name" "$sha" "$age" "$subj" >> /tmp/current.txt
+          done
+          sort -o /tmp/current.txt /tmp/current.txt
+          echo "candidates: $(wc -l < /tmp/current.txt)"
+
+          # The previous list, from the state issue body. Absent means every branch is new, and that is said
+          # out loud rather than reported as a quiet zero.
+          issue=$(curl -sS "${hdr[@]}" "$api/issues?state=all&labels=branch-hygiene&per_page=5" \
+            | jq -r '[.[] | select(.title == "Branch hygiene: the list the nightly report compares against")][0].number // empty')
+          previous=/tmp/previous.txt
+          : > "$previous"
+          if [ -n "$issue" ]; then
+            curl -sS "${hdr[@]}" "$api/issues/$issue" | jq -r '.body // ""' \
+              | sed -n '/^```$/,$p' | grep -v '^```' | cut -f1,2 > "$previous" || true
+            sort -o "$previous" "$previous"
+          else
+            echo "no state issue yet, so every candidate is reported as new"
+          fi
+
+          cut -f1,2 /tmp/current.txt | sort > /tmp/current_keys.txt
+          comm -23 /tmp/current_keys.txt "$previous" > /tmp/arrived.txt
+          comm -13 /tmp/current_keys.txt "$previous" > /tmp/gone.txt
+
+          {
+            echo "## Branch hygiene, $(date -u +%Y-%m-%dT%H:%MZ)"
+            echo
+            echo "Branches whose tip is not on master, has no pull request head, and is more than 24 hours old."
+            echo
+            echo "Candidates now: $(wc -l < /tmp/current.txt). Arrived since the last run: $(wc -l < /tmp/arrived.txt). Left the list: $(wc -l < /tmp/gone.txt)."
+            echo
+            if [ -s /tmp/arrived.txt ]; then
+              echo "### Arrived"
+              echo
+              while IFS=$'\t' read -r name sha; do
+                line=$(awk -F'\t' -v n="$name" '$1==n {print $3"\t"$4}' /tmp/current.txt)
+                echo "- \`$name\` at \`$sha\`, ${line%%$'\t'*} hours old: ${line#*$'\t'}"
+              done < /tmp/arrived.txt
+              echo
+            else
+              echo "### Arrived"
+              echo
+              echo "None."
+              echo
+            fi
+            if [ -s /tmp/gone.txt ]; then
+              echo "### Left the list, and why"
+              echo
+              while IFS=$'\t' read -r name sha; do
+                if grep -qxF "$sha" /tmp/pr_heads.txt; then
+                  echo "- \`$name\` at \`$sha\`: a pull request exists for this head now"
+                else
+                  echo "- \`$name\` at \`$sha\`: the branch is gone from origin, so the work was either landed by another route or deleted"
+                fi
+              done < /tmp/gone.txt
+              echo
+            fi
+            echo "A branch is where a change is built, not where it is kept. Open a pull request for finished work, or say in the ticket why it is staying."
+          } > /tmp/report.md
+
+          cat /tmp/report.md
+          {
+            echo
+            echo '```'
+            cat /tmp/current_keys.txt
+            echo '```'
+          } >> /tmp/report.md
+
+          if [ -n "$issue" ]; then
+            curl -sS -X PATCH "${hdr[@]}" -H 'Content-Type: application/json' \
+              -d "$(jq -Rs '{body: .}' < /tmp/report.md)" "$api/issues/$issue" > /dev/null
+            echo "state issue $issue updated"
+          else
+            curl -sS -X POST "${hdr[@]}" -H 'Content-Type: application/json' \
+              -d "$(jq -Rs --arg t 'Branch hygiene: the list the nightly report compares against' '{title: $t, labels: ["branch-hygiene"], body: .}' < /tmp/report.md)" \
+              "$api/issues" > /dev/null
+            echo "state issue created"
+          fi

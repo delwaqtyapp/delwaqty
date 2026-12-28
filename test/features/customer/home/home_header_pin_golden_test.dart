@@ -118,9 +118,10 @@ void main() {
         );
         await _settle(tester, dark: dark);
         expect(tester.takeException(), isNull);
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byType(HomeTopArea),
-          matchesGoldenFile('goldens/home_header_pin_$variant.png'),
+          'goldens/home_header_pin_$variant.png',
         );
       });
     }
@@ -140,9 +141,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pump(const Duration(milliseconds: 350));
       expect(tester.takeException(), isNull);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byType(HomeTopArea),
-        matchesGoldenFile('goldens/home_header_pin_bubble_$variant.png'),
+        'goldens/home_header_pin_bubble_$variant.png',
       );
     });
   }
@@ -154,9 +156,10 @@ void main() {
     );
     await _settle(tester, dark: false);
     expect(tester.takeException(), isNull);
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(HomeTopArea),
-      matchesGoldenFile('goldens/home_header_pin_320_ar_light.png'),
+      'goldens/home_header_pin_320_ar_light.png',
     );
   });
 }

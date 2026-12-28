@@ -118,9 +118,10 @@ void main() {
       await tester.pumpWidget(_showcase(locale: locale));
       await tester.pump(const Duration(milliseconds: 100));
       expect(tester.takeException(), isNull);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byType(GlassCard),
-        matchesGoldenFile('goldens/unified_design_$locale.png'),
+        'goldens/unified_design_$locale.png',
       );
     });
   }

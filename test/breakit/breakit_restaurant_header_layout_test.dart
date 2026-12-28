@@ -127,9 +127,10 @@ void main() {
         }
 
         if (scenario.golden case final golden?) {
-          await expectLater(
+          await expectGoldenMatches(
+            tester,
             find.byKey(const ValueKey('restaurant-page-capture')),
-            matchesGoldenFile(golden),
+            golden,
           );
         }
 
@@ -335,9 +336,10 @@ void main() {
     expect(galleryTextPainter.computeLineMetrics(), hasLength(1));
     galleryTextPainter.dispose();
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('restaurant-page-capture')),
-      matchesGoldenFile('goldens/restaurant_header_320_1_2x_ar.png'),
+      'goldens/restaurant_header_320_1_2x_ar.png',
     );
   });
 
@@ -563,9 +565,10 @@ void main() {
       reason: 'all five actions should have their own position in one row',
     );
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('restaurant-page-capture')),
-      matchesGoldenFile('goldens/restaurant_header_360_1x_ar.png'),
+      'goldens/restaurant_header_360_1x_ar.png',
     );
   });
 
@@ -645,9 +648,10 @@ void main() {
     expect(branchTitlePainter.computeLineMetrics(), hasLength(1));
     branchTitlePainter.dispose();
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('restaurant-page-capture')),
-      matchesGoldenFile('goldens/restaurant_header_360_3x_ar.png'),
+      'goldens/restaurant_header_360_3x_ar.png',
     );
   });
 }

@@ -70,9 +70,10 @@ void main() {
     await tester.pumpWidget(_wrap(dark: true, locale: const Locale('ar')));
     // The wave animates forever; capture the deterministic first frame.
     await tester.pump();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(VoiceRecordingBar),
-      matchesGoldenFile('goldens/voice_recording_bar_ar_dark.png'),
+      'goldens/voice_recording_bar_ar_dark.png',
     );
   });
 
@@ -84,9 +85,10 @@ void main() {
       _wrap(dark: true, locale: const Locale('ar'), scale: 2.0),
     );
     await tester.pump();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(VoiceRecordingBar),
-      matchesGoldenFile('goldens/voice_recording_bar_ar_dark_scale2.png'),
+      'goldens/voice_recording_bar_ar_dark_scale2.png',
     );
   });
 
@@ -96,9 +98,10 @@ void main() {
       _wrap(dark: true, locale: const Locale('ar'), willCancel: true),
     );
     await tester.pump();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(VoiceRecordingBar),
-      matchesGoldenFile('goldens/voice_recording_bar_ar_dark_cancel.png'),
+      'goldens/voice_recording_bar_ar_dark_cancel.png',
     );
   });
 
@@ -106,9 +109,10 @@ void main() {
     setGoldenViewport(tester, size: const Size(320, 160));
     await tester.pumpWidget(_wrap(dark: false, locale: const Locale('en')));
     await tester.pump();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(VoiceRecordingBar),
-      matchesGoldenFile('goldens/voice_recording_bar_en_light.png'),
+      'goldens/voice_recording_bar_en_light.png',
     );
   });
 }

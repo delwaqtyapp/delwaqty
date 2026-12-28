@@ -147,11 +147,10 @@ void main() {
         ),
         findsOneWidget,
       );
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile(
-          'goldens/member_drawer_permissions_merchants_open_${entry.key}.png',
-        ),
+        'goldens/member_drawer_permissions_merchants_open_${entry.key}.png',
       );
       expect(tester.takeException(), isNull);
     });
@@ -164,11 +163,10 @@ void main() {
         locale: entry.value.locale,
         dark: entry.value.dark,
       );
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile(
-          'goldens/member_drawer_permissions_non_admin_${entry.key}.png',
-        ),
+        'goldens/member_drawer_permissions_non_admin_${entry.key}.png',
       );
       expect(tester.takeException(), isNull);
     });

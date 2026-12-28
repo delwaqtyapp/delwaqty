@@ -99,9 +99,10 @@ Future<void> expectCustomerErrorGolden(WidgetTester tester, String name) async {
     tester,
     loadedFamilies: const {'Cairo', 'MaterialIcons'},
   );
-  await expectLater(
+  await expectGoldenMatches(
+    tester,
     find.byKey(const ValueKey('capture')),
-    matchesGoldenFile(name),
+    name,
   );
   await drainSystemFontsChange(tester);
 }

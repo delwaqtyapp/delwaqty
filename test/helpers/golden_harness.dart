@@ -95,3 +95,54 @@ void expectEveryGlyphHasALoadedFont(
         'render as boxes and the golden would pin a broken frame: $unbacked',
   );
 }
+
+/// Fails when any rendered [EditableText] has no explicit font family.
+///
+/// A non-null family is the contract here; this guard deliberately does not
+/// decide which named families the caller registered. RichText glyph coverage
+/// remains the separate job of [expectEveryGlyphHasALoadedFont].
+void expectEditableTextHasFontFamily(
+  WidgetTester tester, {
+  bool requireEditableText = false,
+}) {
+  final editableTexts = find
+      .byType(EditableText)
+      .evaluate()
+      .map((element) => element.widget as EditableText)
+      .toList();
+  if (requireEditableText) {
+    expect(
+      editableTexts,
+      isNotEmpty,
+      reason: 'this check must run on a screen with an editable text field',
+    );
+  }
+
+  final missing = <String>[
+    for (var index = 0; index < editableTexts.length; index++)
+      if (editableTexts[index].style.fontFamily == null) 'EditableText #$index',
+  ];
+  expect(
+    missing,
+    isEmpty,
+    reason: 'EditableText styles without a font family: $missing',
+  );
+}
+
+/// Checks editable-field families before pinning a golden image.
+Future<void> expectGoldenMatches(
+  WidgetTester tester,
+  Finder finder,
+  String goldenPath, {
+  Set<String>? loadedFamilies,
+  bool requireEditableText = false,
+}) async {
+  if (loadedFamilies != null) {
+    expectEveryGlyphHasALoadedFont(tester, loadedFamilies: loadedFamilies);
+  }
+  expectEditableTextHasFontFamily(
+    tester,
+    requireEditableText: requireEditableText,
+  );
+  await expectLater(finder, matchesGoldenFile(goldenPath));
+}

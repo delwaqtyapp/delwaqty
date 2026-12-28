@@ -100,9 +100,10 @@ void main() {
     expect(submitted, 1);
     await tester.pumpAndSettle();
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/driver_rating_ar.png'),
+      'goldens/driver_rating_ar.png',
     );
     expect(tester.takeException(), isNull);
   });

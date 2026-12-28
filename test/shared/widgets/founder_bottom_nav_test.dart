@@ -1174,9 +1174,10 @@ void main() {
             ),
           );
           await tester.pump();
-          await expectLater(
+          await expectGoldenMatches(
+            tester,
             find.byKey(const ValueKey('capture')),
-            matchesGoldenFile('goldens/founder_bottom_nav_$variant.png'),
+            'goldens/founder_bottom_nav_$variant.png',
           );
           await drainSystemFontsChange(tester);
         });
@@ -1195,9 +1196,10 @@ void main() {
         ),
       );
       await tester.pump();
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/founder_bottom_nav_ar_light_noalert.png'),
+        'goldens/founder_bottom_nav_ar_light_noalert.png',
       );
       await drainSystemFontsChange(tester);
     });
@@ -1218,9 +1220,10 @@ void main() {
         ),
       );
       await tester.pump();
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/founder_bottom_nav_ar_light_scroll.png'),
+        'goldens/founder_bottom_nav_ar_light_scroll.png',
       );
       await drainSystemFontsChange(tester);
     });

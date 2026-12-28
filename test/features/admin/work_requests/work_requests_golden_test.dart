@@ -196,9 +196,10 @@ void main() {
           _wrap(const AdminWorkRequestsPage(), locale, dark: dark),
         );
         await tester.pumpAndSettle();
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byType(AdminWorkRequestsPage),
-          matchesGoldenFile('goldens/work_requests_page_${tag}_$mode.png'),
+          'goldens/work_requests_page_${tag}_$mode.png',
         );
       });
 
@@ -206,9 +207,10 @@ void main() {
         setGoldenViewport(tester, size: const Size(320, 1400));
         await tester.pumpWidget(_wrap(_sheet(), locale, dark: dark));
         await tester.pumpAndSettle();
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byType(WorkRequestDetailSheet),
-          matchesGoldenFile('goldens/work_request_detail_${tag}_$mode.png'),
+          'goldens/work_request_detail_${tag}_$mode.png',
         );
       });
 
@@ -224,9 +226,10 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byType(UrgentInboxSection),
-          matchesGoldenFile('goldens/work_requests_urgent_${tag}_$mode.png'),
+          'goldens/work_requests_urgent_${tag}_$mode.png',
         );
       });
 
@@ -250,11 +253,10 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byType(MemberQuickActionTile),
-          matchesGoldenFile(
-            'goldens/work_requests_members_tile_${tag}_$mode.png',
-          ),
+          'goldens/work_requests_members_tile_${tag}_$mode.png',
         );
       });
     }
@@ -272,9 +274,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, l10n.reject));
       await tester.pumpAndSettle();
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byType(AlertDialog),
-        matchesGoldenFile('goldens/work_request_reject_dialog_$tag.png'),
+        'goldens/work_request_reject_dialog_$tag.png',
       );
     });
   }

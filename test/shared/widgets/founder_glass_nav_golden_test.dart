@@ -151,9 +151,10 @@ void main() {
           ),
         );
         expect(layers, findsNWidgets(3), reason: 'selected glyph layers');
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byKey(const ValueKey('capture')),
-          matchesGoldenFile('goldens/founder_glass_nav_390_$name.png'),
+          'goldens/founder_glass_nav_390_$name.png',
         );
       });
     }

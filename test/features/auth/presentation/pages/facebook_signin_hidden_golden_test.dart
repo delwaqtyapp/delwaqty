@@ -110,9 +110,10 @@ void main() {
         dark: e.value.dark,
       );
       expect(find.byIcon(Icons.facebook_rounded), findsNothing);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/login_no_facebook_${e.key}.png'),
+        'goldens/login_no_facebook_${e.key}.png',
       );
     });
     testWidgets('welcome page hides Facebook ${e.key}', (tester) async {
@@ -125,9 +126,10 @@ void main() {
       final l10n = lookupAppLocalizations(e.value.locale);
       expect(find.byIcon(Icons.facebook_rounded), findsNothing);
       expect(find.text(l10n.welcomeGuestButton), findsNothing);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/welcome_no_facebook_${e.key}.png'),
+        'goldens/welcome_no_facebook_${e.key}.png',
       );
     });
   }

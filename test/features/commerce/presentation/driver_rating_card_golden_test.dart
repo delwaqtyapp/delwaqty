@@ -84,9 +84,10 @@ void main() {
     expect(find.byIcon(Icons.star_rounded), findsNWidgets(4));
     expect(find.byKey(const ValueKey('driverRatingCard')), findsOneWidget);
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/driver_rating_card_ar.png'),
+      'goldens/driver_rating_card_ar.png',
     );
     expect(tester.takeException(), isNull);
   });

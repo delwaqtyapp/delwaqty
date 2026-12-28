@@ -109,9 +109,10 @@ void main() {
         tester,
         loadedFamilies: const {'Cairo', 'NotoSansCyrillic', 'MaterialIcons'},
       );
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/store_page_390_$name.png'),
+        'goldens/store_page_390_$name.png',
       );
     });
   }

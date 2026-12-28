@@ -251,11 +251,10 @@ void main() {
           expect(textRect.right - origin.dx, lessThanOrEqualTo(320));
         }
 
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byKey(const ValueKey('capture')),
-          matchesGoldenFile(
-            'goldens/member_permission_chip_${e.key}_x${scale.toInt()}.png',
-          ),
+          'goldens/member_permission_chip_${e.key}_x${scale.toInt()}.png',
         );
       });
     }

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/golden_harness.dart';
+
 void main() {
   setUpAll(() async {
     await (FontLoader(
@@ -53,9 +55,10 @@ void main() {
         final l10n = lookupAppLocalizations(locale);
         expect(find.text(l10n.driverNotOperational), findsOneWidget);
         if (locale.languageCode == 'ar') {
-          await expectLater(
+          await expectGoldenMatches(
+            tester,
             find.byKey(const ValueKey('capture')),
-            matchesGoldenFile('goldens/driver_not_operational_ar.png'),
+            'goldens/driver_not_operational_ar.png',
           );
         }
         expect(tester.takeException(), isNull);

@@ -108,9 +108,10 @@ void main() {
     );
     expect(directionality.textDirection, TextDirection.rtl);
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/merchant_pos_ar.png'),
+      'goldens/merchant_pos_ar.png',
     );
   });
 
@@ -143,9 +144,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('45.00'), findsWidgets);
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/merchant_pos_cart_ar.png'),
+      'goldens/merchant_pos_cart_ar.png',
     );
   });
 
@@ -159,9 +161,10 @@ void main() {
     expect(find.text('الباركود'), findsWidgets);
     expect(find.byIcon(Icons.qr_code_scanner_rounded), findsOneWidget);
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/merchant_product_form_ar.png'),
+      'goldens/merchant_product_form_ar.png',
     );
   });
 
@@ -197,9 +200,10 @@ void main() {
     expect(find.text('فتح الإعدادات'), findsOneWidget);
     expect(find.text('إدخال الباركود يدويًا'), findsWidgets);
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/barcode_scanner_permission_ar.png'),
+      'goldens/barcode_scanner_permission_ar.png',
     );
   });
 
@@ -484,9 +488,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('تحصيل'), findsOneWidget);
 
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/merchant_pos_keyboard_cart_ar.png'),
+        'goldens/merchant_pos_keyboard_cart_ar.png',
       );
     },
   );
@@ -506,9 +511,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('إنشاء'), findsOneWidget);
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/merchant_product_form_bottom_ar.png'),
+      'goldens/merchant_product_form_bottom_ar.png',
     );
   });
 }

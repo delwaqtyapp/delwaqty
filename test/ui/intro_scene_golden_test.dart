@@ -86,9 +86,10 @@ void main() {
     expect(rule.top, closeTo(780 * 0.625, 0.5));
     expect(rule.top - taglineRect.bottom, greaterThanOrEqualTo(11));
     expect(tester.takeException(), isNull);
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(DelwaIntroScene),
-      matchesGoldenFile('goldens/splash_settled_360x780.png'),
+      'goldens/splash_settled_360x780.png',
     );
   });
 
@@ -122,9 +123,10 @@ void main() {
     expect(skyline.top, greaterThan(568 * 0.625));
     expect(rule.bottom, lessThan(skyline.top));
     expect(tester.takeException(), isNull);
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(DelwaIntroScene),
-      matchesGoldenFile('goldens/splash_settled_320x568_text2.png'),
+      'goldens/splash_settled_320x568_text2.png',
     );
   });
 

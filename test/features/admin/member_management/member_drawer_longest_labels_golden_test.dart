@@ -200,12 +200,10 @@ void main() {
         tester,
         loadedFamilies: const {'Cairo', 'MaterialIcons'},
       );
-
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile(
-          'goldens/member_drawer_longest_labels_${entry.key}.png',
-        ),
+        'goldens/member_drawer_longest_labels_${entry.key}.png',
       );
       expect(tester.takeException(), isNull);
     });

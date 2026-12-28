@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:riverpod/misc.dart' show Override;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/checkout_page.dart';
@@ -13,6 +12,8 @@ import 'package:delwaqty/features/customer/location/presentation/providers/locat
 import 'package:delwaqty/features/customer/location/presentation/widgets/smart_map_picker_sheet.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/adaptive_tile_wrap.dart';
+
+import '../../helpers/golden_harness.dart';
 
 Future<void> _loadCairo() async {
   // Load exactly the same Cairo weights every other golden test in this
@@ -146,9 +147,10 @@ void main() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(AdaptiveTileWrap),
-      matchesGoldenFile('goldens/tiles_320_scale10.png'),
+      'goldens/tiles_320_scale10.png',
     );
   });
 
@@ -174,9 +176,10 @@ void main() {
     final third = tester.getRect(find.byKey(const Key('tile-الطلبات')));
     final wrap = tester.getRect(find.byType(AdaptiveTileWrap));
     expect(third.width, greaterThan(wrap.width * 0.6));
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(AdaptiveTileWrap),
-      matchesGoldenFile('goldens/tiles_320_scale20.png'),
+      'goldens/tiles_320_scale20.png',
     );
   });
 
@@ -222,9 +225,11 @@ void main() {
     final strip = tester.getRect(find.byType(CircularProgressIndicator).first);
     expect(strip.top, greaterThanOrEqualTo(mapRect.bottom - 1));
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(SmartMapPickerSheet),
-      matchesGoldenFile('goldens/map_picker_acquiring_320_scale20.png'),
+      'goldens/map_picker_acquiring_320_scale20.png',
+      requireEditableText: true,
     );
 
     // Search field is reachable by scrolling the top region.
@@ -269,9 +274,10 @@ void main() {
     );
     expect(fab.overlaps(pinZone), isFalse);
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(SmartMapPickerSheet),
-      matchesGoldenFile('goldens/map_picker_resolved_320_scale20.png'),
+      'goldens/map_picker_resolved_320_scale20.png',
     );
 
     // Keyboard open: sheet shrinks into the space above the keyboard.
@@ -291,9 +297,10 @@ void main() {
     expect(kbError, isNull);
     final sheet = tester.getRect(find.byType(SmartMapPickerSheet));
     expect(sheet.bottom, lessThanOrEqualTo(568 - 240 + 1));
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(SmartMapPickerSheet),
-      matchesGoldenFile('goldens/map_picker_keyboard_320_scale20.png'),
+      'goldens/map_picker_keyboard_320_scale20.png',
     );
   });
 
@@ -336,9 +343,10 @@ void main() {
     );
     await tester.pump();
     expect(find.text('ميدان التحرير'), findsOneWidget);
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(SmartMapPickerSheet),
-      matchesGoldenFile('goldens/map_picker_hits_320_scale20.png'),
+      'goldens/map_picker_hits_320_scale20.png',
     );
   });
 
@@ -378,9 +386,10 @@ void main() {
     final chip = tester.getRect(find.byType(ChoiceChip).first);
     expect(chip.top, greaterThanOrEqualTo(strip.top - 1));
     expect(chip.bottom, lessThanOrEqualTo(strip.bottom + 1));
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(SavedAddressChipStrip),
-      matchesGoldenFile('goldens/checkout_chips_320_scale20.png'),
+      'goldens/checkout_chips_320_scale20.png',
     );
   });
 }

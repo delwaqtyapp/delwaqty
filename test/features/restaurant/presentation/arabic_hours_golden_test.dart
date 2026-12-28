@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../helpers/golden_harness.dart';
+
 void main() {
   setUpAll(() async {
     await (FontLoader('Cairo')
@@ -72,9 +74,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byType(ExpansionTile));
     await tester.pumpAndSettle();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/working_hours_card_ar.png'),
+      'goldens/working_hours_card_ar.png',
     );
   });
 
@@ -148,9 +151,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/provider_hours_editor_ar.png'),
+      'goldens/provider_hours_editor_ar.png',
     );
   });
 }

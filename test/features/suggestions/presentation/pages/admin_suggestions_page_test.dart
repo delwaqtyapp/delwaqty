@@ -12,6 +12,8 @@ import 'package:delwaqty/features/_shared/suggestions/presentation/pages/admin_s
 import 'package:delwaqty/features/_shared/suggestions/presentation/suggestions_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
+import '../../../../helpers/golden_harness.dart';
+
 class _MockSuggestionsRepository extends Mock
     implements SuggestionsRepository {}
 
@@ -446,9 +448,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byType(MaterialApp),
-        matchesGoldenFile('goldens/triage_sheet_error_320_ar16.png'),
+        'goldens/triage_sheet_error_320_ar16.png',
       );
     }
   });

@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/golden_harness.dart';
+
 // Money strings in this file follow the owner's rule of 17:21 and his choice
 // of per amount over uniform decimals at 17:25: a whole amount prints with no
 // decimal point, an amount with any fraction prints exactly two. The goldens
@@ -79,9 +81,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('cashCollectButton')));
     expect(taps, 1);
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/cash_collection_due_ar.png'),
+      'goldens/cash_collection_due_ar.png',
     );
     expect(tester.takeException(), isNull);
   });
@@ -129,9 +132,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('cashCollectionDone')));
     expect(done, 1);
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/cash_collected_done_ar.png'),
+      'goldens/cash_collected_done_ar.png',
     );
     expect(tester.takeException(), isNull);
   });
@@ -170,9 +174,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('cashCollectionRetry')));
     expect(retries, 1);
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/cash_collection_retry_ar.png'),
+      'goldens/cash_collection_retry_ar.png',
     );
     expect(tester.takeException(), isNull);
   });

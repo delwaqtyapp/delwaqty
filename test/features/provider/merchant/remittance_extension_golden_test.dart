@@ -93,9 +93,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/remittance_extension_shop_ar.png'),
+      'goldens/remittance_extension_shop_ar.png',
     );
   });
 
@@ -113,9 +114,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/remittance_extension_driver_ar.png'),
+      'goldens/remittance_extension_driver_ar.png',
     );
   });
 }

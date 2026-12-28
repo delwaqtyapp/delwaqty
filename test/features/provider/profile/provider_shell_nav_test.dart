@@ -16,6 +16,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../helpers/golden_harness.dart';
+
 // Money strings in this file follow the owner's rule of 17:21 and his choice
 // of per amount over uniform decimals at 17:25: a whole amount prints with no
 // decimal point, an amount with any fraction prints exactly two. The goldens
@@ -132,9 +134,10 @@ void main() {
       await tester.pumpWidget(app(e.key));
       await tester.pumpAndSettle();
       expect(find.byType(NavPillButton), findsNWidgets(e.value));
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/shell_${e.key}_ar.png'),
+        'goldens/shell_${e.key}_ar.png',
       );
     });
   }
@@ -163,9 +166,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byType(NavPillButton).at(c.$2));
       await tester.pumpAndSettle();
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/shell_${c.$1}_tab${c.$2}_ar.png'),
+        'goldens/shell_${c.$1}_tab${c.$2}_ar.png',
       );
     });
   }
@@ -278,9 +282,10 @@ void main() {
       expect(find.textContaining('200'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
       expect(find.byType(FloatingActionButton), findsNothing);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/services_plumbing_ar.png'),
+        'goldens/services_plumbing_ar.png',
       );
     });
 
@@ -301,9 +306,10 @@ void main() {
       tester.view.physicalSize = const Size(320, 640);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/services_plumbing_ar_320_large.png'),
+        'goldens/services_plumbing_ar_320_large.png',
       );
     });
 
@@ -313,9 +319,10 @@ void main() {
       ]);
       expect(find.text('دروسي وأسعارها'), findsOneWidget);
       expect(find.text('السعر لسه ما اتحددش من الإدارة'), findsOneWidget);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/services_teacher_ar.png'),
+        'goldens/services_teacher_ar.png',
       );
     });
 

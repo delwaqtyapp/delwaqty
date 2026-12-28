@@ -103,9 +103,10 @@ void main() {
       await tester.pump();
       final icon = tester.widget<Icon>(find.byIcon(Icons.receipt_long));
       expect(icon.color, AppColors.brandVioletForeground);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/app_empty_state_default_dark.png'),
+        'goldens/app_empty_state_default_dark.png',
       );
       expect(tester.takeException(), isNull);
     });

@@ -603,9 +603,10 @@ void main() {
       }
       expect(tester.takeException(), isNull);
 
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/home_body_ar_$variant.png'),
+        'goldens/home_body_ar_$variant.png',
       );
       await _teardown(tester);
     });
@@ -701,9 +702,10 @@ void main() {
         reason: 'the ring sits 1.25dp proud of the glyph on each side',
       );
       expect(tester.takeException(), isNull);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/home_nav_320_scale20_ar_$variant.png'),
+        'goldens/home_nav_320_scale20_ar_$variant.png',
       );
       await _teardown(tester);
     });
@@ -745,9 +747,10 @@ void main() {
       expect(find.byType(PremiumMerchantCard), findsWidgets);
       expect(tester.takeException(), isNull);
 
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/restaurants_discovery_ar_$variant.png'),
+        'goldens/restaurants_discovery_ar_$variant.png',
       );
       await _teardown(tester);
     });

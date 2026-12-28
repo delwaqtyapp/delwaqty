@@ -143,9 +143,10 @@ void main() {
       // The row itself, not just the code that builds it.
       expect(find.text(_categories.first), findsOneWidget);
       expect(find.text(_categories.last), findsOneWidget);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/restaurant_menu_chips_${e.key}.png'),
+        'goldens/restaurant_menu_chips_${e.key}.png',
       );
       // The selected state, reached by a real tap.
       await tester.tap(find.text(_categories.last));
@@ -153,11 +154,10 @@ void main() {
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 400));
       }
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile(
-          'goldens/restaurant_menu_chips_selected_${e.key}.png',
-        ),
+        'goldens/restaurant_menu_chips_selected_${e.key}.png',
       );
     });
   }

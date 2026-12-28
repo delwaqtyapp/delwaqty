@@ -11,7 +11,6 @@ import 'package:delwaqty/features/admin/presentation/pages/admin_work_requests_p
 import 'package:delwaqty/features/admin/presentation/providers/id_verification_providers.dart';
 import 'package:delwaqty/features/admin/presentation/providers/work_request_providers.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/id_verification_review.dart';
-import 'package:delwaqty/features/customer/id_verification/data/id_verification_repository.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 import '../../helpers/golden_harness.dart';
@@ -171,9 +170,11 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byType(AdminWorkRequestsPage),
-          matchesGoldenFile('goldens/id_verifications_tab_${tag}_$mode.png'),
+          'goldens/id_verifications_tab_${tag}_$mode.png',
+          loadedFamilies: const {'Cairo', 'MaterialIcons'},
         );
       });
 
@@ -192,9 +193,11 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byType(IdVerificationDetailSheet),
-          matchesGoldenFile('goldens/id_verification_review_${tag}_$mode.png'),
+          'goldens/id_verification_review_${tag}_$mode.png',
+          loadedFamilies: const {'Cairo', 'MaterialIcons'},
         );
       });
     }

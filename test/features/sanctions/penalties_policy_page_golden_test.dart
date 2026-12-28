@@ -67,9 +67,10 @@ void main() {
     expect(find.textContaining('7'), findsWidgets);
     expect(find.textContaining('4'), findsWidgets);
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/penalties_policy_owner_ar.png'),
+      'goldens/penalties_policy_owner_ar.png',
     );
   });
 
@@ -84,9 +85,10 @@ void main() {
     expect(find.text('مدة الإيقاف (بالأيام)'), findsOneWidget);
     expect(find.text('حفظ'), findsOneWidget);
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/penalties_policy_edit_dialog_ar.png'),
+      'goldens/penalties_policy_edit_dialog_ar.png',
     );
   });
 
@@ -101,9 +103,10 @@ void main() {
     );
     expect(find.byIcon(Icons.edit_rounded), findsNothing);
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/penalties_policy_non_owner_ar.png'),
+      'goldens/penalties_policy_non_owner_ar.png',
     );
   });
 }

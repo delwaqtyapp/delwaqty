@@ -62,11 +62,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('لازم تحدّث التطبيق'), findsOneWidget);
       expect(find.text('تحديث الآن'), findsOneWidget);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byType(MaterialApp),
-        matchesGoldenFile(
-          'goldens/min_version_gate_${dark ? 'dark' : 'light'}.png',
-        ),
+        'goldens/min_version_gate_${dark ? 'dark' : 'light'}.png',
       );
     });
   }

@@ -135,11 +135,10 @@ void main() {
         tester.element(find.byType(MemberDrawer)),
       );
       expect(find.text(l10n.approved), findsOneWidget);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile(
-          'goldens/member_drawer_verification_decided_${entry.key}.png',
-        ),
+        'goldens/member_drawer_verification_decided_${entry.key}.png',
       );
       expect(tester.takeException(), isNull);
     });
@@ -172,11 +171,10 @@ void main() {
         expect(rect.left, greaterThanOrEqualTo(0));
         expect(rect.right, lessThanOrEqualTo(320));
       }
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile(
-          'goldens/member_drawer_verification_pending_${entry.key}.png',
-        ),
+        'goldens/member_drawer_verification_pending_${entry.key}.png',
       );
       expect(tester.takeException(), isNull);
     });

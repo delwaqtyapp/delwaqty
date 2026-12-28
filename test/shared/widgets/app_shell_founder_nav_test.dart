@@ -350,9 +350,10 @@ void main() {
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byKey(const ValueKey('capture')),
-          matchesGoldenFile('goldens/customer_nav_320_scale20_ar_$variant.png'),
+          'goldens/customer_nav_320_scale20_ar_$variant.png',
         );
         await drainSystemFontsChange(tester);
       });
@@ -380,9 +381,10 @@ void main() {
           findsOneWidget,
         );
         expect(find.textContaining('115'), findsOneWidget);
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byKey(const ValueKey('capture')),
-          matchesGoldenFile('goldens/cart_pill_ar_$variant.png'),
+          'goldens/cart_pill_ar_$variant.png',
         );
         await drainSystemFontsChange(tester);
       });

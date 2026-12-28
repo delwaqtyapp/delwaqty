@@ -88,9 +88,10 @@ void main() {
       _app(api, const PendingHandoffsSection(merchantId: 'm1')),
     );
     await tester.pumpAndSettle();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/pending_handoffs_shop_ar.png'),
+      'goldens/pending_handoffs_shop_ar.png',
     );
   });
 
@@ -100,9 +101,10 @@ void main() {
     final api = DirectPaymentsApi(call: (n, p) async => _rows('driver'));
     await tester.pumpWidget(_app(api, const PendingHandoffsSection()));
     await tester.pumpAndSettle();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/pending_handoffs_driver_ar.png'),
+      'goldens/pending_handoffs_driver_ar.png',
     );
   });
 }

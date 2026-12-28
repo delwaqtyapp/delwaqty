@@ -190,11 +190,10 @@ void main() {
         ),
       );
       expect(badgeBlock.height, closeTo((badgeText.height + 6) * 2 + 6, 0.01));
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile(
-          'goldens/member_drawer_owner_check_failed_${entry.key}.png',
-        ),
+        'goldens/member_drawer_owner_check_failed_${entry.key}.png',
       );
       expect(tester.takeException(), isNull);
     });

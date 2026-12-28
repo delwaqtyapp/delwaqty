@@ -11,6 +11,8 @@ import 'package:delwaqty/features/_shared/feature_tour/feature_tour_gate.dart';
 import 'package:delwaqty/features/_shared/feature_tour/feature_tour_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
+import '../../helpers/golden_harness.dart';
+
 Widget _wrap(Widget child) {
   return MaterialApp(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -351,11 +353,10 @@ void gateAndLayoutTests() {
             reason: '${entry.key} slide ${i + 1} overflowed',
           );
           if (_captureShots) {
-            await expectLater(
+            await expectGoldenMatches(
+              tester,
               find.byType(MaterialApp),
-              matchesGoldenFile(
-                'goldens/tour/${entry.key}_${i + 1}_320_ar16.png',
-              ),
+              'goldens/tour/${entry.key}_${i + 1}_320_ar16.png',
             );
           }
           if (i < entry.value(l10n).length - 1) {

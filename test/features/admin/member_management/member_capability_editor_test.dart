@@ -242,9 +242,10 @@ void main() {
       await tester.tap(find.byType(Switch).at(1));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/member_capability_editor_${e.key}.png'),
+        'goldens/member_capability_editor_${e.key}.png',
       );
     });
   }

@@ -124,9 +124,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/merchant_wallet_page_320_ar.png'),
+      'goldens/merchant_wallet_page_320_ar.png',
     );
   });
 }

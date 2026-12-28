@@ -152,9 +152,10 @@ void main() {
     // must say who complained, in the owner's language.
     expect(find.text('الشكوى من الكابتن'), findsOneWidget);
     expect(find.text('الشكوى من التاجر'), findsOneWidget);
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(AdminHandoffFollowupsPage),
-      matchesGoldenFile('goldens/admin_handoff_followups_ar.png'),
+      'goldens/admin_handoff_followups_ar.png',
     );
   });
 

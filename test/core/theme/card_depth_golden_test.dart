@@ -44,9 +44,10 @@ void main() {
         theme.cardTheme.color,
         dark ? const Color(0xFF2A2830) : const Color(0xFFFAF8FF),
       );
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/card_surface_$mode.png'),
+        'goldens/card_surface_$mode.png',
       );
     });
   }

@@ -316,9 +316,10 @@ void main() {
         await _openPanel(tester);
         await _typeQuery(tester, loc == 'ar' ? 'بيتزا' : 'pizza');
         expect(tester.takeException(), isNull);
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byKey(const ValueKey('home-search-panel')),
-          matchesGoldenFile('goldens/home_search_panel_$variant.png'),
+          'goldens/home_search_panel_$variant.png',
         );
       });
 
@@ -331,9 +332,10 @@ void main() {
         await _openPanel(tester);
         await tester.pump(const Duration(milliseconds: 50));
         expect(tester.takeException(), isNull);
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byKey(const ValueKey('home-search-panel')),
-          matchesGoldenFile('goldens/home_search_panel_empty_$variant.png'),
+          'goldens/home_search_panel_empty_$variant.png',
         );
       });
     }
@@ -350,9 +352,10 @@ void main() {
       await _openPanel(tester);
       await _typeQuery(tester, loc == 'ar' ? 'بيتزا' : 'pizza');
       expect(tester.takeException(), isNull);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('home-search-panel')),
-        matchesGoldenFile('goldens/home_search_panel_320s2_${loc}_light.png'),
+        'goldens/home_search_panel_320s2_${loc}_light.png',
       );
     });
   }
@@ -384,11 +387,10 @@ void main() {
         await _openPanel(tester);
         await _typeQuery(tester, 'بيتزا');
         expect(tester.takeException(), isNull);
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byType(Scaffold),
-          matchesGoldenFile(
-            'goldens/home_search_panel_glass_ar_${dark ? 'dark' : 'light'}.png',
-          ),
+          'goldens/home_search_panel_glass_ar_${dark ? 'dark' : 'light'}.png',
         );
       },
     );
@@ -415,9 +417,10 @@ void main() {
     await _openPanel(tester);
     await _typeQuery(tester, 'بيتزا');
     expect(tester.takeException(), isNull);
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(Scaffold),
-      matchesGoldenFile('goldens/home_search_panel_320s2_full_ar_light.png'),
+      'goldens/home_search_panel_320s2_full_ar_light.png',
     );
   });
 
@@ -441,9 +444,10 @@ void main() {
     await _openPanel(tester);
     await _typeQuery(tester, 'pizza');
     expect(tester.takeException(), isNull);
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(Scaffold),
-      matchesGoldenFile('goldens/home_search_panel_glass_en_dark.png'),
+      'goldens/home_search_panel_glass_en_dark.png',
     );
   });
 
@@ -467,9 +471,10 @@ void main() {
     await _openPanel(tester);
     await _typeQuery(tester, 'pizza');
     expect(tester.takeException(), isNull);
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(Scaffold),
-      matchesGoldenFile('goldens/home_search_panel_glass_en_light.png'),
+      'goldens/home_search_panel_glass_en_light.png',
     );
   });
 
@@ -496,9 +501,10 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
     expect(tester.takeException(), isNull);
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(Scaffold),
-      matchesGoldenFile('goldens/primary_filled_button_dark.png'),
+      'goldens/primary_filled_button_dark.png',
     );
   });
 
@@ -508,9 +514,10 @@ void main() {
     await _openPanel(tester);
     await _typeQuery(tester, 'pizza');
     expect(tester.takeException(), isNull);
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('home-search-panel')),
-      matchesGoldenFile('goldens/home_search_panel_s13_en_light.png'),
+      'goldens/home_search_panel_s13_en_light.png',
     );
   });
 

@@ -67,6 +67,7 @@ abstract final class AppTheme {
     final resolvedFamily = fontFamily ?? _defaultFontFamily;
     final baseTextTheme =
         AppTextStyles.toTextTheme(arabicFirst: arabicFirstText).apply(
+          fontFamily: resolvedFamily,
           bodyColor: colorScheme.onSurface,
           displayColor: colorScheme.onSurface,
           // Cairo has no Cyrillic glyphs (measured: 0/256). The subset
@@ -91,6 +92,7 @@ abstract final class AppTheme {
         titleTextStyle: AppTextStyles.titleLarge.copyWith(
           color: colorScheme.onSurface,
           fontWeight: FontWeight.w800,
+          fontFamily: resolvedFamily,
         ),
       ),
       scaffoldBackgroundColor: colorScheme.surface,
@@ -314,10 +316,8 @@ abstract final class AppTheme {
           side: BorderSide(color: colorScheme.outlineVariant),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        // The family has to be named here: AppTextStyles.labelLarge is a const
-        // style with no family, so without this every chip label in the app
-        // falls back to the platform font while the rest of the screen is
-        // Cairo. Same pattern as the button and input themes above.
+        // The family is named explicitly so the optional AppTheme font-family
+        // override is preserved for chip labels as well as text-theme styles.
         labelStyle: AppTextStyles.labelLarge.copyWith(
           fontWeight: FontWeight.w600,
           fontFamily: resolvedFamily,

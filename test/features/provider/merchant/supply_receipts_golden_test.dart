@@ -223,9 +223,10 @@ void main() {
     setGoldenViewport(tester);
     await tester.pumpWidget(_wrap(_card(_happy)));
     await tester.pumpAndSettle();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/supply_receipts_happy_ar.png'),
+      'goldens/supply_receipts_happy_ar.png',
     );
   });
 
@@ -236,9 +237,10 @@ void main() {
     setGoldenViewport(tester);
     await tester.pumpWidget(_wrap(_card(_nulls)));
     await tester.pumpAndSettle();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/supply_receipts_nulls_ar.png'),
+      'goldens/supply_receipts_nulls_ar.png',
     );
   });
 
@@ -249,9 +251,10 @@ void main() {
     setGoldenViewport(tester);
     await tester.pumpWidget(_wrap(_card(_empty)));
     await tester.pumpAndSettle();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/supply_receipts_empty_ar.png'),
+      'goldens/supply_receipts_empty_ar.png',
     );
   });
   // The row that collapsed: at 2x on a 320dp screen the amount used to take the
@@ -266,9 +269,10 @@ void main() {
     setGoldenViewport(tester, size: const Size(320, 1200));
     await tester.pumpWidget(_wrap(_card(_happy), textScale: 2));
     await tester.pumpAndSettle();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/supply_receipts_happy_ar_2x_320.png'),
+      'goldens/supply_receipts_happy_ar_2x_320.png',
     );
   });
 
@@ -319,9 +323,10 @@ void main() {
     setGoldenViewport(tester);
     await tester.pumpWidget(_wrap(_card(_happy), dark: true));
     await tester.pumpAndSettle();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/supply_receipts_happy_ar_dark.png'),
+      'goldens/supply_receipts_happy_ar_dark.png',
     );
   });
 }

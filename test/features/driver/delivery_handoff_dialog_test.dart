@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/golden_harness.dart';
+
 void main() {
   setUpAll(() async {
     await (FontLoader(
@@ -51,11 +53,10 @@ void main() {
               .textDirection,
           TextDirection.ltr,
         );
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byKey(const ValueKey('capture')),
-          matchesGoldenFile(
-            'goldens/handoff_${pickup ? 'pickup' : 'recipient'}_ar.png',
-          ),
+          'goldens/handoff_${pickup ? 'pickup' : 'recipient'}_ar.png',
         );
         expect(tester.takeException(), isNull);
       },

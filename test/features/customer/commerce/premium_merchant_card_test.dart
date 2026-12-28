@@ -189,9 +189,10 @@ void main() {
     await tester.pump();
     expect(find.text('🍲'), findsOneWidget);
     expect(tester.takeException(), isNull);
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('fallback-capture')),
-      matchesGoldenFile('goldens/premium_card_fallback_ar_light.png'),
+      'goldens/premium_card_fallback_ar_light.png',
     );
   });
   testWidgets('discovery tabs stack at 2x without shrinking or shadows', (

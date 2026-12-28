@@ -125,9 +125,10 @@ void main() {
       expect(find.textContaining(symbol), findsWidgets);
       _expectMoneyOnOneLine(tester, symbol);
 
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byType(Scaffold),
-        matchesGoldenFile('goldens/product_card_320_$code.png'),
+        'goldens/product_card_320_$code.png',
       );
     });
   }
@@ -143,9 +144,10 @@ void main() {
     expect(find.textContaining('ج.م'), findsWidgets);
     _expectMoneyOnOneLine(tester, 'ج.م');
 
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byType(Scaffold),
-      matchesGoldenFile('goldens/product_card_320_16x_ar.png'),
+      'goldens/product_card_320_16x_ar.png',
     );
   });
 }

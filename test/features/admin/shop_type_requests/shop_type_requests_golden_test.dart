@@ -135,9 +135,10 @@ void main() {
         setGoldenViewport(tester, size: const Size(390, 1000));
         await tester.pumpWidget(_wrap(locale, dark: dark));
         await tester.pumpAndSettle();
-        await expectLater(
+        await expectGoldenMatches(
+          tester,
           find.byType(AdminShopTypeRequestsPage),
-          matchesGoldenFile('goldens/shop_type_requests_page_${tag}_$mode.png'),
+          'goldens/shop_type_requests_page_${tag}_$mode.png',
         );
       });
     }
@@ -157,9 +158,10 @@ void main() {
       // and enables the confirm button for the capture.
       await tester.tap(find.byKey(const Key('shopTypeOption-grocery')));
       await tester.pumpAndSettle();
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byType(AlertDialog),
-        matchesGoldenFile('goldens/shop_type_approve_dialog_$tag.png'),
+        'goldens/shop_type_approve_dialog_$tag.png',
       );
     });
 
@@ -177,9 +179,10 @@ void main() {
       expect(find.byType(AlertDialog), findsOneWidget);
       await tester.tap(find.byKey(const Key('shopTypeOption-grocery')));
       await tester.pumpAndSettle();
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byType(AlertDialog),
-        matchesGoldenFile('goldens/shop_type_approve_dialog_${tag}_dark.png'),
+        'goldens/shop_type_approve_dialog_${tag}_dark.png',
       );
     });
   }

@@ -70,9 +70,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byType(LanguagePickerList),
-        matchesGoldenFile('goldens/language_picker_$code.png'),
+        'goldens/language_picker_$code.png',
       );
     });
 
@@ -144,9 +145,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byType(Scaffold),
-        matchesGoldenFile('goldens/money_text_$code.png'),
+        'goldens/money_text_$code.png',
       );
     });
   }
@@ -163,9 +165,10 @@ void main() {
       });
       await tester.pump(IntroTimeline.minimumLook);
       await tester.pump();
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byType(DelwaIntroScene),
-        matchesGoldenFile('goldens/intro_$code.png'),
+        'goldens/intro_$code.png',
       );
     });
   }

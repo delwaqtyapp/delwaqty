@@ -222,9 +222,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(find.text(storeShareLink('m1')), findsOneWidget);
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/merchant_share_sheet_${e.key}.png'),
+        'goldens/merchant_share_sheet_${e.key}.png',
       );
     });
 
@@ -235,18 +236,20 @@ void main() {
         locale: e.value.locale,
         dark: e.value.dark,
       );
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/merchant_store_top_${e.key}.png'),
+        'goldens/merchant_store_top_${e.key}.png',
       );
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -700));
       await tester.pump();
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 500));
       }
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/merchant_store_menu_${e.key}.png'),
+        'goldens/merchant_store_menu_${e.key}.png',
       );
       // The chip row's selected state: tapping a category chip is the only way
       // to reach it, so the golden is taken after a real tap rather than from a
@@ -256,9 +259,10 @@ void main() {
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(milliseconds: 400));
       }
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/merchant_store_menu_selected_${e.key}.png'),
+        'goldens/merchant_store_menu_selected_${e.key}.png',
       );
     });
   }

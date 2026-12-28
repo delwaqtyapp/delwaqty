@@ -72,9 +72,10 @@ void main() {
     setGoldenViewport(tester);
     await tester.pumpWidget(app(locale: locale, theme: theme));
     await tester.pumpAndSettle();
-    await expectLater(
+    await expectGoldenMatches(
+      tester,
       find.byKey(const ValueKey('capture')),
-      matchesGoldenFile(golden),
+      golden,
     );
   }
 

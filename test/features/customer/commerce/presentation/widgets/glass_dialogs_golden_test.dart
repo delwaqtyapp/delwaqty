@@ -221,9 +221,10 @@ void main() {
       }
       // Finish the dialog entrance animation before the capture.
       await tester.pump(const Duration(seconds: 1));
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/glass_cart_conflict_${e.key}.png'),
+        'goldens/glass_cart_conflict_${e.key}.png',
       );
     });
 
@@ -237,9 +238,10 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/glass_clear_cart_${e.key}.png'),
+        'goldens/glass_clear_cart_${e.key}.png',
       );
     });
 
@@ -270,9 +272,10 @@ void main() {
       await tester.tap(find.byType(CancelOrderButton));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/glass_cancel_order_${e.key}.png'),
+        'goldens/glass_cancel_order_${e.key}.png',
       );
     });
 
@@ -302,9 +305,10 @@ void main() {
       await tester.tap(find.byType(RefundRequestSection));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/glass_refund_${e.key}.png'),
+        'goldens/glass_refund_${e.key}.png',
       );
     });
 
@@ -344,9 +348,10 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/glass_avatar_picker_${e.key}.png'),
+        'goldens/glass_avatar_picker_${e.key}.png',
       );
     });
 
@@ -372,9 +377,10 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      await expectLater(
+      await expectGoldenMatches(
+        tester,
         find.byKey(const ValueKey('capture')),
-        matchesGoldenFile('goldens/glass_review_info_${e.key}.png'),
+        'goldens/glass_review_info_${e.key}.png',
       );
     });
   }

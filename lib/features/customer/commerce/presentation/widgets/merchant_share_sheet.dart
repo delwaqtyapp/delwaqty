@@ -23,6 +23,7 @@ Future<void> showMerchantShareSheet(BuildContext context, Merchant merchant) {
     barrierColor: kGlassBarrierColor,
     builder: (_) => Dialog(
       backgroundColor: Colors.transparent,
+      // Dialog defaults to 6dp and surface tint; blur and a hairline replace both.
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.d24,
@@ -84,15 +85,6 @@ class MerchantShareSheet extends StatelessWidget {
                           ? Colors.white.withValues(alpha: 0.14)
                           : Colors.black.withValues(alpha: 0.06),
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: cs.primary.withValues(
-                          alpha: isDark ? 0.45 : 0.22,
-                        ),
-                        blurRadius: 40,
-                        offset: const Offset(0, 16),
-                      ),
-                    ],
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,

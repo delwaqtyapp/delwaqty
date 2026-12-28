@@ -35,6 +35,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "merge-gate.yml")
+REAL_TOOL = os.path.join(ROOT, "tool")
 
 HEAD = "21cd2e0e18b0a380467cb6b98f5442e0d2f45788"
 SHORT = HEAD[:12]
@@ -599,15 +600,64 @@ DISPATCH_CASES = [
          lambda work, out: created_completed("failure")(work, out) and "(dispatch)" in out),
 ]
 
+def conclude_patched(check_run_id, conclusion=None, text=None):
+    """The concluding step addresses one check run by id and PATCHes it, never creates one.
+
+    A conclusion published by the fallback step belongs on the run that already exists at the
+    head: creating one would be a second writer of verdict-lanes, which is the thing the single
+    writer exists to prevent.
+    """
+    def check(work, out):
+        made = bodies(work, "patched.log")
+        if len(made) != 1 or not made[0][0].endswith("/check-runs/" + check_run_id):
+            return False
+        if bodies(work, "created.log"):
+            return False
+        body = made[0][1]
+        if conclusion is not None and body.get("conclusion") != conclusion:
+            return False
+        if text is not None and text not in json.dumps(body):
+            return False
+        return rc_of(out) == 0
+    return check
+
+
+def conclude_nothing_read_nothing(work, out):
+    """A cancelled outcome exits before the first API call, so there is not even a read."""
+    return rc_of(out) == 0 and nothing(work, out) and calls(work) == ""
+
+
+CONCLUDE_CASES = [
+    # The four scenarios the concluding step exists for. zc11 only greps its spelling, and a case
+    # that proves an expression is spelled correctly is not a case that proves what it publishes.
+    case("conclude: a cancelled outcome publishes nothing, and does not even read",
+         env(GATE_OUTCOME="cancelled", HEAD_SHA=HEAD), conclude_nothing_read_nothing),
+    case("conclude: a dead run concludes the NEWEST verdict-lanes run at the head as failure",
+         env(GATE_OUTCOME="failure", HEAD_SHA=HEAD, SIM_RUNS=json.dumps(RUN["duplicate"])),
+         conclude_patched("222", conclusion="failure")),
+    case("conclude: a decision that could not be made still concludes, and its title says so",
+         env(GATE_OUTCOME="", HEAD_SHA=HEAD, SIM_RUNS=json.dumps(RUN["signed"])),
+         conclude_patched("111", conclusion="failure",
+                          text="the fallback decision could not be made")),
+    case("conclude: no verdict-lanes run at the head, so there is nothing to conclude",
+         env(GATE_OUTCOME="failure", HEAD_SHA=HEAD, SIM_RUNS=json.dumps(RUN["none"])),
+         lambda work, out: rc_of(out) == 0 and nothing(work, out) and "nothing to conclude" in out),
+]
+
 RACE_CASES = {"a GO lands while the script runs: the gate is read again and it passes",
               "a GO is present and the second read still refuses: the push run may say no",
               "the script says yes and a HOLD lands while it runs: green is not published",
               "the script says yes and the second read also says yes: success, no harm"}
 
 
-def prepare(tmp):
+def prepare(tmp, real_gate=False):
     os.makedirs(os.path.join(tmp, "bin"))
-    os.makedirs(os.path.join(tmp, "tool"))
+    if real_gate:
+        # The concluding step asks tool/merge_gate.sh for its decision, so these cases run against
+        # the real decision function rather than a stub that would answer whatever it was told.
+        shutil.copytree(REAL_TOOL, os.path.join(tmp, "tool"))
+    else:
+        os.makedirs(os.path.join(tmp, "tool"))
     with open(os.path.join(tmp, "bin", "curl"), "w") as fh:
         fh.write(STUB_CURL)
     os.chmod(os.path.join(tmp, "bin", "curl"), 0o755)
@@ -616,25 +666,26 @@ def prepare(tmp):
     with open(os.path.join(tmp, "bin", "sleep"), "w") as fh:
         fh.write('#!/bin/bash\necho "$@" >> "$SIM_DIR/sleep.log"\n')
     os.chmod(os.path.join(tmp, "bin", "sleep"), 0o755)
-    with open(os.path.join(tmp, "tool", "merge_gate.sh"), "w") as fh:
-        fh.write(STUB_GATE)
-    os.chmod(os.path.join(tmp, "tool", "merge_gate.sh"), 0o755)
+    if not real_gate:
+        with open(os.path.join(tmp, "tool", "merge_gate.sh"), "w") as fh:
+            fh.write(STUB_GATE)
+        os.chmod(os.path.join(tmp, "tool", "merge_gate.sh"), 0o755)
 
 
-def fresh(tmp, tag):
+def fresh(tmp, tag, real_gate=False):
     work = os.path.join(tmp, tag)
     if os.path.exists(work):
         shutil.rmtree(work)
     os.makedirs(work)
-    prepare(work)
+    prepare(work, real_gate=real_gate)
     return work
 
 
-def run_suite(step_script, tmp, tag, cases=None):
+def run_suite(step_script, tmp, tag, cases=None, real_gate=False):
     """Run every case in its own directory; return the names that failed."""
     failures = []
     for index, c in enumerate(CASES if cases is None else cases):
-        work = fresh(tmp, "%s-%02d" % (tag, index))
+        work = fresh(tmp, "%s-%02d" % (tag, index), real_gate=real_gate)
         p = invoke(step_script, work, c["env"])
         ok = False
         try:
@@ -671,6 +722,18 @@ def main():
                                             '[ -n "$existing" ]')
     if dispatch_earliest == dispatch:
         raise SystemExit("the dispatch read is not the newest-run form, so this test cannot check it")
+    # The concluding step publishes the conclusion that zc1-zc4 only decide, and until now nothing
+    # drove its run block: zc11 greps its spelling, which is the shape that let the wrong comment
+    # through. Both jobs carry the step - the gate job's copy has been in production since zc1-zc4
+    # and was never exercised either.
+    conclude_gate = step_run(workflow, "Conclude the run if this job died before publishing")
+    conclude_dispatch = step_run(workflow, "Conclude the run if this dispatch died before publishing")
+    # The SKIP branch removed: a cancelled outcome then falls through to the ERROR default and
+    # publishes, which is the fault the comment describes. The cancelled case must go red against it.
+    conclude_no_skip = conclude_dispatch.replace('SKIP) echo "gate step outcome',
+                                                 'SKIP_UNUSED) echo "gate step outcome')
+    if conclude_no_skip == conclude_dispatch:
+        raise SystemExit("the SKIP branch is not in the concluding step, so this test cannot check it")
 
     # The same step with the re-read removed. If the race cases still pass against this,
     # they are not testing the re-read and the green above means nothing.
@@ -703,6 +766,12 @@ def main():
         mutant_bad = run_suite(mutant, tmp, "mutant")
         print("the step with the status check removed: the rejection cases must go red")
         status_bad = run_suite(status_mutant, tmp, "status-mutant")
+        print("the gate job's concluding step as written: %d cases" % len(CONCLUDE_CASES))
+        conclude_gate_bad = run_suite(conclude_gate, tmp, "conclude-gate", cases=CONCLUDE_CASES, real_gate=True)
+        print("the dispatch concluding step as written: %d cases" % len(CONCLUDE_CASES))
+        conclude_bad = run_suite(conclude_dispatch, tmp, "conclude-dispatch", cases=CONCLUDE_CASES, real_gate=True)
+        print("the concluding step with the SKIP branch removed: the cancelled case must go red")
+        conclude_mutant_bad = run_suite(conclude_no_skip, tmp, "conclude-mutant", cases=CONCLUDE_CASES, real_gate=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -726,18 +795,29 @@ def main():
             dispatch_survived.append("%s stayed green with the earliest-run read, so it does not test the read" % name)
     if not dispatch_mutant_bad:
         dispatch_survived.append("no dispatch case went red against the earliest-run read")
+    conclude_unguarded = []
+    cancelled_case = CONCLUDE_CASES[0]["name"]
+    if cancelled_case not in conclude_mutant_bad:
+        conclude_unguarded.append("%s stayed green without the SKIP branch, so it does not test it" % cancelled_case)
     for line in dispatch_survived:
         print("FAIL  %s" % line)
-    if bad or survived or status_survived or dispatch_bad or dispatch_survived:
+    for line in conclude_unguarded:
+        print("FAIL  %s" % line)
+    if bad or survived or status_survived or dispatch_bad or dispatch_survived or conclude_gate_bad or conclude_bad or conclude_unguarded:
         print("merge gate publication: %d case(s) failed, %d race case(s) unguarded, %d status case(s) unguarded, "
               "%d dispatch case(s) failed, %d dispatch case(s) unguarded by the earliest-run read"
-              % (len(bad), len(survived), len(status_survived), len(dispatch_bad), len(dispatch_survived)))
+              "%d concluding case(s) failed on the gate job's copy, %d on the dispatch copy, %d unguarded"
+              % (len(bad), len(survived), len(status_survived), len(dispatch_bad), len(dispatch_survived),
+                 len(conclude_gate_bad), len(conclude_bad), len(conclude_unguarded)))
         return 1
     print("merge gate publication: %d cases green, the %d race cases go red without the re-read, "
           "the %d status cases go red without the status check, and the %d dispatch cases are green "
           "with %d mutant deaths among them (the newest-run case against the earliest-run read, the "
           "two conclusion cases against a patch-only publish)"
           % (len(CASES), len(RACE_CASES), len(STATUS_CASES), len(DISPATCH_CASES), len(dispatch_mutant_bad) + len(dispatch_patch_bad)))
+    print("the concluding step: %d cases green on the gate job's copy and %d on the dispatch copy, "
+          "and the cancelled case goes red when the SKIP branch is removed"
+          % (len(CONCLUDE_CASES) - len(conclude_gate_bad), len(CONCLUDE_CASES) - len(conclude_bad)))
     return 0
 
 

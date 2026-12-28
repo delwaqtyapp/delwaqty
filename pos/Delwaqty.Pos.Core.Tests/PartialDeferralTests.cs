@@ -30,8 +30,12 @@ namespace Delwaqty.Pos.Core.Tests
 
             s.Close();
 
+            // Still closed at the bill, and still not double counted - but the uncovered
+            // piastre is cash now, not more debt (8 Dec ruling: a customer is not a payment
+            // method, and nothing creates debt except a declared آجل amount).
             Assert.Equal(100m, s.Payments.Sum(p => p.Amount));
-            Assert.Equal(100m, s.Payments.Where(p => p.Method == "deferred").Sum(p => p.Amount));
+            Assert.Equal(99.99m, s.Payments.Where(p => p.Method == "deferred").Sum(p => p.Amount));
+            Assert.Equal(0.01m, s.Payments.Where(p => p.Method == "cash").Sum(p => p.Amount));
         }
 
         [Fact]

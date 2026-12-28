@@ -7,6 +7,7 @@ import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/review.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
@@ -131,6 +132,14 @@ final _summaryProvider = FutureProvider.family<ReviewSummary, String>((
   return repo.getMerchantRatingSummary(merchantId);
 });
 
+final _merchantAggregateProvider = FutureProvider.family<Merchant?, String>((
+  ref,
+  merchantId,
+) async {
+  final repo = ref.watch(merchantRepositoryProvider);
+  return repo.getMerchantById(merchantId);
+});
+
 class RestaurantReviewsPage extends ConsumerStatefulWidget {
   const RestaurantReviewsPage({super.key, required this.merchantId});
 
@@ -172,6 +181,9 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
       restaurantReviewsProvider(widget.merchantId),
     );
     final summaryAsync = ref.watch(_summaryProvider(widget.merchantId));
+    final merchantAsync = ref.watch(
+      _merchantAggregateProvider(widget.merchantId),
+    );
     // Watched so the first tap on the write button already has the answer.
     ref.watch(merchantReviewEligibilityProvider(widget.merchantId));
 
@@ -179,8 +191,13 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
       appBar: AppBar(title: Text(l10n.reviews)),
       body: Column(
         children: [
-          summaryAsync.when(
-            data: (summary) => _RatingSummary(summary: summary),
+          merchantAsync.when(
+            data: (merchant) => merchant == null
+                ? const SizedBox.shrink()
+                : _RatingSummary(
+                    merchant: merchant,
+                    reviewSummary: summaryAsync.asData?.value,
+                  ),
             loading: () => const SkeletonListTile(),
             error: (_, _) => const SizedBox.shrink(),
           ),
@@ -205,6 +222,9 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
                       restaurantReviewsProvider(widget.merchantId),
                     );
                     ref.invalidate(_summaryProvider(widget.merchantId));
+                    ref.invalidate(
+                      _merchantAggregateProvider(widget.merchantId),
+                    );
                   },
                   child: ListView.separated(
                     controller: _scrollController,
@@ -241,6 +261,9 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
                       restaurantReviewsProvider(widget.merchantId),
                     );
                     ref.invalidate(_summaryProvider(widget.merchantId));
+                    ref.invalidate(
+                      _merchantAggregateProvider(widget.merchantId),
+                    );
                   },
                 ),
               ),
@@ -308,9 +331,10 @@ class _RestaurantReviewsPageState extends ConsumerState<RestaurantReviewsPage> {
 }
 
 class _RatingSummary extends StatelessWidget {
-  const _RatingSummary({required this.summary});
+  const _RatingSummary({required this.merchant, this.reviewSummary});
 
-  final ReviewSummary summary;
+  final Merchant merchant;
+  final ReviewSummary? reviewSummary;
 
   @override
   Widget build(BuildContext context) {
@@ -324,7 +348,7 @@ class _RatingSummary extends StatelessWidget {
           final averagePanel = Column(
             children: [
               Text(
-                summary.averageRating.toStringAsFixed(1),
+                merchant.rating.toStringAsFixed(1),
                 style: theme.textTheme.headlineLarge?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
@@ -332,7 +356,7 @@ class _RatingSummary extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: List.generate(5, (i) {
-                  final filled = i < summary.averageRating.round();
+                  final filled = i < merchant.rating.round();
                   return Icon(
                     filled ? Icons.star_rounded : Icons.star_border_rounded,
                     size: 18,
@@ -342,7 +366,7 @@ class _RatingSummary extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                l10n.basedOnReviews(summary.totalReviews.toString()),
+                l10n.basedOnReviews(merchant.ratingCount.toString()),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -350,8 +374,23 @@ class _RatingSummary extends StatelessWidget {
               ),
             ],
           );
-          final histogram = Column(
+          final summary = reviewSummary;
+          if (summary == null) return averagePanel;
+
+          // This aggregate includes product-specific rows. Label its population
+          // instead of presenting its histogram as the merchant-only aggregate.
+          final reviewBreakdown = Column(
             children: [
+              Text(
+                l10n.ratingBreakdownIncludesProducts(
+                  summary.totalReviews.toString(),
+                ),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
               _RatingBar(
                 label: '5',
                 count: summary.fiveStarCount,
@@ -380,18 +419,21 @@ class _RatingSummary extends StatelessWidget {
             ],
           );
           // On narrow widths (small phones, large text scale) the side by
-          // side layout starves the histogram, so stack the average panel
-          // above it and give the bars the full width.
+          // side layout starves the histogram, so stack the panels.
           if (constraints.maxWidth < 300) {
             return Column(
-              children: [averagePanel, const SizedBox(height: 16), histogram],
+              children: [
+                averagePanel,
+                const SizedBox(height: 16),
+                reviewBreakdown,
+              ],
             );
           }
           return Row(
             children: [
               averagePanel,
               const SizedBox(width: 24),
-              Expanded(child: histogram),
+              Expanded(child: reviewBreakdown),
             ],
           );
         },
@@ -685,6 +727,7 @@ class _WriteReviewSheetState extends ConsumerState<_WriteReviewSheet> {
       if (mounted) {
         ref.invalidate(restaurantReviewsProvider(widget.merchantId));
         ref.invalidate(_summaryProvider(widget.merchantId));
+        ref.invalidate(_merchantAggregateProvider(widget.merchantId));
         ref.invalidate(merchantReviewEligibilityProvider(widget.merchantId));
         AppSnackbar.success(
           context,

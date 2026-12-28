@@ -15,11 +15,12 @@
 # neither of them the producing lane. It does not mean two different lanes signed, and it must not
 # be read as one until a lane's identity is verifiable independently of the text it writes.
 #
-# THE CHECK NAMED "merge gate" IS THE JOB, NOT THE VERDICT. The verdict is `verdict-lanes`, written
-# by this script through the API. The workflow's own job is named "merge gate", and its conclusion
-# says that the job finished, not that the head passed: a green "merge gate" on an unsigned head
-# means the gate ran and found nothing to judge. The workflow header says this; nothing in a check
-# list does, and a reader of a check list believes the check's name.
+# THE CHECK NAMED "gate script" IS THE JOB, NOT THE VERDICT. The verdict is `verdict-lanes`, written
+# by this script through the API. The workflow's jobs are named "gate script" and "gate script
+# (dispatch)", and their conclusion says that the job finished, not that the head passed: a green
+# "gate script" on an unsigned head means the gate ran and found nothing to judge. The workflow
+# header says this; nothing in a check list does, and a reader of a check list believes the check's
+# name.
 #
 # THE GATE JUDGES AT THE MOMENT IT RUNS. It reads the required contexts once, and nothing re-runs it
 # when one of them changes afterwards: the workflow triggers on pull_request, issue_comment and
@@ -94,7 +95,17 @@ for _arg in "$@"; do
   esac
 done
 unset _arg
-if [ -n "${MUTANT:-}" ] && [ "${MUTANT}" != "none" ]; then
+# The one exception, and it takes BOTH: the name on the command line and the same name in
+# INSTINCT_MUTANT. The mutant that proves this refusal can fire has to reach the child that asserts
+# it, and mutate() runs children with `env -u MUTANT`, so the name travels in INSTINCT_MUTANT as
+# well as the flag. The environment alone must never open this: a shell that merely carried the
+# variable, plus any MUTANT, would run the whole suite with every rule rewritten and this refusal
+# silent - the defect this guard exists to catch, wearing the guard's own name.
+mutant_bypass=0
+if [ "$MUTANT_FLAG_SET" = 1 ] && [ "${MUTANT_FLAG}" = "no_inherited_mutant_guard" ] && [ "${INSTINCT_MUTANT:-none}" = "no_inherited_mutant_guard" ]; then
+  mutant_bypass=1
+fi
+if [ "$mutant_bypass" = 0 ] && [ -n "${MUTANT:-}" ] && [ "${MUTANT}" != "none" ]; then
   echo "REFUSED: MUTANT is set in the environment (MUTANT=${MUTANT}). A mutant is chosen on the command line (--mutant=<name>), never inherited: an inherited one rewrites every case in the suite, so a run in that state cannot be read as a self-test or as a gate result. Unset it and pass --mutant." >&2
   exit 2
 fi
@@ -105,7 +116,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_money_paths no_producer_canon no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order"
+MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_api_retry no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_path_quote no_money_paths no_producer_canon no_restore_route no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head producer_is_approver raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order workflow_path_substring"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -147,6 +158,13 @@ SELF_WRITTEN_CONTEXTS=("verdict-lanes")
 # case is tracked as issue #1770: make harness-suites.yml report on every pull request and conclude
 # success when not applicable, after which it can go into the baseline and into protection like the
 # rest and this exception, its branch, and the path predicate that copies that workflow all go.
+# READING A RUN IN THE CHECKS API, because a person reading it and this gate see different things
+# there. A required context that shows as pending with zero jobs may be a run its successor
+# cancelled: the concurrency group is cancel-in-progress, so a push supersedes the run queued for the
+# previous head and the cancelled run keeps a record with no jobs in it, which is indistinguishable
+# in the checks API from a workflow that never started. This gate's CONTEXTS line names the case - it
+# prints how many runs it read, what each concluded, and when a run was superseded - so before
+# reporting a broken workflow, run this script at the head and read that line.
 EXTRA_REQUIRED_CONTEXTS=("Harness suites")
 BASELINE_CONTEXTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/required_contexts_baseline.txt"
 
@@ -551,9 +569,67 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
 # comments.json [{ "author": "login", "body": "HEAD: ...\nVERDICT: ...\n...", "at": 1 }]
 # checks.json  [{ "name": "...", "status": "completed", "conclusion": "success", "app": "github-actions" }]
 gate() {
-  local dir=$1 produced=$2 approved=${3:-} produced_raw=${4:-$2}
+  local dir=$1 produced=$2 approved=${3:-} produced_raw=${4:-$2} from_winners=${5:-0}
   local head; head=$(jq -r .head "$dir/pr.json")
   local files=(); mapfile -t files < <(jq -r '.files[]?' "$dir/pr.json")
+  local -A win_id=() win_seq=() win_kind=() win_prod=()
+  local wi wtotal wb wv wh wl wid wkey vseq vat vup
+  wtotal=$(jq 'length' "$dir/comments.json")
+  # One parse of the verdicts, written once and read by every rule below. The HOLD path used to run
+  # its own regexes over raw bodies, so a GO quoted inside a fence answered a HOLD and a verdict
+  # written through the web form kept a trailing carriage return on its lane. One reader, one set
+  # of lessons: verdict_of, field_of and names_tree are the only things that decide what a comment
+  # says.
+  : > "$dir/verdicts.tsv"
+  for ((wi=0; wi<wtotal; wi++)); do
+    wb=$(jq -r --argjson i "$wi" '.[$i].body // ""' "$dir/comments.json")
+    wv=$(verdict_of "$wb")
+    [ "$wv" = "OTHER" ] && continue
+    vat=$(jq -r --argjson i "$wi" '.[$i].at // 1' "$dir/comments.json")
+    vup=$(jq -r --argjson i "$wi" '(.[$i].up // .[$i].at) // 1' "$dir/comments.json")
+    if [ "$MUTANT" = "order_by_created" ]; then vseq=$vat; elif [ "$vat" -gt "$vup" ]; then vseq=$vat; else vseq=$vup; fi
+    wh=$(field_of "$wb" "HEAD" | tr -d ' ')
+    wl=$(norm "$(field_of "$wb" "APPROVED BY")")
+    wkey=$(lane_canon "$wl")
+    wid=$(jq -r --argjson i "$wi" '(.[$i].id // ($i + 1))' "$dir/comments.json")
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$vseq" "$wid" "$wv" "$wkey" "$wh" "$(field_of "$wb" "PRODUCED BY")" >> "$dir/verdicts.tsv"
+  done
+  while IFS=$'\t' read -r vseq wid wv wkey wh _wp; do
+    [ -n "$wkey" ] || continue
+    if [ "$MUTANT" != "global_supersede" ]; then
+      names_tree "$wh" "$head" || continue
+    fi
+    if [ -z "${win_id[$wkey]:-}" ] || newer "$vseq" "$wid" "${win_seq[$wkey]}" "${win_id[$wkey]}"; then
+      win_id[$wkey]=$wid; win_seq[$wkey]=$vseq; win_kind[$wkey]=$wv; win_prod[$wkey]=$_wp
+    fi
+  done < "$dir/verdicts.tsv"
+  if [ "${#win_id[@]}" -gt 0 ]; then
+    echo "winning verdict per lane at this head (lane | comment id | order | verdict | PRODUCED BY):"
+    while IFS= read -r wkey; do
+      printf '  %s | %s | %s | %s | %s\n' "$wkey" "${win_id[$wkey]}" "${win_seq[$wkey]}" "${win_kind[$wkey]}" "${win_prod[$wkey]:-not stated}"
+    done < <(printf '%s\n' "${!win_id[@]}" | sort)
+  fi
+  # The producer set is read from the winning verdict per lane - the same table every rule below
+  # reads - instead of reducing the raw comments a second time. The second reduction disagreed with
+  # the gate in two ways that both matter: it ordered by comment id where the winner is newer() on
+  # (at, up) with the id breaking a tie, so a correction made by EDITING a verdict read as the loser;
+  # and it grouped on a lowercase-and-squeeze where the gate groups on lane_canon, so one lane
+  # spelling itself two ways became two lanes and the withdrawn producer came back. The first is the
+  # stuck head this change exists to remove; the second is fail-open - a producer the gate counts and
+  # this scan misses is never subtracted, and a money path passes on a change its own winning verdict
+  # says that lane produced.
+  # from_winners is set by judge_head, which is production. run_case drives gate() with an explicit
+  # producer, and a fixture that names one is testing a rule about that name - recomputing it there
+  # would replace the case's own subject with the table it is meant to be compared against.
+  if [ "$from_winners" = 1 ] && [ "$MUTANT" != "producer_from_any_head" ]; then
+    produced_raw=$(
+      for wkey in "${!win_id[@]}"; do
+        [ "${win_kind[$wkey]}" = "GO" ] || continue
+        printf '%s\n' "${win_prod[$wkey]}"
+      done | sed '/^[[:space:]]*$/d' | awk '!seen[$0]++' | paste -sd'|' - | sed 's/|/ | /g'
+    )
+    produced=$(canon_set "$produced_raw")
+  fi
   # The producer is keyed the same way an approver is. Keying it with norm() made `Delwaqty CI`
   # produce as `delwaqty ci` and approve as `ci`, so the producing lane was never subtracted and its
   # own GO counted as one of the two lanes a money path needs.
@@ -583,7 +659,14 @@ gate() {
   # nothing and two unrelated lane names carry a money change whose producer nobody can look up.
   local preg_ok=1 preg_bad=""
   if [ "$MUTANT" = "producer_any_registered" ]; then
-    lane_registered_any "$produced_raw" && preg_ok=1 || preg_ok=0
+    # One registered name in the set satisfies the check for every name beside it. An EMPTY set is
+    # not that rule: a head nobody has produced has nothing to validate, and refusing it here made
+    # this mutant about a second thing - zfp, which is a case about a verdict the reader does not
+    # accept, went red under it and had to be declared somewhere it does not belong. The mutant
+    # keeps the per-set test and drops only the per-name one, which is the rule it names.
+    if [ -z "${produced_raw//[ |]/}" ]; then preg_ok=1
+    elif lane_registered_any "$produced_raw"; then preg_ok=1
+    else preg_ok=0; fi
   else
     # Every producer named at the head must be a registered lane, not just one of them. This test
     # used to ask lane_registered_any of the whole union, so one registered name laundered every
@@ -648,6 +731,20 @@ gate() {
     # never judges it, and no run count here can decide it. The incident this change closes is the
     # Analyze & Format one above.
     runs=$(jq -c --arg n "$ctx" '[.[]|select(.name==$n or (.name|startswith($n+" ")))]' "$dir/checks.json")
+    # A cancelled run is history once a later run of the same context exists at this head. Our own
+    # concurrency group is cancel-in-progress, so every re-trigger cancels the previous run of that
+    # context and GitHub keeps the cancelled run stored against the head. Read as the head's result,
+    # the act of re-running a check would make the head unmergeable: the gate punishing the thing it
+    # asks lanes to do. Measured shape: a verdict comment cancelled its pull_request run 7s in
+    # (2026-12-10, run 48474726832). The latest run for a context at a head is that context's result;
+    # an older cancelled one is not. A cancelled run that IS the latest is still read and still
+    # refuses - nothing green came after it.
+    if [ "$MUTANT" != "cancelled_supersede_blind" ]; then
+      runs=$(printf '%s' "$runs" | jq -c '
+        sort_by(.created_at // .completed_at // "") as $s
+        | (($s[-1] // {}).id // "") as $last
+        | [$s[] | select((.conclusion // "") != "cancelled" or ((.id // "")|tostring) == ($last|tostring))]')
+    fi
     if [ "$MUTANT" = "one_run_per_context" ]; then
       # The reader this replaces: one run, the newest completed_at, and no count.
       runs=$(printf '%s' "$runs" | jq -c 'sort_by(.completed_at//"")|last|if .==null then [] else [.] end')
@@ -683,7 +780,30 @@ gate() {
           continue
         fi
       fi
-      echo "PENDING: $ctx (MISSING)"; missing=1
+      # A context with no check run is either absent or not created yet. A queued workflow has no
+      # check runs, so a head whose CI has not been picked up by a runner printed the same MISSING as
+      # a head where nothing fired. The gate still refuses - a queued context is not a green one -
+      # but it names the run it is waiting on and how long it has been waiting, because a lane that
+      # reads MISSING goes looking for a defect in the pull request and there is none.
+      qrun=""; qid=""
+      if [ -f "$dir/runs.json" ] && [ "$MUTANT" != "queued_reads_as_missing" ]; then
+        qline=$(jq -r '[.[]|select(.status=="queued" or .status=="pending" or .status=="waiting")]|sort_by(.created_at)|.[0] // empty | "\(.name)|\(.id)|\(.status)|\(.created_at)"' "$dir/runs.json" 2>/dev/null)
+        if [ -n "$qline" ]; then
+          qname=${qline%%|*}; rest=${qline#*|}; qid=${rest%%|*}; rest=${rest#*|}; qst=${rest%%|*}; qsince=${rest#*|}
+          qage=""
+          if qepoch=$(date -u -d "$qsince" +%s 2>/dev/null); then
+            qmins=$(( ( $(date -u +%s) - qepoch ) / 60 ))
+            [ "$qmins" -ge 0 ] && qage=" for ${qmins}m"
+          fi
+          qrun="$qname run $qid has been $qst since $qsince$qage"
+        fi
+      fi
+      if [ -n "$qrun" ]; then
+        echo "QUEUED: $ctx has no check run yet, and $qrun"
+        echo "PENDING: $ctx (QUEUED)"; missing=1
+      else
+        echo "PENDING: $ctx (MISSING)"; missing=1
+      fi
       continue
     fi
     listing=$(printf '%s' "$runs" | jq -r '[.[]|"\(.id // "no-id")@\(.completed_at // "-") \(.status // "MISSING")|\(.conclusion // "-")"]|join(", ")')
@@ -714,43 +834,6 @@ gate() {
   # answerable afterwards. It also makes the one unsafe direction visible: deleting a comment can
   # only remove the newest verdict, so a lane that deletes its latest GO reverts to an older one, and
   # a log naming the comment ids makes that a deliberate, visible act rather than a silent one.
-  local -A win_id=() win_seq=() win_kind=() win_prod=()
-  local wi wtotal wb wv wh wl wid wkey vseq vat vup
-  wtotal=$(jq 'length' "$dir/comments.json")
-  # One parse of the verdicts, written once and read by every rule below. The HOLD path used to run
-  # its own regexes over raw bodies, so a GO quoted inside a fence answered a HOLD and a verdict
-  # written through the web form kept a trailing carriage return on its lane. One reader, one set
-  # of lessons: verdict_of, field_of and names_tree are the only things that decide what a comment
-  # says.
-  : > "$dir/verdicts.tsv"
-  for ((wi=0; wi<wtotal; wi++)); do
-    wb=$(jq -r --argjson i "$wi" '.[$i].body // ""' "$dir/comments.json")
-    wv=$(verdict_of "$wb")
-    [ "$wv" = "OTHER" ] && continue
-    vat=$(jq -r --argjson i "$wi" '.[$i].at // 1' "$dir/comments.json")
-    vup=$(jq -r --argjson i "$wi" '(.[$i].up // .[$i].at) // 1' "$dir/comments.json")
-    if [ "$MUTANT" = "order_by_created" ]; then vseq=$vat; elif [ "$vat" -gt "$vup" ]; then vseq=$vat; else vseq=$vup; fi
-    wh=$(field_of "$wb" "HEAD" | tr -d ' ')
-    wl=$(norm "$(field_of "$wb" "APPROVED BY")")
-    wkey=$(lane_canon "$wl")
-    wid=$(jq -r --argjson i "$wi" '(.[$i].id // ($i + 1))' "$dir/comments.json")
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$vseq" "$wid" "$wv" "$wkey" "$wh" "$(field_of "$wb" "PRODUCED BY")" >> "$dir/verdicts.tsv"
-  done
-  while IFS=$'\t' read -r vseq wid wv wkey wh _wp; do
-    [ -n "$wkey" ] || continue
-    if [ "$MUTANT" != "global_supersede" ]; then
-      names_tree "$wh" "$head" || continue
-    fi
-    if [ -z "${win_id[$wkey]:-}" ] || newer "$vseq" "$wid" "${win_seq[$wkey]}" "${win_id[$wkey]}"; then
-      win_id[$wkey]=$wid; win_seq[$wkey]=$vseq; win_kind[$wkey]=$wv; win_prod[$wkey]=$_wp
-    fi
-  done < "$dir/verdicts.tsv"
-  if [ "${#win_id[@]}" -gt 0 ]; then
-    echo "winning verdict per lane at this head (lane | comment id | order | verdict | PRODUCED BY):"
-    while IFS= read -r wkey; do
-      printf '  %s | %s | %s | %s | %s\n' "$wkey" "${win_id[$wkey]}" "${win_seq[$wkey]}" "${win_kind[$wkey]}" "${win_prod[$wkey]:-not stated}"
-    done < <(printf '%s\n' "${!win_id[@]}" | sort)
-  fi
 
   # 2. verdicts naming this head
   local idx n total go_lanes=() hold_lanes=() l
@@ -1117,6 +1200,23 @@ red_for() { awk -v n="$2" '$1=="FAIL" && $2 "" == n "" {f=1} END{exit !f}' <<<"$
 self_test() {
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
+  # --- znet: the suite must make no network call, and this is the only way to know ------------------
+  # Every case that needs an answer from the API shadows api() in a subshell - api() { stub_api "$@"; }
+  # at the detect_reverts cases and api() { carry_stub "$@"; } at the carry one - and that holds exactly
+  # as long as every future case remembers. Nothing checks that they do, so the first case that reaches
+  # live() or rapi() without shadowing makes real API calls, the suite goes flaky, and then it is trusted
+  # anyway. Per-case discipline is not a property anyone can assert, so the network path itself is
+  # replaced here: NET_CALL and curl both point at a shim that writes a marker and exits 99, and the
+  # marker is read at the end of the run. A real call is caught by whatever route it takes - through
+  # api(), through rapi(), or a bare curl a future case adds - and it does not depend on the case.
+  # znet2 fires the shim on purpose below, because a marker that can never appear would pass for safety.
+  local netdir netmark
+  netdir=$(mktemp -d); netmark="$netdir/marker"
+  local NET_CALL_REAL="$NET_CALL" PATH_REAL="$PATH"
+  printf '#!/usr/bin/env bash\nprintf "net_call\\n" >> "%s"\nexit 99\n' "$netmark" > "$netdir/net_call"
+  printf '#!/usr/bin/env bash\nprintf "curl\\n" >> "%s"\nexit 99\n' "$netmark" > "$netdir/curl"
+  chmod +x "$netdir/net_call" "$netdir/curl"
+  NET_CALL="$netdir/net_call"; PATH="$netdir:$PATH"
   local head="1111111111111111111111111111111111111111" other="2222222222222222222222222222222222222222"
   local CH=( "${REQUIRED_CONTEXTS[@]}" )
   printf '%s' "{\"head\":\"$head\",\"files\":[\"supabase/migrations/1256_qr_shortfall_insurance_closed.sql\",\"supabase/rollback/1256_qr_shortfall_insurance_closed_rollback.sql\",\"supabase/tests/1256_qr_shortfall_insurance_closed_test.sql\",\"supabase/migrations/DEPENDENCIES.txt\"]}" > "$tmp/money.json"
@@ -1162,6 +1262,12 @@ self_test() {
   mkruns "$tmp/cr_4.json" Test \
     '{"id":531,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:00:00Z"}' \
     '{"id":532,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","completed_at":"2026-12-20T02:10:00Z"}'
+  mkruns "$tmp/cr_5.json" Test \
+    '{"id":541,"name":"Test","status":"completed","conclusion":"cancelled","app":"github-actions","created_at":"2026-12-20T02:00:00Z","completed_at":"2026-12-20T02:01:00Z"}' \
+    '{"id":542,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","created_at":"2026-12-20T02:10:00Z","completed_at":"2026-12-20T02:11:00Z"}'
+  mkruns "$tmp/cr_6.json" Test \
+    '{"id":551,"name":"Test","status":"completed","conclusion":"success","app":"github-actions","created_at":"2026-12-20T02:00:00Z","completed_at":"2026-12-20T02:01:00Z"}' \
+    '{"id":552,"name":"Test","status":"completed","conclusion":"cancelled","app":"github-actions","created_at":"2026-12-20T02:10:00Z","completed_at":"2026-12-20T02:11:00Z"}'
 
   # id is the comment id the refusal messages name, so a lane can find the verdict it has to re-post.
   cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at, id:$at}'; }
@@ -1264,6 +1370,13 @@ APPROVED BY: security reviewer
   run_case "cr2 the same two runs in the other order are refused too" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_2.json" "PENDING: Test (completed|failure)"
   run_case "cr3 three runs, the newest green and one still in progress" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_3.json" "CONTEXTS: Test (3 run(s) read: 521@2026-12-20T01:50:00Z in_progress|-, 522@2026-12-20T02:00:00Z completed|failure, 523@2026-12-20T02:10:00Z completed|success)"
   run_case "cr4 two green runs of one context still pass" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_4.json" "GATE PASS"
+  # cr5-cr6: the cancelled-supersede rule, both directions. cr5 is the head that was unmergeable
+  # before it: a context whose older run was cancelled by a re-trigger and whose newest run is green.
+  # cr6 is the other half - a cancelled run that is the LATEST for its context is not history,
+  # nothing green came after it, and the head is refused. A fix that only proves cr5 becomes a rule
+  # that a cancelled run is never read, which is the defect in the opposite direction.
+  run_case "cr5 a cancelled run superseded by a green one passes" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_5.json" "GATE PASS"
+  run_case "cr6 a cancelled run that is the latest for its context is refused" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/cr_6.json" "PENDING: Test (completed|cancelled)"
   run_case "n client change naming a money RPC, one lane" 2 "$tmp/client.json" "CI lane" "" "$tmp/a.json" "" "names wallet_topup"
   run_case "o client change with no money RPC, one lane" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "p client change naming a money RPC, both lanes" 0 "$tmp/client.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
@@ -1418,6 +1531,123 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   run_case "u4 a revert with no verdict at the head is a refusal, not NO VERDICT YET" 2 "$tmp/revert.json" "CI lane" "" "$tmp/f.json" "" "restores the previous version"
   run_case "u5 an unreadable revert check with no verdict at the head is a refusal" 2 "$tmp/revert_unread.json" "CI lane" "" "$tmp/f.json" "" "read failure, not a revert"
   run_case "u3 an unreadable revert check refuses and says it is a read failure" 2 "$tmp/revert_unread.json" "CI lane" "" "$tmp/a.json" "" "This is a read failure, not a revert"
+
+  # --- RESTORES-ON-PURPOSE: the one route that can clear a revert refusal --------------------------
+  # One refused path set, one run, one GO at the head. Every case breaks exactly one element, so a
+  # route that clears on less than all three turns a named case red instead of passing the suite.
+  # rp1 is the case the route exists for; rp2 is the refusal exactly as it stands today.
+  local rp_base="4444444444444444444444444444444444444444" rp_run=51734228465
+  local rp_other="5555555555555555555555555555555555555555"
+  local rp_a="test/features/admin/work_requests/goldens/work_requests_page_ar_light.png"
+  local rp_b="test/features/admin/work_requests/goldens/work_requests_page_en_light.png"
+  printf '%s\n' "$rp_a" "$rp_b" | jq -R . | jq -s . > "$tmp/rp_paths.json"
+  local rp_good
+  rp_good=$(jq -nc --slurpfile p "$tmp/rp_paths.json" --arg r "$rp_run" --arg b "$rp_base" \
+    '{block:true, paths:$p[0], run:$r, run_head:$b, run_at_base:true, run_status:"completed", run_conclusion:"success", run_path:".github/workflows/golden-regenerate.yml", unreadable:""}')
+  # rp_pr <out> <restores json> -> a pr.json whose head is refused on both paths, with that block.
+  rp_pr() {
+    jq -nc --slurpfile p "$tmp/rp_paths.json" --argjson rs "$2" --arg h "$head" \
+      '{head:$h, files:$p[0], reverts:$p[0], restores:$rs}' > "$1"
+  }
+  rp_mk() { jq -c "$@" <<<"$rp_good"; }   # the good block with exactly one field broken
+  rp_pr "$tmp/rp1.json"  "$rp_good"
+  rp_pr "$tmp/rp2.json"  '{}'
+  rp_pr "$tmp/rp3.json"  "$(rp_mk '.paths = []')"
+  rp_pr "$tmp/rp4.json"  "$(rp_mk '.paths += ["lib/core/theme/home_glass.dart"]')"
+  rp_pr "$tmp/rp5.json"  "$(rp_mk '.paths = [.paths[0]]')"
+  rp_pr "$tmp/rp6.json"  "$(rp_mk '.run = ""')"
+  rp_pr "$tmp/rp7.json"  "$(rp_mk '.unreadable = "run 999 could not be read, so the block proves nothing"')"
+  rp_pr "$tmp/rp8.json"  "$(rp_mk --arg o "$rp_other" '.run_at_base = false | .run_head = $o')"
+  rp_pr "$tmp/rp9.json"  "$(rp_mk '.run_status = "in_progress"')"
+  rp_pr "$tmp/rp10.json" "$(rp_mk '.run_conclusion = "failure"')"
+  rp_pr "$tmp/rp11.json" "$(rp_mk '.run_path = ".github/workflows/ci.yml"')"
+  rp_pr "$tmp/rp12.json" "$rp_good"
+  rp_pr "$tmp/rp13.json" "$rp_good"
+  rp_pr "$tmp/rp14.json" "$rp_good"
+  rp_pr "$tmp/rp15.json" "$rp_good"
+  rp_pr "$tmp/rp16.json" "$rp_good"
+  rp_pr "$tmp/rp17.json" "$rp_good"
+  rp_pr "$tmp/rp18.json" "$(rp_mk '.run_path = ".github/workflows/golden-regenerate-lookalike.yml"')"
+  w "$(cmt "$(body "$head" GO 'a reader' 'a writer')" 2)" > "$tmp/rp_nolane.json"
+  # The clearing GO has to quote the run and every refused path: the block sits in a body that can be
+  # edited after the approval, so a GO written before the block existed clears nothing.
+  bodyq() { printf '%s\n\nClears the revert refusal for run %s on:\n  %s\n  %s\n' "$(body "$1" "$2" "$3" "$4")" "$rp_run" "$rp_a" "$rp_b"; }
+  w "$(cmt "$(bodyq "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/rp_quote.json"
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/rp_noquote.json"
+  run_case "rp1 a block with all three elements clears the revert refusal" 0 "$tmp/rp1.json" "CI lane" "" "$tmp/rp_quote.json" "" "GATE PASS"
+  run_case "rp16 the same block with a GO that does not quote the run clears nothing" 2 "$tmp/rp16.json" "CI lane" "" "$tmp/rp_noquote.json" "" "no lane GO names"
+  # rp17 and rp18 bind the two halves nothing bound: the GO's quote of every refused path, and exact
+  # equality on the workflow path. Before them, deleting the per-path loop left the suite green and
+  # *golden-regenerate* satisfied the workflow test as well as the real path.
+  bodyr() { printf '%s\n\nClears the revert refusal for run %s on:\n  %s\n' "$(body "$1" "$2" "$3" "$4")" "$rp_run" "$rp_a"; }
+  w "$(cmt "$(bodyr "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/rp_runonly.json"
+  run_case "rp17 a GO that quotes the run but omits a refused path clears nothing" 2 "$tmp/rp17.json" "CI lane" "" "$tmp/rp_runonly.json" "" "no lane GO names"
+  run_case "rp18 a lookalike workflow path is not a golden regeneration" 2 "$tmp/rp18.json" "CI lane" "" "$tmp/rp_quote.json" "" "not a golden regeneration run"
+  run_case "rp2 with no block the refusal is the one it always printed" 2 "$tmp/rp2.json" "CI lane" "" "$tmp/a.json" "" "restores the previous version"
+  run_case "rp3 a block that names no paths clears nothing" 2 "$tmp/rp3.json" "CI lane" "" "$tmp/a.json" "" "names no paths"
+  run_case "rp4 a block naming a path the refusal did not name clears nothing" 2 "$tmp/rp4.json" "CI lane" "" "$tmp/a.json" "" "lists a path the refusal did not name"
+  run_case "rp5 a block that omits a refused path clears nothing" 2 "$tmp/rp5.json" "CI lane" "" "$tmp/a.json" "" "omits a path the refusal named"
+  run_case "rp6 a block with no run id clears nothing" 2 "$tmp/rp6.json" "CI lane" "" "$tmp/a.json" "" "names no regeneration run"
+  run_case "rp7 a run id that could not be read clears nothing" 2 "$tmp/rp7.json" "CI lane" "" "$tmp/a.json" "" "could not be read"
+  run_case "rp8 a run at another head clears nothing" 2 "$tmp/rp8.json" "CI lane" "" "$tmp/a.json" "" "not at the base"
+  run_case "rp9 a run that has not finished clears nothing" 2 "$tmp/rp9.json" "CI lane" "" "$tmp/a.json" "" "not a completed run"
+  run_case "rp10 a run that failed clears nothing" 2 "$tmp/rp10.json" "CI lane" "" "$tmp/a.json" "" "did not conclude successfully"
+  run_case "rp11 a run that is not a golden regeneration clears nothing" 2 "$tmp/rp11.json" "CI lane" "" "$tmp/a.json" "" "not a golden regeneration run"
+  run_case "rp12 a GO at another head is not a lane GO at this one" 2 "$tmp/rp12.json" "CI lane" "" "$tmp/f.json" "" "no lane GO names"
+  run_case "rp13 a GO that names no registered lane clears nothing" 2 "$tmp/rp13.json" "CI lane" "" "$tmp/rp_nolane.json" "" "no lane GO names"
+  # rp14-rp15: the producer is not an approver. The first draft of this route read PRODUCED BY as
+  # well, so a GO whose producer was a real lane and whose APPROVED BY was any string cleared the one
+  # refusal the gate says no verdict can clear. rp13 could not catch it - both its names are
+  # unregistered, so it tests "neither field is a lane" and not "the approver is not a lane". rp15 is
+  # the second half: a name the registry lists in its producers-only appendix is registered and still
+  # cannot approve, because "registered" and "registered as an approver" are two different tests.
+  w "$(cmt "$(body "$head" GO 'a reader' 'ci lane')" 2)" > "$tmp/rp_producer_only.json"
+  w "$(cmt "$(body "$head" GO 'instinct' 'ci lane')" 2)" > "$tmp/rp_producers_only_name.json"
+  run_case "rp14 a GO whose PRODUCED BY is a lane and whose APPROVED BY is not clears nothing" 2 "$tmp/rp14.json" "CI lane" "" "$tmp/rp_producer_only.json" "" "no lane GO names"
+  run_case "rp15 an APPROVED BY naming a producers-only entry is not an approver" 2 "$tmp/rp15.json" "CI lane" "" "$tmp/rp_producers_only_name.json" "" "no lane GO names"
+
+  # The readers themselves. rq1-rq3 are the block parser; rq4-rq6 stub api() the way the v-series
+  # does, because the run id is resolved in live() and a case that resolved it live would reach the
+  # network. rq6 is the one that matters most: a run the gate cannot read is a refusal, never a pass.
+  rcase() { # name want-substring got
+    local name=$1 want=$2 got=$3
+    if [ -z "$want" ]; then
+      if [ -z "$got" ]; then pass=$((pass+1)); echo "PASS  $name"
+      else failn=$((failn+1)); echo "FAIL  $name (wanted nothing, got: $(printf '%s' "$got" | head -2 | tr '\n' ' '))"; fi
+    elif grep -qF -- "$want" <<<"$got"; then pass=$((pass+1)); echo "PASS  $name"
+    else failn=$((failn+1)); echo "FAIL  $name (wanted: $want; got: $(printf '%s' "$got" | head -2 | tr '\n' ' '))"; fi
+  }
+  printf 'Prose before the block.\n\nRESTORES-ON-PURPOSE\npaths:\n  %s\n  %s\nrun: %s\n\nProse after it, which is not part of it.\n' \
+    "$rp_a" "$rp_b" "$rp_run" > "$tmp/rq_body.txt"
+  rcase "rq1 the block yields both of its paths" "$rp_b" "$(restore_block < "$tmp/rq_body.txt" | restore_paths)"
+  rcase "rq2 the block yields its run id" "$rp_run" "$(restore_block < "$tmp/rq_body.txt" | restore_run)"
+  rcase "rq3 prose that mentions the token is not a block" "" \
+    "$(printf 'HEAD: %s\nVERDICT: GO\nThe RESTORES-ON-PURPOSE route does not apply here.\n' "$head" | restore_block)"
+  rstub() { jq -nc --arg h "$1" '{id:51734228465, head_sha:$h, status:"completed", conclusion:"success", path:".github/workflows/golden-regenerate.yml"}'; }
+  # rp2 is titled "the refusal it always printed", and a substring match cannot see a line added
+  # after it. Read the whole output and assert the route is not mentioned at all.
+  rp2_dir=$(mktemp -d); cp "$tmp/rp2.json" "$rp2_dir/pr.json"; cp "$tmp/a.json" "$rp2_dir/comments.json"; cp "$tmp/checks_ok.json" "$rp2_dir/checks.json"
+  rp2_out=$(judge_head "$rp2_dir" "" 2>&1); rm -rf "$rp2_dir"
+  rcase "rp2b a refusal with no block says nothing about the route" "" "$(printf '%s\n' "$rp2_out" | grep 'RESTORES-ON-PURPOSE' || true)"
+  rcase "rp2c and it still carries the sentence it always printed" "No verdict can clear this:" "$rp2_out"
+  rq_ev=$( api() { rstub "$rp_base"; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq4 the run the block names is resolved to the head it ran at" "true" "$(jq -r '.run_at_base' <<<"$rq_ev")"
+  rq_ev2=$( api() { rstub "$rp_other"; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq5 a run at another head is not at the base" "false" "$(jq -r '.run_at_base' <<<"$rq_ev2")"
+  rq_ev3=$( api() { return 22; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq6 a run that cannot be read says so instead of passing" "could not be read" "$(jq -r '.unreadable' <<<"$rq_ev3")"
+  # The resolver failing open is the one failure that would make this route worse than no route, so
+  # each shape it can fail in is its own case rather than one "unreadable" case standing for all.
+  rq_ev403=$( api() { jq -nc '{message:"Forbidden"}'; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq7 an API 403 is unreadable, not absent" "could not be read" "$(jq -r '.unreadable' <<<"$rq_ev403")"
+  rq_ev429=$( api() { jq -nc '{message:"API rate limit exceeded for user"}'; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq8 a rate-limited body is unreadable, not absent" "could not be read" "$(jq -r '.unreadable' <<<"$rq_ev429")"
+  rq_evnoid=$( api() { jq -nc '{id:null, head_sha:"x"}'; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq9 a body with no run id is unreadable, not absent" "could not be read" "$(jq -r '.unreadable' <<<"$rq_evnoid")"
+  rq_evnohead=$( api() { jq -nc '{id:51734228465, head_sha:"", status:"completed", conclusion:"success", path:".github/workflows/golden-regenerate.yml"}'; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq10 a run with no head is not at the base" "false" "$(jq -r '.run_at_base' <<<"$rq_evnohead")"
+  rq_evprefix=$( api() { rstub "${rp_base:0:12}"; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rcase "rq11 a head that is only a prefix of the base is not at the base" "false" "$(jq -r '.run_at_base' <<<"$rq_evprefix")"
   run_case "u base moved over a file this PR changes" 2 "$tmp/stale.json" "CI lane" "" "$tmp/a.json" "" "the base branch moved"
   run_case "v security GO then code HOLD, code second" 2 "$tmp/money.json" "CI lane" "" "$tmp/v.json" "" "posted a HOLD"
   run_case "w the same two comments in the other order" 2 "$tmp/money.json" "CI lane" "" "$tmp/w.json" "" "posted a HOLD"
@@ -1812,6 +2042,47 @@ PRODUCED BY: |" 2)" \
   # must not be blocked by its absence. One direction without the other is how a conditional control
   # becomes a permanent block, and a case for one direction only is how it becomes nothing.
   run_case "zctx7 a diff that cannot start Harness suites passes without it, and the line says what matched" 0 "$tmp/code.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_noharness.json" "no file in the diff is under supabase/"
+  # zctx7b: the count line is a different promise from the reason. "0 run(s) read" says what the gate
+  # actually looked at; the reason says why looking at nothing was enough. A refactor that keeps the
+  # sentence and drops the count leaves a lane unable to tell "no run of this context exists" from
+  # "the reader never reached it", and zctx7 stays green through that because it asserts the sentence.
+  local z7d z7o
+  z7d=$(mktemp -d); cp "$tmp/code.json" "$z7d/pr.json"; cp "$tmp/b.json" "$z7d/comments.json"; cp "$tmp/checks_noharness.json" "$z7d/checks.json"
+  z7o=$(judge_head "$z7d" "" 2>&1)
+  if grep -qF 'CONTEXTS: Harness suites (0 run(s) read)' <<<"$z7o"; then
+    pass=$((pass+1)); echo "PASS  zctx7b the excused context still reports how many runs were read"
+  else
+    failn=$((failn+1)); echo "FAIL  zctx7b the excused context did not report its run count"
+  fi
+  rm -rf "$z7d"
+
+  # cq1-cq2: a context with no check run at this head. The two states are different facts and used to
+  # print the same line. cq1 is the head that cost a lane a morning: a workflow is queued, nothing is
+  # wrong with the pull request, and the gate says so and names the run. cq2 is the case the fix must
+  # not swallow - no run of that context and no queued workflow, so the context really is absent and
+  # the line still says MISSING. A fixture with runs at the head that are NOT queued is what makes cq2
+  # prove the branch rather than the absence of runs.json.
+  jq -nc '[{id:51047412434,name:"CI/CD",status:"queued",conclusion:null,created_at:"2026-12-22T11:36:09Z",path:".github/workflows/ci.yml"}]' > "$tmp/runs_queued.json"
+  jq -nc '[{id:51047499999,name:"CI/CD",status:"completed",conclusion:"success",created_at:"2026-12-22T11:30:00Z",path:".github/workflows/ci.yml"}]' > "$tmp/runs_done.json"
+  local cqd cqo cqrc
+  cqd=$(mktemp -d)
+  cp "$tmp/money.json" "$cqd/pr.json"; cp "$tmp/b.json" "$cqd/comments.json"; cp "$tmp/checks_short.json" "$cqd/checks.json"; cp "$tmp/runs_queued.json" "$cqd/runs.json"
+  cqo=$(judge_head "$cqd" "" 2>&1); cqrc=$?
+  if [ "$cqrc" = 2 ] && grep -qF "PENDING: $first_ctx (QUEUED)" <<<"$cqo" && grep -qF 'CI/CD run 51047412434' <<<"$cqo"; then
+    pass=$((pass+1)); echo "PASS  cq1 a context with no run while a workflow is queued says QUEUED and names the run"
+  else
+    failn=$((failn+1)); echo "FAIL  cq1 a queued workflow read as exit $cqrc and did not name both the QUEUED state and the run"
+  fi
+  rm -rf "$cqd"
+  cqd=$(mktemp -d)
+  cp "$tmp/money.json" "$cqd/pr.json"; cp "$tmp/b.json" "$cqd/comments.json"; cp "$tmp/checks_short.json" "$cqd/checks.json"; cp "$tmp/runs_done.json" "$cqd/runs.json"
+  cqo=$(judge_head "$cqd" "" 2>&1); cqrc=$?
+  if [ "$cqrc" = 2 ] && grep -qF "PENDING: $first_ctx (MISSING)" <<<"$cqo" && ! grep -qF '(QUEUED)' <<<"$cqo"; then
+    pass=$((pass+1)); echo "PASS  cq2 a context with no run and no queued workflow still says MISSING"
+  else
+    failn=$((failn+1)); echo "FAIL  cq2 an absent context read as exit $cqrc without saying MISSING"
+  fi
+  rm -rf "$cqd"
 
   # Carry. Four refusals and two passes, each fixture breaking exactly one thing so a case that goes
   # green cannot be green for the wrong rule. A carry that is allowed prints the CARRY line, which is
@@ -1867,6 +2138,39 @@ PRODUCED BY: |" 2)" \
     pass=$((pass+1)); echo "PASS  zm2 an empty --mutant= is refused rather than read as none"
   else
     failn=$((failn+1)); echo "FAIL  zm2 an empty --mutant= was accepted as the baseline (exit $zm2rc)"
+  fi
+
+  # zm3: the inherited variable, which had no case at all. zm1 and zm2 cover the mutant NAME - a typo
+  # is refused - and this covers the environment, which is the quieter half: a MUTANT inherited from
+  # the shell rewrites every case in the suite, so a run in that state reads as a clean self-test
+  # while rules it never meant to disable are off. The refusal must name the value, because the
+  # person reading it needs to know which mutant their shell is carrying.
+  # The flag is passed on only when this process is itself under the mutant: the case has to reach
+  # its own child the way the driver reached this one, or the mutant cannot redden it and the case
+  # proves nothing. In a normal run the child gets no flag and the refusal must stand.
+  zm5arg=""; [ "${INSTINCT_MUTANT:-none}" = "no_inherited_mutant_guard" ] && zm5arg="--mutant=no_inherited_mutant_guard"
+  zm5=$(MUTANT=no_security bash "${BASH_SOURCE[0]}" $zm5arg --print-mutant 2>&1); zm5rc=$?
+  if [ "$zm5rc" = 2 ] && grep -qF 'MUTANT is set in the environment' <<<"$zm5" && grep -qF 'no_security' <<<"$zm5"; then
+    pass=$((pass+1)); echo "PASS  zm5 an inherited MUTANT is refused at --print-mutant, naming the value"
+  else
+    failn=$((failn+1)); echo "FAIL  zm5 an inherited MUTANT was not refused at --print-mutant (exit $zm5rc): $(printf '%s' "$zm5" | head -1)"
+  fi
+  # zm6 and zm7: the bypass is one name on two carriers, not a switch. zm6 carries the right flag
+  # with a different INSTINCT_MUTANT; zm7 carries the right INSTINCT_MUTANT with no flag - the shape
+  # that was open before this pair existed, where a shell holding the variable alone silenced the
+  # guard for any mutant at all. Both must be refused, and neither involves the mutant, so neither
+  # goes red under it.
+  zm6=$(INSTINCT_MUTANT=no_carry MUTANT=no_security bash "${BASH_SOURCE[0]}" --mutant=no_inherited_mutant_guard --print-mutant 2>&1); zm6rc=$?
+  if [ "$zm6rc" = 2 ] && grep -qF 'MUTANT is set in the environment (MUTANT=no_security)' <<<"$zm6"; then
+    pass=$((pass+1)); echo "PASS  zm6 the bypass stays shut when INSTINCT_MUTANT names a different mutant"
+  else
+    failn=$((failn+1)); echo "FAIL  zm6 a different INSTINCT_MUTANT opened the bypass (exit $zm6rc): $(printf '%s' "$zm6" | head -1)"
+  fi
+  zm7=$(INSTINCT_MUTANT=no_inherited_mutant_guard MUTANT=no_security bash "${BASH_SOURCE[0]}" --print-mutant 2>&1); zm7rc=$?
+  if [ "$zm7rc" = 2 ] && grep -qF 'MUTANT is set in the environment (MUTANT=no_security)' <<<"$zm7"; then
+    pass=$((pass+1)); echo "PASS  zm7 the bypass stays shut for an inherited INSTINCT_MUTANT with no flag on the command line"
+  else
+    failn=$((failn+1)); echo "FAIL  zm7 an inherited INSTINCT_MUTANT alone opened the bypass (exit $zm7rc): $(printf '%s' "$zm7" | head -1)"
   fi
   # zm3-zm4: the other half of the mutant wiring. An inherited MUTANT is refused before any case
   # runs, and the flag the driver passes reaches the rule. Both behaviours were live and correct
@@ -1944,6 +2248,48 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
+  # zc11: the dispatch entry point has its own concluding step. Measured 2026-12-25: gate-dispatch
+  # runs the gate step and nothing after it, so a dispatch whose gate step exits 1 (or whose script
+  # cannot be read) left the verdict-lanes check it had just created at in_progress forever. A
+  # check-run created and never concluded is worse than one that concludes red. The step is asserted
+  # separately from zc4 because zc4's awk stops at the first step of that name - the gate job's - and
+  # would pass with the dispatch step missing entirely.
+  zc11=$(awk '/^  gate-dispatch:/{f=1;next} f&&/^  [a-zA-Z0-9_-]+:$/{exit} f{print}' "$wf")
+  if printf '%s' "$zc11" | grep -q 'name: Conclude the run if this dispatch died before publishing' \
+     && printf '%s' "$zc11" | grep -q "if: always() && !cancelled() && steps.gate.outcome != 'success'" \
+     && printf '%s' "$zc11" | grep -qx '          HEAD_SHA: ${{ inputs.head }}'; then
+    pass=$((pass+1)); echo "PASS  zc11 the dispatch entry point concludes its own check instead of leaving it at in_progress"
+  else
+    failn=$((failn+1)); echo "FAIL  zc11 a dispatch whose gate step dies leaves the verdict-lanes check at in_progress (dispatch job has no concluding step)"
+  fi
+  # zc10: merge-gate must NOT cancel its own superseded runs. A cancelled run leaves a cancelled
+  # check suite, and a verdict published later joins that suite instead of a live one; GitHub does
+  # not count a check inside a cancelled suite when it evaluates a required context. Measured
+  # 2026-12-22 at c253af49 (#2089): merge-gate run cancelled 12:52:43, verdict-lanes POSTed at
+  # 13:16:48 into that suite, merge refused three times with "Required status check verdict-lanes is
+  # expected" while the check was green at the right head. At 64f7bbe8 (#2088) the same POST landed
+  # in a suite that concluded success, and that pull request merged first time. ci.yml keeps
+  # cancelling on purpose: its runs are the expensive ones and its contexts were green in a
+  # successful suite at both heads examined. The asymmetry is the rule, not an oversight.
+  zc10=$(awk '/^concurrency:/{f=1} f{print} /^jobs:/{exit}' "$wf")
+  # Anchored to the LINE SHAPE, not to the string. A bare grep for `cancel-in-progress: false` is
+  # satisfied by any comment that quotes it, and this block now carries prose about exactly that
+  # literal - measured: strip the real configuration lines out of the block and the bare greps still
+  # found both strings in the commentary. `-x` matches a whole line and the leading two spaces
+  # exclude a `#` comment, so the assertion can only be met by the configuration itself. The group
+  # line is anchored the same way, at the start of the line and ending in the event-name expression.
+  if printf '%s' "$zc10" | grep -qxE '  cancel-in-progress: false' && printf '%s' "$zc10" | grep -qE '^  group: merge-gate-.*\{\{ github\.event_name \}\}$'; then
+    pass=$((pass+1)); echo "PASS  zc10 merge-gate does not cancel its own superseded runs, so a verdict keeps a live suite to land in"
+  else
+    failn=$((failn+1)); echo "FAIL  zc10 merge-gate cancels its own runs, which leaves the verdict a cancelled suite to attach to (block: '$(printf '%s' "$zc10" | tr '\n' ' ')')"
+  # zc8 used to live here: it asserted `cancel-in-progress: true` with the event name in the
+  # group, from the 2026-12-10 measurement of run 48474726832, where a verdict comment cancelled
+  # the in-flight pull_request run 7s in. That measurement's actual failure - a comment run
+  # cancelling a push run - is closed by the event name being in the group, which is still there.
+  # What it did not foresee is 2026-12-22 at c253af49: a cancelled suite that a verdict later
+  # joins leaves a required context that never resolves. zc10 below pins the policy that
+  # supersedes it. Do not re-add a `true` assertion here without re-reading both.
+  fi
   # zpub1: the summary and the exit code must come from ONE gate run. The old code called
   # judge_head twice, so the two halves could describe different runs and each run paid the API cost
   # twice. The counter is a file the stub appends to, not a text comparison: asserting that the text
@@ -1962,6 +2308,151 @@ PRODUCED BY: |" 2)" \
     failn=$((failn+1)); echo "FAIL  zpub1 judge_head ran $pn time(s) with status $prc; the summary must come from the run that set the status"
   fi
   rm -rf "$pubdir"
+  # zn1-zn3: api() performs the retry net_call.sh's header promises. 175 is what net_call returns when a
+  # call was killed with no output AND was declared --retry-safe, which api() declares on every call
+  # because all 18 call sites are reads. Without the retry the gate refuses on a first silent death -
+  # the exact shape the wrapper was added for on 22 Dec. The fake below is the case's own NET_CALL, not
+  # the network: it counts its attempts in a file, so "retried exactly once" is measured rather than
+  # inferred from the text.
+  zncount="$tmp/zn_attempts"; znmode=none
+  zn_net_call() { local n; n=$(cat "$zncount" 2>/dev/null || echo 0); n=$((n+1)); printf '%s' "$n" > "$zncount"
+    case "$znmode" in
+      once)  if [ "$n" = 1 ]; then return 175; fi; printf '%s' '{"second":"answer"}'; return 0 ;;
+      twice) return 175 ;;
+      fail)  return 3 ;;
+      *)     return 0 ;;
+    esac; }
+  zn_saved="$NET_CALL"; NET_CALL=zn_net_call
+  znmode=once; : > "$zncount"
+  zno=$(api https://api.github.com/repos/o/r/pulls/1 2>"$tmp/zn_err1"); znrc=$?; znn=$(cat "$zncount")
+  if [ "$znrc" = 0 ] && [ "$zno" = '{"second":"answer"}' ] && [ "$znn" = 2 ] && grep -q '^RETRY: gate api o/r/pulls/1 ' "$tmp/zn_err1"; then
+    pass=$((pass+1)); echo "PASS  zn1 a call killed with no output is retried once, the second answer is used, and the retry is named in the output"
+  else
+    failn=$((failn+1)); echo "FAIL  zn1 a 175 was not retried once (exit $znrc, $znn attempt(s), body '${zno}'): a killed call refuses instead of retrying"
+  fi
+  znmode=twice; : > "$zncount"
+  zno=$(api https://api.github.com/repos/o/r/pulls/2 2>"$tmp/zn_err2"); znrc=$?; znn=$(cat "$zncount")
+  if [ "$znrc" = 175 ] && [ "$znn" = 2 ] && grep -q 'REFUSED: gate api o/r/pulls/2 was killed twice' "$tmp/zn_err2"; then
+    pass=$((pass+1)); echo "PASS  zn2 a call killed twice is refused, says it was killed twice, and is not attempted a third time"
+  else
+    failn=$((failn+1)); echo "FAIL  zn2 a second 175 was not refused by name (exit $znrc, $znn attempt(s)): $(head -1 "$tmp/zn_err2")"
+  fi
+  znmode=fail; : > "$zncount"
+  zno=$(api https://api.github.com/repos/o/r/pulls/3 2>"$tmp/zn_err3"); znrc=$?; znn=$(cat "$zncount")
+  if [ "$znrc" = 3 ] && [ "$znn" = 1 ] && ! grep -q 'RETRY' "$tmp/zn_err3"; then
+    pass=$((pass+1)); echo "PASS  zn3 only 175 is retried: a call that failed with its child's own code is not repeated"
+  else
+    failn=$((failn+1)); echo "FAIL  zn3 a non-175 failure was retried (exit $znrc, $znn attempt(s)): a retry the wrapper did not declare is a repeated write"
+  fi
+  NET_CALL="$zn_saved"
+  # znet1 and znet2. The marker is read BEFORE znet2 fires the shim, or the control's own write would
+  # answer for the suite. The count is printed with the routes that wrote it, so a run that did reach the
+  # network says which way it went rather than only that something happened.
+  local netcalls netrc
+  netcalls=$(sort "$netmark" 2>/dev/null | uniq -c | tr -s ' ' | tr '\n' ' ')
+  : > "$netmark"
+  netrc=0
+  "$netdir/net_call" >/dev/null 2>&1 || netrc=$?
+  if [ "$netrc" = 99 ] && [ -s "$netmark" ]; then
+    pass=$((pass+1)); echo "PASS  znet2 the network shim fires when it is called, so znet1 cannot pass by being inert"
+  else
+    failn=$((failn+1)); echo "FAIL  znet2 the network shim did not fire (exit $netrc), so a silent marker proves nothing about znet1"
+  fi
+  NET_CALL="$NET_CALL_REAL"; PATH="$PATH_REAL"
+  rm -rf "$netdir"
+  if [ -z "$netcalls" ]; then
+    pass=$((pass+1)); echo "PASS  znet1 no case reached the network: NET_CALL and curl were shims for the whole run and neither was called"
+  else
+    failn=$((failn+1)); echo "FAIL  znet1 the self-test reached the network ($netcalls): a case is not stubbing api(), and a suite that makes live calls is one that gets read as green when it is only flaky"
+  fi
+  # A superseded verdict cannot refuse a head on a field the gate says it no longer counts.
+  #
+  # These six cases read the winning verdicts, so they redden under every mutant that changes which
+  # verdict wins or how a name is validated - and each of those lines names them, because that is
+  # where the blast radius belongs: producer_from_any_head (four of the six), no_lane_registry,
+  # producer_any_registered, no_lane_canon_fold and order_by_created. None of them is in
+  # mutant_red_baseline.txt: every red they produce is the rule they are about. The code
+  # lane posted a GO naming an unregistered producer, corrected it at the same head, and the gate
+  # named the correction the winner - "so this GO approves nothing and its PRODUCED BY is not
+  # subtracted from anyone" - and then refused the head on the superseded name anyway.
+  supd=$(mktemp -d)
+  jq -n --arg h "$head" '{head:$h, files:["lib/x.dart"]}' > "$supd/pr.json"
+  # Every required context, from the harness's own list - not the list minus Harness suites. A case
+  # that is about who may name a producer must not also be about which contexts a head carries: with
+  # the harness's context missing, `harness_always_required` - a rule about a context these cases
+  # never mention - reddened zsup1, zsup4 and zsup5, and a red that comes from somewhere else is a
+  # red that has to be declared on a line it does not belong to.
+  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$supd/checks.json"
+  # The fixture carries the harness's own comment shape - id, at, up, author, body - because the
+  # verdict scan orders by (at, up) and a fixture without them is not a verdict at all.
+  svcm() { jq -nc --arg h "$head" --arg l "$3" --arg p "$4" --arg v "${5:-GO}" --argjson i "$1" --argjson at "$2" '{id:$i, at:$at, up:$at, author:"delwaqtyapp", body:("HEAD: "+$h+"\nVERDICT: "+$v+"\nAPPROVED BY: "+$l+"\nPRODUCED BY: "+$p)}'; }
+  jq -n --argjson a "$(svcm 100 1 'code reviewer' 'POS lane')" --argjson b "$(svcm 101 2 'code reviewer' 'cashier-lane')" --argjson c "$(svcm 102 3 'security reviewer' 'cashier-lane')" '[$a,$b,$c]' > "$supd/comments.json"
+  # WHY a case failed, not only that it did. These checks used to print the first "REFUSED: PRODUCED
+  # BY" line and nothing else, so a refusal for any other reason - a missing context, a PENDING
+  # check, a HOLD - printed "(exit 2): " and stopped, and the reader of a sweep log had to guess.
+  # The same defect as a nightly that fails into a log nobody opens, one layer down.
+  why() {
+    local w
+    w=$(printf '%s\n' "$1" | grep -E '^(REFUSED|PENDING|MISSING|NOT MERGEABLE|NO VERDICT)' | head -1)
+    [ -n "$w" ] || w=$(printf '%s\n' "$1" | grep -v '^[[:space:]]*$' | tail -1)
+    printf '%s' "$w"
+  }
+  supo=$( judge_head "$supd" "" "" "" 2>&1 ); suprc=$?
+  if [ "$suprc" = 0 ] && ! grep -qF 'REFUSED: PRODUCED BY' <<<"$supo"; then
+    pass=$((pass+1)); echo "PASS  zsup1 a superseded verdict naming an unregistered producer does not refuse the head"
+  else
+    failn=$((failn+1)); echo "FAIL  zsup1 superseded producer refused the head (exit $suprc): $(why "$supo")"
+  fi
+  jq -n --argjson a "$(svcm 100 1 'code reviewer' 'POS lane')" --argjson c "$(svcm 102 3 'security reviewer' 'cashier-lane')" '[$a,$c]' > "$supd/comments.json"
+  supo=$( judge_head "$supd" "" "" "" 2>&1 ); suprc=$?
+  if [ "$suprc" = 2 ] && grep -qF "REFUSED: PRODUCED BY names 'POS lane'" <<<"$supo"; then
+    pass=$((pass+1)); echo "PASS  zsup2 the control: a live verdict naming an unregistered producer still refuses"
+  else
+    failn=$((failn+1)); echo "FAIL  zsup2 the control did not refuse (exit $suprc)"
+  fi
+  # The withdrawal shape: a lane GOes with a mistyped producer and withdraws with a NO-GO naming the
+  # corrected one. Every verdict at the head has to enter the grouping, or the older GO wins by
+  # default and the head is refused on the name the lane already corrected.
+  jq -n --argjson a "$(svcm 100 1 'code reviewer' 'POS lane')" --argjson d "$(svcm 105 2 'code reviewer' 'cashier-lane' NO-GO)" --argjson c "$(svcm 102 3 'security reviewer' 'cashier-lane')" '[$a,$d,$c]' > "$supd/comments.json"
+  supo=$( judge_head "$supd" "" "" "" 2>&1 ); suprc=$?
+  if [ "$suprc" = 2 ] && ! grep -qF 'REFUSED: PRODUCED BY' <<<"$supo" && grep -qF 'REFUSED: a lane posted VERDICT: NO-GO' <<<"$supo"; then
+    pass=$((pass+1)); echo "PASS  zsup3 a withdrawal naming the corrected producer does not revive the superseded one"
+  else
+    failn=$((failn+1)); echo "FAIL  zsup3 the withdrawal revived the old producer (exit $suprc): $(why "$supo")"
+  fi
+  rm -rf "$supd"
+
+  # A correction made by EDITING a verdict, not by posting another. The winner is newer() on
+  # (at, up) with the id breaking a tie, so the edited comment - older id, later updated_at - wins.
+  # A reader that ordered by id picked the older text and refused the head on the producer the lane
+  # had already corrected: the stuck head, reachable by editing instead of re-posting.
+  ed=$(mktemp -d)
+  jq -n --arg h "$head" '{head:$h, files:["lib/x.dart"]}' > "$ed/pr.json"
+  # The same list as the block above, and for the same reason. This fixture kept the short one, so
+  # zsup4 and zsup5 - the only two cases that use it - were still red under harness_always_required
+  # after the first three were fixed: the rule was not about them, their head simply had no Harness
+  # suites run on a night the harness was required.
+  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$ed/checks.json"
+  edcm() { jq -nc --arg h "$head" --arg l "$3" --arg p "$4" --argjson i "$1" --argjson at "$2" --argjson up "$5" '{id:$i, at:$at, up:$up, author:"delwaqtyapp", body:("HEAD: "+$h+"\nVERDICT: GO\nAPPROVED BY: "+$l+"\nPRODUCED BY: "+$p)}'; }
+  jq -n --argjson a "$(edcm 100 1 'code reviewer' 'cashier-lane' 9)" --argjson b "$(edcm 101 2 'code reviewer' 'POS lane' 2)" '[$a,$b]' > "$ed/comments.json"
+  edo=$( judge_head "$ed" "" "" "" 2>&1 ); edrc=$?
+  if [ "$edrc" = 0 ] && ! grep -qF 'REFUSED: PRODUCED BY' <<<"$edo"; then
+    pass=$((pass+1)); echo "PASS  zsup4 a correction made by editing a verdict is the winner, not the id"
+  else
+    failn=$((failn+1)); echo "FAIL  zsup4 the edited correction lost to the newer id (exit $edrc): $(why "$edo")"
+  fi
+  # One lane spelling itself two ways at one head is one lane. The gate keys on lane_canon, which
+  # folds "Delwaqty CI" and "ci lane" together; a reader that only lowercases sees two lanes, keeps
+  # the withdrawn producer alive and refuses the head on it.
+  jq -n --argjson a "$(edcm 100 1 'ci lane' 'POS lane' 1)" --argjson b "$(edcm 101 2 'Delwaqty CI' 'cashier-lane' 2)" '[$a,$b]' > "$ed/comments.json"
+  edo=$( judge_head "$ed" "" "" "" 2>&1 ); edrc=$?
+  if [ "$edrc" = 0 ] && ! grep -qF 'REFUSED: PRODUCED BY' <<<"$edo"; then
+    pass=$((pass+1)); echo "PASS  zsup5 one lane under two spellings is one lane, so the withdrawn producer does not return"
+  else
+    failn=$((failn+1)); echo "FAIL  zsup5 two spellings were read as two lanes (exit $edrc): $(why "$edo")"
+  fi
+  rm -rf "$ed"
+
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -2019,7 +2510,7 @@ mutations() {
     # either way, and the rest are fixtures - but a case that spawns the gate expecting a mutant to
     # apply will get a clean child and pass for the wrong reason. If such a case is ever written, it
     # passes --mutant itself rather than relying on the environment.
-    out=$(env -u MUTANT "$0" --self-test --mutant="$m" 2>&1)
+    out=$(env -u MUTANT INSTINCT_MUTANT="$m" "$0" --self-test --mutant="$m" 2>&1)
     reds=$(printf '%s\n' "$out" | grep -c '^FAIL')
     # The red set as NAMES, from the child's own "FAIL  <name> <description>" lines. The count is kept
     # because a reader asks "how many" first, but every test below is on the names: a count can only
@@ -2059,7 +2550,11 @@ mutations() {
   mutate no_security h i l
   mutate no_carry carry1 carry2 carry3 carry4 carry5 carry6 carry7
   mutate carry_ancestor_always ce3 ce4 ce5
-  mutate no_lane_registry z4 zpg4
+  mutate no_inherited_mutant_guard zm5
+  mutate no_api_retry zn1 zn2
+  mutate cancelled_supersede_blind cr5
+  mutate queued_reads_as_missing cq1
+  mutate no_lane_registry z4 zpg4 zsup2
   mutate naive_lane_registry zal2 zal4 zdb
   mutate no_sticky_hold d g t v w zal6 zpb zpe zpf zpf2
   mutate no_money_paths a carry5 h i j l q rr1 rr5 rr6 z z2 z3 zal zh zp1 zp2 zpa zq zr
@@ -2081,7 +2576,19 @@ mutations() {
   mutate double_judge_run zpub1
   mutate no_rpc_rule n
   mutate no_staleness u
-  mutate no_master_revert u2 u3 u4 u5
+  mutate no_master_revert u2 u3 u4 u5 rp2 rp2c rp3 rp4 rp5 rp6 rp7 rp8 rp9 rp10 rp11 rp12 rp13 rp14 rp15 rp16 rp17 rp18
+  # no_restore_route switches the route off at its last step, so the reasons rp3-rp13 assert are
+  # still printed and only rp1 - the case that clears - goes red. A mutant that also silenced the
+  # reasons would redden thirteen cases for one rule and prove nothing about the route.
+  mutate no_path_quote rp17
+  mutate workflow_path_substring rp18
+  mutate no_restore_route rp1
+  # producer_is_approver re-adds the rule the CI team's read caught: a GO whose PRODUCED BY is a real
+  # lane clearing the refusal. rp14 is the case that rule breaks. rp15 reddens with it and is named
+  # here rather than left to the baseline: with the producer branch back, its PRODUCED BY (ci lane)
+  # clears the route, the head walks on to gate(), and it is refused there for the approver instead -
+  # exit 2 with the wrong sentence, which is a red. Two cases, one rule.
+  mutate producer_is_approver rp14 rp15 rp17
   mutate swallow_revert_read_failure ucap4 v10 v11 v12 v16 v17 v3 v4 v6
   mutate first_parent_blind v13 v14 v16 v17
   mutate no_revert_retry v9
@@ -2091,7 +2598,7 @@ mutations() {
   mutate merge_always_revert v15 v17 v19
   mutate retry_server_errors v11
   mutate raw_producer_compare zd zf zob zph
-  mutate producer_from_any_head f zg
+  mutate producer_from_any_head f zg zsup1 zsup3 zsup4 zsup5
   mutate strict_head zi zj zk zm zpf3
   mutate normed_hold_lane zal5 zl
   mutate no_cr_strip zn znb zo zpf3
@@ -2112,7 +2619,7 @@ mutations() {
   # producer and the approver are keyed the same way, and the workflow that runs the gate is
   # anchored to the base commit.
   mutate no_approver_registry zp zs
-  mutate no_lane_canon_fold zal zal2 zal3 zal4 zal5 zp7 zp9 zr
+  mutate no_lane_canon_fold zal zal2 zal3 zal4 zal5 zp7 zp9 zr zsup5
   mutate no_lane_alias zal zal2 zal3 zal4 zal5
   mutate no_producer_canon zh zp1 zp2 zp9 zpa zq zr
   mutate no_union_subtract zh zp1 zp2 zp9 zpa
@@ -2123,12 +2630,12 @@ mutations() {
   mutate global_supersede zpc
   mutate prefix_hold_lane zpf
   mutate no_headless_nogo zpg
-  mutate order_by_created zpg3
-  mutate producer_any_registered zpf3 zpg4
+  mutate order_by_created zpg3 zsup4
+  mutate producer_any_registered zsup2 zpg4
   mutate hold_raw_reader zpf2 zpf3
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
-  mutate no_harness_required zctx2 zctx6 zctx7
+  mutate no_harness_required zctx2 zctx6 zctx7 zctx7b
   mutate harness_always_required zctx7
   mutate baseline_ignored zctx2
   mutate baseline_missing_ok zctx4
@@ -2142,7 +2649,59 @@ mutations() {
 # --- live mode ---------------------------------------------------------------
 # Reads the API and writes the same three fixture files the self-test writes, so the code that
 # runs in CI is the code the cases exercise.
-api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+# THE HEARTBEAT LIVES HERE, and this is the only place it can: one gate run is 22 API calls
+# behind a single `bash tool/merge_gate.sh`, so a wrapper around merge_pr.sh would announce the
+# gate and then say nothing for exactly as long as the gate says nothing. On 2026-12-22 that was
+# 100 seconds, killed, with no evidence of which call it was in.
+#
+# net_call.sh prints the label before the call blocks, so a kill leaves the last line as the
+# endpoint it died on. Every call through here is a read - the gate decides, it does not write -
+# so they are all declared retry-safe: killed with no output, the call can be repeated at once.
+#
+# THAT FLAG IS A PROPERTY OF THE CALL SITES, NOT OF api(). It is true today because all 18
+# invocations of api() in this file are reads - grepped for -X POST/PATCH/PUT/DELETE and for
+# --data, and there are none. The day a write joins this function, the blanket --retry-safe is
+# wrong at that one line: a write that printed nothing may already have been received. Read the
+# flag as "every call through here is a read", and change it the day that stops being true.
+#
+# The child's own exit code and both streams pass through unchanged, which is what the callers
+# below depend on: they branch on curl's exit status and on the HTTP code curl writes, and the
+# self-test replaces this function outright (api() { stub_api "$@"; }), which still works because
+# the replacement is a plain function and nothing here wraps it a second time.
+GATE_API_TIMEOUT="${GATE_API_TIMEOUT:-90}"
+NET_CALL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/net_call.sh"
+# THE 175 RETRY, which net_call.sh's header promises and this is the caller for.
+# 175 means the call was killed with no output AND it was declared --retry-safe. Retry once, immediately,
+# before deferring: in every observed case the first attempt wrote nothing, so repeating it is safe, and
+# the retry has always succeeded. A second 175 is a finding to report, not a reason for a third attempt,
+# so the refusal below says the call was killed twice rather than leaving the caller to read a bare code
+# as a generic failure.
+# 175 IS ONE CODE FOR TWO STATES, and the messages are what tell them apart: net_call returns 175 for
+# "killed with no output, once, unread", and api() returns the same 175 after the retry for "killed
+# twice, refused by name". Both mean the caller must refuse, which is why the code is unchanged - but a
+# 175 out of api() is the end of the road, not the first silent death, so nothing above it retries again.
+# Only 175 is retried, and net_call emits it only for a call that declared --retry-safe - so a call that
+# was not declared cannot be retried here even by accident. The merge POST in merge_pr.sh is exactly that
+# case: it is not declared, it gets 174 on a silent death, and it refuses instead of repeating a write.
+gate_api_once() { # <label> <curl args...>
+  local lbl=$1; shift
+  "$NET_CALL" --label "$lbl" --timeout "$GATE_API_TIMEOUT" --retry-safe -- \
+    curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"
+}
+api() {
+  local label="${!#}" lbl rc=0
+  lbl="gate api ${label##*/repos/}"
+  gate_api_once "$lbl" "$@" || rc=$?
+  if [ "$MUTANT" = "no_api_retry" ]; then return "$rc"; fi
+  if [ "$rc" != 175 ]; then return "$rc"; fi
+  echo "RETRY: $lbl was killed with no output on its first attempt (175). Retrying the same call once, immediately: the first attempt wrote nothing, so there is nothing to repeat." >&2
+  rc=0
+  gate_api_once "$lbl" "$@" || rc=$?
+  if [ "$rc" = 175 ]; then
+    echo "REFUSED: $lbl was killed twice with no output (175 on both attempts). It was retried once, immediately, and the retry died the same way - a second silent death is a finding to report, not a reason for a third attempt." >&2
+  fi
+  return "$rc"
+}
 
 # detect_reverts <api base url> <base sha> <files.json> -> one TSV line per file it could not clear.
 #   revert<TAB>path               the PR head's blob equals the blob master had before master last changed it
@@ -2296,23 +2855,233 @@ gos_at_head() {
 # entry point from production is what hid this. The refusal lives in gate() now, judged by what a
 # disagreement costs: a lane the verdicts name as a producer may not approve, and a head where
 # nobody named as a producer approves is still a pass (#1620).
-# revert_refusal <dir> -> prints the refusal and returns 0 when pr.json says this head restores a file
-# master changed, or that the check could not be read. It does not depend on any verdict: no GO can
-# clear it, so judge_head() calls it before the no-verdict path returns, and the result is a failure.
+# --- RESTORES-ON-PURPOSE: the one piece of evidence that can clear a revert refusal --------------
+# The detector refuses because the pull request's blob equals the blob the base had before the base
+# last changed the path. That comparison cannot tell two cases apart: someone undoing the base on
+# purpose, and a base whose committed bytes are stale against the base's own tree. The second is not
+# hypothetical - on 2026-12-25 regenerating two golden paths at the base head produced bytes the base
+# did not have committed, so the branch carried the true render and the detector read it as a revert
+# and printed "No verdict can clear this", which left no route at all.
+#
+# The route below is the evidence that separates the two, and it is deliberately narrow: a block in
+# the pull request body naming every refused path, a regeneration run that actually ran at the base
+# head and completed, and a lane GO at the head being merged. Anything less leaves the refusal
+# absolute, with the sentence it printed before this route existed. The rule stays a rule: a detector
+# that warns is a detector that gets ignored, and a silent revert of the base is the class of change
+# nobody notices until a defect comes back.
+#
+# Nothing in the block is trusted as a claim. The body is read in live() from the API's own copy, the
+# run id in it is resolved against the API there, and what the gate then judges is a comparison of
+# facts it read - the run's head against the base, its status, its conclusion, its workflow - rather
+# than text a person wrote. A run the gate cannot resolve is a refusal, not a pass: the route's whole
+# value is that the base was rendered, and "probably" is not that.
+restore_block() { # <body on stdin> -> the RESTORES-ON-PURPOSE block's own lines
+  awk '
+    BEGIN { inb = 0 }
+    /^[[:space:]]*RESTORES-ON-PURPOSE[[:space:]]*:?[[:space:]]*$/ { inb = 1; next }
+    inb == 1 && /^[[:space:]]*$/ { exit }
+    inb == 1 { print }'
+}
+
+restore_paths() { # <block on stdin> -> one path per line
+  awk '
+    function emit(s,   n, i, parts, p) {
+      n = split(s, parts, /[ ,]+/)
+      for (i = 1; i <= n; i++) {
+        p = parts[i]; gsub(/[`"*<>]/, "", p)
+        if (p ~ /\// && p ~ /^[A-Za-z0-9_.\/-]+$/) print p
+      }
+    }
+    { line = $0
+      if (line ~ /^[[:space:]]*[A-Za-z][A-Za-z ]*:/) {
+        k = line; sub(/:.*/, "", k); gsub(/^[[:space:]]+|[[:space:]]+$/, "", k); k = toupper(k)
+        if (k == "PATHS" || k == "PATH" || k == "FILES") { sub(/^[^:]*:/, "", line); emit(line) }
+        next
+      }
+      sub(/^[[:space:]]*[-*][[:space:]]*/, "", line); emit(line) }'
+}
+
+restore_run() { # <block on stdin> -> the run id it names, or nothing
+  awk '
+    { line = $0
+      if (line ~ /^[[:space:]]*[A-Za-z][A-Za-z ]*:/) {
+        k = line; sub(/:.*/, "", k); gsub(/^[[:space:]]+|[[:space:]]+$/, "", k); k = toupper(k)
+        if (k == "RUN" || k == "RUN ID" || k == "WORKFLOW RUN" || k == "REGENERATION RUN") {
+          v = line; sub(/^[^:]*:/, "", v); gsub(/[^0-9]/, "", v)
+          if (v != "") { print v; exit }
+        }
+      } }'
+}
+
+# restore_evidence <api base url> <base sha> <body file> -> the block, one JSON object.
+# Fields: block (whether the header line is there at all), paths, run, and what the API says about
+# that run - run_head, run_status, run_conclusion, run_path - plus run_at_base (the run's head equals
+# the base this pull request is judged against) and unreadable (why the block cannot be judged).
+restore_evidence() {
+  local api=$1 base=$2 bodyfile=$3 blk paths pj run body rhead rstatus rconcl rpath
+  blk=$(restore_block < "$bodyfile" 2>/dev/null)
+  if [ -z "$blk" ]; then
+    jq -nc '{block:false, paths:[], run:"", unreadable:""}'; return 0
+  fi
+  paths=$(printf '%s\n' "$blk" | restore_paths | sed '/^[[:space:]]*$/d' | sort -u)
+  pj=$(printf '%s\n' "$paths" | sed '/^[[:space:]]*$/d' | jq -R . | jq -s .)
+  run=$(printf '%s\n' "$blk" | restore_run | head -1)
+  if [ -z "$run" ]; then
+    jq -nc --argjson p "$pj" '{block:true, paths:$p, run:"", unreadable:""}'; return 0
+  fi
+  body=$(api "$api/actions/runs/$run" 2>/dev/null) || body=''
+  if [ -z "$body" ] || ! printf '%s' "$body" | jq -e '.id' >/dev/null 2>&1; then
+    jq -nc --argjson p "$pj" --arg r "$run" \
+      '{block:true, paths:$p, run:$r, unreadable:("run " + $r + " could not be read, so the block proves nothing")}'; return 0
+  fi
+  rhead=$(printf '%s' "$body" | jq -r '.head_sha // ""')
+  rstatus=$(printf '%s' "$body" | jq -r '.status // ""')
+  rconcl=$(printf '%s' "$body" | jq -r '.conclusion // ""')
+  rpath=$(printf '%s' "$body" | jq -r '.path // ""')
+  jq -nc --argjson p "$pj" --arg r "$run" --arg rh "$rhead" --arg st "$rstatus" --arg co "$rconcl" \
+     --arg pa "$rpath" --arg base "$base" \
+    '{block:true, paths:$p, run:$r, run_head:$rh, run_status:$st, run_conclusion:$co, run_path:$pa,
+      run_at_base:($rh != "" and $rh == $base), unreadable:""}'
+}
+
+# lane_go_at_head <comments.json> <head> -> 0 when a GO naming that head names a registered APPROVER.
+# The route's third element, read the way every other verdict is read: the GO the way gos_at_head
+# reads it, the HEAD line the way names_tree reads it, the lane the way lane_registered_any reads it
+# in its approver mode.
+#
+# APPROVED BY only, and the producer is deliberately not read. A GO means an approver, and the gate
+# already fixed this exact shape once: until 2026-12-10 it checked PRODUCED BY alone, so a money-path
+# change was carried by one real lane and any string (tool/lanes.txt says so in its own header). The
+# first draft of this route repeated it - a GO with PRODUCED BY: ci lane and APPROVED BY: a reader
+# cleared the refusal - which handed the producing lane the key to the one refusal the gate says no
+# verdict can clear. "Registered" and "registered as an approver" are two different tests, and this
+# is the second: a name the registry lists in its producers-only appendix cannot approve here any
+# more than it can approve anywhere else.
+lane_go_at_head() { # <comments.json> <head> <run id> <refused paths file>
+  local f=$1 head=$2 run=$3 pfile=$4 b hv av pv miss
+  while IFS= read -r b; do
+    [ -n "$b" ] || continue
+    b=$(printf '%s' "$b" | base64 -d 2>/dev/null)
+    hv=$(field_of "$b" HEAD)
+    names_tree "$hv" "$head" || continue
+    av=$(field_of "$b" 'APPROVED BY')
+    if [ -n "$av" ] && lane_registered_any "$av" approver; then
+      # The GO has to quote the run and every refused path. The block lives in a body that can be
+      # edited after the fact, and revert_refusal() runs after the approvals are judged - so without
+      # this a block added after the GO would clear the refusal with no lane ever having seen it.
+      # Requiring the quote puts a named lane on the record asserting the link between this run and
+      # these paths, which is the human judgement the route exists to route to a human.
+      # Word boundary, not a substring: a block citing run 5173422846 must not be satisfied by a GO
+      # quoting 51734228465.
+      if [ -n "$run" ] && ! printf '%s' "$b" | grep -qE "(^|[^0-9])$run([^0-9]|$)"; then continue; fi
+      miss=0
+      if [ "$MUTANT" != "no_path_quote" ] && [ -n "$pfile" ] && [ -f "$pfile" ]; then
+        while IFS= read -r p; do
+          [ -z "$p" ] && continue
+          printf '%s' "$b" | grep -qF -- "$p" || miss=1
+        done < "$pfile"
+      fi
+      [ "$miss" = 0 ] && return 0
+    fi
+    # Mutant only: the producer branch this route carried in its first draft. It is here because
+    # no_master_revert disables the whole refusal, so without a mutant that re-adds exactly this
+    # rule the sweep cannot tell "the approver rule still holds" from "the refusal still exists".
+    if [ "$MUTANT" = "producer_is_approver" ]; then
+      pv=$(field_of "$b" 'PRODUCED BY')
+      if [ -n "$pv" ] && lane_registered_any "$pv" producer; then return 0; fi
+    fi
+  done < <(jq -r '.[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | .body | @base64' "$f" 2>/dev/null)
+  return 1
+}
+
+# restore_refusal <dir> <head> -> prints why the block does not clear the refusal, and returns 0.
+# Returns 1 when it does clear it: every refused path named and no path the refusal did not name, a
+# run that ran at the base head and completed successfully as a golden regeneration, and a lane GO at
+# the head being merged. Each element that is missing gets its own sentence, so a lane reading the
+# refusal learns which one to fix instead of being told no.
+restore_refusal() {
+  local dir=$1 head=$2 c="$1/pr.json" run rh extra missing
+  if [ "$(jq -r '.restores.block // false' "$c" 2>/dev/null)" != "true" ]; then
+    echo "no RESTORES-ON-PURPOSE block in the pull request body"; return 0
+  fi
+  if [ -n "$(jq -r '.restores.unreadable // ""' "$c" 2>/dev/null)" ]; then
+    echo "$(jq -r '.restores.unreadable' "$c")"; return 0
+  fi
+  jq -r '(.reverts // [])[]?' "$c" | sed '/^$/d' | sort -u > "$dir/refused_paths.txt"
+  jq -r '(.restores.paths // [])[]?' "$c" | sed '/^$/d' | sort -u > "$dir/restored_paths.txt"
+  if [ ! -s "$dir/restored_paths.txt" ]; then
+    echo "the RESTORES-ON-PURPOSE block names no paths"; return 0
+  fi
+  extra=$(comm -13 "$dir/refused_paths.txt" "$dir/restored_paths.txt")
+  if [ -n "$extra" ]; then
+    echo "the block lists a path the refusal did not name: $(printf '%s' "$extra" | tr '\n' ' ')"; return 0
+  fi
+  missing=$(comm -23 "$dir/refused_paths.txt" "$dir/restored_paths.txt")
+  if [ -n "$missing" ]; then
+    echo "the block omits a path the refusal named: $(printf '%s' "$missing" | tr '\n' ' ')"; return 0
+  fi
+  run=$(jq -r '.restores.run // ""' "$c")
+  if [ -z "$run" ]; then echo "the block names no regeneration run"; return 0; fi
+  rh=$(jq -r '.restores.run_head // ""' "$c")
+  if [ "$(jq -r '.restores.run_at_base // false' "$c")" != "true" ]; then
+    echo "run $run ran at ${rh:-an unread head}, not at the base this pull request is judged against"; return 0
+  fi
+  if [ "$(jq -r '.restores.run_status // ""' "$c")" != "completed" ]; then
+    echo "run $run is not a completed run"; return 0
+  fi
+  if [ "$(jq -r '.restores.run_conclusion // ""' "$c")" != "success" ]; then
+    echo "run $run did not conclude successfully"; return 0
+  fi
+  # Exact equality, not a substring: a lookalike workflow path must not clear a refusal.
+  if [ "$MUTANT" = "workflow_path_substring" ]; then
+    case "$(jq -r '.restores.run_path // ""' "$c")" in
+      *golden-regenerate*) ;;
+      *) echo "run $run is not a golden regeneration run"; return 0 ;;
+    esac
+  elif [ "$(jq -r '.restores.run_path // ""' "$c")" != ".github/workflows/golden-regenerate.yml" ]; then
+    echo "run $run is not a golden regeneration run"; return 0
+  fi
+  if ! lane_go_at_head "$dir/comments.json" "$head" "$run" "$dir/refused_paths.txt"; then
+    echo "no lane GO names $head: a GO clears nothing unless its APPROVED BY names a registered approver lane and its body quotes this run and every refused path"; return 0
+  fi
+  if [ "$MUTANT" = "no_restore_route" ]; then
+    echo "the route is switched off in this run (MUTANT no_restore_route)"; return 0
+  fi
+  return 1
+}
+
+# revert_refusal <dir> <head> -> prints the refusal and returns 0 when pr.json says this head restores
+# a file master changed, or that the check could not be read. It does not depend on a verdict, with
+# one exception: a RESTORES-ON-PURPOSE block that carries the evidence above clears the revert half,
+# and nothing else does. judge_head() calls it before the no-verdict path returns, so a refusal is a
+# failure rather than a neutral, and a read failure is never cleared by any block.
 revert_refusal() {
   [ "$MUTANT" != "no_master_revert" ] || return 1
-  local reverted unread_rv rc=1
-  reverted=$(jq -r '(.reverts // [])[]?' "$1/pr.json")
-  unread_rv=$(jq -r '(.revert_unreadable // [])[]?' "$1/pr.json")
+  local dir=$1 head=$2 reverted unread_rv rc=1 why cleared=0
+  reverted=$(jq -r '(.reverts // [])[]?' "$dir/pr.json")
+  unread_rv=$(jq -r '(.revert_unreadable // [])[]?' "$dir/pr.json")
+  if [ -n "$reverted" ]; then
+    if why=$(restore_refusal "$dir" "$head"); then
+      cleared=0
+    else
+      cleared=1; reverted=''
+    fi
+  fi
   if [ -n "$reverted" ]; then
     echo "REFUSED: this PR restores the previous version of files the base branch changed on purpose since. No verdict can clear this:"
     printf '%s\n' "$reverted" | sed 's/^/  /'
+    if [ -n "${why:-}" ] && [ "$(jq -r '.restores.block // false' "$dir/pr.json" 2>/dev/null)" = "true" ]; then
+      echo "  the RESTORES-ON-PURPOSE block does not clear it: $why"
+    fi
     rc=0
   fi
   if [ -n "$unread_rv" ]; then
     echo "REFUSED: could not tell whether this PR restores the previous version of a file the base branch changed. This is a read failure, not a revert; re-run the gate:"
     printf '%s\n' "$unread_rv" | sed 's/^/  /'
     rc=0
+  fi
+  if [ "$cleared" = 1 ]; then
+    echo "RESTORES-ON-PURPOSE: the revert refusal is cleared for $(jq -r '(.restores.paths // []) | length' "$dir/pr.json") path(s): run $(jq -r '.restores.run' "$dir/pr.json") ran at the base head and completed, and a lane GO names $head."
   fi
   return $rc
 }
@@ -2406,7 +3175,7 @@ judge_head() { # <dir> [approved] [produced_raw]
       fi
     done < <(printf '%s\n' "$produced_raw" | tr '|' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
   fi
-  if revert_refusal "$dir"; then echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
+  if revert_refusal "$dir" "$head"; then echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
   # Nothing to judge: no GO names this head. A required context is satisfied by neutral, so this
   # must publish nothing rather than a failure a later run cannot clear. A GO that names this head
   # and states no producer is not this case - gate() refuses it and the lane re-posts.
@@ -2414,7 +3183,13 @@ judge_head() { # <dir> [approved] [produced_raw]
     echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
     return 4
   fi
-  gate "$gate_dir" "$produced" "$approved" "$produced_raw"
+  # from_winners is 1 only when no caller supplied a producer. run_case drives this function with
+  # an explicit PRODUCED BY to test a rule about that name; recomputing it there replaces the case's
+  # own subject with the table it exists to be compared against, and the case then passes while
+  # testing nothing. z4 is the case that caught it: "anyone at all" was replaced by the table's
+  # registered lane, so the unregistered-producer refusal never fired and a money path passed.
+  if [ -n "${3:-}" ]; then gate "$gate_dir" "$produced" "$approved" "$produced_raw" 0
+  else gate "$gate_dir" "$produced" "$approved" "$produced_raw" 1; fi
 }
 
 # carry_evidence <api base url> <head> <carry head> -> the carry block, one JSON line.
@@ -2517,6 +3292,17 @@ live() {
   reverts=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="revert"{print $2}' | jq -R . | jq -s 'map(select(length>0))')
   unreadable=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="unreadable"{print $2 ": " $3}' | jq -R . | jq -s 'map(select(length>0))')
 
+  # RESTORES-ON-PURPOSE: the block is read from the API's own copy of the body and the run it names
+  # is resolved here, so the judge compares facts the gate read rather than text a person wrote.
+  # Behind the refusal, not in front of it: a pull request that carries no refused path pays nothing,
+  # and one that keeps a block after it cleared does not pay an actions/runs read on every gate run
+  # forever. The route exists for a refusal, so it is resolved only when there is one.
+  local restores_json='null'
+  if [ "$(printf '%s' "${reverts:-[]}" | jq 'length' 2>/dev/null || echo 0)" -gt 0 ]; then
+    printf '%s' "$pr" | jq -r '.body // ""' > "$dir/pr_body.txt"
+    restores_json=$(restore_evidence "$api" "$base_sha" "$dir/pr_body.txt")
+  fi
+
   # The carry is asked for explicitly, never inferred: --carry-from names the head whose verdicts the
   # operator says still apply, and carry_evidence records what the API says about that claim.
   local carry_json='null'
@@ -2530,15 +3316,27 @@ live() {
 
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
      --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson rv "${reverts:-[]}" --argjson ru "${unreadable:-[]}" \
-     --argjson cy "${carry_json}" \
-     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru, carry:$cy}' > "$dir/pr.json"
+     --argjson cy "${carry_json}" --argjson rs "${restores_json:-null}" \
+     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru, carry:$cy, restores:$rs}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), up:((.updated_at // .created_at)|fromdateiso8601), id:(.id // 0)} ]' \
     > "$dir/comments.json"
 
+  # created_at is carried because "which run of this context is the latest" is a question the reader
+  # asks: a cancelled run is history once a later run of the same context exists at this head, and
+  # completed_at alone cannot order a cancelled run against the one that replaced it (a cancelled run
+  # has a completed_at, but a run that never started has none).
+  # The runs at this head, not the check runs: a workflow that is queued has no check runs yet -
+  # GitHub creates them when a job starts - so check-runs alone cannot tell "queued" from "never
+  # fired". Measured 2026-12-22 on #2076: CI/CD run 51047412434 was created at 11:36:09Z beside nine
+  # guard runs, sat queued with zero jobs for 9m49s, and the head read as nine green workflows with
+  # no CI at all. That is a head a lane cannot tell from a broken one.
+  api "$api/actions/runs?head_sha=$head&per_page=100" |
+    jq '[.workflow_runs[] | {id, name, status, conclusion, created_at, path}]' > "$dir/runs.json" || : > "$dir/runs.json"
+
   api "$api/commits/$head/check-runs?per_page=100" |
-    jq '[.check_runs[] | {id, name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
+    jq '[.check_runs[] | {id, name, status, conclusion, completed_at, created_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
 
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 

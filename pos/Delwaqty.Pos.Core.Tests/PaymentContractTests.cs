@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Delwaqty.Pos.Core.Sales;
 using Xunit;
 
@@ -57,16 +58,20 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
-        public void Split_With_Deferred_Part_Needs_Customer_And_Balances()
+        public void Split_With_A_Customer_And_No_Declared_Deferral_Balances_To_Cash()
         {
+            // A customer is not a payment method (8 Dec ruling): the uncovered 40 is cash, not
+            // debt. The split itself is unchanged, which is what this file is about.
             var s = new SaleBuilder();
             s.AddLine(new SaleLine { Name = "انالجين", Qty = 1, UnitPrice = 100 });
             s.AddPayment("cash", 40);
             s.AddPayment("instapay", 20);
             s.CustomerId = Guid.NewGuid().ToString();
-            s.Close(); // remainder auto-deferred
-            Assert.Equal(40, s.DeferredAmount);
-            Assert.Equal("deferred", s.Payments[2].Method);
+            s.Close();
+            Assert.Equal(0, s.DeferredAmount);
+            Assert.Equal("cash", s.Payments[2].Method);
+            Assert.Equal(40, s.Payments[2].Amount);
+            Assert.Equal(100, s.Payments.Sum(p => p.Amount));
         }
     }
 }

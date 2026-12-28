@@ -341,6 +341,11 @@ bool isAdminOwnerOnlyError(Object? error) {
 /// Text for a failed admin management action: a clear owner-only message, else the normal mapping.
 String adminActionErrorMessage(AppLocalizations l10n, Object? error) {
   if (isAdminOwnerOnlyError(error)) return l10n.adminOwnerOnly;
+  // 1414: a promotion with no region is refused by the create branch. The
+  // person can act on that - choose a region - so it must not read as
+  // "something went wrong" like an unclassified failure.
+  final raw = _readStringField(error, 'message') ?? error.toString();
+  if (raw.contains('REGION_REQUIRED')) return l10n.adminPromoteRegionRequired;
   return appErrorMessage(l10n, error);
 }
 

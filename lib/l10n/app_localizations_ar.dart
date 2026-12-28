@@ -1086,6 +1086,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get nearbyEmptyHint => 'مفيش محلات قريبة. وسّع البحث شوية.';
 
   @override
+  String get nearbyServiceEmptyHint =>
+      'مفيش مزودي خدمات قريبين. وسّع البحث شوية.';
+
+  @override
   String homeDistanceKm(String km) {
     return '$km كم';
   }
@@ -1525,6 +1529,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get ratingBreakdown => 'توزيع التقييمات';
 
   @override
+  String ratingBreakdownIncludesProducts(Object count) {
+    return 'يشمل تقييمات المطعم والمنتجات ($count)';
+  }
+
+  @override
   String basedOnReviews(Object count) {
     return 'على أساس تقييمات العملاء ($count)';
   }
@@ -1922,7 +1931,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get favoriteMerchants => 'المتاجر';
 
   @override
-  String get favoriteProviders => 'التجار';
+  String get favoriteProviders => 'الخدمات';
 
   @override
   String get favoriteProducts => 'المنتجات';
@@ -1936,7 +1945,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get noFavoriteProvidersMessage =>
-      'اضغط على أيقونة القلب على أي تاجر واحفظه هنا.';
+      'اضغط على أيقونة القلب على أي مزود خدمة واحفظه هنا.';
 
   @override
   String get noFavoriteMerchantsMessage =>
@@ -2048,6 +2057,21 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get loginToViewWallet => 'سجل الدخول لعرض محفظتك';
+
+  @override
+  String get loginToViewFavorites => 'سجل الدخول لعرض مفضلتك';
+
+  @override
+  String get loginToViewReservations => 'سجل الدخول لعرض حجوزاتك';
+
+  @override
+  String get loginToViewServiceBookings => 'سجل الدخول لعرض حجوزات الخدمات';
+
+  @override
+  String get loginToViewOrders => 'سجل الدخول لعرض طلباتك';
+
+  @override
+  String get loginToViewAddresses => 'سجل الدخول لعرض عناوينك المحفوظة';
 
   @override
   String get driverDashboard => 'لوحة التحكم';
@@ -4294,6 +4318,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get deleteChat => 'حذف المحادثة';
 
   @override
+  String get deleteChatRefused =>
+      'المحادثة دي مش هتتحذف: محادثات الطلبات بتتحفظ ٣٠ يوم بعد الإغلاق، والحذف مسموح للمالك أو لمشرف جوه نطاقه بس. استخدم إغلاق المحادثة بدل الحذف.';
+
+  @override
   String get deleteChatConfirmTitle => 'حذف المحادثة؟';
 
   @override
@@ -6093,10 +6121,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get errorTitle => 'خطأ';
 
   @override
-  String get failedToLoadProviders => 'مقدرناش نحمّل التجار';
+  String get failedToLoadProviders => 'مقدرناش نحمّل مزودي الخدمات';
 
   @override
-  String get noProvidersAvailable => 'مفيش تجار';
+  String get noProvidersAvailable => 'مفيش مزودي خدمات';
 
   @override
   String get noAvailableProviders => 'مفيش تجار متاحين';
@@ -6985,11 +7013,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get myRequests => 'طلباتي';
 
   @override
-  String get noProvidersFound => 'مفيش تجار';
+  String get noProvidersFound => 'مفيش مزودي خدمات';
 
   @override
   String get noProvidersNearby =>
-      'مفيش تجار بالقرب منك. جرّب نطاقاً أكبر أو عد لاحقاً';
+      'مفيش مزودي خدمات بالقرب منك. جرّب نطاقاً أكبر أو عد لاحقاً';
 
   @override
   String get searchRadius => 'نطاق البحث';
@@ -7306,10 +7334,10 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get selectServiceProvider => 'اختر التاجر';
+  String get selectServiceProvider => 'اختر مزود الخدمة';
 
   @override
-  String get noProvidersDescription => 'مفيش تجار متاحين.';
+  String get noProvidersDescription => 'جرّب تغيير التاريخ أو الوقت.';
 
   @override
   String get bookingDateTime => 'تاريخ ووقت الحجز';
@@ -9891,6 +9919,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get workRequestFieldService => 'الخدمة';
 
   @override
+  String get workRequestFieldWhy => 'ليه عايز يشتغل معانا';
+
+  @override
   String get workRequestDocuments => 'المستندات';
 
   @override
@@ -10190,6 +10221,35 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get workWithUsErrNotEligible => 'الطلب ده لحسابات العملاء النشطة بس.';
+
+  @override
+  String get workWithUsAreaAdminRole =>
+      'مسؤول منطقة: بتشرف على منطقة كاملة — تزور المحلات، تسجّلها على المنصة، تعلّمهم استخدامها، وترفع لنا أي مشكلة في منطقتك. الطلب بيروح للمكتب، وهم بيتواصلوا معاك مباشرة.';
+
+  @override
+  String get workWithUsAreaAdminRegion => 'المنطقة اللي هتشرف عليها';
+
+  @override
+  String get workWithUsAreaAdminWhy => 'ليه عايز تشتغل معانا؟';
+
+  @override
+  String get workWithUsAreaAdminWhyRequired => 'اكتب سبب تقديمك.';
+
+  @override
+  String get workWithUsAreaAdminTermsAccept => 'أوافق على شروط الدور';
+
+  @override
+  String get workWithUsAreaAdminTermsRequired => 'لازم توافق على الشروط الأول.';
+
+  @override
+  String get workWithUsAreaAdminTermsClosed =>
+      'التقديم على دور مسؤول المنطقة مش مفتوح حاليًا. جرّب تاني قريب.';
+
+  @override
+  String get workWithUsAreaAdminRegionRequired => 'اختر المنطقة الأول.';
+
+  @override
+  String get workWithUsAreaAdminAlready => 'انت مسؤول منطقة بالفعل.';
 
   @override
   String workWithUsRejectedReason(String reason) {

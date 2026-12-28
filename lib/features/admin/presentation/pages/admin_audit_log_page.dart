@@ -148,6 +148,7 @@ class _LogTile extends StatelessWidget {
     final color = isDestructive ? AppColors.errorLight : AppColors.brandPurple;
 
     return Card(
+      // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),

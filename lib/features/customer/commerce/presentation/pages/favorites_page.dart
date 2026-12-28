@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
@@ -12,6 +14,7 @@ import 'package:delwaqty/features/customer/home/presentation/widgets/category_vi
 import 'package:delwaqty/features/customer/home_services/data/repositories/service_booking_repository_impl.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
@@ -81,6 +84,21 @@ class _FavoritesPageState extends ConsumerState<FavoritesPage>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    if (ref.watch(authStateProvider) is! AuthAuthenticated) {
+      return Scaffold(
+        appBar: AppBar(title: Text(l10n.myFavorites)),
+        body: Center(
+          child: AppEmptyState(
+            art: GenieKind.loginRequired,
+            icon: Icons.favorite_border_rounded,
+            title: l10n.login,
+            message: l10n.loginToViewFavorites,
+            actionLabel: l10n.login,
+            onAction: () => context.push('/login'),
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -148,6 +166,7 @@ class _ProviderFavoritesTab extends ConsumerWidget {
             return AnimatedFadeIn(
               delay: Duration(milliseconds: 80 * index),
               child: Card(
+                // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
                 elevation: 0,
                 margin: const EdgeInsets.only(bottom: 10),
                 child: ListTile(

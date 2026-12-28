@@ -21,10 +21,13 @@ name: Harness suites
 
 on:
   push:
+    # UNFILTERED ON MASTER, ON PURPOSE, and it is the only reason the pull-request filter below is
+    # allowed to exist. A path filter on a guard is unsafe because a change it does not match is never
+    # checked; here the same suite runs on every push to master without one, so a change the PR filter
+    # fails to match is caught within one merge rather than never. Fast on the pull request, complete
+    # on master. If this push filter is ever added back, the pull-request one becomes the silent miss
+    # this repository spent 2026-12-24 removing from six other workflows.
     branches: [master]
-    paths:
-      - 'supabase/**'
-      - '.github/workflows/harness-suites.yml'
   pull_request:
     # Any base branch, not just master. A pull request into a stacked branch
     # matched nothing here, so a stack could land with no CI on it at all and
@@ -32,6 +35,11 @@ on:
     # gate. This repository is public, so the full matrix on a stacked PR costs
     # runner time and no money. If the repository is ever made private, Actions
     # minutes become a bill and this decision has to be revisited.
+    # This filter is incomplete and knowingly so: it lists supabase/ and this file, and the job also
+    # runs tool/check_migration_filenames.py, tool/start_local_db.sh and tool/apply_migration_chain.py,
+    # none of which is listed - a tool/-only pull request does not run these suites. That gap was live
+    # before 2026-12-24 and it is closed by the unfiltered push above rather than by lengthening this
+    # list, because a list that has to name every file a suite reads is the filter defect itself.
     paths:
       - 'supabase/**'
       - '.github/workflows/harness-suites.yml'

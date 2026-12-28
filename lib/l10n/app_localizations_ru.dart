@@ -102,7 +102,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Убедитесь, что все правильно, прежде чем создавать учетную запись.';
 
   @override
-  String get accountTypeLabel => 'Тип счета';
+  String get accountTypeLabel => 'Тип аккаунта';
 
   @override
   String get documentsAttached => 'Прилагаемые документы';
@@ -314,7 +314,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get welcomeSubtitle => 'Заказ. Магазин. Все в Delwaqty.';
 
   @override
-  String get welcomeLoginButton => 'У меня уже есть счет';
+  String get welcomeLoginButton => 'У меня уже есть аккаунт';
 
   @override
   String get welcomeRegisterButton => 'Создайте новый аккаунт';
@@ -329,10 +329,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get confirmPassword => 'Подтвердить пароль';
 
   @override
-  String get alreadyHaveAccount => 'У вас уже есть счет?';
+  String get alreadyHaveAccount => 'У вас уже есть аккаунт?';
 
   @override
-  String get dontHaveAccount => 'У тебя нет счета?';
+  String get dontHaveAccount => 'У тебя нет аккаунта?';
 
   @override
   String get resetEmailSent =>
@@ -374,7 +374,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get noRewardsMessage =>
-      'Вознаграждение выдается в день рождения и на счету годовщины.';
+      'Вознаграждение выдаётся в день рождения и на годовщину аккаунта.';
 
   @override
   String get rewardBirthday => 'Вознаграждение за день рождения';
@@ -590,7 +590,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get orderTracking => 'Отслеживание заказов';
 
   @override
-  String get orderHistory => 'История ордена';
+  String get orderHistory => 'История заказов';
 
   @override
   String get myOrders => 'Мои заказы';
@@ -626,7 +626,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get minutes => 'мин.';
 
   @override
-  String get orderStatus => 'Статус ордена';
+  String get orderStatus => 'Статус заказа';
 
   @override
   String get deliveryStatus => 'Статус доставки';
@@ -647,14 +647,14 @@ class AppLocalizationsRu extends AppLocalizations {
       'Не смог найти этот адрес. Пожалуйста, введите более конкретный адрес.';
 
   @override
-  String get loginRequired => 'Зарегистрируйтесь сначала';
+  String get loginRequired => 'Сначала войдите';
 
   @override
   String get thisDevice => 'Это устройство';
 
   @override
   String get accountDeletionInfo =>
-      'Вы были подписаны. Если удаление учетной записи не удается, свяжитесь с нами по адресу delwaqty.app@gmail.com';
+      'Вы вышли из аккаунта. Если удаление аккаунта не удалось, напишите нам на delwaqty.app@gmail.com';
 
   @override
   String get emptyCart => 'Ваша тележка пуста';
@@ -673,7 +673,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get proceedToCheckout => 'Приступайте к проверке';
 
   @override
-  String get noOrders => 'Никаких заказов пока нет';
+  String get noOrders => 'Заказов пока нет';
 
   @override
   String get noOrdersMessage => 'История ваших заказов появится здесь.';
@@ -789,7 +789,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get orderSuccessMessage =>
-      'Ваш заказ был успешно выполнен. Вы можете отслеживать его в режиме реального времени.';
+      'Ваш заказ успешно оформлен. Вы можете отслеживать его в реальном времени.';
 
   @override
   String get backToHome => 'Вернуться домой';
@@ -1100,6 +1100,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Торговцев поблизости не нашлось. Попробуйте расширить свой поиск.';
 
   @override
+  String get nearbyServiceEmptyHint =>
+      'Рядом нет исполнителей услуг. Попробуйте расширить поиск.';
+
+  @override
   String homeDistanceKm(String km) {
     return '$km км.';
   }
@@ -1288,7 +1292,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get settingsFailed => 'Не удалось сохранить настройки';
 
   @override
-  String get account => 'Счет';
+  String get account => 'Аккаунт';
 
   @override
   String get privacySecurity => 'Конфиденциальность и безопасность';
@@ -1414,7 +1418,7 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get myReservations => 'Мои оговорки';
+  String get myReservations => 'Мои бронирования';
 
   @override
   String get noReservations => 'Оговорок пока нет';
@@ -1537,6 +1541,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get ratingBreakdown => 'Разбивка рейтинга';
+
+  @override
+  String ratingBreakdownIncludesProducts(Object count) {
+    return 'Включает оценки ресторана и товаров ($count)';
+  }
 
   @override
   String basedOnReviews(Object count) {
@@ -1933,7 +1942,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get perGuest => 'в гостях';
 
   @override
-  String get myFavorites => 'Мои любимые';
+  String get myFavorites => 'Избранное';
 
   @override
   String get favoriteMerchants => 'Продавцы';
@@ -1949,7 +1958,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get noFavoritesMessage =>
-      'Нажмите значок сердца на любом торговце или продукте, чтобы сохранить его здесь.';
+      'Нажмите на значок сердца у любого магазина или товара, чтобы сохранить его здесь.';
 
   @override
   String get noFavoriteProvidersMessage =>
@@ -1970,7 +1979,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get removedFromFavorites => 'Удалены из фаворитов';
 
   @override
-  String get favoritesTab => 'Любимые';
+  String get favoritesTab => 'Избранное';
 
   @override
   String get noGalleryImages => 'Изображений галереи пока нет.';
@@ -2067,6 +2076,24 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get loginToViewWallet =>
       'Пожалуйста, войдите, чтобы просмотреть ваш кошелек';
+
+  @override
+  String get loginToViewFavorites => 'Войдите, чтобы увидеть избранное';
+
+  @override
+  String get loginToViewReservations =>
+      'Войдите, чтобы увидеть ваши бронирования';
+
+  @override
+  String get loginToViewServiceBookings =>
+      'Войдите, чтобы увидеть ваши записи на услуги';
+
+  @override
+  String get loginToViewOrders => 'Войдите, чтобы увидеть ваши заказы';
+
+  @override
+  String get loginToViewAddresses =>
+      'Войдите, чтобы увидеть ваши сохранённые адреса';
 
   @override
   String get driverDashboard => 'Панель курьера';
@@ -2474,7 +2501,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get verificationPending => 'В ожидании';
 
   @override
-  String get rejected => 'отклонено';
+  String get rejected => 'Отклонено';
 
   @override
   String get deliveryHub => 'Концентратор доставки';
@@ -2528,7 +2555,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get workAddress => 'Рабочий адрес';
 
   @override
-  String get favoritePlaces => 'Любимые места';
+  String get favoritePlaces => 'Избранные места';
 
   @override
   String get searchDestination => 'Куда?';
@@ -2576,7 +2603,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get support => 'Поддержка';
 
   @override
-  String get favoriteDrivers => 'Любимые водители';
+  String get favoriteDrivers => 'Избранные водители';
 
   @override
   String daysAgo(Object count) {
@@ -3299,7 +3326,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get noDriversMatch =>
-      'Никакие драйверы не соответствуют вашим критериям поиска.';
+      'Ни один курьер не соответствует вашим критериям поиска.';
 
   @override
   String get suspended => 'Приостановил';
@@ -3888,35 +3915,35 @@ class AppLocalizationsRu extends AppLocalizations {
   String get servicesSection => 'Услуги';
 
   @override
-  String get servicesDirectorySubtitle => 'Services that make your day easier';
+  String get servicesDirectorySubtitle => 'Услуги, которые упрощают ваш день';
 
   @override
-  String get servicesDirectorySearchHint => 'Search for a service...';
+  String get servicesDirectorySearchHint => 'Найдите услугу...';
 
   @override
-  String get servicesOpenNow => 'Open now';
+  String get servicesOpenNow => 'Открыто сейчас';
 
   @override
-  String get servicesClosedNow => 'Closed';
+  String get servicesClosedNow => 'Закрыто';
 
   @override
-  String get servicesDirections => 'Directions';
+  String get servicesDirections => 'Маршрут';
 
   @override
-  String get servicesCall => 'Call';
+  String get servicesCall => 'Позвонить';
 
   @override
   String servicesCallWithNumber(String number) {
-    return 'Call · $number';
+    return 'Позвонить · $number';
   }
 
   @override
   String get servicesPharmacyPhoneNote =>
-      'Prices and ordering are with the pharmacy by phone';
+      'Цены и заказ обсуждаются с аптекой по телефону';
 
   @override
   String get servicesMapNote =>
-      'The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.';
+      'Карта есть только на карточке аптеки. Всё остальное — метка и адрес, так легче слабому телефону.';
 
   @override
   String get allServices => 'Все услуги';
@@ -4182,14 +4209,14 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get cancelSuspensionPenaltyDescription =>
-      'Приостанавливает действие счета клиента после третьей отмены в том же месяце (выплата: 2).';
+      'Приостанавливает действие аккаунта клиента после третьей отмены в том же месяце (выплата: 2).';
 
   @override
   String get refusalSuspensionPenalty => 'Штраф за повторный отказ в доставке';
 
   @override
   String get refusalSuspensionPenaltyDescription =>
-      'Приостанавливает счет клиента после третьего отказа в доставке в том же месяце (выплата: 2 предупреждения).';
+      'Приостанавливает аккаунт клиента после третьего отказа в доставке в том же месяце (выплата: 2 предупреждения).';
 
   @override
   String get editPenalty => 'Редактировать штраф';
@@ -4235,7 +4262,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get noActiveDriversDescription =>
-      'Никаких драйверов с последними обновлениями местоположения.';
+      'Нет курьеров с недавними обновлениями местоположения.';
 
   @override
   String get mapView => 'Карта видения';
@@ -4353,6 +4380,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get deleteChat => 'Удалить чат';
+
+  @override
+  String get deleteChatRefused =>
+      'Этот чат нельзя удалить: чаты заказов хранятся 30 дней после закрытия, а удаление доступно владельцу или администратору в его регионе. Используйте закрытие.';
 
   @override
   String get deleteChatConfirmTitle => 'Удалить чат?';
@@ -4885,10 +4916,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Биометрический логин вышел из строя. Сохраненный логин был сброшен для обеспечения безопасности. Пожалуйста, зарегистрируйтесь с вашим email и паролем.';
 
   @override
-  String get saveAccount => 'Сохранить счет';
+  String get saveAccount => 'Сохранить аккаунт';
 
   @override
-  String get savedAccounts => 'Сберегательные счета';
+  String get savedAccounts => 'Сохранённые аккаунты';
 
   @override
   String get savedAccountsHint =>
@@ -4903,7 +4934,7 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get accountSaved => 'Сэкономленный счет';
+  String get accountSaved => 'Аккаунт сохранён';
 
   @override
   String get accountRemoved => 'Аккаунт удален';
@@ -4978,10 +5009,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Ваш аккаунт находится на рассмотрении администрации, пожалуйста, подождите.';
 
   @override
-  String get verificationApproved => 'Утвержденный';
+  String get verificationApproved => 'Одобрено';
 
   @override
-  String get verificationRejected => 'отклонено';
+  String get verificationRejected => 'Отклонено';
 
   @override
   String get adminVerifications => 'Проверки';
@@ -5008,7 +5039,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get approvalSuccessful => 'Учетная запись утверждена';
 
   @override
-  String get rejectionSuccessful => 'Счет отклонен';
+  String get rejectionSuccessful => 'Аккаунт отклонен';
 
   @override
   String get verificationDecisionFailed =>
@@ -5311,7 +5342,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Независимость от языка приложения. Арабский по умолчанию';
 
   @override
-  String get commissionAccountGroup => 'Типы счетов';
+  String get commissionAccountGroup => 'Типы аккаунтов';
 
   @override
   String get commissionServiceTypeGroup => 'Типы услуг';
@@ -5854,17 +5885,17 @@ class AppLocalizationsRu extends AppLocalizations {
   String get verificationDecision => 'Решение о проверке';
 
   @override
-  String get restrictAccount => 'Ограниченный счет';
+  String get restrictAccount => 'Ограниченный аккаунт';
 
   @override
-  String get suspendAccount => 'Приостановить счет';
+  String get suspendAccount => 'Приостановить аккаунт';
 
   @override
-  String get restoreAccount => 'Восстановить счет';
+  String get restoreAccount => 'Восстановить аккаунт';
 
   @override
   String actionAccountTitle(Object action) {
-    return 'Счет $action';
+    return 'Аккаунт $action';
   }
 
   @override
@@ -5881,7 +5912,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String accountActionCompleted(Object action) {
-    return 'Счет $action завершен';
+    return 'Аккаунт $action завершен';
   }
 
   @override
@@ -6449,7 +6480,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get adminWalletLookupFirst =>
-      'Сначала проверьте владельца счета, затем подтвердите.';
+      'Сначала проверьте владельца аккаунта, затем подтвердите.';
 
   @override
   String adminWalletConfirmBody(String amount, String holder, String balance) {
@@ -6469,10 +6500,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Для этого удостоверения не было найдено ни одного аккаунта.';
 
   @override
-  String get memberRestoreSuccess => 'Счет восстановлен';
+  String get memberRestoreSuccess => 'Аккаунт восстановлен';
 
   @override
-  String get memberRestoreFailed => 'Не удалось восстановить счет';
+  String get memberRestoreFailed => 'Не удалось восстановить аккаунт';
 
   @override
   String get adminMgmtStatusActive => 'Активный';
@@ -6547,7 +6578,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get adminMgmtIdentity => 'Идентичность';
 
   @override
-  String get adminMgmtAccountStatus => 'Статус счета';
+  String get adminMgmtAccountStatus => 'Статус аккаунта';
 
   @override
   String get adminMgmtLastActivity => 'Последняя активность';
@@ -6671,7 +6702,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Произошла ошибка. Пожалуйста, попробуйте еще раз.';
 
   @override
-  String get reservations => 'Оговорки';
+  String get reservations => 'Бронирования';
 
   @override
   String get reset => 'Сброс';
@@ -6943,7 +6974,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get accountId => 'ID учетной записи';
 
   @override
-  String get accountType => 'Тип счета';
+  String get accountType => 'Тип аккаунта';
 
   @override
   String get provider => 'продавец';
@@ -6955,7 +6986,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get note => 'Замечание';
 
   @override
-  String get directTopupSuccess => 'Счет успешно профинансирован';
+  String get directTopupSuccess => 'Аккаунт успешно профинансирован';
 
   @override
   String directTopupFailed(Object reason) {
@@ -7305,7 +7336,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get availableLabel => 'доступный';
 
   @override
-  String get noMerchantAccount => 'Нет торгового счета';
+  String get noMerchantAccount => 'Нет аккаунта продавца';
 
   @override
   String get noMerchantAccountDescription =>
@@ -7437,10 +7468,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get addPlatformReceivingAccount =>
-      'Добавить Платформу Получающий счет';
+      'Добавить аккаунт платформы для приёма';
 
   @override
-  String get receivingAccountAdded => 'Добавлен счет для приема';
+  String get receivingAccountAdded => 'Добавлен аккаунт для приема';
 
   @override
   String get addReceivingWallet => 'Добавить приемный кошелек';
@@ -7449,7 +7480,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get receivingWalletAdded => 'Добавление кошелька';
 
   @override
-  String get receivingAccounts => 'Получение счетов';
+  String get receivingAccounts => 'Аккаунты для приёма';
 
   @override
   String get globalFinancialAudit => 'Глобальный финансовый аудит';
@@ -7626,7 +7657,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get lookupAccount => 'Поисковый аккаунт';
 
   @override
-  String get noGraceAccount => 'Нет счета';
+  String get noGraceAccount => 'Нет аккаунта';
 
   @override
   String get graceAccountHint =>
@@ -7636,7 +7667,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get currentGrace => 'Текущая Грейс';
 
   @override
-  String get platformReceivingAccounts => 'Платформа для получения счетов';
+  String get platformReceivingAccounts => 'Аккаунты платформы для приёма';
 
   @override
   String get methodType => 'Тип метода';
@@ -7648,7 +7679,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get accountNameLabel => 'Имя аккаунта';
 
   @override
-  String get accountNumberLabel => 'Номер счета';
+  String get accountNumberLabel => 'Номер аккаунта';
 
   @override
   String get walletNumberLabel => 'Номер кошелька';
@@ -8045,7 +8076,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get serviceBookingsTitle => 'Бронирование услуг';
 
   @override
-  String get tableReservationsTitle => 'Табличные оговорки';
+  String get tableReservationsTitle => 'Бронирование столиков';
 
   @override
   String get markSeated => 'Марк пришвартован';
@@ -8181,7 +8212,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get notifComplaintUpdateBody => 'Ваш статус жалобы был обновлен';
 
   @override
-  String get notifVerificationApprovedTitle => 'Проверенный счет';
+  String get notifVerificationApprovedTitle => 'Проверенный аккаунт';
 
   @override
   String get notifVerificationApprovedBody =>
@@ -8760,7 +8791,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get posErrMerchantAccountSuspended =>
-      'Счет владельца магазина приостанавливается — продажа прекращается. Контактная поддержка.';
+      'Аккаунт владельца магазина приостанавливается — продажа прекращается. Контактная поддержка.';
 
   @override
   String get posErrLicenseRequired =>
@@ -9789,7 +9820,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get payoutErrorMerchantUnsupported =>
-      'Выплаты пока не поддерживаются для счетов с более чем одним магазином или без магазина.';
+      'Выплаты пока не поддерживаются для аккаунтов с более чем одним магазином или без магазина.';
 
   @override
   String get adminPayoutManualNote =>
@@ -9880,7 +9911,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String checkoutOrdersPartialFailure(int count) {
-    return 'Заказы из магазинов $count прошли, но остальные попали в проблему. Помещенные в Моих Орденах.';
+    return 'Заказы из $count магазинов прошли, но остальные не получились. Оформленные — в «Мои заказы».';
   }
 
   @override
@@ -10080,6 +10111,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get workRequestFieldService => 'Услуга';
 
   @override
+  String get workRequestFieldWhy => 'Почему хочет работать с нами';
+
+  @override
   String get workRequestDocuments => 'Документы';
 
   @override
@@ -10174,7 +10208,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Вы должны принять условия, чтобы продолжить.';
 
   @override
-  String get authHaveAccount => 'У вас уже есть счет?';
+  String get authHaveAccount => 'У вас уже есть аккаунт?';
 
   @override
   String get authSessionExpired =>
@@ -10394,6 +10428,37 @@ class AppLocalizationsRu extends AppLocalizations {
       'Только активные учетные записи клиентов могут отправить этот запрос.';
 
   @override
+  String get workWithUsAreaAdminRole =>
+      'Администратор района: вы отвечаете за целый район - посещаете магазины, регистрируете их, показываете им приложение и сообщаете о проблемах в вашем районе. Заявка уходит в офис, и с вами связываются напрямую.';
+
+  @override
+  String get workWithUsAreaAdminRegion =>
+      'Район, за который вы будете отвечать';
+
+  @override
+  String get workWithUsAreaAdminWhy => 'Почему вы хотите работать с нами?';
+
+  @override
+  String get workWithUsAreaAdminWhyRequired =>
+      'Напишите, почему вы подаёте заявку.';
+
+  @override
+  String get workWithUsAreaAdminTermsAccept => 'Я принимаю условия роли';
+
+  @override
+  String get workWithUsAreaAdminTermsRequired => 'Сначала примите условия.';
+
+  @override
+  String get workWithUsAreaAdminTermsClosed =>
+      'Приём заявок на роль администратора района сейчас закрыт. Попробуйте позже.';
+
+  @override
+  String get workWithUsAreaAdminRegionRequired => 'Сначала выберите район.';
+
+  @override
+  String get workWithUsAreaAdminAlready => 'Вы уже администратор района.';
+
+  @override
   String workWithUsRejectedReason(String reason) {
     return 'Причина: $reason';
   }
@@ -10603,7 +10668,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get adminNavMore => 'Больше';
 
   @override
-  String get savedAccountsTitle => 'Сберегательные счета';
+  String get savedAccountsTitle => 'Сохранённые аккаунты';
 
   @override
   String get savedAccountNeedsPassword => 'Зарегистрируйтесь со своим паролем';
@@ -10713,7 +10778,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get financeMerchantCommission => 'Торговая комиссия';
 
   @override
-  String get commissionSpecificAccount => 'Конкретный счет';
+  String get commissionSpecificAccount => 'Конкретный аккаунт';
 
   @override
   String get markDelivering => 'Марк доставляет';
@@ -11638,7 +11703,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get adminOwnerOnly =>
-      'На данный момент это может сделать только владелец счета.';
+      'На данный момент это может сделать только владелец аккаунта.';
 
   @override
   String get walletTitle => 'Комиссия';
@@ -11890,7 +11955,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get walletTopupReplyUnavailable => 'Не удалось открыть ответ';
 
   @override
-  String get walletLedgerTitle => 'История счетов';
+  String get walletLedgerTitle => 'История аккаунтов';
 
   @override
   String get walletLedgerEmpty => 'Пока нет записей';
@@ -11912,11 +11977,11 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get walletLocked =>
-      'Ваш магазин заблокирован, потому что комиссионный счет просрочен.';
+      'Ваш магазин заблокирован, потому что комиссионный аккаунт просрочен.';
 
   @override
   String get walletDebt =>
-      'Очистите свой комиссионный счет, прежде чем менять его.';
+      'Очистите свой комиссионный аккаунт, прежде чем менять его.';
 
   @override
   String get handoffConfirm => 'Я сдала плату за доставку';
@@ -11992,7 +12057,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get walletErrNoMerchant =>
-      'Ни одного магазина на этот счет не нашлось.';
+      'К этому аккаунту не привязан ни один магазин.';
 
   @override
   String get walletAccountInstapay => 'InstaPay';
@@ -12062,7 +12127,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get complaintUnderReview => 'В ходе обзора';
 
   @override
-  String get myRolesTitle => 'Ваши счета';
+  String get myRolesTitle => 'Ваши аккаунты';
 
   @override
   String get myRolesExplain =>
@@ -12859,7 +12924,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get insEnterTheAccountNumberThe =>
-      'Введите номер счета, на который должны пойти деньги.';
+      'Введите номер аккаунта, на который должны пойти деньги.';
 
   @override
   String get insTheTimeYouPickedHas => 'Время, которое вы выбрали, уже прошло.';
@@ -12876,10 +12941,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Этот заказ находится внутри партии. Примите его с экрана партии.';
 
   @override
-  String get insNotAMerchant => 'Этот счет не является купцом.';
+  String get insNotAMerchant => 'Этот аккаунт не принадлежит продавцу.';
 
   @override
-  String get insNotACaptain => 'Этот счет не курьер.';
+  String get insNotACaptain => 'Этот аккаунт не принадлежит курьеру.';
 
   @override
   String get insTheOrderChangedRefreshThe => 'Заказ изменился. Обновите экран.';
@@ -13080,7 +13145,7 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get insAccountNumberForTheTransfer => 'Номер счета для передачи';
+  String get insAccountNumberForTheTransfer => 'Номер аккаунта для передачи';
 
   @override
   String get insNow => 'Теперь';
@@ -13107,7 +13172,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String insYouAreAskingToSettle(String p1) {
-    return 'Вы запрашиваете расчёт $p1. После перевода у вас есть льготный период для повторного пополнения, иначе счёт остановится.';
+    return 'Вы запрашиваете расчёт $p1. После перевода у вас есть льготный период для повторного пополнения, иначе аккаунт остановится.';
   }
 
   @override
@@ -13121,7 +13186,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get insYes => 'Да.';
 
   @override
-  String get insEditAccountNumber => 'Редактировать номер счета';
+  String get insEditAccountNumber => 'Редактировать номер аккаунта';
 
   @override
   String get insSave => 'Спасти';
@@ -13351,7 +13416,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String pswitchMoneyHeldRightNowEgp(String p1, String p2) {
-    return 'Деньги хранятся сейчас: $p1 EGP на счетах $p2';
+    return 'Деньги хранятся сейчас: $p1 EGP на аккаунтах $p2';
   }
 
   @override
@@ -13455,7 +13520,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get ownerCheckFailed =>
-      'Не удалось проверить, является ли это счетом владельца.';
+      'Не удалось проверить, является ли это аккаунтом владельца.';
 
   @override
   String get appointmentChooseRegion => 'Выберите регион';
@@ -13488,10 +13553,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get posCustomerTotalOutstanding => 'Полный выдающийся';
 
   @override
-  String get posDebtLedgerTitle => 'Деятельность по счетам';
+  String get posDebtLedgerTitle => 'Деятельность по аккаунтам';
 
   @override
-  String get posDebtEmpty => 'Никакой активности на этом счету пока нет';
+  String get posDebtEmpty => 'На этом аккаунте пока нет активности';
 
   @override
   String get posDebtCharge => 'В кредит';
@@ -13671,7 +13736,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get remittanceExtNotDriver =>
-      'Только курьер счета может запросить продление.';
+      'Продление может запросить только аккаунт курьера.';
 
   @override
   String get remittanceExtUnauthenticated => 'Зарегистрируйтесь и повторите.';
@@ -13803,7 +13868,8 @@ class AppLocalizationsRu extends AppLocalizations {
       'Это больше, чем открытое обязательство. Расскажи про продавца.';
 
   @override
-  String get remittanceNotDriver => 'Этот счет не является счетом курьера.';
+  String get remittanceNotDriver =>
+      'Этот аккаунт не является аккаунтом курьера.';
 
   @override
   String get remittanceMerchantTitle => 'Получить наличные от курьера';
@@ -13891,7 +13957,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get merchantPickupNotAllowed =>
-      'Этот счет не может передавать заказы капитанам в этом магазине.';
+      'Этот аккаунт не может передавать заказы капитанам в этом магазине.';
 
   @override
   String get merchantPickupTokenInvalid =>
@@ -13927,7 +13993,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get merchantPickupCaptainSuspended =>
-      'Счет этого курьера приостановлен, поэтому доставка не может начаться. Заказ остается с вами.';
+      'Аккаунт этого курьера приостановлен, поэтому доставка не может начаться. Заказ остается с вами.';
 
   @override
   String get merchantPickupUseCashier =>
@@ -14298,7 +14364,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String mpOrderLabel(Object order) {
-    return 'Орден $order';
+    return 'Заказ $order';
   }
 
   @override

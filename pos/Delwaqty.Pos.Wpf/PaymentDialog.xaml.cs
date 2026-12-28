@@ -11,8 +11,9 @@ namespace Delwaqty.Pos.Wpf
     /// <summary>
     /// Split-payment entry. Cash/InstaPay/Vodafone Cash/card cover the total;
     /// the آجل remainder requires a customer (debt ledger). Confirm closes the
-    /// SaleBuilder (it auto-balances any remainder to cash, or to deferred
-    /// when a customer is set).
+    /// SaleBuilder, which balances any uncovered remainder to cash - never to
+    /// deferred, whatever customer is set - and this dialog names that cash
+    /// before the sale closes when it is a pound or more.
     /// </summary>
     public partial class PaymentDialog : Window
     {
@@ -212,6 +213,18 @@ namespace Delwaqty.Pos.Wpf
                 }
             }
             if (transfer != null && droppedRef != null) _sale.NoteDroppedTransferRef(transfer, droppedRef);
+            // The one place the till asks before it records money nobody handed over. Close()
+            // balances every uncovered remainder to cash, with or without a customer; when that
+            // is a pound or more the cashier is told the amount here, in Arabic, before the sale
+            // closes. A card customer whose amount was never typed used to close as a cash sale
+            // and surface at the close of day as cash the drawer never held.
+            var autoCash = _sale.CashAutoBalance();
+            if (autoCash.HasValue &&
+                MessageBox.Show(this,
+                    "المبلغ المتبقي " + MoneyText.Money(autoCash.Value) +
+                    " ج.م هيتسجل نقدي (كاش) لأن العميل مدفعوش.\nتحب تكمّل البيع؟",
+                    "الدفع", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
             try { _sale.Close(); }
             catch (InvalidOperationException ex)
             {

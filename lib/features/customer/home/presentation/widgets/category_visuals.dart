@@ -574,15 +574,6 @@ class Category3dTileIcon extends StatelessWidget {
       decoration: BoxDecoration(
         color: cardSurface,
         borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: (isDark ? Colors.black : AppColors.brandPurple).withValues(
-              alpha: isDark ? 0.24 : 0.08,
-            ),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
         border: Border.all(color: borderColor),
       ),
       child: ClipRRect(

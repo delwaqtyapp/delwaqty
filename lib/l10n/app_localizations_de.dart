@@ -1097,6 +1097,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Keine Händler in der Nähe gefunden. Versuchen Sie, Ihre Suche zu erweitern.';
 
   @override
+  String get nearbyServiceEmptyHint =>
+      'Keine Dienstleister in der Nähe. Erweitern Sie Ihre Suche.';
+
+  @override
   String homeDistanceKm(String km) {
     return '$km km';
   }
@@ -1385,7 +1389,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get reservationConfirmed => 'Reservierung bestätigt!';
 
   @override
-  String get reservationPending => 'Vorbehalt noch ausstehend';
+  String get reservationPending => 'Reservierung noch ausstehend';
 
   @override
   String get reservationCancelled => 'Reservierung abgesagt';
@@ -1412,10 +1416,10 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get myReservations => 'Meine Vorbehalte';
+  String get myReservations => 'Meine Reservierungen';
 
   @override
-  String get noReservations => 'Noch keine Vorbehalte';
+  String get noReservations => 'Noch keine Reservierungen';
 
   @override
   String get noReservationsMessage =>
@@ -1535,6 +1539,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get ratingBreakdown => 'Ratingaufgliederung';
+
+  @override
+  String ratingBreakdownIncludesProducts(Object count) {
+    return 'Restaurant- und Produktbewertungen enthalten ($count)';
+  }
 
   @override
   String basedOnReviews(Object count) {
@@ -1740,7 +1749,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get accept => 'Akzeptieren';
 
   @override
-  String get reject => 'Ablehnung';
+  String get reject => 'Ablehnen';
 
   @override
   String get startPreparing => 'Beginn der Vorbereitung';
@@ -2073,6 +2082,26 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get loginToViewWallet =>
       'Bitte melden Sie sich an, um Ihre Brieftasche zu sehen';
+
+  @override
+  String get loginToViewFavorites =>
+      'Bitte melden Sie sich an, um Ihre Favoriten zu sehen';
+
+  @override
+  String get loginToViewReservations =>
+      'Bitte melden Sie sich an, um Ihre Reservierungen zu sehen';
+
+  @override
+  String get loginToViewServiceBookings =>
+      'Bitte melden Sie sich an, um Ihre Servicebuchungen zu sehen';
+
+  @override
+  String get loginToViewOrders =>
+      'Bitte melden Sie sich an, um Ihre Bestellungen zu sehen';
+
+  @override
+  String get loginToViewAddresses =>
+      'Bitte melden Sie sich an, um Ihre gespeicherten Adressen zu sehen';
 
   @override
   String get driverDashboard => 'Dashboard';
@@ -2485,7 +2514,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get verificationPending => 'Ausstehend';
 
   @override
-  String get rejected => 'abgelehnt';
+  String get rejected => 'Abgelehnt';
 
   @override
   String get deliveryHub => 'Liefer-Hub';
@@ -3903,35 +3932,36 @@ class AppLocalizationsDe extends AppLocalizations {
   String get servicesSection => 'Dienstleistungen';
 
   @override
-  String get servicesDirectorySubtitle => 'Services that make your day easier';
+  String get servicesDirectorySubtitle =>
+      'Dienstleistungen, die Ihren Tag leichter machen';
 
   @override
-  String get servicesDirectorySearchHint => 'Search for a service...';
+  String get servicesDirectorySearchHint => 'Dienstleistung suchen...';
 
   @override
-  String get servicesOpenNow => 'Open now';
+  String get servicesOpenNow => 'Jetzt geöffnet';
 
   @override
-  String get servicesClosedNow => 'Closed';
+  String get servicesClosedNow => 'Geschlossen';
 
   @override
-  String get servicesDirections => 'Directions';
+  String get servicesDirections => 'Route';
 
   @override
-  String get servicesCall => 'Call';
+  String get servicesCall => 'Anrufen';
 
   @override
   String servicesCallWithNumber(String number) {
-    return 'Call · $number';
+    return 'Anrufen · $number';
   }
 
   @override
   String get servicesPharmacyPhoneNote =>
-      'Prices and ordering are with the pharmacy by phone';
+      'Preise und Bestellung laufen telefonisch über die Apotheke';
 
   @override
   String get servicesMapNote =>
-      'The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.';
+      'Die Karte gibt es nur auf der Apotheken-Kachel. Alles andere sind Pin und Adresse, das schont schwache Geräte.';
 
   @override
   String get allServices => 'Alle Dienstleistungen';
@@ -4370,6 +4400,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get deleteChat => 'Chat löschen';
+
+  @override
+  String get deleteChatRefused =>
+      'Diese Unterhaltung kann nicht gelöscht werden: Bestell-Chats bleiben 30 Tage nach dem Schließen erhalten, und Löschen ist dem Inhaber oder einem Admin in seinem Bereich vorbehalten. Nutze stattdessen Schließen.';
 
   @override
   String get deleteChatConfirmTitle => 'Chat löschen?';
@@ -4998,7 +5032,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get verificationApproved => 'Zugelassen';
 
   @override
-  String get verificationRejected => 'abgelehnt';
+  String get verificationRejected => 'Abgelehnt';
 
   @override
   String get adminVerifications => 'Überprüfungen';
@@ -6694,7 +6728,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Es ist ein Fehler aufgetreten. Bitte versuchen Sie es noch einmal.';
 
   @override
-  String get reservations => 'Vorbehalte';
+  String get reservations => 'Reservierungen';
 
   @override
   String get reset => 'Zurücksetzen';
@@ -10131,6 +10165,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get workRequestFieldService => 'Dienstleistungen';
 
   @override
+  String get workRequestFieldWhy =>
+      'Warum diese Person mit uns arbeiten möchte';
+
+  @override
   String get workRequestDocuments => 'Dokumente';
 
   @override
@@ -10443,6 +10481,39 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get workWithUsErrNotEligible =>
       'Nur aktive Kundenkonten können diese Anfrage senden.';
+
+  @override
+  String get workWithUsAreaAdminRole =>
+      'Gebietsadmin: Sie betreuen ein ganzes Gebiet - besuchen Geschäfte, nehmen sie auf, zeigen ihnen die App und melden Probleme aus Ihrem Gebiet. Der Antrag geht an das Büro, das Sie direkt kontaktiert.';
+
+  @override
+  String get workWithUsAreaAdminRegion => 'Das Gebiet, das Sie betreuen';
+
+  @override
+  String get workWithUsAreaAdminWhy => 'Warum möchten Sie mit uns arbeiten?';
+
+  @override
+  String get workWithUsAreaAdminWhyRequired =>
+      'Bitte begründen Sie Ihre Bewerbung.';
+
+  @override
+  String get workWithUsAreaAdminTermsAccept =>
+      'Ich akzeptiere die Bedingungen der Rolle';
+
+  @override
+  String get workWithUsAreaAdminTermsRequired =>
+      'Bitte akzeptieren Sie zuerst die Bedingungen.';
+
+  @override
+  String get workWithUsAreaAdminTermsClosed =>
+      'Bewerbungen für die Rolle als Gebietsadmin sind derzeit nicht offen. Versuchen Sie es bald erneut.';
+
+  @override
+  String get workWithUsAreaAdminRegionRequired =>
+      'Bitte wählen Sie zuerst das Gebiet.';
+
+  @override
+  String get workWithUsAreaAdminAlready => 'Sie sind bereits Gebietsadmin.';
 
   @override
   String workWithUsRejectedReason(String reason) {

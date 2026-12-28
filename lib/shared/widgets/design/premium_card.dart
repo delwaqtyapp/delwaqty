@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
-import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 
 /// Premium card surface.
@@ -21,8 +20,6 @@ class PremiumCard extends StatelessWidget {
     this.color,
     this.gradient,
     this.borderColor,
-    this.shadow = AppElevation.shadowNone,
-    this.elevated = true,
     this.pressAnimation = true,
   });
 
@@ -33,8 +30,6 @@ class PremiumCard extends StatelessWidget {
   final Color? color;
   final Gradient? gradient;
   final Color? borderColor;
-  final List<BoxShadow> shadow;
-  final bool elevated;
   final bool pressAnimation;
 
   @override
@@ -63,7 +58,6 @@ class PremiumCard extends StatelessWidget {
           // - which holds an edge on a cheap screen without becoming a rule.
           color: borderColor ?? colorScheme.outline.withValues(alpha: 0.28),
         ),
-        boxShadow: elevated ? shadow : null,
       ),
       child: padding != null ? Padding(padding: padding!, child: child) : child,
     );

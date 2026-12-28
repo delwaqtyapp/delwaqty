@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Delwaqty.Pos.Core.Accounts;
 using Delwaqty.Pos.Core.Auth;
 using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Core.Close;
@@ -327,9 +328,15 @@ namespace Delwaqty.Pos.Wpf
         private void ConfigureFlavor()
         {
             TitleText.Text = PosConfig.DefaultTitle;
+            // Which shop, and which kind of shop: a till ringing for a grocery
+            // and a pharmacy on one PC used to look identical either way
+            // (owner report 2026-12-26). The type label comes from the same
+            // list the create-shop screen offers.
+            var shopName = _state.MerchantName ?? "";
+            var shopType = ShopTypes.LabelFor(_state.MerchantType);
             StoreText.Text = _state.LocalOnly
-                ? (_state.MerchantName ?? "") + " (غير مربوط بمتجر)"
-                : (_state.MerchantName ?? "");
+                ? shopName + " (غير مربوط بمتجر)"
+                : (shopType == null ? shopName : shopName + " • " + shopType);
             SearchHint.Text = "ابحث بالاسم أو الباركود — Enter يضيف أول نتيجة";
         }
 
@@ -1497,6 +1504,14 @@ namespace Delwaqty.Pos.Wpf
                           " — " + PushRejection.Arabic(
                               _localDb.Outbox.Rejected(1)[0].Type, _localDb.Outbox.Rejected(1)[0].Reason)
                         : "");
+            }
+            catch (PullApplier.PullFigureUnreadable ex)
+            {
+                // The server sent a figure this till cannot read. It refused the whole pull
+                // rather than write a guess: a price written as 0.00 is a product the shop
+                // gives away. The sentence names the row and the column, because a till that
+                // stops syncing with no name in it is a dead end for the merchant.
+                SyncDetailText.Text = ex.Message;
             }
             catch (Exception)
             {

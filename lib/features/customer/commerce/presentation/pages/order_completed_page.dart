@@ -121,7 +121,10 @@ class _OrderCompletedPageState extends State<OrderCompletedPage>
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      '${l10n.orderDetails}: #${_shortOrderId(widget.orderId)}',
+                      // The '#' belongs to the reference. Outside the isolate
+                      // the RTL paragraph attaches it to the trailing end of
+                      // the Latin run, so the customer reads "6C5B4A#".
+                      '${l10n.orderDetails}: \u2066#${_shortOrderId(widget.orderId)}\u2069',
                       style: textTheme.bodyMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),

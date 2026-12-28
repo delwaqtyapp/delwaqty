@@ -82,7 +82,9 @@ abstract final class AppTheme {
       textTheme: baseTextTheme,
       appBarTheme: AppBarTheme(
         centerTitle: true,
+        // Keep the base AppBar flat; the scrolled-under default is 3dp.
         elevation: AppElevationValues.none,
+        // Preserve a flat surface instead of the Material 3 under-scroll tint.
         scrolledUnderElevation: AppElevationValues.none,
         backgroundColor: colorScheme.surface,
         foregroundColor: colorScheme.onSurface,
@@ -93,6 +95,7 @@ abstract final class AppTheme {
       ),
       scaffoldBackgroundColor: colorScheme.surface,
       cardTheme: CardThemeData(
+        // Card defaults to 1dp and tints its surface; use fill and hairline instead.
         elevation: AppElevationValues.none,
         shape: const RoundedRectangleBorder(
           borderRadius: AppSpacing.borderRadiusCard,
@@ -102,6 +105,7 @@ abstract final class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          // Keep the filled button flat; its color carries emphasis.
           elevation: AppElevationValues.none,
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.d24,
@@ -118,6 +122,7 @@ abstract final class AppTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
+          // ElevatedButton defaults to 1dp and surface tint; fill and outline carry emphasis.
           elevation: AppElevationValues.none,
           foregroundColor: colorScheme.primaryForeground,
           padding: const EdgeInsets.symmetric(
@@ -210,16 +215,24 @@ abstract final class AppTheme {
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: colorScheme.surface,
-        elevation: 8,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        // Popup menus default to 8dp and surface tint; use a raised fill and outline.
+        color: colorScheme.surfaceContainerHigh,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: colorScheme.outlineVariant),
+        ),
       ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
           color: colorScheme.inverseSurface,
           borderRadius: BorderRadius.circular(8),
         ),
-        textStyle: TextStyle(color: colorScheme.onInverseSurface, fontSize: 12),
+        textStyle: TextStyle(
+          color: colorScheme.onInverseSurface,
+          fontSize: 12,
+          fontFamily: resolvedFamily,
+        ),
         waitDuration: const Duration(milliseconds: 400),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
@@ -301,12 +314,18 @@ abstract final class AppTheme {
           side: BorderSide(color: colorScheme.outlineVariant),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        // The family has to be named here: AppTextStyles.labelLarge is a const
+        // style with no family, so without this every chip label in the app
+        // falls back to the platform font while the rest of the screen is
+        // Cairo. Same pattern as the button and input themes above.
         labelStyle: AppTextStyles.labelLarge.copyWith(
           fontWeight: FontWeight.w600,
+          fontFamily: resolvedFamily,
           color: colorScheme.onSurface,
         ),
         secondaryLabelStyle: AppTextStyles.labelLarge.copyWith(
           fontWeight: FontWeight.w700,
+          fontFamily: resolvedFamily,
           color: colorScheme.onPrimary,
         ),
       ),
@@ -319,6 +338,7 @@ abstract final class AppTheme {
         selectedItemColor: colorScheme.primaryForeground,
         unselectedItemColor: colorScheme.onSurfaceVariant,
         type: BottomNavigationBarType.fixed,
+        // BottomNavigationBar defaults to 8dp; use the surface instead.
         elevation: AppElevationValues.none,
       ),
       tabBarTheme: TabBarThemeData(labelColor: colorScheme.primaryForeground),

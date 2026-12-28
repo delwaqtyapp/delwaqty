@@ -6,17 +6,15 @@ name: Workflow lint
 # a local parse is not a check: this job parses every workflow with a loader
 # that refuses them, and requires each file to keep the shape a workflow needs.
 
+# NO PATH FILTER, ON PURPOSE - do not add one back.
+# A guard that does not run is silent forever: nothing is late, nothing is missing, the pull request
+# just merges without the check. Removing the filter removed that failure mode, and adding one back
+# brings it back with nothing in this tree to catch it. Build and deploy workflows keep their filters
+# because their absence is loud - someone is waiting for the artefact. This one's absence is quiet.
 on:
   pull_request:
-    paths:
-      - '.github/workflows/**'
-      - '.github/dependabot.yml'
-      - 'tool/check_cancellable_workflows.py'
-      - 'tool/required_contexts_baseline.txt'
   push:
     branches: [master]
-    paths:
-      - '.github/workflows/**'
 
 concurrency:
   # Safe to cancel here specifically: this workflow publishes no required context. The six required

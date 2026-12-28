@@ -317,31 +317,59 @@ namespace Delwaqty.Pos.Core.Sales
             // from these numbers: whatever path mutated the cart, the
             // printed/synced discount fits the bill it is printed on.
             ClampDiscount();
+            // A CUSTOMER IS NOT A PAYMENT METHOD.
+            //
+            // This used to read `if (declaredDeferred > 0 || CustomerId != null)` and route the
+            // uncovered remainder to deferred whenever a customer was attached. A cashier who
+            // picked a customer for the name, typed 20 of a 25 bill and pressed confirm booked 5
+            // as debt against a person who was never told they owed it - reachable offline, in
+            // Core, with no network in it. A drawer that does not balance can be reconciled; a
+            // customer who was never asked cannot be un-owed.
+            //
+            // So: debt exists only where the cashier declared it, by choosing آجل and entering
+            // the amount. Everything else that is uncovered is recorded as cash, always, with or
+            // without a customer. The confirm prompt in PaymentDialog names that cash before the
+            // sale closes when it is a pound or more (CashAutoBalance), so the cashier sees what
+            // is about to be recorded instead of meeting it at the close of day.
             var remainder = DeferredAmount;
-            var declaredDeferred = _payments.Where(p => p.Method == "deferred").Sum(p => p.Amount);
+            var declaredDeferred = DeclaredDeferred();
             if (declaredDeferred > remainder + 0.001m)
                 throw new InvalidOperationException("deferred exceeds uncovered remainder");
-            if (remainder > 0)
-            {
-                if (declaredDeferred > 0 || CustomerId != null)
-                {
-                    if (CustomerId == null)
-                        throw new InvalidOperationException("deferred sale requires a customer");
-                    // Add the part of the remainder that is still uncovered, not the whole
-                    // remainder: the declared deferred amount is already inside it. Adding
-                    // the whole remainder counted the deferral twice, so a 100 bill with
-                    // 99.99 deferred closed at 199.99 and was refused as an overpayment -
-                    // a customer paying 0.01 now and deferring the rest could not be served.
-                    if (remainder > declaredDeferred + 0.001m)
-                        _payments.Add(new Payment("deferred", remainder - declaredDeferred));
-                }
-                else
-                {
-                    _payments.Add(new Payment("cash", remainder));
-                }
-            }
+            if (declaredDeferred > 0 && CustomerId == null)
+                throw new InvalidOperationException("deferred sale requires a customer");
+            // The part of the remainder that is still uncovered - the declared deferred amount is
+            // already inside the remainder, so adding the whole remainder would count the
+            // deferral twice (a 100 bill with 99.99 deferred closed at 199.99 and was refused as
+            // an overpayment). What is uncovered now goes to cash, never to more debt.
+            var uncovered = remainder - declaredDeferred;
+            if (uncovered > 0.001m)
+                _payments.Add(new Payment("cash", uncovered));
             if (Math.Abs(_payments.Sum(p => p.Amount) - Total) > 0.011m)
                 throw new InvalidOperationException("payments do not cover total");
+        }
+
+        /// <summary>
+        /// The cash Close() is about to record that nobody handed over, when it is at or above
+        /// one pound. Null when Close() will auto-balance nothing, or will auto-balance less than
+        /// a pound: below a pound the prompt would fire on rounding noise and the cashier would
+        /// learn to dismiss it without reading.
+        ///
+        /// It is the same number Close() adds, computed by the same rule, because a prompt that
+        /// describes something other than what the code does is worse than no prompt.
+        /// </summary>
+        public decimal? CashAutoBalance()
+        {
+            var uncovered = Math.Round(DeferredAmount - DeclaredDeferred(), 2, MidpointRounding.AwayFromZero);
+            return uncovered >= CashAutoBalancePromptThreshold ? uncovered : (decimal?)null;
+        }
+
+        /// <summary>The smallest auto-balanced cash amount the confirm prompt names, in pounds.</summary>
+        public const decimal CashAutoBalancePromptThreshold = 1m;
+
+        /// <summary>The credit the cashier declared by choosing آجل. The only source of debt.</summary>
+        private decimal DeclaredDeferred()
+        {
+            return _payments.Where(p => p.Method == "deferred").Sum(p => p.Amount);
         }
     }
 }

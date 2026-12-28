@@ -1051,13 +1051,6 @@ class _PlatformIntelligenceDashboardState
                         cs.surfaceContainerLow.withValues(alpha: 0.9),
                       ],
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: item.color.withValues(alpha: 0.05),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1226,13 +1219,6 @@ class _KpiCard extends StatelessWidget {
                 cs.surfaceContainerLow.withValues(alpha: 0.9),
               ],
             ),
-            boxShadow: [
-              BoxShadow(
-                color: item.color.withValues(alpha: 0.06),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

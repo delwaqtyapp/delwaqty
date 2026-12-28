@@ -1,5 +1,5 @@
 // Break-it harness for the captain's delivery detail screen (finding 6 of the
-// first team's set of seven: the call and WhatsApp buttons truncate at 2x).
+// first team's set of seven: the call label runs off-screen at 2x).
 //
 // This screen needs five provider overrides to render, which is why it had no
 // frame until now. The harness prints, per case:
@@ -11,16 +11,17 @@
 //
 //   flutter test test/breakit/breakit_captain_delivery_test.dart
 //
-// The assertions, not the printout, are what this file is for: each case
-// requires both labels to be rendered and neither to have exceeded its line.
+// The assertions, not the printout, are what this file is for. Every
+// non-scrolled case requires both labels to exist, stay within their line
+// limits, and have a global right edge inside the viewport. It also checks
+// that the buttons remain side by side below 1.5x and stack at 1.5x and above.
 // There is no golden comparison here on purpose - no PNGs were committed with
 // this harness, and matchesGoldenFile against a missing file fails with
 // "Could not be compared against non-existent file", which is a red that says
 // nothing about the defect the file exists to catch.
 //
-// Two sizes on purpose: 360dp at 2x is where the truncation was measured, and
-// 390x844 at 1x is what a normal phone shows. If only the normal phone were
-// rendered, the defect would look fixed.
+// The target sizes are 320dp and 360dp at 2x, 1.4x, and the 1.5x stack
+// threshold, plus 320dp/1.49x just below it and 390x844 at 1x.
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -69,6 +70,32 @@ class _TestMapsPlatform extends MethodChannelGoogleMapsFlutter {
     GroundOverlayUpdates groundOverlayUpdates, {
     required int mapId,
   }) async {}
+}
+
+class _ThresholdTextScaler extends TextScaler {
+  const _ThresholdTextScaler();
+
+  /// Linear below 12sp, 1.6x at and above it.
+  ///
+  /// The three answers that matter are all far from the 1.5 breakpoint, so the
+  /// case cannot pass or fail on a rounding edge: `scale(1.0)` is 1.0,
+  /// `scale(11)/11` is 1.0, and `scale(14)/14` is 1.6. A probe that asks about
+  /// an 11sp font therefore sees no scaling at all while the 14sp button label
+  /// is drawn at 1.6x, which is exactly the disagreement this case is for.
+  @override
+  double scale(double fontSize) => fontSize < 12 ? fontSize : fontSize * 1.6;
+
+  // Keep the legacy estimate at 1.0, as a scaler that ignores it would be
+  // allowed to, so nothing here passes merely by the old probe reading 1.0.
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => 1.0;
+
+  @override
+  bool operator ==(Object other) => other is _ThresholdTextScaler;
+
+  @override
+  int get hashCode => runtimeType.hashCode;
 }
 
 class _DriverAuth extends AuthStateNotifier {
@@ -172,7 +199,7 @@ List<Override> _overrides({
   ),
 ];
 
-({bool found, bool clipped, Rect? rect}) _label(
+({bool found, bool clipped, Rect? rect, double? fontSize}) _label(
   WidgetTester tester,
   String text,
 ) {
@@ -183,10 +210,11 @@ List<Override> _overrides({
         found: true,
         clipped: p.didExceedMaxLines,
         rect: box.localToGlobal(Offset.zero) & box.size,
+        fontSize: p.text.style?.fontSize,
       );
     }
   }
-  return (found: false, clipped: false, rect: null);
+  return (found: false, clipped: false, rect: null, fontSize: null);
 }
 
 Future<void> _case(
@@ -198,6 +226,9 @@ Future<void> _case(
   bool cash = false,
   bool scrollToEnd = false,
   bool checkMoneyPair = false,
+  bool? expectStack,
+  TextScaler? textScaler,
+  double? expectLabelFontSize,
   double fare = 87.5,
   double cashAmount = 187.5,
 }) async {
@@ -205,6 +236,7 @@ Future<void> _case(
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
+  final appTheme = AppTheme.lightTheme(fontFamily: 'Cairo');
   await tester.pumpWidget(
     ProviderScope(
       overrides: _overrides(
@@ -215,14 +247,21 @@ Future<void> _case(
       ),
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
+        theme: appTheme.copyWith(
+          appBarTheme: appTheme.appBarTheme.copyWith(
+            titleTextStyle:
+                (appTheme.appBarTheme.titleTextStyle ??
+                        appTheme.textTheme.titleLarge)
+                    ?.copyWith(fontFamily: 'Cairo'),
+          ),
+        ),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('ar'),
         home: Builder(
           builder: (ctx) => MediaQuery(
             data: MediaQuery.of(ctx)
-                .copyWith(textScaler: TextScaler.linear(scale)),
+                .copyWith(textScaler: textScaler ?? TextScaler.linear(scale)),
             child: const RepaintBoundary(
               key: ValueKey('shot'),
               child: DriverDeliveryDetailPage(id: _rideId),
@@ -280,16 +319,10 @@ Future<void> _case(
     'exception=${exception == null ? "none" : exception.toString().split("\n").first}',
   );
 
-  // The print above is for a human reading a log. These are the assertions,
-  // and they fail for the reason the file exists rather than for a pixel that
-  // moved: a truncated label sets didExceedMaxLines, and a label that never
-  // rendered at all fails the found check first.
-  // The scrolled case exists to lay the whole screen out, and by the end of
-  // that scroll the buttons are unmounted - so it asserts what it can see:
-  // nothing threw, and the scroll moved. Every other case renders the labels
-  // and requires them present and unclipped. Asserting presence in the
-  // scrolled case would be asserting against a widget that is not in the tree,
-  // which is how a harness ends up measuring nothing and passing.
+  // A visible label can clear its line limit and still be cut by the viewport
+  // edge, so check each paragraph's global rect as well as line clipping.
+  // The scrolled case has removed the buttons from the tree, so it only checks
+  // that the screen stays exception-free and the scroll moves.
   expect(
     exception,
     isNull,
@@ -301,7 +334,7 @@ Future<void> _case(
       greaterThan(0),
       reason: 'the scroll did not move at $size @${scale}x',
     );
-  } else if (!checkMoneyPair) {
+  } else {
     expect(
       call.found,
       isTrue,
@@ -312,6 +345,25 @@ Future<void> _case(
       isTrue,
       reason: 'WhatsApp label not rendered at $size @${scale}x',
     );
+    if (expectLabelFontSize != null) {
+      // The size the label is actually drawn at, read from the rendered
+      // paragraph rather than from a constant the page also reads. A probe that
+      // asks the scaler about a different size is the defect this pins.
+      expect(
+        call.fontSize,
+        expectLabelFontSize,
+        reason:
+            'call label renders at ${call.fontSize}sp, expected '
+            '$expectLabelFontSize at $size @${scale}x',
+      );
+      expect(
+        whats.fontSize,
+        expectLabelFontSize,
+        reason:
+            'WhatsApp label renders at ${whats.fontSize}sp, expected '
+            '$expectLabelFontSize at $size @${scale}x',
+      );
+    }
     expect(
       call.clipped,
       isFalse,
@@ -322,6 +374,36 @@ Future<void> _case(
       isFalse,
       reason: 'WhatsApp label exceeded its line at $size @${scale}x',
     );
+    final viewportWidth =
+        tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    expect(
+      call.rect!.right,
+      lessThanOrEqualTo(viewportWidth),
+      reason:
+          'call label right edge ${call.rect!.right} exceeds the '
+          '$viewportWidth dp viewport at $size @${scale}x',
+    );
+    expect(
+      whats.rect!.right,
+      lessThanOrEqualTo(viewportWidth),
+      reason:
+          'WhatsApp label right edge ${whats.rect!.right} exceeds the '
+          '$viewportWidth dp viewport at $size @${scale}x',
+    );
+    final shouldStack = expectStack ?? scale >= 1.5;
+    if (shouldStack) {
+      expect(
+        whats.rect!.top,
+        greaterThan(call.rect!.bottom),
+        reason: 'contact buttons should stack at $scale x',
+      );
+    } else {
+      expect(
+        whats.rect!.center.dy,
+        closeTo(call.rect!.center.dy, 2),
+        reason: 'contact buttons should stay side by side below 1.5x',
+      );
+    }
   }
 }
 
@@ -420,6 +502,88 @@ void main() {
       tester,
       'captain_delivery_360_ar_2x',
       size: const Size(360, 900),
+      scale: 2.0,
+    );
+  });
+
+  testWidgets('320 ar 1.4x labels stay inside the viewport', (tester) async {
+    await _case(
+      tester,
+      'captain_delivery_320_ar_1_4x_viewport',
+      size: const Size(320, 800),
+      scale: 1.4,
+    );
+  });
+
+  testWidgets('360 ar 1.4x labels stay inside the viewport', (tester) async {
+    await _case(
+      tester,
+      'captain_delivery_360_ar_1_4x_viewport',
+      size: const Size(360, 900),
+      scale: 1.4,
+    );
+  });
+
+  testWidgets('320 ar 1.49x labels stay inside the viewport', (tester) async {
+    await _case(
+      tester,
+      'captain_delivery_320_ar_1_49x_viewport',
+      size: const Size(320, 800),
+      scale: 1.49,
+    );
+  });
+
+  testWidgets('nonlinear scaling asks about the font the action renders at', (
+    tester,
+  ) async {
+    const scaler = _ThresholdTextScaler();
+    // The three answers the probe has to tell apart, stated against the scaler
+    // rather than against the page's source: 1sp and 11sp give one answer at the
+    // 1.5 breakpoint, 14sp gives the other. A probe that asks about 11sp sees no
+    // scaling and keeps the row; the row does not fit.
+    expect(scaler.scale(1.0), lessThan(1.5));
+    expect(scaler.scale(11) / 11, lessThan(1.5));
+    expect(scaler.scale(14) / 14, greaterThanOrEqualTo(1.5));
+
+    // Pinned here and independently of the page: the contact buttons' label
+    // style is labelLarge, 14sp. If the button style or the page's probe moves,
+    // this case and the layout below disagree instead of moving together.
+    const renderedLabelFontSize = 14.0;
+
+    await _case(
+      tester,
+      'captain_delivery_nonlinear_scale_probe',
+      size: const Size(320, 800),
+      scale: 1.0,
+      textScaler: scaler,
+      expectLabelFontSize: renderedLabelFontSize,
+      expectStack: true,
+    );
+  });
+
+  testWidgets('320 ar 1.5x contacts stack at the breakpoint', (tester) async {
+    await _case(
+      tester,
+      'captain_delivery_320_ar_1_5x_viewport',
+      size: const Size(320, 800),
+      scale: 1.5,
+    );
+  });
+
+  testWidgets('360 ar 1.5x contacts stack at the breakpoint', (tester) async {
+    await _case(
+      tester,
+      'captain_delivery_360_ar_1_5x_viewport',
+      size: const Size(360, 900),
+      scale: 1.5,
+    );
+  });
+
+  testWidgets('320 ar 2x labels stay inside the viewport', (tester) async {
+    await _case(
+      tester,
+      'captain_delivery_320_ar_2x_viewport',
+      size: const Size(320, 800),
       scale: 2.0,
     );
   });

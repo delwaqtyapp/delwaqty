@@ -36,11 +36,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Known debt at the moment this check landed, and nothing else. Each entry names
 # why the file has no self-test yet. Adding a line is the thing this check
 # exists to refuse; a reviewer should treat an added line as a defect.
-BASELINE = {
-    'tool/check_sql_parse.py':
-        'it needs pglast, so its self-test has to run under the pinned parser '
-        'that CI installs; that fixture is a separate piece of work',
-}
+BASELINE = {}
 
 
 def scan(root):

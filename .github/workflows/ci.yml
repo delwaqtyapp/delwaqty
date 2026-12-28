@@ -35,6 +35,11 @@ on:
         required: false
         default: 'false'
         type: boolean
+      run_design_guard_slack:
+        description: 'Run the design guard slack check on a manual run. The same step runs automatically on every push to master; this input exists so the master-only path can be fired once before it is relied on. Empty runs nothing extra.'
+        required: false
+        default: 'false'
+        type: boolean
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # PRs cancel their own earlier heads; a master push must never be cancelled by
@@ -108,7 +113,7 @@ jobs:
           # the test job, unconditionally, with its own self-test). A tool script on
           # neither list is unclassified on purpose: that is how the next generator gets
           # noticed instead of silently skipped.
-          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule|check_flutter_pin)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$|tools/arb_deep_check\.py$)'
+          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule|check_flutter_pin|check_no_assert)\.py$|tool/no_assert_baseline\.txt$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$|tools/arb_deep_check\.py$)'
           unclassified=$(echo "$files" | grep -vE "$known" || true)
           if [ -n "$unclassified" ]; then
             echo "unclassified changed file(s): the DB gate runs rather than assume they cannot reach it"
@@ -141,58 +146,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # The no-op step writes the check run by name through the API, and the
-      # default workflow permissions are read: without this the API refuses.
-      checks: write
     steps:
-      - name: No Dart changes, and this still reports
-        # The no-op half of a required check. It writes a check run by the
-        # required name through the API and concludes success, so a PR that
-        # touches no Dart still satisfies branch protection - and the output
-        # title says plainly that no Dart work was done, so a green here
-        # cannot be mistaken for a suite green at a glance. The name is a
-        # required context and cannot change; the distinction lives in the
-        # check run's title, not in a summary nobody opens at merge time.
-        #
-        # The lookup matches on the output title, not just the name: the job
-        # itself also produces a check run named "Analyze & Format", and
-        # patching that one would rewrite the job's own conclusion. Only a
-        # check run this step wrote before - same name, same title - is ever
-        # updated in place.
-        #
-        # It fails closed: if the API refuses, the step fails, so a no-op
-        # that could not write its marker is red, not a silent pass.
-        if: ${{ needs.changes.outputs.dart == 'false' }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          set -euo pipefail
-          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
-          title="no Dart changes, nothing ran"
-          summary="This diff changes no Dart work, so no Dart analyze/format step ran. The non-Dart guards below still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart was analyzed."
-          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$HEAD_SHA/check-runs?check_name=Analyze%20%26%20Format&filter=all&per_page=100" \
-            | jq -r --arg t "$title" '[.check_runs[]? | select(.name=="Analyze & Format" and .app.slug=="github-actions" and (.output.title // "")==$t)] | sort_by(.started_at) | last | .id // empty')
-          if [ -n "$existing" ]; then
-            jq -n --arg t "$title" --arg s "$summary" '{conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
-            curl -sS -f -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs/$existing" -d @/tmp/dart-noop-check.json > /dev/null
-            echo "Analyze & Format check run $existing updated to success at $HEAD_SHA"
-          else
-            jq -n --arg t "$title" --arg s "$summary" --arg h "$HEAD_SHA" \
-              '{name:"Analyze & Format", head_sha:$h, status:"completed", conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
-            curl -sS -f -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs" -d @/tmp/dart-noop-check.json > /dev/null
-            echo "Analyze & Format check run posted as success at $HEAD_SHA"
-          fi
-          echo "::notice title=Analyze & Format::No Dart changes in this diff, so no Dart analyze/format step ran. The non-Dart guards below still ran, and this check still reports, because a required context that a path filter can skip is one a pull request can make vanish."
-          {
-            echo "## Analyze & Format - no Dart changes"
-            echo
-            echo "This diff changes no Dart work, so no Dart analyze/format step ran. The non-Dart guards below still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart was analyzed."
-          } >> "$GITHUB_STEP_SUMMARY"
+      # fetch-depth: 0 because the rollback-record gate below diffs against the base branch, and a
+      # shallow clone has no merge base. Without it the diff would fail, and a failing diff that is
+      # allowed to pass is how this step would have gone green while checking nothing.
       - uses: actions/checkout@v4
         with:
           # The migration deadness check diffs `origin/<base>...HEAD`, which is a three-dot
@@ -266,6 +223,27 @@ jobs:
       - name: Design token guard
         run: bash tool/design_guard.sh
 
+      - name: Design token guard - the baseline still bites
+        # The step above is the per-change question and it fails on GROWTH only. A baseline that has
+        # drifted ABOVE what the tree measures passes it silently, so this run asks the other question,
+        # on the master build only: is the ratchet still tight? It fails when a count has fallen below
+        # the baseline without --update, which is a fact about master and not about a pull request -
+        # tokenizing a colour or deleting a page is the migration path, and a UI cleanup should not have
+        # to edit a baseline, a money path, to go green. Not a required context on pull requests.
+        #
+        # The dispatch input exists so this path can be fired ONCE before it is relied on. A trigger that
+        # only fires after a merge is a trigger nobody has seen work, and this repository has spent a
+        # week on checks that could not go red. It is empty on every push and every pull request.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' || (github.event_name == 'workflow_dispatch' && github.event.inputs.run_design_guard_slack == 'true')
+        run: bash tool/design_guard.sh --slack
+
+      - name: The network wrapper's two halves
+        # A heartbeat that only fires on a fast call proves nothing, and an exit code for
+        # "killed with no output" that is never produced is a code nobody has seen. The
+        # self-test drives both against a call that hangs on purpose, and against one that
+        # writes before it hangs, which must not be reported as retry-safe.
+        run: bash tool/net_call.sh --self-test
+
       - name: Pharmacy purge guard
         run: |
           bash tool/pharmacy_purge_guard.sh --self-test
@@ -325,6 +303,16 @@ jobs:
           python3 tool/check_migration_filenames.py --self-test
           python3 tool/check_migration_filenames.py
 
+      - name: ASSERT is not a guard
+        # 1001:52 states the doctrine in its own words - "RAISE, never ASSERT -
+        # plpgsql.check_asserts is a session setting an applier can switch off" - and
+        # nothing enforced it: 488 ASSERTs stand in 65 migrations, and a new one would
+        # join them without a word. The baseline may only shrink, and --write-baseline
+        # is the only way it moves.
+        run: |
+          python3 tool/check_no_assert.py --self-test
+          python3 tool/check_no_assert.py
+
       - name: Rollback SQL parse check
         # 613, 614 and 615 shipped rollbacks ending `END $r;` instead of
         # `END $r$;`: Postgres 42601, so the safety net for three live money
@@ -360,6 +348,42 @@ jobs:
           python3 tool/check_chain_registry.py --self-test
           python3 tool/check_chain_registry.py
 
+      - name: A new or changed rollback file records that it ran
+        # --require-record is the mode a new or changed rollback file has to satisfy: a rollback keeps
+        # its registry row on purpose, so supabase_migrations.rollback_records is the only place that
+        # can say the fix is gone. It was written, documented as the CI mode, and then run nowhere -
+        # so it could not pass and nobody found out. That is the defect: a guard that is not run looks
+        # exactly like a guard.
+        #
+        # It is scoped to the files this PR touches. The 205 rollbacks written before 1038 carry no
+        # record and the sweep that brings them up is its own change; a mode run over the whole tree
+        # today would fail on all of them and the step would be switched off within a day, which is
+        # how a gate becomes decoration. The whole-tree sweep above still runs, and still has to pass.
+        run: |
+          set -uo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "not a pull request: the record gate ran on the PR that changed the file"
+            exit 0
+          fi
+          # A gate that cannot answer must not pass. A shallow clone, a renamed base ref or a fetch
+          # that quietly did nothing would all leave the diff empty, and an empty diff reads exactly
+          # like "no rollback changed" - which is the silent pass this mode was written to end.
+          if ! git merge-base "origin/${{ github.base_ref }}" HEAD > /dev/null 2>&1; then
+            echo "::error::cannot reach origin/${{ github.base_ref }} from this checkout, so the record gate cannot answer"
+            exit 1
+          fi
+          changed=$(git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" -- supabase/rollback/)
+          if [ -z "$changed" ]; then
+            echo "no rollback file changed in this PR"
+            exit 0
+          fi
+          echo "$changed"
+          rc=0
+          for f in $changed; do
+            python3 tool/check_rollback_file.py --require-record "$f" || rc=1
+          done
+          exit $rc
+
       - name: SQL parse check
         # tool/check_sql_parse.py parses every migration and every rollback with
         # PostgreSQL's own grammar. It is the only gate that reads a rollback
@@ -376,6 +400,34 @@ jobs:
           set -euo pipefail
           python3 -m pip install --quiet 'pglast==8.9'
           python3 tool/check_sql_parse.py
+
+      - name: SQL parse check self-test
+        # The checker's own cases, run here so they cannot rot: a self-test no workflow invokes is
+        # a test that stops being true without anyone noticing. It covers the shapes the checker
+        # must read (a folded body, a body across a comment), the shapes it must not invent a pass
+        # for, and the one it exists for - a function body inside a folded EXECUTE that will not
+        # run. It also pins the excusal: a typo'd variable produces the same message as the one
+        # pinned entry, and the case asserts the words alone do not excuse it.
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet 'pglast==8.9'
+          python3 tool/check_sql_parse.py --self-test
+
+      - name: The removed-text pattern lists match the arrays that mirror them
+        # A migration's tripwire runs once, at its own position, and can never see a later re-emit.
+        # The pgTAP test that carries the same list is the standing check that runs on every CI run,
+        # and on 2026-12-26 that copy held twelve of the fourteen texts while its header called them
+        # "the thirteen texts" - three things wrong and each invisible to the other two. This
+        # compares the two lists as sets, both directions, and checks a stated count against the
+        # array in the file that states it.
+        #
+        # It refuses rather than passes when there is nothing to compare: a checker whose population
+        # is empty has compared nothing, and "compared nothing" reported as a pass is the defect
+        # class it exists to catch.
+        run: |
+          set -euo pipefail
+          python3 tool/check_pattern_lists.py --self-test
+          python3 tool/check_pattern_lists.py
 
       - name: The body sweep reads every migration, and names the ones it cannot
         # The sweep counts files and bodies, and used to call a file green when it found no body in
@@ -570,6 +622,112 @@ jobs:
         run: |
           python3 tool/check_test_clock_pins.py --self-test
           python3 tool/check_test_clock_pins.py
+          python3 tool/check_default_acl_query_copy.py --self-test
+          python3 tool/check_default_acl_query_copy.py
+      - name: The migration ledger agrees with the tree
+        # Three holds in a row on 2026-12-22, and every one was a count in a heading or a
+        # sentence that the tree no longer agreed with: "3 migrations above the high-water"
+        # when there were four, a next-free number one merge stale, and 181 claimed numbers
+        # when two of them were on master. Each was checkable with one command and nothing
+        # ran it. This runs all of them and prints the command behind each figure.
+        #
+        # The ledger ships as a patch, so on a tree that does not carry it there is nothing
+        # to check and this says so rather than passing. The self-test always runs.
+        #
+        # THE TREE THIS READS. `--tree-ref HEAD`, so the counts are checked against the tree the pull
+        # request becomes rather than against master. Until now a migration could land with its row
+        # promised for a later cut: the check compared the document with master, master did not yet
+        # carry the migration, and the promise read as green. On 2026-12-26 that shape cost three holds
+        # on one pull request. At a pull request head the migration and its row now have to arrive in
+        # the same commit; on a push to master HEAD is master, so that run checks what it always did.
+        env:
+          # The cross-check reads the refs the ledger's own rows name, and some of them are pr/ refs that
+          # the checkout above cannot see. The token is used by exactly one shallow fetch per named ref,
+          # passed as an http header on that command - never written to .git/config, never in a URL. The
+          # checkout keeps persist-credentials: false; this does not change it.
+          #
+          # The residual, when the ledger is present and a row names a ref: the token sits in one
+          # command's argv for the life of one shallow fetch, so any process on this runner that
+          # reads /proc/<pid>/cmdline can take it. It is the same GITHUB_TOKEN this job POSTs and
+          # PATCHes check runs with, so what is exposed is a check-run writer: a process that took
+          # it could satisfy a required context.
+          #
+          # What makes that acceptable is the runner, not the fetch. Every process that could read
+          # it - this job's earlier steps included, third-party actions among them - dies with the
+          # runner. Two adjacent exposures of the same value, so this is not taken for the only
+          # one: base64 is encoding and not protection, and the step-level env puts the token in
+          # /proc/<pid>/environ for every process in the step. Re-take all of it before the step
+          # runs on a self-hosted or shared runner; the trade changes with the infrastructure, not
+          # with the file.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # The wrapper is what puts this step's name in the check annotation when it fails. Without it
+          # the annotation is "Process completed with exit code 1" and nothing else, which is how three
+          # heads went red tonight with three lanes unable to say which step it was.
+          #
+          # The ledger's rows name pushed refs, and a pull request checkout carries almost none of them:
+          # measured 2026-12-25 on a depth-1 clone, 3 refs and 203 findings before the fetch below, 2157
+          # refs and 0 after it. Without the fetch the checker cannot look, and a row it cannot look at is
+          # reported as unverifiable: honest, but not the same thing as checked. The fetch is bounded to
+          # branches, uses the token this step already holds when there is one, and a failed fetch falls
+          # through to that honest path rather than failing the step.
+          bash tool/ci_step.sh --self-test
+          bash tool/ci_step.sh "The migration ledger agrees with the tree" -- bash -c '
+            set -e
+            refspec="+refs/heads/*:refs/remotes/origin/*"
+            # The credential is scoped to github.com and the trace variables are unset, matching the
+            # pr/ fetch inside check_ledger.py: an unscoped http.extraheader follows any host git
+            # contacts in that command, redirects included, and the git trace variables print argv and
+            # request headers - which is where the token lives for this one call.
+            unset_trace="env -u GIT_TRACE -u GIT_TRACE2 -u GIT_TRACE2_EVENT -u GIT_TRACE2_PERF -u GIT_TRACE_PACKET -u GIT_TRACE_CURL -u GIT_TRACE_CURL_NO_DATA -u GIT_CURL_VERBOSE -u GIT_HTTP_DEBUG"
+            if [ -n "${GITHUB_TOKEN:-}" ]; then
+              $unset_trace git \
+                -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf %s "x-access-token:$GITHUB_TOKEN" | base64 -w0)" \
+                fetch --no-tags origin "$refspec" \
+                || echo "check_ledger: the branch fetch failed, so rows naming branches are reported unverifiable rather than absent"
+            else
+              $unset_trace git fetch --no-tags origin "$refspec" \
+                || echo "check_ledger: no token and the branch fetch failed, so rows naming branches are reported unverifiable rather than absent"
+            fi
+            python3 tool/check_ledger.py --self-test
+            # On failure this step says what it found. The job log needs admin; the step summary and the
+            # check-run annotations do not, and a red whose message nobody can read is why three lanes
+            # spent an afternoon guessing at this step.
+            #
+            # No pipe between the checker and its status: it writes to a file and rc is the status the
+            # checker returned. Reading a status through a pipe produced three wrong facts on this
+            # repository today, one of them from this lane.
+            #
+            # NO APOSTROPHES IN THIS BLOCK. It sits inside a single-quoted bash -c argument, so one
+            # apostrophe closes the argument early and the whole step becomes a syntax error - exit 2,
+            # no output, no annotation. Measured on this very step at e11d5caf.
+            if [ -f docs/MIGRATION_NUMBERS.md ]; then
+              set +e
+              python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md --tree-ref HEAD > /tmp/check_ledger.out 2>&1
+              rc=$?
+              set -e
+              cat /tmp/check_ledger.out
+              if [ "$rc" -ne 0 ]; then
+                # Annotations first. The summary below is for a human reading the run page, not for an
+                # agent - a step summary never reaches the API - so the annotations are the channel that
+                # matters, and a failed append must not take them with it.
+                awk "/FINDINGS:/{f=1} f" /tmp/check_ledger.out > /tmp/check_ledger.findings
+                head -n 10 /tmp/check_ledger.findings > /tmp/check_ledger.top
+                while IFS= read -r line; do
+                  echo "::error::$line"
+                done < /tmp/check_ledger.top
+                {
+                  echo "### check_ledger exited $rc: the ledger disagrees with the tree at HEAD"
+                  echo ""
+                  echo "The last 20 lines from the checker:"
+                  echo ""
+                  tail -n 20 /tmp/check_ledger.out
+                } >> "$GITHUB_STEP_SUMMARY" || true
+                exit "$rc"
+              fi
+            else
+              echo "check_ledger: docs/MIGRATION_NUMBERS.md is not in this tree (it ships as a patch); the self-test above is all that can run here"
+            fi'
       - name: Every checker is named by a workflow
         # The checkers are not discovered by anything: a job runs each one by name, so
         # a checker that ships with a --self-test and refuses an empty input but is
@@ -644,9 +802,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # The no-op step writes the check run by name through the API, and the
-      # default workflow permissions are read: without this the API refuses.
-      checks: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -660,53 +815,6 @@ jobs:
       # itself and proved by copies of that file with each property removed.
       - name: The merge gate's own rules, and the anchoring of the workflow that runs it
         run: bash tool/merge_gate.sh --self-test
-      - name: No Dart changes, and this still reports
-        # The no-op half of a required check. It writes a check run by the
-        # required name through the API and concludes success, so a PR that
-        # touches no Dart still satisfies branch protection - and the output
-        # title says plainly that no Dart work was done, so a green here
-        # cannot be mistaken for a suite green at a glance. The name is a
-        # required context and cannot change; the distinction lives in the
-        # check run's title, not in a summary nobody opens at merge time.
-        #
-        # The lookup matches on the output title, not just the name: the job
-        # itself also produces a check run named "Test", and patching that one
-        # would rewrite the job's own conclusion. Only a check run this step
-        # wrote before - same name, same title - is ever updated in place.
-        #
-        # It fails closed: if the API refuses, the step fails, so a no-op
-        # that could not write its marker is red, not a silent pass.
-        if: ${{ needs.changes.outputs.dart == 'false' }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          set -euo pipefail
-          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
-          title="no Dart changes, nothing ran"
-          summary="This diff changes no Dart work, so no Dart test step ran. The merge-gate self-test and the non-Dart edge/python suites still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart suite was tested."
-          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$HEAD_SHA/check-runs?check_name=Test&filter=all&per_page=100" \
-            | jq -r --arg t "$title" '[.check_runs[]? | select(.name=="Test" and .app.slug=="github-actions" and (.output.title // "")==$t)] | sort_by(.started_at) | last | .id // empty')
-          if [ -n "$existing" ]; then
-            jq -n --arg t "$title" --arg s "$summary" '{conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
-            curl -sS -f -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs/$existing" -d @/tmp/dart-noop-check.json > /dev/null
-            echo "Test check run $existing updated to success at $HEAD_SHA"
-          else
-            jq -n --arg t "$title" --arg s "$summary" --arg h "$HEAD_SHA" \
-              '{name:"Test", head_sha:$h, status:"completed", conclusion:"success", output:{title:$t, summary:$s}}' > /tmp/dart-noop-check.json
-            curl -sS -f -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs" -d @/tmp/dart-noop-check.json > /dev/null
-            echo "Test check run posted as success at $HEAD_SHA"
-          fi
-          echo "::notice title=Test::No Dart changes in this diff, so no Dart test step ran. The merge-gate self-test and the non-Dart edge/python suites still ran, and this check still reports, because a required context that a path filter can skip is one a pull request can make vanish."
-          {
-            echo "## Test - no Dart changes"
-            echo
-            echo "This diff changes no Dart work, so no Dart test step ran. The merge-gate self-test and the non-Dart edge/python suites still ran, and this check still reports: a required context that a path filter can skip is one a pull request can make vanish. A green here is not a suite green - no Dart suite was tested."
-          } >> "$GITHUB_STEP_SUMMARY"
       - name: Read the pinned Flutter version
         id: pin
         run: echo "version=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
@@ -1099,6 +1207,16 @@ jobs:
         # 5c8c1310d the pgTAP job failed three times on a fresh runner with nothing
         # listening on 54322, and each attempt was colliding with the one before it.
         run: tool/start_local_db.sh --debug
+      - name: The ACL drift read is proven, in both directions
+        if: ${{ needs.changes.outputs.db != 'false' }}
+        # tool/check_acl_drift.sql is what the nightly job runs against production, and its first
+        # version failed open: with a function absent, a cell that expects NO grant read as fine,
+        # so the two functions whose cells all expect false would have been reported clean had
+        # either been dropped. The fix is one clause, and a clause nobody has seen fire is a claim.
+        # This step is the firing, on the same chain database the pgTAP suite uses: clean run must
+        # be empty, then a function is dropped inside a transaction that is rolled back and the
+        # run must name it once per pinned cell. It never holds a production credential.
+        run: tool/prove_acl_drift_read.sh
       - name: The already-applied refusal fires on a second apply
         if: ${{ needs.changes.outputs.db != 'false' }}
         # The proof, not a nicety. The chain applies each migration once, so a second
@@ -1167,9 +1285,15 @@ jobs:
           set -uo pipefail
           # Assertions must be forced on, not inherited. plpgsql.check_asserts is a
           # session setting, so an ASSERT in a file that does not set it is a comment
-          # whenever the setting is off - and 210 of the 215 test files that assert
-          # do not set it. 984, 985, 999, 1000 and 1001 set it themselves; every other
-          # file inherits whatever the session happened to have. PGOPTIONS is passed by
+          # whenever the setting is off. Most files inherit it from this line rather than
+          # setting it themselves; which ones, and how many, is a question about the tree
+          # of the moment, so it is answered by running:
+          #   grep -rl 'ASSERT' supabase/tests | wc -l
+          #   grep -rl 'check_asserts' supabase/tests | wc -l
+          # and the second is the number that do not depend on this line. No count is
+          # written here because a comment cannot be re-run: a number in one is true on
+          # the day it is written and drifts with the next file added beside it.
+          # PGOPTIONS is passed by
           # libpq to every connection this shell opens, so the setting is on before the
           # first file runs and cannot be inherited as off from a runner default.
           # The control in supabase/tests/000_check_asserts_control_test.sql fails if
@@ -1589,3 +1713,34 @@ jobs:
             # covers the one legitimate miss, a role dropped by an earlier run.
             psql "$DB" -q -v ON_ERROR_STOP=1 -c "drop role if exists \"$r\";"
           done
+      - name: A touched migration's rollback runs, and restores what it claims
+        if: ${{ needs.changes.outputs.db != 'false' }}
+        # The three rollback checks above read the files. This one RUNS them. On 2026-12-27 five
+        # migrations whose rollbacks had never executed anywhere were about to be applied to
+        # production, and 1432's rollback is why reading is not enough: the constraint it has to
+        # remove is one a script can report success without touching, because a rollback that exits
+        # 0 has proved only that psql did not fail.
+        #
+        # It runs here, on the chain database this job already built, because the chain apply is the
+        # expensive half and this must not pay for it twice. It is scoped to the migrations the diff
+        # touches, so a pull request that changes no migration runs nothing and pays nothing.
+        #
+        # LAST IN THE JOB, on purpose: it takes the chain database backwards, and every step above
+        # expects it fully applied. A migration that creates or replaces nothing - 129 of 559 in the
+        # tree are that shape - gets its own EXECUTION ONLY line saying nothing was asserted about
+        # it, rather than a success sentence it did not earn.
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          python3 tool/check_rollback_restores.py --self-test
+          # The EVENT decides the range, and the decision lives in the tool rather than here so the
+          # self-test can drive it. Three shapes: pull_request reads the base ref, push reads the
+          # before commit, and merge_group reads HEAD^1 - github.base_ref and github.event.before
+          # are both empty on a merge queue run, so a two-arm resolution takes its error branch
+          # there and reds a required check on every pull request that reaches the queue. That arm
+          # has a case in the self-test above, so the next person to touch this finds out from a
+          # test rather than from a wedged queue.
+          python3 tool/check_rollback_restores.py --db-url "$DB" \
+            --event "${{ github.event_name }}" \
+            --base-ref "${{ github.base_ref }}" \
+            --before "${{ github.event.before }}"

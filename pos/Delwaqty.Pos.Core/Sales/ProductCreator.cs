@@ -66,8 +66,14 @@ namespace Delwaqty.Pos.Core.Sales
         }
 
         /// <summary>Create a product and upsert it into the local cache. Returns the new id.</summary>
+        /// <remarks>
+        /// <paramref name="stock"/> is nullable on purpose: null means nobody counted this item,
+        /// and products.stock_quantity NULL is what the schema defines as untracked - always
+        /// sellable, never decremented. A tracked zero is the opposite, an item the till refuses
+        /// to sell, so a caller with no count must not be made to invent one.
+        /// </remarks>
         public async Task<string> CreateAsync(RetailCatalogCache cache, string name, string nameAr,
-            decimal price, int stock, string barcode, bool declaredMedicine = false)
+            decimal price, decimal? stock, string barcode, bool declaredMedicine = false)
         {
             // A medicine never enters the catalogue as a generic product.
             // A licensed pharmacy enters it as medicine, flagged, and the
@@ -86,7 +92,10 @@ namespace Delwaqty.Pos.Core.Sales
                 ["name"] = string.IsNullOrWhiteSpace(name) ? nameAr.Trim() : name.Trim(),
                 ["name_ar"] = string.IsNullOrWhiteSpace(nameAr) ? null : nameAr.Trim(),
                 ["price"] = price,
-                ["stock_quantity"] = stock,
+                // A whole count goes as an integer, so this build writes the same JSON it always
+                // did to a stock_quantity that is still an integer column; a fractional count
+                // (a numeric column, once it is one) goes as the number it is. Null stays null.
+                ["stock_quantity"] = StockJson(stock),
                 ["barcode"] = CanonicalBarcode(barcode),
                 ["is_available"] = true,
                 ["is_medicine"] = isMedicine,
@@ -297,6 +306,15 @@ namespace Delwaqty.Pos.Core.Sales
                 cache.Upsert(published);
             }
             return id;
+        }
+
+        /// <summary>The stock value as the body carries it: null untracked, a whole number as an
+        /// integer, a fraction as itself. One place, so the local branch and the POST agree.</summary>
+        private static object StockJson(decimal? stock)
+        {
+            if (!stock.HasValue) return null;
+            var v = stock.Value;
+            return v == decimal.Truncate(v) ? (object)(int)v : (object)v;
         }
 
         // Merchant-facing numbers: plain digits with a dot, whatever the till's locale.

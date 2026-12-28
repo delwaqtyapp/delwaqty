@@ -1,8 +1,9 @@
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
-import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
+import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
@@ -26,7 +27,18 @@ class DriverAccessPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.deliveryAccess)),
       body: userId == null
-          ? Center(child: Text(l10n.pleaseLogIn))
+          // Same dead end as the financial centre: the sentence alone left a
+          // captain whose session expired with no way back in.
+          ? Center(
+              child: AppEmptyState(
+                art: GenieKind.loginRequired,
+                icon: Icons.lock_outline_rounded,
+                title: l10n.loginRequired,
+                message: l10n.pleaseLogIn,
+                actionLabel: l10n.login,
+                onAction: () => context.push('/login'),
+              ),
+            )
           : _AccessBody(userId: userId),
     );
   }
@@ -70,7 +82,7 @@ class _AccessBodyState extends State<_AccessBody> {
         }
         if (snap.hasError) {
           return Center(
-            child: PremiumEmptyState(
+            child: AppEmptyState(
               art: GenieKind.error,
               icon: Icons.error_outline,
               title: l10n.error,

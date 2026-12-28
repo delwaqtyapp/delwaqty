@@ -2,21 +2,34 @@ import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/core/theme/home_glass.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/premium_merchant_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../helpers/golden_harness.dart';
 
-Widget _app(Widget child, {bool dark = false}) {
+Widget _app(
+  Widget child, {
+  bool dark = false,
+  double textScale = 1,
+  EdgeInsetsGeometry padding = const EdgeInsets.all(16),
+}) {
   return ProviderScope(
     child: MaterialApp(
       locale: const Locale('ar'),
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       theme: dark ? AppTheme.darkTheme() : AppTheme.lightTheme(),
-      home: Scaffold(
-        body: Padding(padding: const EdgeInsets.all(16), child: child),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(textScale)),
+            child: Padding(padding: padding, child: child),
+          ),
+        ),
       ),
     ),
   );
@@ -180,5 +193,216 @@ void main() {
       find.byKey(const ValueKey('fallback-capture')),
       matchesGoldenFile('goldens/premium_card_fallback_ar_light.png'),
     );
+  });
+  testWidgets('discovery tabs stack at 2x without shrinking or shadows', (
+    tester,
+  ) async {
+    await loadGoldenFonts(
+      cairoWeights: const [400, 500, 600, 700, 800],
+      materialIcons: true,
+    );
+    await drainSystemFontsChange(tester);
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const labels = ['الأعلى تقييماً', 'الأكثر طلباً', 'المفضلة'];
+    await tester.pumpWidget(
+      _app(
+        PremiumDiscoveryTabs(
+          labels: labels,
+          icons: const [
+            Icons.star_rounded,
+            Icons.local_fire_department_rounded,
+            Icons.favorite_rounded,
+          ],
+          selectedIndex: 0,
+          onSelected: (_) {},
+        ),
+        textScale: 2,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+      ),
+    );
+    await tester.pump();
+    final tabs = find.byType(PremiumDiscoveryTabs);
+    expect(
+      find.descendant(of: tabs, matching: find.byType(FittedBox)),
+      findsNothing,
+    );
+    final selectedTextFinder = find.text(labels.first);
+    final selectedText = tester.renderObject<RenderParagraph>(
+      selectedTextFinder,
+    );
+    for (final label in labels) {
+      final labelFinder = find.text(label);
+      final paragraph = tester.renderObject<RenderParagraph>(labelFinder);
+      expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+      expect(paragraph.maxLines, isNull, reason: label);
+      final style = tester.widget<Text>(labelFinder).style!;
+      final fontSize = style.fontSize!;
+      expect(
+        paragraph.textScaler.scale(fontSize),
+        closeTo(fontSize * 2, 0.1),
+        reason: label,
+      );
+      expect(paragraph.text.toPlainText(), label, reason: label);
+    }
+    expect(selectedText.didExceedMaxLines, isFalse);
+    expect(selectedText.maxLines, isNull);
+    expect(selectedText.text.toPlainText(), labels.first);
+    expect(
+      selectedText.textScaler.scale(
+        tester.widget<Text>(selectedTextFinder).style!.fontSize!,
+      ),
+      closeTo(
+        tester.widget<Text>(selectedTextFinder).style!.fontSize! * 2,
+        0.1,
+      ),
+    );
+
+    final pills = tester
+        .widgetList<AnimatedContainer>(
+          find.descendant(of: tabs, matching: find.byType(AnimatedContainer)),
+        )
+        .toList();
+    final pillRects = [
+      for (final pill in pills) tester.getRect(find.byWidget(pill)),
+    ];
+    expect(pillRects, hasLength(3));
+    for (var i = 0; i < pillRects.length; i++) {
+      expect(pillRects[i].width, closeTo(280, 1));
+      expect(pillRects[i].left, closeTo(20, 1));
+      expect(pillRects[i].height, closeTo(pillRects.first.height, 1));
+      if (i > 0) {
+        expect(pillRects[i].top, greaterThan(pillRects[i - 1].top));
+      }
+    }
+    final selectedDecoration = pills.first.decoration! as BoxDecoration;
+    expect(selectedDecoration.boxShadow, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('discovery labels fit at home widths below 1.5x', (tester) async {
+    await loadGoldenFonts(
+      cairoWeights: const [400, 500, 600, 700, 800],
+      materialIcons: true,
+    );
+    await drainSystemFontsChange(tester);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final cases = [
+      (width: 320.0, textScale: 1.0),
+      (width: 320.0, textScale: 1.15),
+      (width: 320.0, textScale: 1.3),
+      (width: 320.0, textScale: 1.45),
+      (width: 390.0, textScale: 1.0),
+      (width: 390.0, textScale: 1.3),
+    ];
+    for (final testCase in cases) {
+      tester.view.physicalSize = Size(testCase.width, 800);
+      await tester.pumpWidget(
+        _app(
+          Builder(
+            builder: (context) {
+              final l10n = AppLocalizations.of(context);
+              return PremiumDiscoveryTabs(
+                labels: [l10n.topRated, l10n.mostRequested, l10n.favorites],
+                icons: const [
+                  Icons.star_rounded,
+                  Icons.local_fire_department_rounded,
+                  Icons.favorite_rounded,
+                ],
+                selectedIndex: 0,
+                onSelected: (_) {},
+              );
+            },
+          ),
+          textScale: testCase.textScale,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+        ),
+      );
+      await tester.pump();
+
+      final tabs = find.byType(PremiumDiscoveryTabs);
+      final l10n = AppLocalizations.of(tester.element(tabs));
+      for (final label in [l10n.topRated, l10n.mostRequested, l10n.favorites]) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: tabs, matching: find.text(label)),
+        );
+        expect(
+          paragraph.didExceedMaxLines,
+          isFalse,
+          reason: '$label at ${testCase.width - 40}dp, ${testCase.textScale}x',
+        );
+        expect(paragraph.text.toPlainText(), label);
+      }
+      expect(
+        find.descendant(of: tabs, matching: find.byType(FittedBox)),
+        findsNWidgets(3),
+        reason: '${testCase.width - 40}dp at ${testCase.textScale}x',
+      );
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('stacked discovery pill grows for a long label', (tester) async {
+    await loadGoldenFonts(
+      cairoWeights: const [400, 500, 600, 700, 800],
+      materialIcons: true,
+    );
+    await drainSystemFontsChange(tester);
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const labels = ['الأكثر طلباً بمطاعم القاهرة', 'الأعلى تقييماً', 'المفضلة'];
+    await tester.pumpWidget(
+      _app(
+        PremiumDiscoveryTabs(
+          labels: labels,
+          icons: const [
+            Icons.local_fire_department_rounded,
+            Icons.star_rounded,
+            Icons.favorite_rounded,
+          ],
+          selectedIndex: 0,
+          onSelected: (_) {},
+        ),
+        textScale: 2,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+      ),
+    );
+    await tester.pump();
+
+    final longLabelFinder = find.text(labels.first);
+    final longLabelParagraph = tester.renderObject<RenderParagraph>(
+      longLabelFinder,
+    );
+    final longLabelWidget = tester.widget<Text>(longLabelFinder);
+    expect(longLabelWidget.maxLines, isNull);
+    expect(longLabelWidget.overflow, isNull);
+    expect(longLabelParagraph.didExceedMaxLines, isFalse);
+    expect(longLabelParagraph.text.toPlainText(), labels.first);
+
+    final pills = tester
+        .widgetList<AnimatedContainer>(
+          find.descendant(
+            of: find.byType(PremiumDiscoveryTabs),
+            matching: find.byType(AnimatedContainer),
+          ),
+        )
+        .toList();
+    final rects = [
+      for (final pill in pills) tester.getRect(find.byWidget(pill)),
+    ];
+    expect(rects, hasLength(3));
+    expect(rects.first.width, closeTo(280, 1));
+    expect(rects.first.height, greaterThan(rects[1].height));
+    expect(
+      longLabelParagraph.size.height,
+      greaterThan(
+        tester.renderObject<RenderParagraph>(find.text(labels[1])).size.height,
+      ),
+    );
+    expect(tester.takeException(), isNull);
   });
 }

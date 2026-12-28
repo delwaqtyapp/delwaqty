@@ -30,6 +30,36 @@ class _RecordingClient extends Fake implements SupabaseClient {
 
 /// A PostgrestFilterBuilder whose await completes with null. Only [then] is
 /// exercised by `await`; every other member stays the Fake noSuchMethod.
+/// Records the call and then fails it, so a refusal can be asserted on the
+/// screen rather than only in the code.
+class _RefusingClient extends _RecordingClient {
+  _RefusingClient(this.reason);
+
+  final String reason;
+
+  @override
+  PostgrestFilterBuilder<T> rpc<T>(
+    String fn, {
+    Map<String, dynamic>? params,
+    get = false,
+  }) {
+    super.rpc<T>(fn, params: params, get: get);
+    return _FailingRpc<T>(PostgrestException(message: reason, code: 'P0001'));
+  }
+}
+
+class _FailingRpc<T> extends Fake implements PostgrestFilterBuilder<T> {
+  _FailingRpc(this.error);
+
+  final Object error;
+
+  @override
+  Future<R> then<R>(
+    FutureOr<R> Function(T value) onValue, {
+    Function? onError,
+  }) => Future<T>.error(error).then(onValue, onError: onError);
+}
+
 class _CompletedRpc<T> extends Fake implements PostgrestFilterBuilder<T> {
   @override
   Future<R> then<R>(
@@ -256,5 +286,55 @@ void main() {
       'p_admin_id': 'member-1',
       'p_permission': 'MEMBER_VIEW',
     });
+  });
+
+  // 1414: promotion requires a region. The drawer knows the member's region,
+  // and the call has to carry it - before this the parameter map had two keys
+  // and the create branch refused.
+  testWidgets('a role change carries the member region', (tester) async {
+    final client = _RecordingClient();
+    await _pumpExpanded(
+      tester,
+      client,
+      _profile(role: 'merchant', regionId: 'region-9'),
+    );
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ChoiceChip),
+        matching: find.text('Admin'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(client.rpcCalls.single.fn, 'assign_admin_role');
+    expect(client.rpcCalls.single.params, {
+      'p_email': 'm@example.com',
+      'p_role': 'admin',
+      'p_region_id': 'region-9',
+    });
+  });
+
+  testWidgets('a promotion refused for want of a region says what to do', (
+    tester,
+  ) async {
+    final client = _RefusingClient('REGION_REQUIRED');
+    await _pumpExpanded(tester, client, _profile(role: 'merchant'));
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ChoiceChip),
+        matching: find.text('Admin'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Sent with a null region, refused by the server, and the refusal reaches
+    // the person as a sentence they can act on rather than "something went
+    // wrong".
+    expect(client.rpcCalls.single.params!['p_region_id'], isNull);
+    expect(find.textContaining('Choose a region first'), findsOneWidget);
   });
 }

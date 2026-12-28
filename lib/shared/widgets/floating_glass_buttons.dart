@@ -57,13 +57,6 @@ class FloatingGlassCircleButton extends StatelessWidget {
             width: 1.5,
             color: Colors.white.withValues(alpha: 0.65),
           ),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x22000000),
-              blurRadius: 12,
-              offset: Offset(0, 4),
-            ),
-          ],
         ),
         child: IconTheme.merge(
           data: IconThemeData(color: foregroundColor, size: iconSize),
@@ -71,43 +64,27 @@ class FloatingGlassCircleButton extends StatelessWidget {
         ),
       );
     } else {
-      circle = Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
+      circle = ClipOval(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
               color: isDark
-                  ? Colors.black.withValues(alpha: 0.32)
-                  : Colors.black.withValues(alpha: 0.08),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: ClipOval(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-            child: Container(
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
+                  ? Colors.white.withValues(alpha: 0.14)
+                  : Colors.white.withValues(alpha: 0.78),
+              shape: BoxShape.circle,
+              border: Border.all(
+                width: 1.5,
                 color: isDark
-                    ? Colors.white.withValues(alpha: 0.14)
-                    : Colors.white.withValues(alpha: 0.78),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  width: 1.5,
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.55)
-                      : Colors.black.withValues(alpha: 0.45),
-                ),
+                    ? Colors.white.withValues(alpha: 0.55)
+                    : Colors.black.withValues(alpha: 0.45),
               ),
-              child: IconTheme.merge(
-                data: IconThemeData(color: foregroundColor, size: iconSize),
-                child: Center(child: child),
-              ),
+            ),
+            child: IconTheme.merge(
+              data: IconThemeData(color: foregroundColor, size: iconSize),
+              child: Center(child: child),
             ),
           ),
         ),

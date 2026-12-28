@@ -193,6 +193,12 @@ cache and its own locale; an image made there encodes that machine, not the
 pinned toolchain. It then either fails on every lane for a reason nobody can
 reproduce, or passes for a reason nobody can explain.
 
+Why this is not pedantry: two environments that both reported Flutter 3.50.1,
+with identical Cairo font bytes, drew the same text with different pixels. The
+difference was 0.05%, 169 pixels of text edge, reproduced on untouched master
+while CI was green on that same commit. A golden regenerated in a sandbox
+cannot be trusted to match the environment that judges it.
+
 The route, and there is no other:
 
 ```bash
@@ -214,6 +220,77 @@ comparison asks whether the file matches what the pinned renderer draws, not
 who produced it. The review of the image is the control; the artifact and the
 run summary are the record. `docs/FLUTTER_RENDER_HARNESS.md` states the hole in
 full.
+
+## The pinned Flutter, and generated l10n
+
+`.flutter-version` names the toolchain every context uses. Where a patch is cut,
+get that exact release and no other: 1.5 GB compressed, 2.4 GB unpacked, from
+`https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_<version>-stable.tar.xz`.
+It is fetched on demand rather than kept resident, because the workspace that
+cuts patches has a 1 GB budget.
+
+```bash
+version="$(cat .flutter-version)"
+curl -fL -o "/tmp/flutter_$version.tar.xz" \
+  "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${version}-stable.tar.xz"
+mkdir -p "/tmp/flutter-$version"
+tar -xf "/tmp/flutter_$version.tar.xz" -C "/tmp/flutter-$version" --strip-components=1
+export PATH="/tmp/flutter-$version/bin:$PATH"
+
+# Generate, then prove the committed file is the generator's output, with the
+# gate's own check. It must print nothing: tracked changes, untracked files and
+# ignored files all count, because a new locale's generated file is untracked on
+# the day it is created.
+flutter gen-l10n
+changed="$(git status --porcelain --ignored -- lib/l10n)"
+if [ -n "$changed" ]; then printf '%s\n' "$changed"; exit 1; fi
+```
+
+`lib/l10n/app_localizations*.dart` is generator output. An ARB edit is not
+finished until that check prints nothing with the generated output committed in
+the same patch.
+
+The check that enforces it is the l10n step of Analyze & Format: it runs
+`flutter gen-l10n` at the pinned version and fails on a dirty `lib/l10n` with
+the annotation "lib/l10n disagrees with its ARB". That is the red a lane will
+actually meet, so the failure is predictable rather than mysterious.
+
+If the SDK cannot be fetched, the answer is to leave the ARB change out of the
+patch and say so. Writing the generated getter by hand is the one outcome that
+must not happen: it looks right, it survives a reading of the diff, and it cost
+four reds on one branch before anyone found it.
+
+## Freshness is a property of the code at the head
+
+A `cmp` proving two trees byte-identical proves they agree and nothing else.
+Both can be stale together. The question is not whether two copies match, it is
+whether the image matches the code at the head that carries it. So check
+content: read a string the code localizes, or a colour the code computes, and
+compare it against the code at that head. A hash against another tree answers a
+question nobody asked.
+
+## Pixels for what only the renderer knows, the widget tree for what the code knows
+
+Ink, geometry, a halo that is gone: pixels. Which string, which token, which
+key: the widget tree. Reading a label out of a 320px golden is OCR wearing a
+measurement's clothes. `find.text(l10n.active)` finds exactly one or it does
+not, and it says which.
+
+## A golden without a glyph assertion can only fail on pixels
+
+Boxes are pixels, so a golden of text drawn in a fallback face records the
+fallback and no pixel count can tell you the string was wrong. This cost two
+broken frames in one afternoon: `chipTheme.labelStyle` was built from a const
+`labelLarge` with no family, so the role pills rendered in Ahem in the harness
+and in the platform font on a device. Assert the glyph and the text, not only
+the box.
+
+## Reach for the widget-tree assertion first
+
+A widget-tree assertion fails in a run with no golden regeneration, which is
+the common case. A pixel assertion fails only when someone regenerates. So the
+widget-tree assertion is the cheaper of the two, and the one that catches a
+wrong string before anyone looks at a picture.
 
 ## Code Standards
 
@@ -544,11 +621,17 @@ So the whole procedure is the one above - master's highest number plus one, skip
 Without a token you can still get the number itself, from git alone:
 
 ```bash
-python3 tool/check_migration_numbers.py --next-free          # reads origin/master
-python3 tool/check_migration_numbers.py --next-free HEAD     # or any ref you have fetched
+python3 tool/check_migration_numbers.py --next-free        # every ref in the clone
+python3 tool/check_migration_numbers.py --next-free HEAD   # same scan, tree top read from HEAD
+python3 tool/check_migration_numbers.py --next-free --production-high-water 1406
 ```
 
-It prints the highest number on that ref and the next free one. It cannot see a file an open PR has not pushed, so treat what it prints as free as of that ref and nothing more.
+It prints the next free number by the rule this repository uses - the highest of the tree top,
+production's high-water and every pushed claim, plus one - and names which of the three decided it. It
+reads every ref, so a number a branch has already pushed is counted. Production's high-water is a read of
+`supabase_migrations.schema_migrations` and git does not hold it, so it counts only when you pass it, and
+the output says plainly when it was not counted. A file an open PR has not pushed yet is still invisible,
+which is why the merge assigns the number for real.
 
 If you cannot run the listing, do not guess and do not wait for a promise: take master's highest plus one, and say in the PR body which number you took and that it is provisional, because the merge is where it becomes real. A number below master's high-water is not a reservation, it is a file that will never run.
 

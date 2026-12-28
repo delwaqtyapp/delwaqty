@@ -40,10 +40,17 @@ BEGIN
   UPDATE public.users SET role = 'admin', account_status = 'active' WHERE id IN (v, c, g);
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
     VALUES (v, g, true, o), (c, g, true, o), (g, o, true, o);
-  INSERT INTO public.regions(id, code, type, name_ar) VALUES
-    (rg, '875-GOV', 'governorate', 'محافظة ٨٧٥'),
-    (rc, '875-MKZ', 'markaz', 'مركز ٨٧٥'),
-    (rv, '875-VIL', 'village', 'قرية ٨٧٥');
+  -- The tree is linked, not flat. 1414 put a scope door in front of
+  -- admin_assign_region_by_id: a caller must have the target region in scope
+  -- before the 885 appointment gate runs. With these three regions as siblings,
+  -- the governorate admin's 'descendants' scope reached none of the others and
+  -- the scope door answered 'Not authorized' - a correct refusal, but not the
+  -- one this file is measuring. Linked, the markaz is inside the governorate, so
+  -- the call reaches 885 and the code refusal is what answers.
+  INSERT INTO public.regions(id, code, type, name_ar, parent_region_id) VALUES
+    (rg, '875-GOV', 'governorate', 'محافظة ٨٧٥', NULL),
+    (rc, '875-MKZ', 'markaz', 'مركز ٨٧٥', rg),
+    (rv, '875-VIL', 'village', 'قرية ٨٧٥', rc);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, created_by, scope) VALUES
     (v, rv, o, 'self'), (c, rc, o, 'self'), (g, rg, o, 'descendants');
 END $fx$;
@@ -97,8 +104,12 @@ SELECT ok(NOT public.has_permission('MEMBER_SUSPEND', NULL, NULL),
 -- review is the one the pin below was written to force. Creation stays
 -- owner-only: 885's first draft gated it on ADMIN_CREATE, and this test's
 -- refusal to move is what narrowed it back.
+-- The target must be an admin the caller supervises, and one that exists: 1414
+-- resolves the target before 885's code gate runs, so an address that is nobody
+-- answers ADMIN_NOT_FOUND and never reaches the gate this case measures. The
+-- center admin is supervised by the governorate admin running this section.
 SELECT throws_ok(
-  $q$SELECT public.admin_assign_region_by_id('nobody@example.invalid',
+  $q$SELECT public.admin_assign_region_by_id('875-center@example.invalid',
         '00000000-0000-4000-8000-0000000000e2'::uuid, 'self')$q$,
   '42501', 'APPOINT_NO_PERMISSION',
   '875 governorate: a Giza admin does not hold the region-assign code, so the 885 gate refuses the call');

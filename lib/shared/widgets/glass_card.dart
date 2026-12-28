@@ -1,6 +1,5 @@
 import 'dart:ui';
 
-import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:flutter/material.dart';
 
@@ -14,7 +13,6 @@ class GlassCard extends StatelessWidget {
     this.borderColor,
     this.backgroundColor,
     this.borderWidth = 1,
-    this.boxShadow = AppElevation.shadowNone,
   });
 
   final Widget child;
@@ -24,7 +22,6 @@ class GlassCard extends StatelessWidget {
   final Color? borderColor;
   final Color? backgroundColor;
   final double borderWidth;
-  final List<BoxShadow> boxShadow;
 
   @override
   Widget build(BuildContext context) {
@@ -35,26 +32,18 @@ class GlassCard extends StatelessWidget {
     final effectiveBorder =
         borderColor ?? colorScheme.outline.withValues(alpha: 0.15);
 
-    // The shadow lives on the outer container: the inner ClipRRect would
-    // clip a shadow painted inside it, so it has to sit outside the clip.
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(borderRadius),
-        boxShadow: boxShadow,
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(borderRadius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: blurAmount, sigmaY: blurAmount),
-          child: Container(
-            decoration: BoxDecoration(
-              color: effectiveBg,
-              borderRadius: BorderRadius.circular(borderRadius),
-              border: Border.all(color: effectiveBorder, width: borderWidth),
-            ),
-            padding: padding,
-            child: child,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: blurAmount, sigmaY: blurAmount),
+        child: Container(
+          decoration: BoxDecoration(
+            color: effectiveBg,
+            borderRadius: BorderRadius.circular(borderRadius),
+            border: Border.all(color: effectiveBorder, width: borderWidth),
           ),
+          padding: padding,
+          child: child,
         ),
       ),
     );

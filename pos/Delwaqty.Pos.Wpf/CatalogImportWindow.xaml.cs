@@ -195,6 +195,19 @@ namespace Delwaqty.Pos.Wpf
             // happen - and on a repeat import of the same file that is every row, so the sentence
             // would say the whole folder is about to be copied again when nothing moves.
             var notes = new List<string>();
+            // First, because it is the one note that says something the shop's data lost. It names
+            // the column rather than refusing the file: a typo'd header must not cost the shop the
+            // whole import, and a clean-looking preview over a dropped column is the defect this
+            // line exists to end.
+            if (_preview.HasUnimportedColumns)
+            {
+                if (_preview.UnknownColumns.Count > 0)
+                    notes.Add("أعمدة في الملف الكاشير مش بيعرفها ومش هتتستورد: " + UpTo(_preview.UnknownColumns, 5)
+                        + ". لو دي بيانات محتاجها، صلّح اسم العمود في الملف واستورد تاني.");
+                if (_preview.DuplicateColumns.Count > 0)
+                    notes.Add("أعمدة مكررة في الملف، وأول نسخة بس هي اللي بتتقرأ: " + UpTo(_preview.DuplicateColumns, 5)
+                        + ". القيم اللي في النسخة التانية مش هتتستورد.");
+            }
             var pictures = 0;
             foreach (var row in _preview.Rows)
             {

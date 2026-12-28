@@ -384,15 +384,10 @@ class _TransactionTile extends StatelessWidget {
                 ],
               ),
             ),
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  '${isCredit ? '+' : '-'}${l10n.amountWithCurrency(formatMoney(transaction.amount), l10n.currencySymbol)}',
-                  style: AppTextStyles.price.copyWith(color: amountColor),
-                  maxLines: 1,
-                ),
-              ),
+            Text(
+              '${isCredit ? '+' : '-'}${l10n.amountWithCurrency(formatMoney(transaction.amount), l10n.currencySymbol)}',
+              style: AppTextStyles.price.copyWith(color: amountColor),
+              maxLines: 1,
             ),
           ],
         ),

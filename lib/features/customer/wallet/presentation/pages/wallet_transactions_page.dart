@@ -181,20 +181,15 @@ class _TransactionTile extends StatelessWidget {
                 ],
               ),
             ),
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  '${isCredit ? '+' : '-'}${l10n.amountWithCurrency(formatMoney(transaction.amount), l10n.currencySymbol)}',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: isCredit
-                        ? AppColors.successLight
-                        : theme.colorScheme.error,
-                  ),
-                  maxLines: 1,
-                ),
+            Text(
+              '${isCredit ? '+' : '-'}${l10n.amountWithCurrency(formatMoney(transaction.amount), l10n.currencySymbol)}',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: isCredit
+                    ? AppColors.successLight
+                    : theme.colorScheme.error,
               ),
+              maxLines: 1,
             ),
           ],
         ),

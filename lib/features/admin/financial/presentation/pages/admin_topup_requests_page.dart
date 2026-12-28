@@ -247,6 +247,10 @@ class _AdminTopupRequestsPageState
                       final item = items[i];
                       final busy = _busyId == item.id;
                       return PremiumCard(
+                        // Without an inset the text sits flush against the
+                        // rounded clip and the first glyph of an RTL line is
+                        // what the clip takes.
+                        padding: const EdgeInsets.all(12),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -289,7 +293,7 @@ class _AdminTopupRequestsPageState
                             ),
                             if (item.transferReference != null)
                               Text(
-                                '${l10n.transferReference}: ${item.transferReference}',
+                                '${l10n.transferReferenceLabel}: ${item.transferReference}',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             if (item.message != null)

@@ -322,17 +322,23 @@ class _VehicleCard extends StatelessWidget {
                         onChanged: (_) => onToggleActive(),
                       ),
                       const SizedBox(width: 4),
-                      Text(
-                        vehicle.isActive
-                            ? l10n.vehicleActive
-                            : l10n.vehicleInactive,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: vehicle.isActive
-                              ? theme.colorScheme.primary
-                              : theme.colorScheme.onSurfaceVariant,
+                      // The label shares this row with a switch and an edit
+                      // button; unconstrained it overflowed by 12px at 2x text
+                      // and the stripes drew through the switch, so a captain
+                      // could not read whether his vehicle was active.
+                      Expanded(
+                        child: Text(
+                          vehicle.isActive
+                              ? l10n.vehicleActive
+                              : l10n.vehicleInactive,
+                          maxLines: 2,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: vehicle.isActive
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
-                      const Spacer(),
                       IconButton(
                         tooltip: l10n.edit,
                         onPressed: onEdit,

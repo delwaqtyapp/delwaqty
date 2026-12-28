@@ -91,6 +91,22 @@ curl -s "https://api.github.com/repos/delwaqtyapp/delwaqty/pulls/<number>" | jq 
 
 It compares the head branch name across every pull request in the repository, open and closed, including ones opened from a fork, and pages through all of them; the first version asked the API for one owner's head and one page, which silently missed both a fork's PR and an older merged one. What it still cannot prove, it says by exiting 3 rather than 0: a fork PR whose branch was renamed before it merged, or a repository that has grown past 2000 pull requests.
 
+### A branch is not storage
+
+Work leaves a lane as a pull request, or it does not leave the lane at all. A branch is where a change is
+built, not where it is kept: a change that is finished and sitting on a branch nobody opened is invisible
+to review, to CI and to the person who has to decide what to do next, and it is indistinguishable from a
+change nobody made.
+
+If you cut a batch, open the batch as pull requests in the same session. If you cannot, say in the ticket
+why the branches are staying and who is going to open them, because the default reading of a branch with
+no pull request is that the work was abandoned.
+
+The figures below are a reading taken on one day, not a standing fact: on 2026-12-28 at master 5a622dec,
+96 branches carried commits that were not on master and had never had a pull request, 65 of them touching
+money paths, and 75 of those were already there on 11 December. The nightly branch-hygiene report carries
+the current count, so take the number from there and treat this paragraph as what was true that day.
+
 ### Folding one branch into another
 
 Merge the other branch's **current tip**, never a remote-tracking ref you have not just fetched:

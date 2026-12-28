@@ -1529,6 +1529,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get ratingBreakdown => 'توزيع التقييمات';
 
   @override
+  String ratingBreakdownIncludesProducts(Object count) {
+    return 'يشمل تقييمات المطعم والمنتجات ($count)';
+  }
+
+  @override
   String basedOnReviews(Object count) {
     return 'على أساس تقييمات العملاء ($count)';
   }
@@ -4315,6 +4320,10 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get deleteChat => 'حذف المحادثة';
+
+  @override
+  String get deleteChatRefused =>
+      'المحادثة دي مش هتتحذف: محادثات الطلبات بتتحفظ ٣٠ يوم بعد الإغلاق، والحذف مسموح للمالك أو لمشرف جوه نطاقه بس. استخدم إغلاق المحادثة بدل الحذف.';
 
   @override
   String get deleteChatConfirmTitle => 'حذف المحادثة؟';
@@ -9914,6 +9923,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get workRequestFieldService => 'الخدمة';
 
   @override
+  String get workRequestFieldWhy => 'ليه عايز يشتغل معانا';
+
+  @override
   String get workRequestDocuments => 'المستندات';
 
   @override
@@ -10213,6 +10225,35 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get workWithUsErrNotEligible => 'الطلب ده لحسابات العملاء النشطة بس.';
+
+  @override
+  String get workWithUsAreaAdminRole =>
+      'مسؤول منطقة: بتشرف على منطقة كاملة — تزور المحلات، تسجّلها على المنصة، تعلّمهم استخدامها، وترفع لنا أي مشكلة في منطقتك. الطلب بيروح للمكتب، وهم بيتواصلوا معاك مباشرة.';
+
+  @override
+  String get workWithUsAreaAdminRegion => 'المنطقة اللي هتشرف عليها';
+
+  @override
+  String get workWithUsAreaAdminWhy => 'ليه عايز تشتغل معانا؟';
+
+  @override
+  String get workWithUsAreaAdminWhyRequired => 'اكتب سبب تقديمك.';
+
+  @override
+  String get workWithUsAreaAdminTermsAccept => 'أوافق على شروط الدور';
+
+  @override
+  String get workWithUsAreaAdminTermsRequired => 'لازم توافق على الشروط الأول.';
+
+  @override
+  String get workWithUsAreaAdminTermsClosed =>
+      'التقديم على دور مسؤول المنطقة مش مفتوح حاليًا. جرّب تاني قريب.';
+
+  @override
+  String get workWithUsAreaAdminRegionRequired => 'اختر المنطقة الأول.';
+
+  @override
+  String get workWithUsAreaAdminAlready => 'انت مسؤول منطقة بالفعل.';
 
   @override
   String workWithUsRejectedReason(String reason) {

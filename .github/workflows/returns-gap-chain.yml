@@ -434,6 +434,15 @@ jobs:
               # which is what this job reported on 2026-12-21, and the declaration was the fix.
               1408_fulfillment_change_cannot_strand_a_basket.sql)
                 echo "case when to_regprocedure('public._fulfillment_open_baskets(uuid)') is not null and position('FULFILLMENT_CHANGE_BLOCKED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_save_merchant_delivery_policy(uuid,text,numeric,numeric,integer,text,text[])')), '')) > 0 and position('_fulfillment_open_baskets' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_save_merchant_delivery_policy(uuid,text,numeric,numeric,integer,text,text[])')), '')) > 0 and position('FULFILLMENT_CHANGE_BLOCKED' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_set_merchant_fulfillment_type(uuid,text,text)')), '')) > 0 and not exists (select 1 from pg_proc p where p.oid = to_regprocedure('public._fulfillment_open_baskets(uuid)') and has_function_privilege('authenticated', p.oid, 'EXECUTE')) then 'both admin doors refuse a fulfillment change that would strand a basket, and the helper is internal' end" ;;
+              # 1423's claim is that products.stock_quantity carries a fraction at the
+              # column's own scale and the stock doors take numeric, so it is certified
+              # by the column type together with adjust_stock's signature set: if either
+              # half is missing, the file ran and a weighted shelf still rounds to whole
+              # units. 1423 is held because it requires the held stock files
+              # (DEPENDENCIES.txt); without that edge the startup set applied it against
+              # the gap and its first pin refused the pre-1243 body.
+              1423_pos_stock_numeric_stock_quantity.sql)
+                echo "case when exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'products' and column_name = 'stock_quantity' and data_type = 'numeric' and numeric_precision = 12 and numeric_scale = 3) and to_regprocedure('public.adjust_stock(uuid,numeric,integer)') is not null and to_regprocedure('public.adjust_stock(uuid,integer,integer)') is null then 'products.stock_quantity is numeric(12,3) and adjust_stock takes numeric' end" ;;
               *)
                 echo "" ;;
             esac
@@ -507,19 +516,16 @@ jobs:
           # can never equal it and the job fails with two identical-looking values - the same unit
           # mismatch the length() note above is about, one line further down.
           # Source of each number, read from the file that installs it:
-          #   cashier_return_sale         1247 (final body)     f3036730 / 18297  - 1001 installed b17ac9a0 /
-          #                                                                       17878; 1242 composes the body with
-          #                                                                       the kind and ledger markers and 1247
-          #                                                                       emits the same bytes, so the final
-          #                                                                       body is f3036730, not 1001's
-          #   cashier_return_undo         1247 (final body)      a9239208 / 8447   - 1001 installed 4d062d63 /
-          #                                                                       8129; 1242 puts the kind and
-          #                                                                       ledger markers around the UPDATE
-          #                                                                       and 1247 emits the same bytes
+          #   cashier_return_sale         1423 (final body)     37b9bacb / 18188  - 1247 emitted f3036730 /
+          #                                                                       18297; 1423 rewrites its three
+          #                                                                       truncations to three decimals
+          #   cashier_return_undo         1423 (final body)      c63584f3 / 8452   - 1247 emitted a9239208 /
+          #                                                                       8447; 1423 rounds the mirror to
+          #                                                                       three decimals instead of int
           #   _pos_return_commission      985 (postcheck)        b3ca700f / 3499   - not 984's 0a7a2fc5
           #   _pos_block_void_returned    999 (post-check :488)  55c3d194 / 582
-          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'f3036730/18297'
-          check 'public.cashier_return_undo(uuid,uuid,uuid)' 'a9239208/8447'
+          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' '37b9bacb/18188'
+          check 'public.cashier_return_undo(uuid,uuid,uuid)' 'c63584f3/8452'
           check 'public._pos_return_commission(uuid,numeric,numeric,numeric)' 'b3ca700f/3499'
           check 'public._pos_block_void_returned()' '55c3d194/582'
 

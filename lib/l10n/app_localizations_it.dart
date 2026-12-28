@@ -102,7 +102,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'Assicurarsi che tutto sia corretto prima di creare il tuo account';
 
   @override
-  String get accountTypeLabel => 'Tipo di conto';
+  String get accountTypeLabel => 'Tipo di account';
 
   @override
   String get documentsAttached => 'Documenti allegati';
@@ -329,7 +329,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get confirmPassword => 'Confermare la password';
 
   @override
-  String get alreadyHaveAccount => 'Hai gia\' un conto?';
+  String get alreadyHaveAccount => 'Hai gia\' un account?';
 
   @override
   String get dontHaveAccount => 'Non hai un account?';
@@ -374,7 +374,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get noRewardsMessage =>
-      'I premi sono concessi per il tuo compleanno e per l\'anniversario del tuo conto.';
+      'I premi sono concessi per il tuo compleanno e per l\'anniversario del tuo account.';
 
   @override
   String get rewardBirthday => 'Compleanno di compleanno';
@@ -646,14 +646,14 @@ class AppLocalizationsIt extends AppLocalizations {
       'Non ho trovato questo indirizzo. Si prega di inserire un indirizzo più specifico.';
 
   @override
-  String get loginRequired => 'Si prega di accedere al primo';
+  String get loginRequired => 'Accedi prima';
 
   @override
   String get thisDevice => 'Questo dispositivo';
 
   @override
   String get accountDeletionInfo =>
-      'Sei stato firmato. Se la cancellazione dell\'account fallisce, contattaci all\'indirizzo delwaqty.app@gmail.com';
+      'Hai effettuato l\'uscita. Se l\'eliminazione dell\'account non va a buon fine, scrivici a delwaqty.app@gmail.com';
 
   @override
   String get emptyCart => 'Il tuo carrello è vuoto';
@@ -788,7 +788,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get orderSuccessMessage =>
-      'Il vostro ordine è stato effettuato con successo. Puoi rintracciarlo in tempo reale.';
+      'Il tuo ordine è stato effettuato. Puoi seguirlo in tempo reale.';
 
   @override
   String get backToHome => 'Torna a casa';
@@ -1007,7 +1007,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get resolved => 'Risolto';
 
   @override
-  String get pending => 'Finanziamenti';
+  String get pending => 'In attesa';
 
   @override
   String get confirmed => 'Confermato';
@@ -1289,7 +1289,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get settingsFailed => 'Non riuscito a salvare le impostazioni';
 
   @override
-  String get account => 'Conto';
+  String get account => 'Account';
 
   @override
   String get privacySecurity => 'Privacy e sicurezza';
@@ -1538,6 +1538,11 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get ratingBreakdown => 'Ripartizione della valutazione';
+
+  @override
+  String ratingBreakdownIncludesProducts(Object count) {
+    return 'Include le recensioni del ristorante e dei prodotti ($count)';
+  }
 
   @override
   String basedOnReviews(Object count) {
@@ -1944,7 +1949,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get favoriteMerchants => 'Venditori';
 
   @override
-  String get favoriteProviders => 'Prodotti (servizi)';
+  String get favoriteProviders => 'Fornitori (servizi)';
 
   @override
   String get favoriteProducts => 'Prodotti';
@@ -1954,7 +1959,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get noFavoritesMessage =>
-      'Toccare l\'icona del cuore su qualsiasi commerciante o prodotto per salvarlo qui.';
+      'Tocca l\'icona del cuore su un negozio o un prodotto per salvarlo qui.';
 
   @override
   String get noFavoriteProvidersMessage =>
@@ -2499,7 +2504,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get uploadDocument => 'Documento di caricamento';
 
   @override
-  String get verificationPending => 'Finanziamenti';
+  String get verificationPending => 'In attesa';
 
   @override
   String get rejected => 'Rifiutato';
@@ -3793,7 +3798,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get backupCodesInfo =>
-      'Generare i codici di backup per il recupero del conto';
+      'Generare i codici di backup per il recupero dell’account';
 
   @override
   String get authenticatorApp => 'Assemblaggio dell\'applicazione';
@@ -3919,35 +3924,36 @@ class AppLocalizationsIt extends AppLocalizations {
   String get servicesSection => 'Servizi';
 
   @override
-  String get servicesDirectorySubtitle => 'Services that make your day easier';
+  String get servicesDirectorySubtitle =>
+      'Servizi che ti semplificano la giornata';
 
   @override
-  String get servicesDirectorySearchHint => 'Search for a service...';
+  String get servicesDirectorySearchHint => 'Cerca un servizio...';
 
   @override
-  String get servicesOpenNow => 'Open now';
+  String get servicesOpenNow => 'Aperto ora';
 
   @override
-  String get servicesClosedNow => 'Closed';
+  String get servicesClosedNow => 'Chiuso';
 
   @override
-  String get servicesDirections => 'Directions';
+  String get servicesDirections => 'Indicazioni';
 
   @override
-  String get servicesCall => 'Call';
+  String get servicesCall => 'Chiama';
 
   @override
   String servicesCallWithNumber(String number) {
-    return 'Call · $number';
+    return 'Chiama · $number';
   }
 
   @override
   String get servicesPharmacyPhoneNote =>
-      'Prices and ordering are with the pharmacy by phone';
+      'Prezzi e ordini si gestiscono con la farmacia per telefono';
 
   @override
   String get servicesMapNote =>
-      'The map is on the pharmacy card only. Everything else is a pin and an address - lighter on a weak phone.';
+      'La mappa c\'è solo sulla scheda della farmacia. Tutto il resto è un pin e un indirizzo, più leggero su un telefono lento.';
 
   @override
   String get allServices => 'Tutti i servizi';
@@ -4386,6 +4392,10 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get deleteChat => 'Cancellare la chat';
+
+  @override
+  String get deleteChatRefused =>
+      'Questa conversazione non può essere eliminata: le chat degli ordini restano 30 giorni dopo la chiusura e l\'eliminazione è riservata al titolare o a un admin nel proprio ambito. Usa la chiusura.';
 
   @override
   String get deleteChatConfirmTitle => 'Eliminare la chat?';
@@ -4921,7 +4931,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get saveAccount => 'Salva account';
 
   @override
-  String get savedAccounts => 'Conti salvati';
+  String get savedAccounts => 'Account salvati';
 
   @override
   String get savedAccountsHint =>
@@ -5002,14 +5012,14 @@ class AppLocalizationsIt extends AppLocalizations {
       'ID e foto personali sono necessari per questo tipo di account';
 
   @override
-  String get verificationPendingTitle => 'Conto in corso';
+  String get verificationPendingTitle => 'Account in verifica';
 
   @override
   String get verificationPendingMessage =>
       'Il tuo account è in revisione dall\'amministrazione, si prega di attendere.';
 
   @override
-  String get verificationApproved => 'Approvazione';
+  String get verificationApproved => 'Approvato';
 
   @override
   String get verificationRejected => 'Rifiutato';
@@ -5039,10 +5049,10 @@ class AppLocalizationsIt extends AppLocalizations {
       'Rifiutare questa richiesta di verifica?';
 
   @override
-  String get approvalSuccessful => 'Conto approvato';
+  String get approvalSuccessful => 'Account approvato';
 
   @override
-  String get rejectionSuccessful => 'Conto respinto';
+  String get rejectionSuccessful => 'Account respinto';
 
   @override
   String get verificationDecisionFailed =>
@@ -5469,13 +5479,13 @@ class AppLocalizationsIt extends AppLocalizations {
   String get rejectionReasonHint => 'La reiezione richiede un motivo';
 
   @override
-  String get approvalApproved => 'Approvazione';
+  String get approvalApproved => 'Approvato';
 
   @override
   String get approvalRejected => 'Rifiutato';
 
   @override
-  String get approvalPending => 'Finanziamenti';
+  String get approvalPending => 'In attesa';
 
   @override
   String get approvalRequestApproved => 'Richiesta approvata';
@@ -5892,22 +5902,22 @@ class AppLocalizationsIt extends AppLocalizations {
   String get verificationDecision => 'Decisione di verifica';
 
   @override
-  String get restrictAccount => 'Conto di restrizione';
+  String get restrictAccount => 'Limita account';
 
   @override
-  String get suspendAccount => 'Sospendere conto';
+  String get suspendAccount => 'Sospendere account';
 
   @override
   String get restoreAccount => 'Ripristino dell\'account';
 
   @override
   String actionAccountTitle(Object action) {
-    return '$action Conto';
+    return '$action Account';
   }
 
   @override
   String actionConfirmMessage(Object action) {
-    return 'Sei sicuro di volerlo $action Questo conto?';
+    return 'Sei sicuro di voler $action questo account?';
   }
 
   @override
@@ -5919,7 +5929,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String accountActionCompleted(Object action) {
-    return 'Conto $action completato';
+    return 'Account $action completato';
   }
 
   @override
@@ -6104,7 +6114,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get onlineStat => 'Online';
 
   @override
-  String get pendingStat => 'Finanziamenti';
+  String get pendingStat => 'In attesa';
 
   @override
   String get unverified => 'Non verificato';
@@ -6490,7 +6500,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get adminWalletLookupFirst =>
-      'Controlla prima il titolare del conto, poi conferma.';
+      'Controlla prima il titolare dell’account, poi conferma.';
 
   @override
   String adminWalletConfirmBody(String amount, String holder, String balance) {
@@ -6507,7 +6517,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get adminWalletAccountNotFound =>
-      'Nessun conto è stato trovato per questo documento.';
+      'Nessun account è stato trovato per questo documento.';
 
   @override
   String get memberRestoreSuccess => 'Account ripristinato';
@@ -6985,7 +6995,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get accountId => 'ID account';
 
   @override
-  String get accountType => 'Tipo di conto';
+  String get accountType => 'Tipo di account';
 
   @override
   String get provider => 'Venditore';
@@ -6997,7 +7007,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get note => 'Nota';
 
   @override
-  String get directTopupSuccess => 'Conto finanziato con successo';
+  String get directTopupSuccess => 'Account finanziato con successo';
 
   @override
   String directTopupFailed(Object reason) {
@@ -7097,13 +7107,13 @@ class AppLocalizationsIt extends AppLocalizations {
   String get adminStartReview => 'Avviare la recensione';
 
   @override
-  String get statusPending => 'Finanziamenti';
+  String get statusPending => 'In attesa';
 
   @override
   String get statusReviewing => 'Recensione';
 
   @override
-  String get statusApproved => 'Approvazione';
+  String get statusApproved => 'Approvato';
 
   @override
   String get statusRejected => 'Rifiutato';
@@ -7347,7 +7357,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get availableLabel => 'disponibile';
 
   @override
-  String get noMerchantAccount => 'Nessun conto commerciante';
+  String get noMerchantAccount => 'Nessun account commerciante';
 
   @override
   String get noMerchantAccountDescription =>
@@ -7479,10 +7489,10 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get addPlatformReceivingAccount =>
-      'Aggiungere il conto di ricezione della piattaforma';
+      'Aggiungere l’account di ricezione della piattaforma';
 
   @override
-  String get receivingAccountAdded => 'Conto di ricezione aggiunto';
+  String get receivingAccountAdded => 'Account di ricezione aggiunto';
 
   @override
   String get addReceivingWallet => 'Aggiungi Ricezione Wallet';
@@ -7491,7 +7501,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get receivingWalletAdded => 'Portafoglio ricevente aggiunto';
 
   @override
-  String get receivingAccounts => 'Ricezione di conti';
+  String get receivingAccounts => 'Account di ricezione';
 
   @override
   String get globalFinancialAudit => 'Audit finanziario globale';
@@ -7669,7 +7679,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get lookupAccount => 'Account di ricerca';
 
   @override
-  String get noGraceAccount => 'Nessun conto';
+  String get noGraceAccount => 'Nessun account';
 
   @override
   String get graceAccountHint =>
@@ -7680,7 +7690,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get platformReceivingAccounts =>
-      'Conti di ricezione della piattaforma';
+      'Account di ricezione della piattaforma';
 
   @override
   String get methodType => 'Tipo di metodo';
@@ -7689,10 +7699,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get displayNameLabel => 'Nome dell\'esposizione';
 
   @override
-  String get accountNameLabel => 'Nome del conto';
+  String get accountNameLabel => 'Nome dell’account';
 
   @override
-  String get accountNumberLabel => 'Numero di conto';
+  String get accountNumberLabel => 'Numero di account';
 
   @override
   String get walletNumberLabel => 'Portafoglio numero';
@@ -8117,7 +8127,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get receivingAccountTitle =>
-      'Conto di Ricezione della Piattaforma (Trasferimento A)';
+      'Account di Ricezione della Piattaforma (Trasferimento A)';
 
   @override
   String get copyAccountNumber => 'Copia account / Portafoglio numero';
@@ -8807,7 +8817,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get posErrMerchantAccountSuspended =>
-      'Il conto del proprietario del negozio è sospeso — la vendita è interrotta. Supporto di contatto.';
+      'L’account del proprietario del negozio è sospeso — la vendita è interrotta. Supporto di contatto.';
 
   @override
   String get posErrLicenseRequired =>
@@ -9171,7 +9181,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get appInvitationsFooter =>
-      'Il download di un\'app non garantisce un ruolo. L\'accesso segue l\'approvazione del tuo conto corrente. Il permesso di installazione Android può essere richiesto.';
+      'Il download di un\'app non garantisce un ruolo. L\'accesso segue l\'approvazione del tuo account corrente. Il permesso di installazione Android può essere richiesto.';
 
   @override
   String get adminProviderPricing => 'Prezzi di Merchant';
@@ -9368,7 +9378,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'La verifica di WhatsApp non è ancora disponibile. È ancora possibile accedere con Google.';
 
   @override
-  String get approved => 'Approvazione';
+  String get approved => 'Approvato';
 
   @override
   String get settled => 'Liquidato';
@@ -9805,7 +9815,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get payoutLedgerEmpty => 'Nessuna registrazione del registro';
 
   @override
-  String get payoutStatusApproved => 'Approvazione';
+  String get payoutStatusApproved => 'Approvato';
 
   @override
   String get payoutErrorBalance => 'L\'importo è più del saldo disponibile.';
@@ -9843,7 +9853,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get payoutErrorMerchantUnsupported =>
-      'I pagamenti non sono ancora supportati per i conti con più di un negozio, o senza un negozio.';
+      'I pagamenti non sono ancora supportati per gli account con più di un negozio, o senza un negozio.';
 
   @override
   String get adminPayoutManualNote =>
@@ -10131,6 +10141,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get workRequestFieldService => 'Servizio';
 
   @override
+  String get workRequestFieldWhy => 'Perché vuole lavorare con noi';
+
+  @override
   String get workRequestDocuments => 'Documenti';
 
   @override
@@ -10225,7 +10238,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'È necessario accettare i termini per continuare.';
 
   @override
-  String get authHaveAccount => 'Hai gia\' un conto?';
+  String get authHaveAccount => 'Hai gia\' un account?';
 
   @override
   String get authSessionExpired =>
@@ -10444,6 +10457,36 @@ class AppLocalizationsIt extends AppLocalizations {
       'Solo i clienti attivi possono inviare questa richiesta.';
 
   @override
+  String get workWithUsAreaAdminRole =>
+      'Admin di zona: segui un\'intera zona - visiti i negozi, li registri, mostri loro l\'app e segnali i problemi della tua zona. La richiesta va all\'ufficio, che ti contatta direttamente.';
+
+  @override
+  String get workWithUsAreaAdminRegion => 'La zona che seguirai';
+
+  @override
+  String get workWithUsAreaAdminWhy => 'Perché vuoi lavorare con noi?';
+
+  @override
+  String get workWithUsAreaAdminWhyRequired => 'Scrivi perché ti candidi.';
+
+  @override
+  String get workWithUsAreaAdminTermsAccept =>
+      'Accetto le condizioni del ruolo';
+
+  @override
+  String get workWithUsAreaAdminTermsRequired => 'Accetta prima le condizioni.';
+
+  @override
+  String get workWithUsAreaAdminTermsClosed =>
+      'Le candidature per il ruolo di admin di zona non sono aperte in questo momento. Riprova presto.';
+
+  @override
+  String get workWithUsAreaAdminRegionRequired => 'Scegli prima la zona.';
+
+  @override
+  String get workWithUsAreaAdminAlready => 'Sei già un admin di zona.';
+
+  @override
   String workWithUsRejectedReason(String reason) {
     return 'Motivo: $reason';
   }
@@ -10491,7 +10534,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get verifiedBadgeTitle => 'Tassetto verificato';
 
   @override
-  String get verifiedBadgeGranted => 'Il conto è verificato';
+  String get verifiedBadgeGranted => 'L’account è verificato';
 
   @override
   String get verifiedBadgeNotGranted => 'L\'account non è verificato';
@@ -10655,7 +10698,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get adminNavMore => 'Altro';
 
   @override
-  String get savedAccountsTitle => 'Conti salvati';
+  String get savedAccountsTitle => 'Account salvati';
 
   @override
   String get savedAccountNeedsPassword => 'Accedi con la tua password';
@@ -10677,7 +10720,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get savedAccountStaysSignedIn =>
-      'Questo account rimane firmato su questo telefono. Rimuoverlo dai conti salvati per firmarlo.';
+      'Questo account rimane connesso su questo telefono. Rimuovilo dagli account salvati per disconnetterlo.';
 
   @override
   String get accountRemovedPendingRevoke =>
@@ -10685,7 +10728,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get fingerprintSavedAccountsOff =>
-      'I conti salvati hanno bisogno di un\'impronta digitale su questo telefono.';
+      'Gli account salvati hanno bisogno di un\'impronta digitale su questo telefono.';
 
   @override
   String get setPasswordPromptTitle => 'Impostare una password';
@@ -10721,7 +10764,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get usePasswordInstead => 'Utilizzare la password invece';
 
   @override
-  String get switchAccount => 'Interruttore di conto';
+  String get switchAccount => 'Interruttore di account';
 
   @override
   String get addAnotherAccount => 'Aggiungi un altro account';
@@ -10766,7 +10809,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get financeMerchantCommission => 'Commissione venditorile';
 
   @override
-  String get commissionSpecificAccount => 'Conto specifico';
+  String get commissionSpecificAccount => 'Account specifico';
 
   @override
   String get markDelivering => 'Consegno di marca';
@@ -11170,7 +11213,7 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get problemRadarStatusPending => 'Finanziamenti';
+  String get problemRadarStatusPending => 'In attesa';
 
   @override
   String get problemRadarStatusConfirmed => 'Confermato';
@@ -11721,7 +11764,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get walletCredit => 'Il tuo credito';
 
   @override
-  String get walletSettled => 'Il conto è chiaro';
+  String get walletSettled => 'L’account è chiaro';
 
   @override
   String get walletStateGrace =>
@@ -11958,11 +12001,11 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get walletLocked =>
-      'Il tuo negozio e\' chiuso perche\' il conto della commissione e\' in ritardo.';
+      'Il tuo negozio e\' chiuso perche\' l’account della commissione e\' in ritardo.';
 
   @override
   String get walletDebt =>
-      'Cancella il tuo conto della commissione prima di cambiarlo.';
+      'Cancella il tuo account della commissione prima di cambiarlo.';
 
   @override
   String get handoffConfirm => 'Ho consegnato la tassa di consegna';
@@ -12109,7 +12152,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get complaintUnderReview => 'In rassegna';
 
   @override
-  String get myRolesTitle => 'I tuoi conti';
+  String get myRolesTitle => 'I tuoi account';
 
   @override
   String get myRolesExplain =>
@@ -12904,7 +12947,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get insEnterTheAccountNumberThe =>
-      'Inserisci il numero di conto in cui i soldi dovrebbero andare.';
+      'Inserisci il numero di account in cui i soldi dovrebbero andare.';
 
   @override
   String get insTheTimeYouPickedHas =>
@@ -13000,7 +13043,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String insAccountRequestedTime(String p1, String p2) {
-    return 'Conto: $p1\nTempo richiesto: $p2';
+    return 'Account: $p1\nTempo richiesto: $p2';
   }
 
   @override
@@ -13027,7 +13070,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String insAccountPromisedTime(String p1, String p2) {
-    return 'Conto: $p1\nTempo previsto: $p2';
+    return 'Account: $p1\nTempo previsto: $p2';
   }
 
   @override
@@ -13097,7 +13140,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get insUnderReview => 'In rassegna';
 
   @override
-  String get insApproved => 'Approvazione';
+  String get insApproved => 'Approvato';
 
   @override
   String get insRejected => 'Rifiutato';
@@ -13129,7 +13172,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get insAccountNumberForTheTransfer =>
-      'Numero di conto per il trasferimento';
+      'Numero di account per il trasferimento';
 
   @override
   String get insNow => 'Ora.';
@@ -13156,7 +13199,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String insYouAreAskingToSettle(String p1) {
-    return 'Stai chiedendo la liquidazione di $p1. Dopo il trasferimento hai un periodo di grazia per ricaricare, altrimenti il conto si ferma.';
+    return 'Stai chiedendo la liquidazione di $p1. Dopo il trasferimento hai un periodo di grazia per ricaricare, altrimenti l’account si ferma.';
   }
 
   @override
@@ -13401,7 +13444,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String pswitchMoneyHeldRightNowEgp(String p1, String p2) {
-    return 'Soldi detenuti in questo momento: $p1 EGP in $p2 conti correnti';
+    return 'Soldi detenuti in questo momento: $p1 EGP su $p2 account';
   }
 
   @override
@@ -13542,7 +13585,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get posDebtLedgerTitle => 'Attività contabile';
 
   @override
-  String get posDebtEmpty => 'Nessuna attività su questo conto ancora';
+  String get posDebtEmpty => 'Nessuna attività su questo account ancora';
 
   @override
   String get posDebtCharge => 'Su credito';
@@ -13721,7 +13764,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get remittanceExtNotDriver =>
-      'Solo il conto del corriere può richiedere l\'estensione.';
+      'Solo l’account del corriere può richiedere l\'estensione.';
 
   @override
   String get remittanceExtUnauthenticated => 'Firma di nuovo e riprova.';
@@ -13855,7 +13898,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get remittanceNotDriver =>
-      'Questo conto non e\' un conto del corriere.';
+      'Questo account non e\' un account del corriere.';
 
   @override
   String get remittanceMerchantTitle => 'Ricevere denaro dal corriere';
@@ -13982,7 +14025,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get merchantPickupCaptainSuspended =>
-      'Il conto del corriere e\' sospeso, quindi la consegna non puo\' iniziare. L\'ordine resta con te.';
+      'L’account del corriere e\' sospeso, quindi la consegna non puo\' iniziare. L\'ordine resta con te.';
 
   @override
   String get merchantPickupUseCashier =>

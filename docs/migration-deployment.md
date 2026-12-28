@@ -101,13 +101,14 @@ without `--apply` is a plan. `--print-sql` shows the exact transaction.
 ### What it refuses
 
 - a number at or below the recorded high-water. Production's registry
-  high-water is 1406 while master's top is 1419, so this is not a formality: it
+  high-water is 1422 (measured 2026-12-26 over 731 rows, read-only) while master's top
+  is 1425, so this is not a formality: it
   means a skipped migration cannot be slipped in under the current history.
   Both figures are copies: the high-water is stated with its source and its
   measuring read in `docs/MIGRATION_NUMBERS.md` (THE LINE), and the tree top is
   derived there by a command rather than typed. `tool/check_migration_numbers.py`
   fails when this line and that ledger disagree, because a number in a document
-  no checker reads is how this one came to say 877 while production was at 1406. A repair for a skipped
+  no checker reads is how this one came to say 877 while production was at 1406 at the time. A repair for a skipped
   number is a new migration at the top, the way 910 is a renumbered 752;
 - a version already in the registry;
 - a file whose text differs from what is recorded for its version (`--verify`);

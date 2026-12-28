@@ -472,7 +472,9 @@ String _formatSubmitted(String? iso) {
 String workRequestSubtitle(AppLocalizations l10n, Map<String, dynamic> r) {
   final type = workRequestTypeLabel(l10n, r['account_type']?.toString() ?? '');
   final service = r['service']?.toString() ?? '';
-  if (service.isEmpty) return type;
+  // 'area_admin' is the service the database writes for the role, not a service
+  // the applicant chose: the row's meaning is its region.
+  if (service.isEmpty || service == 'area_admin') return type;
   return '$type · ${workServiceLabel(l10n, service)}';
 }
 
@@ -866,12 +868,18 @@ class _WorkRequestDetailSheetState
             _field(l10n.workRequestFieldFullName, r['full_name']?.toString()),
             _field(l10n.email, r['email']?.toString(), ltr: true),
             _field(l10n.phone, phone, ltr: true),
-            _field(
-              l10n.workRequestFieldService,
-              (r['service']?.toString() ?? '').isEmpty
-                  ? null
-                  : workServiceLabel(l10n, r['service'].toString()),
-            ),
+            if (r['account_type']?.toString() != 'area_admin')
+              _field(
+                l10n.workRequestFieldService,
+                (r['service']?.toString() ?? '').isEmpty
+                    ? null
+                    : workServiceLabel(l10n, r['service'].toString()),
+              ),
+            // The applicant's own words: the owner asked that they state why
+            // they want to work with us, and the office reads it here before
+            // calling them.
+            if ((r['why_text']?.toString() ?? '').isNotEmpty)
+              _field(l10n.workRequestFieldWhy, r['why_text']?.toString()),
             _field(
               l10n.workRequestSubmittedAt,
               _formatSubmitted(r['created_at']?.toString()),

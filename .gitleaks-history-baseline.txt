@@ -1,0 +1,73 @@
+# .gitleaks-history-baseline.txt - the full-history findings this repository has read and
+# accepted, one gitleaks fingerprint per line.
+#
+# A fingerprint is <commit>:<file>:<rule>:<line>. It identifies a finding without carrying the
+# value: the sweep runs with --redact, so nothing in the report or in this file is a secret.
+# `#` starts a comment; each entry carries its rule, file, line and commit so a reader can look
+# at what it is without re-running the scan.
+#
+# WHAT AN ENTRY MEANS. Somebody read the finding and decided it is not a live credential: a
+# historical key that has been rotated or revoked, a fixture, a public key that is public by
+# design. The reason is on the entry. A rotation is the moment to delete the entry.
+#
+# IT IS A RATCHET. An entry that stops appearing in the report fails the run, so the list can
+# only shrink without someone deliberately editing it in the same change that made the entry
+# stale.
+#
+# PROVENANCE OF THIS LIST. 40 findings, from a `Secret scan` dispatch at master 97b5c380 on
+# 2026-12-27, artifact gitleaks-results-97b5c380-52dc5eeb.sarif. That run reported 45; the five
+# jwt findings are not registered because .gitleaks.toml excuses the staging anon key's value
+# outright - the note below says why - so 40 is the number that is left to accept by name. The run
+# was checked for the index-pack failure mode before its count was trusted: 45 findings, no
+# "no leaks found" after a failed scan. Read and classified the same day; no value from the report
+# is reproduced here.
+#
+# THE ONE ENTRY THAT IS NOT A PERMISSION SLIP. The R2 secret access key at
+# lib/config/cloudflare_config_v2.dart was probed read-only against R2 on 2026-12-27 and returned
+# HTTP 401 Unauthorized: the stored key grants no access. That is why it is accepted here rather
+# than escalated. If that bucket is ever given a new key, this entry is not cover for it.
+#
+# THE FIVE jwt FINDINGS ARE NOT HERE. They are the staging project's publishable anon key, and
+# .gitleaks.toml excuses that value outright, so the sweep no longer reports them - a register
+# entry that stopped being reported would fail the ratchet, and excusing them in the allowlist is
+# where that decision belongs because the value is public by design rather than historical.
+05e09c8e7d3c8a092a9a7b94d870189b77bb9fe2:lib/config/cloudflare_config_v2.dart:generic-api-key:23  # generic-api-key lib/config/cloudflare_config_v2.dart:23 @05e09c8e - an R2 secret access key: probed 2026-12-27, HTTP 401 Unauthorized, so the stored key grants no access; rotate-or-closed, not live
+08effbbfdb2706a7d9ed0ea12198d29c81875fe5:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172  # gcp-api-key docs/bf997193ca2a9693732a/main.dart.js:10172 @08effbbf - maps key A: the same key as the Firebase config, also present in committed web bundles
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/customer/main.dart.js:gcp-api-key:11309  # gcp-api-key docs/review105-7c181eb2-3bdad3/customer/main.dart.js:11309 @091661b4 - maps key A: the same key as the Firebase config, also present in committed web bundles
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/driver/main.dart.js:gcp-api-key:10527  # gcp-api-key docs/review105-7c181eb2-3bdad3/driver/main.dart.js:10527 @091661b4 - maps key A: the same key as the Firebase config, also present in committed web bundles
+091661b4aea15ecc8a5aa2220788201e67d41fc3:docs/review105-7c181eb2-3bdad3/provider/main.dart.js:gcp-api-key:16031  # gcp-api-key docs/review105-7c181eb2-3bdad3/provider/main.dart.js:16031 @091661b4 - maps key A: the same key as the Firebase config, also present in committed web bundles
+1e8dd9d0e2ceed68e92b4f41fcc5ba3d051c1eb9:android/app/google-services.json:gcp-api-key:89  # gcp-api-key android/app/google-services.json:89 @1e8dd9d0 - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree
+2e51324515f5d9af5c21a3e54eb8f9ce0cf745e2:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172  # gcp-api-key docs/bf997193ca2a9693732a/main.dart.js:10172 @2e513245 - maps key A: the same key as the Firebase config, also present in committed web bundles
+31da590abde28425e8aa77265b7057ba82df9125:pos/Delwaqty.Pos.Core.Tests/VerifierMacTests.cs:generic-api-key:16  # generic-api-key pos/Delwaqty.Pos.Core.Tests/VerifierMacTests.cs:16 @31da590a - test fixture
+34438714f2b6c95c6c957aabaa65faec79ab2b23:supabase/tests/1301_topup_amounts_must_be_numbers_test.sql:generic-api-key:171  # generic-api-key supabase/tests/1301_topup_amounts_must_be_numbers_test.sql:171 @34438714 - test fixture
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:18  # gcp-api-key android/app/google-services.json:18 @41a68d64 - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:37  # gcp-api-key android/app/google-services.json:37 @41a68d64 - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:56  # gcp-api-key android/app/google-services.json:56 @41a68d64 - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree
+41a68d647ec1e43ba255de3972ca6338bfd74586:android/app/google-services.json:gcp-api-key:75  # gcp-api-key android/app/google-services.json:75 @41a68d64 - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree
+4999ec261ad896d3f181276078cb587daf9d9220:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172  # gcp-api-key docs/bf997193ca2a9693732a/main.dart.js:10172 @4999ec26 - maps key A: the same key as the Firebase config, also present in committed web bundles
+4ce9cfa8a4267d7345f56fd2f914ba5707f11f92:android/app/src/main/AndroidManifest.xml:gcp-api-key:17  # gcp-api-key android/app/src/main/AndroidManifest.xml:17 @4ce9cfa8 - maps key B: Android-side usage; restriction not verifiable from the tree
+4ce9cfa8a4267d7345f56fd2f914ba5707f11f92:lib/services/maps/maps_service_impl.dart:gcp-api-key:7  # gcp-api-key lib/services/maps/maps_service_impl.dart:7 @4ce9cfa8 - maps key B: Android-side usage; restriction not verifiable from the tree
+6cc52642183f583c1124aa9d1bec78487056d628:android/app/src/main/AndroidManifest.xml:gcp-api-key:30  # gcp-api-key android/app/src/main/AndroidManifest.xml:30 @6cc52642 - maps key B: Android-side usage; restriction not verifiable from the tree
+6cc52642183f583c1124aa9d1bec78487056d628:lib/config/maps_config_v2.dart:gcp-api-key:10  # gcp-api-key lib/config/maps_config_v2.dart:10 @6cc52642 - maps key B: Android-side usage; restriction not verifiable from the tree
+6cc52642183f583c1124aa9d1bec78487056d628:lib/config/maps_config_v2.dart:gcp-api-key:8  # gcp-api-key lib/config/maps_config_v2.dart:8 @6cc52642 - maps key B: Android-side usage; restriction not verifiable from the tree
+7b6e9f2da44daa318dd71ce829eb8a4a23e3eaff:SESSION_STATUS.md:generic-api-key:6  # generic-api-key SESSION_STATUS.md:6 @7b6e9f2d - pasted status document: the maps key A row, or a prose false positive
+87b4f7bc81c15ffd6ac82b5acf595a07447d733f:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172  # gcp-api-key docs/bf997193ca2a9693732a/main.dart.js:10172 @87b4f7bc - maps key A: the same key as the Firebase config, also present in committed web bundles
+8b0df26fd633456f1759fbe90f128a3cddd34d1f:docs/backup-owner-check.md:generic-api-key:3  # generic-api-key docs/backup-owner-check.md:3 @8b0df26f - the age recipient: a public key, by design
+9baf6a3cf8604cd6d4b6ddcf8bd5b37bd5ea48a1:docs/bf997193ca2a9693732a/main.dart.js:gcp-api-key:10172  # gcp-api-key docs/bf997193ca2a9693732a/main.dart.js:10172 @9baf6a3c - maps key A: the same key as the Firebase config, also present in committed web bundles
+a54778970df7a1c60c2d5018e07587231087e997:lib/config/cloudflare_config_v2.dart:generic-api-key:23  # generic-api-key lib/config/cloudflare_config_v2.dart:23 @a5477897 - an R2 secret access key: probed 2026-12-27, HTTP 401 Unauthorized, so the stored key grants no access; rotate-or-closed, not live
+ae5ad9c0d0616952a1c44e6b499ac25dbde1654e:android/app/google-services.json:gcp-api-key:18  # gcp-api-key android/app/google-services.json:18 @ae5ad9c0 - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree
+ae5ad9c0d0616952a1c44e6b499ac25dbde1654e:lib/main.dart:gcp-api-key:45  # gcp-api-key lib/main.dart:45 @ae5ad9c0 - maps key A: the same key as the Firebase config, also present in committed web bundles
+b262a0a3f8066e5e3acced61aa4f9b85d7cebdd1:lib/config/app_config.dart:gcp-api-key:52  # gcp-api-key lib/config/app_config.dart:52 @b262a0a3 - maps key A: the same key as the Firebase config, also present in committed web bundles
+be0d2b7318f3adb47a437e7eac5c8e479a3c2224:android/app/google-services.json:gcp-api-key:20  # gcp-api-key android/app/google-services.json:20 @be0d2b73 - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree
+be0d2b7318f3adb47a437e7eac5c8e479a3c2224:android/app/google-services.json:gcp-api-key:43  # gcp-api-key android/app/google-services.json:43 @be0d2b73 - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree
+be0d2b7318f3adb47a437e7eac5c8e479a3c2224:android/app/google-services.json:gcp-api-key:66  # gcp-api-key android/app/google-services.json:66 @be0d2b73 - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree
+be0f25a27b11aaf2197cdd0b05a317a4f3a91a89:android/app/google-services.json:gcp-api-key:89  # gcp-api-key android/app/google-services.json:89 @be0f25a2 - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree
+cef2eb7f60397b71b14b5bc5933c95cc87c9226d:supabase/functions/maps-proxy/handler_test.ts:generic-api-key:113  # generic-api-key supabase/functions/maps-proxy/handler_test.ts:113 @cef2eb7f - test fixture
+d7ba857b5ac74625858b8e6eb2b881f13e4f7a49:android/app/google-services.json:gcp-api-key:37  # gcp-api-key android/app/google-services.json:37 @d7ba857b - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree
+da94051111b0ccf3968f21cb17f33f78ae11e7c4:SESSION_STATUS.md:gcp-api-key:79  # gcp-api-key SESSION_STATUS.md:79 @da940511 - pasted status document: the maps key A row, or a prose false positive
+e07f9d003eca099ddb3dd42f24736238ed9d29ab:supabase/tests/1295_revoke_applier_client_table_defaults_test.sql:generic-api-key:33  # generic-api-key supabase/tests/1295_revoke_applier_client_table_defaults_test.sql:33 @e07f9d00 - test fixture
+e7809adc33076e3aba96332683139a5c97923464:SESSION_STATUS.md:generic-api-key:6  # generic-api-key SESSION_STATUS.md:6 @e7809adc - pasted status document: the maps key A row, or a prose false positive
+eb493940c5e6b37f2bb75276dca00a0873bfb4c3:android/app/google-services.json:gcp-api-key:37  # gcp-api-key android/app/google-services.json:37 @eb493940 - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree
+eef96bdb6187767c80553789cbba1f294ca16b34:android/app/google-services.json:gcp-api-key:20  # gcp-api-key android/app/google-services.json:20 @eef96bdb - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree
+eef96bdb6187767c80553789cbba1f294ca16b34:android/app/google-services.json:gcp-api-key:43  # gcp-api-key android/app/google-services.json:43 @eef96bdb - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree
+eef96bdb6187767c80553789cbba1f294ca16b34:android/app/google-services.json:gcp-api-key:66  # gcp-api-key android/app/google-services.json:66 @eef96bdb - maps key A in the committed Firebase config; restricted by package and signing certificate by intent, restriction not verifiable from the tree

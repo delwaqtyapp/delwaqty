@@ -597,7 +597,13 @@ class _ActiveDeliveryCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      order.serviceType,
+                      // The wire value ('delivery', 'food_delivery') is not a
+                      // word a captain reads; it printed raw English in an
+                      // Arabic screen. Same label the capabilities sheet uses.
+                      _serviceTypeLabelFor(
+                        AppLocalizations.of(context),
+                        order.serviceType,
+                      ),
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
@@ -926,29 +932,6 @@ class _CapabilitiesBottomSheetState
     ('retail_delivery', Icons.shopping_bag_rounded),
   ];
 
-  String _serviceTypeLabel(AppLocalizations l10n, String type) {
-    switch (type) {
-      case 'food_delivery':
-        return l10n.food;
-      case 'grocery_delivery':
-        return l10n.grocery;
-      case 'marketplace_delivery':
-        return l10n.shopping;
-      case 'courier':
-        return l10n.delivery;
-      case 'package_delivery':
-        return l10n.package;
-      case 'document_delivery':
-        return l10n.documents;
-      case 'flower_delivery':
-        return l10n.flowers;
-      case 'retail_delivery':
-        return l10n.storefront;
-      default:
-        return l10n.delivery;
-    }
-  }
-
   late Set<String> _selectedTypes;
   late bool _acceptsDeliveries;
   late double _maxDistance;
@@ -1015,7 +998,7 @@ class _CapabilitiesBottomSheetState
                 return FilterChip(
                   selected: selected,
                   avatar: Icon(icon, size: 18),
-                  label: Text(_serviceTypeLabel(l10n, type)),
+                  label: Text(_serviceTypeLabelFor(l10n, type)),
                   onSelected: (v) {
                     setState(() {
                       if (v) {
@@ -1196,3 +1179,26 @@ class _OfflineHubHint extends StatelessWidget {
 /// instead of a blank line.
 String offerAddressText(String address, String fallback) =>
     address.trim().isEmpty ? fallback : address;
+
+String _serviceTypeLabelFor(AppLocalizations l10n, String type) {
+  switch (type) {
+    case 'food_delivery':
+      return l10n.food;
+    case 'grocery_delivery':
+      return l10n.grocery;
+    case 'marketplace_delivery':
+      return l10n.shopping;
+    case 'courier':
+      return l10n.delivery;
+    case 'package_delivery':
+      return l10n.package;
+    case 'document_delivery':
+      return l10n.documents;
+    case 'flower_delivery':
+      return l10n.flowers;
+    case 'retail_delivery':
+      return l10n.storefront;
+    default:
+      return l10n.delivery;
+  }
+}

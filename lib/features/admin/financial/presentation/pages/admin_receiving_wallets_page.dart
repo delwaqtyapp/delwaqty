@@ -10,6 +10,19 @@ import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 
+
+/// The receiving-method column is a wire value (`instapay`, `vodafone_cash`,
+/// `bank_transfer`). Printing it raw puts English snake_case in an Arabic admin
+/// screen, where the same page already carries the translated label for every
+/// other field. Unknown values stay visible rather than being hidden.
+String _methodLabel(String type, AppLocalizations l10n) => switch (type) {
+  'instapay' => l10n.instapay,
+  'vodafone_cash' => l10n.paymentVodafoneCash,
+  'bank_transfer' => l10n.bankTransfer,
+  'cash' => l10n.cash,
+  _ => type,
+};
+
 class AdminReceivingWalletsPage extends ConsumerStatefulWidget {
   const AdminReceivingWalletsPage({super.key});
 
@@ -295,7 +308,7 @@ class _AdminReceivingWalletsPageState
                                   ),
                                 ),
                                 Text(
-                                  '${a.methodType} • ${a.accountName ?? a.walletNumber ?? '-'}',
+                                  '${_methodLabel(a.methodType, l10n)} • ${a.accountName ?? a.walletNumber ?? '-'}',
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
                               ],
@@ -346,7 +359,8 @@ class _AdminReceivingWalletsPageState
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${w['method_type']} • ${w['provider'] ?? ''}',
+                            '${_methodLabel('${w['method_type']}', l10n)}'
+                            '${(w['account_name'] ?? '').toString().isEmpty ? '' : ' • ${w['account_name']}'}',
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           Text(

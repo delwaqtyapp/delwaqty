@@ -500,6 +500,16 @@ jobs:
           set -euo pipefail
           python3 tool/check_ar_register.py --self-test
           python3 tool/check_ar_register.py
+      - name: No echo runs a variable through backticks
+        # A variable inside backticks inside an echo hands the variable VALUE to the shell as a
+        # command line: `echo "value is `$thing`"` runs whatever $thing holds. It usually still
+        # prints something, which is why it survives review. The instance that motivated this was
+        # fixed by hand in tool/merge_gate.sh; this is the class, and the check states its own
+        # coverage on every run - tool/*.sh one line at a time, no workflow run: blocks.
+        run: |
+          python3 tool/check_echo_backticks.py --self-test
+          python3 tool/check_echo_backticks.py
+
       - name: Every checker carries a self-test
         # A checker that has never been shown to fail on a broken input is a note
         # that exits 0. 613, 614 and 615 shipped rollbacks that did not parse and

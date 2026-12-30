@@ -52,10 +52,15 @@ class CashierPublisherSafetyTest(unittest.TestCase):
         manifest = flutter_manifest()
         merged = cashier.merge(manifest, 12, {
             'cashier-net8': ('delwaqty-cashier-setup-net8-b12.exe', 'b' * 64),
-        })
+        }, 'f' * 40)
         for flavor in ('customer', 'admin', 'driver', 'provider'):
             self.assertEqual(merged['channels'][flavor], manifest['channels'][flavor])
+        # The top-level sourceCommit belongs to the Flutter publish and must
+        # stay pointing at it. The cashier channel carries its own commit
+        # instead; a till ignores keys it does not read, so the extra field is
+        # inert there and this assertion is not one to "fix" back.
         self.assertEqual(merged['sourceCommit'], 'abc')
+        self.assertEqual(merged['channels']['cashier-net8']['sourceCommit'], 'f' * 40)
         self.assertEqual(merged['channels']['cashier-net8']['version'], 12)
         self.assertEqual(merged['channels']['cashier-net8']['sha256'], 'b' * 64)
         # net48 is retired: the publisher never adds that channel back.

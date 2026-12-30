@@ -5976,6 +5976,7 @@
   "@supplyReceiptsRefreshFailed": {
     "description": "A refresh of the range already on screen failed; the rows shown are the previous successful read."
   },
+  "supplyReceiptsAmountUnspecified": "Nie podano",
   "supplyReceiptsPayerCounter": "Kasjer",
   "supplyReceiptsCaptainName": "Kapitanie. {name}",
   "@supplyReceiptsCaptainName": {

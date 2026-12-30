@@ -229,13 +229,39 @@ void main() {
     );
   });
 
-  testWidgets('receipts: a withheld figure is a dash, never a zero', (
+  testWidgets('receipts: a withheld amount says so, never a dash or a zero', (
     tester,
   ) async {
     await loadGoldenFonts(cairoWeights: const [400, 600, 700]);
     setGoldenViewport(tester);
     await tester.pumpWidget(_wrap(_card(_nulls)));
     await tester.pumpAndSettle();
+
+    // Two places withhold a figure on this range: the row whose amount the
+    // server could not give, and the total it refuses because the currencies
+    // are mixed. Both say not specified. A dash in either place reads as "this
+    // field is not for numbers", which is a different and wrong sentence.
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(SupplyReceiptsCard)),
+    );
+    final unspecified = tester
+        .widgetList<Text>(find.text(l10n.supplyReceiptsAmountUnspecified))
+        .toList(growable: false);
+    expect(unspecified, hasLength(2));
+    expect(
+      unspecified.every((t) => !RegExp(r'\d').hasMatch(t.data ?? '')),
+      isTrue,
+      reason: 'a figure the server withheld must not be shown as a number',
+    );
+    expect(find.text('—'), findsNothing);
+    // The amount the server did give is still printed.
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Text && (w.data ?? '').contains('90.00'),
+      ),
+      findsOneWidget,
+    );
+
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/supply_receipts_nulls_ar.png'),
@@ -249,6 +275,13 @@ void main() {
     setGoldenViewport(tester);
     await tester.pumpWidget(_wrap(_card(_empty)));
     await tester.pumpAndSettle();
+    // An empty range keeps the dash: there is nothing to total, so there is no
+    // withheld figure to name. Only a range that holds receipts and no total
+    // gets the label.
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(SupplyReceiptsCard)),
+    );
+    expect(find.text(l10n.supplyReceiptsAmountUnspecified), findsNothing);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/supply_receipts_empty_ar.png'),

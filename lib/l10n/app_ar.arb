@@ -5373,6 +5373,7 @@
   "supplyReceiptsTotalMixed": "أكتر من عملة في الفترة دي، فمفيش إجمالي واحد.",
   "supplyReceiptsRangeFailed": "مقدرناش نحمّل إيصالات الفترة دي. ده مش معناه إن مفيش إيصالات.",
   "supplyReceiptsRefreshFailed": "آخر تحديث فشل. اللي ظاهر هو آخر قراءة ناجحة.",
+  "supplyReceiptsAmountUnspecified": "غير محدد",
   "supplyReceiptsPayerCounter": "كاشير",
   "supplyReceiptsCaptainName": "كابتن {name}",
   "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},

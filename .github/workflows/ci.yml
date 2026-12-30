@@ -700,8 +700,41 @@ jobs:
                 || echo "check_ledger: no token and the branch fetch failed, so rows naming branches are reported unverifiable rather than absent"
             fi
             python3 tool/check_ledger.py --self-test
+            # On failure this step says what it found. The job log needs admin; the step summary and the
+            # check-run annotations do not, and a red whose message nobody can read is why three lanes
+            # spent an afternoon guessing at this step.
+            #
+            # No pipe between the checker and its status: it writes to a file and rc is the status the
+            # checker returned. Reading a status through a pipe produced three wrong facts on this
+            # repository today, one of them from this lane.
+            #
+            # NO APOSTROPHES IN THIS BLOCK. It sits inside a single-quoted bash -c argument, so one
+            # apostrophe closes the argument early and the whole step becomes a syntax error - exit 2,
+            # no output, no annotation. Measured on this very step at e11d5caf.
             if [ -f docs/MIGRATION_NUMBERS.md ]; then
-              python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md --tree-ref HEAD
+              set +e
+              python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md --tree-ref HEAD > /tmp/check_ledger.out 2>&1
+              rc=$?
+              set -e
+              cat /tmp/check_ledger.out
+              if [ "$rc" -ne 0 ]; then
+                # Annotations first. The summary below is for a human reading the run page, not for an
+                # agent - a step summary never reaches the API - so the annotations are the channel that
+                # matters, and a failed append must not take them with it.
+                awk "/FINDINGS:/{f=1} f" /tmp/check_ledger.out > /tmp/check_ledger.findings
+                head -n 10 /tmp/check_ledger.findings > /tmp/check_ledger.top
+                while IFS= read -r line; do
+                  echo "::error::$line"
+                done < /tmp/check_ledger.top
+                {
+                  echo "### check_ledger exited $rc: the ledger disagrees with the tree at HEAD"
+                  echo ""
+                  echo "The last 20 lines from the checker:"
+                  echo ""
+                  tail -n 20 /tmp/check_ledger.out
+                } >> "$GITHUB_STEP_SUMMARY" || true
+                exit "$rc"
+              fi
             else
               echo "check_ledger: docs/MIGRATION_NUMBERS.md is not in this tree (it ships as a patch); the self-test above is all that can run here"
             fi'

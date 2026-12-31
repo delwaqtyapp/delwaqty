@@ -1542,7 +1542,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String ratingBreakdownIncludesProducts(Object count) {
-    return 'Restaurant- und Produktbewertungen enthalten ($count)';
+    return 'Enthält Restaurant- und Produktbewertungen ($count)';
   }
 
   @override
@@ -4732,7 +4732,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get opConfirmReceived => 'Erhaltene Bestätigung';
 
   @override
-  String get opReject => 'Ablehnung';
+  String get opReject => 'Ablehnen';
 
   @override
   String get opRejectReason => 'Grund (fakultativ)';
@@ -5482,7 +5482,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get approveRequest => 'Genehmigen';
 
   @override
-  String get rejectRequest => 'Ablehnung';
+  String get rejectRequest => 'Ablehnen';
 
   @override
   String get rejectionReasonHint => 'Ablehnung erfordert einen Grund';
@@ -14191,7 +14191,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get pharmacyLicenseAdminApprove => 'Genehmigen';
 
   @override
-  String get pharmacyLicenseAdminReject => 'Ablehnung';
+  String get pharmacyLicenseAdminReject => 'Ablehnen';
 
   @override
   String get pharmacyLicenseAdminRevoke => 'Widerruf';

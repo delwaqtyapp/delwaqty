@@ -1,8 +1,9 @@
 # Untranslated-English probe: word list and accepted loanwords
 
 This file exists so the next pass subtracts the same things and the counts stay
-comparable. It is the method behind the "141 keys" figure, not a permission slip: a
-word left out of the probe is a word nobody counted.
+comparable. It is the method behind the "140 keys" figure - 141 before Wallet was
+accepted as German, since the same probe no longer counts that key - not a permission
+slip: a word left out of the probe is a word nobody counted.
 
 ## Probe
 
@@ -25,7 +26,7 @@ else from the probe list counts.
 
 - de: Name, Shop, Status, Menu, Coupon, Chat, Team, Bonus, App, Live, Premium, Online,
   Offline, Filter, Partner, Service, Design, System, Version, Test, Code, Link,
-  Tracking, Card, Start, Job
+  Tracking, Card, Start, Job, Wallet (fixed by docs/l10n/GLOSSARY.md, not a loanword call)
 - it: Email, Password, Account, Menu, Coupon, Chat, Team, Bonus, App, Live, Premium,
   Online, Offline, Filter, Partner, Service, Design, System, Version, Test, Code, Link,
   Shopping, Delivery, Home, Store

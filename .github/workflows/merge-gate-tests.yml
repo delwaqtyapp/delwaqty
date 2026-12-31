@@ -36,6 +36,12 @@ jobs:
           persist-credentials: false
       - name: The cases
         run: bash tool/merge_gate.sh --self-test
+      - name: The merge queue's ref and publish target, as cases
+        # The gate job runs a checkout of the DEFAULT BRANCH, so a module that is new in a pull
+        # request cannot be called from there on the pull_request path - it would fail on every run
+        # of the change that introduces it. Its cases run here instead, where the checkout is the
+        # pull request, and the gate job calls it only on the merge_group path.
+        run: python3 tool/merge_group_target.py --self-test
       - name: Does this change touch the gate's own files?
         # The scope for the expensive step below, and ONLY for it: the cases above always run.
         # The mutant sweep took 1h 10m 43s at run 51421201099, so on a docs-only pull request it

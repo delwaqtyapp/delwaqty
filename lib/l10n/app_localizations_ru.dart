@@ -343,7 +343,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Введите свой номер телефона и проверьте его через WhatsApp, затем выберите новый пароль.';
 
   @override
-  String get backToLogin => 'Вернуться к Login';
+  String get backToLogin => 'Вернуться ко входу';
 
   @override
   String get noConnection => 'Нет подключения к интернету';
@@ -502,7 +502,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get appliances => 'Домашняя техника';
 
   @override
-  String get homeServices => 'Home Услуги';
+  String get homeServices => 'Услуги на дом';
 
   @override
   String get cafe => 'Кафе и напитки';
@@ -572,7 +572,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Всегда с тобой... Все ваши потребности в одном месте';
 
   @override
-  String get addToCart => 'Добавить в Cart';
+  String get addToCart => 'Добавить в корзину';
 
   @override
   String get cart => 'Корзина';
@@ -782,7 +782,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get chatDriver => 'Чат с водителем';
 
   @override
-  String get shareLocation => 'Местоположение Share';
+  String get shareLocation => 'Поделиться местоположением';
 
   @override
   String get thankYou => 'Спасибо!';
@@ -801,7 +801,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get itemAddedToCart => 'Пункт, добавленный в корзину';
 
   @override
-  String get viewCart => 'Посмотреть Cart';
+  String get viewCart => 'Посмотреть корзину';
 
   @override
   String get selectDeliveryAddress => 'Адрес доставки';
@@ -1126,7 +1126,7 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get goToLogin => 'Перейти в Login';
+  String get goToLogin => 'Перейти ко входу';
 
   @override
   String get admin => 'Администрировать';
@@ -1256,7 +1256,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get filter => 'фильтр';
 
   @override
-  String get verify => 'проверять';
+  String get verify => 'Проверить';
 
   @override
   String get setPending => 'Перевести в ожидание';
@@ -1615,7 +1615,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get directions => 'Направления';
 
   @override
-  String get shareRestaurant => 'Ресторан Share';
+  String get shareRestaurant => 'Поделиться рестораном';
 
   @override
   String get reportRestaurant => 'Доклад';
@@ -1657,7 +1657,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get addOffer => 'Добавить предложение';
 
   @override
-  String get editOffer => 'Предложение Edit';
+  String get editOffer => 'Изменить предложение';
 
   @override
   String get deleteOffer => 'Удалить предложение';
@@ -1746,7 +1746,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get customer => 'Клиент';
 
   @override
-  String get accept => 'соглашаться';
+  String get accept => 'Принять';
 
   @override
   String get reject => 'Отклонить';
@@ -2194,7 +2194,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get changePassword => 'Изменить пароль';
 
   @override
-  String get loginActivity => 'Активность Login';
+  String get loginActivity => 'История входов';
 
   @override
   String get dataPrivacy => 'Данные и конфиденциальность';
@@ -3770,7 +3770,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get newPassword => 'Новый пароль';
 
   @override
-  String get updatePassword => 'Обновление Password';
+  String get updatePassword => 'Изменить пароль';
 
   @override
   String get enableTwoFactor => 'Обеспечить двухфакторную аутентификацию';
@@ -4870,7 +4870,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Используйте свой отпечаток пальца, чтобы быстро войти';
 
   @override
-  String get enableFingerprint => 'Включить Fingerprint Login';
+  String get enableFingerprint => 'Включить вход по отпечатку пальца';
 
   @override
   String get fingerprintEnabled => 'Включен логин отпечатка пальца';
@@ -7925,7 +7925,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get liveDeliveryMapTitle => 'Live Route и карта клиентов';
 
   @override
-  String get pickupPointLabel => 'Пойнт Пикап (Store)';
+  String get pickupPointLabel => 'Пункт выдачи (магазин)';
 
   @override
   String get dropoffPointLabel => 'Dropoff Point (Клиент)';
@@ -8005,7 +8005,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get copyHoursToAllDays => 'Применяется ко всем дням';
 
   @override
-  String get uploadProductPhoto => 'Загрузить Product Photo';
+  String get uploadProductPhoto => 'Загрузить фото товара';
 
   @override
   String get productImagesTitle => 'Фотографии продуктов';
@@ -8078,10 +8078,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get storeClosedStatus => 'В настоящее время магазин закрыт';
 
   @override
-  String get uploadStoreLogo => 'Скачать Store Logo';
+  String get uploadStoreLogo => 'Загрузить логотип магазина';
 
   @override
-  String get uploadStoreCover => 'Скачать Cover Photo';
+  String get uploadStoreCover => 'Загрузить обложку';
 
   @override
   String get storeCategoryLabel => 'Магазин / Категория обслуживания';
@@ -9902,7 +9902,7 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get cartConflictStartNew => 'Начать новый Cart';
+  String get cartConflictStartNew => 'Начать новую корзину';
 
   @override
   String get cartConflictMultiTitle => 'Добавить из другого магазина?';
@@ -13706,6 +13706,9 @@ class AppLocalizationsRu extends AppLocalizations {
       'Последнее обновление провалилось. То, что вы видите, является последним успешным чтением.';
 
   @override
+  String get supplyReceiptsAmountUnspecified => 'Не указано';
+
+  @override
   String get supplyReceiptsPayerCounter => 'Кассир';
 
   @override
@@ -14363,7 +14366,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mpObjectNoteHint =>
-      'Почему вы возражаете? (перенаправлено с «Admin Review»)';
+      'Почему вы возражаете? (передаётся администратору на проверку)';
 
   @override
   String get mpObjectSubmit => 'Отправить возражение';

@@ -490,6 +490,18 @@ class _WorkRequestCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final r = request;
     final status = r['status']?.toString() ?? 'pending';
+    // The cancelled pill inks its label with the colour it also tints at 12%,
+    // and cs.outline on that tint measures 3.69:1 in light and 3.85:1 in dark -
+    // both under the 4.5 line for text. The tint stays as it is; the ink moves
+    // to a token that is strong enough on it. textMutedStrong is the token that
+    // exists for text on a light tinted chip (6.25:1 there), and its own note
+    // says dark mode follows onSurfaceVariant instead (7.15:1 there), which is
+    // what this does rather than inking dark text with a light-mode token.
+    final statusTextColor = status != 'cancelled'
+        ? workRequestStatusColor(cs, status)
+        : cs.brightness == Brightness.light
+        ? AppColors.textMutedStrong
+        : cs.onSurfaceVariant;
     return PremiumCard(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.lg),
@@ -525,7 +537,7 @@ class _WorkRequestCard extends StatelessWidget {
                   child: Text(
                     workRequestStatusLabel(l10n, status),
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: workRequestStatusColor(cs, status),
+                      color: statusTextColor,
                       fontWeight: FontWeight.w700,
                     ),
                   ),

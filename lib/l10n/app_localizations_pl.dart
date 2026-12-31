@@ -231,7 +231,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get appName => 'Delwaqty';
 
   @override
-  String get share => 'Udział';
+  String get share => 'Udostępnij';
 
   @override
   String get appNameAr => 'دلوقتي';
@@ -3600,7 +3600,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get faqAnswer1 =>
-      'Wystarczy przeglądać restauracje lub sklepy w pobliżu Ciebie, dodać przedmioty do karty, potwierdzić swoje addresse dostawy, i dotknij Place Order. Płacisz gotówką kurierowi za przesyłkę.';
+      'Wystarczy przeglądać restauracje lub sklepy w pobliżu Ciebie, dodać przedmioty do koszyka, potwierdzić adres dostawy i nacisnąć „Złóż zamówienie”. Płacisz kurierowi gotówką przy dostawie.';
 
   @override
   String get faqQuestion2 => 'Jak śledzić moje zamówienie?';
@@ -11259,10 +11259,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get problemRadarWherePayment => 'Kontrola: płatność';
 
   @override
-  String get problemRadarWhereVerifyOtp => 'Login: sprawdzanie kodu';
+  String get problemRadarWhereVerifyOtp => 'Logowanie: sprawdzanie kodu';
 
   @override
-  String get problemRadarWhereOtpSent => 'Login: wysłany kod';
+  String get problemRadarWhereOtpSent => 'Logowanie: wysłany kod';
 
   @override
   String get problemRadarNoRows => 'Nic do pokazania dla tego znaku.';
@@ -13686,6 +13686,9 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get supplyReceiptsRefreshFailed =>
       'Ostatnie odświeżenie zawiodło. To, co widzisz, to ostatni udany odczyt.';
+
+  @override
+  String get supplyReceiptsAmountUnspecified => 'Nie podano';
 
   @override
   String get supplyReceiptsPayerCounter => 'Kasjer';
